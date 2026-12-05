@@ -18,7 +18,11 @@ whose body passes over it squashes it flat (`burst`) where it is. 1–2 s after 
 gap at 2.3–2.7 m/s (2.6–3.1 m/s crossing), without looking, on a crossing from the gap to beyond the
 far kerb through the ball (so `crosswalkConflict` sees it for everyone), following the ball. Within
 0.45 m of it they pick it up (0.8 s), then walk back to the gap at 1.5 m/s, looking, and on to the
-sidewalk and home; the ball goes with them. The child is one of the crowd: in `obstaclesNear`,
+sidewalk and home; the ball goes with them. A vehicle standing across that way that has held them
+up for 1 s (one that stopped over the gap for them, say, and waits for them in turn) they walk round:
+from beside its body first straight out from its side, then round its nearer end 0.6 m clear, and on
+(`walkRound`, at most three times on one way back). One they picked the ball up beside, their way
+back leading away from it, does not hold them up (`scripts/test_ball_child_standoff.mjs`). The child is one of the crowd: in `obstaclesNear`,
 hit as any pedestrian, drawn as any child.
 
 Who has seen what is kept per ball: `seenBy` (driver id, or `"ego"`, to the time it first saw the

@@ -216,7 +216,7 @@ fails when it is out of date and rewrites it with `--write`.
 
 <!-- hook-table:start -->
 
-41 features; registry fingerprint `e7b42e23c076adff`; 0 declared slots have no feature (`idleSlots()`).
+41 features; registry fingerprint `50bb6fa11fc7f304`; 0 declared slots have no feature (`idleSlots()`).
 
 | Hook | Slot | Features, in run order |
 |---|---|---|
@@ -568,7 +568,7 @@ fails when it is out of date and rewrites it with `--write`.
 | `trafficStop` | `afterMerge` | guards |
 | `trafficStop` | `end` | buses, schoolBuses, streetcars, collection |
 | `trafficHold` | `buses` | buses, schoolBuses |
-| `trafficHold` | `end` | streetcars, trains |
+| `trafficHold` | `end` | streetcars, trains, vans |
 | `emergencyHold` | `end` | trains |
 | `checkpoint` | `end` | guards, contraflow, driveways, balls, geese, snowbanks, emergency, buses, schoolBuses, streetcars, trains, collection, vans, roadside, scrambles, workZones, outages, plows, closures, nightFlash, hazards |
 | `trafficLeaderHold` | `end` | parkers |
@@ -724,7 +724,7 @@ feature has at that stage.
 | `streetcars` | 2 | 5 |  | 3 | 6 | 2 | 5 |  | 1 |  | 2 |  |
 | `trains` | 2 | 5 |  | 4 | 6 | 2 | 3 |  | 1 |  | 3 |  |
 | `collection` | 1 | 1 |  |  | 1 |  | 3 |  | 2 | 1 | 1 |  |
-| `vans` | 2 | 7 |  | 4 | 6 | 3 | 4 |  | 1 | 1 | 5 |  |
+| `vans` | 2 | 7 |  | 4 | 6 | 3 | 5 |  | 1 | 1 | 5 |  |
 | `roadside` | 2 | 5 |  | 2 | 6 | 1 | 1 |  |  | 1 | 4 |  |
 | `followingDistance` |  | 2 |  | 1 | 3 |  | 2 |  |  | 1 | 2 |  |
 | `redTurnSigns` |  |  | 2 |  | 2 |  |  | 1 |  |  |  |  |

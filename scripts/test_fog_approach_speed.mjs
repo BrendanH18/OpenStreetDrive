@@ -115,7 +115,7 @@ const FOG_MPS = 6.64; // this street's limit, slowed for fog
     const { world } = approach("dry", toLine, 8.3);
     const { intersection } = buildSnapshot(world);
     assert.equal(intersection.cross_traffic_moving, false, `dry, ${toLine} m`);
-    assert.equal(intersection.roundabout.approach_speed_mps, undefined, `clear approach, ${toLine} m`);
+    assert.equal(intersection.blind_approach?.speed_mps, undefined, `clear approach, ${toLine} m`);
   }
   console.log("✓ not before the car must slow, not once the ring is in view, and not in clear weather");
 }
@@ -219,18 +219,18 @@ console.log("✓ a car coming into the ring out of the fog as the driven car arr
   // Glare can limit just the car's own view, even when a projected observer sees the ring.
   world.visibility.glare = (observer) => (observer === world.ego ? 20 : Infinity);
   const { snap, candidates } = decide(world);
-  assert.equal(snap.intersection.roundabout.approach_speed_mps, 1.5);
+  assert.equal(snap.intersection.blind_approach?.speed_mps, 1.5);
   assert.equal(snap.target.v, 1.5);
   for (const { law } of candidates.filter(({ law }) => law.kind === "lane")) assert.ok(law.vTarget <= 1.5);
-  assert.equal(world.roundaboutCrawl, null, "reading a snapshot does not latch the approach");
+  assert.equal(world.sightCrawl, null, "reading a snapshot does not latch the approach");
   stepWorld(ctx, 1 / 60, 0);
   const recorder = new DriveRecorder();
   recorder.record(ctx, true);
   world.visibility.glare = null;
   world.resetContactHistory();
-  assert.equal(buildSnapshot(world).intersection.roundabout.approach_speed_mps, undefined);
+  assert.equal(buildSnapshot(world).intersection.blind_approach?.speed_mps, undefined);
   recorder.restore(0, { ...ctx, clock: {}, setDrive() {} });
-  assert.equal(buildSnapshot(world).intersection.roundabout.approach_speed_mps, 1.5, "replay restores the active cap");
+  assert.equal(buildSnapshot(world).intersection.blind_approach?.speed_mps, 1.5, "replay restores the active cap");
   const { ego, route } = world;
   const front = ego.spec.length - ego.spec.rearOverhang;
   const line = route.controls.find(({ control }) => control.id === yieldLine.id).sRoute;
@@ -242,13 +242,13 @@ console.log("✓ a car coming into the ring out of the fog as the driven car arr
     stepWorld(ctx, 1 / 60, world.t * 1000);
   }
   assert.equal(
-    buildSnapshot(world).intersection.roundabout.approach_speed_mps,
+    buildSnapshot(world).intersection.blind_approach?.speed_mps,
     undefined,
     "a manual retreat leaves the crawl before any snapshot is taken",
   );
   recorder.restore(0, { ...ctx, clock: {}, setDrive() {} });
   world.route = new Route(routeFromLanes(map, lanes, 0, 60), map, world.ego.spec);
-  assert.equal(buildSnapshot(world).intersection.roundabout.approach_speed_mps, undefined, "a new route starts fresh");
+  assert.equal(buildSnapshot(world).intersection.blind_approach?.speed_mps, undefined, "a new route starts fresh");
   const { atLine, failed, collisions } = await drive(null, 20);
   assert.notEqual(atLine, null, "the car creeps into the empty ring even when its view remains limited");
   assert.ok(atLine < 2, `entering at walking pace after the view clears: ${round(atLine)} m/s`);
@@ -337,7 +337,7 @@ function blockSight(world, x, y, width) {
   blockSight(world, x, y, 0.2);
   assert.equal(world.visibility.canSee({ x: cx, y: cy, psi }, x, y), true, "the centreline has a clear view");
   assert.equal(world.visibility.canSee(ego, x, y), false, "the actual driving line is obscured");
-  const speed = buildSnapshot(world).intersection.roundabout.approach_speed_mps;
+  const speed = buildSnapshot(world).intersection.blind_approach?.speed_mps;
   assert.ok(speed <= 1.51, "the driving line calls for a walking-pace approach");
   console.log("✓ a clear centreline cannot hide a blind approach in the car's lane");
 }

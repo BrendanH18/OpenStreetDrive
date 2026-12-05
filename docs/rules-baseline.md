@@ -60,6 +60,73 @@ there uses the distance driven, so a longer way round looks like less time lost)
 route length when a road closure re-plans the route (a drive that does not arrive after a detour
 under-reports its progress).
 
+# References on suite v3, after the city traffic fixes — 2026-12-05
+
+Rules, lockstep, 40 traffic cars, suite seed 1, Node 22.23.5 through `scripts/bench_node.mjs` in a
+Boat sandbox, from a clean checkout of `e9ca496a` (each run's manifest names it; saved without the
+`--diagnostics` field). These replace every reference in the 27 November and 1 December tables. Eight
+fixes to traffic, emergency vehicles, pedestrians and left turns change the traffic the car meets;
+causes, checks and the full comparison are in
+[the validation record](validation/city-traffic-faults-2026-12-05.md). The four Kitsilano city weather
+runs are complete suite members and are labelled `v3`; the others (bare, parking, two routes on
+another map) are `custom`, as their kind always is.
+
+| Run | Map | Preset | Weather | Routes | Passed | km | Changed against the earlier reference |
+|---|---|---|---|---|---|---|---|
+| `20261205-222056-rules` | Kitsilano | bare | dry | 12 | 12 | 10.53 | 5 (`s1-2`, `s1-4`, `s1-10`, `s1-11`, `s1-12`), against `20261127-090234-rules` |
+| `20261205-222905-rules` | Kitsilano | city | dry | 12 | 12 | 13.13 | 10 (all but `s1-1`, `s1-5`), against `20261127-090850-rules` |
+| `20261205-222845-rules` | Kitsilano | city | fog | 12 | 12 | 12.61 | 11 (all but `s1-1`), against `20261127-090849-rules` |
+| `20261205-222917-rules` | Kitsilano | city | rain | 12 | 12 | 12.94 | 11 (all but `s1-1`), against `20261127-090949-rules` |
+| `20261205-223318-rules` | Kitsilano | city | snow | 12 | 12 | 13.65 | 11 (all but `s1-1`), against `20261127-091927-rules` |
+| `20261205-222923-rules` | Kitsilano | city, parking | dry | 12 | 12 | 12.97 | 10 (all but `s1-1`, `s1-5`), against `20261127-090902-rules` |
+| `20261205-221951-rules` | Calgary | city | dry | 2 | 2 | 1.4 | 2 |
+| `20261205-222357-rules` | Edmonton | city | dry | 2 | 2 | 2.68 | 2 |
+| `20261205-222307-rules` | Halifax | city | dry | 2 | 2 | 1.83 | 2 |
+| `20261205-222332-rules` | Montréal | city | dry | 2 | 2 | 1.33 | 1 (`s1-1`) |
+| `20261205-222632-rules` | Mount Pleasant | city | dry | 2 | 2 | 1.84 | 2 |
+| `20261205-222350-rules` | Ottawa | city | dry | 2 | 2 | 1.39 | 1 (`s1-1`) |
+| `20261205-222447-rules` | Québec City | city | dry | 2 | 2 | 1.9 | 2 |
+| `20261205-222648-rules` | Saskatoon | city | dry | 2 | 2 | 1.92 | 2 |
+| `20261205-222913-rules` | Toronto | city | dry | 2 | 2 | 2.6 | 1 (`s1-2`) |
+| `20261205-222727-rules` | Victoria | city | dry | 2 | 2 | 2.07 | 1 (`s1-2`) |
+| `20261205-222709-rules` | Winnipeg | city | dry | 2 | 2 | 2.36 | 2 |
+
+All 94 drives pass, as all 94 did in the references they replace. "Changed" counts a drive that
+differs in any field but timings. The before tree (`0d86d951`, the main commit the fixes were built
+on) reproduced every earlier reference field for field except Saskatoon `s1-1` (220.8 s and 851 decisions
+against 206.0 s and 791 in `20261127-090941-rules`), which already differed on main.
+
+**What changed and why.** No route changed: the route fingerprints are the same. The fixes change
+when traffic, emergency vehicles, school buses and pedestrians get where they are going, and in fog,
+rain, snow and darkness the car now creeps up to an unprotected left it cannot see along, so most
+drives differ from their first meeting with traffic on. Three drives take a different way after a
+road closure re-plan: city dry, rain and parking `s1-7` re-plan a second time at about 244 s and drive
+1,753 m where they drove 1,383 to 1,425 m; snow `s1-9` no longer re-plans a second time and drives
+1,491 m where it drove 1,834 m. Snow `s1-9` now records 4 deadlock events (the car held 12 s at signal
+`sig0` with every moving candidate predicted to collide, then went on); it passes.
+
+**Totals, earlier reference to this one.**
+
+| Suite | Decisions | Average speed (km/h) | Safety brakes | Hard brakes |
+|---|---|---|---|---|
+| Kitsilano bare, dry | 5,367 → 5,372 | 22.83 → 22.81 | 9 → 8 | 0 → 0 |
+| Kitsilano city, dry | 10,306 → 11,049 | 17.62 → 16.96 | 16 → 15 | 0 → 0 |
+| Kitsilano city, fog | 11,048 → 11,460 | 15.27 → 14.76 | 10 → 6 | 0 → 0 |
+| Kitsilano city, rain | 11,488 → 11,939 | 15.18 → 14.88 | 12 → 9 | 0 → 0 |
+| Kitsilano city, snow | 18,385 → 18,938 | 10.43 → 10.03 | 6 → 6 | 0 → 0 |
+| Kitsilano city, dry, parking | 10,497 → 11,306 | 17.07 → 16.40 | 17 → 14 | 0 → 0 |
+
+The largest moves on Kitsilano: bare `s1-2` 142.7 → 147.5 s (a building hides one oncoming approach,
+so the car creeps up to its wait point); city dry `s1-7` 246.6 → 361.7 s (the second re-plan) and
+`s1-9` 275.1 → 336.5 s; fog `s1-10` 260.0 → 309.2 s and `s1-8` 219.1 → 247.5 s; rain `s1-7`
+296.3 → 369.5 s and `s1-4` 364.0 → 425.8 s; snow `s1-8` 373.4 → 436.1 s and `s1-5` 329.6 → 270.5 s;
+with parking, `s1-7` 255.2 → 376.8 s. On the other maps: Toronto `s1-2` 335.4 → 381.3 s, Québec City
+`s1-1` 300.5 → 257.3 s, Mount Pleasant `s1-2` 160.9 → 187.9 s and Calgary `s1-2` 141.0 → 115.9 s. The
+hard city slice passes 5/5, and the 60 challenges and 2 road tests pass 62/62 with Rules and with the
+cautious agent on both tracks; `level-crossing`, `one-car-at-a-time` and `road-test-kitsilano` differ
+for each driver and the other 59 are identical. The stub model recording replays unchanged and no Jev
+fixture is stale.
+
 # Contraflow cyclists at blocked junctions — 2026-12-01
 
 Four city smoke routes changed when cyclists began waiting at the line for a crossing car's

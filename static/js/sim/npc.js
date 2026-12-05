@@ -908,8 +908,10 @@ export class NpcFleet {
       };
       const p = projectPoint(path.pts, path.cum, [o.x, o.y], null);
       if (p && p.s > path.s + 0.5 && p.s <= path.s + LOOK_M && inWay(p.lateral, p.s)) {
-        // rear axle to rear axle, less our axle-to-front-bumper and its rear overhang
-        const g = p.s - path.s - (spec.length - spec.rearOverhang) - os.rearOverhang;
+        // rear axle to rear axle, less our axle-to-front-bumper and its near end: its rear overhang, or,
+        // facing us (coming the other way in our lane, say), its axle-to-front-bumper
+        const near = Math.cos(o.psi - n.psi) < 0 ? os.length - os.rearOverhang : os.rearOverhang;
+        const g = p.s - path.s - (spec.length - spec.rearOverhang) - near;
         if (g < gap) {
           gap = g;
           leadV = o.v;

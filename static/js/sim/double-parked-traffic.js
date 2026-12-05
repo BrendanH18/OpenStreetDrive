@@ -1,7 +1,7 @@
 import { rng } from "../common.js";
-import { projectPoint } from "../map/mapdata.js";
+import { onStreet, projectPoint } from "../map/mapdata.js";
 import { detourAt, lookahead } from "./controller.js";
-import { DECIDE_M, PASS_DECEL, PASS_MPS, VAN_LOOK_M, queuedAhead, wayRound } from "./double-parked.js";
+import { DECIDE_M, PASS_DECEL, PASS_MPS, VAN_LOOK_M, goingRound, queuedAhead, wayRound } from "./double-parked.js";
 import { NpcPath } from "./npc.js";
 import { StopMemory } from "./signals.js";
 import { CAR, DELIVERY_VAN, Vehicle } from "./vehicle.js";
@@ -9,6 +9,45 @@ import { current as weather } from "./weather.js";
 
 // A driver this far past its waiting point is too close to pull out round the van.
 const WAIT_SLACK_M = 1.5;
+
+// Coming the other way, a driver waits this far short of the end of the way round while someone goes
+// round the van.
+const HOLD_M = 2;
+// Past that, it stops as soon as it can at this.
+const HOLD_DECEL = 3;
+// Waiting there, it keeps its turn until it moves off faster than this.
+const MOVING_MPS = 1;
+
+// Where driver `n`, its front `front` along its path, coming the other way along a van's street, waits
+// for someone going round the van ahead of it (goingRound): HOLD_M short of the end of the way round,
+// or, already past that (one that turned in at the junction after the other had started round, say),
+// as soon as it can. Then the two never wait for each other nose to nose: the one coming the other way
+// stays still, the usual backing off (sim/npc.js unstick) takes it back, and the other gets round.
+// Metres from its front, or null. `n.vanHeld` is the van it waits for, which the way round counts as
+// coming (sim/double-parked.js arrival).
+function oncomingHold(world, vans, n, front) {
+  const path = n.path,
+    map = world.map;
+  for (const pe of path.edges) {
+    if (pe.sEnd < path.s) continue;
+    if (pe.sStart - front > VAN_LOOK_M) break;
+    for (const d of vans.vans) {
+      if (d.opposite !== pe.id) continue;
+      const e = map.edges.get(d.edge),
+        k = (pe.sEnd - pe.sStart) / Math.max(1, map.edges.get(pe.id).length),
+        at = (s) => pe.sStart + (e.length - s) * k;
+      // (its front already past the way round, or nobody going round it ahead of it)
+      if (front > at(d.detour.from)) continue;
+      const passer = goingRound(world, d);
+      if (!passer || passer === n) continue;
+      const on = onStreet(e, passer),
+        ps = passer.spec || CAR;
+      if (!on || at(on.s + ps.length - ps.rearOverhang) < front) continue;
+      return { d, gap: Math.max(at(d.detour.to + HOLD_M) - front, (n.v * n.v) / (2 * HOLD_DECEL)) };
+    }
+  }
+  return null;
+}
 
 // A van in the driver's lane ahead, and the path arc lengths for going round it. A driver goes
 // once it is close enough, nobody waits ahead of it, and there is time to clear the oncoming lane.
@@ -108,6 +147,15 @@ export const doubleParkedTraffic = {
         : null;
     if (!plan && n.vanGo) n.vanGo = null;
     return plan;
+  },
+  trafficHold(world, _fleet, n, front) {
+    const vans = world.doubleParked;
+    const hold = vans?.vans.length && n.path && !n.rail ? oncomingHold(world, vans, n, front) : null;
+    // (it keeps its turn until it moves off, so that the next waiting behind the van does not take it
+    // the moment the one going round is back in its lane)
+    if (hold) n.vanHeld = hold.d.id;
+    else if (n.vanHeld && n.v > MOVING_MPS) n.vanHeld = null;
+    return hold ? hold.gap : null;
   },
   trafficSpawnBlocked: (world, x, y) => world.doubleParked?.covers(x, y),
 };

@@ -574,7 +574,7 @@ to interpret historical results.
 
 ## Suite versions
 
-Suite [v2](../../data/suites/v2.json) is the active suite and defines the 1.0 test in three parts. [v1](../../data/suites/v1.json) pins the same drives, routes and maps; `v2` exists because the [lane-join parity fix](../validation/lane-join-parity-2026-11-26.md) (27 November 2026) changed the traffic the car meets at traffic circles, and with it results under `v1`'s conditions. Results from the two are never compared with each other.
+Suite [v3](../../data/suites/v3.json) is the active suite and defines the 1.0 test in three parts. [v1](../../data/suites/v1.json) and [v2](../../data/suites/v2.json) pin the same drives, routes and maps. `v2` exists because the [lane-join parity fix](../validation/lane-join-parity-2026-11-26.md) (27 November 2026) changed the traffic the car meets at traffic circles, and with it results under `v1`'s conditions; `v3` exists because [eight city traffic and emergency fixes](../validation/city-traffic-faults-2026-12-05.md) (5 December 2026) changed results under `v2`'s conditions. Results from different versions are never compared with each other.
 
 - The 60 authored challenges and two road tests on the lockstep clock, with their recorded seeds, authored versions and map fingerprints. Guarded and open are separate tracks.
 - Kitsilano city, with 12 routes from seed 1, 40 traffic cars and the lockstep clock. Dry, fog, rain and snow are separate weather legs. The definition pins the generated route fingerprint.

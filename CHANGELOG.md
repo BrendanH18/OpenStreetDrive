@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Fix eight city traffic faults that stopped drives or made the car fail to yield
+  ([record](docs/validation/city-traffic-faults-2026-12-05.md)). Results under suite `v2`'s conditions
+  changed, so suite `v3` (the same drives) is now the active suite; `v1` and `v2` artifacts still
+  verify as their own versions, and the Rules baseline is recorded again. Rules passes every
+  Kitsilano leg 12/12, the other maps 22/22 and the challenges 62/62.
+  - Traffic coming the other way waits while someone goes round a double-parked van, instead of
+    meeting them nose to nose.
+  - A fire truck squeezing past a car standing in its lane no longer stops alongside it.
+  - Pull over for an ambulance while a child in the road holds the car short, as far as the car can
+    steer beside parked cars.
+  - Hold at an unprotected left turn while the car cannot see far enough along the oncoming lane (fog,
+    rain, snow, darkness or a building), then creep up to the wait point.
+  - Hold at a left turn's wait point for an emergency vehicle coming the other way, instead of turning
+    across its path to clear the junction.
+  - A child who picked up a ball beside a stopped car walks round it instead of standing still.
+  - A school bus waits at its line on a green while its turn would sweep over a car waiting at the
+    signal.
 - Build a third 1000 improvements in 10 areas of 100, with no seeded result changed
   ([inventory](docs/validation/third-thousand/README.md)):
   - A drive report explains each failure, compares your drive with any saved or published one and

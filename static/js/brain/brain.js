@@ -249,15 +249,16 @@ export class Autopilot {
       : buildSnapshot(world, this.executing));
     if (profiler) profiler.lap("decision", "sense", sensing);
     const intersection = snap.intersection;
-    const crawl = world.roundaboutCrawl;
+    const crawl = world.sightCrawl,
+      blind = intersection?.blind_approach;
     // Latch on a driving step. Rendering may read the same snapshot while the car is in manual mode.
     if (
-      intersection?.roundabout?.approach_speed_mps !== undefined &&
-      !intersection.entered &&
-      intersection.bumper_to_line_m <= STOP_ZONE_M &&
-      (crawl?.route !== world.route || crawl.lineS !== intersection.s_line_route)
+      blind &&
+      blind.bumper_m >= 0 &&
+      blind.bumper_m <= STOP_ZONE_M &&
+      (crawl?.route !== world.route || crawl.lineS !== blind.s_route)
     )
-      world.roundaboutCrawl = { route: world.route, lineS: intersection.s_line_route };
+      world.sightCrawl = { route: world.route, lineS: blind.s_route };
     // Apply clearing limits to the current law while a new decision is pending.
     const currentLaw = this.executing?.law;
     if (currentLaw?.vTarget != null)
@@ -375,10 +376,10 @@ export class Autopilot {
       this.safetyActive = false;
       if (currentLaw && (snap.onRoute || currentLaw.kind !== "lane")) {
         // A lane law chosen before the approach can still be active while a model reply is pending.
-        const ringSpeed = snap.intersection?.roundabout?.approach_speed_mps;
+        const ceiling = snap.intersection?.blind_approach?.speed_mps;
         const law =
-          currentLaw.kind === "lane" && ringSpeed !== undefined && currentLaw.vTarget > ringSpeed
-            ? { ...currentLaw, vTarget: ringSpeed }
+          currentLaw.kind === "lane" && ceiling !== undefined && currentLaw.vTarget > ceiling
+            ? { ...currentLaw, vTarget: ceiling }
             : currentLaw;
         applyLaw(world.ego, law, world.route, s, dt, world);
       } else {

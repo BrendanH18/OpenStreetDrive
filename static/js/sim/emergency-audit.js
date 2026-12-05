@@ -18,6 +18,7 @@ import {
   parkedRoom,
   pullOverOffset,
 } from "./emergency.js";
+import { parkedReach } from "./emergency-yield.js";
 
 // What registered features tell the audit: the furthest right the car can be asked to pull over (a
 // snowbank narrowing, say), and a stopped queue it approaches (a car reversing into a space, say).
@@ -52,6 +53,14 @@ const AUDIT_EV_OVERSHOOT_M = 1.5; // a short stop at a line can end this far ove
 // Away from its line, a stop short of where the car looks from (`sPeek`) counts as a line stop only this close
 // to it: a stop sign set well back from its junction leaves the street between them open to pull over in.
 const AUDIT_EV_LOOK_M = 8;
+// The run a pull-over has to its stop when the call comes, braking as gently as the car plans to (EV_STOP_DECEL,
+// sim/emergency-yield.js), and at least the 8 m it leaves to steer over in: beside cars at the kerb, how far over
+// the car can get clear of them in it (sim/emergency-yield.js parkedReach) is what counts as pulled over. Short of
+// a pedestrian in its path (a child after a ball, say), only the run up to where it stops for them (2 m short); once
+// they no longer hold it short of where that run ends, the rest of the run from where the car is then.
+const AUDIT_EV_RUN_M = 8;
+const AUDIT_EV_RUN_DECEL = 1.5;
+const AUDIT_EV_PED_SHORT_M = 2;
 
 export function auditEmergency(world, road) {
   const ego = world.ego,
@@ -90,19 +99,19 @@ export function auditEmergency(world, road) {
   const settling = road.lane
     ? Math.max(0, pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false) - AUDIT_EV_PULLED_M)
     : 0;
-  // (beside cars parked close to the lane's line, as far over as they leave room counts: sim/emergency.js)
-  const besideParked = road.lane
+  // (beside cars parked close to the lane's line, as far over as they leave room, and as the car could get in the
+  // run it had when the call came, counts: sim/emergency.js)
+  const parkedHere = road.lane
     ? (() => {
         const mid = ego.spec.length / 2 - ego.spec.rearOverhang,
           s = Math.min(road.lane.length, road.s + mid);
         const [x, y] = pointAt(road.lane.pts, road.lane.cum, s);
-        // (with the usual pull-over's settling allowance: its 0.3 m target is met at 0.2 m)
-        return (
-          parkedRoom(world, x, y, headingAt(road.lane.pts, road.lane.cum, s), ego.spec, AUDIT_EV_PULL_AHEAD_M) -
-          (pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false) - AUDIT_EV_PULLED_M)
-        );
+        return parkedRoom(world, x, y, headingAt(road.lane.pts, road.lane.cum, s), ego.spec, AUDIT_EV_PULL_AHEAD_M);
       })()
     : Infinity;
+  // (with the usual pull-over's settling allowance: its 0.3 m target is met at 0.2 m)
+  const settle = road.lane ? pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false) - AUDIT_EV_PULLED_M : 0;
+  const besideParked = (rec) => Math.min(parkedHere, rec?.reach ?? Infinity) - settle;
   // (stopped outside the curb lane with a vehicle alongside on the right, closer than a lane's width: the
   // lane it would pull over into is taken, and it stops where it is)
   const boxedRight =
@@ -124,8 +133,9 @@ export function auditEmergency(world, road) {
         p.right - side - ego.spec.width / 2 < road.edge.lane_width
       );
     });
-  const pulled =
-    road.lane && (boxedRight || road.lateral + 1e-6 >= Math.min(AUDIT_EV_PULLED_M, rightmost - settling, besideParked));
+  const pulledFor = (rec) =>
+    !!road.lane &&
+    (boxedRight || road.lateral + 1e-6 >= Math.min(AUDIT_EV_PULLED_M, rightmost - settling, besideParked(rec)));
   const control = road.edge?.control,
     toLine = control ? control.s_line - road.s - FRONT : Infinity;
   // Giving way at a junction without a sign or signal, or at a stop sign, the car stops anywhere from its
@@ -152,11 +162,26 @@ export function auditEmergency(world, road) {
     toLook <= AUDIT_EV_LINE_M &&
     toPeek >= -AUDIT_EV_OVERSHOOT_M &&
     (toLook >= -AUDIT_EV_OVERSHOOT_M || toPeek <= AUDIT_EV_LOOK_M);
+  // A pedestrian in the car's path ahead (a child after a ball, say): close in front of it, it holds the car as a
+  // queue does; further on, it shortens the run the car has to pull over in.
+  const walker = pedestrianAhead(world, ego, FRONT);
+  // How far over the car can get clear of cars at the kerb in a `run` to its stop at `v` m/s (parkedReach), finishing
+  // its move as it stops when that is short of the steering room. Along its route, in its lane: off it, the room
+  // beside it alone (Infinity).
+  const reachIn = (run, v) =>
+    road.lane && routeFront !== null
+      ? parkedReach(world, pullOverOffset(road.edge, road.lane.idx, ego.spec.width, false), run, {
+          center: rp.lateral - road.lateral,
+          tight: run < AUDIT_EV_RUN_M,
+          vMax: Math.max(2, v),
+        })
+      : Infinity;
   // An existing queue can leave less steering room than a control line. Measure
   // real bodies here, including a bus standing at an angle, independently of the plan.
   const queued =
     Math.abs(ego.v) < 0.3
-      ? world.npcs.find((n) => {
+      ? (walker && walker.distance <= FOLLOWING_STANDSTILL_M + AUDIT_EV_LINE_M ? walker.ped : null) ||
+        world.npcs.find((n) => {
           if (isEmergency(n) || Math.abs(n.v) >= 1 || !n.obb) return false;
           const box = n.obb(),
             p = ego.toLocal(...box.center),
@@ -168,7 +193,8 @@ export function auditEmergency(world, road) {
             p.ahead - along - FRONT <= FOLLOWING_STANDSTILL_M + AUDIT_EV_LINE_M &&
             Math.abs(p.right) < side + ego.spec.width / 2
           );
-        }) || heldInQueue(world, FRONT)
+        }) ||
+        heldInQueue(world, FRONT)
       : null;
   for (const ev of evs) {
     const call = emergencyCall(ego, ev);
@@ -220,6 +246,9 @@ export function auditEmergency(world, road) {
         hold && hold.distance >= (v * v) / (2 * comfort().hardDecel) && hold.distance <= stopping + AUDIT_EV_LINE_M
           ? hold.vehicle
           : null;
+      const full = Math.max(AUDIT_EV_RUN_M, (v * v) / (2 * AUDIT_EV_RUN_DECEL)),
+        run = Math.min(full, walker ? Math.max(0, walker.distance - AUDIT_EV_PED_SHORT_M) : Infinity);
+      const reach = reachIn(run, v);
       world.evCalls.set(
         ev.id,
         (rec = {
@@ -227,6 +256,10 @@ export function auditEmergency(world, road) {
           v0: v,
           lead: false,
           ahead: null,
+          // (and where that run ends along its route, and whether a pedestrian holds it short of there)
+          ...(Number.isFinite(reach)
+            ? { reach, runEnd: routeFront + full, ...(run < full ? { heldShort: true } : {}) }
+            : {}),
           ...(atLine ? { stoppedAtLine: [ego.x, ego.y], ...(toLine < 0 ? { lineOvershoot: true } : {}) } : {}),
           ...(atLook ? { stoppedAtLine: [ego.x, ego.y], lookAt: look.control.id } : {}),
           ...(queued ? { stoppedInQueue: { id: queued.id, at: [ego.x, ego.y] } } : {}),
@@ -247,6 +280,29 @@ export function auditEmergency(world, road) {
             : {}),
         }),
       );
+    }
+    // Held short of where its run ends by a pedestrian in its path, and then let go by them (they have crossed,
+    // say), the car can get only as far over as the rest of that run from where it is then allows: the same reach
+    // its pull-over is planned to (sim/emergency-yield.js), and it has as long to get there as it had from the call.
+    // Kitsilano city s1-3, Rules: let go by a child with 4.5 m left, it stopped 0.197 m over, asked 0.2 m for the
+    // 8 m it had when the call came. (A longer run left asks more of it than the call did.)
+    if (rec.runEnd !== undefined && routeFront !== null) {
+      const left = rec.runEnd - routeFront;
+      if (walker && walker.distance - AUDIT_EV_PED_SHORT_M < left) {
+        // (one stepping in after the call shortens the run then: no further over than the car can get in that)
+        if (!rec.heldShort) {
+          const v = Math.max(0, ego.v);
+          const reach = reachIn(Math.max(0, walker.distance - AUDIT_EV_PED_SHORT_M), v);
+          if (Number.isFinite(reach)) rec.reach = Math.min(rec.reach, reach);
+        }
+        rec.heldShort = true;
+      } else if (rec.heldShort) {
+        delete rec.heldShort;
+        const v = Math.max(0, ego.v);
+        const reach = reachIn(Math.max(0, left, (v * v) / (2 * AUDIT_EV_RUN_DECEL)), v);
+        if (Number.isFinite(reach)) rec.reach = reach;
+        rec.released = world.t;
+      }
     }
     if (rec.queueApproach) {
       if (world.t > rec.queueApproach.until) delete rec.queueApproach;
@@ -317,6 +373,7 @@ export function auditEmergency(world, road) {
     const blockedInQueue = queued && ev.blockedBy?.includes(queued);
     const holdingLine = rec.stoppedAtLine && Math.abs(ego.v) < 0.3;
     const holdingQueue = rec.stoppedInQueue && queued && Math.abs(ego.v) < 0.3;
+    const pulled = pulledFor(rec);
     const lead = emergencyLead(world, ev, pulled || blockedInQueue || holdingLine);
     if (world.evCounted.has(ev.id)) continue;
     const after = world.t - rec.since;
@@ -354,6 +411,19 @@ export function auditEmergency(world, road) {
       world.events.push({ type: "failed_to_yield", to: "emergency vehicle", with: ev.id });
     }
   }
+}
+
+// The nearest pedestrian in the car's path ahead, within 20 m, and how far its front is from them; or null.
+function pedestrianAhead(world, ego, front) {
+  let best = null;
+  for (const n of world.crowd?.near(ego.x, ego.y, front + 22) ?? []) {
+    const p = ego.toLocal(n.x, n.y),
+      r = (n.spec?.width ?? 0.6) / 2,
+      d = p.ahead - r - front;
+    if (d < -0.5 || d > 20 || Math.abs(p.right) > ego.spec.width / 2 + r + 0.3) continue;
+    if (!best || d < best.distance) best = { ped: n, distance: Math.max(0, d) };
+  }
+  return best;
 }
 
 // Within a stopping queue even when the vehicle ahead needs extra room behind it.

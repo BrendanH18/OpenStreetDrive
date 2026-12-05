@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
-import suiteV2 from "../data/suites/v2.json" with { type: "json" };
+import suiteV3 from "../data/suites/v3.json" with { type: "json" };
 import { setRecordingSuiteVersion } from "../static/js/bench/suite-version.js";
 globalThis.document = { querySelector: () => null };
 const { ModelRecording } = await import("../static/js/brain/recording.js");
@@ -441,9 +441,9 @@ fs.writeFileSync(repeatTwo, missingAnswers.serialize());
 assert.throws(() => compare(repeatOne, repeatTwo), /complete arena recording/);
 console.log("✓ repeat comparison preserves per-run outcomes and costs and rejects duplicate and incomplete tapes");
 
-const plan = new URL("../docs/validation/arena-open-repeats-v2.json", import.meta.url).pathname;
-const { drives: plannedDrives } = suiteV2.arena;
-const { maps: plannedMaps } = suiteV2;
+const plan = new URL("../docs/validation/arena-open-repeats-v3.json", import.meta.url).pathname;
+const { drives: plannedDrives } = suiteV3.arena;
+const { maps: plannedMaps } = suiteV3;
 function plannedRepeat(driver, number, { track = "open", effort = "low", ids = Object.keys(plannedDrives) } = {}) {
   const llm = driver.startsWith("llm:");
   const model = llm ? "claude-haiku-5-5" : "jev-test";
@@ -502,7 +502,7 @@ function plannedRepeat(driver, number, { track = "open", effort = "low", ids = O
     drives: Object.fromEntries(ids.map((id) => [id, { [id]: [outcome] }])),
     results,
   });
-  setRecordingSuiteVersion(tape, suiteV2.version);
+  setRecordingSuiteVersion(tape, suiteV3.version);
   const file = path.join(dir, `planned-${llm ? "haiku" : "jev"}-${number}-${track}-${effort}-${ids.length}.json`);
   fs.writeFileSync(file, tape.serialize());
   return file;
@@ -563,7 +563,7 @@ assert.throws(
       plan,
       ...["jev", haiku].flatMap((driver) => [1, 2, 3].map((number) => plannedRepeat(driver, number, { ids: subset }))),
     ),
-  /must cover the complete v2 arena/,
+  /must cover the complete v3 arena/,
 );
 console.log("✓ planned repeats check canonical coverage, driver counts and provider settings");
 

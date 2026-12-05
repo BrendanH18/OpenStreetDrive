@@ -1,5 +1,9 @@
 // A fire truck must forecast both the line it holds and the opening its side is easing toward.
 // City dry s1-8's approach at 150 s; retaining only the current side missed the later nose sweep.
+// The far opening it was easing toward there (past the cars parked on the far side) was the line just
+// clear of the car lost to rounding (sim/emergency.js threadGap): with that line kept, the truck eases
+// back to it and gets past the standing car instead of being held for its body until it stands down
+// (Kitsilano city s1-5, scripts/test_emergency_nose_to_nose.mjs).
 // node --experimental-default-type=module scripts/test_emergency_offset_forecast.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -123,7 +127,7 @@ const observed = [
   [-341.5551425840211, -92.70691732764008, -1.599167160744717, 0],
 ];
 let touched = false,
-  heldForBody = false;
+  passed = false;
 for (let k = 0; k < 12 * 60; k++) {
   const t = Math.min(4, k / 60),
     i = Math.min(3, Math.floor(t)),
@@ -133,11 +137,12 @@ for (let k = 0; k < 12 * 60; k++) {
   });
   f.step(1 / 60);
   w.t += 1 / 60;
-  heldForBody ||= n.blockedFor > 3 && n.blockedBy?.includes(w.ego);
   touched ||= obbOverlap(n.obb(), w.ego.obb());
+  // (its rear past the car's front, its siren still on)
+  passed ||= n.siren && w.ego.toLocal(n.x, n.y).ahead - FIRE_TRUCK.rearOverhang > w.ego.spec.length;
 }
-assert.equal(heldForBody, true, "the body obstruction uses the shared blocked-car handoff");
 assert.equal(touched, false, "the coming lateral move is forecast before steering into the stopped car");
+assert.equal(passed, true, "it gets past the standing car on the line just clear of it, siren on");
 Object.assign(w.ego, { x: -300, y: -200 });
 for (let k = 0; k < 6 * 60; k++) {
   f.step(1 / 60);

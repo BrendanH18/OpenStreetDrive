@@ -30,7 +30,7 @@ test("explains the source-only v1 to v2 transition using the frozen declarations
   assert.equal(output.status, 0, output.stderr);
   assert.deepEqual(
     JSON.parse(output.stdout)
-      .versions.slice(0, 2)
+      .versions.slice(0, 3)
       .map((suite) => [
         suite.version,
         suite.arena_drives,
@@ -42,6 +42,7 @@ test("explains the source-only v1 to v2 transition using the frozen declarations
     [
       ["v1", 62, 11, 12, 12, 4],
       ["v2", 62, 11, 12, 12, 4],
+      ["v3", 62, 11, 12, 12, 4],
     ],
   );
 });
@@ -107,6 +108,8 @@ function benchReport({ definition = v2, label = definition.version } = {}) {
 }
 
 const statuses = (row) => row.compatibility.map(({ status }) => status);
+// One status per numbered definition in the registry.
+const everySuite = (status) => Object.keys(SUITES).map(() => status);
 const aTape = (report) => ({
   format: "jev-model-recording/1",
   header: {
@@ -143,7 +146,7 @@ test("matches reports and tapes across definitions without relabeling or reading
 test("keeps unavailable evidence apart from declared mismatch and checks repeated labels", () => {
   const old = reviewArtifact({ results: [{ id: "legacy" }] }, SUITES);
   assert.equal(old.declared, "legacy");
-  assert.deepEqual(statuses(old), ["unavailable", "unavailable"]);
+  assert.deepEqual(statuses(old), everySuite("unavailable"));
   assert.deepEqual(old.label_issues, []);
   const legacyManifest = benchReport();
   delete legacyManifest.suite_version;
@@ -192,7 +195,7 @@ test("checks generated and selected membership for custom benchmark manifests", 
     Object.assign(report.manifest.suite, update);
     const review = reviewArtifact(report, SUITES);
     assert.deepEqual(review.manifest_issues, [`manifest.suite.${field}`]);
-    assert.deepEqual(statuses(review), ["unavailable", "unavailable"]);
+    assert.deepEqual(statuses(review), everySuite("unavailable"));
   }
   const partial = benchReport({ label: "custom" });
   Object.assign(partial.manifest.suite, { ids: v2.bench.ids.slice(0, 1), only: true });
@@ -213,7 +216,7 @@ test("matches authored Arena membership and flags a tape result stored under ano
     Object.entries(v2.arena.drives).map(([id, drive]) => [id, { ...drive, challenge: id, suite_version: v2.version }]),
   );
   const arena = { format: "jev-local-recording/1", header: { manifest, suite_version: v2.version }, results };
-  assert.deepEqual(statuses(reviewArtifact(arena, SUITES)), ["matches", "matches"]);
+  assert.deepEqual(statuses(reviewArtifact(arena, SUITES)), everySuite("matches"));
   const altered = structuredClone(arena);
   altered.results["door-zone"].seed++;
   assert.deepEqual(reviewArtifact(altered, SUITES).compatibility[0].fields, ["results.door-zone.authored"]);
@@ -245,8 +248,8 @@ test("checks held-out aggregate manifest metadata without accessing route identi
   const review = reviewArtifact(tape, SUITES);
   assert.equal(review.kind, "held-out");
   assert.equal(review.scope, "manifest-only");
-  assert.deepEqual(statuses(review), ["matches", "matches"]);
-  assert.deepEqual(statuses(reviewArtifact(report, SUITES)), ["matches", "matches"]);
+  assert.deepEqual(statuses(review), everySuite("matches"));
+  assert.deepEqual(statuses(reviewArtifact(report, SUITES)), everySuite("matches"));
   tape.header.manifest.suite.ids = ["private-route-id"];
   const mismatch = reviewArtifact(tape, SUITES);
   assert.deepEqual(mismatch.compatibility[0].fields, ["ids.length", "manifest.suite.generated_ids"]);

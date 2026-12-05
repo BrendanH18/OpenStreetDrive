@@ -17,6 +17,9 @@ import { EMERGENCY_NAMES, FOLLOW_M, isEmergency, isEmergencyVehicle, nearestCall
 // while trying to pull over)
 const PULL_OVER_DETOUR = hooks("pullOverDetour");
 
+// Where the car's front stops short of a pedestrian in its path (CROSSWALK_STOP_M, brain/sensors.js).
+const PEDESTRIAN_SHORT_M = 2;
+
 const EV_FROM = { behind: "behind", ahead: "ahead, the other way", left: "the left", right: "the right" };
 
 // The car has yet to move to the side for an emergency vehicle, and has room to: short of where it stops
@@ -48,6 +51,8 @@ function emergencyClause(snap) {
   const w = Math.max(0, Math.round(e.bumper_to_stop_m));
   if (stillToPullOver(snap))
     return `${lead}. The car has not pulled over yet: pull over ${r1(e.offset_m)} m to the right and stop ${w} m ahead (\`pull_over\`), even from a stop at a red light or a stop sign: it stops again short of the junction.`;
+  if (e.waits)
+    return `${lead}. The car is in the junction waiting to turn across its path: hold still here, out of its way, until it has passed, then turn (\`pull_over\`).`;
   if (e.bumper_to_stop_m < 2)
     return `${lead}. ${pulledOver(snap) ? "The car has pulled over: hold still at the side of the road" : "There is no room to pull over further: hold still here"} until it has passed (\`pull_over\`).`;
   return `${lead}. ${e.clearing ? "The car is too close to the junction ahead to stop short of it, or already in it: clear the junction, then " : ""}${e.clearing ? "pull" : "Pull"} over ${r1(e.offset_m)} m to the right and stop ${w} m ahead (\`pull_over\`).`;
@@ -114,7 +119,9 @@ export default {
   sense: {
     at: "afterRightHook",
     run(world, snap, { p, frontS, lane, visible, executing }) {
-      snap.emergency = emergencyYield(world, p, frontS, lane, visible, snap.intersection, executing);
+      // (held short of a pedestrian in its path, a child after a ball, say, where it stops for them)
+      const hold = snap.pedestrian ? snap.pedestrian.s_route - PEDESTRIAN_SHORT_M : null;
+      snap.emergency = emergencyYield(world, p, frontS, lane, visible, snap.intersection, executing, hold);
       snap.emergency_ahead = emergencyAhead(world, p, frontS);
     },
   },
@@ -172,9 +179,10 @@ export default {
           }),
           ...(PULL_OVER_DETOUR.some((drop) => drop(snap, detour.detour, ev.stop_s_route)) ? { detour: null } : {}),
         },
-        steer: `pull over ${ev.offset_m.toFixed(1)} m to the right`,
-        speed:
-          ev.bumper_to_stop_m > 0.3
+        steer: ev.waits ? "keep to its own side of the street" : `pull over ${ev.offset_m.toFixed(1)} m to the right`,
+        speed: ev.waits
+          ? "hold still in the junction until it has passed"
+          : ev.bumper_to_stop_m > 0.3
             ? `stop at the side of the road${ev.clearing ? ", past the junction" : ""}`
             : "hold still at the side of the road",
       });
@@ -245,6 +253,7 @@ export default {
                 stop_in_m: r1(Math.max(0, e.bumper_to_stop_m)),
                 pull_right_m: r1(e.offset_m),
                 ...(e.clearing ? { clear_junction_first: true } : {}),
+                ...(e.waits ? { hold_in_junction: true } : {}),
               }),
         };
       },
