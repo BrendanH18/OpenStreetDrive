@@ -20,7 +20,9 @@ when it first saw it, and goes on once it has stood still there for 2 s (see
 `static/js/sim/crosswalk.js` and [maps.md](../maps.md#crosswalks)). In a free drive an ambulance or a fire truck
 answers a call now and then, lights flashing and siren wailing (with **Sound** on), coming up
 behind the car, toward it or across the junction ahead; everyone pulls over to the right, clear of
-any junction, and stops until it has gone by (`?emergency=0` turns them off). Buses run their
+any junction, and stops until it has gone by (`?emergency=0` turns them off). A car already in a junction
+clears it first, except one waiting there to turn across the path of one coming the other way (at a left
+turn's wait point): it holds where it is, on its own side of the street, and turns once the vehicle has gone by. Buses run their
 real routes (up to four at a time, `?buses=0` takes them off) and stop at the routes' real stops:
 they signal, pull in to the curb, wait 10 to 25 s with their doors open, signal left and pull out.
 Where the limit is 60 km/h or less, traffic and the driven car coming up behind a bus at a stop

@@ -155,6 +155,7 @@
     "test_emergency_kerb_pullout.mjs": 0.11,
     "test_emergency_late_pull_over.mjs": 0.39,
     "test_emergency_lead.mjs": 0.12,
+    "test_emergency_left_wait.mjs": 0.9,
     "test_emergency_line_stop.mjs": 0.22,
     "test_emergency_nose_to_nose.mjs": 4.7,
     "test_emergency_offset_forecast.mjs": 0.53,

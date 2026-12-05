@@ -6,10 +6,12 @@ import { hooks } from "./features/index.js";
 import { applyLaw } from "./controller.js";
 import { obbOverlap } from "./collision.js";
 import {
+  CALL_M,
   EMERGENCY_NAMES,
   EV_BOX_M,
   FOLLOW_M,
   IN_WAY_M,
+  closestOnPath,
   emergencyLead,
   kerbCars,
   parkedRoom,
@@ -47,6 +49,11 @@ const EV_LATE_S = 1; // a pull-over not begun this long after it was planned has
 const EV_CROSS_M = 12;
 const EV_CLEAR_MPS = 10 / 3.6; // keep moving slowly enough to yield while finishing the lateral move
 const EV_HARD_DECEL = 6;
+// Turning across the path of one coming the other way to clear a junction, the car gets across at up to this speed
+// (the least its call lets it drive at), speeding up at this rate, and needs this long to spare before it comes.
+const EV_TURN_MPS = 2;
+const EV_TURN_ACCEL = 1.5;
+const EV_TURN_MARGIN_S = 2;
 const EV_OVERSHOOT_M = 1.5; // how far a short stop overshoots
 // (standing still this far or more short of its stop, the car pulls over from where it is: see parkedReach)
 const STILL_MPS = 0.3;
@@ -216,6 +223,26 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
       reach,
     };
   }
+  // Waiting in a junction to turn across the path of one coming the other way (at a left turn's wait point,
+  // say), clearing the junction would take the car across the vehicle's path in front of it: on Kitsilano city
+  // snow, seed 1, s1-12 (West 4th Avenue), a car stopped at its wait point turned left in front of a fire truck
+  // 40 m out to clear the junction, and they collided. Unless it has time to get across before the vehicle comes
+  // (at the crawl its call holds it to, with EV_TURN_MARGIN_S to spare), still short of the vehicle's way and slow
+  // enough to stop within what a short stop overshoots, it stops where it is instead, on its own side of the street,
+  // and turns once the vehicle has gone by (`waits`, kept for the call). With time to spare it clears the junction,
+  // as before, and keeps to that while it moves (`across`): one 100 m out, 10 s away, leaves a car crawling to its
+  // turn time to get across (Kitsilano city snow s1-7). Standing still, it is going nowhere: held there (by
+  // oncoming traffic, say) it checks again.
+  if (plan.clearing && call.relation === "ahead" && !(plan.across && v >= STILL_MPS)) {
+    const halt = (v * v) / (2 * EV_FIRM_DECEL);
+    const crossAt = halt <= EV_OVERSHOOT_M ? crossesPath(ev, ego, route, frontS, plan.stop, lane.center) : null;
+    const evWidth = (ev.spec || ego.spec).width;
+    if (crossAt !== null && frontS + halt <= crossAt - (evWidth + ego.spec.width) / 2) {
+      const need = turnTime(v, crossAt - frontS + evWidth / 2 + ego.spec.length) + EV_TURN_MARGIN_S;
+      if (call.eta_s < need) Object.assign(plan, { stop: frontS + halt, clearing: false, tight: true, waits: true });
+      else plan.across = true;
+    }
+  }
   // A pull-over still not begun a second after it was planned (its forward simulations kept rejecting it,
   // say), with less than half the steering distance left, finishes its move within the stop, as one
   // planned short does. With more room the ordinary pursuit still gets over (Kitsilano city rain s1-9,
@@ -282,7 +309,8 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     curb = lane.shift || lane.index + cross >= lane.lanes - 1;
   let offset = across + pullOverOffset(e, e.lanes - 1, ego.spec.width, curb && !lane.shift && free);
   // (beside cars parked close to a narrow lane's line, only as far over as they leave room: sim/emergency.js)
-  if (!free && !across) {
+  if (plan.waits) offset = 0;
+  else if (!free && !across) {
     const mid = route.offsetPointAt(
       Math.max(0, stop - (ego.spec.length - ego.spec.rearOverhang) + ego.spec.length / 2),
       lane.center,
@@ -294,7 +322,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // whenever the stop moves, as when a hold is taken up or let go: a cap worked out for a 4 m run to a child in the
   // road kept a car 0.1 m over for the 5 m it then had to its stop on Kitsilano city s1-3, too little to yield)
   const run = Math.max(0, stop - frontS);
-  if (!lead && !across) {
+  if (!lead && !across && !plan.waits) {
     const still = Math.abs(ego.v) < STILL_MPS && run > STILL_RUN_M && run < (plan.parked?.run ?? 0) - STILL_RUN_M;
     if (!plan.parked || still || plan.parked.held !== held || Math.abs(plan.parked.stop - stop) > STILL_RUN_M) {
       const vMax = Math.min(Math.max(2, plan.speed ?? v), Math.max(EV_CLEAR_MPS, plan.speed ?? v));
@@ -315,6 +343,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     offset_m: lead ? 0 : offset,
     steer_at_stop: !!plan.tight || held,
     ...(held && !lead ? { held: true } : {}),
+    ...(plan.waits && !lead ? { waits: true } : {}),
     // A car already slow or stopped only crawls forward to steer over; the extra steering room
     // must not make it hold its observation speed indefinitely. Slow at the stopping
     // deceleration to a crawl while steering over, even if clearing leaves a longer run.
@@ -325,6 +354,39 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     clearing: plan.clearing,
     lead,
   };
+}
+
+// Seconds for the car to cover `distance` turning across a junction at EV_TURN_MPS, speeding up to it from `v`.
+function turnTime(v, distance) {
+  const v0 = Math.min(Math.max(0, v), EV_TURN_MPS),
+    t1 = (EV_TURN_MPS - v0) / EV_TURN_ACCEL,
+    d1 = ((v0 + EV_TURN_MPS) / 2) * t1;
+  return d1 >= distance
+    ? (Math.sqrt(v0 * v0 + 2 * EV_TURN_ACCEL * distance) - v0) / EV_TURN_ACCEL
+    : t1 + (distance - d1) / EV_TURN_MPS;
+}
+
+// Where the car's front, along its route (at `center`) from `frontS` to `toS`, first crosses the line of emergency
+// vehicle `ev`'s path ahead of its front, from the side the car's front is on now; or null if it does not.
+function crossesPath(ev, ego, route, frontS, toS, center) {
+  const path = ev.path;
+  if (!path?.pts || !ev.spec) return null;
+  const from = path.s + ev.spec.length - ev.spec.rearOverhang,
+    to = Math.min(path.length, path.s + CALL_M + 20);
+  if (!(from < to)) return null;
+  const on = (x, y) => {
+    const q = closestOnPath(path, x, y, from, to);
+    return q && q.s > from + 1e-6 && q.s < to - 1e-6 ? q : null;
+  };
+  const FRONT = ego.spec.length - ego.spec.rearOverhang;
+  const here = on(ego.x + Math.cos(ego.psi) * FRONT, ego.y + Math.sin(ego.psi) * FRONT);
+  if (!here || here.distance > IN_WAY_M) return null;
+  const side = Math.sign(here.lateral);
+  for (let s = frontS; s <= Math.min(toS, route.length); s += 0.5) {
+    const q = on(...route.offsetPointAt(s, center));
+    if (q && q.distance <= IN_WAY_M && Math.sign(q.lateral) !== side) return s;
+  }
+  return null;
 }
 
 // An emergency vehicle with its siren on ahead of the car, going its way along its route, within
