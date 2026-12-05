@@ -17,6 +17,9 @@ import { EMERGENCY_NAMES, FOLLOW_M, isEmergency, isEmergencyVehicle, nearestCall
 // while trying to pull over)
 const PULL_OVER_DETOUR = hooks("pullOverDetour");
 
+// Where the car's front stops short of a pedestrian in its path (CROSSWALK_STOP_M, brain/sensors.js).
+const PEDESTRIAN_SHORT_M = 2;
+
 const EV_FROM = { behind: "behind", ahead: "ahead, the other way", left: "the left", right: "the right" };
 
 // The car has yet to move to the side for an emergency vehicle, and has room to: short of where it stops
@@ -114,7 +117,9 @@ export default {
   sense: {
     at: "afterRightHook",
     run(world, snap, { p, frontS, lane, visible, executing }) {
-      snap.emergency = emergencyYield(world, p, frontS, lane, visible, snap.intersection, executing);
+      // (held short of a pedestrian in its path, a child after a ball, say, where it stops for them)
+      const hold = snap.pedestrian ? snap.pedestrian.s_route - PEDESTRIAN_SHORT_M : null;
+      snap.emergency = emergencyYield(world, p, frontS, lane, visible, snap.intersection, executing, hold);
       snap.emergency_ahead = emergencyAhead(world, p, frontS);
     },
   },
