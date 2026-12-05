@@ -353,6 +353,16 @@ issues and matched regressions across the saved dry city and feature-pair config
     already past that stops and backs off ([regression](scripts/test_van_standoff.mjs)); traffic also
     measures the gap to a vehicle facing it from its front bumper. Jev's tape now arrives on `s1-9`.
     Rules stays 12/12 on bare and city; 5 bare and 10 city drives changed.
+    *Fixed 5 December:* `s1-5`. The tapes no longer replay past the re-route at about 50 s, so the drive
+    was replayed with their answers and Rules where they ran out. The car stood in its lane on Trafalgar
+    Street, not pulled over, and a fire truck squeezed past it. The only line clear of the car is its edge
+    less the truck's half width and margin, and adding that back could round a hair over and reject it
+    (`threadGap`, `sim/emergency.js`). The truck then eased toward a line past the cars parked on the far
+    side, its rear swung toward the car, and it stopped alongside. With both standing still, neither
+    moved until it stood down 20 s later. The gap search now allows the same 1e-9 m as at the road's
+    edges ([regression](scripts/test_emergency_nose_to_nose.mjs)). Rules bare is unchanged and city
+    stays 12/12, with `s1-4`, `s1-7` and `s1-9` changed by the trucks' new lines. The nose-to-nose
+    standing of the report did not recur in any replay or in 176 seeded meetings with an oncoming truck.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed.
