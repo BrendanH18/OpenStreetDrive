@@ -98,6 +98,7 @@
     "test_arena_storage.mjs": 1.5,
     "test_backoff_angled.mjs": 0.09,
     "test_ball_chase.mjs": 4.95,
+    "test_ball_child_standoff.mjs": 0.6,
     "test_ball_competing_stop.mjs": 0.57,
     "test_ball_walk_round.mjs": 0.38,
     "test_bench_history.mjs": 1.65,

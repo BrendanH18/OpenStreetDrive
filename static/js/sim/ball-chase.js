@@ -394,7 +394,7 @@ export class BallChase {
       }
       if (Math.hypot(b.x - ego.x, b.y - ego.y) < SEEN_M) world.ballsSeen = true;
       if (b.phase === "rolling" || b.phase === "stopped") this.roll(b, dt);
-      this.chase(b);
+      this.chase(b, dt);
       this.look(b);
     }
   }
@@ -498,7 +498,7 @@ export class BallChase {
 
   // The child: out after the ball once its time comes, after it into the road, picking it up, and back
   // to the kerb and home with it.
-  chase(b) {
+  chase(b, dt) {
     const world = this.world;
     if (b.childState === "hidden" && b.out !== null && world.t - b.out >= b.delay) {
       const g = b.gap,
@@ -545,9 +545,13 @@ export class BallChase {
       // (back at the kerb: clear of the road)
       if (b.childState === "out" && !ped.crossing && ped.path.length <= 1) b.childState = "clear";
       // (stopped on the way back by a vehicle standing across it, one that braked for them over the gap,
-      // say, and is waiting for them in turn: round the end of its body)
-      else if (b.childState === "out" && ped.crossing?.ballBack && ped.v === 0 && !(ped.pause > 0))
-        walkRound(world, ped);
+      // say, and is waiting for them in turn: once it has held them up BACK_HELD_S, round the end of its
+      // body. Not before: one they picked the ball up beside, their way back leading away from it, does
+      // not hold them up, and a way round it planned the moment they stand still runs along its side)
+      else if (b.childState === "out" && ped.crossing?.ballBack && ped.v === 0 && !(ped.pause > 0)) {
+        ped.backHeld = (ped.backHeld || 0) + dt;
+        if (ped.backHeld >= BACK_HELD_S && walkRound(world, ped)) ped.backHeld = 0;
+      } else ped.backHeld = 0;
       return;
     }
     // (after the ball, wherever it has got to)
@@ -610,8 +614,11 @@ export class BallChase {
 // that way (sim/pedestrians.js `threat` waits short of a stationary body): a vehicle that braked for them
 // and stopped over the gap waits for them as they wait for it. They walk round the nearer end of its body,
 // ROUND_M clear of it (round the other end where that way is blocked by another standing body), then on to
-// the kerb as before. Moving traffic is left to `threat`. At most ROUNDS_MAX times on one way back.
+// the kerb as before; from beside its body, first straight out from its side, since `threat` will not let
+// them brush along it. Moving traffic is left to `threat`. At most ROUNDS_MAX times on one way back, each
+// once a standing vehicle has held them up BACK_HELD_S (`chase`).
 export const ROUND_M = 0.6;
+export const BACK_HELD_S = 1;
 const ROUNDS_MAX = 3;
 export function walkRound(world, ped) {
   const wp = ped.path[0];
@@ -643,6 +650,8 @@ export function walkRound(world, ped) {
     sideT = Math.sign(tv) || -sideP;
   for (const end of [Math.sign(pu) || 1, -(Math.sign(pu) || 1)]) {
     const pts = [world_([end * L, sideP * W])];
+    // (beside its body: out from its side first)
+    if (Math.abs(pu) < L && Math.abs(pv) < W) pts.unshift(world_([pu, sideP * W]));
     if (sideT !== sideP) pts.push(world_([end * L, sideT * W]));
     const legs = [from, ...pts, wp.p];
     let clear = true;
