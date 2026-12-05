@@ -347,6 +347,17 @@ issues and matched regressions across the saved dry city and feature-pair config
     vehicle standing across their way now walks round it after 10 s (`ROUND_ACROSS_S`, `sim/pedestrians.js`;
     [regression](scripts/test_pedestrian_standoff.mjs)). Haiku's tape now gets past it and the drive
     arrives. Rules' bare and city runs are unchanged.
+    *Fixed 5 December:* `s1-3` had two causes. Held short of its pull-over stop by the child, the car was
+    offered a pull-over only to that stop, beyond the child. Beside cars parked at the kerb, the planned
+    offset was also more than the car could steer to and stay clear of them in the short run it had.
+    So the forward simulation rejected the pull-over, and no pull-over was left to choose. A hold short of the stop (a pedestrian in the car's path) now moves
+    the stop back short of them and finishes the sideways move as the car stops. Beside parked cars,
+    the offset is the furthest the controller can reach in the run while keeping the forward
+    simulations' margin (`parkedReach`, `sim/emergency-yield.js`). The audit asks no more than that
+    reach from where the call found the car. A car boxed in by a child in front and parked cars beside
+    it is yielding when it holds still
+    ([regression](scripts/test_emergency_held_pullover.mjs)). Haiku's tape now gets past it and the
+    drive arrives. Rules' bare and city runs stay 12/12.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed.
