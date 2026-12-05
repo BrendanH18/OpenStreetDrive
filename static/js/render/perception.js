@@ -435,7 +435,7 @@ export class PerceptionView {
         ix?.right_on_red?.wait_for?.hidden_by ??
         null;
     const lane = hid
-      ? `${ix.oncoming?.view ? "Oncoming lane" : ix.right_on_red?.wait_for?.hidden_by ? "Street to the left" : "Cross street"} hidden behind a ${hiderName(world, hid)}: wait until it can see`
+      ? `${ix.oncoming?.view?.hidden_by ? "Oncoming lane" : ix.right_on_red?.wait_for?.hidden_by ? "Street to the left" : "Cross street"} hidden behind a ${hiderName(world, hid)}: wait until it can see`
       : null;
     const z = snap.speed_zone;
     const zone = z

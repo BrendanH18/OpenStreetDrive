@@ -339,31 +339,40 @@ function onRoute(distance, headingError) {
 // distance at an easy rate, and a second to react), the car takes the unseen ring as occupied, so it
 // slows as for a stop until the ring comes into view, and goes on if it is then clear. Short of the
 // stop zone only: at the line it has seen what it can, and goes by the traffic it sees, as before.
-const RING_REACTION_S = 1;
+const SIGHT_REACTION_S = 1;
 function ringUnseen(world, look, bumperToLine) {
   const { ego, visibility } = world;
   if (bumperToLine < STOP_ZONE_M) return false;
   const v = Math.max(0, ego.v);
-  if (bumperToLine - 0.5 > (v * v) / (2 * comfort().decel) + v * RING_REACTION_S) return false;
+  if (bumperToLine - 0.5 > (v * v) / (2 * comfort().decel) + v * SIGHT_REACTION_S) return false;
   return !visibility.canSee(ego, ...look);
 }
 
-// If the ring is still hidden where the stop zone starts, be ready to creep when the hold
+// Where the car would be, as an observer, with its front bumper at `frontAt` along its route: on the
+// same line across the lane and at the same angle to it as now.
+function poseAt(world, frontAt, projection) {
+  const { ego, route } = world;
+  const s = Math.max(0, frontAt - (ego.spec.length - ego.spec.rearOverhang));
+  const [x, y] = route.offsetPointAt(s, projection.lateral - route.frameMove(projection.s, s));
+  return { x, y, psi: route.headingAt(s) + wrap(ego.psi - projection.heading) };
+}
+const seesAll = (world, observer, looks) => looks.every((look) => world.visibility.canSee(observer, ...look));
+
+// Coming up to a line the car must look past before it goes on (a roundabout's yield line, the point
+// it waits at to turn left across oncoming traffic), with points beyond it (`looks`) that it must see:
+// if one is still hidden where the stop zone before the line starts, be ready to creep when the hold
 // for limited sight releases there. Approaches already clear at that point can proceed normally.
-function ringApproachSpeed(world, look, lineS, bumperToLine, projection) {
-  const { ego, route, visibility } = world;
+// A speed ceiling, or null. Within the zone the latch (World.sightCrawl, set by the autopilot on a
+// driving step) keeps walking pace up to the line once it has applied there.
+function blindApproachSpeed(world, looks, lineS, bumperToLine, projection) {
+  const { ego, route } = world;
   const inZone = bumperToLine >= 0 && bumperToLine <= STOP_ZONE_M;
-  const crawl = world.roundaboutCrawl;
+  const crawl = world.sightCrawl;
   if (inZone && crawl?.route === route && crawl.lineS === lineS) return PEEK_MPS;
   if (bumperToLine < 0 || bumperToLine > 4 * STOP_ZONE_M) return null;
-  const front = ego.spec.length - ego.spec.rearOverhang;
-  const lookFromS = Math.max(0, lineS - front - STOP_ZONE_M);
-  const lateral = projection.lateral - route.frameMove(projection.s, lookFromS);
-  const [x, y] = route.offsetPointAt(lookFromS, lateral);
-  const psi = route.headingAt(lookFromS) + wrap(ego.psi - projection.heading);
   // The projection can see farther than the driver, for example when glare only affects the ego.
-  const blindNow = inZone && !visibility.canSee(ego, ...look);
-  if (!blindNow && visibility.canSee({ x, y, psi }, ...look)) return null;
+  const blindNow = inZone && !seesAll(world, ego, looks);
+  if (!blindNow && seesAll(world, poseAt(world, lineS - STOP_ZONE_M, projection), looks)) return null;
   const room = Math.max(0, bumperToLine - STOP_ZONE_M);
   return Math.hypot(PEEK_MPS, stopSpeedFor(room, comfort().decel * 0.65));
 }
@@ -380,7 +389,9 @@ function crossingTraffic(world, control, entry, junction, bumperToLine, visibleN
       node = map.nodes.get(edge.to),
       extra = Math.min(4, Math.max(0, bumperToLine) / Math.max(1, ego.v));
     const look = ringLookPoint(rb, node, edge.limit || 8.3);
-    approachSpeed = ringApproachSpeed(world, look, entry.sRoute, bumperToLine, projection);
+    const speed = blindApproachSpeed(world, [look], entry.sRoute, bumperToLine, projection);
+    if (speed !== null)
+      approachSpeed = { speed_mps: speed, s_route: entry.sRoute, bumper_m: bumperToLine, for: "roundabout" };
     crossTraffic =
       ringBusy(rb, node, visibleNpcs, null, extra) ||
       (bumperToLine > 0 && ringJoining(rb, node, visibleNpcs, extra)) ||
@@ -484,15 +495,16 @@ function senseRouteControls(world, snap, p, frontS, visible, visibleNpcs) {
     // (a left turn under an advance green is protected: oncoming traffic is held on its red; and
     // inside the junction once the light has changed, the car clears it as soon as the traffic it can
     // see allows, without waiting to see along the oncoming lanes)
-    const oncoming =
-      leftTurn && turnNow && !advance?.protected
-        ? oncomingYield(
-            world,
-            c,
-            frontS,
-            !(control.type === "signal" && entered && signal !== "green" && directive?.direction !== "go"),
-          )
-        : null;
+    const looks = !(control.type === "signal" && entered && signal !== "green" && directive?.direction !== "go");
+    const turning = leftTurn && turnNow && !advance?.protected;
+    // (how far it sees along the oncoming lanes, by weather, light and buildings: oncomingSight)
+    const blind = turning && looks ? oncomingSight(world, c, frontS, p) : null;
+    const oncoming = turning ? oncomingYield(world, c, frontS, looks, blind) : null;
+    const blindApproach =
+      approachSpeed ??
+      (blind?.speed != null
+        ? { speed_mps: blind.speed, s_route: blind.s_route, bumper_m: blind.s_route - frontS, for: "oncoming" }
+        : null);
     // A junction without a sign that asks nothing of the car right now (it has the right of way,
     // or nothing it gives way to is coming and it can see) does not hide a control further on:
     // a signal just beyond it, say.
@@ -500,6 +512,7 @@ function senseRouteControls(world, snap, p, frontS, visible, visibleNpcs) {
       control.type === "uncontrolled" &&
       (!giveWay || giveWay.go) &&
       !oncoming &&
+      !blindApproach &&
       next &&
       next.sRoute - frontS <= LOOK_AHEAD_CONTROL_M
     )
@@ -550,14 +563,11 @@ function senseRouteControls(world, snap, p, frontS, visible, visibleNpcs) {
       rule: control.type === "uncontrolled" ? control.rule : null,
       priority,
       give_way: giveWay,
-      roundabout: rb
-        ? {
-            exit: snap.nav && snap.nav.next_turn === "roundabout" ? snap.nav.exit : null,
-            ...(approachSpeed !== null ? { approach_speed_mps: approachSpeed } : {}),
-          }
-        : null,
+      roundabout: rb ? { exit: snap.nav && snap.nav.next_turn === "roundabout" ? snap.nav.exit : null } : null,
       cross_traffic_moving: crossTraffic,
       seconds_to_green: c.secondsToGreen && !replacement && !policy && !directive ? c.secondsToGreen(world.t) : null,
+      // (a line the car cannot see past yet, which it comes up to at walking pace: blindApproachSpeed)
+      ...(blindApproach ? { blind_approach: blindApproach } : {}),
     };
     break;
   }
@@ -956,24 +966,120 @@ function pathHit(world, c, frontS, x, y, psi, spec, lane) {
 // Oncoming lanes are those of the streets into the junction heading within 60 deg of straight at the
 // car's approach.
 function oncomingView(world, c, need, sight) {
-  const { ego, route, map } = world;
-  const node = map.edges.get(c.edge)?.to,
-    facing = route.headingAt(c.sRoute) + Math.PI;
+  const { ego } = world;
   let worst = null;
+  for (const { e, lane } of oncomingLanes(world, c)) {
+    const far = JUNCTION_BOX_M / 2 + (e.limit || 13.9) * weather.speed * need;
+    const seen = sight.laneSight(world, ego, lane, JUNCTION_BOX_M / 2, far);
+    if (!seen || (worst && worst.sight_m <= seen.sight_m)) continue;
+    const L = lane.cum[lane.cum.length - 1];
+    worst = { ...seen, lane, heading: headingAt(lane.pts, lane.cum, Math.max(0, L - seen.back)) };
+  }
+  return worst;
+}
+
+// The lanes of the streets into the junction at control `c` heading within 60 deg of straight at the
+// car's approach, with their edges: the oncoming lanes a left turn crosses.
+function oncomingLanes(world, c) {
+  const { route, map } = world;
+  const node = map.edges.get(c.edge)?.to,
+    facing = route.headingAt(c.sRoute) + Math.PI,
+    out = [];
   for (const id of map.inn.get(node) || []) {
     const e = map.edges.get(id);
     if (id === c.edge || Math.abs(wrap(map.headingIn(id) - facing)) > ONCOMING_CONE) continue;
-    const far = JUNCTION_BOX_M / 2 + (e.limit || 13.9) * weather.speed * need;
     for (let idx = 0; idx < e.lanes; idx++) {
       const lane = map.lane(id, idx);
-      if (!lane) continue;
-      const seen = sight.laneSight(world, ego, lane, JUNCTION_BOX_M / 2, far);
-      if (!seen || (worst && worst.sight_m <= seen.sight_m)) continue;
-      const L = lane.cum[lane.cum.length - 1];
-      worst = { ...seen, lane, heading: headingAt(lane.pts, lane.cum, Math.max(0, L - seen.back)) };
+      if (lane) out.push({ e, lane });
     }
   }
-  return worst;
+  return out;
+}
+
+// The point `back` metres back along `lane` from its end at the junction (straight on beyond its start).
+function alongLane(lane, back) {
+  const L = lane.cum[lane.cum.length - 1];
+  if (back <= L) return pointAt(lane.pts, lane.cum, L - back);
+  const h = headingAt(lane.pts, lane.cum, 0),
+    [x, y] = lane.pts[0];
+  return [x - Math.cos(h) * (back - L), y - Math.sin(h) * (back - L)];
+}
+
+// Turning left across oncoming traffic, the car must see along each oncoming lane as far as a vehicle
+// it would wait for can be: one at that street's speed (its limit, slowed for the weather) due at the
+// junction before the car, setting off from its wait point at walking pace, would clear the turn (the
+// time `oncomingYield` holds a vehicle it sees to). That look point on each lane is the left turn's
+// `ringLookPoint`, no further from where the car looks from than it ever sees (80 m in clear daylight),
+// so only fog, rain, snow, darkness or a building can hide it. As at a roundabout the car cannot see
+// round: within stopping distance of the wait point (its stopping distance at an easy rate, and a
+// second to react), and short of the stop zone before it, a lane it cannot see along, now or from
+// where that zone starts, is not an empty one: it slows as for a vehicle coming (`hold`); and if the lane is still
+// hidden where the stop zone starts it creeps up to the wait point (`speed`, `blindApproachSpeed`). At
+// the wait point it has seen what it can, and turns once nothing it can see is coming. In 28 m of fog no
+// gap in 11 m/s traffic can be checked; what that leaves is the risk a driver who could see would take.
+// Null when there is no oncoming lane, or the car has passed the wait point; else { s_route (where its
+// front bumper waits), path_s, need_s, hold, speed, lane, sight_m (how far along that lane it sees,
+// from the junction, when it holds) }.
+function oncomingSight(world, c, frontS, projection) {
+  const { ego } = world;
+  const lanes = oncomingLanes(world, c);
+  let path = null;
+  for (const { lane } of lanes) {
+    const L = lane.cum[lane.cum.length - 1],
+      [x, y] = lane.pts[lane.pts.length - 1];
+    const hit = pathHit(world, c, c.sRoute, x, y, headingAt(lane.pts, lane.cum, L), CAR, lane);
+    if (hit !== null && (path === null || hit < path)) path = hit;
+  }
+  if (path === null) return null;
+  const waitS = path - ONCOMING_STOP_M,
+    bumperToWait = waitS - frontS;
+  if (bumperToWait < 0) return null;
+  const need =
+    clearTime(PEEK_MPS, c.sJunction + CLEAR_PAST_M + ego.spec.length - waitS, TURN_MPS, world, waitS) + GAP_MARGIN_S;
+  const from = poseAt(world, waitS - STOP_ZONE_M, projection);
+  const looks = lanes.map(({ e, lane }) => {
+    let back = JUNCTION_BOX_M / 2 + (e.limit || 13.9) * weather.speed * need;
+    const reach = (b) => {
+      const [x, y] = alongLane(lane, b);
+      return Math.hypot(x - from.x, y - from.y) <= DAYLIGHT_RANGE_M - 1;
+    };
+    // (no further than it ever sees from where the stop zone starts, nor from nearer)
+    if (!reach(back)) {
+      let near = JUNCTION_BOX_M / 2;
+      for (let k = 0; k < 16; k++) {
+        const mid = (near + back) / 2;
+        if (reach(mid)) near = mid;
+        else back = mid;
+      }
+      back = near;
+    }
+    return { lane, back, at: alongLane(lane, back) };
+  });
+  const points = looks.map(({ at }) => at);
+  const v = Math.max(0, ego.v);
+  const hold =
+    bumperToWait >= STOP_ZONE_M &&
+    bumperToWait - 0.5 <= (v * v) / (2 * comfort().decel) + v * SIGHT_REACTION_S &&
+    !seesAll(world, ego, points) &&
+    !seesAll(world, from, points);
+  const speed = blindApproachSpeed(world, points, waitS, bumperToWait, projection);
+  if (!hold && speed === null) return null;
+  // (when it holds: the lane it sees least of, and how far along it, from the junction)
+  let lane = null,
+    sight = Infinity;
+  if (hold)
+    for (const look of looks) {
+      if (world.visibility.canSee(ego, ...look.at)) continue;
+      let near = 0,
+        far = look.back;
+      for (let k = 0; k < 12; k++) {
+        const mid = (near + far) / 2;
+        if (world.visibility.canSee(ego, ...alongLane(look.lane, mid))) near = mid;
+        else far = mid;
+      }
+      if (near < sight) [lane, sight] = [look.lane, near];
+    }
+  return { s_route: waitS, path_s: path, need_s: need, hold, speed, lane, sight_m: hold ? sight : null };
 }
 
 // Turning left at a signal: the oncoming vehicle the car must wait for, or null when there is none
@@ -984,7 +1090,7 @@ function oncomingView(world, c, need, sight) {
 // conflicting vehicle's line of travel (so a car in a far lane is waited for short of the near
 // lane too). Only vehicles the car can see count; with hidden traffic (a registered feature's
 // trafficSight), what it cannot see along an oncoming lane holds it too (`id` null, `view`).
-function oncomingYield(world, c, frontS, look = true) {
+function oncomingYield(world, c, frontS, look = true, blind = null) {
   const { ego, route } = world;
   const centre = route.pointAt(c.sJunction);
   const toClear = c.sJunction + CLEAR_PAST_M + ego.spec.length - frontS;
@@ -1063,6 +1169,18 @@ function oncomingYield(world, c, frontS, look = true) {
       else best.view = hidden;
     }
   }
+  // Fog, rain, snow, darkness or a building (oncomingSight): a lane it cannot see far enough along
+  // holds it at the wait point, as a vehicle coming would, until it is in the stop zone before it.
+  if (blind?.hold && (!best || blind.s_route < best.yield_s_route))
+    best = {
+      id: null,
+      eta_s: null,
+      need_s: blind.need_s,
+      yield_s_route: blind.s_route,
+      bumper_to_yield_m: blind.s_route - frontS,
+      view: { hidden_by: null, sight_m: blind.sight_m, lane: blind.lane.idx },
+      path_s: blind.path_s,
+    };
   // too late to stop short of its path (not just of the wait point): carry on through
   if (
     !best ||
@@ -1773,11 +1891,12 @@ export function desiredSpeed(snap) {
       v = vy;
       reasons.push(i.cross_traffic_moving ? "yield to roundabout traffic" : "roundabout");
     }
-    const approachSpeed = i.roundabout?.approach_speed_mps;
-    if (approachSpeed !== undefined && approachSpeed < v) {
-      v = approachSpeed;
-      reasons.push("limited roundabout visibility");
-    }
+  }
+  // (a line it cannot see past yet: a roundabout's yield line, the wait point of a left turn)
+  const blind = i?.blind_approach;
+  if (blind && blind.speed_mps < v) {
+    v = blind.speed_mps;
+    reasons.push(blind.for === "roundabout" ? "limited roundabout visibility" : "limited view of oncoming traffic");
   }
   if (i?.oncoming) {
     const room = i.oncoming.bumper_to_yield_m;

@@ -169,6 +169,7 @@
     "test_feature_exit.mjs": 0.91,
     "test_feature_registry.mjs": 4.65,
     "test_fog_approach_speed.mjs": 2.01,
+    "test_fog_unprotected_left.mjs": 4.3,
     "test_follower_stop.mjs": 0.14,
     "test_following_challenges.mjs": 6.71,
     "test_following_integration.mjs": 0.25,

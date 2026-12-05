@@ -294,7 +294,9 @@ export function toJevState(snap, candidates, meta = {}, style = DEFAULT_STYLE) {
     }
     if (i.oncoming) {
       const o = i.oncoming,
-        hidden = o.view ? { lane_hidden_by: o.view.hidden_by, sees_lane_m: r1(o.view.sight_m) } : {};
+        hidden = o.view
+          ? { ...(o.view.hidden_by ? { lane_hidden_by: o.view.hidden_by } : {}), sees_lane_m: r1(o.view.sight_m) }
+          : {};
       state.intersection.oncoming =
         o.id === null
           ? { ...hidden, needed_s: r1(o.need_s), wait_in_m: r1(Math.max(0, o.bumper_to_yield_m)), yield: true }
@@ -729,6 +731,10 @@ function giveWayClause(i, lead, who) {
 function oncomingClause(i) {
   const o = i.oncoming,
     w = Math.max(0, Math.round(o.bumper_to_yield_m));
+  // (fog, rain, snow, darkness or a building limit how far the car sees along it, brain/sensors.js
+  // oncomingSight: it holds only short of the stop zone before the wait point)
+  if (o.id === null && !o.view.hidden_by)
+    return `The car turns ${i.turn === "uturn" ? "around" : "left"} here and oncoming traffic has the right of way, but the car can see only ${Math.round(o.view.sight_m)} m along the oncoming lane, not far enough to know nothing is coming that it could not turn in front of. Slow down to come up to the point ${w} m ahead, short of oncoming traffic's path, at walking pace (\`stop_for_oncoming\`), and turn from there only once nothing it can see is coming.`;
   // (hidden traffic: a vehicle hides an oncoming lane, sim/hidden-traffic.js)
   if (o.id === null)
     return `The car turns ${i.turn === "uturn" ? "around" : "left"} here and oncoming traffic has the right of way, but \`${o.view.hidden_by}\` hides the oncoming lane beyond ${Math.round(o.view.sight_m)} m, so the car cannot see whether anything is coming through in it. ${w < 2 ? "Hold still until it can see that the lane is clear." : `Slow down and wait ${w} m ahead, short of oncoming traffic's path, until it can see that the lane is clear (\`stop_for_oncoming\`).`}`;

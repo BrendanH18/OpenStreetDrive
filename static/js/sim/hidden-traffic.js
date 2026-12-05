@@ -170,7 +170,7 @@ export function trafficNotice(world, snap) {
   const i = world.hazards ? snap?.intersection : null;
   if (!i) return null;
   const name = (id) => `THE ${hiderName(world, id).toUpperCase()}`;
-  if (i.oncoming && i.oncoming.id === null)
+  if (i.oncoming && i.oncoming.id === null && i.oncoming.view?.hidden_by)
     return {
       key: `left:${i.id}`,
       text: `${name(i.oncoming.view.hidden_by)} HIDES THE ONCOMING LANE · WAIT UNTIL YOU CAN SEE`,
