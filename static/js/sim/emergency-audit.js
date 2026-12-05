@@ -288,8 +288,15 @@ export function auditEmergency(world, road) {
     // 8 m it had when the call came. (A longer run left asks more of it than the call did.)
     if (rec.runEnd !== undefined && routeFront !== null) {
       const left = rec.runEnd - routeFront;
-      if (walker && walker.distance - AUDIT_EV_PED_SHORT_M < left) rec.heldShort = true;
-      else if (rec.heldShort) {
+      if (walker && walker.distance - AUDIT_EV_PED_SHORT_M < left) {
+        // (one stepping in after the call shortens the run then: no further over than the car can get in that)
+        if (!rec.heldShort) {
+          const v = Math.max(0, ego.v);
+          const reach = reachIn(Math.max(0, walker.distance - AUDIT_EV_PED_SHORT_M), v);
+          if (Number.isFinite(reach)) rec.reach = Math.min(rec.reach, reach);
+        }
+        rec.heldShort = true;
+      } else if (rec.heldShort) {
         delete rec.heldShort;
         const v = Math.max(0, ego.v);
         const reach = reachIn(Math.max(0, left, (v * v) / (2 * AUDIT_EV_RUN_DECEL)), v);

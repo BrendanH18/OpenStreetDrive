@@ -284,6 +284,27 @@ console.log("✓ beside parked cars the car pulls over as far as it can get clea
 console.log("✓ a car that does not pull over at all still fails to yield");
 
 {
+  // The call comes with nothing in the road, then a child steps in 5.5 m ahead and the ambulance draws level while
+  // they still hold the car: the audit asks no more than the car can get clear of the parked cars in the run the
+  // child leaves it, as the pull-over is then planned to.
+  const { world, ev } = setup({ room: 9, v: 0, tight: false });
+  world.t = 10;
+  auditEmergency(world, world.roadInfo());
+  const called = world.evCalls.get(ev.id).reach;
+  const child = new Vehicle(world.ego.x + FRONT + 5.5, -1.6, -Math.PI / 2, 0, PED);
+  Object.assign(child, { id: "kid_ball_6", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
+  world.crowd.list = [child];
+  world.t = 11;
+  auditEmergency(world, world.roadInfo());
+  const reach = world.evCalls.get(ev.id).reach;
+  assert.equal(reach < called - 0.05, true, `the reach drops for the shorter run (${called} -> ${reach})`);
+  world.ego.y = -1.6 - (reach - 0.08);
+  world.t = 15;
+  assert.equal(drawLevel(world, ev), 0, `${(reach - 0.08).toFixed(2)} m over, held by the child, is pulled over`);
+}
+console.log("✓ held by a child who steps in after the call, the audit asks only for the reach in the run left");
+
+{
   // Held short of its stop by a child standing in the road 6 m ahead (no cars parked): the pull-over stops short
   // of them, finishing its move as it stops, and moves the car right, not on toward the child.
   const { world, ev } = setup({ gap: null, room: 9, tight: false });

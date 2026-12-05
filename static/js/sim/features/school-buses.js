@@ -58,11 +58,14 @@ const AUDIT_SCHOOL_MOVING_MPS = 1;
 // Coming up to a signal to turn, from this far before its line, a school bus checks its turn's sweep
 // against the vehicles at the line of another of the signal's approaches (their fronts up to this far
 // past it), or coming up to it (up to this far short of it), each taken where it stops: this far short
-// of the line, or where it stands (see waitAtCorner).
+// of the line, or where it stands (see waitAtCorner). One standing still (slower than CORNER_STILL_MPS) more
+// than CORNER_STILL_M short of its line is not coming up to it: it is taken where it stands.
 const CORNER_LOOK_M = 40;
 const CORNER_PAST_LINE_M = 1.5;
 const CORNER_COMING_M = 30;
 const CORNER_SHORT_M = 1;
+const CORNER_STILL_MPS = 0.3;
+const CORNER_STILL_M = 8;
 
 // Whether a long vehicle following its path through the turn out of `cur` (one of its path's edges)
 // would sweep its body over one of `bodies` beyond the corner: rolled on its own model from where it is
@@ -357,7 +360,8 @@ class SchoolBuses {
         L = at.lane.cum[at.lane.cum.length - 1],
         toItsLine = (oe.control.s_line * L) / Math.max(1, oe.length) - (at.s + os.length - os.rearOverhang);
       if (toItsLine < -CORNER_PAST_LINE_M || toItsLine > CORNER_COMING_M) continue;
-      const d = Math.max(0, toItsLine - CORNER_SHORT_M),
+      const still = Math.abs(o.v) < CORNER_STILL_MPS && toItsLine > CORNER_STILL_M,
+        d = still ? 0 : Math.max(0, toItsLine - CORNER_SHORT_M),
         b = o.obb(),
         h = headingAt(at.lane.pts, at.lane.cum, Math.min(L, at.s + d));
       const body = { ...b, center: [b.center[0] + Math.cos(h) * d, b.center[1] + Math.sin(h) * d] };

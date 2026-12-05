@@ -12,7 +12,7 @@
 import assert from "./safe_assert.mjs";
 import fs from "node:fs";
 globalThis.document = { querySelector: () => null };
-const { MapData, projectPoint } = await import("../static/js/map/mapdata.js");
+const { MapData, headingAt, pointAt, projectPoint } = await import("../static/js/map/mapdata.js");
 const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, SCHOOL_BUS } = await import("../static/js/sim/vehicle.js");
@@ -43,12 +43,20 @@ const FRONT = SCHOOL_BUS.length - SCHOOL_BUS.rearOverhang;
 // (where the car stood, rear axle, 1.3 m short of its line)
 const AT_LINE = { x: -341.54, y: -92.22, psi: -1.58 };
 
-function drive({ weather = "rain", ego = true, coming = false, leaveAt = Infinity, until = 40 } = {}) {
+// (25 m further back up e553, standing still: held there, not coming up to the line)
+const SHORT = (() => {
+  const cl = map.lane("e553", 0),
+    s = projectPoint(cl.pts, cl.cum, [AT_LINE.x, AT_LINE.y]).s - 25;
+  const [x, y] = pointAt(cl.pts, cl.cum, s);
+  return { x, y, psi: headingAt(cl.pts, cl.cum, s) };
+})();
+
+function drive({ weather = "rain", ego = true, egoAt = AT_LINE, coming = false, leaveAt = Infinity, until = 40 } = {}) {
   setWeather(weather);
   const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
   world.t = T0 - 9;
   // (the car at its line, or out of the way where the fleet still keeps the bus)
-  Object.assign(world.ego, ego ? { ...AT_LINE, v: 0 } : { x: -341.5, y: -40, psi: Math.PI / 2, v: 0 });
+  Object.assign(world.ego, ego ? { ...egoAt, v: 0 } : { x: -341.5, y: -40, psi: Math.PI / 2, v: 0 });
   const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 3 });
   fleet.nextPull = fleet.nextPark = Infinity;
   const lane = map.lane("e246", 1),
@@ -130,4 +138,14 @@ console.log("✓ a school bus waits at its line while its turn would sweep over 
   assert.equal(r.turned, null, "it does not turn while that car stands there");
 }
 console.log("✓ and for a car coming up to stop at that line");
+
+// The car standing still well short of its line (held there, say), clear of the bus's sweep: the bus
+// does not wait for it as if it stood at the line, and turns on its green.
+{
+  const r = drive({ egoAt: SHORT, until: 25 });
+  assert.equal(r.touched, false, "the bus never touches the car");
+  assert.ok(r.turned !== null, "the bus turns into e552");
+  assert.ok(r.stoodNearLine < 0.5, `it does not wait at its line: ${r.stoodNearLine.toFixed(1)} s`);
+}
+console.log("✓ and not for a car standing still well short of its line");
 process.exit(0);
