@@ -91,7 +91,11 @@ export function threadGap(edge, laneIdx, spec, preferred, spans) {
   // where everyone else pulls over)
   const lo = edge.asphalt[0] - centre + spec.width / 2 + 0.2,
     hi = edge.lane_offsets[edge.lanes - 1] + edge.lane_width / 2 - centre - spec.width / 2;
-  const fits = (c) => c >= lo - 1e-9 && c <= hi + 1e-9 && spans.every(([a, b]) => c + half <= a || c - half >= b);
+  // (a line just clear of a span is that span's edge less `half`, and adding `half` back can come out a
+  // bit over the edge: the same tolerance as the road's edges, or the line is lost now and then, and a
+  // truck standing beside the car stays stopped until it stands down; Kitsilano city s1-5)
+  const fits = (c) =>
+    c >= lo - 1e-9 && c <= hi + 1e-9 && spans.every(([a, b]) => c + half <= a + 1e-9 || c - half >= b - 1e-9);
   if (fits(preferred)) return preferred;
   let best = null;
   let distance = Infinity;
