@@ -139,8 +139,8 @@ export function passTime(d, v, driver = null) {
 }
 
 // When vehicle `n`'s front, coming the other way, reaches the end of the way round van `d` (seconds;
-// 0 when it is already there), or null when it is not coming: already past, going elsewhere, or
-// standing still beyond it. Along the street, by where it is; at the junction ahead, by its indicator:
+// 0 when it is already there, or when it waits short of it for someone going round: oncomingHold), or
+// null when it is not coming: already past, going elsewhere, or standing still beyond it. Along the street, by where it is; at the junction ahead, by its indicator:
 // one coming up to the junction whose indicator (or none, going straight on) points into the
 // oncoming lane.
 export function arrival(map, d, n, by = 0) {
@@ -154,6 +154,8 @@ export function arrival(map, d, n, by = 0) {
       rear = on.s + ns.rearOverhang;
     if (rear < d.detour.from) return null;
     if (front <= d.detour.to) return 0;
+    // (one waiting short of the way round for someone going round it goes as soon as it is free)
+    if (n.vanHeld === d.id) return 0;
     if (n.v < STANDING_MPS) return null;
     return (front - d.detour.to) / n.v;
   }
@@ -205,6 +207,26 @@ export function wayRound(world, d, frontS, v, others, sight = null, driver = nul
     sees_far_enough: seen,
     ...(d.truck ? { crew } : {}),
   };
+}
+
+// Someone going round van `d` now, who has the oncoming lane to itself until it is back in its own
+// lane: its front along the way round, and either committed to it (traffic that has started round,
+// `vanGo`, sim/double-parked-traffic.js) or, the driven car, across the centre line. Or null.
+// Whoever comes the other way gives way to it (traffic: sim/double-parked-traffic.js oncomingHold),
+// so that the two never stop nose to nose, each waiting for the other.
+export function goingRound(world, d) {
+  const e = world.map.edges.get(d.edge),
+    lane = e.lane_offsets?.[0] ?? e.lane_width / 2;
+  for (const n of [world.ego, ...(world.npcs || [])]) {
+    if (!n || n.rail || isVan(n) || Math.abs(n.x - d.x) > 60 || Math.abs(n.y - d.y) > 60) continue;
+    const on = onStreet(e, n);
+    if (!on?.same) continue;
+    const ns = n.spec || CAR,
+      front = on.s + ns.length - ns.rearOverhang;
+    if (front < d.detour.from || front > d.detour.to) continue;
+    if (n.vanGo === d.id || (n === world.ego && on.lateral < lane - 1)) return n;
+  }
+  return null;
 }
 
 // Someone waiting behind van `d` ahead of a driver whose front is `frontS` along its street: in the

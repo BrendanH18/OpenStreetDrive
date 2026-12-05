@@ -347,6 +347,12 @@ issues and matched regressions across the saved dry city and feature-pair config
     vehicle standing across their way now walks round it after 10 s (`ROUND_ACROSS_S`, `sim/pedestrians.js`;
     [regression](scripts/test_pedestrian_standoff.mjs)). Haiku's tape now gets past it and the drive
     arrives. Rules' bare and city runs are unchanged.
+    *Fixed 5 December:* `s1-9` was a stand-off too. A car turned in at the junction ahead after another
+    had started round the van; the two stopped face to face, backed off together and came on again.
+    Traffic coming the other way now waits short of the way round while someone goes round, and one
+    already past that stops and backs off ([regression](scripts/test_van_standoff.mjs)); traffic also
+    measures the gap to a vehicle facing it from its front bumper. Jev's tape now arrives on `s1-9`.
+    Rules stays 12/12 on bare and city; 5 bare and 10 city drives changed.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed.

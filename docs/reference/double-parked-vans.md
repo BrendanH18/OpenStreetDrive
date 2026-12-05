@@ -12,8 +12,15 @@ that at 1.5 m/s^2. It goes round once its front is within 30 m of the van, nobod
 is ahead of it, and the way is clear (`wayRound`): nobody coming the other way, along the street or coming
 up to the junction ahead with its indicator (or none, going straight on) pointing into the oncoming lane,
 would reach the end of the way round sooner than 2 s after the driver, going round at 20 km/h and pulling
-away at 1.5 m/s^2, has its front there; one standing still beyond it, or already past, is no matter. Once
-it has started across it carries on round. A traffic driver closer to the van than 1.5 m past where it
+away at 1.5 m/s^2, has its front there; one standing still beyond it, or already past, is no matter,
+unless it is waiting for someone going round. Once it has started across it carries on round, and has the
+oncoming lane to itself until it is back in its lane (`goingRound`: traffic that has started round, or the
+car across the centre line): traffic coming the other way, one that turned in at the junction ahead after
+it had started, say, stops 2 m short of the end of the way round, or, already past that, as soon as it can
+at 3 m/s^2, and keeps its turn there until it moves off, so the next waiting behind the van counts it as
+coming. Stopped nose to nose, the usual backing off takes the one coming the other way back, and it stays
+put while the other gets round, so the two never wait for each other for good (Kitsilano city dry `s1-9`,
+3 December; [regression](../../scripts/test_van_standoff.mjs)). A traffic driver closer to the van than 1.5 m past where it
 would wait is too close to pull out round it, and waits for the van to leave. The cars parked along the way round,
 at either curb, stay put (no door opens, nobody pulls out) while the van is there. Traffic and cyclists all
 do; a cyclist riding the empty parking lane goes by on the right; emergency vehicles are not routed round
