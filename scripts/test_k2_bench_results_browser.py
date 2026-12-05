@@ -24,10 +24,29 @@ OLD = "20261110-190259-rules"
 PAID = "20261203-233248-jev"
 
 
+def choose(page, select, name):
+    """Choose saved run `name` in one of the page's two lists, once the list has loaded. The lists hold the
+    newest 30 runs, which newer committed runs can push these out of: the run joins the list first, as one
+    opened by a link does (chooseRun, static/js/bench/main.js)."""
+    page.wait_for_function(
+        "select => document.querySelector(select).options.length > 1", arg=select, timeout=TIMEOUT_MS
+    )
+    page.evaluate(
+        """([select, name]) => {
+          const list = document.querySelector(select);
+          if ([...list.options].some((option) => option.value === name)) return;
+          const option = document.createElement("option");
+          option.value = option.textContent = name;
+          list.append(option);
+        }""",
+        [select, name],
+    )
+    page.locator(select).select_option(name)
+
+
 def check_bench(page, url):
     page.goto(url + "/bench")
-    expect(page.locator(f'#saved-run option[value="{SHOWN}"]')).to_be_attached(timeout=TIMEOUT_MS)
-    page.locator("#saved-run").select_option(SHOWN)
+    choose(page, "#saved-run", SHOWN)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {SHOWN}", timeout=TIMEOUT_MS)
     expect(page.locator("#bench-conditions")).to_contain_text("cautious · city · dry · seed 1 · 12 routes")
     expect(page.locator("#bench-heldout")).to_be_hidden()
@@ -63,7 +82,7 @@ def check_bench(page, url):
     # The per-route comparison with the Rules run, and its filter.
     page.locator("#bench-search").fill("")
     expect(page.locator("#bench-changed")).to_be_disabled()
-    page.locator("#compare").select_option(COMPARED)
+    choose(page, "#compare", COMPARED)
     expect(page.locator('#results thead button[data-sort="compared"]')).to_be_visible(timeout=TIMEOUT_MS)
     expect(page.locator("#results tbody")).to_contain_text("was PASS")
     # The note counts the moved verdicts and summarizes mean score delta; a card's change shows the compared run's value on hover.
@@ -103,7 +122,7 @@ def check_bench(page, url):
     # A reload keeps the view; "/" focuses the search; the newest matching run is one click away.
     page.reload()
     expect(page.locator("#bench-changed")).to_be_checked(timeout=TIMEOUT_MS)
-    page.locator("#saved-run").select_option(SHOWN)
+    choose(page, "#saved-run", SHOWN)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {SHOWN}", timeout=TIMEOUT_MS)
     page.locator("body").click(position={"x": 5, "y": 5})
     page.keyboard.press("/")
@@ -167,11 +186,11 @@ def check_bench_tools(page, url):
     page.locator("#brain").select_option("rules")
     expect(page.locator("#bench-cost")).to_be_hidden()
     expect(page.locator("#bench-earlier")).to_be_hidden()
-    page.locator("#saved-run").select_option(REPEATED)
+    choose(page, "#saved-run", REPEATED)
     expect(page.locator("#bench-earlier")).to_contain_text(
         " saved runs of rules under these conditions", timeout=TIMEOUT_MS
     )
-    page.locator("#saved-run").select_option(SHOWN)
+    choose(page, "#saved-run", SHOWN)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {SHOWN}", timeout=TIMEOUT_MS)
 
     # The table and the command go to the clipboard, and the form takes the run's settings.

@@ -724,7 +724,7 @@ feature has at that stage.
 | `streetcars` | 2 | 5 |  | 3 | 6 | 2 | 5 |  | 1 |  | 2 |  |
 | `trains` | 2 | 5 |  | 4 | 6 | 2 | 3 |  | 1 |  | 3 |  |
 | `collection` | 1 | 1 |  |  | 1 |  | 3 |  | 2 | 1 | 1 |  |
-| `vans` | 2 | 7 |  | 4 | 6 | 3 | 4 |  | 1 | 1 | 5 |  |
+| `vans` | 2 | 7 |  | 4 | 6 | 3 | 5 |  | 1 | 1 | 5 |  |
 | `roadside` | 2 | 5 |  | 2 | 6 | 1 | 1 |  |  | 1 | 4 |  |
 | `followingDistance` |  | 2 |  | 1 | 3 |  | 2 |  |  | 1 | 2 |  |
 | `redTurnSigns` |  |  | 2 |  | 2 |  |  | 1 |  |  |  |  |

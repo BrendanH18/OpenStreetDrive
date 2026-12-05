@@ -154,8 +154,9 @@ export function arrival(map, d, n, by = 0) {
       rear = on.s + ns.rearOverhang;
     if (rear < d.detour.from) return null;
     if (front <= d.detour.to) return 0;
-    // (one waiting short of the way round for someone going round it goes as soon as it is free)
-    if (n.vanHeld === d.id) return 0;
+    // (one waiting short of the way round for someone going round it goes as soon as it is free; a way
+    // with no van, round a cyclist say, has no id)
+    if (d.id != null && n.vanHeld === d.id) return 0;
     if (n.v < STANDING_MPS) return null;
     return (front - d.detour.to) / n.v;
   }
