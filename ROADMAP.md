@@ -363,6 +363,15 @@ issues and matched regressions across the saved dry city and feature-pair config
     edges ([regression](scripts/test_emergency_nose_to_nose.mjs)). Rules bare is unchanged and city
     stays 12/12, with `s1-4`, `s1-7` and `s1-9` changed by the trucks' new lines. The nose-to-nose
     standing of the report did not recur in any replay or in 176 seeded meetings with an oncoming truck.
+    *Fixed 5 December:* Rules then timed out on city rain `s1-5` with this fix and the fog left-turn fix
+    together, which moved the car's arrival at Trafalgar Street. The car stood at its red line to turn
+    left when a school bus, on its green, turned right into the car's street. Its nose swung over the
+    car's lane, and the bus stopped in the junction short of the car. On the car's green the bus hid
+    the oncoming lane, so the car held. The fire truck pulled up beside the car nose to the bus, and
+    none of the three moved again. A school bus now waits at its own line on a green while its turn
+    would sweep over a vehicle standing at, or coming up to, the line of another of the signal's
+    approaches, and turns once that vehicle has gone (`waitAtCorner`, `sim/features/school-buses.js`;
+    [regression](scripts/test_school_bus_signal_corner.mjs)).
     *Fixed 5 December:* `s1-3` had two causes. Held short of its pull-over stop by the child, the car was
     offered a pull-over only to that stop, beyond the child. Beside cars parked at the kerb, the planned
     offset was also more than the car could steer to and stay clear of them in the short run it had.
