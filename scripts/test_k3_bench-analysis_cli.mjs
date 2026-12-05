@@ -225,12 +225,13 @@ assert.ok(
   !savedRunMarkdown(asHeldout(savedRun("20261203-233248-jev")), { scoreBreakdown: true }).includes("Costliest"),
 );
 
-// bench_baseline.mjs --markdown: a committed run is its own newest baseline.
-const baseline = tool(BENCH_BASELINE, "--check", "--markdown", rules);
+// bench_baseline.mjs --markdown: a committed run is its own newest baseline (the newest Kitsilano city dry run
+// of Rules; a newer one under those conditions takes its place here).
+const baseline = tool(BENCH_BASELINE, "--check", "--markdown", savedPath("20261205-222905-rules"));
 assert.equal(baseline.status, 0, baseline.stderr);
 assert.match(
   baseline.stdout,
-  /^\| Baseline \| Engine \| Identical \|[^\n]*\n[^\n]*\n\| 20261127-090850-rules\.json \|[^|]*\| 12 \| 0 \|/,
+  /^\| Baseline \| Engine \| Identical \|[^\n]*\n[^\n]*\n\| 20261205-222905-rules\.json \|[^|]*\| 12 \| 0 \|/,
 );
 
 // 65-67. bench_selection.mjs: --match, --order (longest/shortest), routeSelectionSummary
