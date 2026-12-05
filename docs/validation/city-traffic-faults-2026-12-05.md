@@ -27,6 +27,13 @@ regression: `test_van_standoff`, `test_emergency_nose_to_nose`, `test_emergency_
 5), `test_fog_unprotected_left`, `test_ball_child_standoff`, `test_emergency_left_wait` and
 `test_school_bus_signal_corner` (all `scripts/*.mjs`).
 
+Two review fixes followed in `723c54de`. A school bus waiting at its line now takes a vehicle standing
+still more than 8 m short of another approach's line where it stands, not as if it stood at that line
+(`waitAtCorner`). A child who steps in front of the car after the siren call now lowers the reach the
+audit asks for to what the car can get in the run the child leaves, as the pull-over is planned to
+(`sim/emergency-audit.js`). Every leg below was run again on `723c54de` and is identical to the
+`e9ca496a` runs in every field but timings, so the references stand.
+
 ## Before and after
 
 Rules, lockstep, suite seed 1, 40 traffic cars, Node 22.23.5 on Boat. Before is `git archive
@@ -84,5 +91,10 @@ for `v3` before any repeat was recorded.
   16.1 s) and, on the last two trees, one 29.4 s wait with its lights off 61 m short of stop sign
   `stop95` on `e196`, mid-block, after which it drives on. The drive passes on all three (579.6 s,
   611.1 s, 611.1 s). The school bus fix changes nothing on this route.
+- A pull-over across lanes (the car in an inside lane) is not limited to the run a pedestrian leaves
+  it.
+- Once a car waiting to turn left has decided to clear the junction ahead of an oncoming emergency
+  vehicle, it keeps that decision while it moves, even if it is held to a crawl as the vehicle closes.
+  Rechecking it made the car flip between clearing and waiting in city snow `s1-7`.
 - In 28 m of fog the car still cannot rule out an oncoming car just beyond sight when it sets off from
   the wait point ([record](fog-unprotected-left-2026-12-05.md#what-28-m-cannot-fix)).

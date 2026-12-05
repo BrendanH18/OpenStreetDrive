@@ -399,6 +399,11 @@ issues and matched regressions across the saved dry city and feature-pair config
     challenges and road tests 62/62 with Rules and the cautious agent on both tracks. The references
     are rebaselined on suite `v3`
     ([record](docs/validation/city-traffic-faults-2026-12-05.md)).
+    Still open: a pull-over across lanes (the car in an inside lane) is not limited to the run a
+    pedestrian leaves it.
+    Still open: a car waiting to turn left that has decided to clear the junction ahead of an oncoming
+    emergency vehicle keeps that decision while moving, even held to a crawl as the vehicle closes
+    (rechecking made it flip between clearing and waiting in city snow `s1-7`).
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed. *Fixed 5 December:* as at a traffic circle, an oncoming lane the car cannot see
