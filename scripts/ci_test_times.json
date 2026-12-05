@@ -351,6 +351,7 @@
     "test_scenario_readiness.mjs": 2.09,
     "test_scenery_collision.mjs": 3.81,
     "test_school_bus_corner.mjs": 0.46,
+    "test_school_bus_signal_corner.mjs": 1.8,
     "test_school_buses.mjs": 28.04,
     "test_scores.mjs": 0.41,
     "test_scrambles.mjs": 4.08,

@@ -36,4 +36,8 @@ let one to three children off: ambers flashing as they slow, then reds and the s
 the children cross the street in front of the bus. Traffic both ways and the driven car stop for a
 school bus with its reds flashing (BC Motor Vehicle Act s. 149), 5 m behind it or 10 m short of its
 front, when they can stop there braking at up to 3.5 m/s^2, and wait until the reds go off; the bus
-keeps them on until its children are across. See `static/js/sim/school-bus.js`.
+keeps them on until its children are across. A school bus's nose swings out far wider than its rear
+axle's path through a turn, so on a green it waits at its own line while its turn would sweep over a
+vehicle standing at the line of another of the signal's approaches, or coming up to stop there, and
+turns once that one has gone (`waitAtCorner` in `static/js/sim/features/school-buses.js`). See
+`static/js/sim/school-bus.js`.
