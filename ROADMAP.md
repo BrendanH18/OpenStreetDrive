@@ -349,7 +349,13 @@ issues and matched regressions across the saved dry city and feature-pair config
     arrives. Rules' bare and city runs are unchanged.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
-    traffic changed.
+    traffic changed. *Fixed 5 December:* as at a traffic circle, an oncoming lane the car cannot see
+    far enough along holds it at the wait point from within stopping distance, and it creeps up to the
+    wait point and turns from there once nothing it can see is coming (`oncomingSight`,
+    [regression](scripts/test_fog_unprotected_left.mjs),
+    [record](docs/validation/fog-unprotected-left-2026-12-05.md)). Kitsilano Rules stays 12/12 in bare
+    dry, city dry and city fog. Still open: 28 m cannot rule out a car just beyond sight when the car
+    sets off from the wait point.
   - Traffic circles in fog. *Fixed 27 November:* the car slows as for a stop until it can see around
     the ring (Kitsilano fog `s1-3`, [record](docs/validation/lane-join-parity-2026-11-26.md#fog-s1-3)).
     *Fixed 2 December:* buildings now block that sight check. If the ring is still obscured at
