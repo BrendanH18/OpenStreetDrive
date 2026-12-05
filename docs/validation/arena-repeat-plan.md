@@ -5,7 +5,7 @@ calls for three repeats each of Jev and Claude Haiku 5.5 on the [v3 arena](../..
 The plan was first written for suite `v1`, reissued for `v2` on 27 November 2026 and for `v3` on
 5 December 2026, each time before any repeat was recorded. Each suite has the same drives: `v2` exists
 because the [lane-join parity fix](lane-join-parity-2026-11-26.md) changed results under `v1`'s
-conditions, and `v3` because the city traffic fixes of 5 December changed
+conditions, and `v3` because the [city traffic fixes](city-traffic-faults-2026-12-05.md) changed
 results under `v2`'s.
 Each recording covers the 60 authored challenges and both road tests on the open track with the
 lockstep clock, for 372 drives in total. Claude uses the Claude Platform at low effort.

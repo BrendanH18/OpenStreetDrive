@@ -20,8 +20,8 @@ function freeze(value) {
 // still checked against the definition it declares. The Node writers label new runs with the
 // active one. v2 has v1's members: it exists because the lane joins traffic follows changed
 // (docs/validation/lane-join-parity-2026-11-26.md), which changed results under v1's conditions.
-// v3 has the same members again: four traffic and emergency fixes changed results under v2's
-// conditions (docs/validation/city-traffic-faults-2026-12-05.md).
+// v3 has the same members again: the city traffic and emergency fixes of 5 December 2026 changed
+// results under v2's conditions (docs/validation/city-traffic-faults-2026-12-05.md).
 export const SUITES = freeze({ v1, v2, v3 });
 export const activeSuite = SUITES.v3;
 export const suiteDefinition = (version) => (Object.hasOwn(SUITES, version) ? SUITES[version] : null);

@@ -166,7 +166,8 @@ Not goals: controlling a real vehicle, a general-purpose traffic simulator, phot
 ## Where we are
 
 Measured on 2026-11-20 at `3ca3178` (#99); the World, Public demo, Checks, Model results, Replay and
-Release rows were brought up to date on 26 November. How each figure was counted is in the
+Release rows were brought up to date on 26 November, and the seeded routes and Release rows on
+5 December. How each figure was counted is in the
 [audit record](docs/validation/roadmap-audit-2026-11-20.md#how-the-figures-were-measured).
 
 | Area | State |
@@ -177,10 +178,10 @@ Release rows were brought up to date on 26 November. How each figure was counted
 | Checks | About 1,300 Python tests, 264 Node checks in six shards, six browser jobs, blocking Ruff and Biome lint; the hard city slice on every change; the city matrix weekly; the interaction soak weekly, report-only |
 | Tools | 100 offline reports on saved runs and a matched comparison of two runs (`scripts/inspect_run.py`) |
 | Seeded benchmark, features off | Rules 12/12 on Kitsilano dry, on every change |
-| Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v2`, 27 November), 22/22 on the other eleven maps; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design) |
+| Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v3`, 5 December), 22/22 on the other eleven maps; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design) |
 | Model results | Challenges and road tests: Jev 62/62 on both tracks (8 flagged choices on the open track), Claude Haiku 5.5 61/62 on each (216 flagged), DeepSeek V4.1 Flash 61/62 guarded (11 November). One run each, all recorded. Kitsilano dry city suite: Rules 12/12, Cautious 9/12 (21 November), Claude Haiku 5.5 10/12, Jev 7/12 (3 December; 3/12 and 2/12 before a bug in our instructions was fixed). **No repeated runs yet (7.5)** |
 | Replay | Every published tape declares the revision it replays exactly on, and on 27 November each did (11 tapes; Node 22.23.5). On main after the lane-join parity fix (3.11): the two 21 November Kitsilano city tapes no longer replay, the three 20 November arena tapes replay on 58 of 62 drives, and the 11 November Jev and DeepSeek tapes on 52 of 62. Wording changes on 3 December made most model tapes drift further ([what replays where](docs/model-results.md#which-tapes-replay-on-the-current-tree)). CI replays only the stub tape; the weekly drift report replays the rest |
-| Release | `0.4.0` (26 November), with the city results, suite `v1`, the complete feature registry and outside submissions. Unreleased since: suite `v2`, the active suite (27 November) |
+| Release | `0.4.0` (26 November), with the city results, suite `v1`, the complete feature registry and outside submissions. Unreleased since: suite `v2` (27 November) and suite `v3`, the active suite (5 December) |
 | Size | `static/js` 70,392 lines in 253 files. Not comparable with earlier counts: Biome's formatting (#80) took it from 44,706 to 69,111 lines with no code change. Since #80 it has grown 1.9% while `sim/npc.js` (3,953) and `brain/sensors.js` (3,406) shrank as six features moved out |
 | Model spend | About $162 to date: $8.36 to 11 November, $136 on 20 November (of which $116 was a Claude Sonnet run that was dropped), $10.26 on 21 November, about $8 on 3 December |
 
@@ -353,6 +354,12 @@ issues and matched regressions across the saved dry city and feature-pair config
     already past that stops and backs off ([regression](scripts/test_van_standoff.mjs)); traffic also
     measures the gap to a vehicle facing it from its front bumper. Jev's tape now arrives on `s1-9`.
     Rules stays 12/12 on bare and city; 5 bare and 10 city drives changed.
+    *Fixed 5 December:* with this fix and the `s1-5` fix together, Rules timed out on city dry `s1-9`.
+    The ball had come to rest against a car stopped for the child, and once the child picked it up
+    there they planned a way round along that car's side that the crowd would not let them take, so
+    they stood still and everyone waited for them. The child now walks round only after a standing
+    vehicle has held them up for 1 s, and a way round planned from beside a body first steps straight
+    out from it (`sim/ball-chase.js`, [regression](scripts/test_ball_child_standoff.mjs)).
     *Fixed 5 December:* `s1-5`. The tapes no longer replay past the re-route at about 50 s, so the drive
     was replayed with their answers and Rules where they ran out. The car stood in its lane on Trafalgar
     Street, not pulled over, and a fire truck squeezed past it. The only line clear of the car is its edge
@@ -383,6 +390,15 @@ issues and matched regressions across the saved dry city and feature-pair config
     it is yielding when it holds still
     ([regression](scripts/test_emergency_held_pullover.mjs)). Haiku's tape now gets past it and the
     drive arrives. Rules' bare and city runs stay 12/12.
+    *Fixed 5 December:* with the van fix too, Rules failed to yield on city dry `s1-3`: the call came
+    while the car still had an 8 m run, the child then held it short, and let go with 4.5 m left it
+    could not reach the offset asked for at the call. Once a pedestrian lets the car go, the audit asks
+    for the reach of the run it has left, and a pull-over let go late finishes its move as it stops.
+    *Together, 5 December:* with all eight fixes Rules passes every leg: Kitsilano bare and city in
+    four weathers and with parking 12/12 each, the other eleven maps 22/22, the hard slice 5/5, and the
+    challenges and road tests 62/62 with Rules and the cautious agent on both tracks. The references
+    are rebaselined on suite `v3`
+    ([record](docs/validation/city-traffic-faults-2026-12-05.md)).
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed. *Fixed 5 December:* as at a traffic circle, an oncoming lane the car cannot see
@@ -390,8 +406,13 @@ issues and matched regressions across the saved dry city and feature-pair config
     wait point and turns from there once nothing it can see is coming (`oncomingSight`,
     [regression](scripts/test_fog_unprotected_left.mjs),
     [record](docs/validation/fog-unprotected-left-2026-12-05.md)). Kitsilano Rules stays 12/12 in bare
-    dry, city dry and city fog. Still open: 28 m cannot rule out a car just beyond sight when the car
-    sets off from the wait point.
+    dry, city dry and city fog. *Fixed 5 December:* in city snow `s1-12` the slower approach brought the
+    car to its wait point inside a junction as a fire truck came the other way; it counted itself as
+    clearing the junction and pulled over by turning left across the truck (collision, failed to
+    yield). When clearing would carry its front across an emergency vehicle's path and it cannot get
+    across with time to spare, the car now holds on its own side until the vehicle has gone by
+    (`crossesPath`, `sim/emergency-yield.js`; [regression](scripts/test_emergency_left_wait.mjs)).
+    Still open: 28 m cannot rule out a car just beyond sight when the car sets off from the wait point.
   - Traffic circles in fog. *Fixed 27 November:* the car slows as for a stop until it can see around
     the ring (Kitsilano fog `s1-3`, [record](docs/validation/lane-join-parity-2026-11-26.md#fog-s1-3)).
     *Fixed 2 December:* buildings now block that sight check. If the ring is still obscured at
@@ -414,8 +435,10 @@ issues and matched regressions across the saved dry city and feature-pair config
     the short edge at the path's end changed six and failed one (Kitsilano city rain `s1-9`, a
     timeout). It needs its own round: fix, find why those routes fail, re-baseline.
   - Long vehicles other than school buses (transit buses, plows, garbage and emergency trucks) can
-    still sweep parked cars at corners; turns other than U-turns still take their position from summed
-    edge lengths; the car's own contraflow sensing keeps the old junction-entry rule.
+    still sweep parked cars at corners, and have no check for a car waiting at the line of the street
+    they turn into; a school bus waits for that car only at signals, so at a stop sign or all-way stop
+    it can still stop in the junction over it; turns other than U-turns still take their position
+    from summed edge lengths; the car's own contraflow sensing keeps the old junction-entry rule.
   - The committed Jev and DeepSeek challenge recordings replay exactly on 52 of 62 drives on this tree
     (54 before 3.11; `docs/model-results.md`); re-record the other ten (7.7).
   - Fixed 2 December: when geometry moves a U-turn earlier than another instruction, navigation
@@ -1092,3 +1115,4 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | 2 Dec | 5,000 offline decision, outcome, practice baseline and flag views ([catalogs](docs/validation/next-five-thousand/README.md)) |
 | 3 Dec | Two faults in what models are told (stop signs already passed, pulling over for a siren) fixed; Jev and Claude Haiku rerun on the city suite: 7/12 and 10/12 ([rerun](docs/validation/city-model-pilots.md#3-december-2026-the-rerun)) |
 | 4 Dec | A third 1000 improvements in 10 areas ([inventory](docs/validation/third-thousand/README.md)); one documented path for outside drivers (Phase 10's exit) |
+| 5 Dec | Eight city traffic faults fixed (a van stand-off, a fire truck alongside, pull-overs held by a child, fog lefts, a ball child stand-off, a left-turn wait for a fire truck, a school bus stalled in a junction); Rules passes every leg; suite `v3` with new references ([record](docs/validation/city-traffic-faults-2026-12-05.md)) |

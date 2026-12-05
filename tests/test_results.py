@@ -742,6 +742,11 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(sorted(v2), ["dry", "fog", "rain", "snow"])
         self.assertEqual({(r["map"], r["passed"], r["total"]) for r in v2.values()}, {("kitsilano", 12, 12)})
         self.assertEqual(v2["snow"]["sources"], ["data/runs/20261127-091927-rules.json"])
+        # Suite v3 (5 December 2026): the same four legs after the city traffic fixes.
+        v3 = {r["weather"]: r for r in rules if r["suite_version"] == "v3"}
+        self.assertEqual(sorted(v3), ["dry", "fog", "rain", "snow"])
+        self.assertEqual({(r["map"], r["passed"], r["total"]) for r in v3.values()}, {("kitsilano", 12, 12)})
+        self.assertEqual(v3["snow"]["sources"], ["data/runs/20261205-223318-rules.json"])
         # Each custom run has its own row, including both dates for cities with refreshed references.
         custom = [r for r in rules if r["suite_version"] == "custom"]
         self.assertCountEqual((r["map"] for r in custom if r["date"] == "2026-11-27"), PRESET_BBOXES.keys())
@@ -749,8 +754,9 @@ class ResultsTest(unittest.TestCase):
             (r["map"] for r in custom if r["date"] == "2026-12-01"),
             ["edmonton", "mount_pleasant", "ottawa", "victoria"],
         )
+        self.assertCountEqual((r["map"] for r in custom if r["date"] == "2026-12-05"), PRESET_BBOXES.keys())
         self.assertEqual(len({r["label"] for r in custom}), len(custom))
-        self.assertEqual({r["suite_version"] for r in rules}, {"legacy", "v2", "custom"})
+        self.assertEqual({r["suite_version"] for r in rules}, {"legacy", "v2", "v3", "custom"})
 
 
 if __name__ == "__main__":
