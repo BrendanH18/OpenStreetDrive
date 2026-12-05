@@ -10,7 +10,9 @@
 // where the car stands still short of its stop. Held short of its stop by a pedestrian in its path, it pulls over
 // within the room it has, short of them. The audit takes the car as pulled over beside cars at the kerb as far as
 // it could have got clear of them in the run it had when the call came, and a pedestrian standing close in front
-// at the call holds the car as a queue does.
+// at the call holds the car as a queue does. Let go by the pedestrian, the audit asks for the reach in the rest of
+// that run from where the car then is, and the car, with less than half its steering room left, finishes its move
+// as it stops, to that reach.
 // node --experimental-default-type=module scripts/test_emergency_held_pullover.mjs
 import assert from "./safe_assert.mjs";
 globalThis.document = { querySelector: () => null };
@@ -334,6 +336,74 @@ console.log("✓ held short of its stop by a child in the road, the car pulls ov
   );
 }
 console.log("✓ let go by the child while rolling, the car pulls over as far as its own stop allows");
+
+// Held short by a child standing in the road beside the parked cars, then let go by them (they have crossed) with
+// 3.5 m left to the stop the call gave (Kitsilano city s1-3, Rules: let go with 4.5 m left, the car stopped
+// 0.197 m over and the audit, which had taken the 8 m run the car had when the call came, asked 0.2 m). The car
+// pulls over clear of the parked cars in the run it has left, and the audit asks no more than the reach the
+// pull-over is planned to for that run. Standing unmoved once let go still fails to yield.
+async function letGo(move) {
+  const { world, ev, parked } = setup({ room: 8, v: 1.5, tight: false });
+  const stop = world.evYield.stop;
+  const child = new Vehicle(world.ego.x + FRONT + 7, -1.6, -Math.PI / 2, 0, PED);
+  Object.assign(child, { id: "kid_ball_5", kind: "pedestrian", crossing: { from: [child.x, -6], to: [child.x, 6] } });
+  const autopilot = new Autopilot(world);
+  autopilot.setBrain("rules");
+  autopilot.setEnabled(move);
+  const fleet = { vehicles: world.npcs, step() {} };
+  let touched = false,
+    held = false,
+    left = null,
+    planned = null,
+    tight = null,
+    called = null;
+  for (let k = 0; k < 14 * 60; k++) {
+    if (!move && world.ego.v > 0) world.ego.v = Math.max(0, world.ego.v - 3 / 60);
+    // (the child runs into the road just after the call)
+    if (k === 1) world.crowd.list = [child];
+    stepWorld({ world, fleet, autopilot }, 1 / 60, world.t * 1000);
+    if (autopilot.firing) await autopilot.firing;
+    called ??= world.evCalls.get(ev.id)?.reach ?? null;
+    held ||= autopilot.snap?.emergency?.held === true;
+    touched ||= parked.some((car) => obbOverlap(world.ego.obb(), car.obb(), 0));
+    // stopped short of the child: they cross out of the road
+    if (left === null && world.t > 1 && Math.abs(world.ego.v) < 0.05) {
+      left = stop - (world.route.project(world.ego.x, world.ego.y, world.route.hint).s + FRONT);
+      world.crowd.list = [];
+    }
+    if (left !== null && planned === null && autopilot.snap?.emergency && !autopilot.snap.emergency.held) {
+      planned = autopilot.snap.emergency.offset_m;
+      tight = autopilot.snap.emergency.steer_at_stop;
+    }
+  }
+  const reach = world.evCalls.get(ev.id)?.reach ?? null;
+  return { world, ev, touched, held, left, planned, tight, called, reach };
+}
+{
+  const run = await letGo(true);
+  assert.equal(run.held, true, "held short of the child first");
+  assert.equal(run.left > 2.5 && run.left < 4.5, true, `let go with a short run left (${run.left?.toFixed(2)} m)`);
+  assert.equal(
+    run.reach < run.called - 1e-9,
+    true,
+    `the audit asks for less than the call's reach (${run.called.toFixed(2)} -> ${run.reach.toFixed(2)} m)`,
+  );
+  assert.equal(run.tight, true, "finishing its move as it stops");
+  assert.equal(
+    Math.abs(run.planned - run.reach) < 0.03,
+    true,
+    `the reach the pull-over is planned to, for the run left (${run.planned.toFixed(2)}, ${run.reach.toFixed(2)} m)`,
+  );
+  assert.equal(run.touched, false, "clear of the parked cars");
+  assert.equal(Math.abs(run.world.ego.v) < 0.05, true, "stopped");
+  const lateral = lateralOf(run.world);
+  assert.equal(lateral >= run.reach - 0.1, true, `pulled over as far as it can (${lateral.toFixed(2)} m)`);
+  assert.equal(drawLevel(run.world, run.ev), 0, `yields as the ambulance draws level (${lateral.toFixed(2)} m)`);
+  const still = await letGo(false);
+  assert.equal(still.left !== null, true);
+  assert.equal(drawLevel(still.world, still.ev), 1, "standing unmoved in its lane once let go is a failure to yield");
+}
+console.log("✓ let go by the child with a short run left, the car pulls over as far as that run allows, and yields");
 
 {
   // Stopped with a child standing just in front of it when the call comes, beside cars that leave it no room:

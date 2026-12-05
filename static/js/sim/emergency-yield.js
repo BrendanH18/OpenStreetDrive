@@ -260,6 +260,14 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // (held short of it: the plan stays, for once the way is clear)
   const held = Number.isFinite(hold) && hold < plan.stop,
     stop = held ? Math.max(frontS, hold) : plan.stop;
+  // Let go with less than half the steering distance left to its stop (the child has crossed, say), it finishes its
+  // move as it stops, as a pull-over begun late does: beside cars at the kerb it then aims at the reach the audit
+  // asks of it for the run it has left (sim/emergency-audit.js), and gets there.
+  if (held) plan.heldShort = true;
+  else if (plan.heldShort) {
+    plan.heldShort = false;
+    if (plan.stop - frontS < EV_STEER_M / 2) plan.tight = true;
+  }
   // pulled over: into the parking lane where nothing is parked (nor waiting to pull out) from 10 m
   // behind the stop to 5 m on
   const i = route.edgeIndexAt(stop - ego.spec.length / 2),
