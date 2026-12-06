@@ -1,12 +1,13 @@
 # Open-track arena repeat plan
 
-The [experiment definition](arena-open-repeats-v3.json) for [roadmap 7.5](../../ROADMAP.md#phase-7-results-that-hold-up)
-calls for three repeats each of Jev and Claude Haiku 5.5 on the [v3 arena](../../data/suites/v3.json).
-The plan was first written for suite `v1`, reissued for `v2` on 27 November 2026 and for `v3` on
-5 December 2026, each time before any repeat was recorded. Each suite has the same drives: `v2` exists
+The [experiment definition](arena-open-repeats-v4.json) for [roadmap 7.5](../../ROADMAP.md#phase-7-results-that-hold-up)
+calls for three repeats each of Jev and Claude Haiku 5.5 on the [v4 arena](../../data/suites/v4.json).
+The plan was first written for suite `v1`, reissued for `v2` on 27 November 2026, for `v3` on
+5 December 2026 and for `v4` on 6 December 2026, each time before any repeat was recorded. Each suite has the same drives: `v2` exists
 because the [lane-join parity fix](lane-join-parity-2026-11-26.md) changed results under `v1`'s
-conditions, and `v3` because the [city traffic fixes](city-traffic-faults-2026-12-05.md) changed
-results under `v2`'s.
+conditions, `v3` because the [city traffic fixes](city-traffic-faults-2026-12-05.md) changed
+results under `v2`'s, and `v4` because the [other-maps soak fixes](other-maps-soak-2026-12-06.md)
+changed results under `v3`'s.
 Each recording covers the 60 authored challenges and both road tests on the open track with the
 lockstep clock, for 372 drives in total. Claude uses the Claude Platform at low effort.
 

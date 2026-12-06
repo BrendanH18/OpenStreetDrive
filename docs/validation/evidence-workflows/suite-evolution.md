@@ -17,10 +17,11 @@ from the rosters, changes in tuned route order, and changes in benchmark configu
 weather coverage. Held-out membership is shown as aggregate counts and a change indicator.
 
 The transitions from [v1](../../../data/suites/v1.json) to [v2](../../../data/suites/v2.json) and
-from `v2` to [v3](../../../data/suites/v3.json) are source-only. All three definitions pin 62 Arena
+from `v2` to [v3](../../../data/suites/v3.json) and on to [v4](../../../data/suites/v4.json) are source-only. All four definitions pin 62 Arena
 drives across 11 maps, 12 tuned routes, 12 held-out routes, and four weathers. The
 [lane join change](../lane-join-parity-2026-11-26.md) and then the
-[city traffic fixes](../city-traffic-faults-2026-12-05.md) changed canonical results under those
+[city traffic fixes](../city-traffic-faults-2026-12-05.md) and the
+[other-maps soak fixes](../other-maps-soak-2026-12-06.md) changed canonical results under those
 same declared inputs, which each required a new version. The fingerprint comparison measures the
 declarations. Result comparisons still use one numbered version at a time.
 
