@@ -113,7 +113,7 @@ run(() => {
   outAgain ||= r.phase === "out" && r.ps > geo.sCheck + 1;
   return false;
 }, 6);
-assert.equal(outAgain && r.retreat === false && r.ps > geo.sCheck + 3, false, "it backed into the car again");
+assert.equal(outAgain, false, "it backed out toward the car again");
 
 // Once the car has gone on, it backs out and drives off as traffic.
 standAt(geo.laneS + 25);

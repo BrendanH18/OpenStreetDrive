@@ -50,6 +50,33 @@ function setup(parkedAtBend) {
   console.log("✓ a school bus is not placed where it is committed to a bend it cannot get round");
 }
 
+// spawn() itself drops such a bus: offered only that spot on East 11th, it places none at the blocked
+// bend and one with the bend clear.
+{
+  const offer = (parkedAtBend) => {
+    const { fleet } = setup(parkedAtBend);
+    const sb = fleet.schoolBuses,
+      lane = map.lane("e71", 0);
+    sb.lanes = [lane];
+    // (the lane, then 61 m along it: the soak's spot)
+    const draws = [0.5, (61 - 5) / (lane.length - 10)];
+    let k = 0;
+    sb.random = () => draws[k++ % 2];
+    const before = sb.count;
+    sb.spawn([0, 1e9]);
+    const placed = fleet.vehicles.filter(
+      (v) => v.kind === "school_bus" && Math.hypot(v.x - lane.pts[0][0], v.y - lane.pts[0][1]) < lane.length + 1,
+    ).length;
+    return { placed, counted: sb.count - before };
+  };
+  const trapped = offer(true),
+    clear = offer(false);
+  assert.equal(trapped.placed, 0, "spawn kept a bus committed to the blocked bend");
+  assert.equal(trapped.counted, 0);
+  assert.equal(clear.placed, 1, "spawn placed no bus with the bend clear");
+  console.log("✓ spawn() drops a bus it would place committed to a blocked bend");
+}
+
 // Coming down Prince Edward Street planning the left into East 11th.
 function drive(parkedAtBend) {
   const { world, fleet, parked } = setup(parkedAtBend);

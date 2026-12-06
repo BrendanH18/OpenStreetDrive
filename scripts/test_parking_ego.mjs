@@ -437,7 +437,7 @@ await test("a car in front of the space waiting to pull out is not behind the ca
   const front = world.parked.list.find(
     (c) => c.id.startsWith("parked_") && Math.abs(c.x - (120 + 7.3 + CAR.rearOverhang)) < 0.6,
   );
-  assert.ok(front, "a car in front of the space");
+  assert.ok(front !== undefined, "a car in front of the space");
   const x = front.x;
   assert.ok(world.parked.remove(front));
   const out = car(world, fleet, "car_p1", x, 0);
