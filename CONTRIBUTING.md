@@ -59,3 +59,16 @@ how to rerun the one failing check.
 
 The [issue templates](.github/ISSUE_TEMPLATE/) ask for what a report needs: a driving problem, a
 map problem, a tooling or CI problem, a scenario proposal, or the week's triage of failed drives.
+Report a security vulnerability privately, as [SECURITY.md](SECURITY.md) describes, never in a
+public issue. An accessibility barrier is a bug: [ACCESSIBILITY.md](ACCESSIBILITY.md) says what to
+include.
+
+## Pull requests
+
+The [pull request template](.github/pull_request_template.md) asks what changed, why, and how you
+checked it. Keep a pull request to one change, and say which checks you ran; CI runs the rest.
+
+## Code of conduct
+
+Everyone taking part in the project, in issues, pull requests and discussions, follows the
+[code of conduct](CODE_OF_CONDUCT.md), which also says how to report a problem privately.

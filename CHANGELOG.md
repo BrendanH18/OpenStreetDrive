@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a code of conduct, a security policy, an accessibility statement and a pull request template,
+  so the repository meets GitHub's community standards.
 - Fix eight city traffic faults that stopped drives or made the car fail to yield
   ([record](docs/validation/city-traffic-faults-2026-12-05.md)). Results under suite `v2`'s conditions
   changed, so suite `v3` (the same drives) is now the active suite; `v1` and `v2` artifacts still
