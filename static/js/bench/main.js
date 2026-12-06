@@ -366,6 +366,8 @@ async function boot() {
 function showRun(data) {
   lastRun = { ...data, suite: data.results.map((r) => ({ id: r.id, tags: r.tags || {} })) };
   render(lastRun);
+  // (the estimate can come from the run on show)
+  showCostEstimate();
 }
 
 const downloadName = (state, extension) =>
