@@ -309,7 +309,7 @@
     "test_parker_stuck_angled.mjs": 0.62,
     "test_parkers.mjs": 10.41,
     "test_parking_bends.mjs": 0.08,
-    "test_parking_ego.mjs": 8.95,
+    "test_parking_ego.mjs": 10.5,
     "test_parking_footprint.mjs": 0.55,
     "test_parking_reservations.mjs": 0.42,
     "test_parking_shuffle.mjs": 0.14,

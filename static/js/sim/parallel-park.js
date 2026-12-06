@@ -506,6 +506,9 @@ export function blockerBehind(world, plan) {
     // its front, behind the car's rear bumper
     const gap = -l.ahead - spec.rearOverhang - (os.length - os.rearOverhang);
     if (l.ahead > spec.length || Math.abs(l.right) > 4.5 || gap > BEHIND_M + plan.X) continue;
+    // a car waiting to pull out of the kerb alongside (or ahead of) the car is not behind it: it waits for
+    // the car to move on (sim/npc.js pullClear), so holding the reverse for it would have both wait forever
+    if (o.pull && gap < 0) continue;
     const closing = (o.v || 0) * Math.cos(wrap(o.psi - ego.psi));
     // in the way back, in the lane or the space (standing there, or still backing up out of it)
     if (gap < plan.hold && l.right > -2.2) return o.id;

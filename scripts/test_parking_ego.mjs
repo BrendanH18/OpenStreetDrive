@@ -431,6 +431,41 @@ await test("a car stopped too close behind backs up to let it in; a cyclist comi
   assert.equal(P.blockerBehind(second.world, p2), "rider");
 });
 
+await test("a car in front of the space waiting to pull out is not behind the car: it does not hold the reverse, and the car parks beside it", async () => {
+  const { world, fleet } = street1({ gap: 7.3 });
+  // the car parked right in front of the space starts to pull out, as traffic does (sim/npc.js maybePullOut)
+  const front = world.parked.list.find(
+    (c) => c.id.startsWith("parked_") && Math.abs(c.x - (120 + 7.3 + CAR.rearOverhang)) < 0.6,
+  );
+  assert.ok(front, "a car in front of the space");
+  const x = front.x;
+  assert.ok(world.parked.remove(front));
+  const out = car(world, fleet, "car_p1", x, 0);
+  out.y = PARKED_Y;
+  out.pull = { lat: PARKED_Y + LANE, t: 0, T: 3.5, wait: 2 };
+  const { autopilot, events } = pilot(world);
+  let waited = 0;
+  await run({ world, fleet, autopilot }, 150, (w) => {
+    if (w.park?.status === "waiting") waited = Math.max(waited, w.park.waited);
+  });
+  const arrived = events.find((e) => e.type === "arrived");
+  assert.ok(arrived?.parked && arrived.within_kerb, JSON.stringify(arrived));
+  assert.ok(waited < 20, `waited ${waited} s`);
+  // standing alongside, it is not behind the car; standing behind in the room it reverses into, it is
+  const { world: w2, fleet: f2 } = street1({ gap: 7.3 });
+  const p2 = P.spacesAlong(w2, w2.route, w2.ego.spec).find((p) => p.sFrom > 110 && p.sTo < 135);
+  w2.placeOnLane(MAP.lane("in", 0), p2.startU);
+  w2.park = { ...p2, mode: "in", status: "waiting", waited: 0 };
+  const beside = car(w2, f2, "beside", p2.startU, 0);
+  beside.y = PARKED_Y;
+  beside.pull = { lat: 4, t: 0, T: 3.5, wait: 2 };
+  assert.equal(P.blockerBehind(w2, p2), null);
+  const behind = car(w2, f2, "behind", p2.startU - 6, 0);
+  behind.y = PARKED_Y;
+  behind.pull = { lat: 4, t: 0, T: 3.5, wait: 2 };
+  assert.equal(P.blockerBehind(w2, p2), "behind");
+});
+
 await test("with no space to be had it stops in its lane at the destination; without parking nothing changes", async () => {
   const { world, fleet } = street1({ gap: 7.3, full: true });
   const { autopilot, events } = pilot(world);
