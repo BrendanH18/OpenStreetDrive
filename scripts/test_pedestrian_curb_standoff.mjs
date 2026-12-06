@@ -17,8 +17,8 @@ const LIMIT_S = 30;
 
 // The recorded positions: the driven car heading west, rear axle at (-344.9, 8.3), and the crosswalk
 // from where they stand, just off its front left corner, to the far curb.
-function curb({ across = false } = {}) {
-  const car = Object.assign(new Vehicle(across ? -343.6 : -344.9, across ? 4.6 : 8.3, -3.0, 0), { id: "stopped" });
+function curb({ across = false, v = 0, mayCross = (t) => t >= WALK_AT } = {}) {
+  const car = Object.assign(new Vehicle(across ? -343.6 : -344.9, across ? 4.6 : 8.3, -3.0, v), { id: "stopped" });
   const cross = { node: null, from: [-348.79, 6.69], to: [-341.41, 1.82] };
   const ped = new Pedestrian({
     id: "walker",
@@ -35,7 +35,7 @@ function curb({ across = false } = {}) {
   });
   const crowd = Object.create(Crowd.prototype);
   Object.assign(crowd, { list: [ped], world: { t: 0, ego: car, npcs: [] } });
-  crowd.mayCross = () => crowd.world.t >= WALK_AT;
+  crowd.mayCross = () => mayCross(crowd.world.t);
   const occupied = crowd.occupiedCrossing(ped, cross);
   let touched = false,
     steppedAt = null,
@@ -65,5 +65,14 @@ const blocked = curb({ across: true });
 assert.equal(blocked.occupied, true, "a car standing across the crosswalk occupies it");
 assert.equal(blocked.steppedAt, null, "they wait at the curb for a car standing across their way");
 assert.equal(blocked.touched, false, "and never touch it");
+// A car still creeping up (1 m/s, which threat() does not react to) keeps its margin: they wait.
+const creeping = curb({ v: 1 });
+assert.equal(creeping.steppedAt, null, "they stepped off beside a car still creeping up");
+// The wait counts afresh each walk phase: held 2 s in one that ends, they wait ROUND_S into the next.
+const phases = curb({ mayCross: (t) => (t >= WALK_AT && t < WALK_AT + 2) || t >= WALK_AT + 10 });
+assert.ok(
+  phases.steppedAt > WALK_AT + 10 + 2.9,
+  `they wait ROUND_S into the next walk phase (${phases.steppedAt?.toFixed(1)} s)`,
+);
 console.log("Someone at the curb beside a car that stopped for them steps off once they may cross");
 process.exit(0);

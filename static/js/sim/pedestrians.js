@@ -523,7 +523,8 @@ export class Crowd {
         if (blocked || !mayGo) {
           ped.v = 0;
           ped.waiting = (ped.waiting ?? 0) + dt;
-          if (blocked && mayGo) ped.occupiedWait = (ped.occupiedWait ?? 0) + dt;
+          // (counted afresh for each walk phase)
+          ped.occupiedWait = blocked && mayGo ? (ped.occupiedWait ?? 0) + dt : mayGo ? (ped.occupiedWait ?? 0) : 0;
           continue;
         }
         ped.crossing = wp.cross;
@@ -591,8 +592,9 @@ export class Crowd {
         (ped.boarding && ped.streetcar === o.id)
       )
         return false;
+      // (the body alone only for one standing still, as threat() takes it: a car creeping up keeps the margin)
       const box = o.obb(),
-        margin = bodyOnly ? 0 : Math.max(PED.length, PED.width) / 2 + 0.1;
+        margin = bodyOnly && Math.abs(o.v) < 0.5 ? 0 : Math.max(PED.length, PED.width) / 2 + 0.1;
       return segmentHitsBox(cross.from, cross.to, {
         ...box,
         halfLength: box.halfLength + margin,
