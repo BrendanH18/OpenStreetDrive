@@ -142,5 +142,39 @@ assert.equal(world.violations.collisions || 0, 0);
   assert.equal(q.phase, "gone");
   assert.equal(gaveUp, false);
 }
+// A retreat stops for anything in the way it is going, forward toward where it looked from: with a
+// body standing where it would drive back to, it holds short of it instead of driving into it.
+{
+  const w = new World(map, { seed: 3, parked: 0, pedestrians: 0, driveways: true, hazards: false });
+  const f = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
+  w.parked.nextDoor = 1e9;
+  f.nextPark = 1e9;
+  f.nextPull = 1e9;
+  w.driveways.target = 0;
+  const stepW = () => stepWorld({ world: w, fleet: f, autopilot: ctx.autopilot }, 1 / 60, w.t * 1000);
+  const stand = (s) => {
+    w.placeOnLane(lane, s);
+    w.ego.v = 0;
+  };
+  stand(Math.max(1, geo.laneS - 60));
+  const q = w.driveways.place(D);
+  let k = 0;
+  for (; k < 30 * 60 && q.phase !== "out"; k++) stepW();
+  stand(at + 0.2);
+  for (k = 0; k < 20 * 60 && !q.retreat; k++) stepW();
+  assert.equal(q.retreat, true, "it never began to retreat");
+  const box = RV.poseBox(geo.path, geo.sCheck, CAR);
+  const body = { x: box.center[0], y: box.center[1], v: 0, kind: "car", obb: () => box };
+  const near = w.parked.near.bind(w.parked);
+  w.parked.near = (x, y, radius) => [...near(x, y, radius), body];
+  let hit = false;
+  for (k = 0; k < 8 * 60; k++) {
+    stepW();
+    hit ||= obbOverlap(q.obb(), box, 0);
+  }
+  w.parked.near = near;
+  assert.equal(hit, false, `the retreat drove into a body in its way (ps ${q.ps.toFixed(2)})`);
+  assert.equal(q.retreat && Math.abs(q.v) < 0.05, true, `it did not hold short: ${q.phase} v ${q.v.toFixed(2)}`);
+}
 console.log("reverser blocked retreat checks passed");
 process.exit(0);

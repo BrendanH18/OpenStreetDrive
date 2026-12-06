@@ -475,11 +475,20 @@ export class DrivewayReversers {
     return true;
   }
 
-  // Where `r` will be over the next second (and a little more) going on along its path.
+  // Where `r` will be over the next second (and a little more) going on along its path: backing on
+  // toward the lane, or, on a retreat, forward along the way it came toward where it looked from.
   wayBoxes(r) {
     const g = r.geo,
-      ahead = Math.min(g.sEnd, r.ps + 0.8 + Math.abs(r.v) * 1.0);
-    return [poseBox(g.path, Math.min(g.sEnd, r.ps + 0.4), r.spec), poseBox(g.path, ahead, r.spec)];
+      reach = 0.8 + Math.abs(r.v) * 1.0;
+    if (r.retreat)
+      return [
+        poseBox(g.path, Math.max(g.sCheck, r.ps - 0.4), r.spec),
+        poseBox(g.path, Math.max(g.sCheck, r.ps - reach), r.spec),
+      ];
+    return [
+      poseBox(g.path, Math.min(g.sEnd, r.ps + 0.4), r.spec),
+      poseBox(g.path, Math.min(g.sEnd, r.ps + reach), r.spec),
+    ];
   }
 
   // Whether something stands, or is about to be, in that way.
@@ -572,6 +581,8 @@ export class DrivewayReversers {
       // (forward along the way it came, pure pursuit with the front as its nose, to where it looked from)
       const left = r.ps - g.sCheck;
       vt = left > 0.15 ? Math.min(REVERSE_MPS, stopSpeedFor(left, 0.8) + 0.05) : 0;
+      // (and stops for anything in the way it is going: wayBoxes follow the retreat)
+      if (vt > 0 && this.blocked(r)) vt = 0;
       if (left <= 0.3 && Math.abs(r.v) < 0.05) {
         Object.assign(r, { retreat: false, phase: "look", waited: 0, blockedS: 0 });
         return;
