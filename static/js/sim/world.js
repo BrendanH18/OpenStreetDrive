@@ -1,7 +1,7 @@
 // The simulation world: map, ego car, traffic, signals, time, and honest counters.
 
 import { Vehicle, CAR } from "./vehicle.js";
-import { headingAt } from "../map/mapdata.js";
+import { headingAt, projectPoint } from "../map/mapdata.js";
 import { surfaceDistance } from "../map/junctions.js";
 import { approachPhase, movementSignal, phaseOf, STOP_ZONE_M, StopMemory } from "./signals.js";
 import { obbOverlap } from "./collision.js";
@@ -90,6 +90,11 @@ const AUDIT_CORNER_M = 8; // a turn's rounded corner starts about this far befor
 // approach and comes toward the junction, or is within 12 m of its centre turning (up to 105 deg),
 // in which case it is already there.
 const AUDIT_BOX_M = 12;
+// Standing still (slower than this), the whole of its front on its own side of the street it came in on
+// and still beside it, short of the turn, the car is in the way of no oncoming vehicle keeping to its
+// own side: one off it (down the middle of the road, say) that passes it there is not one the car failed
+// to yield to. Mount Pleasant's city suite s2-2, waiting on Prince Edward Street to turn into East 11th.
+const AUDIT_ONCOMING_WAITING_MPS = 0.3;
 // Crossing a red light's line after a full stop on a map that allows right turns on red is legal
 // if the car turns right, judged from the street it is on, as routes judge their turns
 // (MapData.classifyTurn from the approach): once its front is this far past the junction's centre
@@ -651,6 +656,7 @@ export class World {
               centre: [inter.x, inter.y],
               nodes: this.map.junctionNodes(inter),
               approaches: new Set(inter.approaches.map((a) => a.edge)),
+              edge: edge.id,
               facing: approach + Math.PI,
               exit,
               counted: false,
@@ -696,6 +702,7 @@ export class World {
             centre: [node.x, node.y],
             nodes: new Set([edge.to]),
             approaches: new Set(this.map.inn.get(edge.to) || []),
+            edge: edge.id,
             facing: approach + Math.PI,
             exit,
             counted: false,
@@ -1037,6 +1044,13 @@ export class World {
       const turn = this.map.classifyTurn(wrap(this.ego.psi - j.facing + Math.PI));
       if (turn !== "left" && turn !== "uturn") return;
     }
+    // (waiting short of its turn: see AUDIT_ONCOMING_WAITING_MPS)
+    if (
+      !j.rightOnRed &&
+      Math.abs(this.ego.v) < AUDIT_ONCOMING_WAITING_MPS &&
+      frontOnOwnSide(this.ego, this.map.edges.get(j.edge))
+    )
+      return;
     // as in sensing: traffic better aligned with coming down the street the car turns into is in
     // that street's other lane. Turning right on red, the traffic that counts comes from the left,
     // heading the way the car turns.
@@ -1170,6 +1184,21 @@ function frontOnPath(ego, n, fx, fy) {
     ahead_m: p.s - path.s,
     along: Math.abs(wrap(ego.psi - headingAt(path.pts, path.cum, p.s))) < Math.PI / 6,
   };
+}
+
+// Whether both front corners of the car are right of the centreline of `edge` (the street it came in
+// on, the way it drives along it) and still beside it, short of its end (see AUDIT_ONCOMING_WAITING_MPS).
+function frontOnOwnSide(ego, edge) {
+  if (!edge?.pts || edge.pts.length < 2 || edge.cum?.length !== edge.pts.length) return false;
+  const front = ego.spec.length - ego.spec.rearOverhang,
+    half = ego.spec.width / 2,
+    c = Math.cos(ego.psi),
+    s = Math.sin(ego.psi),
+    end = edge.cum[edge.cum.length - 1];
+  return [half, -half].every((w) => {
+    const p = projectPoint(edge.pts, edge.cum, [ego.x + c * front + s * w, ego.y + s * front - c * w], null);
+    return !!p && p.lateral > 0 && p.s < end - 1e-6;
+  });
 }
 
 // Whether every corner of a vehicle's body is beyond the same edge of a street's asphalt, taking the

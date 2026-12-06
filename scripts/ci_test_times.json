@@ -355,6 +355,7 @@
     "test_saved_run_comparison_cli.mjs": 3.87,
     "test_scenario_readiness.mjs": 2.09,
     "test_scenery_collision.mjs": 3.81,
+    "test_school_bus_bend.mjs": 0.86,
     "test_school_bus_corner.mjs": 0.46,
     "test_school_bus_signal_corner.mjs": 1.8,
     "test_school_buses.mjs": 28.04,

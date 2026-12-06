@@ -72,15 +72,16 @@ const CORNER_STILL_M = 8;
 // to a body length past the corner at `speed`. Its nose swings out over the parking lane beyond, and over
 // the line where traffic waits on the street it turns into, wider than any corner rounding can take
 // back (a school bus's front corner sweeps an 11.5 m circle), and the faster it turns the wider.
-function turnSweeps(n, cur, bodies, speed = 2.5) {
+// (`end`: how far along its path to roll it, by default a body length past the corner)
+function turnSweeps(n, cur, bodies, speed = 2.5, end = cur.sEnd + n.spec.length + 5) {
   if (!bodies.length) return false;
   const path = n.path,
     spec = n.spec,
     nose = spec.length - spec.rearOverhang;
-  const end = Math.min(path.length, cur.sEnd + spec.length + 5);
+  end = Math.min(path.length, end);
   const car = n.clone(),
     dt = 0.1;
-  for (let i = 0; i < 600; i++) {
+  for (let i = 0, steps = Math.max(600, Math.ceil((end - path.s) / (speed * dt)) + 50); i < steps; i++) {
     const p = projectPoint(path.pts, path.cum, [car.x, car.y], null);
     if (p.s >= end) return false;
     if (p.s + nose > cur.sEnd && bodies.some((o) => obbOverlap(car.obb(), o.obb(), 0.1))) return true;
@@ -98,10 +99,24 @@ function cornerSpeed(path, s) {
   return dh < 0.02 ? Infinity : Math.sqrt((comfort().lat * 1.25 * 12) / dh);
 }
 
-// Whether its turn out of `cur` would sweep its body over a parked car (see avoidCorner).
-function turnSweepsParked(world, n, cur) {
-  const end = Math.min(n.path.length, cur.sEnd + n.spec.length + 5);
-  return turnSweeps(n, cur, world.parked.near(n.x, n.y, end - n.path.s + n.spec.length));
+// How far along its path the turn out of `cur` commits it: a body length past that corner, and on round
+// every corner after it that leaves it no other way to go (a bend, where one street carries on into the
+// next), as far as its path is planned. Mount Pleasant's East 11th Avenue bends into Guelph Street with
+// cars parked on the outside of the bend, where a bus that turned into it would stand for good.
+function committedEnd(fleet, n, cur) {
+  const path = n.path,
+    edges = path.edges;
+  // (`j`: the street whose end is the last of those corners)
+  let j = edges.indexOf(cur);
+  while (j + 2 < edges.length && fleet.otherWay(path, edges[j + 1].id, new Set([edges[j + 2].id])) === null) j++;
+  return Math.min(path.length, edges[j].sEnd + n.spec.length + 5);
+}
+
+// Whether its turn out of `cur`, or a corner it then cannot avoid, would sweep its body over a parked car
+// (see avoidCorner).
+function turnSweepsParked(world, fleet, n, cur) {
+  const end = committedEnd(fleet, n, cur);
+  return turnSweeps(n, cur, world.parked.near(n.x, n.y, end - n.path.s + n.spec.length), 2.5, end);
 }
 
 class SchoolBuses {
@@ -153,6 +168,13 @@ class SchoolBuses {
         continue;
       // (partway to its next stop already)
       const bus = this.add(lane, s, Math.min(8, lane.edgeRef.limit * 0.6));
+      // (not where its way on commits it to a corner it cannot make, with no room left to go another way)
+      if (this.cornerTrapped(bus)) {
+        fleet.vehicles.splice(fleet.vehicles.indexOf(bus), 1);
+        this.list = fleet.vehicles.filter(isSchoolBus);
+        this.count--;
+        continue;
+      }
       bus.school.odo = this.random() * bus.school.every;
       return bus;
     }
@@ -384,6 +406,17 @@ class SchoolBuses {
     return n.cornerWait.hit ? Math.max(0, toLine) : null;
   }
 
+  // Whether one just placed is already committed to a corner it cannot make: the turn out of the street it
+  // is on would sweep its body over a parked car, and it is too near the corner to go another way
+  // (avoidCorner) or there is none.
+  cornerTrapped(n) {
+    const path = n.path,
+      cur = path.currentEdge(),
+      next = path.edges[path.edges.indexOf(cur) + 1];
+    if (!next || !turnSweepsParked(this.world, this.fleet, n, cur)) return false;
+    return cur.sEnd - path.s <= 12 || this.fleet.otherWay(path, cur.id, new Set([next.id])) === null;
+  }
+
   // A school bus whose next turn would sweep its body over a car parked by the corner cannot make it,
   // and would stand in the junction for good (Calgary: 11 Avenue SW left into 7 Street SW). Once its lane
   // changes are done, while there is room, it goes the gentlest other way instead. True when it did.
@@ -395,7 +428,7 @@ class SchoolBuses {
     const key = next && `${cur.id}:${cur.lane}:${next.id}`;
     if (!(next && n.cornerChecked !== key && cur.sEnd - path.s > 12)) return false;
     n.cornerChecked = key;
-    if (!turnSweepsParked(world, n, cur)) return false;
+    if (!turnSweepsParked(world, this.fleet, n, cur)) return false;
     const lane = this.map.lane(cur.id, cur.lane),
       at = projectPoint(lane.pts, lane.cum, [n.x, n.y]).s;
     const tried = new Set([next.id]);
@@ -410,7 +443,7 @@ class SchoolBuses {
       path.s = projectPoint(path.pts, path.cum, [n.x, n.y]).s;
       replanned = true;
       n.cornerChecked = `${cur.id}:${cur.lane}:${other}`;
-      if (!turnSweepsParked(world, n, path.currentEdge())) break;
+      if (!turnSweepsParked(world, this.fleet, n, path.currentEdge())) break;
     }
     return replanned;
   }
