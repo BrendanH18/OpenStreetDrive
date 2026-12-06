@@ -3,7 +3,9 @@
 ROADMAP 1.8. The weekly soak (`soak.yml`) drives Kitsilano, Toronto, Calgary and Victoria. This
 round drove the eight maps it leaves out (Mount Pleasant, Montréal, Ottawa, Québec City, Halifax,
 Winnipeg, Edmonton and Saskatoon) with the same settings: Rules, lockstep, `--features city`, dry,
-40 traffic cars, suite seeds 1 and 2, two routes each (`scripts/soak.mjs --seeds 1,2 --count 2`), on
+40 traffic cars, suite seeds 1 and 2, two routes each (`scripts/soak.mjs --maps
+mount_pleasant,montreal,ottawa,quebec_city,halifax,winnipeg,edmonton,saskatoon --seeds 1,2 --count 2`;
+the default `--mode all` also runs the covering rows on the first map, Mount Pleasant), on
 `main` at `ac4d6b5f`. **27 of 32 routes passed.** Edmonton, Halifax and Québec City passed every
 route. Each of the five failures had its own cause, fixed below. Run together, the fixes exposed two
 more faults, fixed in turn, and changed results under suite `v3`'s conditions, so this record also
@@ -72,7 +74,7 @@ reissued for `v4` before any repeat was recorded.
 
 ## Still open
 
-- Mount Pleasant covering rows (`soak.mjs --mode pairs`): seven drives fail on `main` and on this
+- Mount Pleasant covering rows (`soak.mjs --mode pairs --maps mount_pleasant --seeds 1`): seven drives fail on `main` and on this
   branch, the same seven (rows 2, 5, 7 and 9 `s1-2`; rows 3, 6 and 12 `s1-1`). Four involve contraflow
   cyclists. The weekly soak runs covering rows on Kitsilano only, so these were not seen before.
 - Seven other feature records place things from summed edge lengths (`route.edgeStarts`): driveway

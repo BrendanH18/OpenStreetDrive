@@ -422,7 +422,7 @@ issues and matched regressions across the saved dry city and feature-pair config
     now wait short of it. Each fix has a regression check. Rules passes every leg, the other maps
     22/22 on seed 1 and 22/22 on seed 2; references rebaselined on suite `v4`
     ([record](docs/validation/other-maps-soak-2026-12-06.md)).
-    Still open: six Mount Pleasant covering-row drives that also fail on `main` (four with contraflow
+    Still open: seven Mount Pleasant covering-row drives that also fail on `main` (four with contraflow
     cyclists), and seven feature records that still place things from summed edge lengths.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
