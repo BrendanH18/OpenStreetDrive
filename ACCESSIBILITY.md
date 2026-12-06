@@ -12,8 +12,10 @@ display or input, never the simulation:
 - text size from 100% to 150%, high contrast and wider text spacing;
 - a colour-blind-safe palette (Okabe–Ito), with notices marked by shape as well as colour;
 - interface motion that follows the system's reduced-motion setting, or is set to reduced or full;
-- **Sound captions**, which name each sound on screen, shown with the sound off too, and **Mono
-  sound**, which plays every cue in both ears;
+- **Sound captions**, which name the alerts and signals on screen (the horn, indicators, sirens
+  and whether they are coming or going, warning bells, the reversing beeper and parking sensor,
+  chimes and impacts), shown with the sound off too, and **Mono sound**, which plays every cue in
+  both ears;
 - **Spoken guidance** for screen readers: turns, speed limit changes, the autopilot, pausing,
   indicators and arrival are announced through live regions;
 - a sticky accelerator and smooth keyboard steering.
@@ -48,6 +50,7 @@ runs from the command line under Node, without the 3D view
 - Emergency vehicles, lane closures and level crossings have flashing lights, and a streetcar's
   trolley pole sparks now and then after dark. Reduced motion stops interface animations and
   softens the red flash after a collision, but doesn't change the lights in the scene.
+- Sound captions cover alerts and signals, not the engine, road, wind and rain ambience.
 - The interface text is in English. Numbers in spoken status, spoken guidance and sound captions
   follow the browser's language; most other numbers use English formatting.
 - The app needs WebGL, and a slow device may run it at a low frame rate; setting **graphics** to

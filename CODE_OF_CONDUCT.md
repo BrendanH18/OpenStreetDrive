@@ -59,13 +59,13 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement privately, with
-GitHub's **Report content** option on the comment, issue, pull request or
-discussion concerned (choose to report it to the repository's maintainers). For
-behavior that has no such item, or to reach the maintainers privately about
-anything else, open a
+reported to the community leaders responsible for enforcement privately, by
+opening a
 [private report](https://github.com/BrendanH18/OpenStreetDrive/security/advisories/new)
-and say in its title that it concerns the Code of Conduct.
+on this repository and saying in its title that it concerns the Code of Conduct.
+Only the maintainers see it. Where GitHub's **Report content** option offers to
+report a comment, issue or pull request to the repository's maintainers, you
+can use that instead.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
