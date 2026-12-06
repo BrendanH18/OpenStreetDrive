@@ -514,13 +514,21 @@ export class Crowd {
       if (this.pxo && wp.cross?.leg?.pxo && !wp.cross.diagonal) wp.cross.marked = wp.cross.leg.pxo;
       if (wp.cross && !ped.crossing) {
         // at the curb: wait for the walk phase or a safe gap
-        if ((!ped.dart && this.occupiedCrossing(ped, wp.cross)) || !this.mayCross(wp.cross, t)) {
+        // (held back only by a stopped body near their way, for longer than ROUND_S while the walk is on:
+        // one that stopped for them, its nose at the curb where they stand, waits for them to cross while
+        // they wait for it. Then only a body actually across the crosswalk holds them: from there they
+        // wait for it in the street, or go round it, as above)
+        const mayGo = this.mayCross(wp.cross, t),
+          blocked = !ped.dart && this.occupiedCrossing(ped, wp.cross, (ped.occupiedWait ?? 0) > ROUND_S);
+        if (blocked || !mayGo) {
           ped.v = 0;
           ped.waiting = (ped.waiting ?? 0) + dt;
+          if (blocked && mayGo) ped.occupiedWait = (ped.occupiedWait ?? 0) + dt;
           continue;
         }
         ped.crossing = wp.cross;
         ped.waiting = 0;
+        ped.occupiedWait = 0;
       }
       const dx = wp.p[0] - ped.x,
         dy = wp.p[1] - ped.y,
@@ -572,7 +580,7 @@ export class Crowd {
 
   // Wait on the sidewalk before starting a crossing occupied by a slow/stopped body. Starting
   // anyway, then waiting beside that body, makes the driver yield to someone who cannot cross.
-  occupiedCrossing(ped, cross) {
+  occupiedCrossing(ped, cross, bodyOnly = false) {
     if (!crossingPoint(cross?.from) || !crossingPoint(cross?.to)) return true;
     return [this.world.ego, ...this.world.npcs].some((o) => {
       // Riders start/end at their own streetcar's door; its padded body is not another car
@@ -584,7 +592,7 @@ export class Crowd {
       )
         return false;
       const box = o.obb(),
-        margin = Math.max(PED.length, PED.width) / 2 + 0.1;
+        margin = bodyOnly ? 0 : Math.max(PED.length, PED.width) / 2 + 0.1;
       return segmentHitsBox(cross.from, cross.to, {
         ...box,
         halfLength: box.halfLength + margin,
