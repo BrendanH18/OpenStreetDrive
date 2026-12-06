@@ -162,8 +162,8 @@ exactly as 1.
 **Settings → Controls → Accessibility** (`static/js/ui/a11y-settings.js`) sets text size (100% to
 150%), high contrast, a colour-blind-safe palette (Okabe–Ito, with shaped notice markers),
 interface motion (system, reduced or full), wider text spacing, mono sound, **Sound captions**
-(`static/js/ui/captions.js`: each sound named on screen, shown with sound off too), **Spoken
-guidance** for screen readers (`static/js/ui/narrator.js`: turns, limit changes, autopilot,
+(`static/js/ui/captions.js`: each alert and signal sound named on screen, shown with sound off
+too), **Spoken guidance** for screen readers (`static/js/ui/narrator.js`: turns, limit changes, autopilot,
 pausing, indicators, arrival), smooth keyboard steering and a sticky accelerator. The words come
 from one catalog (`static/js/ui/strings.js`) with plurals and number formats for the page's
 language; `?pseudo=1` pseudo-localises it to show untranslated text and tight layouts.

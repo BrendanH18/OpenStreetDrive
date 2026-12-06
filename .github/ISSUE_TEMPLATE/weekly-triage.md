@@ -1,6 +1,6 @@
 ---
 name: Weekly triage
-about: The week's failed soak and benchmark drives, each with its first step and the command that reruns it
+about: Maintainers only. The week's failed soak and benchmark drives, each with its first step and the command that reruns it
 title: "Weekly triage: week of "
 labels: ""
 assignees: ""
