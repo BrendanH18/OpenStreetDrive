@@ -40,12 +40,15 @@ function contraflowCyclist(world, { p, frontS, lane, road, executing, stopSpeedF
     const i = route.laneEdgeAt(r);
     return roomRight(map.edges.get(route.edges[i]), route.laneInfo(i).idx, ego.spec);
   };
-  const edgeAt = map.edges.get(route.edges[route.edgeIndexAt(frontS)]);
+  // (where each street starts on the route's own polyline: summed edge lengths drift from it by metres
+  // over a long route, which would put the car's wait in the junction, in the way of the cyclist it waits for)
+  const starts = route.laneEdgeStarts();
+  const edgeAt = map.edges.get(route.edges[route.laneEdgeAt(frontS)]);
   const onContra = !!(edgeAt && contraflowOf(map, edgeAt.id));
   // (the contraflow streets the route goes into, still ahead of the car's front)
   const entries = [];
   for (let i = 0; i < route.edges.length; i++) {
-    const start = route.edgeStarts[i];
+    const start = starts[i];
     if (start > frontS + 60) break;
     if (start > frontS - 2 && contraflowOf(map, route.edges[i]))
       entries.push({ id: route.edges[i], start, hold: entryHold(map, route.edges[i], start) });
