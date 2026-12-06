@@ -2,7 +2,7 @@
 name: Tooling or CI problem
 about: Report a failing or misleading check, workflow, script or contributor doc
 title: ""
-labels: ""
+labels: "bug"
 assignees: ""
 ---
 

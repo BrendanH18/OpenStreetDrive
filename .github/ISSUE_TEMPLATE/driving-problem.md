@@ -2,7 +2,7 @@
 name: Driving problem
 about: Report a driving decision, traffic interaction or incorrect verdict
 title: ""
-labels: ""
+labels: "bug"
 assignees: ""
 ---
 

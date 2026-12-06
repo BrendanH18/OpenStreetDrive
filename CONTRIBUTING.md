@@ -58,10 +58,11 @@ how to rerun the one failing check.
 ## Report a problem
 
 The [issue templates](.github/ISSUE_TEMPLATE/) ask for what a report needs: a driving problem, a
-map problem, a tooling or CI problem, a scenario proposal, or the week's triage of failed drives.
+map problem, a tooling or CI problem, an accessibility barrier or a scenario proposal; maintainers
+use the weekly triage template for the week's failed drives.
 Report a security vulnerability privately, as [SECURITY.md](SECURITY.md) describes, never in a
-public issue. An accessibility barrier is a bug: [ACCESSIBILITY.md](ACCESSIBILITY.md) says what to
-include.
+public issue. An accessibility barrier is a bug; [ACCESSIBILITY.md](ACCESSIBILITY.md) says what
+the app supports.
 
 ## Pull requests
 

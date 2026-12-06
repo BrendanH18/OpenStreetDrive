@@ -2,7 +2,7 @@
 name: Map problem
 about: Report an incorrect street, lane, signal or other map detail
 title: ""
-labels: ""
+labels: "bug"
 assignees: ""
 ---
 

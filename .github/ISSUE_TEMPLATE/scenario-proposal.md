@@ -2,7 +2,7 @@
 name: Scenario proposal
 about: Propose a new challenge or situation for the drive lab, under the roadmap's admission rule
 title: ""
-labels: ""
+labels: "enhancement"
 assignees: ""
 ---
 

@@ -55,9 +55,10 @@ runs from the command line under Node, without the 3D view
 
 ## Report a barrier
 
-[Open an issue](https://github.com/BrendanH18/OpenStreetDrive/issues/new) that says what you were
-trying to do, what got in the way, and the browser, device and any assistive technology you use (a
-screen reader, magnifier, switch or voice control, with versions if you know them). If you'd
-rather not describe it in public, use a
+Open an
+[accessibility issue](https://github.com/BrendanH18/OpenStreetDrive/issues/new?template=accessibility-barrier.md)
+that says what you were trying to do, what got in the way, and the browser, device and any
+assistive technology you use (a screen reader, magnifier, switch or voice control, with versions
+if you know them). If you'd rather not describe it in public, use a
 [private report](https://github.com/BrendanH18/OpenStreetDrive/security/advisories/new) instead and
 say in its title that it concerns accessibility.

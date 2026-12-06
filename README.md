@@ -183,4 +183,4 @@ Additional documentation lives in [docs/reference/README.md](docs/reference/READ
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)). 3D rendering by [Three.js](https://threejs.org) (MIT). Inspired by [JevPilot](https://github.com/standardagents/jevpilot).
 
-Released under the [MIT License](LICENSE).
+The code is released under the [MIT License](LICENSE); the map data keeps its ODbL licence.
