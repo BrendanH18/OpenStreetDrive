@@ -175,8 +175,13 @@ def check_bench_tools(page, url):
         page.keyboard.press(key)
         expect(failed.nth(index)).to_be_focused()
     assert "pace" in page.locator('#results button[data-sort="score"]').get_attribute("title")
-    # A paid driver's form says what the run would cost, from its newest saved run.
-    page.evaluate("""() => {
+    # A paid driver's form says what the run would cost, from its newest saved run. The list holds the
+    # newest 30 runs, which newer committed runs can push it out of: it joins the list first, as in choose().
+    page.evaluate("""async () => {
+      const list = document.querySelector("#compare");
+      const { runs } = await (await fetch("/api/bench/runs?summary=1&driver=jev&limit=1")).json();
+      if (runs[0] && !(list._runs || []).some((run) => run.name === runs[0].name))
+        list._runs = [...(list._runs || []), runs[0]];
       const brain = document.querySelector("#brain");
       brain.querySelector('option[value="jev"]').disabled = false;
       brain.value = "jev";
