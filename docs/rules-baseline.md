@@ -63,7 +63,7 @@ under-reports its progress).
 # References on suite v4, after the other-maps soak fixes — 2026-12-06
 
 Rules, lockstep, 40 traffic cars, suite seed 1, Node 22.23.5 through `scripts/bench_node.mjs` in a
-Boat sandbox, from this branch with every fix (each run's manifest names its tree; saved without the
+Boat sandbox, from a clean clone of `72644390` (each run's manifest names it; saved without the
 `--diagnostics` field). These replace every reference in the 5 December table. Ten fixes to driveway
 reversers, potholes, pedestrians, the bus-lane and emergency audits, contraflow cyclists, school buses
 and parking change the traffic the car meets; causes, checks and the full comparison are in
@@ -73,23 +73,23 @@ another map) are `custom`, as their kind always is.
 
 | Run | Map | Preset | Weather | Routes | Passed | km | Changed against the earlier reference |
 |---|---|---|---|---|---|---|---|
-| `20261206-201014-rules` | Kitsilano | bare | dry | 12 | 12 | 10.53 | 0, against `20261205-222056-rules` |
-| `20261206-201950-rules` | Kitsilano | city | dry | 12 | 12 | 13.13 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222905-rules` |
-| `20261206-201947-rules` | Kitsilano | city | fog | 12 | 12 | 12.61 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222845-rules` |
-| `20261206-202149-rules` | Kitsilano | city | rain | 12 | 12 | 12.94 | 5 (`s1-2`, `s1-4`, `s1-6`, `s1-9`, `s1-12`), against `20261205-222917-rules` |
-| `20261206-203430-rules` | Kitsilano | city | snow | 12 | 12 | 13.65 | 7 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-8`, `s1-9`, `s1-12`), against `20261205-223318-rules` |
-| `20261206-202033-rules` | Kitsilano | city, parking | dry | 12 | 12 | 12.98 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222923-rules` |
-| `20261206-200648-rules` | Calgary | city | dry | 2 | 2 | 1.4 | 0 |
-| `20261206-200753-rules` | Edmonton | city | dry | 2 | 2 | 2.68 | 2 |
-| `20261206-200542-rules` | Halifax | city | dry | 2 | 2 | 1.83 | 0 |
-| `20261206-200554-rules` | Montréal | city | dry | 2 | 2 | 1.33 | 0 |
-| `20261206-200742-rules` | Mount Pleasant | city | dry | 2 | 2 | 1.84 | 2 |
-| `20261206-200519-rules` | Ottawa | city | dry | 2 | 2 | 1.39 | 1 (`s1-1`) |
-| `20261206-200641-rules` | Québec City | city | dry | 2 | 2 | 1.9 | 1 (`s1-1`) |
-| `20261206-200728-rules` | Saskatoon | city | dry | 2 | 2 | 1.92 | 1 (`s1-1`) |
-| `20261206-200909-rules` | Toronto | city | dry | 2 | 2 | 2.6 | 1 (`s1-1`) |
-| `20261206-200701-rules` | Victoria | city | dry | 2 | 2 | 2.07 | 0 |
-| `20261206-200620-rules` | Winnipeg | city | dry | 2 | 2 | 2.36 | 0 |
+| `20261206-210516-rules` | Kitsilano | bare | dry | 12 | 12 | 10.53 | 0, against `20261205-222056-rules` |
+| `20261206-211247-rules` | Kitsilano | city | dry | 12 | 12 | 13.13 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222905-rules` |
+| `20261206-211234-rules` | Kitsilano | city | fog | 12 | 12 | 12.61 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222845-rules` |
+| `20261206-211409-rules` | Kitsilano | city | rain | 12 | 12 | 12.94 | 5 (`s1-2`, `s1-4`, `s1-6`, `s1-9`, `s1-12`), against `20261205-222917-rules` |
+| `20261206-212324-rules` | Kitsilano | city | snow | 12 | 12 | 13.65 | 7 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-8`, `s1-9`, `s1-12`), against `20261205-223318-rules` |
+| `20261206-211304-rules` | Kitsilano | city, parking | dry | 12 | 12 | 12.98 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222923-rules` |
+| `20261206-210235-rules` | Calgary | city | dry | 2 | 2 | 1.4 | 0 |
+| `20261206-210321-rules` | Edmonton | city | dry | 2 | 2 | 2.68 | 2 |
+| `20261206-210210-rules` | Halifax | city | dry | 2 | 2 | 1.83 | 0 |
+| `20261206-210217-rules` | Montréal | city | dry | 2 | 2 | 1.33 | 0 |
+| `20261206-210309-rules` | Mount Pleasant | city | dry | 2 | 2 | 1.84 | 2 |
+| `20261206-210214-rules` | Ottawa | city | dry | 2 | 2 | 1.39 | 1 (`s1-1`) |
+| `20261206-210227-rules` | Québec City | city | dry | 2 | 2 | 1.9 | 1 (`s1-1`) |
+| `20261206-210300-rules` | Saskatoon | city | dry | 2 | 2 | 1.92 | 1 (`s1-1`) |
+| `20261206-210426-rules` | Toronto | city | dry | 2 | 2 | 2.6 | 1 (`s1-1`) |
+| `20261206-210243-rules` | Victoria | city | dry | 2 | 2 | 2.07 | 0 |
+| `20261206-212443-rules` | Winnipeg | city | dry | 2 | 2 | 2.36 | 0 |
 
 All 94 drives pass, as all 94 did in the references they replace. "Changed" counts a drive that
 differs in any field but timings. The before tree (`ac4d6b5f`, the main commit the fixes were built
