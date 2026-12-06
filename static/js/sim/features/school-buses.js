@@ -406,6 +406,61 @@ class SchoolBuses {
     return n.cornerWait.hit ? Math.max(0, toLine) : null;
   }
 
+  // A school bus turning with the right of way (no sign or signal on its approach), whose body would sweep
+  // over a vehicle standing still off its way (the driven car, or traffic, waiting at a stop line set back
+  // from the corner on the street it turns into, say), waits where a stop line on its approach would be
+  // (MapData.priorityOf) while it can still stop there braking at comfort().decel, until that vehicle has
+  // moved. Pulling in, it would stop part way round with its nose across the other's lane, where neither
+  // could move (Mount Pleasant city covering row 7 s1-1: Main Street right into East 6th Avenue, the car
+  // at the stop sign 17 m short of Main, until its deadlock creep ran into the bus). Where it is to stop,
+  // as metres from its front, or null. (Rolled again only when the bus or one of those standing has moved.)
+  waitBeforeTurn(n, front) {
+    const world = this.world,
+      map = this.map,
+      path = n.path;
+    if (n.lc) return (n.turnWait = null);
+    // (its next turn, looked for over the streets ahead; only one leaving a street with no sign or signal,
+    // its line within CORNER_LOOK_M, counts)
+    let i = path.edges.findIndex((pe) => pe.sEnd > front);
+    if (i < 0) return (n.turnWait = null);
+    for (; i + 1 < path.edges.length && path.edges[i].sEnd - front <= CORNER_LOOK_M + 30; i++) {
+      const turn = map.classifyTurn(map.turnAngle(path.edges[i].id, path.edges[i + 1].id));
+      if (turn === "left" || turn === "right") break;
+    }
+    const cur = path.edges[i],
+      next = path.edges[i + 1];
+    if (!cur || cur.control || !next) return (n.turnWait = null);
+    const turn = map.classifyTurn(map.turnAngle(cur.id, next.id));
+    if (turn !== "left" && turn !== "right") return (n.turnWait = null);
+    const e = map.edges.get(cur.id);
+    const line = map.priorityOf(cur.id)?.s_line ?? e.length - map.crossingHalfWidth(cur.id) - 1,
+      toLine = pathLine(cur, e.length, line) - front;
+    // (one already waiting there stays; one that could no longer stop short comfortably drives on)
+    const waiting = n.turnWait?.key?.startsWith(`${cur.id}:${next.id}:`) && n.turnWait.hit;
+    if (toLine > CORNER_LOOK_M || toLine < (waiting ? -0.5 : (n.v * n.v) / (2 * comfort().decel)))
+      return (n.turnWait = null);
+    const reach = toLine + 2 * n.spec.length + CORNER_COMING_M,
+      own = new Set(path.edges.map((pe) => pe.id));
+    const standing = [];
+    for (const o of [world.ego, ...world.npcs]) {
+      if (!o || o === n || Math.abs(o.v) >= CORNER_STILL_MPS || Math.hypot(o.x - n.x, o.y - n.y) > reach) continue;
+      // (not one ahead of it on its own way: that one it follows)
+      const at = map.nearestLane(o.x, o.y, o.psi, 3);
+      if (at && own.has(at.lane.edge)) continue;
+      standing.push(o);
+    }
+    if (!standing.length) return (n.turnWait = null);
+    const key = `${cur.id}:${next.id}:${standing.map((o) => `${o.id ?? "ego"}@${o.x.toFixed(1)},${o.y.toFixed(1)}`).join(";")}`;
+    if (n.turnWait?.key !== key || Math.hypot(n.turnWait.x - n.x, n.turnWait.y - n.y) >= 0.5)
+      n.turnWait = {
+        key,
+        x: n.x,
+        y: n.y,
+        hit: turnSweeps(n, cur, standing, Math.max(2.5, Math.min(n.v0, cornerSpeed(path, cur.sEnd)))),
+      };
+    return n.turnWait.hit ? Math.max(0, toLine) : null;
+  }
+
   // Whether one just placed is already committed to a corner it cannot make: the turn out of the street it
   // is on would sweep its body over a parked car, and it is too near the corner to go another way
   // (avoidCorner) or there is none.
@@ -568,11 +623,12 @@ export default {
     run: (_world, n, fleet) => !!(n.school && !n.lc && fleet.schoolBuses.avoidCorner(n)),
   },
   // A school bus slowing to a stop, standing there with its reds flashing, and moving off.
-  // (and waiting at its line for one standing at another's to go first, see waitAtCorner)
+  // (and waiting at its line for one standing at another's to go first, see waitAtCorner, or short of a
+  // turn it has the right of way through for one standing in its sweep, see waitBeforeTurn)
   trafficStop(_world, fleet, n, front, dt) {
     if (!n.school) return null;
     const stop = fleet.schoolBuses.plan(n, front, dt),
-      wait = fleet.schoolBuses.waitAtCorner(n, front);
+      wait = fleet.schoolBuses.waitAtCorner(n, front) ?? fleet.schoolBuses.waitBeforeTurn(n, front);
     return wait === null ? stop : stop === null ? wait : Math.min(stop, wait);
   },
   // Stopping for a school bus with its reds flashing.
