@@ -163,7 +163,7 @@ Jev, Kitsilano, city preset, dry: In 3 of the 5 failed drives (s1-2, s1-5 and s1
 
 ## Development and contributing
 
-Local street knowledge is the most useful contribution: if a turn restriction, crosswalk, or provincial rule is wrong, [open an issue](https://github.com/BrendanH18/OpenStreetDrive/issues). New [challenges](docs/adding-a-challenge.md), [Canadian map extracts](docs/reference/custom-maps.md), drivers, and accessibility fixes are also welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ROADMAP.md](ROADMAP.md).
+Local street knowledge is the most useful contribution: if a turn restriction, crosswalk, or provincial rule is wrong, [open an issue](https://github.com/BrendanH18/OpenStreetDrive/issues). New [challenges](docs/adding-a-challenge.md), [Canadian map extracts](docs/reference/custom-maps.md), drivers, and accessibility fixes are also welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ROADMAP.md](ROADMAP.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities privately as [SECURITY.md](SECURITY.md) describes, and see [ACCESSIBILITY.md](ACCESSIBILITY.md) for what the app supports and how to report a barrier.
 
 ```sh
 uv run python -m unittest discover -s tests                         # Python tests
@@ -191,4 +191,4 @@ Additional documentation lives in [docs/reference/README.md](docs/reference/READ
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)). 3D rendering by [Three.js](https://threejs.org) (MIT). Inspired by [JevPilot](https://github.com/standardagents/jevpilot).
 
-Released under the [MIT License](LICENSE).
+The code is released under the [MIT License](LICENSE); the map data keeps its ODbL licence.

@@ -17,6 +17,9 @@
   - A car standing still on its own side is not counted as failing to yield to oncoming traffic, and a
     crawl cut short by a junction counts as stopping at its line.
   - A parallel park is not held for a car pulling out alongside.
+- Add a code of conduct, a security policy, an accessibility statement, a pull request template
+  and an accessibility issue template, so the repository meets GitHub's community standards. Issue
+  templates now label their issues.
 - Fix eight city traffic faults that stopped drives or made the car fail to yield
   ([record](docs/validation/city-traffic-faults-2026-12-05.md)). Results under suite `v2`'s conditions
   changed, so suite `v3` (the same drives) is now the active suite; `v1` and `v2` artifacts still
