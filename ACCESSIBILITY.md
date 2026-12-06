@@ -15,9 +15,12 @@ display or input, never the simulation:
 - **Sound captions**, which name each sound on screen, shown with the sound off too, and **Mono
   sound**, which plays every cue in both ears;
 - **Spoken guidance** for screen readers: turns, speed limit changes, the autopilot, pausing,
-  indicators and arrival are announced through live regions; `K` reads the street and heading,
-  and pressing it again reads the drive's incidents;
+  indicators and arrival are announced through live regions;
 - a sticky accelerator and smooth keyboard steering.
+
+With or without spoken guidance, `K` reads the driving status to a screen reader (speed, limit,
+street, heading, route guidance and conditions), and pressing it again within 3 seconds reads the
+drive's incidents.
 
 The car can be driven with a keyboard, a gamepad, a steering wheel with pedals, touch controls or
 by tilting a phone or tablet, and every input can be checked with **Test controls**. The autopilot
@@ -45,9 +48,10 @@ runs from the command line under Node, without the 3D view
 - Emergency vehicles, lane closures and level crossings have flashing lights, and a streetcar's
   trolley pole sparks now and then after dark. Reduced motion stops interface animations and
   softens the red flash after a collision, but doesn't change the lights in the scene.
-- The interface text is in English. Numbers follow the browser's language.
-- The app needs WebGL, and a slow device may run it at a low frame rate; the Low quality preset
-  helps.
+- The interface text is in English. Numbers in spoken status, spoken guidance and sound captions
+  follow the browser's language; most other numbers use English formatting.
+- The app needs WebGL, and a slow device may run it at a low frame rate; setting **graphics** to
+  **Low** in **Settings → World** helps.
 
 ## Report a barrier
 
