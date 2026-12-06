@@ -60,6 +60,59 @@ there uses the distance driven, so a longer way round looks like less time lost)
 route length when a road closure re-plans the route (a drive that does not arrive after a detour
 under-reports its progress).
 
+# References on suite v4, after the other-maps soak fixes — 2026-12-06
+
+Rules, lockstep, 40 traffic cars, suite seed 1, Node 22.23.5 through `scripts/bench_node.mjs` in a
+Boat sandbox, from this branch with every fix (each run's manifest names its tree; saved without the
+`--diagnostics` field). These replace every reference in the 5 December table. Ten fixes to driveway
+reversers, potholes, pedestrians, the bus-lane and emergency audits, contraflow cyclists, school buses
+and parking change the traffic the car meets; causes, checks and the full comparison are in
+[the validation record](validation/other-maps-soak-2026-12-06.md). The four Kitsilano city weather
+runs are complete suite members and are labelled `v4`; the others (bare, parking, two routes on
+another map) are `custom`, as their kind always is.
+
+| Run | Map | Preset | Weather | Routes | Passed | km | Changed against the earlier reference |
+|---|---|---|---|---|---|---|---|
+| `20261206-201014-rules` | Kitsilano | bare | dry | 12 | 12 | 10.53 | 0, against `20261205-222056-rules` |
+| `20261206-201950-rules` | Kitsilano | city | dry | 12 | 12 | 13.13 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222905-rules` |
+| `20261206-201947-rules` | Kitsilano | city | fog | 12 | 12 | 12.61 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222845-rules` |
+| `20261206-202149-rules` | Kitsilano | city | rain | 12 | 12 | 12.94 | 5 (`s1-2`, `s1-4`, `s1-6`, `s1-9`, `s1-12`), against `20261205-222917-rules` |
+| `20261206-203430-rules` | Kitsilano | city | snow | 12 | 12 | 13.65 | 7 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-8`, `s1-9`, `s1-12`), against `20261205-223318-rules` |
+| `20261206-202033-rules` | Kitsilano | city, parking | dry | 12 | 12 | 12.98 | 6 (`s1-2`, `s1-4`, `s1-6`, `s1-7`, `s1-9`, `s1-12`), against `20261205-222923-rules` |
+| `20261206-200648-rules` | Calgary | city | dry | 2 | 2 | 1.4 | 0 |
+| `20261206-200753-rules` | Edmonton | city | dry | 2 | 2 | 2.68 | 2 |
+| `20261206-200542-rules` | Halifax | city | dry | 2 | 2 | 1.83 | 0 |
+| `20261206-200554-rules` | Montréal | city | dry | 2 | 2 | 1.33 | 0 |
+| `20261206-200742-rules` | Mount Pleasant | city | dry | 2 | 2 | 1.84 | 2 |
+| `20261206-200519-rules` | Ottawa | city | dry | 2 | 2 | 1.39 | 1 (`s1-1`) |
+| `20261206-200641-rules` | Québec City | city | dry | 2 | 2 | 1.9 | 1 (`s1-1`) |
+| `20261206-200728-rules` | Saskatoon | city | dry | 2 | 2 | 1.92 | 1 (`s1-1`) |
+| `20261206-200909-rules` | Toronto | city | dry | 2 | 2 | 2.6 | 1 (`s1-1`) |
+| `20261206-200701-rules` | Victoria | city | dry | 2 | 2 | 2.07 | 0 |
+| `20261206-200620-rules` | Winnipeg | city | dry | 2 | 2 | 2.36 | 0 |
+
+All 94 drives pass, as all 94 did in the references they replace. "Changed" counts a drive that
+differs in any field but timings. The before tree (`ac4d6b5f`, the main commit the fixes were built
+on) reproduced the 5 December references' totals.
+
+**Totals, earlier reference to this one.**
+
+| Suite | Decisions | Average speed (km/h) | Safety brakes | Hard brakes |
+|---|---|---|---|---|
+| Kitsilano bare, dry | 5,372 → 5,372 | 22.81 → 22.81 | 8 → 8 | 0 → 0 |
+| Kitsilano city, dry | 11,049 → 10,801 | 16.96 → 17.26 | 15 → 14 | 0 → 0 |
+| Kitsilano city, fog | 11,460 → 11,729 | 14.76 → 14.49 | 6 → 7 | 0 → 0 |
+| Kitsilano city, rain | 11,939 → 12,274 | 14.88 → 14.63 | 9 → 10 | 0 → 0 |
+| Kitsilano city, snow | 18,938 → 19,036 | 10.03 → 10.00 | 6 → 5 | 0 → 0 |
+| Kitsilano city, dry, parking | 11,306 → 11,057 | 16.40 → 16.72 | 14 → 14 | 0 → 0 |
+
+The largest moves on Kitsilano: city dry and parking `s1-9` 336.5 → 280.0 s; fog `s1-2` 233.4 →
+262.8 s and `s1-4` 371.5 → 396.0 s; rain `s1-6` 298.4 → 357.0 s and `s1-4` 425.8 → 460.2 s; snow `s1-7`
+611.1 → 693.0 s and `s1-9` 588.8 → 523.6 s. On the other maps: Edmonton `s1-2` 319.6 → 238.0 s and
+Toronto `s1-1` 268.7 → 326.2 s. The hard city slice passes 5/5, and the 60 challenges and 2 road tests
+pass 62/62 with Rules and with the cautious agent on both tracks; `contraflow` differs for each driver
+and the other 61 are identical.
+
 # References on suite v3, after the city traffic fixes — 2026-12-05
 
 Rules, lockstep, 40 traffic cars, suite seed 1, Node 22.23.5 through `scripts/bench_node.mjs` in a

@@ -178,10 +178,10 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 | Checks | About 1,300 Python tests, 264 Node checks in six shards, six browser jobs, blocking Ruff and Biome lint; the hard city slice on every change; the city matrix weekly; the interaction soak weekly, report-only |
 | Tools | 100 offline reports on saved runs and a matched comparison of two runs (`scripts/inspect_run.py`) |
 | Seeded benchmark, features off | Rules 12/12 on Kitsilano dry, on every change |
-| Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v3`, 5 December), 22/22 on the other eleven maps; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design) |
+| Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v4`, 6 December), 22/22 on the other eleven maps on seed 1 and 22/22 on seed 2; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design) |
 | Model results | Challenges and road tests: Jev 62/62 on both tracks (8 flagged choices on the open track), Claude Haiku 5.5 61/62 on each (216 flagged), DeepSeek V4.1 Flash 61/62 guarded (11 November). One run each, all recorded. Kitsilano dry city suite: Rules 12/12, Cautious 9/12 (21 November), Claude Haiku 5.5 10/12, Jev 7/12 (3 December; 3/12 and 2/12 before a bug in our instructions was fixed). **No repeated runs yet (7.5)** |
 | Replay | Every published tape declares the revision it replays exactly on, and on 27 November each did (11 tapes; Node 22.23.5). On main after the lane-join parity fix (3.11): the two 21 November Kitsilano city tapes no longer replay, the three 20 November arena tapes replay on 58 of 62 drives, and the 11 November Jev and DeepSeek tapes on 52 of 62. Wording changes on 3 December made most model tapes drift further ([what replays where](docs/model-results.md#which-tapes-replay-on-the-current-tree)). CI replays only the stub tape; the weekly drift report replays the rest |
-| Release | `0.4.0` (26 November), with the city results, suite `v1`, the complete feature registry and outside submissions. Unreleased since: suite `v2` (27 November) and suite `v3`, the active suite (5 December) |
+| Release | `0.4.0` (26 November), with the city results, suite `v1`, the complete feature registry and outside submissions. Unreleased since: suite `v2` (27 November), suite `v3` (5 December) and suite `v4`, the active suite (6 December) |
 | Size | `static/js` 70,392 lines in 253 files. Not comparable with earlier counts: Biome's formatting (#80) took it from 44,706 to 69,111 lines with no code change. Since #80 it has grown 1.9% while `sim/npc.js` (3,953) and `brain/sensors.js` (3,406) shrank as six features moved out |
 | Model spend | About $162 to date: $8.36 to 11 November, $136 on 20 November (of which $116 was a Claude Sonnet run that was dropped), $10.26 on 21 November, about $8 on 3 December |
 
@@ -404,6 +404,26 @@ issues and matched regressions across the saved dry city and feature-pair config
     Still open: a car waiting to turn left that has decided to clear the junction ahead of an oncoming
     emergency vehicle keeps that decision while moving, even held to a crawl as the vehicle closes
     (rechecking made it flip between clearing and waiting in city snow `s1-7`).
+  - The eight maps the weekly soak leaves out (Mount Pleasant, Montréal, Ottawa, Québec City, Halifax,
+    Winnipeg, Edmonton, Saskatoon), seeds 1 and 2, two city routes each: 27/32 on 6 December.
+    *Fixed 6 December:* all five failures, and the two faults fixing them exposed. Ottawa `s2-2`: a
+    driveway reverser hidden by parked cars and the car each waited for the other (a reverser held 3 s
+    now pulls forward and looks again), and a contraflow rider's move-over put a wheel in a pothole
+    under hard braking (the pothole line is kept within 12 m). Saskatoon `s2-1`: a pedestrian waited at
+    the curb through the walk signal for a car stopped near, not across, the crosswalk (they step off
+    after 3 s). Winnipeg `s2-1`: the bus-lane audit took a freeway's reserved lane beside the car's
+    route link as the car's lane. Montréal `s2-1`: the car placed its wait for a contraflow rider from
+    summed edge lengths, 4 m inside the junction the rider had to leave (now on the polyline).
+    Mount Pleasant `s2-2`: a school bus placed committed to a bend a parked car blocks, and the audit
+    counting a car standing on its own side as failing to yield. With those: the emergency audit missed
+    a crawl's line stop by 0.2 m (Edmonton `s1-2`), and a car pulling out alongside held a parallel park
+    (Kitsilano parking `s1-12`). A respawned school bus then exposed that buses never checked a turn
+    with the right of way against a car waiting at a stop sign (Mount Pleasant covering row 7); they
+    now wait short of it. Each fix has a regression check. Rules passes every leg, the other maps
+    22/22 on seed 1 and 22/22 on seed 2; references rebaselined on suite `v4`
+    ([record](docs/validation/other-maps-soak-2026-12-06.md)).
+    Still open: six Mount Pleasant covering-row drives that also fail on `main` (four with contraflow
+    cyclists), and seven feature records that still place things from summed edge lengths.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed. *Fixed 5 December:* as at a traffic circle, an oncoming lane the car cannot see
@@ -1121,3 +1141,4 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | 3 Dec | Two faults in what models are told (stop signs already passed, pulling over for a siren) fixed; Jev and Claude Haiku rerun on the city suite: 7/12 and 10/12 ([rerun](docs/validation/city-model-pilots.md#3-december-2026-the-rerun)) |
 | 4 Dec | A third 1000 improvements in 10 areas ([inventory](docs/validation/third-thousand/README.md)); one documented path for outside drivers (Phase 10's exit) |
 | 5 Dec | Eight city traffic faults fixed (a van stand-off, a fire truck alongside, pull-overs held by a child, fog lefts, a ball child stand-off, a left-turn wait for a fire truck, a school bus stalled in a junction); Rules passes every leg; suite `v3` with new references ([record](docs/validation/city-traffic-faults-2026-12-05.md)) |
+| 6 Dec | The eight maps outside the weekly soak driven on two seeds: five failures and the three faults their fixes exposed fixed (a driveway reverser stand-off, a pothole line, a pedestrian held at the curb, a bus-lane audit, a contraflow wait in a junction, a school bus trapped at a bend and one turning across a waiting car, an audit gap, a parking hold); suite `v4` with new references ([record](docs/validation/other-maps-soak-2026-12-06.md)) |
