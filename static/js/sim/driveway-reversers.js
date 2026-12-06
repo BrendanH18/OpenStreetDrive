@@ -8,7 +8,9 @@ import { reserveSlot } from "./parking.js";
 // traffic goes, stops, shifts into drive (lamps off) and, after a moment, drives off with the traffic as
 // an ordinary car (sim/npc.js). It drives the one car model (sim/vehicle.js) in reverse, steering along
 // the arc the way `turnaround.js` and `parallel-park.js` reverse, and stops for anything about to be in
-// its way. Its driver looks out of the rear window: cars parked at the kerb hide the street from it just
+// its way. If that holds it for GIVE_WAY_S (a car that stopped in the room it needs, which it cannot
+// back into any more than that car can back away) it gives up and drives forward, back to where it
+// looked from (`retreat`), and looks again once it is there. Its driver looks out of the rear window: cars parked at the kerb hide the street from it just
 // as they hide it from the street (with hidden hazards on, `World.sees` and `reverserHidden`), so it may
 // start out while the driven car is still a moderate distance off and out of its sight. People on the
 // sidewalk wait for it to go by (`holdPedestrians`).
@@ -61,6 +63,7 @@ export const COMMIT_S = 2.5;
 export const HEAR_M = 8;
 // It stops for anything within this of where it will be in the next second.
 const BLOCK_M = 0.4;
+export const GIVE_WAY_S = 3;
 // Others: from CAUTION_M away, slow so as to be at CAUTION_MPS by CAUTION_AT_M short of it while it backs
 // out toward the lane; stop STOP_BACK_M short of the room it needs once it is coming in.
 export const CAUTION_M = 50;
@@ -182,6 +185,7 @@ export function poseBox(path, s, spec) {
 export function reverserBoxAt(r, t) {
   const g = r.geo;
   if (r.phase === "creep") return poseBox(g.path, Math.min(g.sCheck, r.ps + CREEP_MPS * t), r.spec);
+  if (r.phase === "out" && r.retreat) return poseBox(g.path, Math.max(g.sCheck, r.ps - Math.abs(r.v) * t), r.spec);
   if (r.phase === "out")
     return poseBox(g.path, Math.min(g.sEnd, r.ps + Math.max(Math.abs(r.v), 0.5 * REVERSE_MPS) * t), r.spec);
   return r.obb();
@@ -219,6 +223,7 @@ export function reverserClaim(r) {
       kind: "coming",
       boxes: [poseBox(g.path, Math.min(g.sEnd, g.sCheck + 2.5), spec), poseBox(g.path, g.sEnd, spec)],
     };
+  if (r.phase === "out" && r.retreat) return { kind: "in_lane", boxes: [r.obb()] };
   if (r.phase === "out") {
     const s = r.ps,
       mid = (s + g.sEnd) / 2;
@@ -327,6 +332,8 @@ export class DrivewayReversers {
       routeS,
       keep,
       ps: 0,
+      retreat: false,
+      blockedS: 0,
       waited: 0,
       pause: 0,
       since: this.world.t,
@@ -519,7 +526,7 @@ export class DrivewayReversers {
       const d = Math.hypot(r.x - ax - dx * u, r.y - ay - dy * u);
       if (!best || d < best.d) best = { s: path.cum[i] + u * len, d };
     }
-    if (best) r.ps = Math.max(r.ps, best.s);
+    if (best) r.ps = r.retreat ? best.s : Math.max(r.ps, best.s);
     if (r.phase === "parked") {
       r.v = 0;
       if (this.egoFrontS(r) >= r.routeS - r.trigger) {
@@ -555,7 +562,27 @@ export class DrivewayReversers {
       if (r.pause <= 0 && fleet) this.handOff(r, fleet);
       return;
     }
-    if (vt > 0 && this.blocked(r)) vt = 0;
+    const held = vt > 0 && this.blocked(r);
+    if (held) vt = 0;
+    if (r.phase === "out" && !r.retreat) {
+      r.blockedS = held ? r.blockedS + dt : 0;
+      if (r.blockedS >= GIVE_WAY_S) r.retreat = true;
+    }
+    if (r.retreat) {
+      // (forward along the way it came, pure pursuit with the front as its nose, to where it looked from)
+      const left = r.ps - g.sCheck;
+      vt = left > 0.15 ? Math.min(REVERSE_MPS, stopSpeedFor(left, 0.8) + 0.05) : 0;
+      if (left <= 0.3 && Math.abs(r.v) < 0.05) {
+        Object.assign(r, { retreat: false, phase: "look", waited: 0, blockedS: 0 });
+        return;
+      }
+      const [fx, fy] = path.pointAt(Math.max(0, r.ps - 2.5));
+      const a = wrap(Math.atan2(fy - r.y, fx - r.x) - r.psi);
+      const turn = Math.atan2(2 * r.spec.wheelbase * Math.sin(a), Math.max(1, Math.hypot(fx - r.x, fy - r.y)));
+      r.step(dt, { steer: turn, accel: speedControl(r.v, vt, { maxAccel: 1.5, maxBrake: 3 }) });
+      if (r.v < 0) r.v = 0;
+      return;
+    }
     // steering back along the path: pure pursuit with the car's rear as its nose
     const Ld = 2.5,
       [tx, ty] = path.pointAt(Math.min(path.length, r.ps + Ld));
