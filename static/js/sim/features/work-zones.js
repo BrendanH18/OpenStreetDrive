@@ -44,19 +44,14 @@ function workZone(world, frontS, road) {
   if (!zones?.length) return null;
   for (const z of zones) {
     if (Math.hypot(z.x - ego.x, z.y - ego.y) > WZ_LOOK_M + WZ_SPAN_M) continue;
-    const i = route.edges.findIndex((id, k) => sideOf(z, id) && route.edgeStarts[k + 1] > frontS - ego.spec.length);
+    const i = route.edgeEndingAfter(frontS - ego.spec.length, (id) => sideOf(z, id));
     if (i < 0) continue;
     const side = sideOf(z, route.edges[i]),
       e = map.edges.get(route.edges[i]),
       lane = map.lane(e.id, 0),
       m = marksOn(z, side);
     // (along the route: where the edge puts it, as projected onto the route's own line)
-    const toRoute = (x) => {
-      const est = route.edgeStarts[i + 1] - (e.length - x),
-        q = pointAt(lane.pts, lane.cum, (x * lane.length) / e.length),
-        r = projectPoint(route.pts, route.cum, q);
-      return r && r.distance < 1.5 && Math.abs(r.s - est) < 15 ? r.s : est;
-    };
+    const toRoute = (x) => route.edgePointArc(i, x, pointAt(lane.pts, lane.cum, (x * lane.length) / e.length));
     const line = toRoute(m.line),
       from = toRoute(m.from),
       to = toRoute(m.to);

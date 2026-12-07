@@ -1,5 +1,5 @@
 import { r1 } from "../../common.js";
-import { onStreet, pointAt, projectPoint } from "../../map/mapdata.js";
+import { onStreet, pointAt } from "../../map/mapdata.js";
 import { wrap } from "../world.js";
 import { boxGap } from "../collision.js";
 import { BIKE } from "../vehicle.js";
@@ -226,21 +226,17 @@ function cyclistPass(world, p, lane, executing) {
   if (!world.passCyclists) return null;
   const { ego, route, map } = world,
     FRONT = ego.spec.length - ego.spec.rearOverhang;
-  const i = route.edgeIndexAt(p.s),
+  const i = route.laneEdgeAt(p.s),
     e = map.edges.get(route.edges[i]);
   if (!e || !passStreet(map, e.id)) return null;
   const on = onStreet(e, ego);
   if (!on?.same) return null;
   const front = on.s + FRONT,
-    el = map.lane(e.id, 0),
-    base = route.edgeStarts[i + 1] - e.length;
+    el = map.lane(e.id, 0);
   // (along the route: where the edge puts it, as projected onto the route's own line, rear axle)
-  const ref = (x) => {
-    const est = base + x,
-      q = pointAt(el.pts, el.cum, Math.max(0, Math.min(el.length, (x * el.length) / e.length))),
-      r = projectPoint(route.pts, route.cum, q);
-    return (r && r.distance < 1.5 && Math.abs(r.s - est) < 15 ? r.s : est) - FRONT;
-  };
+  const ref = (x) =>
+    route.edgePointArc(i, x, pointAt(el.pts, el.cum, Math.max(0, Math.min(el.length, (x * el.length) / e.length)))) -
+    FRONT;
   const exec = isCyclistPass(executing?.law?.detour) ? executing.law.detour : null;
   let bike = null,
     bon = null,
