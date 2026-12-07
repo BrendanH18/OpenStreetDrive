@@ -18,7 +18,10 @@
 // - With no sign or signal on its approach, it waits where a stop line would be (MapData.priorityOf),
 //   while it can still stop there braking at comfort().decel, for a vehicle standing still off its way
 //   (Mount Pleasant city covering row 7 s1-1, a school bus turning right across a car at a stop sign
-//   17 m short of Main Street).
+//   17 m short of Main Street), and for one at the line of a controlled approach to that junction,
+//   moving or not: one creeping off its stop line to go, and stopping again as the bus came on, would
+//   otherwise drop out of the check while the bus came too close to stop short (Mount Pleasant city
+//   s2-2, a bus turning from East Broadway into Guelph Street).
 // An emergency vehicle with its siren on is not held: everyone near its way gives way to it and stays
 // where they are, so it would wait for them until it was stood down. Its own body checks stop it short
 // of anything in its way (sim/emergency-traffic.js). Stood down, it drives as traffic and is held as
@@ -88,20 +91,22 @@ function junctionOf(map, edge) {
 }
 
 // The vehicles at, or coming up to, the line of another approach to the junction `cur` leads to, each
-// as a body where it will stop (see CORNER_LOOK_M).
-function atOtherLines(world, n, cur, reach) {
+// as a body where it will stop (see CORNER_LOOK_M). (`atLine`: only those within CORNER_STILL_M of their
+// line, moving or not: one creeping off it, to go or to see, still stands in the way.)
+function atOtherLines(world, n, cur, reach, atLine = false) {
   const map = world.map,
-    junction = junctionOf(map, cur),
+    junction = cur.control ? junctionOf(map, cur) : `node:${cur.to}`,
     out = [];
   for (const o of [world.ego, ...world.npcs]) {
     if (!o || o === n || o.v < -0.1 || Math.hypot(o.x - n.x, o.y - n.y) > reach) continue;
     const at = map.nearestLane(o.x, o.y, o.psi, 3),
       oe = at?.lane.edgeRef;
-    if (!oe?.control || oe.id === cur.id || junctionOf(map, oe) !== junction) continue;
+    if (!oe?.control || oe.id === cur.id) continue;
+    if (junctionOf(map, oe) !== junction && (cur.control || oe.to !== cur.to)) continue;
     const os = o.spec || CAR,
       L = at.lane.cum[at.lane.cum.length - 1],
       toItsLine = (oe.control.s_line * L) / Math.max(1, oe.length) - (at.s + os.length - os.rearOverhang);
-    if (toItsLine < -CORNER_PAST_LINE_M || toItsLine > CORNER_COMING_M) continue;
+    if (toItsLine < -CORNER_PAST_LINE_M || toItsLine > (atLine ? CORNER_STILL_M : CORNER_COMING_M)) continue;
     const still = Math.abs(o.v) < CORNER_STILL_MPS && toItsLine > CORNER_STILL_M,
       d = still ? 0 : Math.max(0, toItsLine - CORNER_SHORT_M),
       b = o.obb(),
@@ -170,13 +175,11 @@ export function cornerWait(world, n, front) {
   // could no longer stop short comfortably drives on)
   if (toLine < (control || waiting ? -0.5 : (n.v * n.v) / (2 * comfort().decel))) return noWait(world, n);
   const reach = toLine + 2 * n.spec.length + CORNER_COMING_M;
-  let bodies;
-  if (control?.type === "signal") bodies = atOtherLines(world, n, cur, reach);
-  else if (control) {
-    bodies = atOtherLines(world, n, cur, reach);
+  let bodies = atOtherLines(world, n, cur, reach, !control);
+  if (control?.type !== "signal") {
     const listed = new Set(bodies.map((b) => b.vehicle));
     for (const b of standingOffWay(world, n, reach)) if (!listed.has(b.vehicle)) bodies.push(b);
-  } else bodies = standingOffWay(world, n, reach);
+  }
   if (!bodies.length) return noWait(world, n);
   const key = `${prefix}${bodies.map((w) => `${w.id}@${w.body.center[0].toFixed(1)},${w.body.center[1].toFixed(1)}`).join(";")}`;
   if (n.cornerSweep?.key !== key || Math.hypot(n.cornerSweep.x - n.x, n.cornerSweep.y - n.y) >= 0.5) {

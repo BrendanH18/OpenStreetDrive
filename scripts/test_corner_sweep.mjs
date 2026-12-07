@@ -9,7 +9,9 @@
 // - an all-way stop (Kitsilano n249634278: e167 right into e519), the car standing at its line on e518;
 // - a corner with no sign or signal on its approach (Mount Pleasant: Main Street right into East 6th
 //   Avenue), the car standing at the stop sign on East 6th 17 m short of Main;
-// and for a school bus, a two-way stop where both streets stop (Kitsilano n3458502750: e8 right into
+// and a corner with no sign where the car creeps off its stop line (Mount Pleasant city s2-2: East
+// Broadway right into Guelph Street, the car at Guelph's stop sign); and for a school
+// bus, a two-way stop where both streets stop (Kitsilano n3458502750: e8 right into
 // e175, the car at e176's line), and the car's place in the all-way stop's queue: it stopped after the
 // bus, and the bus lets it go first. With nobody at the line each turns without waiting.
 // node --experimental-default-type=module scripts/test_corner_sweep.mjs
@@ -125,7 +127,14 @@ function atLine(map, edgeId, short, spec) {
   const e = map.edges.get(edgeId),
     lane = map.lane(edgeId, e.lanes - 1),
     L = lane.cum.at(-1);
-  return { lane, s: (e.control.s_line * L) / Math.max(1, e.length) - short - (spec.length - spec.rearOverhang) };
+  return { lane, s: (lineOf(map, edgeId) * L) / Math.max(1, e.length) - short - (spec.length - spec.rearOverhang) };
+}
+
+// The line on edge `edgeId`, metres along its centreline: its sign's or signal's, or, with neither, where
+// a stop line would be (as sim/corner-sweep.js takes it).
+function lineOf(map, edgeId) {
+  const e = map.edges.get(edgeId);
+  return e.control?.s_line ?? map.priorityOf(edgeId)?.s_line ?? e.length - map.crossingHalfWidth(edgeId) - 1;
 }
 
 // The places: where the car stands, where the long vehicle sets off and the streets it takes, and the
@@ -136,14 +145,20 @@ const PLACES = {
     from: "e167",
     into: "e519",
     car: "e518",
-    line: () => kitsilano.edges.get("e167").control.s_line,
   },
   twoWay: {
     map: kitsilano,
     from: "e8",
     into: "e175",
     car: "e176",
-    line: () => kitsilano.edges.get("e8").control.s_line,
+  },
+  // (Mount Pleasant city s2-2: no sign on East Broadway, e131, turning right into Guelph Street, e191; the
+  // car at the stop sign on Guelph, e192)
+  freeStop: {
+    map: mountPleasant,
+    from: "e131",
+    into: "e191",
+    car: "e192",
   },
   // (no sign or signal on Main: it waits where a stop line would be, on e149)
   free: {
@@ -165,7 +180,7 @@ const PLACES = {
 // `kind`: the vehicle; `place`: where; `standing`: whether the car is there; `leaveAt`: when it drives
 // off (moved out of the way); `queue`: whether the car is in the all-way stop's queue, from 2 s after
 // the vehicle joined it (it stopped after it, by more than a tie). Returns what happened.
-function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = false, until = 60 } = {}) {
+function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = false, creep = 0, until = 60 } = {}) {
   const place = PLACES[placeName],
     map = place.map;
   const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
@@ -180,7 +195,8 @@ function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = f
   // (out of the way, 120 m back along its street, out of the vehicle's reach but near enough that the
   // fleet keeps it)
   const away = { x: carAt.x - Math.cos(carAt.psi) * 120, y: carAt.y - Math.sin(carAt.psi) * 120, psi: carAt.psi };
-  Object.assign(world.ego, { ...(standing ? carAt : away), v: 0 });
+  // (`creep`: the car's speed at its line, creeping off it)
+  Object.assign(world.ego, { ...(standing ? carAt : away), v: standing ? creep : 0 });
   let n, lineS;
   if (place.lane) {
     n = VEHICLES[kind](fleet, place.lane(), place.s, place.v, place.planned);
@@ -191,7 +207,7 @@ function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = f
     const start = atLine(map, place.from, 40, SPECS[kind]),
       into = new NpcPath(map, () => 0).laneInto(place.from, start.lane.idx, place.into);
     n = VEHICLES[kind](fleet, start.lane, start.s, 6, [[place.into, into]]);
-    lineS = pathLine(n.path.edges[0], map.edges.get(place.from).length, place.line());
+    lineS = pathLine(n.path.edges[0], map.edges.get(place.from).length, lineOf(map, place.from));
   }
   const FRONT = n.spec.length - n.spec.rearOverhang,
     control = place.from && map.edges.get(place.from).control;
@@ -263,6 +279,17 @@ for (const kind of Object.keys(VEHICLES)) {
   }
   console.log(`✓ ${kind}: waits short of a turn that would sweep over the car at the line, and turns once it has gone`);
 }
+
+// Mount Pleasant city s2-2: a car at its stop sign creeps off the line, to go, as a bus comes along the
+// street with no sign. Creeping, it is not standing still, but it is still in the way: the bus waits.
+for (const kind of ["bus", "school_bus"]) {
+  const still = drive(kind, "freeStop", { until: 40 });
+  assert.equal(still.turned, null, `${kind}: it does not turn while the car stands at its line`);
+  const r = drive(kind, "freeStop", { creep: 0.7, until: 40 });
+  assert.equal(r.turned, null, `${kind}: it does not turn while the car creeps at its line`);
+  assert.ok(r.past <= 0.5, `${kind}: it waits short of the corner: ${r.past.toFixed(2)} m past`);
+}
+console.log("✓ a car creeping off its stop line still holds a bus short of the corner");
 
 // A school bus at a stop sign where the street it turns into stops too.
 {
