@@ -28,8 +28,9 @@ benchmark's fog, rain and snow legs run only on the schedule and on manual runs)
 |  |  | `replay` (report-only) | 1 | 90 min | tapes |
 |  |  | Replay evidence | 1 | 5 min | tapes, replay |
 | [City interaction soak](../../.github/workflows/soak.yml) | Thursday at 09:43 UTC; manual run | `soak` (report-only) | 8 | 60 min | — |
+|  |  | `other-maps` (report-only) | 8 | 60 min | — |
 |  |  | `park-night` (report-only) | 4 | 60 min | — |
-|  |  | Soak summary | 1 | 5 min | soak, park-night |
+|  |  | Soak summary | 1 | 5 min | soak, other-maps, park-night |
 <!-- workflows:end -->
 
 Print the same facts in a terminal:

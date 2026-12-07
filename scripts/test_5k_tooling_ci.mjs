@@ -81,7 +81,7 @@ try {
   assert.match(yaml.get("lint.yml"), /uv run --locked ruff format --check/);
   assert.match(yaml.get("lint.yml"), /run: npm ci\n/);
   assert.match(yaml.get("lint.yml"), /run: npm run lint/);
-  assert.match(yaml.get("soak.yml"), /needs: \[soak, park-night\]/);
+  assert.match(yaml.get("soak.yml"), /needs: \[soak, other-maps, park-night\]/);
   assert.match(yaml.get("soak.yml"), /--shard "\$SHARD" --shards 8/);
   assert.match(yaml.get("soak.yml"), /retention-days: 14/);
   for (const name of ["bench", "demo", "soak"]) {

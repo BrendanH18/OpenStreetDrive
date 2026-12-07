@@ -250,6 +250,7 @@ await test("the workflow map and its Markdown table list every job with legs, li
     soak.jobs.map((j) => [j.id, j.legs, j.timeout_minutes, j.report_only]),
     [
       ["soak", 8, 60, true],
+      ["other-maps", 8, 60, true],
       ["park-night", 4, 60, true],
       ["summary", 1, 5, false],
     ],
