@@ -35,7 +35,7 @@ esac
 base=$1
 shift
 root=$(cd "$(dirname "$0")/.." && pwd)
-playwright=${PLAYWRIGHT:-playwright==1.65.2}
+playwright=${PLAYWRIGHT:-playwright==1.65.3}
 work=$(mktemp -d)
 pids=()
 cleanup() {

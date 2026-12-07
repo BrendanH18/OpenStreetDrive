@@ -862,5 +862,5 @@ discover tests -p 'test_decision.py'`. For broader driving changes, also run the
 Run `node scripts/test_arena_history.mjs` after changing history, comparisons or trace formats.
 These commands require Node 22, as CI uses: Node 24 rejects the `--experimental-default-type` flag the
 runners and some checks pass. With a running app, run
-`uv run --with playwright==1.65.2 python scripts/test_arena_browser.py` (the Playwright release CI pins) for the complete arena workflow (CI runs it on every pull request); use `--url` for a
+`uv run --with playwright==1.65.3 python scripts/test_arena_browser.py` (the Playwright release CI pins) for the complete arena workflow (CI runs it on every pull request); use `--url` for a
 static demo and `--chromium` for an existing browser executable.

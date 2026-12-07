@@ -3,7 +3,7 @@ results) against a running local app, using two committed runs so nothing is dri
 line, failure-reason buttons, comparison searches, the per-route comparison column and its filter, the
 newest matching run, the view kept in the address, the "/" shortcut and the Markdown and CSV exports.
 
-uv run --locked --with playwright==1.65.2 python scripts/test_k2_bench_results_browser.py --url http://127.0.0.1:8322
+uv run --locked --with playwright==1.65.3 python scripts/test_k2_bench_results_browser.py --url http://127.0.0.1:8322
 Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
 """
 
