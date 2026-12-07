@@ -74,6 +74,8 @@ reissued for `v4` before any repeat was recorded.
 
 ## Still open
 
+- (7 December: five of these now pass and the `s2-2` stall below is gone; rows 3 and 12 stay open,
+  [record](mount-pleasant-covering-2026-12-07.md).)
 - Mount Pleasant covering rows (`soak.mjs --mode pairs --maps mount_pleasant --seeds 1`): seven drives fail on `main` and on this
   branch, the same seven (rows 2, 5, 7 and 9 `s1-2`; rows 3, 6 and 12 `s1-1`). Four involve contraflow
   cyclists. The weekly soak runs covering rows on Kitsilano only, so these were not seen before.
