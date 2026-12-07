@@ -3,7 +3,7 @@ running local app: ranks, the driver card, column hiding, row links, search mark
 head-to-head panels, your practice beside the models, Markdown and JSON exports, the replay list's
 address and script, the source inventory with its data checks, the footer, print and a failed load.
 
-uv run --locked --with playwright==1.65.2 python scripts/k3_leaderboard_demo_browser.py --url http://127.0.0.1:8322
+uv run --locked --with playwright==1.65.3 python scripts/k3_leaderboard_demo_browser.py --url http://127.0.0.1:8322
 scripts/test_500_lab_arena_browser.py runs these with its own.
 """
 

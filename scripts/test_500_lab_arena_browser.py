@@ -3,7 +3,7 @@
 navigation and saved choices; the practice library, drive history and replay deck in the app; and the
 leaderboard's gallery links and replay player.
 
-uv run --locked --with playwright==1.65.2 python scripts/test_500_lab_arena_browser.py --url http://127.0.0.1:8322
+uv run --locked --with playwright==1.65.3 python scripts/test_500_lab_arena_browser.py --url http://127.0.0.1:8322
 Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
 """
 
