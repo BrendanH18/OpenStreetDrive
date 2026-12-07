@@ -42,7 +42,10 @@ amber. In a free drive one plow at a time works the primary, secondary and terti
 snows, put down out of the car's sight 150 to 450 m away and taken off once out of sight 500 m away,
 another coming 30 to 90 s later; when the snow stops no more come (`?plows=0` takes them off). The wing
 blade is drawn but is not part of the plow's body in the sim, and an oncoming plow asks nothing of the
-car. The bare benchmark and the other challenges have none.
+car. A plow whose next turn would sweep its body over a vehicle waiting at the line where it turns
+waits short of the corner until that vehicle has gone, as other long vehicles do
+([simulation](simulation.md), `sim/corner-sweep.js`). The bare benchmark and the other challenges have
+none.
 
 ## Agent rules
 

@@ -460,10 +460,13 @@ issues and matched regressions across the saved dry city and feature-pair config
     the short edge at the path's end changed six and failed one (Kitsilano city rain `s1-9`, a
     timeout). It needs its own round: fix, find why those routes fail, re-baseline.
   - Long vehicles other than school buses (transit buses, plows, garbage and emergency trucks) can
-    still sweep parked cars at corners, and have no check for a car waiting at the line of the street
-    they turn into; a school bus waits for that car only at signals, so at a stop sign or all-way stop
-    it can still stop in the junction over it; turns other than U-turns still take their position
-    from summed edge lengths; the car's own contraflow sensing keeps the old junction-entry rule.
+    still sweep parked cars at corners; turns other than U-turns still take their position from summed
+    edge lengths; the car's own contraflow sensing keeps the old junction-entry rule. *Fixed 7
+    December:* every long vehicle (bus, school bus, plow, garbage truck, stood-down emergency vehicle)
+    now waits short of a turn that would sweep over a vehicle waiting at the line where it turns, at
+    signals, stop signs, all-way stops (where it lets that vehicle go first) and uncontrolled corners
+    (`sim/corner-sweep.js`; [record](docs/validation/corner-sweep-2026-12-07.md),
+    [regression](scripts/test_corner_sweep.mjs)).
   - The committed Jev and DeepSeek challenge recordings replay exactly on 52 of 62 drives on this tree
     (54 before 3.11; `docs/model-results.md`); re-record the other ten (7.7).
   - Fixed 2 December: when geometry moves a U-turn earlier than another instruction, navigation

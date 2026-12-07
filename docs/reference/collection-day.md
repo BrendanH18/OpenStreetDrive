@@ -31,7 +31,10 @@ is a failure to yield, as for a van. Coaching counts close passes (`crew_close_p
 says "GARBAGE TRUCK · CREW IN THE ROAD · WAIT BEHIND IT", "GARBAGE TRUCK · ONCOMING TRAFFIC · WAIT BEHIND
 IT", "GARBAGE TRUCK · WAY CLEAR · GO ROUND IT" and "GARBAGE TRUCK · GOING ROUND · SLOWLY, BACK INTO YOUR
 LANE PAST IT". Side-loading trucks with an arm and no crew in the street, trucks reversing into lanes,
-and bins standing in the street are not modelled. The bare benchmark has collection disabled by default.
+and bins standing in the street are not modelled. A truck whose next turn would sweep its body over a
+vehicle waiting at the line where it turns waits short of the corner until that vehicle has gone, as
+other long vehicles do ([simulation](simulation.md), `sim/corner-sweep.js`). The bare benchmark has
+collection disabled by default.
 
 ## Agent rules
 
