@@ -140,14 +140,20 @@ export class AllWayStops {
     return this.clears.get(junction);
   }
 
+  // Whether entry `a` lets entry `b` go first.
+  defers(a, b) {
+    const other = this.deferrals.get(a.vehicle);
+    return other !== undefined && other === b.vehicle;
+  }
+
   // Whether `b` goes before `a`.
   precedes(b, a) {
     if (a === b || a.going) return false;
     const rel = wrap(b.heading - a.heading);
     if (Math.abs(rel) < Math.PI / 6) return false; // the same approach: one behind the other
     // (one letting the other go first)
-    if (this.deferrals.get(a.vehicle) === b.vehicle) return true;
-    if (this.deferrals.get(b.vehicle) === a.vehicle && !b.going) return false;
+    if (this.defers(a, b)) return true;
+    if (this.defers(b, a) && !b.going) return false;
     const opposite = Math.abs(rel) > (Math.PI * 5) / 6;
     if (opposite && lefty(a.turn) === lefty(b.turn)) return false;
     if (b.going) return true;
@@ -169,7 +175,7 @@ export class AllWayStops {
     // (it waits for that one anyway: three in a ring, a long vehicle that stopped first among them,
     // would stand for ever)
     if (all.every((e) => all.some((b) => this.precedes(b, e)))) {
-      const free = all.filter((e) => !all.some((b) => this.deferrals.get(e.vehicle) === b.vehicle));
+      const free = all.filter((e) => !all.some((b) => this.defers(e, b)));
       const first = (free.length ? free : all).reduce((x, y) =>
         y.arrived < x.arrived || (y.arrived === x.arrived && String(y.vehicle.id) < String(x.vehicle.id)) ? y : x,
       );
