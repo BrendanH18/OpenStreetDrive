@@ -25,8 +25,9 @@ would wait is too close to pull out round it, and waits for the van to leave. Th
 at either curb, stay put (no door opens, nobody pulls out) while the van is there. Traffic and cyclists all
 do; a cyclist riding the empty parking lane goes by on the right; emergency vehicles are not routed round
 it. In a free drive one van stands at a time, by day and out of fog, 150 to 450 m from the car where it
-cannot see it, for 1 to 3 minutes; then, once nobody is beside it or going round it, it goes if the car
-cannot see it and is 150 m away, or, in sight, switches its hazards off and drives away as traffic
+cannot see it, for 1 to 3 minutes; then, once nobody is beside it or going round it (one standing behind it
+in its lane, short of its rear, is neither: it waits for the van; Mount Pleasant city covering row 6,
+`s1-1`; [regression](../../scripts/test_van_queue.mjs)), it goes if the car cannot see it and is 150 m away, or, in sight, switches its hazards off and drives away as traffic
 (`?vans=0` takes them off). Vans stop only where there is no marked crosswalk, transit route or level
 crossing on the block, with the way round and 15 m for a queue behind it at least 12 m from the junction
 lines at each end, never on the block of a work zone or within 40 m of a vehicle stopped at the roadside.

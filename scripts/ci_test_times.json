@@ -393,6 +393,7 @@
     "test_turn_restrictions.mjs": 4.48,
     "test_turnaround.mjs": 2.97,
     "test_turnaround_drift.mjs": 0.75,
+    "test_van_queue.mjs": 0.6,
     "test_van_standoff.mjs": 1.6,
     "test_vehicle_models.mjs": 0.25,
     "test_vendor_uuid.mjs": 0.06,
