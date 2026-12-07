@@ -1,0 +1,289 @@
+// Long vehicles at corners (sim/corner-sweep.js). A school bus turning right with the right of way swept
+// its nose over a car waiting at a stop sign and stopped part way round, across the car's way (Mount
+// Pleasant city covering row 7 s1-1), and one on its green over a car at its red line (Kitsilano city
+// rain s1-5); school buses then checked their turns at signals and with no sign or signal on their
+// approach, but not at a stop sign or an all-way stop, and transit buses, snow plows, garbage trucks and
+// stood-down fire trucks not at all. Each now waits short of a turn that would sweep its body over a
+// vehicle waiting at the line where it turns, and turns once that one has gone; at an all-way stop it
+// lets that one go first. For each vehicle:
+// - an all-way stop (Kitsilano n249634278: e167 right into e519), the car standing at its line on e518;
+// - a corner with no sign or signal on its approach (Mount Pleasant: Main Street right into East 6th
+//   Avenue), the car standing at the stop sign on East 6th 17 m short of Main;
+// and for a school bus, a two-way stop where both streets stop (Kitsilano n3458502750: e8 right into
+// e175, the car at e176's line), and the car's place in the all-way stop's queue: it stopped after the
+// bus, and the bus lets it go first. With nobody at the line each turns without waiting.
+// node --experimental-default-type=module scripts/test_corner_sweep.mjs
+import fs from "node:fs";
+import assert from "./safe_assert.mjs";
+globalThis.document = { querySelector: () => null };
+const { MapData, headingAt, pointAt } = await import("../static/js/map/mapdata.js");
+const { World } = await import("../static/js/sim/world.js");
+const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
+const { BUS, CAR, COLLECTION_TRUCK, FIRE_TRUCK, SCHOOL_BUS, SNOW_PLOW, Vehicle } = await import(
+  "../static/js/sim/vehicle.js"
+);
+const { StopMemory } = await import("../static/js/sim/signals.js");
+const { obbOverlap } = await import("../static/js/sim/collision.js");
+const { pathLine } = await import("../static/js/sim/traffic-geometry.js");
+
+const pack = (key) =>
+  new MapData(JSON.parse(fs.readFileSync(new URL(`../data/maps/${key}.v6.pack.json`, import.meta.url))));
+const kitsilano = pack("623b012bc8b5"),
+  mountPleasant = pack("7165f1c807a8");
+
+// Each long vehicle on `lane`, its rear axle `s` along it, at `v`, its next streets `planned`, driving on
+// as traffic (and not stopping on its own errands: a school stop, a bus stop or a pick-up).
+const VEHICLES = {
+  school_bus(fleet, lane, s, v, planned) {
+    const bus = fleet.schoolBuses.add(lane, s, v, planned);
+    bus.school.every = Infinity;
+    return bus;
+  },
+  bus(fleet, lane, s, v, planned) {
+    const map = fleet.map,
+      [x, y] = pointAt(lane.pts, lane.cum, s);
+    const bus = new Vehicle(x, y, headingAt(lane.pts, lane.cum, s), v, BUS);
+    Object.assign(bus, {
+      id: "bus_1",
+      kind: BUS.kind,
+      ref: "1",
+      v0: 15,
+      driver: { aMax: 1.0, b: 1.8, T: 1.6, s0: 3.0, react: 0.9, lcRate: 0 },
+      stopMem: new StopMemory(),
+      frozen: 0,
+      waiting: 0,
+    });
+    bus.path = new NpcPath(map, () => 0.5, { world: fleet.world });
+    bus.path.start(lane.edge, lane.idx, s, planned);
+    const e = map.edges.get(lane.edge);
+    bus.transit = {
+      route: "test",
+      ref: "1",
+      edges: [lane.edge, ...planned.map(([id]) => id)],
+      k: 0,
+      stops: [],
+      next: 0,
+      phase: "drive",
+      shift: 0,
+      curb: 0,
+      t: 0,
+      dwell: 0,
+      departures: 0,
+      doors: false,
+      done: false,
+      limit: e.limit,
+      laneWidth: e.lane_width,
+    };
+    fleet.vehicles.push(bus);
+    fleet.buses.list = fleet.vehicles.filter((n) => n.kind === BUS.kind);
+    return bus;
+  },
+  snow_plow: (fleet, lane, s, v, planned) => fleet.plows.addPlow(lane, s, v, planned),
+  collection_truck(fleet, lane, s, v, planned) {
+    const truck = fleet.collection.add(lane, s, v, planned);
+    truck.collect.every = Infinity;
+    return truck;
+  },
+  // (stood down: its siren off, it drives as traffic)
+  fire_truck(fleet, lane, s, v, planned) {
+    const [x, y] = pointAt(lane.pts, lane.cum, s),
+      e = fleet.map.edges.get(lane.edge);
+    const truck = new Vehicle(x, y, headingAt(lane.pts, lane.cum, s), v, FIRE_TRUCK);
+    Object.assign(truck, {
+      id: "fire_truck_1",
+      kind: "fire_truck",
+      siren: false,
+      side: 0,
+      age: 30,
+      relation: "behind",
+      v0: e.limit,
+      driver: { aMax: FIRE_TRUCK.maxAccel * 0.85, b: 3.0, s0: 3.0, T: 0.9, react: 0.3, lcRate: 0 },
+      stopMem: new StopMemory(),
+      frozen: 0,
+      waiting: 0,
+      blockedBy: null,
+      blockedFor: 0,
+    });
+    truck.path = new NpcPath(fleet.map, () => 0.5, { world: fleet.world });
+    truck.path.start(lane.edge, lane.idx, s, planned);
+    fleet.vehicles.push(truck);
+    return truck;
+  },
+};
+
+const SPECS = {
+  school_bus: SCHOOL_BUS,
+  bus: BUS,
+  snow_plow: SNOW_PLOW,
+  collection_truck: COLLECTION_TRUCK,
+  fire_truck: FIRE_TRUCK,
+};
+
+// Where a vehicle of `spec` stands with its front `short` metres short of the line on edge `edgeId`
+// (its curb lane): { lane, s } (its rear axle `s` along the lane).
+function atLine(map, edgeId, short, spec) {
+  const e = map.edges.get(edgeId),
+    lane = map.lane(edgeId, e.lanes - 1),
+    L = lane.cum.at(-1);
+  return { lane, s: (e.control.s_line * L) / Math.max(1, e.length) - short - (spec.length - spec.rearOverhang) };
+}
+
+// The places: where the car stands, where the long vehicle sets off and the streets it takes, and the
+// line it would wait at (metres along its first street's centreline).
+const PLACES = {
+  allWay: {
+    map: kitsilano,
+    from: "e167",
+    into: "e519",
+    car: "e518",
+    line: () => kitsilano.edges.get("e167").control.s_line,
+  },
+  twoWay: {
+    map: kitsilano,
+    from: "e8",
+    into: "e175",
+    car: "e176",
+    line: () => kitsilano.edges.get("e8").control.s_line,
+  },
+  // (no sign or signal on Main: it waits where a stop line would be, on e149)
+  free: {
+    map: mountPleasant,
+    turnFrom: "e149",
+    lane: () => mountPleasant.lane("e707", 2),
+    s: 10,
+    v: 10,
+    planned: [
+      ["e149", 2],
+      ["e711", 0],
+      ["e30", 0],
+    ],
+    into: "e711",
+    car: { x: 133.7, y: 332.1, psi: -0.03 },
+  },
+};
+
+// `kind`: the vehicle; `place`: where; `standing`: whether the car is there; `leaveAt`: when it drives
+// off (moved out of the way); `queue`: whether the car is in the all-way stop's queue, from 2 s after
+// the vehicle joined it (it stopped after it, by more than a tie). Returns what happened.
+function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = false, until = 60 } = {}) {
+  const place = PLACES[placeName],
+    map = place.map;
+  const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
+  const fleet = new NpcFleet(world, { count: 0, bikes: 0, seed: 3 });
+  fleet.nextPull = fleet.nextPark = Infinity;
+  let carAt;
+  if (place.car && typeof place.car === "string") {
+    const c = atLine(map, place.car, 1.3, CAR),
+      [x, y] = pointAt(c.lane.pts, c.lane.cum, c.s);
+    carAt = { x, y, psi: headingAt(c.lane.pts, c.lane.cum, c.s) };
+  } else carAt = place.car;
+  // (out of the way, 120 m back along its street, out of the vehicle's reach but near enough that the
+  // fleet keeps it)
+  const away = { x: carAt.x - Math.cos(carAt.psi) * 120, y: carAt.y - Math.sin(carAt.psi) * 120, psi: carAt.psi };
+  Object.assign(world.ego, { ...(standing ? carAt : away), v: 0 });
+  let n, lineS;
+  if (place.lane) {
+    n = VEHICLES[kind](fleet, place.lane(), place.s, place.v, place.planned);
+    const pe = n.path.edges.find((e) => e.id === place.turnFrom),
+      e = map.edges.get(place.turnFrom);
+    lineS = pathLine(pe, e.length, map.priorityOf(e.id)?.s_line ?? e.length - map.crossingHalfWidth(e.id) - 1);
+  } else {
+    const start = atLine(map, place.from, 40, SPECS[kind]),
+      into = new NpcPath(map, () => 0).laneInto(place.from, start.lane.idx, place.into);
+    n = VEHICLES[kind](fleet, start.lane, start.s, 6, [[place.into, into]]);
+    lineS = pathLine(n.path.edges[0], map.edges.get(place.from).length, place.line());
+  }
+  const FRONT = n.spec.length - n.spec.rearOverhang,
+    control = place.from && map.edges.get(place.from).control;
+  let touched = false,
+    turned = null,
+    past = -Infinity,
+    stood = 0,
+    carGo = null,
+    joined = null,
+    left = false;
+  for (let k = 0; k < until * 60; k++) {
+    if (world.t >= leaveAt && !left) {
+      Object.assign(world.ego, { ...away, v: 0 });
+      left = true;
+    }
+    // (the car, at its line, in the queue once the vehicle is: it stopped after it)
+    const inQueue = queue && world.allWay.status(n, world);
+    if (inQueue && joined === null) joined = world.t;
+    if (inQueue && !left && world.t >= joined + 2) {
+      const out = map.out
+        .get(map.edges.get(place.car).to)
+        .find((id) => map.classifyTurn(map.turnAngle(place.car, id)) === "straight");
+      world.allWay.note(
+        world.ego,
+        map.edges.get(place.car).control,
+        place.car,
+        out ? "straight" : "right",
+        1.3,
+        0,
+        world,
+      );
+      const st = world.allWay.status(world.ego, world);
+      if (st?.go && carGo === null) carGo = world.t;
+      // (it goes once it may)
+      if (carGo !== null && world.t >= carGo + 1) {
+        Object.assign(world.ego, { ...away, v: 0 });
+        left = true;
+      }
+    }
+    fleet.step(1 / 60);
+    world.t += 1 / 60;
+    world.tick++;
+    touched ||= obbOverlap(n.obb(), world.ego.obb(), 0);
+    if (Math.abs(n.v) < 0.1) stood += 1 / 60;
+    // (how far past its line its front gets while the car is there)
+    if (lineS !== undefined && !left) past = Math.max(past, n.path.s + FRONT - lineS);
+    if (n.path.edges.some((e) => e.id === place.into && n.path.s > e.sStart + 10)) {
+      turned = world.t;
+      break;
+    }
+  }
+  return { touched, turned, past, stood, carGo, control: control?.all_way ?? null, id: n.id };
+}
+
+for (const kind of Object.keys(VEHICLES)) {
+  for (const place of ["allWay", "free"]) {
+    const held = drive(kind, place, { until: 40 });
+    assert.equal(held.touched, false, `${kind} at ${place}: it never touches the car standing at the line`);
+    assert.equal(held.turned, null, `${kind} at ${place}: it does not turn while the car stands there`);
+    assert.ok(held.stood > 10, `${kind} at ${place}: it waits: ${held.stood.toFixed(1)} s`);
+    assert.ok(held.past <= 0.5, `${kind} at ${place}: short of its line: ${held.past.toFixed(2)} m past`);
+    const gone = drive(kind, place, { leaveAt: 25, until: 70 });
+    assert.equal(gone.touched, false, `${kind} at ${place}: nor once the car goes`);
+    assert.ok(gone.turned !== null && gone.turned > 25, `${kind} at ${place}: it turns once the car has gone`);
+    const clear = drive(kind, place, { standing: false, until: 40 });
+    assert.ok(clear.turned !== null, `${kind} at ${place}: with nobody there it turns`);
+    if (place === "free")
+      assert.ok(clear.stood < 0.5, `${kind} at ${place}: without stopping: ${clear.stood.toFixed(1)} s`);
+  }
+  console.log(`✓ ${kind}: waits short of a turn that would sweep over the car at the line, and turns once it has gone`);
+}
+
+// A school bus at a stop sign where the street it turns into stops too.
+{
+  const held = drive("school_bus", "twoWay", { until: 40 });
+  assert.equal(held.control, false, "e8 is a two-way stop");
+  assert.equal(held.touched, false, "at the two-way stop it never touches the car");
+  assert.equal(held.turned, null, "and does not turn while the car stands there");
+  assert.ok(held.past <= 0.5, `it waits at its line: ${held.past.toFixed(2)} m past`);
+  const gone = drive("school_bus", "twoWay", { leaveAt: 25, until: 70 });
+  assert.ok(gone.turned !== null && !gone.touched, "it turns once the car has gone");
+}
+console.log("✓ school_bus: waits at a two-way stop for the car at the line it turns across");
+
+// At the all-way stop, the car stopped after the bus: the bus lets it go first, then turns.
+{
+  const r = drive("school_bus", "allWay", { queue: true, until: 60 });
+  assert.equal(r.control, true, "e167 is an all-way stop");
+  assert.ok(r.carGo !== null, "the car, though it stopped after the bus, gets its turn");
+  assert.equal(r.touched, false, "the bus never touches it");
+  assert.ok(r.past <= 0.5, `the bus waits at its line meanwhile: ${r.past.toFixed(2)} m past`);
+  assert.ok(r.turned !== null && r.turned > r.carGo, "and turns once the car has gone");
+}
+console.log("✓ at an all-way stop the bus lets the car it would sweep over go first");
+process.exit(0);

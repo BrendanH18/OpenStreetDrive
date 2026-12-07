@@ -1,5 +1,6 @@
 import { r1 } from "../../common.js";
 import { BUS } from "../vehicle.js";
+import { cornerWait } from "../corner-sweep.js";
 import { isEmergency } from "../emergency.js";
 import {
   BUS_DWELL_S,
@@ -282,12 +283,15 @@ export default {
     return true;
   },
   // A bus pulling in to its stop, waiting there and pulling out again.
-  trafficStop(_world, fleet, n, front, dt, proj) {
+  // (and waiting short of a turn that would sweep its body over one waiting at the line where it turns,
+  // sim/corner-sweep.js)
+  trafficStop(world, fleet, n, front, dt, proj) {
     planned = null;
     if (!isBus(n) || !n.transit) return null;
     const stand = fleet.buses.plan(n, n.path.currentEdge(), front, dt, proj.lateral);
     if (stand.signal !== undefined) planned = { n, signal: stand.signal };
-    return stand.stopAt;
+    const wait = cornerWait(world, n, front);
+    return wait === null ? stand.stopAt : stand.stopAt == null ? wait : Math.min(stand.stopAt, wait);
   },
   trafficIndicator: (n) => (planned?.n === n ? { signal: planned.signal } : null),
   // Behind a bus signalling to pull out from its stop, letting it out: after the checks above, which still

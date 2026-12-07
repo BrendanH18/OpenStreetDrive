@@ -2,6 +2,7 @@ import { r1, rng } from "../../common.js";
 import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
 import { Vehicle, SNOW_PLOW } from "../vehicle.js";
 import { StopMemory } from "../signals.js";
+import { cornerWait } from "../corner-sweep.js";
 import { current as weather } from "../weather.js";
 import { wrap } from "../world.js";
 import {
@@ -330,6 +331,9 @@ export default {
       if (plows.plows.length || plows.plowTarget) plows.managePlows();
     },
   },
+  // Waiting short of a turn that would sweep its body over one waiting at the line where it turns
+  // (sim/corner-sweep.js).
+  trafficStop: (world, _fleet, n, front) => (isPlow(n) ? cornerWait(world, n, front) : null),
   trafficFollowingLeader(fleet, n, path, front, offset, limit, look) {
     if (!fleet.plows.plows.length) return null;
     const hold = fleet.plows.plowHold(n, path, front, offset, limit, look);
