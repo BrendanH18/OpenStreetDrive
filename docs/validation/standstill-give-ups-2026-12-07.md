@@ -17,7 +17,8 @@ as that body stayed.
 `blocked()` now returns the body that holds it. On a retreat the car remembers that body and where
 it stood (`heldBy`), and goes from `look` to `out` only once that body has gone, or moved 0.5 m
 (`stillHeld`). It looks for that body around where the body stood, since the car may have retreated
-out of reach of it. What counts as being in its way, and the lane check, are unchanged.
+out of reach of it, and does not hold that body if it is a pedestrian (`holdPedestrians`), so the
+two never wait for each other. What counts as being in its way, and the lane check, are unchanged.
 
 [`scripts/test_reverser_blocked_retreat.mjs`](../../scripts/test_reverser_blocked_retreat.mjs)
 adds the case: a car-sized body stands across the way out, 2.5 m clear of where the car looks from,
@@ -35,10 +36,11 @@ junction as no longer coming and goes first, and so does traffic: `crossComing`,
 `unsignedComing` in `sim/npc.js` skip vehicles slower than 1, 0.2 and 0.3 m/s.
 
 A school bus that has stood `CORNER_GIVE_UP_S` (20 s) waiting for the same vehicle, which has not
-moved 0.5 m in that time, now goes the gentlest other way from the street it turns from that sweeps
-over neither that vehicle nor a parked car (`SchoolBuses.leaveCorner`, from the record's
-`trafficReplan` hook, after `avoidCorner`). Each way is tried on a scratch path, so a bus with no
-such way keeps its own path and draws no random numbers. It does not give up at a signal, where
+moved 0.5 m in that time, now goes the gentlest other way from the street it turns from that it can
+take from the lane it stands in and that sweeps over neither that vehicle nor a parked car
+(`SchoolBuses.leaveCorner`, from the record's `trafficReplan` hook, after `avoidCorner`). Each way is
+tried on a scratch path, and the bus takes the path that was checked, so a bus with no such way
+keeps its own path, and none draws random numbers to choose. It does not give up at a signal, where
 the vehicle it waits for is waiting for its own light, nor on a school stop: only in its `drive`
 phase, not while it approaches a stop, stands at it with its reds on or leaves it.
 `cornerWait` now records the turn (`from`, `to`) and the control on its approach in

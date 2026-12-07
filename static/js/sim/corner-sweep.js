@@ -195,10 +195,11 @@ export function cornerWait(world, n, front) {
       hitId: hit?.id ?? null,
       from: cur.id,
       to: next.id,
-      control: control?.type ?? null,
       allWay: false,
     };
   }
+  // (as it is now: a signal can come back on with nobody moving)
+  n.cornerSweep.control = control?.type ?? null;
   // (at an all-way stop, the one it would sweep over goes first)
   if (n.cornerSweep.hit && control?.type === "stop" && control.all_way) {
     world.allWay.defer(n, bodies.find((b) => b.id === n.cornerSweep.hitId)?.vehicle ?? null);

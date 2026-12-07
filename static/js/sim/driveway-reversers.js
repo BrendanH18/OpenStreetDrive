@@ -660,6 +660,8 @@ export class DrivewayReversers {
         way = this.wayBoxes(r);
       for (const p of this.world.crowd.near(b.center[0], b.center[1], 8)) {
         if (p.crossing || p.crew || p.guard || p.held || p.frozen > 0) continue;
+        // (nor the one that held it, which it waits to see move: `stillHeld`)
+        if (r.heldBy?.body === p) continue;
         // (someone already in its way, whom it waits for, walks on by: holding them too would leave both waiting)
         if (way.some((w) => obbOverlap(w, p.obb(), BLOCK_M + 0.5))) continue;
         const d = pointBoxDist([p.x, p.y], sweep);

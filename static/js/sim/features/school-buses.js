@@ -337,7 +337,8 @@ class SchoolBuses {
     }
     if (world.t - h.since < CORNER_GIVE_UP_S) return false;
     n.cornerHeld = null;
-    // (each other way tried on a path of its own, so the bus keeps its own if none will do)
+    // (each other way it can take from the lane it stands in, tried on a path of its own, so the bus keeps
+    // its own if none will do, and takes the one checked)
     const from = path.edges[j],
       lane = this.map.lane(cur.id, cur.lane),
       at = projectPoint(lane.pts, lane.cum, [n.x, n.y]).s,
@@ -352,6 +353,9 @@ class SchoolBuses {
       other = this.fleet.otherWay(path, from.id, tried)
     ) {
       tried.add(other);
+      const turn = this.map.classifyTurn(this.map.turnAngle(from.id, other)),
+        want = turn === "left" ? 0 : turn === "right" ? this.map.edges.get(from.id).lanes - 1 : from.lane;
+      if (want !== from.lane) continue;
       const trial = this.makePath(this.map, () => 0, {});
       trial.closures = path.closures;
       trial.start(cur.id, cur.lane, at, planned(other));
@@ -363,7 +367,7 @@ class SchoolBuses {
           turnSweepsParked(world, this.fleet, n, pe);
       n.path = path;
       if (sweeps) continue;
-      path.start(cur.id, cur.lane, at, planned(other));
+      Object.assign(path, { edges: trial.edges, pts: trial.pts, cum: trial.cum, length: trial.length, s: trial.s });
       if (j === i) n.cornerChecked = `${cur.id}:${cur.lane}:${other}`;
       return true;
     }
