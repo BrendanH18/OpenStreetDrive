@@ -84,7 +84,9 @@ The stub model tape (`scripts/test_model_recording.mjs`) and the Jev fixtures
 
 ## Left open
 
-- Two core callers still take the car's street from the sums with `Route.edgeIndexAt`:
-  `sim/emergency-yield.js` and `sim/snowbanks.js`. Neither was in this round's scope.
+- Two core callers took the car's street from the sums with `Route.edgeIndexAt`:
+  `sim/emergency-yield.js` and `sim/snowbanks.js`. Both use `Route.laneEdgeAt` since the merged round
+  ([record](city-faults-round-3-2026-12-07.md)), and `scripts/test_route_edge_drift.mjs` checks no
+  module outside `Route` calls `edgeIndexAt`.
 - Turn positions other than U-turns still come from the server's summed `at_m`
   ([Victoria record](victoria-s2-2026-11-12.md)).

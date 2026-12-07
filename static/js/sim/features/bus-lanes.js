@@ -171,12 +171,15 @@ function chooseRouteLane(route, s, i, info, idx, prepare) {
       const legal = info.offsets.map((_, k) => k).filter(legalHere);
       if (legal.length) idx = legal.reduce((a, k) => (Math.abs(k - idx) < Math.abs(a - idx) ? k : a));
     }
-    // Prepare in the general lane before a straight continuation becomes reserved.
+    // Prepare in the general lane before a straight continuation becomes reserved, unless the right
+    // turn the car may enter it for (past a split street, routeBusLane) is that close by then.
     const starts = route.laneEdgeStarts();
     for (let j = i + 1; j < route.edges.length && starts[j] - s < prepare && route.sameLanes(j - 1); j++) {
-      if (!legalBusLane(route.map, route.edges[j], idx, route.busLanePolicy.clock)) {
+      const legalOn = (k) =>
+        legalBusLane(route.map, route.edges[j], k, clock, b?.turn_ahead, b ? b.to_turn_m - (starts[j] - s) : Infinity);
+      if (!legalOn(idx)) {
         for (let k = idx - 1; k >= 0; k--)
-          if (legalBusLane(route.map, route.edges[j], k, route.busLanePolicy.clock)) {
+          if (legalOn(k)) {
             idx = k;
             break;
           }

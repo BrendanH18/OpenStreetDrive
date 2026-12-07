@@ -58,4 +58,31 @@ for (const back of [55, 70]) {
   assert.equal(route.laneAt(s).idx, 1, `${back} m short of the turn the route's lane is the curb lane`);
   checks++;
 }
+
+// The same, with the curb lane reserved past the split too (on e349): the route's lane still takes the
+// curb lane from 50 m short of the turn, not kept out of it to prepare for e349's reserved lane until
+// the car is on e349.
+{
+  const lanes = map.buslanes.filter((l) => l.edge === "e347" && l.lane === 2).map((l) => ({ ...l, edge: "e349" }));
+  const split2 = new MapData({ ...pack, buslanes: { ...pack.buslanes, lanes: [...map.buslanes, ...lanes] } });
+  const route2 = new Route(
+    routeFromLanes(
+      split2,
+      [split2.lane("e322", 2), split2.lane("e347", 2), split2.lane("e349", 2), split2.lane("e713", 0)],
+      5,
+      20,
+    ),
+    split2,
+  );
+  route2.busLanePolicy = { clock, curb: false };
+  const turn2 = route2.laneEdgeStarts()[route2.edges.indexOf("e713")];
+  const split2s = route2.laneEdgeStarts()[route2.edges.indexOf("e349")];
+  for (const back of [48, 45, 40, 35]) {
+    const s = turn2 - back;
+    assert.equal(s < split2s, true);
+    assert.equal(routeBusLane(route2, s, clock)?.entering_allowed, true);
+    assert.equal(route2.laneAt(s).idx, 2, `${back} m short of the turn, reserved past the split: not the curb lane`);
+    checks++;
+  }
+}
 console.log(`${checks} checks passed`);

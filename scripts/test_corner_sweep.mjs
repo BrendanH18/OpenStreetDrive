@@ -313,4 +313,30 @@ console.log("✓ school_bus: waits at a two-way stop for the car at the line it 
   assert.ok(r.turned !== null && r.turned > r.carGo, "and turns once the car has gone");
 }
 console.log("✓ at an all-way stop the bus lets the car it would sweep over go first");
+
+// Three in a ring at an all-way stop: the bus B stopped first, turning right; D, opposite, turning left,
+// after it; C, on a side street, last, and B lets C go first. B goes before D, D before C and C before
+// B: everyone waits for someone, and the first to stop would go, but B, held at its line for C, does
+// not. One not letting anyone go first takes the turn instead (D, the first of them to stop).
+{
+  const { AllWayStops } = await import("../static/js/sim/all-way.js");
+  const q = new AllWayStops({});
+  const world = { t: 10, tick: 100 };
+  const entry = (id, heading, arrived, turn) => {
+    const e = { vehicle: { id }, junction: "j", edge: id, heading, arrived, going: false, turn, tick: world.tick };
+    q.entries.set(e.vehicle, e);
+    return e;
+  };
+  const B = entry("B", 0, 0, "right"),
+    D = entry("D", Math.PI, 2, "left"),
+    C = entry("C", Math.PI / 2, 4, "straight");
+  q.defer(B.vehicle, C.vehicle);
+  assert.equal([q.precedes(B, D), q.precedes(D, C), q.precedes(C, B)].join(), "true,true,true", "a ring");
+  assert.equal(q.turnOf(B, world).go, false, "the bus, letting the car go first, does not take the turn");
+  assert.equal(q.turnOf(D, world).go, true, "the first of the others to stop does");
+  assert.equal(q.turnOf(C, world).go, false);
+  q.defer(B.vehicle, null);
+  assert.equal(q.turnOf(B, world).go, true, "with nobody let go first, the first to stop goes as before");
+}
+console.log("✓ a long vehicle letting another go first never takes the turn that breaks a ring");
 process.exit(0);

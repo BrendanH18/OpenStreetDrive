@@ -165,9 +165,12 @@ export class AllWayStops {
     const all = this.at(entry.junction, world).filter((e) => !seen || e === entry || seen(e.vehicle));
     const before = all.filter((b) => this.precedes(b, entry)).sort((x, y) => x.arrived - y.arrived);
     if (!before.length) return { go: true, wait_for: null, before: [] };
-    // everyone waiting for someone: the first to stop goes
+    // everyone waiting for someone: the first to stop goes, unless it is letting one of them go first
+    // (it waits for that one anyway: three in a ring, a long vehicle that stopped first among them,
+    // would stand for ever)
     if (all.every((e) => all.some((b) => this.precedes(b, e)))) {
-      const first = all.reduce((x, y) =>
+      const free = all.filter((e) => !all.some((b) => this.deferrals.get(e.vehicle) === b.vehicle));
+      const first = (free.length ? free : all).reduce((x, y) =>
         y.arrived < x.arrived || (y.arrived === x.arrived && String(y.vehicle.id) < String(x.vehicle.id)) ? y : x,
       );
       if (first === entry) return { go: true, wait_for: null, before: [] };
