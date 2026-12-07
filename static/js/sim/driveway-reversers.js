@@ -10,7 +10,9 @@ import { reserveSlot } from "./parking.js";
 // the arc the way `turnaround.js` and `parallel-park.js` reverse, and stops for anything about to be in
 // its way. If that holds it for GIVE_WAY_S (a car that stopped in the room it needs, which it cannot
 // back into any more than that car can back away) it gives up and drives forward, back to where it
-// looked from (`retreat`), and looks again once it is there. Its driver looks out of the rear window: cars parked at the kerb hide the street from it just
+// looked from (`retreat`), and looks again once it is there. It backs out again only once what held it
+// has moved (`heldBy`): a body in its way that the lane check passes over (stopped across the driveway's
+// mouth, say) would otherwise have it back out, wait and retreat over and over. Its driver looks out of the rear window: cars parked at the kerb hide the street from it just
 // as they hide it from the street (with hidden hazards on, `World.sees` and `reverserHidden`), so it may
 // start out while the driven car is still a moderate distance off and out of its sight. People on the
 // sidewalk wait for it to go by (`holdPedestrians`).
@@ -64,6 +66,8 @@ export const HEAR_M = 8;
 // It stops for anything within this of where it will be in the next second.
 const BLOCK_M = 0.4;
 export const GIVE_WAY_S = 3;
+// Having retreated, it backs out again only once what held it has gone, or moved this far.
+const HELD_MOVED_M = 0.5;
 // Others: from CAUTION_M away, slow so as to be at CAUTION_MPS by CAUTION_AT_M short of it while it backs
 // out toward the lane; stop STOP_BACK_M short of the room it needs once it is coming in.
 export const CAUTION_M = 50;
@@ -334,6 +338,7 @@ export class DrivewayReversers {
       ps: 0,
       retreat: false,
       blockedS: 0,
+      heldBy: null,
       waited: 0,
       pause: 0,
       since: this.world.t,
@@ -491,24 +496,38 @@ export class DrivewayReversers {
     ];
   }
 
-  // Whether something stands, or is about to be, in that way.
+  // What stands, or is about to be, in that way (the first such body), or null.
   blocked(r) {
+    const boxes = this.wayBoxes(r);
+    for (const o of this.bodiesNear(r)) {
+      const margin = o.kind === "pedestrian" ? BLOCK_M + 0.5 : BLOCK_M;
+      if (boxes.some((b) => obbOverlap(b, o.obb(), margin))) return o;
+    }
+    return null;
+  }
+
+  // Everything near `r` (or near `at`) that could stand in its way.
+  bodiesNear(r, at = r.center) {
     const world = this.world,
-      boxes = this.wayBoxes(r);
-    const [x, y] = r.center;
-    const bodies = [
+      [x, y] = at;
+    return [
       world.ego,
       ...world.npcs,
       ...(world.contraflow?.riders || []),
       ...world.parked.near(x, y, 12),
       ...world.crowd.near(x, y, 10),
       ...this.cars,
-    ];
-    for (const o of bodies) {
-      if (o === r || Math.abs(o.x - x) > 14 || Math.abs(o.y - y) > 14) continue;
-      const margin = o.kind === "pedestrian" ? BLOCK_M + 0.5 : BLOCK_M;
-      if (boxes.some((b) => obbOverlap(b, o.obb(), margin))) return true;
-    }
+    ].filter((o) => o !== r && Math.abs(o.x - x) <= 14 && Math.abs(o.y - y) <= 14);
+  }
+
+  // Whether what held it on its way out, the last time it retreated, is still there, where it was
+  // (looked for about where it was: it may be out of reach of where the car now stands).
+  stillHeld(r) {
+    const h = r.heldBy;
+    if (!h) return false;
+    if (this.bodiesNear(r, [h.x, h.y]).includes(h.body) && Math.hypot(h.body.x - h.x, h.body.y - h.y) < HELD_MOVED_M)
+      return true;
+    r.heldBy = null;
     return false;
   }
 
@@ -553,7 +572,7 @@ export class DrivewayReversers {
       }
     } else if (r.phase === "look") {
       r.waited += dt;
-      if (r.waited >= LOOK_S && this.laneClear(r)) r.phase = "out";
+      if (r.waited >= LOOK_S && this.laneClear(r) && !this.stillHeld(r)) r.phase = "out";
     }
     if (r.phase === "out") {
       vt = Math.min(REVERSE_MPS, stopSpeedFor(g.sEnd - r.ps, 0.8) + 0.05);
@@ -571,11 +590,14 @@ export class DrivewayReversers {
       if (r.pause <= 0 && fleet) this.handOff(r, fleet);
       return;
     }
-    const held = vt > 0 && this.blocked(r);
+    const held = vt > 0 ? this.blocked(r) : null;
     if (held) vt = 0;
     if (r.phase === "out" && !r.retreat) {
       r.blockedS = held ? r.blockedS + dt : 0;
-      if (r.blockedS >= GIVE_WAY_S) r.retreat = true;
+      if (r.blockedS >= GIVE_WAY_S) {
+        r.retreat = true;
+        r.heldBy = { body: held, x: held.x, y: held.y };
+      }
     }
     if (r.retreat) {
       // (forward along the way it came, pure pursuit with the front as its nose, to where it looked from)

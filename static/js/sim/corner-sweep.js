@@ -141,9 +141,9 @@ function noWait(world, n) {
 }
 
 // Where long vehicle `n` (its front `front` along its path) waits for its next turn, as metres from its
-// front, or null (see the top of this file). Its state is `n.cornerSweep` (the id of the one it would
-// sweep over, not the vehicle); the turn is rolled again only when it or one of the vehicles it checks
-// has moved.
+// front, or null (see the top of this file). Its state is `n.cornerSweep`: the id of the one it would
+// sweep over (`hitId`, "ego" for the driven car; not the vehicle), the turn (`from`, `to`: edge ids) and
+// the control on its approach (`control`: "signal", "stop" or null). The turn is rolled again only when it or one of the vehicles it checks has moved.
 export function cornerWait(world, n, front) {
   const map = world.map,
     path = n.path;
@@ -187,7 +187,17 @@ export function cornerWait(world, n, front) {
     // swings)
     const hit = sweptBody(n, cur, bodies, Math.max(2.5, Math.min(n.v0, cornerSpeed(path, cur.sEnd))));
     if (n.cornerSweep?.allWay) world.allWay.defer(n, null);
-    n.cornerSweep = { key, x: n.x, y: n.y, hit: !!hit, hitId: hit?.id ?? null, allWay: false };
+    n.cornerSweep = {
+      key,
+      x: n.x,
+      y: n.y,
+      hit: !!hit,
+      hitId: hit?.id ?? null,
+      from: cur.id,
+      to: next.id,
+      control: control?.type ?? null,
+      allWay: false,
+    };
   }
   // (at an all-way stop, the one it would sweep over goes first)
   if (n.cornerSweep.hit && control?.type === "stop" && control.all_way) {

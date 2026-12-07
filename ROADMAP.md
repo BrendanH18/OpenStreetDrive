@@ -478,7 +478,12 @@ issues and matched regressions across the saved dry city and feature-pair config
     now waits short of a turn that would sweep over a vehicle waiting at the line where it turns, at
     signals, stop signs, all-way stops (where it lets that vehicle go first) and uncontrolled corners
     (`sim/corner-sweep.js`; [record](docs/validation/corner-sweep-2026-12-07.md),
-    [regression](scripts/test_corner_sweep.mjs)).
+    [regression](scripts/test_corner_sweep.mjs)). *Fixed 7 December (#185, #186):* a school bus that
+    has waited 20 s for a vehicle that has not moved (one waiting for it to go first), not at a signal,
+    goes another way; a driveway reverser that retreated backs out again only once what held it has
+    moved, instead of backing out and retreating over and over; no benchmark, soak or arena drive
+    changed ([record](docs/validation/standstill-give-ups-2026-12-07.md)). Other long vehicles still
+    wait for a vehicle standing off their way for good.
   - The committed Jev and DeepSeek challenge recordings replay exactly on 52 of 62 drives on this tree
     (54 before 3.11; `docs/model-results.md`); re-record the other ten (7.7).
   - Fixed 2 December: when geometry moves a U-turn earlier than another instruction, navigation

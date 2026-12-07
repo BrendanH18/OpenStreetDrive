@@ -1,6 +1,6 @@
 import { r1, rng } from "../../common.js";
 import { headingAt, pointAt, projectPoint } from "../../map/mapdata.js";
-import { cornerWait, turnSweeps } from "../corner-sweep.js";
+import { CORNER_STILL_MPS, cornerSpeed, cornerWait, turnSweeps } from "../corner-sweep.js";
 import { isEmergency } from "../emergency.js";
 import { StopMemory } from "../signals.js";
 import { SCHOOL_BUS, Vehicle } from "../vehicle.js";
@@ -51,6 +51,13 @@ const AMBER_MIN_MPS = 4;
 // front draws level with that end of the bus at more than 1 m/s while the reds are still on. Counted
 // once a stop.
 const AUDIT_SCHOOL_MOVING_MPS = 1;
+// Waiting short of a corner (sim/corner-sweep.js) for one it would sweep over, which stays where it stands
+// (within CORNER_MOVED_M) for CORNER_GIVE_UP_S while the bus stands too, it goes another way: that one may
+// be waiting for the bus, which has the right of way (a driver at a stop sign on the street it turns
+// into, or a model that will not go first), and neither would move (`leaveCorner`). Not at a signal,
+// where the one it waits for waits for its own light, nor while it stops for children.
+const CORNER_GIVE_UP_S = 20;
+const CORNER_MOVED_M = 0.5;
 // How far along its path the turn out of `cur` commits it: a body length past that corner, and on round
 // every corner after it that leaves it no other way to go (a bend, where one street carries on into the
 // next), as far as its path is planned. Mount Pleasant's East 11th Avenue bends into Guelph Street with
@@ -297,6 +304,72 @@ class SchoolBuses {
     return best;
   }
 
+  // One waiting short of a corner for CORNER_GIVE_UP_S for a vehicle that has not moved goes the gentlest
+  // other way from that street that sweeps over neither that vehicle nor a parked car, if there is one.
+  // True when it did. Its state is `n.cornerHeld` ({ id, x, y, since }: the one it waits for, where it
+  // stood and when the wait began), read from the wait (`n.cornerSweep`) its last step found.
+  leaveCorner(n) {
+    const world = this.world,
+      path = n.path,
+      cs = n.cornerSweep,
+      cur = path.currentEdge(),
+      i = path.edges.indexOf(cur);
+    // (the street it turns from: this one, or one ahead of it, short, that its front is on)
+    const j =
+        cs?.hit && cs.control !== "signal" && n.school.phase === "drive"
+          ? path.edges.findIndex((e, k) => k >= i && e.id === cs.from)
+          : -1,
+      next = path.edges[j + 1];
+    const o =
+      j >= 0 && next?.id === cs.to && Math.abs(n.v) < CORNER_STILL_MPS
+        ? cs.hitId === "ego"
+          ? world.ego
+          : world.npcs.find((v) => v.id === cs.hitId)
+        : null;
+    if (!o) {
+      if (n.cornerHeld) n.cornerHeld = null;
+      return false;
+    }
+    const h = n.cornerHeld;
+    if (!h || h.id !== cs.hitId || Math.hypot(o.x - h.x, o.y - h.y) > CORNER_MOVED_M) {
+      n.cornerHeld = { id: cs.hitId, x: o.x, y: o.y, since: world.t };
+      return false;
+    }
+    if (world.t - h.since < CORNER_GIVE_UP_S) return false;
+    n.cornerHeld = null;
+    // (each other way tried on a path of its own, so the bus keeps its own if none will do)
+    const from = path.edges[j],
+      lane = this.map.lane(cur.id, cur.lane),
+      at = projectPoint(lane.pts, lane.cum, [n.x, n.y]).s,
+      tried = new Set([next.id]);
+    const planned = (other) => [
+      ...path.edges.slice(i + 1, j + 1).map((e) => [e.id, e.lane]),
+      [other, path.laneInto(from.id, from.lane, other)],
+    ];
+    for (
+      let other = this.fleet.otherWay(path, from.id, tried);
+      other;
+      other = this.fleet.otherWay(path, from.id, tried)
+    ) {
+      tried.add(other);
+      const trial = this.makePath(this.map, () => 0, {});
+      trial.closures = path.closures;
+      trial.start(cur.id, cur.lane, at, planned(other));
+      trial.s = projectPoint(trial.pts, trial.cum, [n.x, n.y]).s;
+      n.path = trial;
+      const pe = trial.edges[j - i],
+        sweeps =
+          turnSweeps(n, pe, [o], Math.max(2.5, Math.min(n.v0, cornerSpeed(trial, pe.sEnd)))) ||
+          turnSweepsParked(world, this.fleet, n, pe);
+      n.path = path;
+      if (sweeps) continue;
+      path.start(cur.id, cur.lane, at, planned(other));
+      if (j === i) n.cornerChecked = `${cur.id}:${cur.lane}:${other}`;
+      return true;
+    }
+    return false;
+  }
+
   // Whether one just placed is already committed to a corner it cannot make: the turn out of the street it
   // is on would sweep its body over a parked car, and it is too near the corner to go another way
   // (avoidCorner) or there is none.
@@ -456,11 +529,12 @@ export default {
   },
   trafficReplan: {
     at: "corner",
-    run: (_world, n, fleet) => !!(n.school && !n.lc && fleet.schoolBuses.avoidCorner(n)),
+    run: (_world, n, fleet) =>
+      !!(n.school && !n.lc && (fleet.schoolBuses.avoidCorner(n) || fleet.schoolBuses.leaveCorner(n))),
   },
   // A school bus slowing to a stop, standing there with its reds flashing, and moving off.
   // (and waiting short of a turn that would sweep its body over one waiting at the line where it turns,
-  // sim/corner-sweep.js)
+  // sim/corner-sweep.js, until that one goes or the bus goes another way: `leaveCorner`)
   trafficStop(world, fleet, n, front, dt) {
     if (!n.school) return null;
     const stop = fleet.schoolBuses.plan(n, front, dt),

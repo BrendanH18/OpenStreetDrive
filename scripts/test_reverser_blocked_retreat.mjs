@@ -176,5 +176,56 @@ assert.equal(world.violations.collisions || 0, 0);
   assert.equal(hit, false, `the retreat drove into a body in its way (ps ${q.ps.toFixed(2)})`);
   assert.equal(q.retreat && Math.abs(q.v) < 0.05, true, `it did not hold short: ${q.phase} v ${q.v.toFixed(2)}`);
 }
+// A body in its way that the lane check passes over (a car stopped across the driveway's mouth, not
+// on or along the lane) holds it on its way out but never while it looks: it used to back out, wait,
+// retreat and look over and over. It retreats once, waits where it looked from while that body stays,
+// and backs out once it has gone.
+{
+  const w = new World(map, { seed: 3, parked: 0, pedestrians: 0, driveways: true, hazards: false });
+  const f = new NpcFleet(w, { count: 0, bikes: 0, seed: 5 });
+  w.parked.nextDoor = 1e9;
+  f.nextPark = 1e9;
+  f.nextPull = 1e9;
+  w.driveways.target = 0;
+  const stepW = () => stepWorld({ world: w, fleet: f, autopilot: ctx.autopilot }, 1 / 60, w.t * 1000);
+  w.placeOnLane(lane, Math.max(1, geo.laneS - 60));
+  w.ego.v = 0;
+  // (across its way, 2.5 m clear of its rear bumper where it looks from)
+  const sB = geo.sCheck + CAR.rearOverhang + CAR.width / 2 + 2.5;
+  assert.equal(sB < geo.sEnd, true, `the way out is too short: ${geo.sEnd.toFixed(2)}`);
+  const [bx, by] = geo.path.pointAt(sB);
+  const box = {
+    center: [bx, by],
+    heading: geo.path.headingAt(sB) + Math.PI / 2,
+    halfLength: CAR.length / 2,
+    halfWidth: CAR.width / 2,
+  };
+  const body = { x: bx, y: by, v: 0, kind: "car", obb: () => box };
+  const near = w.parked.near.bind(w.parked);
+  w.parked.near = (x, y, radius) => [...near(x, y, radius), body];
+  const q = w.driveways.place(D);
+  let retreats = 0,
+    was = false,
+    hit = false;
+  for (let k = 0; k < 40 * 60; k++) {
+    stepW();
+    if (q.retreat && !was) retreats++;
+    was = q.retreat;
+    hit ||= obbOverlap(q.obb(), box, 0);
+  }
+  assert.equal(hit, false, "it drove into the body across its way");
+  assert.equal(retreats, 1, `it retreated ${retreats} times while the body stayed`);
+  assert.equal(q.phase, "look", `it was ${q.phase}`);
+  assert.equal(q.ps < geo.sCheck + 0.5, true, `it waits where it looked from: ps ${q.ps.toFixed(2)}`);
+  // (gone: it backs out and drives off)
+  w.parked.near = near;
+  let gone = false;
+  for (let k = 0; k < 40 * 60 && !gone; k++) {
+    stepW();
+    gone = q.phase === "gone";
+  }
+  assert.equal(gone, true, `once the body has gone it backs out: ${q.phase}`);
+  assert.equal(w.violations.collisions || 0, 0);
+}
 console.log("reverser blocked retreat checks passed");
 process.exit(0);
