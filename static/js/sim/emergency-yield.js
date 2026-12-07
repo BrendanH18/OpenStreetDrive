@@ -297,7 +297,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   }
   // pulled over: into the parking lane where nothing is parked (nor waiting to pull out) from 10 m
   // behind the stop to 5 m on
-  const i = route.edgeIndexAt(stop - ego.spec.length / 2),
+  const i = route.laneEdgeAt(stop - ego.spec.length / 2),
     e = map.edges.get(route.edges[i]);
   const at = route.pointAt(stop),
     h = route.headingAt(stop);

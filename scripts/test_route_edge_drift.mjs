@@ -260,4 +260,16 @@ await test("a cyclist to pass just after the car turns into its street far along
     );
 });
 
+// The emergency pull-over (the street whose lanes it pulls over in) and the snowbank corner (the
+// junction the car comes to next) found the car's street from summed edge lengths too; nothing outside
+// Route itself does now.
+await test("no module finds the car's street from summed edge lengths (Route.edgeIndexAt)", () => {
+  const dir = new URL("../static/js/", import.meta.url);
+  const users = fs
+    .readdirSync(dir, { recursive: true })
+    .filter((f) => f.endsWith(".js") && f !== "map/route.js")
+    .filter((f) => /\.edgeIndexAt\(/.test(fs.readFileSync(new URL(f, dir), "utf8")));
+  assert.equal(users.join(", "), "");
+});
+
 console.log(`${checks} checks passed`);
