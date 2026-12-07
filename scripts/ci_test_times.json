@@ -131,6 +131,7 @@
     "test_compound_drive.mjs": 24.98,
     "test_contraflow.mjs": 7.89,
     "test_contraflow_exit.mjs": 4.2,
+    "test_contraflow_merge.mjs": 0.2,
     "test_contraflow_narrow.mjs": 0.84,
     "test_crossing_guards.mjs": 3.82,
     "test_crosswalks.mjs": 28.37,

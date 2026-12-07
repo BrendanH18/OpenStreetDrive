@@ -58,6 +58,11 @@ const SAMPLE_M = 1;
 // as far as RIGHT_MARGIN_M short of the asphalt's edge (not into a parking lane).
 export const MARGIN_S = 1.5;
 export const CROSS_SIDE_M = 0.5;
+// A rider's way within this angle of a vehicle's is going its way (following, not a conflict), as the
+// audit takes it (World's frontOnPath). Wider, a rider turning across a vehicle's curve at 30 to 60
+// degrees, into its lane, crossed it only on a sliver of its turn, narrower than SAMPLE_M: seen one
+// step and not the next.
+const ALONG_RAD = Math.PI / 6;
 const RIGHT_MARGIN_M = 0.2;
 const PULL_ACCEL = 2.0;
 // A driver about to turn or go straight into a contraflow street it has not entered yet waits short
@@ -833,7 +838,7 @@ export function riderConflict(
     if (r === null || bestD > meetReach + 4) continue;
     const rel = Math.abs(wrap(hq - hl));
     // (going the same way along it: following, not a conflict)
-    if (rel < Math.PI / 3) continue;
+    if (rel < ALONG_RAD) continue;
     const meet = rel > (Math.PI * 2) / 3;
     const side = lateral - lat;
     let close;
