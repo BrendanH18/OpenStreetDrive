@@ -175,7 +175,7 @@ export function cornerWait(world, n, front) {
   // could no longer stop short comfortably drives on)
   if (toLine < (control || waiting ? -0.5 : (n.v * n.v) / (2 * comfort().decel))) return noWait(world, n);
   const reach = toLine + 2 * n.spec.length + CORNER_COMING_M;
-  let bodies = atOtherLines(world, n, cur, reach, !control);
+  const bodies = atOtherLines(world, n, cur, reach, !control);
   if (control?.type !== "signal") {
     const listed = new Set(bodies.map((b) => b.vehicle));
     for (const b of standingOffWay(world, n, reach)) if (!listed.has(b.vehicle)) bodies.push(b);
