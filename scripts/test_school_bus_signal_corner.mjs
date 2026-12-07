@@ -6,7 +6,7 @@
 // oncoming lane, so the car held, waiting to see; a fire truck squeezed up beside the car and stopped
 // nose to the bus; none of the three moved again. A school bus with a green light to turn now waits at
 // its own line while its turn would sweep over a vehicle standing at the line of another of the
-// signal's approaches, or coming up to stop there (sim/features/school-buses.js waitAtCorner), and
+// signal's approaches, or coming up to stop there (sim/corner-sweep.js cornerWait), and
 // turns once that one has gone.
 // node --experimental-default-type=module scripts/test_school_bus_signal_corner.mjs
 import assert from "./safe_assert.mjs";
