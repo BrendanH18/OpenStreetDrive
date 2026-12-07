@@ -55,7 +55,7 @@ const AUDIT_SCHOOL_MOVING_MPS = 1;
 // (within CORNER_MOVED_M) for CORNER_GIVE_UP_S while the bus stands too, it goes another way: that one may
 // be waiting for the bus, which has the right of way (a driver at a stop sign on the street it turns
 // into, or a model that will not go first), and neither would move (`leaveCorner`). Not at a signal,
-// where the one it waits for waits for its own light, nor while it stops for children.
+// where the one it waits for waits for its own light, nor on a school stop (only in its "drive" phase).
 const CORNER_GIVE_UP_S = 20;
 const CORNER_MOVED_M = 0.5;
 // How far along its path the turn out of `cur` commits it: a body length past that corner, and on round

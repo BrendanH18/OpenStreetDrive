@@ -39,7 +39,8 @@ moved 0.5 m in that time, now goes the gentlest other way from the street it tur
 over neither that vehicle nor a parked car (`SchoolBuses.leaveCorner`, from the record's
 `trafficReplan` hook, after `avoidCorner`). Each way is tried on a scratch path, so a bus with no
 such way keeps its own path and draws no random numbers. It does not give up at a signal, where
-the vehicle it waits for is waiting for its own light, or while it stops for children.
+the vehicle it waits for is waiting for its own light, nor on a school stop: only in its `drive`
+phase, not while it approaches a stop, stands at it with its reds on or leaves it.
 `cornerWait` now records the turn (`from`, `to`) and the control on its approach in
 `n.cornerSweep`. Other long vehicles are unchanged: transit buses keep to their routes, and plows,
 garbage trucks and stood-down emergency vehicles do not change their way at corners
