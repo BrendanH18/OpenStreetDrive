@@ -10,7 +10,7 @@ Every view is in the address, so a copied link opens the same view.
 
 | Parameter | Meaning |
 |---|---|
-| `suite` | The suite version shown (`v4`, `v3`, `v2`, `legacy`, `custom`). |
+| `suite` | The suite version shown (`v5`, `v4`, `v3`, `v2`, `legacy`, `custom`). |
 | `driver` | Opens that driver's card. An unknown id is ignored. |
 | `<section>-…` | The filters and sort of the `summary`, `challenges`, `open` or `city` table. |
 | `challenges-hide`, `open-hide` | Driver columns hidden in that table, as driver ids separated by commas. |
