@@ -134,6 +134,7 @@
     "test_contraflow_exit.mjs": 4.2,
     "test_contraflow_merge.mjs": 0.2,
     "test_contraflow_narrow.mjs": 0.84,
+    "test_corner_sweep.mjs": 3.9,
     "test_crossing_guards.mjs": 3.82,
     "test_crosswalks.mjs": 28.37,
     "test_cyclist_crosswalk_clearance.mjs": 0.18,

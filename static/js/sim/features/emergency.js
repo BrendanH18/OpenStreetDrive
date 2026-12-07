@@ -7,6 +7,7 @@ import { r1 } from "../../common.js";
 import { wrap } from "../world.js";
 import { hooks } from "./index.js";
 import { EmergencyTraffic } from "../emergency-traffic.js";
+import { cornerWait } from "../corner-sweep.js";
 import { auditEmergency } from "../emergency-audit.js";
 import { EV_STOP_DECEL, emergencyAhead, emergencyYield } from "../emergency-yield.js";
 import { FOLLOWING_STANDSTILL_M } from "../following.js";
@@ -338,6 +339,10 @@ export default {
       return false;
     },
   },
+  // Stood down, one waits short of a turn that would sweep its body over one waiting at the line where it
+  // turns, as other long vehicles do (sim/corner-sweep.js). With its siren on it drives itself (above) and
+  // is not held: those waiting at the line give way to it and stay where they are.
+  trafficStop: (world, _fleet, n, front) => (isEmergencyVehicle(n) && !n.siren ? cornerWait(world, n, front) : null),
   trafficGiveWay: (_world, fleet, n, proj, dt) => fleet.emergency.giveWay(n, proj, dt),
   trafficPullOver: (_world, fleet, n, edge, front, dt, giveWay) =>
     fleet.emergency.pullOver(n, edge, front, dt, giveWay),
