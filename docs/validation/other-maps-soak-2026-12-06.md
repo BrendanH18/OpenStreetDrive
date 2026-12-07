@@ -74,12 +74,17 @@ reissued for `v4` before any repeat was recorded.
 
 ## Still open
 
+- (7 December: five of these now pass and the `s2-2` stall below is gone; rows 3 and 12 stay open,
+  [record](mount-pleasant-covering-2026-12-07.md).)
 - Mount Pleasant covering rows (`soak.mjs --mode pairs --maps mount_pleasant --seeds 1`): seven drives fail on `main` and on this
   branch, the same seven (rows 2, 5, 7 and 9 `s1-2`; rows 3, 6 and 12 `s1-1`). Four involve contraflow
   cyclists. The weekly soak runs covering rows on Kitsilano only, so these were not seen before.
 - Seven other feature records place things from summed edge lengths (`route.edgeStarts`): driveway
   reversers, geese, cyclist passing, double-parked vans, lane closures, work zones and black ice. Some
   correct for the drift; none was checked here for the fault fix 5 found in the contraflow record.
+  *Checked 7 December:* four of them (vans, work zones, lane closures, cyclist passing) placed marks
+  tens of metres off on long routes and now use the polyline; the other three were already right
+  ([record](route-edge-drift-2026-12-07.md)).
 - Montréal `s2-1` passes in 446.4 s, partly after a power-cut all-way stop at `sig16` where the car
   waited behind a bus queued past the junction and an ambulance behind it stood down after 20 s.
   The wait follows the rules as written.

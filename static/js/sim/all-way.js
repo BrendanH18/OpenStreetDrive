@@ -8,7 +8,9 @@
 // just after it moves off does not take the turn from it, and nobody it conflicts with sets off
 // while it is still crossing. If everyone waits for someone (four vehicles that stopped together,
 // each with one on its right), the one that stopped first goes. A vehicle that never stopped is not
-// in the queue; one that leaves the stop zone without its turn (running the stop) leaves it.
+// in the queue; one that leaves the stop zone without its turn (running the stop) leaves it. A long
+// vehicle whose turn would sweep its body over one waiting at another line lets that one go first
+// (`defer`, sim/corner-sweep.js).
 //
 // The world keeps one queue for every vehicle, the driven car included; traffic and the driven
 // car's sensing both read it, and the audit uses it to judge whether the car went out of turn. A
@@ -36,6 +38,14 @@ export class AllWayStops {
   constructor(map) {
     this.map = map;
     this.entries = new Map();
+    // (each vehicle letting another go first: the one it lets go)
+    this.deferrals = new Map();
+  }
+
+  // `vehicle` lets `other` go first, while it waits for it (null: no longer).
+  defer(vehicle, other) {
+    if (other) this.deferrals.set(vehicle, other);
+    else this.deferrals.delete(vehicle);
   }
 
   // Each tick, for a vehicle whose next control is an all-way stop: the edge it is on, the turn it
@@ -88,6 +98,7 @@ export class AllWayStops {
 
   forget(vehicle) {
     this.entries.delete(vehicle);
+    this.deferrals.delete(vehicle);
   }
 
   // The vehicles waiting at a junction, or going through it, without any that have left.
@@ -129,11 +140,20 @@ export class AllWayStops {
     return this.clears.get(junction);
   }
 
+  // Whether entry `a` lets entry `b` go first.
+  defers(a, b) {
+    const other = this.deferrals.get(a.vehicle);
+    return other !== undefined && other === b.vehicle;
+  }
+
   // Whether `b` goes before `a`.
   precedes(b, a) {
     if (a === b || a.going) return false;
     const rel = wrap(b.heading - a.heading);
     if (Math.abs(rel) < Math.PI / 6) return false; // the same approach: one behind the other
+    // (one letting the other go first)
+    if (this.defers(a, b)) return true;
+    if (this.defers(b, a) && !b.going) return false;
     const opposite = Math.abs(rel) > (Math.PI * 5) / 6;
     if (opposite && lefty(a.turn) === lefty(b.turn)) return false;
     if (b.going) return true;
@@ -151,9 +171,12 @@ export class AllWayStops {
     const all = this.at(entry.junction, world).filter((e) => !seen || e === entry || seen(e.vehicle));
     const before = all.filter((b) => this.precedes(b, entry)).sort((x, y) => x.arrived - y.arrived);
     if (!before.length) return { go: true, wait_for: null, before: [] };
-    // everyone waiting for someone: the first to stop goes
+    // everyone waiting for someone: the first to stop goes, unless it is letting one of them go first
+    // (it waits for that one anyway: three in a ring, a long vehicle that stopped first among them,
+    // would stand for ever)
     if (all.every((e) => all.some((b) => this.precedes(b, e)))) {
-      const first = all.reduce((x, y) =>
+      const free = all.filter((e) => !all.some((b) => this.defers(e, b)));
+      const first = (free.length ? free : all).reduce((x, y) =>
         y.arrived < x.arrived || (y.arrived === x.arrived && String(y.vehicle.id) < String(x.vehicle.id)) ? y : x,
       );
       if (first === entry) return { go: true, wait_for: null, before: [] };

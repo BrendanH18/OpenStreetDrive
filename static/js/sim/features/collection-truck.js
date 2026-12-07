@@ -1,5 +1,6 @@
 import { rng } from "../../common.js";
 import { CREW_CLEAR_M, CREW_PASS_MPS, CollectionTrucks, TRUCK_NAME, crewNear, isTruck } from "../collection-truck.js";
+import { cornerWait } from "../corner-sweep.js";
 import { PED } from "../pedestrians.js";
 
 export default {
@@ -77,10 +78,14 @@ export default {
       return true;
     },
   },
-  trafficStop(_world, fleet, n, front, dt) {
+  // (and waiting short of a turn that would sweep its body over one waiting at the line where it turns,
+  // sim/corner-sweep.js)
+  trafficStop(world, fleet, n, front, dt) {
     if (!n.collect) return null;
     const stop = fleet.collection.plan(n, front, dt);
-    return stop === "work" ? 0.05 : stop;
+    if (stop === "work") return 0.05;
+    const wait = cornerWait(world, n, front);
+    return wait === null ? stop : stop == null ? wait : Math.min(stop, wait);
   },
   audit: {
     at: "afterCalming",

@@ -71,11 +71,26 @@ export function routeBusLane(route, s, clock, curb = false, i) {
   if (!lanes.length) return null;
   const starts = route.laneEdgeStarts(),
     remaining = starts[i + 1] - s;
-  const turn = route.map.turnThrough(
-    route.edges,
-    i,
-    route.map.junctionNodes(route.map.intersections.get(edge.control?.id)),
-  ).turn;
+  const turnAt = (j) =>
+    route.map.turnThrough(
+      route.edges,
+      j,
+      route.map.junctionNodes(route.map.intersections.get(route.map.edges.get(route.edges[j])?.control?.id)),
+    ).turn;
+  const turn = turnAt(i);
+  // The turn the car comes to, and how far off it is: where the street is only split in two (nothing
+  // else meets it there, as where a reserved lane's way ends short of the junction), the turn further
+  // on, within BUS_TURN_M. Mount Pleasant city `s2-2`: East Broadway's bus lane ends 33 m short of
+  // Scotia Street, so the car, turning right there, could not use the last 50 m before the turn.
+  let toTurn = remaining,
+    turnAhead = turn;
+  for (let j = i + 1; turnAhead === "straight" && j < route.edges.length && toTurn <= BUS_TURN_M; j++) {
+    const prev = route.map.edges.get(route.edges[j - 1]);
+    const onward = route.map.successors(prev.id).filter((id) => route.map.edges.get(id)?.to !== prev.from);
+    if (prev.control || onward.length !== 1 || onward[0] !== route.edges[j] || !route.sameLanes(j - 1)) break;
+    turnAhead = turnAt(j);
+    toTurn = starts[j + 1] - s;
+  }
   // (how far along this street the car is, having turned right into it: null if it did not)
   const before = i > 0 ? route.map.edges.get(route.edges[i - 1]) : null;
   const turnedIn =
@@ -89,7 +104,10 @@ export function routeBusLane(route, s, clock, curb = false, i) {
     lanes,
     turn,
     remaining,
-    entering_allowed: curb || (turn === "right" && remaining <= BUS_TURN_M),
+    // (the turn and the distance to it that entering the reserved lane depends on: legalBusLane)
+    turn_ahead: turnAhead,
+    to_turn_m: toTurn,
+    entering_allowed: curb || (turnAhead === "right" && toTurn <= BUS_TURN_M),
     active: lanes.some((l) => busLaneActive(l, clock)),
     approach_m: BUS_TURN_M,
     turned_in_m: turnedIn,

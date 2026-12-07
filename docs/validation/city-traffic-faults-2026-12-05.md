@@ -82,9 +82,10 @@ for `v3` before any repeat was recorded.
 
 - A school bus can still stop in a junction where its turn would sweep a waiting car at a stop sign
   or an all-way stop: `waitAtCorner` applies only at signals, where the vehicle at the line waits for
-  its own green, not for the bus.
+  its own green, not for the bus. *Fixed 7 December* ([record](corner-sweep-2026-12-07.md)).
 - Transit buses, plows, garbage trucks and emergency trucks have no corner check. They can still
-  start a turn they cannot finish over a car waiting at the line, as the school bus did.
+  start a turn they cannot finish over a car waiting at the line, as the school bus did. *Fixed 7
+  December* ([record](corner-sweep-2026-12-07.md)).
 - School bus `school_bus_2` in city snow `s1-7`: it does not stall on this tree, and the stall seen
   before the school bus fix did not reproduce on the earlier trees either. Traced on `a2d367cc`
   (fixes 1 to 4), `19ccd317` (fixes 1 to 7, before the school bus fix) and `e9ca496a`, it never stands still longer than 29.4 s: two stops with its reds on (14.5 to

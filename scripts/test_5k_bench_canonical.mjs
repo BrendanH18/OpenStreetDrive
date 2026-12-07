@@ -13,8 +13,8 @@ import { compatibleSuiteVersions, replaySuiteVersion } from "../static/js/bench/
 
 // The active suite is the newest definition; earlier ones stay loadable.
 const ACTIVE = activeSuite.version;
-assert.equal(ACTIVE, "v4");
-assert.deepEqual(Object.keys(SUITES), ["v1", "v2", "v3", "v4"]);
+assert.equal(ACTIVE, "v5");
+assert.deepEqual(Object.keys(SUITES), ["v1", "v2", "v3", "v4", "v5"]);
 assert.equal(suiteDefinition("v1").version, "v1");
 assert.equal(suiteDefinition("legacy"), null);
 assert.equal(suiteDefinition("toString"), null);

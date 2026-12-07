@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Fix a third round of city faults ([record](docs/validation/city-faults-round-3-2026-12-07.md)).
+  Results under suite `v4`'s conditions changed, so suite `v5` (the same drives) is now the active
+  suite; earlier artifacts still verify as their own versions, and the Rules baseline is recorded
+  again. Rules passes every Kitsilano leg 12/12, the other maps 22/22 on each of seeds 1 and 2, the
+  challenges 62/62, and 24 of 26 Mount Pleasant covering-row drives (19 before).
+  - Double-parked vans, work zones, lane closures, cyclist passing, the emergency pull-over and the
+    snowbank corner place their marks on the route's line, not from summed street lengths, which put
+    them tens of metres off on long routes.
+  - Every long vehicle (bus, school bus, snow plow, garbage truck, stood-down emergency vehicle) waits
+    short of a turn that would sweep over a vehicle waiting at the line where it turns; at an all-way
+    stop it lets that vehicle go first.
+  - The car keeps a contraflow cyclist turning across its curve in sight all the way round.
+  - A double-parked van or garbage truck can leave with a car queued close behind it.
+  - A car may use a bus lane in the last 50 m before its right turn, measured to the turn itself.
+  - The weekly soak also drives the eight maps it left out.
 - Fix the city faults found by driving the eight maps the weekly soak leaves out on two seeds
   ([record](docs/validation/other-maps-soak-2026-12-06.md)). Results under suite `v3`'s conditions
   changed, so suite `v4` (the same drives) is now the active suite; earlier artifacts still verify as

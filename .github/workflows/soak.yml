@@ -64,6 +64,53 @@ jobs:
             soak.json
             server.log
 
+  # The eight maps the soak above leaves out, with the same settings (ROADMAP 1.8): driving them by
+  # hand on 6 December found five failures the weekly soak could not see
+  # (docs/validation/other-maps-soak-2026-12-06.md). The covering rows run on the first map,
+  # Mount Pleasant.
+  other-maps:
+    name: Other maps and feature pairs, shard ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    env:
+      LEG: other-maps-${{ matrix.shard }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Name the leg
+        run: echo "$LEG" > leg.txt
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Start the local server
+        run: |
+          PORT=8381 uv run --locked server.py > server.log 2>&1 &
+          bash .github/workflows/wait-for-local-server.sh 8381 /bench "$!"
+      - name: Rules, city samples and every covering row
+        run: >
+          node --experimental-default-type=module scripts/soak.mjs --port 8381
+          --maps mount_pleasant,montreal,ottawa,quebec_city,halifax,winnipeg,edmonton,saskatoon
+          --seeds 1,2 --count 2 --shard "$SHARD" --shards 8 --json soak.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ env.LEG }}
+          retention-days: 14
+          path: |
+            leg.txt
+            soak.json
+            server.log
+
   park-night:
     name: City ${{ matrix.label }}
     runs-on: ubuntu-24.04
@@ -115,7 +162,7 @@ jobs:
 
   summary:
     name: Soak summary
-    needs: [soak, park-night]
+    needs: [soak, other-maps, park-night]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

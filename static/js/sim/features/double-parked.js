@@ -86,18 +86,13 @@ function doubleParked(world, p, frontS, lane, executing) {
   if (!vans?.vans.length) return null;
   for (const d of vans.vans) {
     if (Math.hypot(d.x - ego.x, d.y - ego.y) > VAN_LOOK_M + 30) continue;
-    const i = route.edges.findIndex((id, k) => id === d.edge && route.edgeStarts[k + 1] > frontS - ego.spec.length);
+    const i = route.edgeEndingAfter(frontS - ego.spec.length, (id) => id === d.edge);
     if (i < 0) continue;
     const e = map.edges.get(d.edge),
       el = map.lane(e.id, 0),
-      base = route.edgeStarts[i + 1] - e.length;
+      base = route.edgeArc(i, 0);
     // (along the route: where the edge puts it, as projected onto the route's own line)
-    const toRoute = (x) => {
-      const est = base + x,
-        q = pointAt(el.pts, el.cum, (x * el.length) / e.length),
-        r = projectPoint(route.pts, route.cum, q);
-      return r && r.distance < 1.5 && Math.abs(r.s - est) < 15 ? r.s : est;
-    };
+    const toRoute = (x) => route.edgePointArc(i, x, pointAt(el.pts, el.cum, (x * el.length) / e.length));
     const rear = toRoute(d.rear),
       to = toRoute(d.detour.to),
       stop = toRoute(d.wait);

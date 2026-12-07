@@ -893,7 +893,7 @@ function egoCorner(world, p, frontS) {
     route = world.route,
     map = world.map;
   if (!route) return null;
-  const i = route.edgeIndexAt(p.s),
+  const i = route.laneEdgeAt(p.s),
     e = map.edges.get(route.edges[i]);
   if (!e || !QUIET.has(e.cls)) return null;
   const info = nodeInfo(map, e.to);

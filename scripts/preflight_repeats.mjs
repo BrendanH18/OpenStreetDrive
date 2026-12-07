@@ -9,7 +9,7 @@ import { isCommit, isId, writeNewJson } from "./recording_artifacts.mjs";
 import { recordCommand, shellCommand, workspacePaths } from "./repeat_workspace.mjs";
 import { source } from "./run_manifest.mjs";
 
-const template = fileURLToPath(new URL("../docs/validation/arena-open-repeats-v4.json", import.meta.url));
+const template = fileURLToPath(new URL("../docs/validation/arena-open-repeats-v5.json", import.meta.url));
 const root = fileURLToPath(new URL("../", import.meta.url));
 const usage = [
   "Usage: node --experimental-default-type=module scripts/preflight_repeats.mjs",

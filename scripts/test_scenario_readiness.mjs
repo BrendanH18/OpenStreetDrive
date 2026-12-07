@@ -34,7 +34,7 @@ test("captures every authored recipe and reconciles both frozen rosters", (conte
     assert.equal(row.recipe.projection.traffic_seed, row.config.seed, row.id);
     assert.deepEqual(
       row.suites.map(({ version, status }) => [version, status]),
-      ["v1", "v2", "v3", "v4"].map((version) => [
+      ["v1", "v2", "v3", "v4", "v5"].map((version) => [
         version,
         row.kind === "compound" ? "outside-roster" : "matching-setup",
       ]),

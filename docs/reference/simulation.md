@@ -36,8 +36,16 @@ let one to three children off: ambers flashing as they slow, then reds and the s
 the children cross the street in front of the bus. Traffic both ways and the driven car stop for a
 school bus with its reds flashing (BC Motor Vehicle Act s. 149), 5 m behind it or 10 m short of its
 front, when they can stop there braking at up to 3.5 m/s^2, and wait until the reds go off; the bus
-keeps them on until its children are across. A school bus's nose swings out far wider than its rear
-axle's path through a turn, so on a green it waits at its own line while its turn would sweep over a
-vehicle standing at the line of another of the signal's approaches, or coming up to stop there, and
-turns once that one has gone (`waitAtCorner` in `static/js/sim/features/school-buses.js`). See
-`static/js/sim/school-bus.js`.
+keeps them on until its children are across. See `static/js/sim/school-bus.js`.
+
+A long vehicle's nose swings out far wider than its rear axle's path through a turn. A bus, a school
+bus, a snow plow, a garbage truck and a stood-down fire truck or ambulance whose next turn, rolled on
+its own model, would sweep its body over a vehicle waiting at the line where it turns waits short of
+the corner until that vehicle has gone (`cornerWait` in `static/js/sim/corner-sweep.js`, called from
+each record's traffic stop hook). At a signal, on its green, it waits at its own line for a vehicle
+standing at, or coming up to, the line of another of the signal's approaches. At a stop sign or an
+all-way stop it holds at its line after its stop for those and for any vehicle standing still off its
+way, and at an all-way stop lets the one it would sweep over go first (`AllWayStops.defer`). With no
+sign or signal it waits where a stop line would be, while it can still stop there comfortably, for a
+vehicle standing still off its way. An emergency vehicle on a call is not held: those at the line give
+way to it and stay where they are.

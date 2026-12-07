@@ -227,11 +227,11 @@ assert.ok(
 
 // bench_baseline.mjs --markdown: a committed run is its own newest baseline (the newest Kitsilano city dry run
 // of Rules; a newer one under those conditions takes its place here).
-const baseline = tool(BENCH_BASELINE, "--check", "--markdown", savedPath("20261206-211247-rules"));
+const baseline = tool(BENCH_BASELINE, "--check", "--markdown", savedPath("20261207-105434-rules"));
 assert.equal(baseline.status, 0, baseline.stderr);
 assert.match(
   baseline.stdout,
-  /^\| Baseline \| Engine \| Identical \|[^\n]*\n[^\n]*\n\| 20261206-211247-rules\.json \|[^|]*\| 12 \| 0 \|/,
+  /^\| Baseline \| Engine \| Identical \|[^\n]*\n[^\n]*\n\| 20261207-105434-rules\.json \|[^|]*\| 12 \| 0 \|/,
 );
 
 // 65-67. bench_selection.mjs: --match, --order (longest/shortest), routeSelectionSummary

@@ -216,7 +216,7 @@ fails when it is out of date and rewrites it with `--write`.
 
 <!-- hook-table:start -->
 
-41 features; registry fingerprint `50bb6fa11fc7f304`; 0 declared slots have no feature (`idleSlots()`).
+41 features; registry fingerprint `5956630ce6a57cce`; 0 declared slots have no feature (`idleSlots()`).
 
 | Hook | Slot | Features, in run order |
 |---|---|---|
@@ -566,7 +566,7 @@ fails when it is out of date and rewrites it with `--write`.
 | `trafficManeuver` | `beforeSpecial` | emergency, trains, collection |
 | `trafficManeuver` | `end` | parkers |
 | `trafficStop` | `afterMerge` | guards |
-| `trafficStop` | `end` | buses, schoolBuses, streetcars, collection |
+| `trafficStop` | `end` | emergency, buses, schoolBuses, streetcars, collection, plows |
 | `trafficHold` | `buses` | buses, schoolBuses |
 | `trafficHold` | `end` | streetcars, trains, vans |
 | `emergencyHold` | `end` | trains |
@@ -717,7 +717,7 @@ feature has at that stage.
 | `snowbanks` | 4 | 6 |  | 7 | 5 | 4 | 2 |  | 2 | 1 | 5 |  |
 | `puddles` | 1 | 4 |  | 4 | 5 | 2 | 1 |  | 2 | 1 | 5 |  |
 | `parkers` |  | 3 |  | 3 | 5 | 4 | 6 |  | 2 | 1 | 6 |  |
-| `emergency` | 2 | 4 |  | 6 | 10 | 5 | 7 |  | 1 |  | 3 |  |
+| `emergency` | 2 | 4 |  | 6 | 10 | 5 | 8 |  | 1 |  | 3 |  |
 | `roadClosures` | 1 | 5 |  | 3 | 5 | 4 | 3 | 2 | 2 | 1 | 4 |  |
 | `buses` | 1 | 5 |  | 3 | 7 | 2 | 8 |  | 1 |  | 2 |  |
 | `schoolBuses` | 2 | 5 |  | 3 | 6 | 2 | 4 |  | 1 |  | 2 |  |
@@ -731,7 +731,7 @@ feature has at that stage.
 | `scrambles` | 1 |  | 2 |  | 4 |  |  |  | 1 | 1 | 2 |  |
 | `workZones` | 3 | 6 |  | 5 | 7 | 3 | 3 |  | 1 | 4 | 3 |  |
 | `outages` | 2 | 1 | 3 |  | 3 |  | 1 |  | 1 | 1 | 2 |  |
-| `plows` | 2 | 5 |  | 4 | 5 |  | 5 |  | 2 | 1 | 2 |  |
+| `plows` | 2 | 5 |  | 4 | 5 |  | 6 |  | 2 | 1 | 2 |  |
 | `closures` | 3 | 6 |  | 5 | 7 | 3 | 3 |  | 2 | 2 | 3 |  |
 | `passCyclists` | 1 | 6 |  | 5 | 10 | 3 | 1 |  | 2 | 1 | 1 |  |
 | `nightFlash` | 1 |  | 6 |  | 3 |  | 1 |  | 1 |  | 1 |  |

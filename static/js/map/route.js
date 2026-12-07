@@ -112,7 +112,10 @@ export class Route {
     this.turns = data.turns ?? [];
     this.summary = data.summary;
     this.map = map;
-    // arc-length at which each edge starts, so controls can be located along the route
+    // how far along the first edge the route starts
+    this.startS = data.start_s || 0;
+    // arc-length at which each edge starts, summing the edges' lengths (these drift from the polyline:
+    // laneEdgeStarts, edgeArc)
     this.edgeStarts = [];
     let s = 0;
     for (let i = 0; i < this.edges.length; i++) {
@@ -315,6 +318,26 @@ export class Route {
     }
     out.push(this.length);
     return (this._laneEdgeStarts = out);
+  }
+  // Route arc length of the point `x` metres along route edge i (the edge's own length, from its first
+  // node), on the route's polyline: from where the polyline passes that node (laneEdgeStarts), or, on
+  // the first edge, from where the route starts along it. Summed edge lengths (edgeStarts) drift from
+  // the polyline at every rounded corner, by tens of metres a kilometre into a route.
+  edgeArc(i, x) {
+    return i === 0 ? x - this.startS : this.laneEdgeStarts()[i] + x;
+  }
+  // Where point `q`, beside route edge i at `x` metres along it, lies along the route: its projection
+  // onto the polyline when that is within `near` metres of q and 15 m of edgeArc(i, x) (not another
+  // visit of the route nearby), otherwise edgeArc(i, x).
+  edgePointArc(i, x, q, near = 1.5) {
+    const est = this.edgeArc(i, x),
+      r = projectPoint(this.pts, this.cum, q);
+    return r && r.distance < near && Math.abs(r.s - est) < 15 ? r.s : est;
+  }
+  // The first route edge `match(id, i)` accepts whose end, on the route's polyline, is beyond s; -1 with none.
+  edgeEndingAfter(s, match) {
+    const starts = this.laneEdgeStarts();
+    return this.edges.findIndex((id, i) => match(id, i) && starts[i + 1] > s);
   }
   laneEdgeAt(s) {
     if (Number.isNaN(s)) throw new RangeError("Route lane lookup requires a distance along the route");
