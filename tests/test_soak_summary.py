@@ -24,6 +24,7 @@ class SoakSummaryTest(unittest.TestCase):
             soak_summary.expected_legs(),
             [
                 *(f"soak-{i}" for i in range(8)),
+                *(f"other-maps-{i}" for i in range(8)),
                 "city dry parking",
                 "city dry 23h30",
                 "city dry 06h30",
