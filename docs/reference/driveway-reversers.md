@@ -26,7 +26,9 @@ in reverse, steering by pure pursuit with its rear as the nose: `creep` across t
 near lane for at least 0.8 s, `out` into the lane at 1.5 m/s once nothing it can see (or hear,
 within 8 m) is coming along that lane within 12 m or 2.5 s, `pause` for 1–2 s with the lamps off,
 then it hands over to `NpcFleet` as an ordinary car on its own random stream. It stops for
-anything about to be in its way in the next second. With hidden hazards on, `World.sees` lets the
+anything about to be in its way in the next second; held for 3 s (`GIVE_WAY_S`) while `out`, say by a car
+that stopped in the room it needs, it gives up, drives forward along its way back to where it looked from
+(`retreat`), stopping for anything in that way, and looks again. With hidden hazards on, `World.sees` lets the
 cars parked at the kerb hide it from the street (`reverserHidden`), and the same test hides the
 street from it, so it may come out while the driven car is out of its sight. People on the
 sidewalk walking toward it wait while it backs across. With the option on, the parked cars

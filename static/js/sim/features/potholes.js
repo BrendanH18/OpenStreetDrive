@@ -17,6 +17,10 @@ import {
   wheelsCross,
 } from "../potholes.js";
 
+// Braking hard with another move over under way, the car keeps to the line round a pothole once its front
+// wheels are this close to it (m).
+const BRAKE_KEEP_M = 12;
+
 // A pothole in the car's lane ahead, for models.
 function potholeClause(h, ahead) {
   const where = h.starts_in_m > 0 ? `${Math.round(h.starts_in_m)} m ahead` : "under the car";
@@ -181,12 +185,14 @@ export default {
       }
     },
   },
-  // Easing round a pothole, it carries on round it while it brakes hard.
+  // Easing round a pothole, it carries on round it while it brakes hard. Another move over (round a
+  // rider who has just come into sight, say) does not take it into the pothole once its front wheels
+  // are within BRAKE_KEEP_M of it: braking too late to slow to its safe speed, it keeps clear of it first.
   brakeDetour: ({ snap, shifting, detour, passing, s }) =>
     snap.pothole?.room &&
     snap.pothole.detour &&
     !shifting &&
-    !detour.detour &&
+    (!detour.detour || snap.pothole.wheels_in_m < BRAKE_KEEP_M) &&
     !passing.detour &&
     s >= snap.pothole.detour.from
       ? { detour: snap.pothole.detour }

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Fix the city faults found by driving the eight maps the weekly soak leaves out on two seeds
+  ([record](docs/validation/other-maps-soak-2026-12-06.md)). Results under suite `v3`'s conditions
+  changed, so suite `v4` (the same drives) is now the active suite; earlier artifacts still verify as
+  their own versions, and the Rules baseline is recorded again. Rules passes every Kitsilano leg
+  12/12, the other maps 22/22 on each of seeds 1 and 2, and the challenges 62/62.
+  - A driveway reverser blocked while backing out pulls forward and looks again.
+  - Braking hard near a pothole keeps the line round it when a cyclist's move-over would not.
+  - A pedestrian held at the curb by a car stopped near, not across, the crosswalk steps off.
+  - The bus-lane audit uses the route's own street when a reserved lane on another street is nearer.
+  - The car waits for a contraflow cyclist short of the junction, measured on the route's line.
+  - School buses are not placed in, and do not drive into, a bend they cannot get round, and wait
+    short of a turn that would sweep over a car waiting at a stop sign.
+  - A car standing still on its own side is not counted as failing to yield to oncoming traffic, and a
+    crawl cut short by a junction counts as stopping at its line.
+  - A parallel park is not held for a car pulling out alongside.
 - Add a code of conduct, a security policy, an accessibility statement, a pull request template
   and an accessibility issue template, so the repository meets GitHub's community standards. Issue
   templates now label their issues.

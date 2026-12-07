@@ -46,7 +46,8 @@ under way; every lane law whose lateral target at a pothole (`lateralAt`) would 
 gets a `slowTo` entry, which `applyLaw` honours like `stopAt`, so keeping the middle of the lane
 slows for it. Forward sims sweep each tyre between steps (`crossesPothole`) over the potholes
 ahead of the front wheels and reject `hits_pothole_too_fast` above the safe speed plus 0.5 m/s
-(`hard_brake` excepted). Rules gives easing round a small bonus; the cautious agent takes it when
+(`hard_brake` excepted, which keeps the line round the pothole, even with another move over under way,
+once the front wheels are within 12 m of it: `brakeDetour`). Rules gives easing round a small bonus; the cautious agent takes it when
 its end speed is near the target. Models get a `pothole` field, a situation clause, outcome labels
 for `ease_round_pothole` and for laws that slow over one, and a line in the system prompt.
 

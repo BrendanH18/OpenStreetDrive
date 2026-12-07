@@ -3,6 +3,7 @@
 // A right turn into a street ends in its curb lane (BC MVA s. 165: as close as practicable to the
 // right-hand curb); where that lane is reserved, the car leaves it at once, and the lane change out is
 // not driving in it.
+import { projectPoint, wrapAngle } from "../map/mapdata.js";
 import { laneChangeLength } from "./controller.js";
 export const BUS_TURN_M = 50;
 function validWindow(window) {
@@ -108,12 +109,32 @@ function turnInAllowance(world, near) {
   }
   return t.allow_m;
 }
+// Where two streets leave the same node, as a link and the through lanes it branches from do, the lane
+// nearest the car can belong to the street it is not on. A car within a lane's width of the route's own
+// street there is in that street's lane (`HALF_LANE_M`), not in the other street's reserved lane.
+const HALF_LANE_M = 1.75;
+function laneUnderCar(world) {
+  const { map, route, ego } = world;
+  const near = map.nearestLane(ego.x, ego.y, ego.psi, 5);
+  if (!near || !route?.edges?.length) return near;
+  const p = route.project(ego.x, ego.y, route.hint);
+  const own = p ? route.edges[route.laneEdgeAt(p.s)] : null;
+  if (!own || own === near.lane.edge) return near;
+  let best = null;
+  for (const lane of map.lanesNear(ego.x, ego.y, 5)) {
+    if (lane.edge !== own) continue;
+    const q = projectPoint(lane.pts, lane.cum, [ego.x, ego.y]);
+    if (q && q.distance <= HALF_LANE_M && Math.abs(wrapAngle(q.heading - ego.psi)) <= Math.PI / 3)
+      if (!best || q.distance < best.distance) best = { ...q, lane };
+  }
+  return best ?? near;
+}
 // The lane the car is actually in, route or not (manual driving included); the route only grants the
 // right-turn approach, and parking grants the curb.
 export function auditBusLanes(world, dt) {
   const { map, route, ego } = world;
   if (!world.clock) return;
-  const near = map.nearestLane(ego.x, ego.y, ego.psi, 5);
+  const near = laneUnderCar(world);
   if (!near || !busLaneLayer(map).some((l) => l?.edge === near.lane.edge && busLaneActive(l, world.clock))) return;
   world.busLanesSeen = true;
   if (!Number.isFinite(dt) || dt <= 0 || !Number.isFinite(ego.v) || ego.v < 0.2) return;

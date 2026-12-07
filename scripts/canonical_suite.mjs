@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import v1 from "../data/suites/v1.json" with { type: "json" };
 import v2 from "../data/suites/v2.json" with { type: "json" };
 import v3 from "../data/suites/v3.json" with { type: "json" };
+import v4 from "../data/suites/v4.json" with { type: "json" };
 import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
 import { canonicalJson } from "../static/js/brain/recording.js";
 import { readJson } from "./cli_tools.mjs";
@@ -22,8 +23,10 @@ function freeze(value) {
 // (docs/validation/lane-join-parity-2026-11-26.md), which changed results under v1's conditions.
 // v3 has the same members again: the city traffic and emergency fixes of 5 December 2026 changed
 // results under v2's conditions (docs/validation/city-traffic-faults-2026-12-05.md).
-export const SUITES = freeze({ v1, v2, v3 });
-export const activeSuite = SUITES.v3;
+// v4 has the same members: the other-maps soak fixes of 6 December 2026 changed results under
+// v3's conditions (docs/validation/other-maps-soak-2026-12-06.md).
+export const SUITES = freeze({ v1, v2, v3, v4 });
+export const activeSuite = SUITES.v4;
 export const suiteDefinition = (version) => (Object.hasOwn(SUITES, version) ? SUITES[version] : null);
 export const submissionSuiteMatches = (declared, eligible) =>
   declared === CUSTOM_SUITE || (suiteDefinition(declared) !== null && declared === eligible);

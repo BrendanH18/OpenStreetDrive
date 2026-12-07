@@ -60,7 +60,7 @@ try {
   mkdirSync(worktree);
   mkdirSync(otherRepo);
   mkdirSync(output);
-  for (const path of ["scripts", "static/js", "data/suites", "docs/validation/arena-open-repeats-v3.json"])
+  for (const path of ["scripts", "static/js", "data/suites", "docs/validation/arena-open-repeats-v4.json"])
     cpSync(fileURLToPath(new URL(`../${path}`, import.meta.url)), join(worktree, path), { recursive: true });
   git(worktree, "init", "-q");
   git(worktree, "add", ".");
@@ -196,7 +196,7 @@ try {
   assert.equal(status("--check").code, 1);
   fails(run("./repeat_workspace.mjs", "--plan", planPath, "--driver", "rules"), /does not include driver/);
   fails(
-    run("./repeat_workspace.mjs", "--plan", join(worktree, "docs/validation/arena-open-repeats-v3.json")),
+    run("./repeat_workspace.mjs", "--plan", join(worktree, "docs/validation/arena-open-repeats-v4.json")),
     /must be pinned/,
   );
 

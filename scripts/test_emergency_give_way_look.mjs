@@ -144,6 +144,18 @@ assert.ok(ARM - peek > 8.5, "where it looks from is outside the junction box the
   pass(world, ev);
   assert.equal(world.violations.failed_to_yield, 0, "a crawl that stops where it looks from is yielding");
 }
+{
+  // crawling at 2 m/s towards its line, a little further off than it could stop within 2 m of it at 1 m/s^2, with
+  // less than a pull-over's 8 m before where it looks from: the car's plan stops it 1.6 m short of the line, more
+  // gently than the audit's deceleration (Edmonton city s1-2, a crawl 4.7 m short that stopped 1.6 m short)
+  const v = 2,
+    far = v * 0.25 + (v * v) / 2 + 2 + 0.2;
+  assert.ok(peek - line + far < 8, `${(peek - line + far).toFixed(1)} m from where it looks, under a pull-over's run`);
+  const { world, ev, FRONT } = setup(line - far, v);
+  moveTo(world, FRONT, line - 1.6, 3);
+  pass(world, ev);
+  assert.equal(world.violations.failed_to_yield, 0, "a crawl cut short by the junction that stops at its line yields");
+}
 console.log("✓ stopped between a give-way line and where it looks from, the car may hold that stop");
 
 {

@@ -239,7 +239,10 @@ export function auditEmergency(world, road) {
         (inLook || toLook >= -AUDIT_EV_OVERSHOOT_M) &&
         v <= AUDIT_EV_MOVING_MPS &&
         toPeek + AUDIT_EV_OVERSHOOT_M >= (v * v) / (2 * comfort().hardDecel) &&
-        toLook <= stopping + AUDIT_EV_LINE_M;
+        // (stopping within reach of its line, or with less than a pull-over's run before where it looks from: the
+        // junction cuts the run short, and the car's plan stops it there more gently than the audit's own deceleration,
+        // as in Edmonton city s1-2, a crawl 4.7 m short of its line that stopped 1.6 m short of it)
+        (toLook <= stopping + AUDIT_EV_LINE_M || toPeek < AUDIT_EV_RUN_M);
       // A car crawling up to a queue can finish stopping when the siren arrives.
       const hold = !queued && v <= AUDIT_EV_MOVING_MPS ? queueHold(world, FRONT) : null;
       const approachingQueue =

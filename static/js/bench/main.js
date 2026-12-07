@@ -366,6 +366,8 @@ async function boot() {
 function showRun(data) {
   lastRun = { ...data, suite: data.results.map((r) => ({ id: r.id, tags: r.tags || {} })) };
   render(lastRun);
+  // (the estimate can come from the run on show)
+  showCostEstimate();
 }
 
 const downloadName = (state, extension) =>
@@ -910,11 +912,13 @@ function stepFailure(step) {
   row.focus({ preventScroll: true });
 }
 
-// What the form's run would cost with a paid driver. Held-out routes supply their own count.
+// What the form's run would cost with a paid driver. Held-out routes supply their own count. The list of
+// runs holds the newest 30, which newer runs can push a paid driver's out of, so the saved run on show
+// counts too.
 function showCostEstimate() {
-  const text = $("#heldout").checked
-    ? ""
-    : costEstimateText($("#compare")._runs || [], $("#brain").value, $("#count").valueAsNumber);
+  const listed = $("#compare")._runs || [];
+  const runs = lastRun?.name && !listed.some((run) => run.name === lastRun.name) ? [...listed, lastRun] : listed;
+  const text = $("#heldout").checked ? "" : costEstimateText(runs, $("#brain").value, $("#count").valueAsNumber);
   $("#bench-cost").textContent = text;
   $("#bench-cost").hidden = !text;
 }

@@ -22,6 +22,7 @@ COMPARED = "20261121-075044-rules"
 REPEATED = "20261201-144911-rules"
 OLD = "20261110-190259-rules"
 PAID = "20261203-233248-jev"
+PAID_EARLIER = "20261121-075524-jev"
 
 
 def choose(page, select, name):
@@ -175,8 +176,13 @@ def check_bench_tools(page, url):
         page.keyboard.press(key)
         expect(failed.nth(index)).to_be_focused()
     assert "pace" in page.locator('#results button[data-sort="score"]').get_attribute("title")
-    # A paid driver's form says what the run would cost, from its newest saved run.
-    page.evaluate("""() => {
+    # A paid driver's form says what the run would cost, from its newest saved run. The list holds the
+    # newest 30 runs, which newer committed runs can push it out of: it joins the list first, as in choose().
+    page.evaluate("""async () => {
+      const list = document.querySelector("#compare");
+      const { runs } = await (await fetch("/api/bench/runs?summary=1&driver=jev&limit=1")).json();
+      if (runs[0] && !(list._runs || []).some((run) => run.name === runs[0].name))
+        list._runs = [...(list._runs || []), runs[0]];
       const brain = document.querySelector("#brain");
       brain.querySelector('option[value="jev"]').disabled = false;
       brain.value = "jev";
@@ -268,6 +274,10 @@ def check_bench_runs(page, url):
     page.locator("#bench-settings").click()
     expect(page.locator("#brain")).to_have_value("jev")
     expect(page.locator("#bench-cost")).to_contain_text("for 12 routes")
+    # Showing another paid run, the form unchanged, moves the estimate to that run's rate.
+    choose(page, "#saved-run", PAID_EARLIER)
+    expect(page.locator("#status")).to_contain_text(f"Viewing saved run {PAID_EARLIER}", timeout=TIMEOUT_MS)
+    expect(page.locator("#bench-cost")).to_contain_text(f"({PAID_EARLIER} cost")
 
     # A run the page saved names its map by the pack; the copied commands name one bench_node.mjs takes.
     root = Path(__file__).resolve().parents[1]
