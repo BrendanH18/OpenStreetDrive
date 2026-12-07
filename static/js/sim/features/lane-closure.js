@@ -124,17 +124,15 @@ function laneClosure(world, p, frontS, road, lane) {
     return null;
   }
   const z = here.zone,
-    i = route.edges.findIndex((id, k) => id === z.edge && route.edgeStarts[k + 1] > frontS - ego.spec.length);
+    i = route.edgeEndingAfter(frontS - ego.spec.length, (id) => id === z.edge);
   if (i < 0 || (here.front < z.m - 30 && !lc.seen(z))) return null;
-  const e = map.edges.get(z.edge),
-    est = (x) => route.edgeStarts[i + 1] - (e.length - x);
+  const e = map.edges.get(z.edge);
   // (along the route: where the edge puts it, as projected onto the route's own line)
   const toRoute = (x) => {
     const q = pointAt(e.pts, e.cum, x),
       h = headingAt(e.pts, e.cum, x),
       off = e.lane_offsets[z.closed];
-    const r = projectPoint(route.pts, route.cum, [q[0] + Math.sin(h) * off, q[1] - Math.cos(h) * off]);
-    return r && r.distance < 5 && Math.abs(r.s - est(x)) < 15 ? r.s : est(x);
+    return route.edgePointArc(i, x, [q[0] + Math.sin(h) * off, q[1] - Math.cos(h) * off], 5);
   };
   const m = toRoute(z.m),
     side = here.side;
@@ -186,7 +184,7 @@ function laneClosure(world, p, frontS, road, lane) {
     }
     world.mergeLetIn = letInFor ? `${z.id}:${letInFor}` : null;
   }
-  const onStreet = p.s >= route.edgeStarts[i],
+  const onStreet = p.s >= route.edgeArc(i, 0),
     d = side === "closed" && (!onStreet || lane.index === z.closed) ? closureDetour(z) : null;
   const right = z.closed === e.lanes - 1 ? "right" : "left";
   return {

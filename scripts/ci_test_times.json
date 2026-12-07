@@ -352,6 +352,7 @@
     "test_roundabout_challenge.mjs": 6.2,
     "test_roundabout_joining.mjs": 0.31,
     "test_route_controls.mjs": 0.13,
+    "test_route_edge_drift.mjs": 1.1,
     "test_saved_run_comparison_cli.mjs": 3.87,
     "test_scenario_readiness.mjs": 2.09,
     "test_scenery_collision.mjs": 3.81,

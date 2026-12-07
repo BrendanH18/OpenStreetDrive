@@ -423,7 +423,12 @@ issues and matched regressions across the saved dry city and feature-pair config
     22/22 on seed 1 and 22/22 on seed 2; references rebaselined on suite `v4`
     ([record](docs/validation/other-maps-soak-2026-12-06.md)).
     Still open: seven Mount Pleasant covering-row drives that also fail on `main` (four with contraflow
-    cyclists), and seven feature records that still place things from summed edge lengths.
+    cyclists). *Fixed 7 December:* of the seven feature records still reading summed edge lengths,
+    four (double-parked vans, work zones, lane closures, cyclist passing) put the car's wait, a stop
+    line, a merge point or the way round up to tens of metres past its place on long routes; they now
+    use the route's polyline (`Route.edgeArc`, [regression](scripts/test_route_edge_drift.mjs),
+    [record](docs/validation/route-edge-drift-2026-12-07.md)). Driveway reversers, geese and black ice
+    were already right. Rules passes every leg; three Kitsilano city drives (`s1-7`) changed.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed. *Fixed 5 December:* as at a traffic circle, an oncoming lane the car cannot see
