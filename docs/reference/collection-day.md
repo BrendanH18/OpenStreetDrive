@@ -20,7 +20,7 @@ make. The driven car counts only workers it can see. A worker (a pedestrian with
 vest) gets down from the rear step to the bins at the right kerb and back; at 45% of stops another crosses
 behind the truck to the far kerb's bins and back, stepping into the street only once nothing moving would
 reach them within 4 s. Each pauses 3 to 5 s at the bins and climbs back on. Once the crew is back and nobody
-is beside the truck or going round it, it drives on. On a street with one lane each way nobody passes a
+is beside the truck or going round it (a car standing right behind it in its lane is neither), it drives on. On a street with one lane each way nobody passes a
 truck on the move: it is traffic, followed as any other. The driven car's sensing reports it as
 `double_parked` with `truck` and `crew_in_road`; Rules waits behind it with `wait_behind_van`, and
 decision models and LLMs get the truck's own situation line and a prompt line. The audit counts the car's

@@ -276,7 +276,11 @@ export class DoubleParked {
     }
   }
 
-  // Whether anyone is beside van `d` or going round it, either way: it cannot leave yet.
+  // Whether anyone is beside van `d` or going round it, either way: it cannot leave yet. One standing
+  // behind it in its lane, its front short of the van's rear, is not: too close to pull out round it,
+  // it waits for the van to leave (sim/double-parked-traffic.js), and the van, driving off ahead of it,
+  // need not wait for it (Mount Pleasant city covering row 6, seed 1, `s1-1`: a car pulling in to park
+  // stopped 0.6 m behind a garbage truck, and each waited for the other to the end of the drive).
   busy(d) {
     const world = this.world,
       e = world.map.edges.get(d.edge),
@@ -289,7 +293,8 @@ export class DoubleParked {
       const ns = n.spec || CAR,
         lo = on.s - (on.opposite ? ns.length - ns.rearOverhang : ns.rearOverhang),
         hi = on.s + (on.opposite ? ns.rearOverhang : ns.length - ns.rearOverhang);
-      if (hi > d.rear - 1 && lo < d.front + 2) return true;
+      const queued = on.same && hi <= d.rear && on.lateral >= lane - 1;
+      if (hi > d.rear - 1 && lo < d.front + 2 && !queued) return true;
       if (on.same && on.lateral < lane - 1 && hi > d.detour.from && lo < d.detour.to) return true;
     }
     return false;

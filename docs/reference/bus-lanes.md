@@ -13,7 +13,11 @@ The [feature registry](../feature-interface.md) record in `sim/features/bus-lane
 `sim/bus-lanes.js` through `World.busLanes`. The policy covers sensing `bus_lane`, route lane choice,
 NPC lane choice and gap-checked lane changes, candidate filtering and both local
 agents. Cars may enter a reserved lane in the final **50 m** before a right turn,
-or during the actual curb parking/pull-out manoeuvre. Buses retain access;
+or during the actual curb parking/pull-out manoeuvre. The 50 m run to the turn itself, past a node
+where the street is only split in two (nothing else meets it, as where a reserved lane's way ends
+short of the junction): `routeBusLane`'s `turn_ahead` and `to_turn_m`, which the route's lane choice,
+the lane offers and the audit read (Mount Pleasant city `s2-2`;
+[regression](../../scripts/test_bus_lane_split.mjs)). Traffic keeps its own edge-by-edge measure. Buses retain access;
 explicit taxi/bicycle permissions are kept in the layer. The audit measures
 `bus_lane_driving` in metres, in the lane the car is actually in, with or without a
 route (the route only grants the right-turn approach); more than 1 m fails the drive (tolerance for lane

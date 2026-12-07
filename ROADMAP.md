@@ -422,13 +422,17 @@ issues and matched regressions across the saved dry city and feature-pair config
     now wait short of it. Each fix has a regression check. Rules passes every leg, the other maps
     22/22 on seed 1 and 22/22 on seed 2; references rebaselined on suite `v4`
     ([record](docs/validation/other-maps-soak-2026-12-06.md)).
-    Still open: seven Mount Pleasant covering-row drives that also fail on `main` (four with contraflow
-    cyclists). *Fixed 7 December:* of the seven feature records still reading summed edge lengths,
-    four (double-parked vans, work zones, lane closures, cyclist passing) put the car's wait, a stop
-    line, a merge point or the way round up to tens of metres past its place on long routes; they now
-    use the route's polyline (`Route.edgeArc`, [regression](scripts/test_route_edge_drift.mjs),
-    [record](docs/validation/route-edge-drift-2026-12-07.md)). Driveway reversers, geese and black ice
-    were already right. Rules passes every leg; three Kitsilano city drives (`s1-7`) changed.
+    Of the seven Mount Pleasant covering-row drives that also failed on `main`, five now pass (a
+    contraflow rider turning across a car's curve, a garbage truck and a car queued behind it), and an
+    East Broadway stall in city `s2-2` is gone (a bus lane's right-turn approach past a split street)
+    ([record](docs/validation/mount-pleasant-covering-2026-12-07.md)). Still open: covering row 3 (a
+    signal stop line clamped to the start of a short link, a pack change), row 12 (Rules' approach to
+    a roundabout yield). *Fixed 7 December:* of the seven feature records still reading summed edge
+    lengths, four (double-parked vans, work zones, lane closures, cyclist passing) put the car's wait, a
+    stop line, a merge point or the way round up to tens of metres past its place on long routes; they
+    now use the route's polyline (`Route.edgeArc`, [regression](scripts/test_route_edge_drift.mjs),
+    [record](docs/validation/route-edge-drift-2026-12-07.md)), as do the emergency pull-over and the
+    snowbank corner. Driveway reversers, geese and black ice were already right.
   - Unprotected lefts in fog: 28 m of sight is too short to judge 11 m/s oncoming traffic
     (`docs/validation/night-2026-11-12.md`); the fog-night `s1-6` failure is gone for now only because
     traffic changed. *Fixed 5 December:* as at a traffic circle, an oncoming lane the car cannot see
@@ -1147,3 +1151,4 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | 4 Dec | A third 1000 improvements in 10 areas ([inventory](docs/validation/third-thousand/README.md)); one documented path for outside drivers (Phase 10's exit) |
 | 5 Dec | Eight city traffic faults fixed (a van stand-off, a fire truck alongside, pull-overs held by a child, fog lefts, a ball child stand-off, a left-turn wait for a fire truck, a school bus stalled in a junction); Rules passes every leg; suite `v3` with new references ([record](docs/validation/city-traffic-faults-2026-12-05.md)) |
 | 6 Dec | The eight maps outside the weekly soak driven on two seeds: five failures and the three faults their fixes exposed fixed (a driveway reverser stand-off, a pothole line, a pedestrian held at the curb, a bus-lane audit, a contraflow wait in a junction, a school bus trapped at a bend and one turning across a waiting car, an audit gap, a parking hold); suite `v4` with new references ([record](docs/validation/other-maps-soak-2026-12-06.md)) |
+| 7 Dec | Mount Pleasant covering rows 19/26 to 24/26 and an East Broadway stall gone: a contraflow rider turning across a car's curve, a garbage truck and a car queued behind it, a bus lane's right-turn approach past a split street; no drive went from pass to fail ([record](docs/validation/mount-pleasant-covering-2026-12-07.md)) |

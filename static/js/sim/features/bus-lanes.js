@@ -51,7 +51,7 @@ export default {
     if (!world.busLanes) return false;
     const curb = route.busLanePolicy?.curb;
     const lane = routeBusLane(route, s, world.clock, curb);
-    return lane && !legalBusLane(world.map, lane.edge, index, world.clock, lane.turn, lane.remaining, curb);
+    return lane && !legalBusLane(world.map, lane.edge, index, world.clock, lane.turn_ahead, lane.to_turn_m, curb);
   },
   candidateLaneReject(snap, c, obliged) {
     return inEffect(snap) &&
@@ -164,16 +164,11 @@ export default {
 
 function chooseRouteLane(route, s, i, info, idx, prepare) {
   if (route.busLanePolicy) {
-    const b = routeBusLane(route, s, route.busLanePolicy.clock, route.busLanePolicy.curb);
-    if (
-      b &&
-      !legalBusLane(route.map, b.edge, idx, route.busLanePolicy.clock, b.turn, b.remaining, route.busLanePolicy.curb)
-    ) {
-      const legal = info.offsets
-        .map((_, k) => k)
-        .filter((k) =>
-          legalBusLane(route.map, b.edge, k, route.busLanePolicy.clock, b.turn, b.remaining, route.busLanePolicy.curb),
-        );
+    const { clock, curb } = route.busLanePolicy;
+    const b = routeBusLane(route, s, clock, curb);
+    const legalHere = (k) => legalBusLane(route.map, b.edge, k, clock, b.turn_ahead, b.to_turn_m, curb);
+    if (b && !legalHere(idx)) {
+      const legal = info.offsets.map((_, k) => k).filter(legalHere);
       if (legal.length) idx = legal.reduce((a, k) => (Math.abs(k - idx) < Math.abs(a - idx) ? k : a));
     }
     // Prepare in the general lane before a straight continuation becomes reserved.

@@ -41,7 +41,10 @@ front, against the rider's way ahead (to a stop it means to make), samples that 
 half the widths plus 0.5 m, or meet it head on within half the widths plus the minimum passing
 distance (1 m at 50 km/h or less, 1.5 m above; `sim/cyclist-pass.js` `minPassM`) after moving right as
 far as the asphalt allows (not into a parking lane), conflict when the vehicle, pulling away at
-2 m/s² from its speed, would be there within 1.5 s of the rider. It returns the first such arc length
+2 m/s² from its speed, would be there within 1.5 s of the rider. A part of the rider's way within 30° of
+the vehicle's is going its way (following it, not a conflict), as the audit (World's `frontOnPath`)
+takes it, so a rider turning across a car's curve into its lane is crossing it all the way in (Mount
+Pleasant, East 10th Avenue and Kingsway; [regression](../../scripts/test_contraflow_merge.mjs)). It returns the first such arc length
 and how far right to move for one coming the other way (within 45 m). Before entering a contraflow
 street the rider is coming out of (within 60 m of the junction), the wait is 1.5 m short of the
 crossing street's asphalt instead (`entryHold`). Traffic (`sim/npc.js`, `trafficYield`) eases right at
