@@ -224,11 +224,15 @@ await test("gate jobs are found with the jobs they wait for and those they miss"
 
 await test("a leg's command is the workflow's, with the leg's env written in", () => {
   const legs = namedLegs(byName("soak.yml"));
-  assert.equal(legs.length, 12);
+  assert.equal(legs.length, 20);
   const shard = legs.find((l) => l.leg === "soak-3");
   assert.equal(
     shard.command,
     "node --experimental-default-type=module scripts/soak.mjs --port 8381 --maps kitsilano,toronto,calgary,victoria --seeds 1,2,3 --count 2 --shard 3 --shards 8 --json soak.json",
+  );
+  assert.equal(
+    legs.find((l) => l.leg === "other-maps-5").command,
+    "node --experimental-default-type=module scripts/soak.mjs --port 8381 --maps mount_pleasant,montreal,ottawa,quebec_city,halifax,winnipeg,edmonton,saskatoon --seeds 1,2 --count 2 --shard 5 --shards 8 --json soak.json",
   );
   const park = legs.find((l) => l.leg === "city dry parking");
   assert.equal(
