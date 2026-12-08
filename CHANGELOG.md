@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).
+  Jev and Claude Haiku 5.5 each drove the 62 challenges and road tests three times on the open
+  track: Jev passed 61, 62 and 62, Claude Haiku 60 each time, with each score's range and the
+  verdicts that changed between runs. Both pass 62/62 on the guarded track, where a new Jev
+  recording replaces the drifted 11 November one for replays on main. On the held-out Kitsilano
+  city routes Rules passed 9/12, Jev 9/12 and Claude Haiku 10/12.
+  - Rules and the cautious agent have suite `v5` results on both tracks, so the leaderboard now
+    opens on suite `v5`.
+  - The README's open-track cell gives the range over a driver's repeated runs.
 - A school bus that has waited 20 s at a corner for a vehicle that never moves (one waiting for the
   bus to go first) goes another way instead of standing there for good, and a car backing out of a
   driveway that had to retreat backs out again only once what blocked it has moved, instead of

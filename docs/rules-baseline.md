@@ -27,6 +27,7 @@ that no committed tuned run and no CI job uses a held-out seed.
 |---|---|---|---|---|---|---|
 | 2026-11-14 | Kitsilano | bare | dry | 12 | 10 | [heldout-2026-11-14](validation/heldout-2026-11-14.md) |
 | 2026-11-14 | Kitsilano | city | dry | 12 | 8 | [heldout-2026-11-14](validation/heldout-2026-11-14.md) |
+| 2026-12-07 | Kitsilano | city | dry | 12 | 9 | [model-evidence-2026-12-07](validation/model-evidence-2026-12-07.md#held-out-city-routes-76) (suite `v5`; Jev 9 and Claude Haiku 5.5 10 of the same 12) |
 
 # Scores beyond pass or fail (ROADMAP 4.3)
 

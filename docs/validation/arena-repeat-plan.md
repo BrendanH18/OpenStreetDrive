@@ -36,7 +36,7 @@ vacant, then run that repeat's printed command from the repository root. Collect
 summaries in the preparation directory. Keep every completed repeat, including drives that failed
 or fell back. If the reserve stops a run between drives, retain and disclose the incomplete attempt
 separately. Keep the total within the approved budget and verify recorded usage against the
-providers' charge. The repeat budget remains open in [D7](../../ROADMAP.md#open-decisions).
+providers' charge. The six repeats were recorded on 7 December 2026 within the budget [D7](../../ROADMAP.md#open-decisions) records ([results](model-evidence-2026-12-07.md#open-track-repeats-75)).
 
 The workspace inventory checks collection progress offline.
 

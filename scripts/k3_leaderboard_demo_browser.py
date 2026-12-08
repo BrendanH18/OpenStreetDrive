@@ -31,7 +31,7 @@ def ready(page):
 def check_page_frame(page, url):
     from playwright.sync_api import expect
 
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     ready(page)
     status = page.locator("#results-status").inner_text()
     assert re.search(r"\d+ drivers? · newest run ", status), status
@@ -76,7 +76,7 @@ def check_summary(page, url):
     from playwright.sync_api import expect
 
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     ready(page)
     summary = page.locator("#results-summary")
     # Ranks, dates with their age, and cost per pass where a suite has billed runs.
@@ -97,7 +97,7 @@ def check_summary(page, url):
             break
     assert priced, "no suite shows a cost per pass"
     # The driver card: opened from the table, named in the address, closed again.
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     ready(page)
     link = summary.locator(".driver-card-link").first
     name = link.inner_text()
@@ -127,14 +127,14 @@ def check_summary(page, url):
     card.get_by_role("button", name="Close").click()
     expect(card).to_be_hidden()
     expect(page).not_to_have_url(re.compile(r"[?&]driver="))
-    page.goto(f"{url}/results?driver={driver[0]}")
+    page.goto(f"{url}/results?suite=legacy&driver={driver[0]}")
     ready(page)
     expect(page.locator("dialog.driver-card")).to_be_visible()
     expect(page.locator("dialog.driver-card h2")).to_have_text(name)
     page.keyboard.press("Escape")
     expect(page.locator("dialog.driver-card")).to_be_hidden()
     expect(page).not_to_have_url(re.compile(r"[?&]driver="))
-    page.goto(url + "/results?driver=nobody-by-this-name")
+    page.goto(url + "/results?suite=legacy&driver=nobody-by-this-name")
     ready(page)
     expect(page.locator("dialog.driver-card")).to_be_hidden()
     # Markdown and the JSON file say what they are.
@@ -155,7 +155,7 @@ def check_summary(page, url):
 def check_tables(page, url):
     from playwright.sync_api import expect
 
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     page.evaluate(
         """async () => {
       const { challengeById } = await import('/js/lab/challenges.js');
@@ -194,7 +194,7 @@ def check_tables(page, url):
     first.locator(".row-permalink").click()
     page.wait_for_function("anchor => location.hash === '#' + anchor", arg=anchor)
     expect(first).to_have_class(re.compile("row-target"))
-    page.goto(f"{url}/results#{anchor}")
+    page.goto(f"{url}/results?suite=legacy#{anchor}")
     ready(page)
     expect(page.locator(f"#{anchor}")).to_have_class(re.compile("row-target"))
     # Driver columns hide, and the address keeps the choice.
@@ -300,7 +300,7 @@ def check_tables(page, url):
 def check_lists(page, url):
     from playwright.sync_api import expect
 
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     ready(page)
     port = page.evaluate("location.port")
     replays = page.locator("#results-replay")
@@ -368,7 +368,7 @@ def check_replay(page, url):
     from playwright.sync_api import expect
 
     # Playback with Skip stops on passes over the time the car stands still.
-    page.goto(url + "/results?replay=jev-flagger&at=0#replay-heading")
+    page.goto(url + "/results?suite=legacy&replay=jev-flagger&at=0#replay-heading")
     skip = page.get_by_role("checkbox", name="Skip stops")
     expect(skip).to_be_visible(timeout=60_000)
     stop = page.evaluate(
@@ -380,7 +380,7 @@ def check_replay(page, url):
     )
     assert stop["seconds"] > 3, stop
     skip.check()
-    page.goto(f"{url}/results?replay=jev-flagger&at={stop['from'] + 0.2:.2f}#replay-heading")
+    page.goto(f"{url}/results?suite=legacy&replay=jev-flagger&at={stop['from'] + 0.2:.2f}#replay-heading")
     skip = page.get_by_role("checkbox", name="Skip stops")
     expect(skip).to_be_visible(timeout=60_000)
     skip.check()
@@ -391,7 +391,7 @@ def check_replay(page, url):
         timeout=2000,
     )
     # A paired review gives the speed difference in the unit chosen.
-    page.goto(url + "/results?replay=jev-flagger&at=8.7#replay-heading")
+    page.goto(url + "/results?suite=legacy&replay=jev-flagger&at=8.7#replay-heading")
     page.get_by_role("link", name=re.compile("^Compare: Claude Haiku")).click()
     cursor = page.locator(".published-comparison-cursor")
     expect(cursor).to_contain_text("Claude Haiku is 5.4 km/h faster", timeout=60_000)
@@ -404,7 +404,7 @@ def check_failed_load(page, url):
     from playwright.sync_api import expect
 
     page.route("**/api/results", lambda route: route.fulfill(status=503, body="busy"))
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     retry = page.get_by_role("button", name="Retry results")
     expect(retry).to_be_visible(timeout=TIMEOUT_MS)
     expect(page.locator(".results-load-advice")).not_to_have_text("")
@@ -433,7 +433,7 @@ def check_commit_pin(page, url):
         route.fulfill(response=response, body=body)
 
     page.route(re.compile(r"/results(\?.*)?$"), with_commit)
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     ready(page)
     links = page.locator("#results-sources li a")
     assert links.count() > 0
@@ -444,7 +444,7 @@ def check_commit_pin(page, url):
     assert built.get_attribute("href").endswith(f"/commit/{sha}")
     page.unroute(re.compile(r"/results(\?.*)?$"))
     # Without a build commit the links name main and the footer names no commit.
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     ready(page)
     assert "/blob/main/" in page.locator("#results-sources li a").first.get_attribute("href")
     expect(page.locator("#results-footer")).not_to_contain_text("built from")

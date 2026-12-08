@@ -26,6 +26,11 @@ The [Kitsilano city results](validation/city-model-pilots.md#complete-city-suite
 cover the 12-route dry suite for Rules, Cautious, Jev and Claude Haiku 5.5,
 with recorded replies and provider usage for both models.
 
+The [repeated runs of 7 December 2026](validation/model-evidence-2026-12-07.md) are the current
+results on suite `v5`: three open-track runs each of Jev and Claude Haiku 5.5 with their spread
+(Jev 61, 62 and 62 of 62; Claude Haiku 60 each time), a guarded run of each (62/62), and both
+models on the held-out Kitsilano city routes. The sections below describe the November runs.
+
 ## Which tapes replay on the current tree
 
 Every published tape declares the revision and Node release it replays exactly on: `source_commit`
@@ -41,6 +46,7 @@ joins at traffic circles were made to match the router's
 | `20261121-075524-jev` (Kitsilano city, 12 drives) | `9b53a07` | all 12 | none of 12: traffic differs from the first circle on every route |
 | `20261121-092730-llmclaudehaiku55` (Kitsilano city, 12 drives) | `9b53a07` | all 12 | none of 12 |
 | `20261203-233248-jev`, `20261204-002204-llmclaudehaiku55` (Kitsilano city, 12 drives each) | `3f4aa41` | all 12, each tape | recorded later |
+| `jev-open-1`, `-2`, `-3`, `claude-haiku-open-1`, `-2`, `-3`, `jev-arena`, `claude-haiku-arena`, each `-2026-12-07` (62 drives each) | `cd90de5` | all 62, each tape (7 December, Node 22.23.5) | recorded later; main was `cd90de5` |
 | `jev-open-2026-11-20`, `claude-haiku-arena-2026-11-20`, `claude-haiku-open-2026-11-20` (62 drives each) | `a616469` | all 62, each tape | 58 of 62: `scramble`, `roundabout-gap`, `bridges-freeze-first` and `road-test-kitsilano` drift |
 | `jev-arena-2026-11-11`, `deepseek-arena-2026-11-11` (62 drives each) | `dcfc663` | all 62, each tape | 52 of 62: `door-zone`, `snow-plow`, `zipper`, `scramble`, `roundabout-gap`, `make-room`, `on-your-bumper`, `bridges-freeze-first` and both road tests drift |
 | `deepseek-door-zone-2026-11-11`, `liquid-d1-door-zone-2026-11-11`, `luna-door-zone-2026-11-11` (1 drive each) | `dcfc663` | as recorded, each tape | drifts, as before |
@@ -338,6 +344,13 @@ Two things to avoid next time:
   own server, or raise `JEV_FSD_RPM`.
 - **Recordings used to be written only at the end.** Stopping a run lost its finished drives.
   `arena_node.mjs` and `bench_node.mjs` now save after every drive.
+
+## Spend on 7 December 2026
+
+About $30.68: $8.16 for Jev and $22.53 for Claude Haiku 5.5 over three open-track repeats, a
+guarded run and the held-out city routes each
+([per run](validation/model-evidence-2026-12-07.md#spend)). The TypeSafe account ran out of credits
+during one Jev run, which was stopped and recorded again.
 
 ## What is still open for 2.5
 

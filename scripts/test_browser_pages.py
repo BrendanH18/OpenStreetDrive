@@ -352,7 +352,7 @@ def report(label, results):
 def check_published_replay(page, url):
     writes = []
     page.on("request", lambda request: writes.append(request.url) if request.method == "POST" else None)
-    page.goto(url + "#replay-heading", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+    page.goto(url + "?suite=legacy#replay-heading", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
     page.get_by_text("committed runs,", exact=False).wait_for()
     heading_visible = page.locator("#replay-heading").evaluate(
         "heading => heading.getBoundingClientRect().bottom > 0 && heading.getBoundingClientRect().top < innerHeight"
@@ -493,7 +493,7 @@ def check_recorded_decisions(page, url):
     recording.select_option("jev-guarded")
     assert reader.get_by_role("link", name="Simulation dcfc663").count() == 1
     assert reader.get_by_text("Flagged choices", exact=True).count() == 0
-    page.goto(url + "?decisions=jev-open%2Funknown#decisions-heading")
+    page.goto(url + "?suite=legacy&decisions=jev-open%2Funknown#decisions-heading")
     reader.get_by_text("This linked decision summary is unavailable.", exact=False).wait_for()
     assert drive.input_value() == "" and reader.locator(".decision-answers").count() == 0
     drive.select_option("flagger")
@@ -517,7 +517,7 @@ def check_recorded_decisions(page, url):
 
 
 def check_result_controls(page, url):
-    page.goto(url + "?replay=jev-flagger&at=12.345&city-weather=rain#replay-heading")
+    page.goto(url + "?suite=legacy&replay=jev-flagger&at=12.345&city-weather=rain#replay-heading")
     city = page.locator("#results-city")
     city.get_by_role("combobox", name="Filter by weather").wait_for()
     assert city.get_by_role("combobox", name="Filter by weather").input_value() == "rain"
@@ -722,11 +722,16 @@ def check_result_discovery(page, url):
     sources.get_by_role("searchbox", name="Search result sources").fill("source-file-does-not-exist")
     assert sources.get_by_role("status").inner_text() == "No source files match."
     sources.get_by_role("searchbox", name="Search result sources").fill("jev-open")
-    assert sources.get_by_role("link").count() == 2
+    # (a report and its tape for the 20 November run and for each of the three 7 December repeats)
+    assert sources.get_by_role("link").count() == 8
 
     def open_track_alias(route):
         payload = route.fetch().json()
-        run = next(row for row in payload["rows"] if row.get("track") == "open" and row["driver"] == "jev")
+        run = next(
+            row
+            for row in payload["rows"]
+            if row.get("track") == "open" and row["driver"] == "jev" and row.get("suite_version") == "legacy"
+        )
         run["model_requested"] = "open-only-test-alias"
         route.fulfill(json=payload)
 
@@ -739,7 +744,7 @@ def check_result_discovery(page, url):
 
 
 def check_paired_replay(page, url):
-    page.goto(url + "?replay=jev-flagger&at=7#replay-heading")
+    page.goto(url + "?suite=legacy&replay=jev-flagger&at=7#replay-heading")
     replay = page.locator("#published-replay")
     replay.get_by_role("link", name="Compare: Claude Haiku", exact=False).press("Enter")
     jev = replay.get_by_role("region", name="Jev", exact=True)
@@ -1772,9 +1777,9 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
                     assert float(score) > 0, score
                     published_scores = comparison.locator("tbody tr:not(:first-child) td:nth-of-type(3)")
                     published = published_scores.locator(".comparison-score").all_text_contents()
-                    assert published[0] == "Unavailable", published
-                    assert all(0 <= float(value) <= 100 for value in published[1:]), published
-                    assert published_scores.locator(".comparison-delta").count() == 2
+                    # (suite v5's Rules, Jev and Claude Haiku runs all carry the driven-corridor measurements)
+                    assert len(published) == 3 and all(0 <= float(value) <= 100 for value in published), published
+                    assert published_scores.locator(".comparison-delta").count() == 3
             elif kind in ("rules", "branched", "modified"):
                 assert comparison.count() == 0
             page.close()

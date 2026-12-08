@@ -479,7 +479,8 @@ def check_finish_before_navigation(page, url):
 
 
 def check_results(page, url):
-    page.goto(url + "/results")
+    # (the gallery's replays were sampled from the legacy suite's tapes)
+    page.goto(url + "/results?suite=legacy")
     expect(page.locator("#results-status")).to_contain_text("committed", timeout=TIMEOUT_MS)
     link = page.locator("#results-open").get_by_role("link", name="Watch the replay").first
     expect(link).to_be_visible()
@@ -491,7 +492,7 @@ def check_results(page, url):
     expect(player).to_be_visible(timeout=60_000)
     expect(page.get_by_role("checkbox", name="Loop playback")).to_be_visible()
     expect(page.locator(".published-replay-keys")).to_contain_text("comma and full stop")
-    page.goto(url + "/results?replay=jev-flagger&at=0&speed=0.5#replay-heading")
+    page.goto(url + "/results?suite=legacy&replay=jev-flagger&at=0&speed=0.5#replay-heading")
     expect(page.get_by_role("combobox", name="Playback speed")).to_have_value("0.5", timeout=60_000)
     player.focus()
     active = "() => Number(document.querySelector('.published-replay-log li.active')?.dataset.index ?? -1)"
@@ -811,7 +812,7 @@ def check_k2_app(page, url):
 
 
 def check_k2_results(page, url):
-    page.goto(url + "/results")
+    page.goto(url + "/results?suite=legacy")
     page.evaluate(
         """async () => {
       const { challengeById } = await import('/js/lab/challenges.js');
@@ -845,7 +846,7 @@ def check_k2_results(page, url):
     page.keyboard.press("/")
     assert page.evaluate("document.activeElement?.type") == "search"
     # The player: speed keys, digit jumps, the distance readout, the flagged-only log and next drive.
-    page.goto(url + "/results?replay=jev-flagger&at=0#replay-heading")
+    page.goto(url + "/results?suite=legacy&replay=jev-flagger&at=0#replay-heading")
     player = page.locator(".published-replay-player")
     expect(player).to_be_visible(timeout=60_000)
     player.focus()
@@ -869,7 +870,7 @@ def check_k2_results(page, url):
         assert hidden, "the flagged-only log hides every unflagged decision and only those"
     expect(page.get_by_role("button", name="Save frame")).to_be_visible()
     # A moment copied with Loop on opens with it on.
-    page.goto(url + "/results?replay=jev-flagger&at=2&loop=1#replay-heading")
+    page.goto(url + "/results?suite=legacy&replay=jev-flagger&at=2&loop=1#replay-heading")
     expect(page.get_by_role("checkbox", name="Loop playback")).to_be_checked(timeout=60_000)
     page.get_by_role("button", name="Next published drive").click()
     expect(page.get_by_role("combobox", name="Published drive")).to_have_value("jev-unprotected-left")

@@ -76,6 +76,9 @@ tapes under `data/recordings/`: 39/39 committed Jev snapshots passed live on `je
 DeepSeek V4.1 Flash (61/62 guarded, 11 November 2026); and full 12-route Kitsilano dry city suites
 are published for Rules (12/12), Cautious (9/12, 21 November 2026), Jev (7/12) and Claude Haiku 5.5
 (10/12) (3 December 2026, [city results](../validation/city-model-pilots.md#3-december-2026-the-rerun)).
+On suite `v5` (7 December 2026) Jev and Claude Haiku 5.5 each have three open-track runs (Jev 61, 62
+and 62 of 62; Claude Haiku 60 each time), a guarded run (62/62 each) and a run on the held-out
+Kitsilano city routes ([repeated runs](../validation/model-evidence-2026-12-07.md)).
 
 Detailed results: [Rules benchmark baseline](../rules-baseline.md), [drive experience](../drive-experience.md),
 [realism validation](../realism-validation.md) and [rendering validation](../render-performance.md). Release history is in [CHANGELOG.md](../../CHANGELOG.md).
@@ -198,7 +201,7 @@ the [Rules baseline](../rules-baseline.md). See the [engine trace validation](..
 
 For **exact replay of a published tape**, use the source commit and exact Node release recorded
 in its manifest (`source_commit` and `engine`). `engine_version` gives the V8 build. The
-published tapes currently use Node v22.23.4. For older tapes, use `replay_source_commit` and
+published tapes use Node v22.23.4 or v22.23.5. For older tapes, use `replay_source_commit` and
 `engine` in the [published row](../../data/results.json). The leaderboard supplies the matching
 runner command. `node --experimental-default-type=module scripts/run_manifest.mjs --check
 TAPE.json.gz` (or a report) prints the manifest's driver, suite, commit and engine and lists what

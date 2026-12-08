@@ -1,6 +1,6 @@
 # Held-out model study
 
-Roadmap [7.6](../../../ROADMAP.md#phase-7-results-that-hold-up) calls for Jev and Claude Haiku on the held-out Kitsilano city routes. The [study command](../../../scripts/heldout_study.mjs) prepares both runs offline and compares their original recordings without replaying a drive. The initial study uses dry weather, the guarded track and one run per model. Each model gets the same twelve drives. The live evaluation and its budget are still open.
+Roadmap [7.6](../../../ROADMAP.md#phase-7-results-that-hold-up) calls for Jev and Claude Haiku on the held-out Kitsilano city routes. The [study command](../../../scripts/heldout_study.mjs) prepares both runs offline and compares their original recordings without replaying a drive. The initial study uses dry weather, the guarded track and one run per model. Each model gets the same twelve drives. The first live evaluation ran on 7 December 2026 ([record](../model-evidence-2026-12-07.md#held-out-city-routes-76)).
 
 ## Prepare and collect
 

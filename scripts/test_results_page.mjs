@@ -119,7 +119,7 @@ test("the city grid has one row per map and weather, Kitsilano first", () => {
 });
 
 test("the matrix keeps the newest full run per driver on each track", () => {
-  const rules = data.rows.find((r) => r.suite === "challenges" && r.driver === "rules");
+  const rules = data.rows.find((r) => r.suite === "challenges" && r.driver === "rules" && r.suite_version === "legacy");
   const older = { ...rules, date: "2026-01-01", drives: [] };
   const matrix = challengeMatrix({ ...data, rows: [...data.rows, older] });
   assert.equal(
@@ -130,7 +130,9 @@ test("the matrix keeps the newest full run per driver on each track", () => {
 });
 
 test("submissions keep their attribution without replacing a built-in run", () => {
-  const published = data.rows.find((r) => r.suite === "challenges" && r.driver === "jev");
+  const published = data.rows.find(
+    (r) => r.suite === "challenges" && r.driver === "jev" && r.suite_version === "legacy",
+  );
   const id = "submission:outside-team:jev";
   const submission = { ...published, driver: id, submitter: "outside-team", suite_version: "v1" };
   const mixed = {
@@ -176,7 +178,7 @@ test("each leaderboard cohort selects its own newest runs", () => {
 
 test("every recording offered for replay is committed", () => {
   const list = recordings(data);
-  assert.equal(list.length, 13);
+  assert.equal(list.length, 21);
   for (const r of list) {
     assert.ok(fs.existsSync(new URL(`../${r.recording}`, import.meta.url)), r.recording);
     const row = data.rows.find((row) => row.recording === r.recording);
@@ -263,7 +265,7 @@ test("Open the leaderboard on the newest suite a model has a result in", () => {
   // an unknown driver id is not taken for a model (nor an inherited key for a driver)
   assert.equal(defaultSuite({ drivers, rows: [row("constructor", "v2"), row("jev")] }), "legacy");
   // the published results today
-  assert.equal(defaultSuite(data), "legacy");
+  assert.equal(defaultSuite(data), "v5");
 });
 test("Filter leaderboard rows by whether every driver has a result", () => {
   const pass = { pass: true },

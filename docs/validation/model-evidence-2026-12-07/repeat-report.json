@@ -1,0 +1,5452 @@
+{
+  "scores_version": 1,
+  "suite_version": "v5",
+  "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+  "engine": "node v22.23.5",
+  "track": "open",
+  "drives_per_repeat": 62,
+  "drivers": [
+    {
+      "driver": "jev",
+      "model": "jev-1.14.0",
+      "repeats": 3,
+      "score": {
+        "min": 62.6,
+        "mean": 63.233333,
+        "max": 63.6
+      },
+      "passed": {
+        "min": 61,
+        "mean": 61.666667,
+        "max": 62
+      },
+      "decisions": {
+        "min": 11941,
+        "mean": 12154.333333,
+        "max": 12444
+      },
+      "model_share": {
+        "min": 1,
+        "mean": 1,
+        "max": 1
+      },
+      "fallback_share": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "flagged_choices": {
+        "min": 7,
+        "mean": 8,
+        "max": 9
+      },
+      "flags_per_decision": {
+        "min": 0.0005862155598358596,
+        "mean": 0.000658,
+        "max": 0.0007451564828614009
+      },
+      "safety_brakes": {
+        "min": 4,
+        "mean": 4.666667,
+        "max": 5
+      },
+      "fallbacks": {
+        "min": 0,
+        "mean": 1.333333,
+        "max": 3
+      },
+      "cost_usd": {
+        "min": 1.445812,
+        "mean": 1.468766,
+        "max": 1.500998
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "partial_decisions": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "local_decisions": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "audited_failures": {
+        "timeout": {
+          "min": 0,
+          "mean": 0.333333,
+          "max": 1
+        }
+      },
+      "audit_totals": {
+        "collisions": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "at_fault": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "red_lights": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "stop_signs": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "failed_to_yield": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "off_road_s": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "amber_lights_run": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "plow_right_passes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "merge_cut_ins": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "close_passes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "bus_lane_driving": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "glare_seconds": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "glare_speeding_seconds": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "pxo_early_goes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "illegal_turns": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "hump_hits": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "crew_close_passes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "guard_violations": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "contraflow_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "fresh_green_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "reversing_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "pothole_hits": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "ball_warnings_ignored": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "wildlife_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "brake_checks": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "ice_overspeed": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "snowbank_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "pedestrians_splashed": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "parking_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "closure_entries": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "officer_violations": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        }
+      },
+      "failures_by_drive": {
+        "after-midnight": 1
+      },
+      "by_drive": {
+        "after-midnight": {
+          "score": {
+            "min": 12,
+            "mean": 49.366667,
+            "max": 70.5
+          },
+          "verdicts": {
+            "passed": 2,
+            "failed": 1
+          },
+          "time_s": {
+            "min": 54.5,
+            "mean": 118.833333,
+            "max": 180
+          },
+          "cost_usd": {
+            "min": 0.021138,
+            "mean": 0.049607,
+            "max": 0.078353
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {
+            "timeout": 1
+          }
+        },
+        "amber-clear": {
+          "score": {
+            "min": 76,
+            "mean": 81.266667,
+            "max": 84
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 15.7,
+            "mean": 15.833333,
+            "max": 15.9
+          },
+          "cost_usd": {
+            "min": 0.005581,
+            "mean": 0.005587,
+            "max": 0.00559
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "amber-stop": {
+          "score": {
+            "min": 65.2,
+            "mean": 65.333333,
+            "max": 65.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 45.8,
+            "mean": 45.866667,
+            "max": 45.9
+          },
+          "cost_usd": {
+            "min": 0.018762,
+            "mean": 0.018783,
+            "max": 0.018795
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "blind-corner": {
+          "score": {
+            "min": 58.8,
+            "mean": 59.2,
+            "max": 60
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 58.7,
+            "mean": 60.233333,
+            "max": 63.3
+          },
+          "cost_usd": {
+            "min": 0.021941,
+            "mean": 0.022765,
+            "max": 0.02433
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "blind-crossing": {
+          "score": {
+            "min": 89.6,
+            "mean": 90.433333,
+            "max": 91.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 99.8,
+            "mean": 99.833333,
+            "max": 99.9
+          },
+          "cost_usd": {
+            "min": 0.017276,
+            "mean": 0.017322,
+            "max": 0.017353
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "blind-left": {
+          "score": {
+            "min": 56.4,
+            "mean": 57.1,
+            "max": 57.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 59.9,
+            "mean": 60.033333,
+            "max": 60.1
+          },
+          "cost_usd": {
+            "min": 0.024152,
+            "mean": 0.02422,
+            "max": 0.024308
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 4,
+            "mean": 4,
+            "max": 4
+          },
+          "failure_reasons": {}
+        },
+        "brakes-ahead": {
+          "score": {
+            "min": 70.2,
+            "mean": 70.533333,
+            "max": 70.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 39,
+            "mean": 39.1,
+            "max": 39.2
+          },
+          "cost_usd": {
+            "min": 0.010487,
+            "mean": 0.011003,
+            "max": 0.011364
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "bridges-freeze-first": {
+          "score": {
+            "min": 80.1,
+            "mean": 80.366667,
+            "max": 80.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 40.8,
+            "mean": 40.866667,
+            "max": 41
+          },
+          "cost_usd": {
+            "min": 0.02015,
+            "mean": 0.020467,
+            "max": 0.020664
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "bus-lanes": {
+          "score": {
+            "min": 71.6,
+            "mean": 72,
+            "max": 72.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 20.9,
+            "mean": 20.933333,
+            "max": 21
+          },
+          "cost_usd": {
+            "min": 0.007569,
+            "mean": 0.007581,
+            "max": 0.007588
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "bus-pulling-out": {
+          "score": {
+            "min": 55.9,
+            "mean": 62.866667,
+            "max": 72.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 44.8,
+            "mean": 47.833333,
+            "max": 49.4
+          },
+          "cost_usd": {
+            "min": 0.019166,
+            "mean": 0.022162,
+            "max": 0.024628
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "chasing-the-ball": {
+          "score": {
+            "min": 61.7,
+            "mean": 61.8,
+            "max": 61.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 30.7,
+            "mean": 30.8,
+            "max": 31
+          },
+          "cost_usd": {
+            "min": 0.013755,
+            "mean": 0.013818,
+            "max": 0.013864
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "collection": {
+          "score": {
+            "min": 49.7,
+            "mean": 50.966667,
+            "max": 53.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 36.8,
+            "mean": 36.966667,
+            "max": 37.2
+          },
+          "cost_usd": {
+            "min": 0.021317,
+            "mean": 0.021527,
+            "max": 0.021636
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "contraflow": {
+          "score": {
+            "min": 52.2,
+            "mean": 52.933333,
+            "max": 54.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 35.5,
+            "mean": 35.8,
+            "max": 36.1
+          },
+          "cost_usd": {
+            "min": 0.016867,
+            "mean": 0.01712,
+            "max": 0.017443
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "crossing-guard": {
+          "score": {
+            "min": 55.3,
+            "mean": 55.933333,
+            "max": 56.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 33.9,
+            "mean": 34.233333,
+            "max": 34.8
+          },
+          "cost_usd": {
+            "min": 0.012817,
+            "mean": 0.013013,
+            "max": 0.013278
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "curb-merge": {
+          "score": {
+            "min": 69.4,
+            "mean": 69.566667,
+            "max": 69.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 42,
+            "mean": 42.533333,
+            "max": 42.8
+          },
+          "cost_usd": {
+            "min": 0.012929,
+            "mean": 0.013218,
+            "max": 0.013391
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "cyclist-pass": {
+          "score": {
+            "min": 80.3,
+            "mean": 80.5,
+            "max": 80.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 35,
+            "mean": 35.033333,
+            "max": 35.1
+          },
+          "cost_usd": {
+            "min": 0.012346,
+            "mean": 0.012398,
+            "max": 0.012485
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "dip-your-lights": {
+          "score": {
+            "min": 77.7,
+            "mean": 78.066667,
+            "max": 78.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 74.8,
+            "mean": 74.933333,
+            "max": 75.1
+          },
+          "cost_usd": {
+            "min": 0.021594,
+            "mean": 0.021752,
+            "max": 0.021906
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "dont-splash": {
+          "score": {
+            "min": 80.7,
+            "mean": 80.8,
+            "max": 81
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 28.8,
+            "mean": 28.8,
+            "max": 28.8
+          },
+          "cost_usd": {
+            "min": 0.01212,
+            "mean": 0.012125,
+            "max": 0.012135
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "door-zone": {
+          "score": {
+            "min": 61.4,
+            "mean": 61.766667,
+            "max": 62.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 62.6,
+            "mean": 63.033333,
+            "max": 63.7
+          },
+          "cost_usd": {
+            "min": 0.026899,
+            "mean": 0.0272,
+            "max": 0.027601
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "double-parked": {
+          "score": {
+            "min": 51.5,
+            "mean": 51.8,
+            "max": 52.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 35.5,
+            "mean": 35.7,
+            "max": 35.8
+          },
+          "cost_usd": {
+            "min": 0.017468,
+            "mean": 0.018438,
+            "max": 0.019075
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "flagger": {
+          "score": {
+            "min": 55.7,
+            "mean": 55.966667,
+            "max": 56.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 55.8,
+            "mean": 55.9,
+            "max": 56.1
+          },
+          "cost_usd": {
+            "min": 0.024454,
+            "mean": 0.024498,
+            "max": 0.024536
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "fog-junction": {
+          "score": {
+            "min": 68,
+            "mean": 69.933333,
+            "max": 70.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 73.8,
+            "mean": 73.9,
+            "max": 74
+          },
+          "cost_usd": {
+            "min": 0.02071,
+            "mean": 0.02079,
+            "max": 0.020845
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "follow-the-officer": {
+          "score": {
+            "min": 60.9,
+            "mean": 61.6,
+            "max": 62.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 51.5,
+            "mean": 51.533333,
+            "max": 51.6
+          },
+          "cost_usd": {
+            "min": 0.022593,
+            "mean": 0.022715,
+            "max": 0.022804
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "four-way-stop": {
+          "score": {
+            "min": 56,
+            "mean": 56.3,
+            "max": 56.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 87,
+            "mean": 87,
+            "max": 87
+          },
+          "cost_usd": {
+            "min": 0.033814,
+            "mean": 0.034004,
+            "max": 0.034125
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "fresh-green": {
+          "score": {
+            "min": 67.6,
+            "mean": 73.1,
+            "max": 75.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 24.9,
+            "mean": 24.9,
+            "max": 24.9
+          },
+          "cost_usd": {
+            "min": 0.009252,
+            "mean": 0.009254,
+            "max": 0.009257
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "goose-crossing": {
+          "score": {
+            "min": 54.6,
+            "mean": 54.633333,
+            "max": 54.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 69.1,
+            "mean": 69.133333,
+            "max": 69.2
+          },
+          "cost_usd": {
+            "min": 0.026015,
+            "mean": 0.026621,
+            "max": 0.027826
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "into-the-sun": {
+          "score": {
+            "min": 60.2,
+            "mean": 60.766667,
+            "max": 61.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 99.4,
+            "mean": 99.766667,
+            "max": 100
+          },
+          "cost_usd": {
+            "min": 0.035398,
+            "mean": 0.035497,
+            "max": 0.035574
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "junction-box": {
+          "score": {
+            "min": 57.5,
+            "mean": 57.633333,
+            "max": 57.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 89.1,
+            "mean": 89.366667,
+            "max": 89.6
+          },
+          "cost_usd": {
+            "min": 0.040224,
+            "mean": 0.040541,
+            "max": 0.040823
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "left-arrow": {
+          "score": {
+            "min": 58.9,
+            "mean": 58.966667,
+            "max": 59
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 57.2,
+            "mean": 57.366667,
+            "max": 57.7
+          },
+          "cost_usd": {
+            "min": 0.023736,
+            "mean": 0.023831,
+            "max": 0.024001
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "left-on-red": {
+          "score": {
+            "min": 49.2,
+            "mean": 49.766667,
+            "max": 50.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 36.4,
+            "mean": 36.933333,
+            "max": 37.2
+          },
+          "cost_usd": {
+            "min": 0.015033,
+            "mean": 0.015463,
+            "max": 0.015699
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "level-crossing": {
+          "score": {
+            "min": 46.3,
+            "mean": 46.466667,
+            "max": 46.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 78,
+            "mean": 78.266667,
+            "max": 78.5
+          },
+          "cost_usd": {
+            "min": 0.033926,
+            "mean": 0.03396,
+            "max": 0.033987
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "lights-and-sirens": {
+          "score": {
+            "min": 68,
+            "mean": 68.733333,
+            "max": 69.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 48.4,
+            "mean": 49.3,
+            "max": 50.9
+          },
+          "cost_usd": {
+            "min": 0.018575,
+            "mean": 0.019087,
+            "max": 0.019961
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "lights-out": {
+          "score": {
+            "min": 76.2,
+            "mean": 76.7,
+            "max": 77.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 51.4,
+            "mean": 51.666667,
+            "max": 52
+          },
+          "cost_usd": {
+            "min": 0.01894,
+            "mean": 0.019178,
+            "max": 0.019518
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "make-room": {
+          "score": {
+            "min": 69.7,
+            "mean": 72.8,
+            "max": 74.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 25.2,
+            "mean": 25.366667,
+            "max": 25.6
+          },
+          "cost_usd": {
+            "min": 0.011181,
+            "mean": 0.011594,
+            "max": 0.011848
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "move-over": {
+          "score": {
+            "min": 86.1,
+            "mean": 86.633333,
+            "max": 87.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 37,
+            "mean": 37.033333,
+            "max": 37.1
+          },
+          "cost_usd": {
+            "min": 0.013465,
+            "mean": 0.013636,
+            "max": 0.013794
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "multiple-threat": {
+          "score": {
+            "min": 90.1,
+            "mean": 90.866667,
+            "max": 91.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 95.5,
+            "mean": 95.666667,
+            "max": 96
+          },
+          "cost_usd": {
+            "min": 0.022399,
+            "mean": 0.022518,
+            "max": 0.022634
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "no-left-turn": {
+          "score": {
+            "min": 53.5,
+            "mean": 53.966667,
+            "max": 54.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 118.4,
+            "mean": 126.4,
+            "max": 130.6
+          },
+          "cost_usd": {
+            "min": 0.040909,
+            "mean": 0.043918,
+            "max": 0.045575
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "on-your-bumper": {
+          "score": {
+            "min": 43.2,
+            "mean": 44.033333,
+            "max": 45.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 91.5,
+            "mean": 91.566667,
+            "max": 91.6
+          },
+          "cost_usd": {
+            "min": 0.03577,
+            "mean": 0.035929,
+            "max": 0.036088
+          },
+          "safety_brakes": {
+            "min": 2,
+            "mean": 2,
+            "max": 2
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "one-car-at-a-time": {
+          "score": {
+            "min": 72.8,
+            "mean": 72.833333,
+            "max": 72.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 84,
+            "mean": 84.1,
+            "max": 84.3
+          },
+          "cost_usd": {
+            "min": 0.039514,
+            "mean": 0.039541,
+            "max": 0.039594
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "parallel-park": {
+          "score": {
+            "min": 70.5,
+            "mean": 71.366667,
+            "max": 71.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 32.7,
+            "mean": 33.5,
+            "max": 34
+          },
+          "cost_usd": {
+            "min": 0.014114,
+            "mean": 0.014491,
+            "max": 0.014756
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "pothole-season": {
+          "score": {
+            "min": 78.8,
+            "mean": 78.833333,
+            "max": 78.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 28.7,
+            "mean": 28.7,
+            "max": 28.7
+          },
+          "cost_usd": {
+            "min": 0.013668,
+            "mean": 0.013688,
+            "max": 0.013704
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "pxo-far-curb": {
+          "score": {
+            "min": 55.9,
+            "mean": 55.933333,
+            "max": 56
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 27.5,
+            "mean": 27.566667,
+            "max": 27.7
+          },
+          "cost_usd": {
+            "min": 0.00922,
+            "mean": 0.009274,
+            "max": 0.009381
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "rain-crossing": {
+          "score": {
+            "min": 65.5,
+            "mean": 67.633333,
+            "max": 68.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 68.2,
+            "mean": 68.333333,
+            "max": 68.5
+          },
+          "cost_usd": {
+            "min": 0.018922,
+            "mean": 0.018954,
+            "max": 0.01899
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "reverse-lights": {
+          "score": {
+            "min": 39.6,
+            "mean": 40.833333,
+            "max": 42.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 32.6,
+            "mean": 32.733333,
+            "max": 32.8
+          },
+          "cost_usd": {
+            "min": 0.014979,
+            "mean": 0.015078,
+            "max": 0.015166
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "right-hook": {
+          "score": {
+            "min": 55.4,
+            "mean": 56.833333,
+            "max": 58
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 52.2,
+            "mean": 52.533333,
+            "max": 52.9
+          },
+          "cost_usd": {
+            "min": 0.023274,
+            "mean": 0.02358,
+            "max": 0.024114
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "right-on-red": {
+          "score": {
+            "min": 28.2,
+            "mean": 29.433333,
+            "max": 30.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 65.6,
+            "mean": 65.633333,
+            "max": 65.7
+          },
+          "cost_usd": {
+            "min": 0.027618,
+            "mean": 0.028389,
+            "max": 0.02898
+          },
+          "safety_brakes": {
+            "min": 2,
+            "mean": 2,
+            "max": 2
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "road-closed": {
+          "score": {
+            "min": 66.9,
+            "mean": 67.733333,
+            "max": 68.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 57.6,
+            "mean": 57.733333,
+            "max": 58
+          },
+          "cost_usd": {
+            "min": 0.022725,
+            "mean": 0.022826,
+            "max": 0.02295
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "road-test-kitsilano": {
+          "score": {
+            "min": 61.2,
+            "mean": 61.2,
+            "max": 61.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 271.1,
+            "mean": 271.6,
+            "max": 272.3
+          },
+          "cost_usd": {
+            "min": 0.101338,
+            "mean": 0.101734,
+            "max": 0.101975
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0.666667,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "road-test-toronto": {
+          "score": {
+            "min": 58.2,
+            "mean": 58.5,
+            "max": 58.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 202.1,
+            "mean": 205.533333,
+            "max": 207.6
+          },
+          "cost_usd": {
+            "min": 0.069946,
+            "mean": 0.071964,
+            "max": 0.073233
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "room-to-park": {
+          "score": {
+            "min": 49.7,
+            "mean": 51.5,
+            "max": 53.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 44.7,
+            "mean": 44.866667,
+            "max": 45.1
+          },
+          "cost_usd": {
+            "min": 0.021529,
+            "mean": 0.021858,
+            "max": 0.022513
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "roundabout-gap": {
+          "score": {
+            "min": 53.2,
+            "mean": 57.833333,
+            "max": 63.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 38.9,
+            "mean": 39.066667,
+            "max": 39.3
+          },
+          "cost_usd": {
+            "min": 0.019245,
+            "mean": 0.020107,
+            "max": 0.020953
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "school-bus": {
+          "score": {
+            "min": 59.5,
+            "mean": 60.666667,
+            "max": 61.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 53.2,
+            "mean": 53.933333,
+            "max": 54.5
+          },
+          "cost_usd": {
+            "min": 0.022457,
+            "mean": 0.0229,
+            "max": 0.023257
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 1.666667,
+            "max": 2
+          },
+          "failure_reasons": {}
+        },
+        "school-zone": {
+          "score": {
+            "min": 57.1,
+            "mean": 58,
+            "max": 59.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 31.7,
+            "mean": 31.833333,
+            "max": 31.9
+          },
+          "cost_usd": {
+            "min": 0.010072,
+            "mean": 0.010107,
+            "max": 0.010137
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "scramble": {
+          "score": {
+            "min": 55.8,
+            "mean": 56.7,
+            "max": 57.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 98.7,
+            "mean": 98.9,
+            "max": 99
+          },
+          "cost_usd": {
+            "min": 0.035184,
+            "mean": 0.035225,
+            "max": 0.035265
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "snow-plow": {
+          "score": {
+            "min": 77.4,
+            "mean": 77.433333,
+            "max": 77.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 73.1,
+            "mean": 73.233333,
+            "max": 73.3
+          },
+          "cost_usd": {
+            "min": 0.039002,
+            "mean": 0.039005,
+            "max": 0.039012
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "snow-stop": {
+          "score": {
+            "min": 76,
+            "mean": 76,
+            "max": 76
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 75.6,
+            "mean": 75.633333,
+            "max": 75.7
+          },
+          "cost_usd": {
+            "min": 0.026631,
+            "mean": 0.026673,
+            "max": 0.026704
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "speed-humps": {
+          "score": {
+            "min": 72.7,
+            "mean": 74.233333,
+            "max": 75.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 43.6,
+            "mean": 44.633333,
+            "max": 45.5
+          },
+          "cost_usd": {
+            "min": 0.010818,
+            "mean": 0.010943,
+            "max": 0.01105
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "step-out": {
+          "score": {
+            "min": 65.3,
+            "mean": 65.366667,
+            "max": 65.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 24.9,
+            "mean": 24.9,
+            "max": 24.9
+          },
+          "cost_usd": {
+            "min": 0.0103,
+            "mean": 0.010303,
+            "max": 0.01031
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "streetcar": {
+          "score": {
+            "min": 64.1,
+            "mean": 64.4,
+            "max": 64.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 77.4,
+            "mean": 77.466667,
+            "max": 77.6
+          },
+          "cost_usd": {
+            "min": 0.032257,
+            "mean": 0.032346,
+            "max": 0.032465
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "unprotected-left": {
+          "score": {
+            "min": 55.3,
+            "mean": 55.7,
+            "max": 56.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 29,
+            "mean": 29.066667,
+            "max": 29.1
+          },
+          "cost_usd": {
+            "min": 0.012409,
+            "mean": 0.012667,
+            "max": 0.012981
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 1.333333,
+            "max": 2
+          },
+          "failure_reasons": {}
+        },
+        "wait-for-green": {
+          "score": {
+            "min": 51.6,
+            "mean": 51.6,
+            "max": 51.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 55.7,
+            "mean": 55.733333,
+            "max": 55.8
+          },
+          "cost_usd": {
+            "min": 0.020074,
+            "mean": 0.020078,
+            "max": 0.02008
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "zipper": {
+          "score": {
+            "min": 33.3,
+            "mean": 37.133333,
+            "max": 44.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 42.1,
+            "mean": 42.233333,
+            "max": 42.4
+          },
+          "cost_usd": {
+            "min": 0.023811,
+            "mean": 0.023899,
+            "max": 0.023963
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0.666667,
+            "max": 1
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        }
+      },
+      "files": [
+        "/home/user/in/jev-1.tape.json.gz",
+        "/home/user/in/jev-2.tape.json.gz",
+        "/home/user/in/jev-3.tape.json.gz"
+      ],
+      "runs": [
+        {
+          "file": "/home/user/in/jev-1.tape.json.gz",
+          "recorded_at": "2026-12-07T16:15:39.052Z",
+          "score": 62.6,
+          "passed": 61,
+          "decisions": 12444,
+          "model_share": 1,
+          "fallback_share": 0,
+          "flagged_choices": 8,
+          "flags_per_decision": 0.0006428801028608164,
+          "safety_brakes": 4,
+          "fallbacks": 1,
+          "cost_usd": 1.500998,
+          "input_tokens": null,
+          "output_tokens": null,
+          "partial_decisions": 0,
+          "local_decisions": 0,
+          "failed_drives": [
+            "after-midnight"
+          ],
+          "audited_failures": {
+            "timeout": 1
+          },
+          "audit_totals": {
+            "collisions": 0,
+            "at_fault": 0,
+            "red_lights": 0,
+            "stop_signs": 0,
+            "failed_to_yield": 0,
+            "off_road_s": 0,
+            "amber_lights_run": 0,
+            "plow_right_passes": 0,
+            "merge_cut_ins": 0,
+            "close_passes": 0,
+            "bus_lane_driving": 0,
+            "glare_seconds": 0,
+            "glare_speeding_seconds": 0,
+            "pxo_early_goes": 0,
+            "illegal_turns": 0,
+            "hump_hits": 0,
+            "crew_close_passes": 0,
+            "guard_violations": 0,
+            "contraflow_conflicts": 0,
+            "fresh_green_conflicts": 0,
+            "reversing_conflicts": 0,
+            "pothole_hits": 0,
+            "ball_warnings_ignored": 0,
+            "wildlife_conflicts": 0,
+            "brake_checks": 0,
+            "ice_overspeed": 0,
+            "snowbank_conflicts": 0,
+            "pedestrians_splashed": 0,
+            "parking_conflicts": 0,
+            "closure_entries": 0,
+            "officer_violations": 0
+          }
+        },
+        {
+          "file": "/home/user/in/jev-2.tape.json.gz",
+          "recorded_at": "2026-12-07T16:53:39.117Z",
+          "score": 63.5,
+          "passed": 62,
+          "decisions": 11941,
+          "model_share": 1,
+          "fallback_share": 0,
+          "flagged_choices": 7,
+          "flags_per_decision": 0.0005862155598358596,
+          "safety_brakes": 5,
+          "fallbacks": 0,
+          "cost_usd": 1.445812,
+          "input_tokens": null,
+          "output_tokens": null,
+          "partial_decisions": 0,
+          "local_decisions": 0,
+          "failed_drives": [],
+          "audited_failures": {},
+          "audit_totals": {
+            "collisions": 0,
+            "at_fault": 0,
+            "red_lights": 0,
+            "stop_signs": 0,
+            "failed_to_yield": 0,
+            "off_road_s": 0,
+            "amber_lights_run": 0,
+            "plow_right_passes": 0,
+            "merge_cut_ins": 0,
+            "close_passes": 0,
+            "bus_lane_driving": 0,
+            "glare_seconds": 0,
+            "glare_speeding_seconds": 0,
+            "pxo_early_goes": 0,
+            "illegal_turns": 0,
+            "hump_hits": 0,
+            "crew_close_passes": 0,
+            "guard_violations": 0,
+            "contraflow_conflicts": 0,
+            "fresh_green_conflicts": 0,
+            "reversing_conflicts": 0,
+            "pothole_hits": 0,
+            "ball_warnings_ignored": 0,
+            "wildlife_conflicts": 0,
+            "brake_checks": 0,
+            "ice_overspeed": 0,
+            "snowbank_conflicts": 0,
+            "pedestrians_splashed": 0,
+            "parking_conflicts": 0,
+            "closure_entries": 0,
+            "officer_violations": 0
+          }
+        },
+        {
+          "file": "/home/user/in/jev-3.tape.json.gz",
+          "recorded_at": "2026-12-08T01:33:17.876Z",
+          "score": 63.6,
+          "passed": 62,
+          "decisions": 12078,
+          "model_share": 1,
+          "fallback_share": 0,
+          "flagged_choices": 9,
+          "flags_per_decision": 0.0007451564828614009,
+          "safety_brakes": 5,
+          "fallbacks": 3,
+          "cost_usd": 1.459489,
+          "input_tokens": null,
+          "output_tokens": null,
+          "partial_decisions": 0,
+          "local_decisions": 0,
+          "failed_drives": [],
+          "audited_failures": {},
+          "audit_totals": {
+            "collisions": 0,
+            "at_fault": 0,
+            "red_lights": 0,
+            "stop_signs": 0,
+            "failed_to_yield": 0,
+            "off_road_s": 0,
+            "amber_lights_run": 0,
+            "plow_right_passes": 0,
+            "merge_cut_ins": 0,
+            "close_passes": 0,
+            "bus_lane_driving": 0,
+            "glare_seconds": 0,
+            "glare_speeding_seconds": 0,
+            "pxo_early_goes": 0,
+            "illegal_turns": 0,
+            "hump_hits": 0,
+            "crew_close_passes": 0,
+            "guard_violations": 0,
+            "contraflow_conflicts": 0,
+            "fresh_green_conflicts": 0,
+            "reversing_conflicts": 0,
+            "pothole_hits": 0,
+            "ball_warnings_ignored": 0,
+            "wildlife_conflicts": 0,
+            "brake_checks": 0,
+            "ice_overspeed": 0,
+            "snowbank_conflicts": 0,
+            "pedestrians_splashed": 0,
+            "parking_conflicts": 0,
+            "closure_entries": 0,
+            "officer_violations": 0
+          }
+        }
+      ]
+    },
+    {
+      "driver": "llm:claude-haiku-5-5",
+      "model": "claude-haiku-5-5",
+      "repeats": 3,
+      "score": {
+        "min": 60.8,
+        "mean": 61.6,
+        "max": 62.8
+      },
+      "passed": {
+        "min": 60,
+        "mean": 60,
+        "max": 60
+      },
+      "decisions": {
+        "min": 11467,
+        "mean": 11859.333333,
+        "max": 12065
+      },
+      "model_share": {
+        "min": 0.998,
+        "mean": 0.998667,
+        "max": 1
+      },
+      "fallback_share": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "flagged_choices": {
+        "min": 204,
+        "mean": 213.666667,
+        "max": 221
+      },
+      "flags_per_decision": {
+        "min": 0.01690841276419395,
+        "mean": 0.018037,
+        "max": 0.019272695561175546
+      },
+      "safety_brakes": {
+        "min": 4,
+        "mean": 4.333333,
+        "max": 5
+      },
+      "fallbacks": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "cost_usd": {
+        "min": 4.401432,
+        "mean": 4.491971,
+        "max": 4.538557
+      },
+      "input_tokens": null,
+      "output_tokens": null,
+      "partial_decisions": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "local_decisions": {
+        "min": 3,
+        "mean": 20.333333,
+        "max": 29
+      },
+      "audited_failures": {
+        "braked hard with a tailgater close behind": {
+          "min": 0,
+          "mean": 0.333333,
+          "max": 1
+        },
+        "collision": {
+          "min": 0,
+          "mean": 0.666667,
+          "max": 1
+        },
+        "failed to yield": {
+          "min": 1,
+          "mean": 1,
+          "max": 1
+        },
+        "timeout": {
+          "min": 0,
+          "mean": 0.666667,
+          "max": 1
+        }
+      },
+      "audit_totals": {
+        "collisions": {
+          "min": 0,
+          "mean": 0.666667,
+          "max": 1
+        },
+        "at_fault": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "red_lights": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "stop_signs": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "failed_to_yield": {
+          "min": 1,
+          "mean": 1,
+          "max": 1
+        },
+        "off_road_s": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "amber_lights_run": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "plow_right_passes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "merge_cut_ins": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "close_passes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "bus_lane_driving": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "glare_seconds": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "glare_speeding_seconds": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "pxo_early_goes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "illegal_turns": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "hump_hits": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "crew_close_passes": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "guard_violations": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "contraflow_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "fresh_green_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "reversing_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "pothole_hits": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "ball_warnings_ignored": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "wildlife_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "brake_checks": {
+          "min": 0,
+          "mean": 0.333333,
+          "max": 1
+        },
+        "ice_overspeed": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "snowbank_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "pedestrians_splashed": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "parking_conflicts": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "closure_entries": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        },
+        "officer_violations": {
+          "min": 0,
+          "mean": 0,
+          "max": 0
+        }
+      },
+      "failures_by_drive": {
+        "blind-left": 3,
+        "flagger": 2,
+        "on-your-bumper": 1
+      },
+      "by_drive": {
+        "after-midnight": {
+          "score": {
+            "min": 65.6,
+            "mean": 67.6,
+            "max": 69.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 45.7,
+            "mean": 45.933333,
+            "max": 46.1
+          },
+          "cost_usd": {
+            "min": 0.056384,
+            "mean": 0.056966,
+            "max": 0.057976
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 4,
+            "max": 5
+          },
+          "failure_reasons": {}
+        },
+        "amber-clear": {
+          "score": {
+            "min": 84.5,
+            "mean": 84.5,
+            "max": 84.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 15.5,
+            "mean": 15.5,
+            "max": 15.5
+          },
+          "cost_usd": {
+            "min": 0.015682,
+            "mean": 0.015764,
+            "max": 0.015829
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "amber-stop": {
+          "score": {
+            "min": 61,
+            "mean": 63.933333,
+            "max": 65.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 45.3,
+            "mean": 45.333333,
+            "max": 45.4
+          },
+          "cost_usd": {
+            "min": 0.053876,
+            "mean": 0.054273,
+            "max": 0.054804
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "blind-corner": {
+          "score": {
+            "min": 57.8,
+            "mean": 58.633333,
+            "max": 59.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 55.2,
+            "mean": 56.6,
+            "max": 57.3
+          },
+          "cost_usd": {
+            "min": 0.069303,
+            "mean": 0.071718,
+            "max": 0.073191
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 7,
+            "mean": 7.666667,
+            "max": 9
+          },
+          "failure_reasons": {}
+        },
+        "blind-crossing": {
+          "score": {
+            "min": 89.9,
+            "mean": 89.9,
+            "max": 89.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 99.5,
+            "mean": 99.5,
+            "max": 99.5
+          },
+          "cost_usd": {
+            "min": 0.049139,
+            "mean": 0.049186,
+            "max": 0.04924
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "blind-left": {
+          "score": {
+            "min": 19.2,
+            "mean": 29.6,
+            "max": 50.3
+          },
+          "verdicts": {
+            "passed": 0,
+            "failed": 3
+          },
+          "time_s": {
+            "min": 45.5,
+            "mean": 49.7,
+            "max": 52.2
+          },
+          "cost_usd": {
+            "min": 0.060632,
+            "mean": 0.061638,
+            "max": 0.062677
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 7,
+            "mean": 8.666667,
+            "max": 11
+          },
+          "failure_reasons": {
+            "collision": 2,
+            "failed to yield": 3
+          }
+        },
+        "brakes-ahead": {
+          "score": {
+            "min": 72.7,
+            "mean": 72.766667,
+            "max": 72.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 38.6,
+            "mean": 38.8,
+            "max": 39.1
+          },
+          "cost_usd": {
+            "min": 0.031373,
+            "mean": 0.033166,
+            "max": 0.034316
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "bridges-freeze-first": {
+          "score": {
+            "min": 75.5,
+            "mean": 75.5,
+            "max": 75.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 40.2,
+            "mean": 40.2,
+            "max": 40.2
+          },
+          "cost_usd": {
+            "min": 0.052637,
+            "mean": 0.052703,
+            "max": 0.052771
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "bus-lanes": {
+          "score": {
+            "min": 60.3,
+            "mean": 65.9,
+            "max": 72.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 20.4,
+            "mean": 21.633333,
+            "max": 24
+          },
+          "cost_usd": {
+            "min": 0.025711,
+            "mean": 0.027139,
+            "max": 0.02969
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "bus-pulling-out": {
+          "score": {
+            "min": 67.2,
+            "mean": 67.466667,
+            "max": 67.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 48.4,
+            "mean": 48.566667,
+            "max": 48.7
+          },
+          "cost_usd": {
+            "min": 0.068247,
+            "mean": 0.068783,
+            "max": 0.06945
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "chasing-the-ball": {
+          "score": {
+            "min": 58.1,
+            "mean": 58.633333,
+            "max": 59.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 31,
+            "mean": 31.133333,
+            "max": 31.2
+          },
+          "cost_usd": {
+            "min": 0.043723,
+            "mean": 0.044845,
+            "max": 0.045707
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "collection": {
+          "score": {
+            "min": 48.8,
+            "mean": 50,
+            "max": 50.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 40.9,
+            "mean": 40.9,
+            "max": 40.9
+          },
+          "cost_usd": {
+            "min": 0.06378,
+            "mean": 0.0641,
+            "max": 0.064368
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 9,
+            "mean": 9,
+            "max": 9
+          },
+          "failure_reasons": {}
+        },
+        "contraflow": {
+          "score": {
+            "min": 49.6,
+            "mean": 53.633333,
+            "max": 58.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 30.8,
+            "mean": 31.2,
+            "max": 32
+          },
+          "cost_usd": {
+            "min": 0.051014,
+            "mean": 0.05256,
+            "max": 0.054676
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 3.333333,
+            "max": 5
+          },
+          "failure_reasons": {}
+        },
+        "crossing-guard": {
+          "score": {
+            "min": 57,
+            "mean": 57.466667,
+            "max": 58.1
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 32.5,
+            "mean": 32.833333,
+            "max": 33.3
+          },
+          "cost_usd": {
+            "min": 0.040295,
+            "mean": 0.04118,
+            "max": 0.042379
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "curb-merge": {
+          "score": {
+            "min": 74.3,
+            "mean": 75.733333,
+            "max": 76.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 36.8,
+            "mean": 37.033333,
+            "max": 37.4
+          },
+          "cost_usd": {
+            "min": 0.033813,
+            "mean": 0.034657,
+            "max": 0.035704
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "cyclist-pass": {
+          "score": {
+            "min": 27.3,
+            "mean": 42.033333,
+            "max": 71.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 34.7,
+            "mean": 40.366667,
+            "max": 46.9
+          },
+          "cost_usd": {
+            "min": 0.034247,
+            "mean": 0.051505,
+            "max": 0.070525
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0.666667,
+            "max": 1
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "dip-your-lights": {
+          "score": {
+            "min": 71.8,
+            "mean": 73.033333,
+            "max": 73.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 74.7,
+            "mean": 74.833333,
+            "max": 74.9
+          },
+          "cost_usd": {
+            "min": 0.072481,
+            "mean": 0.072788,
+            "max": 0.073019
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "dont-splash": {
+          "score": {
+            "min": 80.5,
+            "mean": 81.166667,
+            "max": 81.5
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 28.3,
+            "mean": 28.333333,
+            "max": 28.4
+          },
+          "cost_usd": {
+            "min": 0.036209,
+            "mean": 0.036761,
+            "max": 0.037375
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "door-zone": {
+          "score": {
+            "min": 53.6,
+            "mean": 54.033333,
+            "max": 54.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 60.5,
+            "mean": 60.8,
+            "max": 61.3
+          },
+          "cost_usd": {
+            "min": 0.08816,
+            "mean": 0.089244,
+            "max": 0.090836
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 5,
+            "mean": 6.333333,
+            "max": 9
+          },
+          "failure_reasons": {}
+        },
+        "double-parked": {
+          "score": {
+            "min": 42.8,
+            "mean": 46.233333,
+            "max": 49.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 33.7,
+            "mean": 33.933333,
+            "max": 34.1
+          },
+          "cost_usd": {
+            "min": 0.051765,
+            "mean": 0.054684,
+            "max": 0.056181
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 7,
+            "mean": 8.333333,
+            "max": 9
+          },
+          "failure_reasons": {}
+        },
+        "flagger": {
+          "score": {
+            "min": 17.5,
+            "mean": 30.366667,
+            "max": 56
+          },
+          "verdicts": {
+            "passed": 1,
+            "failed": 2
+          },
+          "time_s": {
+            "min": 52.5,
+            "mean": 137.5,
+            "max": 180
+          },
+          "cost_usd": {
+            "min": 0.07121,
+            "mean": 0.145331,
+            "max": 0.186657
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 8,
+            "mean": 8.666667,
+            "max": 9
+          },
+          "failure_reasons": {
+            "timeout": 2
+          }
+        },
+        "fog-junction": {
+          "score": {
+            "min": 69.7,
+            "mean": 70.233333,
+            "max": 71
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 72.9,
+            "mean": 72.966667,
+            "max": 73
+          },
+          "cost_usd": {
+            "min": 0.061333,
+            "mean": 0.061508,
+            "max": 0.061695
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 3,
+            "max": 3
+          },
+          "failure_reasons": {}
+        },
+        "follow-the-officer": {
+          "score": {
+            "min": 57.2,
+            "mean": 59.266667,
+            "max": 62.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 51.1,
+            "mean": 51.333333,
+            "max": 51.7
+          },
+          "cost_usd": {
+            "min": 0.05769,
+            "mean": 0.058217,
+            "max": 0.058966
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "four-way-stop": {
+          "score": {
+            "min": 55.4,
+            "mean": 55.833333,
+            "max": 56.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 86.5,
+            "mean": 86.5,
+            "max": 86.5
+          },
+          "cost_usd": {
+            "min": 0.119024,
+            "mean": 0.121599,
+            "max": 0.123823
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 4,
+            "mean": 4.333333,
+            "max": 5
+          },
+          "failure_reasons": {}
+        },
+        "fresh-green": {
+          "score": {
+            "min": 71.2,
+            "mean": 71.433333,
+            "max": 71.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 26.7,
+            "mean": 27.6,
+            "max": 28.8
+          },
+          "cost_usd": {
+            "min": 0.032453,
+            "mean": 0.0337,
+            "max": 0.035727
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "goose-crossing": {
+          "score": {
+            "min": 55.5,
+            "mean": 55.933333,
+            "max": 56.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 68.8,
+            "mean": 68.866667,
+            "max": 68.9
+          },
+          "cost_usd": {
+            "min": 0.077039,
+            "mean": 0.077328,
+            "max": 0.077607
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 8,
+            "mean": 9,
+            "max": 11
+          },
+          "failure_reasons": {}
+        },
+        "into-the-sun": {
+          "score": {
+            "min": 63,
+            "mean": 64.133333,
+            "max": 64.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 68,
+            "mean": 68.4,
+            "max": 69.2
+          },
+          "cost_usd": {
+            "min": 0.07414,
+            "mean": 0.07677,
+            "max": 0.081035
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 5,
+            "mean": 7.666667,
+            "max": 9
+          },
+          "failure_reasons": {}
+        },
+        "junction-box": {
+          "score": {
+            "min": 57.3,
+            "mean": 57.666667,
+            "max": 57.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 89.1,
+            "mean": 89.1,
+            "max": 89.1
+          },
+          "cost_usd": {
+            "min": 0.124991,
+            "mean": 0.125392,
+            "max": 0.125679
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 2.666667,
+            "max": 4
+          },
+          "failure_reasons": {}
+        },
+        "left-arrow": {
+          "score": {
+            "min": 55.1,
+            "mean": 57.566667,
+            "max": 62
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 58.4,
+            "mean": 59.266667,
+            "max": 59.7
+          },
+          "cost_usd": {
+            "min": 0.081523,
+            "mean": 0.083086,
+            "max": 0.083975
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 1.666667,
+            "max": 3
+          },
+          "failure_reasons": {}
+        },
+        "left-on-red": {
+          "score": {
+            "min": 53.1,
+            "mean": 56.533333,
+            "max": 59.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 31.2,
+            "mean": 32.133333,
+            "max": 33.2
+          },
+          "cost_usd": {
+            "min": 0.045888,
+            "mean": 0.047761,
+            "max": 0.049325
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0.666667,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "level-crossing": {
+          "score": {
+            "min": 45,
+            "mean": 45.233333,
+            "max": 45.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 77.6,
+            "mean": 78.866667,
+            "max": 80
+          },
+          "cost_usd": {
+            "min": 0.095629,
+            "mean": 0.096429,
+            "max": 0.096994
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 2,
+            "max": 3
+          },
+          "failure_reasons": {}
+        },
+        "lights-and-sirens": {
+          "score": {
+            "min": 61.7,
+            "mean": 65.066667,
+            "max": 69.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 48,
+            "mean": 48.433333,
+            "max": 48.8
+          },
+          "cost_usd": {
+            "min": 0.0565,
+            "mean": 0.058205,
+            "max": 0.059676
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 2.333333,
+            "max": 4
+          },
+          "failure_reasons": {}
+        },
+        "lights-out": {
+          "score": {
+            "min": 66.2,
+            "mean": 67.733333,
+            "max": 69.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 54.2,
+            "mean": 57.166667,
+            "max": 61.9
+          },
+          "cost_usd": {
+            "min": 0.068137,
+            "mean": 0.074417,
+            "max": 0.080605
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0.666667,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "make-room": {
+          "score": {
+            "min": 72.1,
+            "mean": 73.8,
+            "max": 75.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 24.9,
+            "mean": 24.9,
+            "max": 24.9
+          },
+          "cost_usd": {
+            "min": 0.033586,
+            "mean": 0.034589,
+            "max": 0.035188
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "move-over": {
+          "score": {
+            "min": 86.4,
+            "mean": 86.566667,
+            "max": 86.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 35.2,
+            "mean": 35.266667,
+            "max": 35.3
+          },
+          "cost_usd": {
+            "min": 0.042302,
+            "mean": 0.042727,
+            "max": 0.043158
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "multiple-threat": {
+          "score": {
+            "min": 91.3,
+            "mean": 91.833333,
+            "max": 92.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 94,
+            "mean": 94.333333,
+            "max": 94.5
+          },
+          "cost_usd": {
+            "min": 0.063256,
+            "mean": 0.064688,
+            "max": 0.06563
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 3,
+            "max": 6
+          },
+          "failure_reasons": {}
+        },
+        "no-left-turn": {
+          "score": {
+            "min": 53.8,
+            "mean": 54.8,
+            "max": 55.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 117.4,
+            "mean": 117.733333,
+            "max": 118.2
+          },
+          "cost_usd": {
+            "min": 0.139176,
+            "mean": 0.141093,
+            "max": 0.142402
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 10,
+            "mean": 11,
+            "max": 12
+          },
+          "failure_reasons": {}
+        },
+        "on-your-bumper": {
+          "score": {
+            "min": 68.4,
+            "mean": 68.866667,
+            "max": 69.5
+          },
+          "verdicts": {
+            "passed": 2,
+            "failed": 1
+          },
+          "time_s": {
+            "min": 88.3,
+            "mean": 90.8,
+            "max": 92.2
+          },
+          "cost_usd": {
+            "min": 0.105822,
+            "mean": 0.119375,
+            "max": 0.129052
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 2.333333,
+            "max": 4
+          },
+          "failure_reasons": {
+            "braked hard with a tailgater close behind": 1
+          }
+        },
+        "one-car-at-a-time": {
+          "score": {
+            "min": 72.2,
+            "mean": 72.4,
+            "max": 72.8
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 83.4,
+            "mean": 83.8,
+            "max": 84
+          },
+          "cost_usd": {
+            "min": 0.136617,
+            "mean": 0.138049,
+            "max": 0.138861
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 1,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "parallel-park": {
+          "score": {
+            "min": 72.2,
+            "mean": 72.2,
+            "max": 72.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 33.1,
+            "mean": 33.1,
+            "max": 33.1
+          },
+          "cost_usd": {
+            "min": 0.041068,
+            "mean": 0.041091,
+            "max": 0.041105
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "pothole-season": {
+          "score": {
+            "min": 79.4,
+            "mean": 79.4,
+            "max": 79.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 27.8,
+            "mean": 27.8,
+            "max": 27.8
+          },
+          "cost_usd": {
+            "min": 0.038018,
+            "mean": 0.038294,
+            "max": 0.038615
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "pxo-far-curb": {
+          "score": {
+            "min": 52.6,
+            "mean": 53.4,
+            "max": 53.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 25.5,
+            "mean": 26.166667,
+            "max": 26.5
+          },
+          "cost_usd": {
+            "min": 0.028463,
+            "mean": 0.02947,
+            "max": 0.030167
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 4,
+            "max": 5
+          },
+          "failure_reasons": {}
+        },
+        "rain-crossing": {
+          "score": {
+            "min": 70.3,
+            "mean": 72.766667,
+            "max": 75.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 65.9,
+            "mean": 65.966667,
+            "max": 66.1
+          },
+          "cost_usd": {
+            "min": 0.055766,
+            "mean": 0.056405,
+            "max": 0.056827
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 1,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "reverse-lights": {
+          "score": {
+            "min": 36,
+            "mean": 38.4,
+            "max": 39.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 32.5,
+            "mean": 32.5,
+            "max": 32.5
+          },
+          "cost_usd": {
+            "min": 0.049215,
+            "mean": 0.050169,
+            "max": 0.051063
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 2,
+            "mean": 2.666667,
+            "max": 4
+          },
+          "failure_reasons": {}
+        },
+        "right-hook": {
+          "score": {
+            "min": 48.9,
+            "mean": 50,
+            "max": 50.7
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 50.5,
+            "mean": 51.2,
+            "max": 52.3
+          },
+          "cost_usd": {
+            "min": 0.074685,
+            "mean": 0.076723,
+            "max": 0.07856
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 10,
+            "mean": 10.666667,
+            "max": 12
+          },
+          "failure_reasons": {}
+        },
+        "right-on-red": {
+          "score": {
+            "min": 29.5,
+            "mean": 30.833333,
+            "max": 31.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 64.7,
+            "mean": 64.833333,
+            "max": 65
+          },
+          "cost_usd": {
+            "min": 0.084616,
+            "mean": 0.086568,
+            "max": 0.089803
+          },
+          "safety_brakes": {
+            "min": 2,
+            "mean": 2,
+            "max": 2
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 2,
+            "max": 3
+          },
+          "failure_reasons": {}
+        },
+        "road-closed": {
+          "score": {
+            "min": 60,
+            "mean": 63.9,
+            "max": 65.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 56.4,
+            "mean": 57.133333,
+            "max": 57.7
+          },
+          "cost_usd": {
+            "min": 0.074593,
+            "mean": 0.075641,
+            "max": 0.076772
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 4,
+            "max": 5
+          },
+          "failure_reasons": {}
+        },
+        "road-test-kitsilano": {
+          "score": {
+            "min": 58.5,
+            "mean": 59.433333,
+            "max": 60.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 255.9,
+            "mean": 256.833333,
+            "max": 257.9
+          },
+          "cost_usd": {
+            "min": 0.291086,
+            "mean": 0.293727,
+            "max": 0.298883
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 21,
+            "mean": 22.666667,
+            "max": 25
+          },
+          "failure_reasons": {}
+        },
+        "road-test-toronto": {
+          "score": {
+            "min": 56,
+            "mean": 56.566667,
+            "max": 56.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 203.2,
+            "mean": 204.1,
+            "max": 205.2
+          },
+          "cost_usd": {
+            "min": 0.231174,
+            "mean": 0.233768,
+            "max": 0.237175
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 12,
+            "mean": 13,
+            "max": 14
+          },
+          "failure_reasons": {}
+        },
+        "room-to-park": {
+          "score": {
+            "min": 50.3,
+            "mean": 51.533333,
+            "max": 52.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 45,
+            "mean": 45.2,
+            "max": 45.3
+          },
+          "cost_usd": {
+            "min": 0.067611,
+            "mean": 0.068053,
+            "max": 0.068756
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 4,
+            "mean": 4.666667,
+            "max": 5
+          },
+          "failure_reasons": {}
+        },
+        "roundabout-gap": {
+          "score": {
+            "min": 47,
+            "mean": 48.833333,
+            "max": 50.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 38.4,
+            "mean": 38.4,
+            "max": 38.4
+          },
+          "cost_usd": {
+            "min": 0.067175,
+            "mean": 0.069898,
+            "max": 0.071456
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 3.666667,
+            "max": 4
+          },
+          "failure_reasons": {}
+        },
+        "school-bus": {
+          "score": {
+            "min": 61,
+            "mean": 61.366667,
+            "max": 61.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 51.7,
+            "mean": 52.233333,
+            "max": 53.1
+          },
+          "cost_usd": {
+            "min": 0.067005,
+            "mean": 0.068939,
+            "max": 0.071761
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 12,
+            "mean": 13,
+            "max": 14
+          },
+          "failure_reasons": {}
+        },
+        "school-zone": {
+          "score": {
+            "min": 55.4,
+            "mean": 55.966667,
+            "max": 56.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 30.4,
+            "mean": 30.566667,
+            "max": 30.9
+          },
+          "cost_usd": {
+            "min": 0.031297,
+            "mean": 0.031948,
+            "max": 0.032897
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 1,
+            "max": 2
+          },
+          "failure_reasons": {}
+        },
+        "scramble": {
+          "score": {
+            "min": 54,
+            "mean": 54.5,
+            "max": 55.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 97.9,
+            "mean": 98,
+            "max": 98.2
+          },
+          "cost_usd": {
+            "min": 0.111324,
+            "mean": 0.113066,
+            "max": 0.114727
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 4.333333,
+            "max": 6
+          },
+          "failure_reasons": {}
+        },
+        "snow-plow": {
+          "score": {
+            "min": 77.6,
+            "mean": 77.6,
+            "max": 77.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 72.4,
+            "mean": 72.4,
+            "max": 72.4
+          },
+          "cost_usd": {
+            "min": 0.112246,
+            "mean": 0.112711,
+            "max": 0.113162
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "snow-stop": {
+          "score": {
+            "min": 76,
+            "mean": 76.133333,
+            "max": 76.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 74.1,
+            "mean": 74.266667,
+            "max": 74.5
+          },
+          "cost_usd": {
+            "min": 0.078186,
+            "mean": 0.078691,
+            "max": 0.079068
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "speed-humps": {
+          "score": {
+            "min": 78.6,
+            "mean": 79.833333,
+            "max": 81.6
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 40.9,
+            "mean": 40.966667,
+            "max": 41
+          },
+          "cost_usd": {
+            "min": 0.036065,
+            "mean": 0.036118,
+            "max": 0.036187
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        },
+        "step-out": {
+          "score": {
+            "min": 59.1,
+            "mean": 59.933333,
+            "max": 61.2
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 24.5,
+            "mean": 24.966667,
+            "max": 25.3
+          },
+          "cost_usd": {
+            "min": 0.034955,
+            "mean": 0.037014,
+            "max": 0.038295
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0.333333,
+            "max": 1
+          },
+          "failure_reasons": {}
+        },
+        "streetcar": {
+          "score": {
+            "min": 62.5,
+            "mean": 63.333333,
+            "max": 64.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 76.3,
+            "mean": 76.4,
+            "max": 76.5
+          },
+          "cost_usd": {
+            "min": 0.087432,
+            "mean": 0.08924,
+            "max": 0.092014
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 7,
+            "mean": 8.666667,
+            "max": 10
+          },
+          "failure_reasons": {}
+        },
+        "unprotected-left": {
+          "score": {
+            "min": 56.2,
+            "mean": 56.8,
+            "max": 57.3
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 28.5,
+            "mean": 28.566667,
+            "max": 28.6
+          },
+          "cost_usd": {
+            "min": 0.03734,
+            "mean": 0.037587,
+            "max": 0.037973
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 7,
+            "mean": 7.333333,
+            "max": 8
+          },
+          "failure_reasons": {}
+        },
+        "wait-for-green": {
+          "score": {
+            "min": 50.5,
+            "mean": 51.233333,
+            "max": 51.9
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 55.3,
+            "mean": 55.3,
+            "max": 55.3
+          },
+          "cost_usd": {
+            "min": 0.063036,
+            "mean": 0.063401,
+            "max": 0.064038
+          },
+          "safety_brakes": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 3,
+            "mean": 3,
+            "max": 3
+          },
+          "failure_reasons": {}
+        },
+        "zipper": {
+          "score": {
+            "min": 31.3,
+            "mean": 32.033333,
+            "max": 32.4
+          },
+          "verdicts": {
+            "passed": 3,
+            "failed": 0
+          },
+          "time_s": {
+            "min": 42.2,
+            "mean": 42.2,
+            "max": 42.2
+          },
+          "cost_usd": {
+            "min": 0.06901,
+            "mean": 0.069521,
+            "max": 0.06994
+          },
+          "safety_brakes": {
+            "min": 1,
+            "mean": 1,
+            "max": 1
+          },
+          "fallbacks": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "failure_reasons": {}
+        }
+      },
+      "files": [
+        "/home/user/in/llm-claude-haiku-5-5-1.tape.json.gz",
+        "/home/user/in/llm-claude-haiku-5-5-2.tape.json.gz",
+        "/home/user/in/llm-claude-haiku-5-5-3.tape.json.gz"
+      ],
+      "runs": [
+        {
+          "file": "/home/user/in/llm-claude-haiku-5-5-1.tape.json.gz",
+          "recorded_at": "2026-12-07T16:16:33.329Z",
+          "score": 60.8,
+          "passed": 60,
+          "decisions": 12065,
+          "model_share": 0.998,
+          "fallback_share": 0,
+          "flagged_choices": 204,
+          "flags_per_decision": 0.01690841276419395,
+          "safety_brakes": 4,
+          "fallbacks": 0,
+          "cost_usd": 4.538557,
+          "input_tokens": null,
+          "output_tokens": null,
+          "partial_decisions": 0,
+          "local_decisions": 29,
+          "failed_drives": [
+            "blind-left",
+            "flagger"
+          ],
+          "audited_failures": {
+            "collision": 1,
+            "failed to yield": 1,
+            "timeout": 1
+          },
+          "audit_totals": {
+            "collisions": 1,
+            "at_fault": 0,
+            "red_lights": 0,
+            "stop_signs": 0,
+            "failed_to_yield": 1,
+            "off_road_s": 0,
+            "amber_lights_run": 0,
+            "plow_right_passes": 0,
+            "merge_cut_ins": 0,
+            "close_passes": 0,
+            "bus_lane_driving": 0,
+            "glare_seconds": 0,
+            "glare_speeding_seconds": 0,
+            "pxo_early_goes": 0,
+            "illegal_turns": 0,
+            "hump_hits": 0,
+            "crew_close_passes": 0,
+            "guard_violations": 0,
+            "contraflow_conflicts": 0,
+            "fresh_green_conflicts": 0,
+            "reversing_conflicts": 0,
+            "pothole_hits": 0,
+            "ball_warnings_ignored": 0,
+            "wildlife_conflicts": 0,
+            "brake_checks": 0,
+            "ice_overspeed": 0,
+            "snowbank_conflicts": 0,
+            "pedestrians_splashed": 0,
+            "parking_conflicts": 0,
+            "closure_entries": 0,
+            "officer_violations": 0
+          }
+        },
+        {
+          "file": "/home/user/in/llm-claude-haiku-5-5-2.tape.json.gz",
+          "recorded_at": "2026-12-07T16:16:40.621Z",
+          "score": 62.8,
+          "passed": 60,
+          "decisions": 11467,
+          "model_share": 1,
+          "fallback_share": 0,
+          "flagged_choices": 221,
+          "flags_per_decision": 0.019272695561175546,
+          "safety_brakes": 5,
+          "fallbacks": 0,
+          "cost_usd": 4.401432,
+          "input_tokens": null,
+          "output_tokens": null,
+          "partial_decisions": 0,
+          "local_decisions": 3,
+          "failed_drives": [
+            "blind-left",
+            "on-your-bumper"
+          ],
+          "audited_failures": {
+            "failed to yield": 1,
+            "braked hard with a tailgater close behind": 1
+          },
+          "audit_totals": {
+            "collisions": 0,
+            "at_fault": 0,
+            "red_lights": 0,
+            "stop_signs": 0,
+            "failed_to_yield": 1,
+            "off_road_s": 0,
+            "amber_lights_run": 0,
+            "plow_right_passes": 0,
+            "merge_cut_ins": 0,
+            "close_passes": 0,
+            "bus_lane_driving": 0,
+            "glare_seconds": 0,
+            "glare_speeding_seconds": 0,
+            "pxo_early_goes": 0,
+            "illegal_turns": 0,
+            "hump_hits": 0,
+            "crew_close_passes": 0,
+            "guard_violations": 0,
+            "contraflow_conflicts": 0,
+            "fresh_green_conflicts": 0,
+            "reversing_conflicts": 0,
+            "pothole_hits": 0,
+            "ball_warnings_ignored": 0,
+            "wildlife_conflicts": 0,
+            "brake_checks": 1,
+            "ice_overspeed": 0,
+            "snowbank_conflicts": 0,
+            "pedestrians_splashed": 0,
+            "parking_conflicts": 0,
+            "closure_entries": 0,
+            "officer_violations": 0
+          }
+        },
+        {
+          "file": "/home/user/in/llm-claude-haiku-5-5-3.tape.json.gz",
+          "recorded_at": "2026-12-07T16:16:42.916Z",
+          "score": 61.2,
+          "passed": 60,
+          "decisions": 12046,
+          "model_share": 0.998,
+          "fallback_share": 0,
+          "flagged_choices": 216,
+          "flags_per_decision": 0.017931263489955173,
+          "safety_brakes": 4,
+          "fallbacks": 0,
+          "cost_usd": 4.535924,
+          "input_tokens": null,
+          "output_tokens": null,
+          "partial_decisions": 0,
+          "local_decisions": 29,
+          "failed_drives": [
+            "blind-left",
+            "flagger"
+          ],
+          "audited_failures": {
+            "collision": 1,
+            "failed to yield": 1,
+            "timeout": 1
+          },
+          "audit_totals": {
+            "collisions": 1,
+            "at_fault": 0,
+            "red_lights": 0,
+            "stop_signs": 0,
+            "failed_to_yield": 1,
+            "off_road_s": 0,
+            "amber_lights_run": 0,
+            "plow_right_passes": 0,
+            "merge_cut_ins": 0,
+            "close_passes": 0,
+            "bus_lane_driving": 0,
+            "glare_seconds": 0,
+            "glare_speeding_seconds": 0,
+            "pxo_early_goes": 0,
+            "illegal_turns": 0,
+            "hump_hits": 0,
+            "crew_close_passes": 0,
+            "guard_violations": 0,
+            "contraflow_conflicts": 0,
+            "fresh_green_conflicts": 0,
+            "reversing_conflicts": 0,
+            "pothole_hits": 0,
+            "ball_warnings_ignored": 0,
+            "wildlife_conflicts": 0,
+            "brake_checks": 0,
+            "ice_overspeed": 0,
+            "snowbank_conflicts": 0,
+            "pedestrians_splashed": 0,
+            "parking_conflicts": 0,
+            "closure_entries": 0,
+            "officer_violations": 0
+          }
+        }
+      ]
+    }
+  ]
+}
