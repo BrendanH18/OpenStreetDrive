@@ -80,9 +80,10 @@ test("joins every published guarded Rules drive to an exact-config report", (con
     assert.equal(rules.provenance.authored_seed, cohort.config.seed);
     assert.equal(rules.provenance.source_commit, archivedRules.manifest.source_commit);
     assert.equal(rules.provenance.track, "guarded");
-    assert.ok(rules.provenance.sources.includes("data/results/2026-11-21/rules-arena.json"));
+    assert.ok(rules.provenance.sources.includes("data/results/2026-12-07/rules-arena.json"));
     const comparisons = new Map(cohort.attempts[0].publication_deltas.map(({ driver, delta }) => [driver, delta]));
-    assert.equal(comparisons.get("rules").corridor, null); // Historical planner-based input stays separate.
+    // (suite v5's Rules run has the driven-corridor measurements the November one lacked)
+    assert.ok(Number.isFinite(comparisons.get("rules").corridor.score));
     assert.equal("corridor" in cohort.attempts[0], true);
     for (const driver of [jev, claude].filter((candidate) => candidate.status === "matched")) {
       assert.ok(driver.provenance.recording.startsWith("data/recordings/"));

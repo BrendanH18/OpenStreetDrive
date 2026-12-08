@@ -1369,6 +1369,14 @@ def readme_cohort(data: dict, rows: list[dict]) -> str:
         challenge, open_track = verdict(full), verdict(opened)
         if opened:
             open_track += f", {opened.get('flagged_choices', 0)} flagged choices"
+            # (repeats published together: the cell shows the first, so say how the others came out)
+            repeats = [r for r in mine if r["suite"] == "open" and r["date"] == opened["date"]]
+            if len(repeats) > 1:
+                span = lambda values: f"{min(values)}" if min(values) == max(values) else f"{min(values)}–{max(values)}"  # noqa: E731
+                open_track += (
+                    f"; over {len(repeats)} runs {span([r['passed'] for r in repeats])}/{opened['total']} "
+                    f"and {span([r.get('flagged_choices', 0) for r in repeats])} flagged choices"
+                )
         share = full.get("model_share") if full else None
         model_id = (full or opened or next(iter(city.values()))).get("model")
         model = f"`{model_id}`" if model_id else "none"

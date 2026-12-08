@@ -1,0 +1,19 @@
+{
+  "format": "jev-arena-repeat-plan/1",
+  "suite_version": "v5",
+  "track": "open",
+  "repeats_per_driver": 3,
+  "drivers": {
+    "jev": {
+      "model": "jev-1.14.0"
+    },
+    "llm:claude-haiku-5-5": {
+      "model": "claude-haiku-5-5",
+      "provider_url": "https://api.anthropic.com/v1/messages",
+      "effort": "low"
+    }
+  },
+  "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+  "engine": "node v22.23.5",
+  "engine_version": "12.4.254.21-node.57"
+}

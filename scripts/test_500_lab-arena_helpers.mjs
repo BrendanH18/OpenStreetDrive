@@ -213,11 +213,16 @@ test("Check that CSV cells keep formula-like text inert, quote separators and st
 test("Beat-the-AI badges come from the published model failures, not a fixed list", () => {
   const data = checkResults(JSON.parse(readFileSync(new URL("../data/results.json", import.meta.url), "utf8")));
   const failures = modelFailures(data);
-  // the three published model failures the library once listed by hand
-  assert.deepEqual([...failures.keys()].sort(), ["double-parked", "flagger", "on-your-bumper"]);
+  // the suite the leaderboard opens on (v5): the first open-track repeat of each model; none failed guarded
+  assert.deepEqual([...failures.keys()].sort(), ["after-midnight", "blind-left", "flagger"]);
   assert.equal(failures.get("flagger"), "Claude Haiku 5.5 failed this challenge on the open track");
-  assert.equal(failures.get("on-your-bumper"), "Claude Haiku 5.5 failed this challenge on the guarded track");
-  assert.equal(failures.get("double-parked"), "DeepSeek V4.1 Flash failed this challenge on the guarded track");
+  assert.equal(failures.get("blind-left"), "Claude Haiku 5.5 failed this challenge on the open track");
+  assert.equal(failures.get("after-midnight"), "Jev failed this challenge on the open track");
+  // the three November failures the library once listed by hand
+  const legacy = modelFailures(data, "legacy");
+  assert.deepEqual([...legacy.keys()].sort(), ["double-parked", "flagger", "on-your-bumper"]);
+  assert.equal(legacy.get("on-your-bumper"), "Claude Haiku 5.5 failed this challenge on the guarded track");
+  assert.equal(legacy.get("double-parked"), "DeepSeek V4.1 Flash failed this challenge on the guarded track");
   // Rules and the built-in agents never earn a badge
   const rulesFail = structuredClone(data);
   rulesFail.rows.find((r) => r.driver === "rules" && r.suite === "challenges").drives[0].pass = false;

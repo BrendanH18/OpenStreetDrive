@@ -32,7 +32,8 @@ const data = checkResults(JSON.parse(readFileSync(new URL("../data/results.json"
 const cell = (pass, extra = {}) => ({ pass, failures: pass ? [] : ["collision"], ...extra });
 
 test("Only the run that supplied a gallery recording points to it", () => {
-  const run = data.rows.find((r) => r.driver === "jev" && r.suite === "open" && r.recording);
+  // (the gallery's drives were sampled from the 20 November tape, so only that run links to them)
+  const run = data.rows.find((r) => r.recording === "data/recordings/jev-open-2026-11-20.json.gz");
   assert.equal(publishedReplayOf("flagger", "jev", run), "jev-flagger");
   assert.equal(publishedReplayOf("flagger", "jev", { ...run, suite_version: "v2" }), null);
   assert.equal(publishedReplayOf("flagger", "jev", { ...run, recording: "" }), null);
@@ -107,8 +108,9 @@ test("The hardest drives are those the most published drivers failed", () => {
     hardestDrives(rows, 2).map((r) => `${r.id}:${r.failed}/${r.measured}`),
     ["hard:2/2", "a:1/2"],
   );
-  // on the committed results, every listed drive was failed by somebody, worst first
-  const matrix = challengeMatrix(data, "challenges", defaultSuite(data));
+  // on the committed results, every listed drive was failed by somebody, worst first (the open track:
+  // every driver passes all of suite v5's guarded drives)
+  const matrix = challengeMatrix(data, "open", defaultSuite(data));
   const worst = hardestDrives(matrix.rows, 5);
   assert.ok(worst.length > 0 && worst.length <= 5);
   for (let i = 1; i < worst.length; i++) assert.ok(worst[i - 1].failed >= worst[i].failed);
