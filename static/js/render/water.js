@@ -97,13 +97,6 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
   return material;
 }
 
-// Give a water geometry its shore attribute: 1 everywhere (for water whose shore is unknown).
-export function openWater(geometry) {
-  const n = geometry.getAttribute("position").count;
-  geometry.setAttribute("aShore", new THREE.Float32BufferAttribute(new Float32Array(n).fill(1), 1));
-  return geometry;
-}
-
 // --- mapped water bodies ---
 
 const area = (ring) => {
