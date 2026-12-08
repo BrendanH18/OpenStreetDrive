@@ -13,7 +13,9 @@
 // Broadway right into Guelph Street, the car at Guelph's stop sign); and for a school
 // bus, a two-way stop where both streets stop (Kitsilano n3458502750: e8 right into
 // e175, the car at e176's line), and the car's place in the all-way stop's queue: it stopped after the
-// bus, and the bus lets it go first. With nobody at the line each turns without waiting.
+// bus, and the bus lets it go first. With nobody at the line each turns without waiting. A school bus
+// whose wait outlasts CORNER_GIVE_UP_S, the car standing at its stop sign for good (one waiting for the
+// bus to go first), goes another way; traffic at that stop sign goes first and the bus turns after it.
 // node --experimental-default-type=module scripts/test_corner_sweep.mjs
 import fs from "node:fs";
 import assert from "./safe_assert.mjs";
@@ -25,6 +27,7 @@ const { BUS, CAR, COLLECTION_TRUCK, FIRE_TRUCK, SCHOOL_BUS, SNOW_PLOW, Vehicle }
   "../static/js/sim/vehicle.js"
 );
 const { StopMemory } = await import("../static/js/sim/signals.js");
+const { rng } = await import("../static/js/common.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
 const { pathLine } = await import("../static/js/sim/traffic-geometry.js");
 
@@ -179,8 +182,14 @@ const PLACES = {
 
 // `kind`: the vehicle; `place`: where; `standing`: whether the car is there; `leaveAt`: when it drives
 // off (moved out of the way); `queue`: whether the car is in the all-way stop's queue, from 2 s after
-// the vehicle joined it (it stopped after it, by more than a tie). Returns what happened.
-function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = false, creep = 0, until = 60 } = {}) {
+// the vehicle joined it (it stopped after it, by more than a tie); `npc`: a traffic car stands there
+// instead of the driven car, and drives as traffic. Returns what happened (`otherWay`: when the vehicle
+// gave up the turn and went another way).
+function drive(
+  kind,
+  placeName,
+  { standing = true, leaveAt = Infinity, queue = false, creep = 0, until = 60, npc = false } = {},
+) {
   const place = PLACES[placeName],
     map = place.map;
   const world = new World(map, { seed: 1, parked: 0, pedestrians: 0 });
@@ -196,7 +205,24 @@ function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = f
   // fleet keeps it)
   const away = { x: carAt.x - Math.cos(carAt.psi) * 120, y: carAt.y - Math.sin(carAt.psi) * 120, psi: carAt.psi };
   // (`creep`: the car's speed at its line, creeping off it)
-  Object.assign(world.ego, { ...(standing ? carAt : away), v: standing ? creep : 0 });
+  Object.assign(world.ego, { ...(standing && !npc ? carAt : away), v: standing && !npc ? creep : 0 });
+  let other = null;
+  if (npc) {
+    const at = map.nearestLane(carAt.x, carAt.y, carAt.psi, 3);
+    other = new Vehicle(carAt.x, carAt.y, carAt.psi, 0, CAR);
+    Object.assign(other, {
+      id: "npc_1",
+      kind: "car",
+      v0: 11,
+      driver: { aMax: 1.5, b: 2, s0: 2, T: 1.2, react: 0.8, lcRate: 0 },
+      stopMem: new StopMemory(),
+      frozen: 0,
+      waiting: 0,
+    });
+    other.path = new NpcPath(map, rng(9), { world });
+    other.path.start(at.lane.edge, at.lane.idx, at.s);
+    fleet.vehicles.push(other);
+  }
   let n, lineS;
   if (place.lane) {
     n = VEHICLES[kind](fleet, place.lane(), place.s, place.v, place.planned);
@@ -217,7 +243,9 @@ function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = f
     stood = 0,
     carGo = null,
     joined = null,
-    left = false;
+    left = false,
+    otherWay = null,
+    cleared = false;
   for (let k = 0; k < until * 60; k++) {
     if (world.t >= leaveAt && !left) {
       Object.assign(world.ego, { ...away, v: 0 });
@@ -250,16 +278,34 @@ function drive(kind, placeName, { standing = true, leaveAt = Infinity, queue = f
     fleet.step(1 / 60);
     world.t += 1 / 60;
     world.tick++;
-    touched ||= obbOverlap(n.obb(), world.ego.obb(), 0);
+    touched ||= obbOverlap(n.obb(), world.ego.obb(), 0) || (other !== null && obbOverlap(n.obb(), other.obb(), 0));
     if (Math.abs(n.v) < 0.1) stood += 1 / 60;
+    // (gone another way: its path, planned again, no longer takes the turn)
+    if (otherWay === null && !n.path.edges.some((e) => e.id === place.into)) otherWay = world.t;
+    if (otherWay !== null && Math.hypot(n.x - carAt.x, n.y - carAt.y) > 60) {
+      cleared = true;
+      break;
+    }
     // (how far past its line its front gets while the car is there)
-    if (lineS !== undefined && !left) past = Math.max(past, n.path.s + FRONT - lineS);
+    if (lineS !== undefined && !left && otherWay === null) past = Math.max(past, n.path.s + FRONT - lineS);
     if (n.path.edges.some((e) => e.id === place.into && n.path.s > e.sStart + 10)) {
       turned = world.t;
       break;
     }
   }
-  return { touched, turned, past, stood, carGo, control: control?.all_way ?? null, id: n.id };
+  const npcMoved = other && Math.hypot(other.x - carAt.x, other.y - carAt.y);
+  return {
+    touched,
+    turned,
+    past,
+    stood,
+    carGo,
+    otherWay,
+    cleared,
+    npcMoved,
+    control: control?.all_way ?? null,
+    id: n.id,
+  };
 }
 
 for (const kind of Object.keys(VEHICLES)) {
@@ -269,9 +315,19 @@ for (const kind of Object.keys(VEHICLES)) {
     assert.equal(held.turned, null, `${kind} at ${place}: it does not turn while the car stands there`);
     assert.ok(held.stood > 10, `${kind} at ${place}: it waits: ${held.stood.toFixed(1)} s`);
     assert.ok(held.past <= 0.5, `${kind} at ${place}: short of its line: ${held.past.toFixed(2)} m past`);
-    const gone = drive(kind, place, { leaveAt: 25, until: 70 });
+    // (only a school bus gives the turn up, and only after CORNER_GIVE_UP_S standing)
+    if (kind === "school_bus")
+      assert.ok(
+        held.otherWay !== null && held.otherWay > 20,
+        `${kind} at ${place}: went another way at ${held.otherWay}`,
+      );
+    else assert.equal(held.otherWay, null, `${kind} at ${place}: it keeps to its way`);
+    const gone = drive(kind, place, { leaveAt: kind === "school_bus" ? 15 : 25, until: 70 });
     assert.equal(gone.touched, false, `${kind} at ${place}: nor once the car goes`);
-    assert.ok(gone.turned !== null && gone.turned > 25, `${kind} at ${place}: it turns once the car has gone`);
+    assert.ok(
+      gone.turned !== null && gone.turned > (kind === "school_bus" ? 15 : 25),
+      `${kind} at ${place}: it turns once the car has gone`,
+    );
     const clear = drive(kind, place, { standing: false, until: 40 });
     assert.ok(clear.turned !== null, `${kind} at ${place}: with nobody there it turns`);
     if (place === "free")
@@ -290,6 +346,23 @@ for (const kind of ["bus", "school_bus"]) {
   assert.ok(r.past <= 0.5, `${kind}: it waits short of the corner: ${r.past.toFixed(2)} m past`);
 }
 console.log("✓ a car creeping off its stop line still holds a bus short of the corner");
+
+// The car at the stop sign waits for the school bus to go first, for good (a model that will not go;
+// Rules' sensing has it go first once the bus stands). The bus waits CORNER_GIVE_UP_S, then goes
+// another way, and never touches the car. Traffic at that stop sign does not wait for a bus standing
+// short of the corner: it goes first, and the bus turns after it.
+for (const place of ["free", "freeStop"]) {
+  const r = drive("school_bus", place, { until: 80 });
+  assert.equal(r.touched, false, `${place}: it never touches the car that will not go`);
+  assert.ok(r.otherWay !== null && r.otherWay > 20, `${place}: it went another way at ${r.otherWay}`);
+  assert.equal(r.turned, null, `${place}: it does not turn over the car`);
+  assert.equal(r.cleared, true, `${place}: it drove on clear of the junction`);
+  const t = drive("school_bus", place, { npc: true, until: 80 });
+  assert.equal(t.touched, false, `${place}: it never touches the traffic car`);
+  assert.ok(t.npcMoved > 10, `${place}: the traffic car went first: ${t.npcMoved.toFixed(1)} m`);
+  assert.ok(t.turned !== null && t.otherWay === null, `${place}: the bus turns after it: ${t.turned} ${t.otherWay}`);
+}
+console.log("✓ school_bus: neither it nor the one at the stop sign it would sweep over stands for good");
 
 // A school bus at a stop sign where the street it turns into stops too.
 {

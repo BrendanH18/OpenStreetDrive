@@ -115,12 +115,13 @@ for (const weather of ["dry", "rain"]) {
 console.log("✓ with nobody standing at the line it turns, as before");
 
 // The car standing at its red line: the bus waits at its own, clear of the junction and the car, and
-// turns once the car has gone.
+// turns once the car has gone. (At a signal it never gives the turn up, however long it waits: the car
+// waits for its own light, not for the bus.)
 for (const weather of ["dry", "rain"]) {
-  const held = drive({ weather, until: 25 });
+  const held = drive({ weather, until: 45 });
   assert.equal(held.touched, false, `${weather}: the bus never touches the car`);
   assert.ok(held.past <= 0.5, `${weather}: its front stays short of its line: ${held.past.toFixed(2)} m past`);
-  assert.ok(held.stoodNearLine > 10, `${weather}: it waits at its line: ${held.stoodNearLine.toFixed(1)} s`);
+  assert.ok(held.stoodNearLine > 30, `${weather}: it waits at its line: ${held.stoodNearLine.toFixed(1)} s`);
   assert.equal(held.turned, null, `${weather}: it does not turn while the car stands there`);
   const gone = drive({ weather, leaveAt: 12, until: 120 });
   assert.equal(gone.touched, false, `${weather}: nor once the car goes`);

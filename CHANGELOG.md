@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A school bus that has waited 20 s at a corner for a vehicle that never moves (one waiting for the
+  bus to go first) goes another way instead of standing there for good, and a car backing out of a
+  driveway that had to retreat backs out again only once what blocked it has moved, instead of
+  backing out and retreating over and over (#185, #186;
+  [record](docs/validation/standstill-give-ups-2026-12-07.md)). No benchmark, soak or arena drive
+  changes.
 - Fix a third round of city faults ([record](docs/validation/city-faults-round-3-2026-12-07.md)).
   Results under suite `v4`'s conditions changed, so suite `v5` (the same drives) is now the active
   suite; earlier artifacts still verify as their own versions, and the Rules baseline is recorded

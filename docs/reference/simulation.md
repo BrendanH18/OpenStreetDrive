@@ -48,4 +48,7 @@ all-way stop it holds at its line after its stop for those and for any vehicle s
 way, and at an all-way stop lets the one it would sweep over go first (`AllWayStops.defer`). With no
 sign or signal it waits where a stop line would be, while it can still stop there comfortably, for a
 vehicle standing still off its way. An emergency vehicle on a call is not held: those at the line give
-way to it and stay where they are.
+way to it and stay where they are. A school bus that has stood 20 s for a vehicle that has not moved,
+not at a signal and not on a school stop (only in its `drive` phase), goes the gentlest other way it
+can take from its lane that sweeps over neither it nor a parked car (`leaveCorner`): that one may be waiting for the bus to go
+first, a model at a stop sign say, and neither would move. Traffic at a stop line does not wait for a bus standing short of the corner.

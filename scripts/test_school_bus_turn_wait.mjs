@@ -45,8 +45,9 @@ function drive({ standing = true, leaveAt = Infinity } = {}) {
       stood += 1 / 60;
       waitedAt ??= { y: bus.y, t: world.t };
     }
-    // (into East 6th, heading west, clear of Main)
-    if (bus.x < 125) {
+    // (into East 6th, heading west, clear of Main; not some other way west, gone another way after
+    // waiting for the car for good: scripts/test_corner_sweep.mjs)
+    if (bus.x < 125 && bus.path.edges.some((e) => e.id === "e711")) {
       round = true;
       break;
     }

@@ -28,7 +28,9 @@ within 8 m) is coming along that lane within 12 m or 2.5 s, `pause` for 1–2 s 
 then it hands over to `NpcFleet` as an ordinary car on its own random stream. It stops for
 anything about to be in its way in the next second; held for 3 s (`GIVE_WAY_S`) while `out`, say by a car
 that stopped in the room it needs, it gives up, drives forward along its way back to where it looked from
-(`retreat`), stopping for anything in that way, and looks again. With hidden hazards on, `World.sees` lets the
+(`retreat`), stopping for anything in that way, and looks again. It backs out again only once what held
+it has gone or moved 0.5 m (`heldBy`): the lane check passes over a body stopped across the driveway's
+mouth, which would otherwise have it back out, wait and retreat over and over. With hidden hazards on, `World.sees` lets the
 cars parked at the kerb hide it from the street (`reverserHidden`), and the same test hides the
 street from it, so it may come out while the driven car is out of its sight. People on the
 sidewalk walking toward it wait while it backs across. With the option on, the parked cars
