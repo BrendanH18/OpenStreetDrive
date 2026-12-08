@@ -15,10 +15,14 @@ Three runs of each model over the 60 challenges and both road tests, 372 drives,
 and the [comparison](model-evidence-2026-12-07/repeat-report.json) (`scripts/compare_repeats.mjs`)
 are committed. Ranges are minimum / mean / maximum.
 
-| Driver | Repeats | Passed of 62 | Score | Flagged choices | Flags per decision | Fallbacks | Cost |
-|---|---:|---|---|---|---|---|---|
-| Jev (`jev-1.14.0`) | 3 | 61 / 61.7 / 62 | 62.6 / 63.2 / 63.6 | 7 / 8 / 9 | 0.001 | 0 / 1.3 / 3 | $1.45 / $1.47 / $1.50 |
-| Claude Haiku 5.5 | 3 | 60 / 60 / 60 | 60.8 / 61.6 / 62.8 | 204 / 213.7 / 221 | 0.017 / 0.018 / 0.019 | 0 | $4.40 / $4.49 / $4.54 |
+| Driver | Repeats | Passed of 62 | Score | Flagged choices | Flags per 1,000 decisions | Emergency brakes | Fallbacks | Cost |
+|---|---:|---|---|---|---|---|---|---|
+| Jev (`jev-1.14.0`) | 3 | 61 / 61.7 / 62 | 62.6 / 63.2 / 63.6 | 7 / 8 / 9 | 0.59 / 0.66 / 0.75 | 4 / 4.7 / 5 | 0 / 1.3 / 3 | $1.45 / $1.47 / $1.50 |
+| Claude Haiku 5.5 | 3 | 60 / 60 / 60 | 60.8 / 61.6 / 62.8 | 204 / 213.7 / 221 | 16.9 / 18.0 / 19.3 | 4 / 4.3 / 5 | 0 | $4.40 / $4.49 / $4.54 |
+
+Audited violations: Jev had none in any run; its one failure was a timeout. Claude Haiku had one
+failure to yield in every run and a collision in two of the three, all on `blind-left`, and one
+hard brake with a tailgater close behind.
 
 Rules and the cautious agent pass 62/62 on the same tree with no flagged choice (scores 65.1 and
 63.8). Both are deterministic, so one run each is the whole record.
@@ -31,7 +35,7 @@ Verdicts that changed between repeats:
 | Claude Haiku 5.5 | `flagger` | 1 of 3 | timeout (repeats 1 and 3) |
 | Claude Haiku 5.5 | `on-your-bumper` | 2 of 3 | braked hard with a tailgater close behind (repeat 2) |
 
-Failed in every repeat: Claude Haiku 5.5 on `blind-left` (failed to yield three times, with a
+Failed in every repeat: Claude Haiku 5.5 on `blind-left` (a failure to yield each time, with a
 collision in two).
 
 What the three runs say:

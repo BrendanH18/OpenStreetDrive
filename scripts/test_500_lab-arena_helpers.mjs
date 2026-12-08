@@ -225,7 +225,8 @@ test("Beat-the-AI badges come from the published model failures, not a fixed lis
   assert.equal(legacy.get("double-parked"), "DeepSeek V4.1 Flash failed this challenge on the guarded track");
   // Rules and the built-in agents never earn a badge
   const rulesFail = structuredClone(data);
-  rulesFail.rows.find((r) => r.driver === "rules" && r.suite === "challenges").drives[0].pass = false;
+  const current = (r) => r.driver === "rules" && r.suite === "challenges" && r.suite_version === "v5";
+  rulesFail.rows.find(current).drives[0].pass = false;
   assert.equal(modelFailures(rulesFail).size, 3);
   assert.equal(modelFailures({ format: "jev-results/1", drivers: {}, rows: [] }).size, 0);
 });

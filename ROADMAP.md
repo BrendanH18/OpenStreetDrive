@@ -953,7 +953,7 @@ past an agreed amount.
   flagged choices per decision, audited violations, emergency-brake interventions and fallbacks as
   separate numbers. The [open-track repeat plan](docs/validation/arena-repeat-plan.md) fixes the
   drives and repeat count. The comparison checks the plan and reports the score spread and
-  recurring failures per drive. The repeated live runs and their results are still due.
+  recurring failures per drive.
   The offline preflight pins the clean checkout, runtime and driver settings and lays out the
   recording commands for the six repeats. The collection inventory checks progress and provenance
   as part of the [100 evaluation improvements](docs/validation/next-hundred/README.md).
@@ -977,7 +977,7 @@ past an agreed amount.
 - [x] **7.6 Models on the held-out routes.** (S) Jev and Claude Haiku on the held-out Kitsilano
   city routes (`bench/heldout.js`), reported apart and never debugged against.
   The [offline study tools](docs/validation/three-hundred/heldout.md) prepare this comparison and
-  check the collected runs. The budget and both live runs remain open.
+  check the collected runs.
   *Done 7 December:* on the twelve held-out routes Rules passed 9, Jev 9 and Claude Haiku 5.5 10,
   recorded and not replayed or diagnosed
   ([record](docs/validation/model-evidence-2026-12-07.md#held-out-city-routes-76)).
@@ -1106,8 +1106,8 @@ Exit: on a set built for it, Rules, Jev and Claude Haiku differ by a stated marg
 (7.5), for reasons the report names.
 
 *7 December:* on the 62 open-track drives Rules passed 62 (one run; it is deterministic), and over
-three runs each Jev passed 61 to 62 and Claude Haiku 60, with 0, 0.001 and 0.018 flagged choices per
-decision. That set was not built to separate drivers; the compound drive (9.3) and the hard city
+three runs each Jev passed 61 to 62 and Claude Haiku 60, with 0, about 0.7 and about 18 flagged
+choices per 1,000 decisions. That set was not built to separate drivers; the compound drive (9.3) and the hard city
 slice (9.4) have no model runs yet.
 
 ## Phase 10: open to outside drivers

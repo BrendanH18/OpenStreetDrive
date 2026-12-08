@@ -1370,7 +1370,8 @@ def readme_cohort(data: dict, rows: list[dict]) -> str:
         if opened:
             open_track += f", {opened.get('flagged_choices', 0)} flagged choices"
             # (repeats published together: the cell shows the first, so say how the others came out)
-            repeats = [r for r in mine if r["suite"] == "open" and r["date"] == opened["date"]]
+            same = (opened["date"], opened.get("model"))
+            repeats = [r for r in mine if r["suite"] == "open" and (r["date"], r.get("model")) == same]
             if len(repeats) > 1:
                 span = lambda values: f"{min(values)}" if min(values) == max(values) else f"{min(values)}–{max(values)}"  # noqa: E731
                 open_track += (
