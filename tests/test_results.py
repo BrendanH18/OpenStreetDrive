@@ -123,7 +123,7 @@ class ResultsTest(unittest.TestCase):
         self.assertNotIn(malicious, readme)
 
     def test_recording_facts_keep_all_but_the_drives(self):
-        path = next(build_results.RECORDINGS.glob("jev-arena-*.json.gz"))
+        path = min(build_results.RECORDINGS.glob("jev-arena-*.json.gz"))
         full, facts = build_results.read_recording(path), build_results.recording_facts(path)
         self.assertEqual(facts["answered"], build_results.answered_by(full))
         del full["drives"]
@@ -131,7 +131,7 @@ class ResultsTest(unittest.TestCase):
         self.assertIs(build_results.recording_facts(path), facts)
 
     def test_score_inputs_require_saved_measurements(self):
-        tape = build_results.read_recording(next(build_results.RECORDINGS.glob("jev-arena-*.json.gz")))
+        tape = build_results.read_recording(min(build_results.RECORDINGS.glob("jev-arena-*.json.gz")))
         result = next(iter(tape["results"].values()))
         inputs = build_results.published_drive(result)["score_inputs"]
         fields = (
@@ -164,7 +164,7 @@ class ResultsTest(unittest.TestCase):
             build_results.render({"driving_s": float("inf")})
 
     def test_driven_corridor_measurements_belong_to_the_exact_recorded_result(self):
-        tape = build_results.recording_facts(next(build_results.RECORDINGS.glob("jev-arena-*.json.gz")))
+        tape = build_results.recording_facts(min(build_results.RECORDINGS.glob("jev-arena-*.json.gz")))
         result = next(iter(tape["results"].values()))
         original = build_results.published_drive(result)
         inputs = dict(original["score_inputs"], method="driven-corridor-v1", time_s=result["time_s"], min_ttc_s=None)
