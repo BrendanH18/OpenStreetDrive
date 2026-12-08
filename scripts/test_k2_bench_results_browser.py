@@ -274,10 +274,16 @@ def check_bench_runs(page, url):
     page.locator("#bench-settings").click()
     expect(page.locator("#brain")).to_have_value("jev")
     expect(page.locator("#bench-cost")).to_contain_text("for 12 routes")
-    # Showing another paid run, the form unchanged, moves the estimate to that run's rate.
+    # Showing another paid run, the form unchanged: the estimate keeps to the newest listed run that
+    # recorded a cost, and moves to the run on show once newer runs have pushed every paid one off the list.
     choose(page, "#saved-run", PAID_EARLIER)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {PAID_EARLIER}", timeout=TIMEOUT_MS)
-    expect(page.locator("#bench-cost")).to_contain_text(f"({PAID_EARLIER} cost")
+    listed = page.evaluate(
+        """() => document.querySelector("#compare")._runs.find(
+          (run) => run.config?.brain === "jev" && run.summary?.cost_usd > 0 && run.summary.scenarios > 0,
+        )?.name ?? null"""
+    )
+    expect(page.locator("#bench-cost")).to_contain_text(f"({listed or PAID_EARLIER} cost")
 
     # A run the page saved names its map by the pack; the copied commands name one bench_node.mjs takes.
     root = Path(__file__).resolve().parents[1]
