@@ -653,6 +653,8 @@ export class DrivewayReversers {
   // People on the sidewalk wait for a car backing out across it: anyone walking toward it within reach
   // of its way, who is not yet in it.
   holdPedestrians() {
+    // (nor anyone a car waits to see move, `stillHeld`: holding them would leave both waiting)
+    const awaited = new Set(this.cars.map((c) => c.heldBy?.body).filter(Boolean));
     for (const r of this.cars) {
       if (r.phase !== "creep" && r.phase !== "look" && r.phase !== "out") continue;
       const b = r.obb(),
@@ -660,8 +662,7 @@ export class DrivewayReversers {
         way = this.wayBoxes(r);
       for (const p of this.world.crowd.near(b.center[0], b.center[1], 8)) {
         if (p.crossing || p.crew || p.guard || p.held || p.frozen > 0) continue;
-        // (nor the one that held it, which it waits to see move: `stillHeld`)
-        if (r.heldBy?.body === p) continue;
+        if (awaited.has(p)) continue;
         // (someone already in its way, whom it waits for, walks on by: holding them too would leave both waiting)
         if (way.some((w) => obbOverlap(w, p.obb(), BLOCK_M + 0.5))) continue;
         const d = pointBoxDist([p.x, p.y], sweep);
