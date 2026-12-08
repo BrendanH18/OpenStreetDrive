@@ -5,10 +5,10 @@ Runs the /tests page (simulation, HUD and explorer assertions), the WebGL render
 the simulator page, and a layout check that the pilot controls fit the HUD panel. Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
---group runs one part, so CI can run them side by side (each takes about 5 minutes there):
-pages (the /tests page, renderer and HUD layout), practice (Pothole season finishes) and parking
-(Squeeze in finishes, debrief replay and simulation error recovery). Without it, all three run.
-Use --group ui to run just the driving app controls and startup recovery from the pages group.
+Without --group, pages, practice (Pothole season finishes) and parking (Squeeze in finishes,
+debrief replay and simulation error recovery) all run. CI splits pages into pages-render
+(explorer, published replay, the /tests page, renderer and HUD) and pages-controls (driving
+controls and startup recovery). The standalone ui group adds UI fixtures to pages-controls.
 --group render-matrix (never part of the default run) runs the renderer assertions in each of Low, High
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
 WebGL error. --group ui-matrix runs the live HUD and driving controls across the same cases.
@@ -1725,7 +1725,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
         if "ui-matrix" in groups:
             ok &= check_ui_matrix(browser, url, record, only)
 
-        if "pages" in groups:
+        if "pages" in groups or "pages-render" in groups:
             page = open_page(None)
             check_explorer_route_plans(page, url)
             page.close()
@@ -1745,7 +1745,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= check_live_hud(page)
             page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
 
-        if "pages" in groups or "ui" in groups:
+        if "pages" in groups or "pages-controls" in groups or "ui" in groups:
             page = open_page(None)
             page.emulate_media(reduced_motion="reduce")
             page.set_viewport_size({"width": 860, "height": 900})
@@ -1894,7 +1894,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--group", choices=(*GROUPS, "ui", "render-matrix", "ui-matrix"), help="run only this part")
+    parser.add_argument(
+        "--group",
+        choices=(*GROUPS, "pages-render", "pages-controls", "ui", "render-matrix", "ui-matrix"),
+        help="run only this part",
+    )
     parser.add_argument("--record", help="with a matrix group: write each case's results here as JSON")
     parser.add_argument(
         "--case",

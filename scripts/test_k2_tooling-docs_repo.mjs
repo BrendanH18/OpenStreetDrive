@@ -458,6 +458,11 @@ await test("browser-groups: a --group the browser check does not have", async ()
     ".github/workflows/demo.yml": "script: scripts/test_browser_pages.py --group pages\n",
     "docs/x.md": "`scripts/test_browser_pages.py --group ui`\n",
   });
+  await quiet("browser-groups", {
+    "scripts/test_browser_pages.py":
+      'GROUPS = ["pages"]\nparser.add_argument(\n    "--group",\n    choices=(*GROUPS, "pages-render"),\n)\n',
+    ".github/workflows/demo.yml": "script: scripts/test_browser_pages.py --group pages-render\n",
+  });
 });
 
 await test("line-endings, large-files, no-secrets and gitignore-secrets", async () => {

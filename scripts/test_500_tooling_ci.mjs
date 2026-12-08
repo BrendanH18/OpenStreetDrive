@@ -37,6 +37,10 @@ for (const name of ["soak.yml", "replay-drift.yml"])
 // Every job has a display name, so the gates' "Required jobs did not pass" lines and the checks list
 // name what failed. (A gate lists `needs` keys; the name is what the checks page shows.)
 assert.match(demo, /\n {2}build:\n {4}name: Build the browser demo\n {4}runs-on: /);
+assert.deepEqual(
+  [...demo.matchAll(/script: scripts\/test_browser_pages\.py --group ([\w-]+)/g)].map(([, group]) => group).sort(),
+  ["pages-controls", "pages-render", "parking", "practice"],
+);
 for (const name of ["bench.yml", "demo.yml", "lint.yml", "soak.yml", "codeql.yml", "replay-drift.yml"]) {
   const text = read(name);
   const jobs = text.slice(text.indexOf("\njobs:\n"));

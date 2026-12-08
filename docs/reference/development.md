@@ -36,13 +36,18 @@ puts the repository root on `sys.path` and exports it as `ROOT`. Node checks are
 builds an `Autopilot` or loads `bench/runner.js` ends with `process.exit(0)` after its checks.
 
 Start the local server before running `uv run --with playwright python scripts/test_browser_pages.py`. It runs the `/tests`
-page, the renderer assertions, a check that the pilot controls fit the HUD panel, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
-arena workflow. Install the browser once with
+page, the renderer assertions, a check that the pilot controls fit the HUD panel, and the practice
+finish, debrief replay and error recovery cases in headless Chromium. Use `--group pages`,
+`practice` or `parking` to run one part. CI runs the pages checks in two jobs:
+`scripts/test_browser_pages.py --group pages-render` covers the explorer, published replay,
+browser tests, renderer and HUD; `scripts/test_browser_pages.py --group pages-controls` covers
+driving controls and startup recovery. `scripts/test_arena_browser.py` runs the arena workflow.
+Install the browser once with
 `uv run --with playwright python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
 to use an existing browser. Use `--url http://localhost:PORT` for a different application port.
 The Arena check takes the full page URL including `/arena`. The main browser check's `--group ui`
-runs just driving controls and startup recovery. The opt-in commands below check Low, High and Ultra
-in dry weather, rain, fog and snow on Boat.
+runs driving controls and startup recovery with extra UI fixtures. The opt-in commands below
+check Low, High and Ultra in dry weather, rain, fog and snow on Boat.
 
 - `scripts/test_browser_pages.py --group render-matrix` runs renderer assertions.
 - `scripts/test_browser_pages.py --group ui-matrix` runs the live HUD and driving controls.

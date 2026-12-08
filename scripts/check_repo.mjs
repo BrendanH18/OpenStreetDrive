@@ -874,7 +874,7 @@ rule("browser-groups", "every --group a workflow or doc passes to scripts/test_b
   const groups = new Set(
     [...(/^GROUPS\s*=\s*\[([^\]]*)\]/m.exec(source)?.[1] ?? "").matchAll(/"([\w-]+)"/g)].map((m) => m[1]),
   );
-  for (const m of (/--group".*?choices=\(\*GROUPS,([^)]*)\)/.exec(source)?.[1] ?? "").matchAll(/"([\w-]+)"/g))
+  for (const m of (/--group",\s*choices=\(\*GROUPS,([^)]*)\)/.exec(source)?.[1] ?? "").matchAll(/"([\w-]+)"/g))
     groups.add(m[1]);
   const out = [];
   const files = [...r.tracked().filter((f) => f.startsWith(".github/workflows/")), ...docFiles(r)];
