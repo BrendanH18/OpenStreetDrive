@@ -107,8 +107,6 @@ export const ROAD_TESTS = [
   },
 ];
 
-export const roadTestById = (id) => ROAD_TESTS.find((t) => t.id === id) || null;
-
 // The lane the router takes on each edge of the chain.
 function chainLanes(map, ids) {
   return ids.map((id, i) => {
