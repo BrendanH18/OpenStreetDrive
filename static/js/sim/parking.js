@@ -135,6 +135,7 @@ export class ParkedCars {
     this.grid = new Map();
     this.removed = []; // the newest pulled out (noteChange)
     this.added = [];
+    this.revision = 0; // Bumped when the parked set or a parked car's pose changes; the renderer redraws only then.
     this.slots = [];
     this.kerbIndex = null;
     this.activeDoors = [];
@@ -271,6 +272,7 @@ export class ParkedCars {
       car.slot.reserved = null;
     }
     this.list.push(car);
+    this.revision++;
     noteChange(this.added, car);
     if (cell) cell.push(car);
     else this.grid.set(key, [car]);
@@ -282,6 +284,7 @@ export class ParkedCars {
     const i = this.list.indexOf(car);
     if (i < 0) return false;
     this.list.splice(i, 1);
+    this.revision++;
     const key = parkedCell(car);
     if (!this.removeFromCell(car, key)) {
       // Recover if an authored scenario moved the parked axle without updating the index.
@@ -383,6 +386,7 @@ export class ParkedCars {
     if (!this.grid.get(before)?.includes(car)) return false;
     car.x = x;
     car.y = y;
+    this.revision++;
     if (car.door) this.poseDoor(car.door);
     const after = parkedCell(car);
     if (after === before) return true;

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Parked cars are redrawn only on frames where a car parks, pulls out or is moved, instead of
+  matching every parked car on the map against its drawing each frame. Nothing on screen changes.
 - Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).
   Jev and Claude Haiku 5.5 each drove the 62 challenges and road tests three times on the open
   track: Jev passed 61, 62 and 62, Claude Haiku 60 each time, with each score's range and the

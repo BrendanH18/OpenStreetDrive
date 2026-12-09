@@ -274,6 +274,7 @@ export function mountActorViews(view, world, fleet) {
   const trafficBatches = new TrafficCarBatches(view.scene, { camera: view.camera });
   const parkedMeshes = new Map();
   const parkedMesh = (car) => parkedMeshes.get(car.id)?.mesh;
+  let reconciled = null;
   let lastVehicleTime = world.t;
   const doorMeshes = new Map();
   const previousCars = new Map(),
@@ -304,7 +305,15 @@ export function mountActorViews(view, world, fleet) {
       view.scene.add(mesh);
       parkedMeshes.set(car.id, { mesh, look: parkedLook(car) });
     }
+    const { list, revision } = world.parked;
+    reconciled = { list, length: list.length, revision };
   }
+
+  const parkedChanged = () =>
+    !reconciled ||
+    reconciled.list !== world.parked.list ||
+    reconciled.length !== world.parked.list.length ||
+    reconciled.revision !== world.parked.revision;
 
   // traffic changes as parked cars pull out and far-off cars leave: keep a mesh per vehicle
   const syncFleetMeshes = () => {
@@ -331,7 +340,7 @@ export function mountActorViews(view, world, fleet) {
         npcMeshes.delete(id);
         previousCars.delete(id);
       }
-    reconcileParked();
+    if (parkedChanged()) reconcileParked();
     const doors = new Set();
     for (const door of world.parked.activeDoors) {
       doors.add(door.id);
