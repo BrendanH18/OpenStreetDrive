@@ -19,15 +19,14 @@
 
 import { Vehicle, BIKE, comfort } from "./vehicle.js";
 import { cumulative, pointAt, headingAt, headingOf, joinLanes } from "../map/mapdata.js";
-import { approachPhase, movementSignal } from "./signals.js";
+import { signalRule } from "./signals.js";
 import { rng } from "../common.js";
 import { crosswalkConflict } from "./pedestrians.js";
 import { segmentHitsBox } from "./crosswalk.js";
 import { current as weather } from "./weather.js";
 import { purePursuit } from "./controller.js";
 import { minPassM } from "./cyclist-pass.js";
-import { NIGHT_CAUTION_MPS } from "./night-flash.js";
-import { officerDirection } from "./traffic-officer.js";
+import { alternateSignal, controlDirection } from "./features/index.js";
 
 // How many ride at a time in a free drive, and where they start: on a contraflow street this far
 // from the car (or, failing that, anywhere on the map), and how long until the next one.
@@ -35,6 +34,7 @@ export const RIDERS = 3;
 const START_M = [40, 260];
 const RETIRE_M = 340;
 const NEXT_S = [6, 20];
+const RIDER_BRAKE_MPS2 = 2.5; // (how hard a rider brakes to stop at a line)
 // They ride this far in from the asphalt's edge (or the parking lane's), centre of the bicycle.
 export const RIDE_IN_M = 0.6;
 // A painted contraflow lane is this wide (as drawn).
@@ -513,27 +513,23 @@ export class ContraflowRiders {
         key = `${seg.id}:${c.type}`;
       if (n.stopState?.key !== key) n.stopState = { key, stopped: 0, done: false };
       const st = n.stopState,
-        canStop = toLine > (n.v * n.v) / (2 * 2.5) + 0.3;
-      if (c.type === "signal") {
-        // (a dark signal, or one flashing red overnight, is a stop sign; flashing amber is a caution)
-        // (a police officer directing traffic there: their direction, not the light's, sim/traffic-officer.js)
-        const officer = world.officers?.list.length ? officerDirection(world, n, c.ref) : null;
-        const light = officer
-          ? officer === "go"
-            ? "green"
-            : "red"
-          : movementSignal(approachPhase(map.intersections.get(c.id), c.ref, world.t), "straight");
-        const dark = !officer && (world.outages?.isDark(c.id) || light === "flashing_red");
-        if (light === "flashing_amber") slow = Math.min(slow, NIGHT_CAUTION_MPS);
-        if (dark) {
-          if (!st.done) stopAt = toLine;
-          else if (!this.clear(n, seg.node)) stopAt = Math.max(0, toLine);
-        } else if (light === "red" || (light === "yellow" && canStop) || light === "arrow" || light === "arrow_yellow")
-          stopAt = toLine;
-        else if (toLine < 6 && !this.clear(n, seg.node) && canStop) stopAt = Math.max(0, toLine);
-      } else if (c.type === "stop") {
+        canStop = toLine > (n.v * n.v) / (2 * RIDER_BRAKE_MPS2) + 0.3;
+      // A dark or flashing-red signal is a stop sign; flashing amber is a caution.
+      // A registered officer directs traffic instead of the light.
+      const rule =
+        c.type === "signal"
+          ? signalRule(map.intersections.get(c.id), c.ref, world.t, "straight", {
+              direction: controlDirection(world, n, c.ref),
+              lamp: alternateSignal(world, c.id),
+            })
+          : null;
+      if (rule) slow = Math.min(slow, rule.cautionMps);
+      if (c.type === "stop" || rule?.stopSign) {
         if (!st.done) stopAt = toLine;
         else if (!this.clear(n, seg.node)) stopAt = Math.max(0, toLine);
+      } else if (rule) {
+        if (rule.light === "red" || (rule.light === "yellow" && canStop)) stopAt = toLine;
+        else if (toLine < 6 && !this.clear(n, seg.node) && canStop) stopAt = Math.max(0, toLine);
       } else if (c.type === "yield") {
         if (toLine < 12) slow = Math.min(slow, Math.sqrt(YIELD_MPS * YIELD_MPS + 2 * 1.5 * Math.max(0, toLine)));
         if (toLine < 8 && !this.clear(n, seg.node, c.rule === "equal") && canStop) stopAt = Math.max(0, toLine);

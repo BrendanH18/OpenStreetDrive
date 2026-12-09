@@ -13,7 +13,7 @@ const { World } = await import("../static/js/sim/world.js");
 const { NpcFleet, NpcPath } = await import("../static/js/sim/npc.js");
 const { Vehicle, CAR } = await import("../static/js/sim/vehicle.js");
 const { obbOverlap } = await import("../static/js/sim/collision.js");
-const { StopMemory, approachPhase, movementSignal } = await import("../static/js/sim/signals.js");
+const { StopMemory, approachPhase, movementSignal, signalRule } = await import("../static/js/sim/signals.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const { RIDERS, contraControl, contraflowNotice, riderConflict, rideLateral } = await import(
@@ -107,6 +107,18 @@ const snapOf = (w) => {
   w._road = w.roadInfo();
   return buildSnapshot(w);
 };
+
+await test("signal rules follow feature direction and treat a dark lamp as a stop sign", () => {
+  const go = signalRule(null, null, 0, "straight", { direction: "go" });
+  assert.equal(go.light, "green");
+  assert.equal(go.stopSign, false);
+  assert.equal(go.cautionMps, Infinity);
+  const stop = signalRule(null, null, 0, "straight", { direction: "stop" });
+  assert.equal(stop.light, "red");
+  const c = contraControl(MTL, MTL.edges.get("e159"));
+  const dark = signalRule(MTL.intersections.get(c.id), c.ref, 0, "straight", { lamp: "dark" });
+  assert.equal(dark.stopSign, true);
+});
 
 await test("the layer marks one-way streets cyclists may ride both ways, as MapData loads it", () => {
   assert.ok(MTL.contraflow.size >= 30, `${MTL.contraflow.size} contraflow edges in Montréal`);
@@ -344,6 +356,7 @@ await test("overnight, a cyclist coming out at a signal flashing red stops at th
     c = contraControl(MTL, e),
     inter = MTL.intersections.get(c.id);
   assert.equal(movementSignal(approachPhase(inter, c.ref, w.t), "straight"), "flashing_red");
+  assert.equal(signalRule(inter, c.ref, w.t, "straight").stopSign, true);
   const n = w.contraflow.place({ edge: "e159", at: e.length - 25, v: 4, v0: 4.5 });
   egoNear(w, n.x, n.y);
   const line = n.path.segs[0].line;
@@ -581,6 +594,7 @@ await test("overnight, a cyclist coming up to a signal flashing amber keeps to t
   const e = YEG.edges.get("e410"),
     c = contraControl(YEG, e);
   assert.equal(movementSignal(approachPhase(YEG.intersections.get(c.id), c.ref, w.t), "straight"), "flashing_amber");
+  assert.equal(signalRule(YEG.intersections.get(c.id), c.ref, w.t, "straight").cautionMps, NIGHT_CAUTION_MPS);
   const n = w.contraflow.place({ edge: "e410", at: e.length - 80, v: 6.5, v0: 6.5 });
   const lane = YEG.laneList
     .filter((l) => !YEG.contraflow.has(l.edge) && Math.hypot(l.pts[0][0] - n.x, l.pts[0][1] - n.y) > 40)
