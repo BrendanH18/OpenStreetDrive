@@ -110,6 +110,10 @@ export function parkedReach(world, want, run, { center = 0, tight = false, vMax 
   return Math.max(0, Math.min(want, here));
 }
 
+// The furthest lane right (by index) a run of `run` m to the stop leaves room to change into: EV_STEER_M to steer
+// over and EV_CROSS_M for each lane crossed.
+const laneReach = (lane, run) => lane.index + Math.floor(Math.max(0, run - EV_STEER_M) / EV_CROSS_M);
+
 // An emergency vehicle calling on the car to give way (see EV_STOP_DECEL), or null: which one
 // (`kind`), where it comes from relative to the car, how far away it is and when it gets to the
 // car, whether the car can see it, and where the car stops (`stop_s_route`, front bumper) and how
@@ -211,7 +215,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     stop = Math.min(stop, route.length - 1);
     // (the furthest lane right the stop leaves room to change into: the curb lane, or short of a junction
     // perhaps only the one it is in)
-    const reach = lane.index + Math.floor(Math.max(0, stop - frontS - EV_STEER_M) / EV_CROSS_M);
+    const reach = laneReach(lane, stop - frontS);
     plan = world.evYield = {
       id: ev.id,
       route,
@@ -311,8 +315,11 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     );
   });
   // (from a lane further out, across into the curb lane and over in it, as far as the stop leaves room for
-  // the lane changes; else over in the furthest lane it can reach)
-  const cross = lane.shift ? 0 : Math.max(0, Math.min(lane.lanes - 1, plan.reach ?? Infinity) - lane.index);
+  // the lane changes; else over in the furthest lane it can reach. Held short of the stop, as far as the run the
+  // pedestrian leaves has room for: a lane change aimed at the curb lane in the 5 m a child left stopped the car
+  // turned toward the kerb, astride the lane line)
+  const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? laneReach(lane, stop - frontS) : Infinity);
+  const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
   const across = cross * e.lane_width,
     curb = lane.shift || lane.index + cross >= lane.lanes - 1;
   let offset = across + pullOverOffset(e, e.lanes - 1, ego.spec.width, curb && !lane.shift && free);

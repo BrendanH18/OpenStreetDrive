@@ -93,7 +93,7 @@ for `v3` before any repeat was recorded.
   `stop95` on `e196`, mid-block, after which it drives on. The drive passes on all three (579.6 s,
   611.1 s, 611.1 s). The school bus fix changes nothing on this route.
 - A pull-over across lanes (the car in an inside lane) is not limited to the run a pedestrian leaves
-  it.
+  it. *Fixed 9 December* (ROADMAP 1.8, [regression](../../scripts/test_emergency_held_across.mjs)).
 - Once a car waiting to turn left has decided to clear the junction ahead of an oncoming emergency
   vehicle, it keeps that decision while it moves, even if it is held to a crawl as the vehicle closes.
   Rechecking it made the car flip between clearing and waiting in city snow `s1-7`.
