@@ -155,6 +155,11 @@ assert.deepEqual(
   actualOut.map((object) => order.indexOf(object)),
   expectedCulled.map((object) => order.indexOf(object)),
 );
+assert.deepEqual(
+  [actualOut.indexOf(farParent) >= 0, actualOut.indexOf(farChild) > actualOut.indexOf(farParent)],
+  [true, true],
+  "a culled mesh's children are still culled, after it",
+);
 assert.equal(actualVisited.includes(farParent) || actualVisited.includes(farChild), false);
 const expectedVisited = order.filter((object) => {
   if (expectedCulled.includes(object)) return false;
