@@ -262,7 +262,8 @@ export function crossingsAhead(map, pts, cum, front, spec, look = 80) {
 // track's envelope) between the envelope's near side and where the driver's rear would be clear of it
 // by ROOM_M (and its own length past that, for the vehicle's body), moving slower than QUEUE_MPS:
 // { vehicle, rear_m (its rear's distance past the envelope's far side, along the path) }, or null.
-export function roomBlocker(pts, cum, front, spec, x, vehicles, self = null) {
+// `sees(o)`, when given, is whether the driver sees `o` (checked last, as it costs most).
+export function roomBlocker(pts, cum, front, spec, x, vehicles, self = null, sees = null) {
   const far = front + x.exit_m - spec.length,
     need = far + spec.length + ROOM_M,
     near = front + x.entry_m;
@@ -279,7 +280,7 @@ export function roomBlocker(pts, cum, front, spec, x, vehicles, self = null) {
       continue;
     const across = Math.abs(wrap(o.psi - (q.heading ?? 0))) > SAME_WAY;
     if (across && !(q.s > near - (os.length || 4.5) && q.s < far)) continue;
-    if (!best || q.s < best.s) best = { vehicle: o, s: q.s };
+    if ((!best || q.s < best.s) && (!sees || sees(o))) best = { vehicle: o, s: q.s };
   }
   return best ? { vehicle: best.vehicle, rear_m: best.s - far } : null;
 }
@@ -527,8 +528,7 @@ export function crossingNotice(world) {
       text: `LEVEL CROSSING · ${name} ${at.on ? "CROSSING" : "COMING"} · STOP 5 M BACK`,
     };
   }
-  const visible = world.npcs.filter((n) => world.sees(ego, n));
-  return roomBlocker(ahead.pts, ahead.cum, ahead.front, ego.spec, x, visible, ego)
+  return roomBlocker(ahead.pts, ahead.cum, ahead.front, ego.spec, x, world.npcs, ego, (n) => world.sees(ego, n))
     ? { key: `${c.id}:room`, text: "LEVEL CROSSING · NO ROOM PAST THE TRACKS · WAIT SHORT OF THEM" }
     : null;
 }

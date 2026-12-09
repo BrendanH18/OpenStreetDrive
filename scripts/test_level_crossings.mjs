@@ -194,6 +194,48 @@ test("past the tracks: a vehicle stopped there with too little room behind it fo
   assert.ok(rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [carAt(10 + x.s + 2)]), "on the tracks");
 });
 
+test("the crossing room blocker checks sight only for a new best eligible vehicle", () => {
+  const [x] = rail.crossingsAhead(EDMONTON, lane228.pts, lane228.cum, 10, CAR);
+  const carAt = (s, v = 0) => {
+    const s0 = s - (CAR.length - CAR.rearOverhang),
+      p = pointAt(lane228.pts, lane228.cum, s0);
+    return new Vehicle(p[0], p[1], headingAt(lane228.pts, lane228.cum, s0), v);
+  };
+  const farSide = 10 + x.exit_m - CAR.length,
+    tail = (room, v = 0) => carAt(farSide + room + CAR.length, v),
+    moving = tail(0.5, rail.QUEUE_MPS),
+    nearer = tail(1.5),
+    farther = tail(3.5),
+    vehicles = [moving, nearer, farther];
+  let calls = 0,
+    movingCalls = 0;
+  const blocker = rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, vehicles, null, (o) => {
+    calls++;
+    if (o === moving) movingCalls++;
+    return true;
+  });
+  assert.equal(calls, 1);
+  assert.equal(movingCalls, 0);
+  assert.equal(blocker?.vehicle === nearer, true);
+  const visibleFarther = rail.roomBlocker(
+    lane228.pts,
+    lane228.cum,
+    10,
+    CAR,
+    x,
+    [nearer, farther],
+    null,
+    (o) => o !== nearer,
+  );
+  assert.equal(visibleFarther?.vehicle === farther, true);
+  assert.equal(
+    rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [nearer, farther], null, () => false),
+    null,
+  );
+  const withoutSight = rail.roomBlocker(lane228.pts, lane228.cum, 10, CAR, x, [nearer, farther]);
+  assert.equal(withoutSight?.vehicle === nearer, true);
+});
+
 // A free drive in Old Strathcona with the streetcar on: what each driver does at each crossing.
 function soak(seconds, { seed = 3, count = 30, trains = true } = {}) {
   const world = new World(EDMONTON, { seed }),
