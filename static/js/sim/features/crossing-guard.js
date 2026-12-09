@@ -201,15 +201,11 @@ export default {
   },
   target: {
     at: "afterSchoolBus",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, stopSpeedFor, holdSpeed }) {
       const cg = snap.crossing_guard;
       if (cg && (cg.wait || (cg.ready && cg.bumper_to_stop_m > 0))) {
         const room = cg.bumper_to_stop_m;
-        const vg = cg.wait
-          ? room < 1.0
-            ? 0
-            : stopSpeedFor(room - 0.5, decel)
-          : Math.max(READY_MIN_MPS, stopSpeedFor(room, decel));
+        const vg = cg.wait ? holdSpeed(room, decel) : Math.max(READY_MIN_MPS, stopSpeedFor(room, decel));
         if (vg < v) {
           v = vg;
           reasons.push(cg.wait ? "crossing guard holding up STOP" : "children waiting to cross with a crossing guard");

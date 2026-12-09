@@ -295,11 +295,11 @@ export default {
   },
   target: {
     at: "beforeMerge",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       const wz = snap.work_zone;
       if (wz?.wait) {
         const room = wz.bumper_to_stop_m;
-        const vw = room < 1.0 ? 0 : stopSpeedFor(room - 0.5, decel);
+        const vw = holdSpeed(room, decel);
         if (vw < v) {
           v = vw;
           reasons.push("flagger showing STOP");

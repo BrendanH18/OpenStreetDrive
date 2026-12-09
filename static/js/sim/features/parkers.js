@@ -131,12 +131,12 @@ export default {
   },
   target: {
     at: "beforeEmergency",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       // a car ahead parallel parking (sim/parkers.js): stop at its hold line, short of the room it reverses
       // into, until it is in
       const pa = snap.parking_ahead;
       if (pa?.wait) {
-        const vp = pa.bumper_to_stop_m < 1.0 ? 0 : stopSpeedFor(pa.bumper_to_stop_m - 0.5, decel);
+        const vp = holdSpeed(pa.bumper_to_stop_m, decel);
         if (vp < v) {
           v = vp;
           reasons.push("car parking ahead");

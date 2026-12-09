@@ -123,6 +123,7 @@ export default {
     run(snap, v, reasons, { decel, stopSpeedFor }) {
       const rr = snap.red_light_runner;
       if (rr?.wait) {
+        // Unlike holdSpeed, this aims at the line itself; wait_for_runner stops 0.5 m short of it.
         const vr = rr.bumper_to_stop_m < 0.5 ? 0 : stopSpeedFor(rr.bumper_to_stop_m, decel);
         if (vr < v) {
           v = vr;

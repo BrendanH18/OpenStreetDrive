@@ -135,10 +135,10 @@ export default {
   },
   target: {
     at: "driveways",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       const rv = snap.reversing_vehicle;
       if (rv?.wait) {
-        const vr = rv.bumper_to_stop_m < 1.0 ? 0 : stopSpeedFor(rv.bumper_to_stop_m - 0.5, decel);
+        const vr = holdSpeed(rv.bumper_to_stop_m, decel);
         if (vr < v) {
           v = vr;
           reasons.push("car backing out of a driveway");

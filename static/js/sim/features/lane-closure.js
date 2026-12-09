@@ -375,13 +375,13 @@ export default {
   },
   target: {
     at: "beforeParking",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       // a lane closure: in the closed lane, wait at the merge point for its turn; in the open lane, let the
       // one whose turn it is in
       const lz = snap.lane_closure;
       if (lz?.stop_s_route != null) {
         const room = lz.bumper_to_stop_m;
-        const vz = room < 1.0 ? 0 : stopSpeedFor(room - 0.5, decel);
+        const vz = holdSpeed(room, decel);
         if (vz < v) {
           v = vz;
           reasons.push(lz.wait ? "lane closed: wait your turn at the merge" : "lane closure: letting a car in");

@@ -133,10 +133,10 @@ export default {
   // Stop short of them until the last is off the road.
   target: {
     at: "streetHazards",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       const gc = snap.geese_crossing;
       if (gc?.wait) {
-        const vg = gc.bumper_to_stop_m < 1.0 ? 0 : stopSpeedFor(gc.bumper_to_stop_m - 0.5, decel);
+        const vg = holdSpeed(gc.bumper_to_stop_m, decel);
         if (vg < v) {
           v = vg;
           reasons.push("geese crossing");

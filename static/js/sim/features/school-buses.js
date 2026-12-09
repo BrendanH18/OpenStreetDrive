@@ -569,16 +569,11 @@ export default {
   // A school bus with its reds flashing: stop short of it; with its ambers, slow down, ready to.
   target: {
     at: "afterCrosswalk",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, stopSpeedFor, holdSpeed }) {
       const sb = snap.school_bus;
       if (sb && (sb.lights === "red" || sb.bumper_to_stop_m > 0)) {
         const room = sb.bumper_to_stop_m;
-        const vs =
-          sb.lights === "red"
-            ? room < 1.0
-              ? 0
-              : stopSpeedFor(room - 0.5, decel)
-            : Math.max(AMBER_MIN_MPS, stopSpeedFor(room, decel));
+        const vs = sb.lights === "red" ? holdSpeed(room, decel) : Math.max(AMBER_MIN_MPS, stopSpeedFor(room, decel));
         if (vs < v) {
           v = vs;
           reasons.push(sb.lights === "red" ? "school bus stopped, red lights flashing" : "school bus about to stop");

@@ -323,10 +323,10 @@ export default {
   detour: (snap) => snap.contraflow_cyclist?.detour,
   target: {
     at: "beforeRunner",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       const cf = snap.contraflow_cyclist;
       if (cf?.wait) {
-        const vc = cf.bumper_to_stop_m < 1.0 ? 0 : stopSpeedFor(cf.bumper_to_stop_m - 0.5, decel);
+        const vc = holdSpeed(cf.bumper_to_stop_m, decel);
         if (vc < v) {
           v = vc;
           reasons.push(

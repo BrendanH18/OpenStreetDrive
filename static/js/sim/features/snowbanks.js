@@ -207,10 +207,10 @@ export default {
   // speed through it, and to the creep up to a hidden corner.
   target: {
     at: "streetHazards",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       const nb = snap.snowbank?.narrowing;
       if (nb?.wait) {
-        const vn = nb.bumper_to_stop_m < 1.0 ? 0 : stopSpeedFor(nb.bumper_to_stop_m - 0.5, decel);
+        const vn = holdSpeed(nb.bumper_to_stop_m, decel);
         if (vn < v) {
           v = vn;
           reasons.push("oncoming car's turn between the snowbanks");
