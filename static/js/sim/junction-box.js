@@ -43,8 +43,9 @@ export const boxStart = (map, edgeId, centreS) => centreS - map.crossingHalfWidt
 // (its rear within STAY_M of it) and going its way, stopped or slower than QUEUE_MPS, with its rear
 // past the line and short of `far` + its length + ROOM_M (its rear, stopped behind the vehicle, clear
 // of the box), and the path within STAY_M of it (not just level with the path's end). `{ vehicle, rear_m }`
-// (how far past the box the vehicle's rear is), or null. `centre`: the junction, for skipping those far from it.
-export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, centre = null) {
+// (how far past the box the vehicle's rear is), or null. `centre`: the junction, for skipping those far from it;
+// `sees(o)`, when given, is whether the driver sees `o` (checked last, as it costs most).
+export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, centre = null, sees = null) {
   const need = far + spec.length + ROOM_M;
   let best = null;
   for (const o of vehicles) {
@@ -66,7 +67,7 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
     const q = projectPoint(pts, cum, [rearX, rearY], null);
     if (!q || q.s < line + PAST_LINE_M || q.s > need || q.distance > STAY_M + (os.width || 1.9) / 2) continue;
     if (Math.abs(wrap(o.psi - q.heading)) > SAME_WAY) continue;
-    if (!best || q.s < best.s) best = { vehicle: o, s: q.s };
+    if ((!best || q.s < best.s) && (!sees || sees(o))) best = { vehicle: o, s: q.s };
   }
   return best ? { vehicle: best.vehicle, rear_m: best.s - far } : null;
 }
@@ -131,8 +132,7 @@ export function boxNotice(world) {
   if (!p || p.distance > 4) return null;
   const box = routeBoxAhead(world.map, route, p.s + ego.spec.length - ego.spec.rearOverhang, ego.v);
   if (!box?.waits || world.light(box.c.control.id, box.c.edge, box.c.turn) === "red") return null;
-  const visible = world.npcs.filter((n) => world.sees(ego, n));
-  return boxBlocker(route.pts, route.cum, box.line, box.far, ego.spec, visible, ego)
+  return boxBlocker(route.pts, route.cum, box.line, box.far, ego.spec, world.npcs, ego, null, (n) => world.sees(ego, n))
     ? { key: `${box.c.control.id}:${Math.round(box.line)}`, text: "JUNCTION · NO ROOM PAST IT · WAIT AT THE LINE" }
     : null;
 }

@@ -120,6 +120,37 @@ test("the room past the box counts the gap a driver stops behind a car, and a ca
   );
 });
 
+test("the box blocker checks sight only for a new best eligible vehicle", () => {
+  const pts = [
+      [0, 0],
+      [60, 0],
+    ],
+    cum = [0, 60],
+    at = (rear, v = 0) => new Vehicle(rear + CAR.rearOverhang, 0, 0, v, CAR),
+    moving = at(25 + CAR.length + 0.5, box.QUEUE_MPS),
+    nearer = at(25 + CAR.length + 1.5),
+    farther = at(25 + CAR.length + 2.5),
+    vehicles = [moving, nearer, farther];
+  let calls = 0,
+    movingCalls = 0;
+  const blocker = box.boxBlocker(pts, cum, 10, 25, CAR, vehicles, null, null, (o) => {
+    calls++;
+    if (o === moving) movingCalls++;
+    return true;
+  });
+  assert.equal(calls, 1);
+  assert.equal(movingCalls, 0);
+  assert.equal(blocker?.vehicle === nearer, true);
+  const visibleFarther = box.boxBlocker(pts, cum, 10, 25, CAR, [nearer, farther], null, null, (o) => o !== nearer);
+  assert.equal(visibleFarther?.vehicle === farther, true);
+  assert.equal(
+    box.boxBlocker(pts, cum, 10, 25, CAR, [nearer, farther], null, null, () => false),
+    null,
+  );
+  const withoutSight = box.boxBlocker(pts, cum, 10, 25, CAR, [nearer, farther]);
+  assert.equal(withoutSight?.vehicle === nearer, true);
+});
+
 test("challenge: Mont-Royal Est at Saint-Denis on the green, a queue back from Rue Rivard to just past the junction", () => {
   const ctx = setupChallenge(MONTREAL, CHALLENGE),
     { world, scenario } = ctx;
