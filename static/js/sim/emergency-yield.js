@@ -110,6 +110,14 @@ export function parkedReach(world, want, run, { center = 0, tight = false, vMax 
   return Math.max(0, Math.min(want, here));
 }
 
+// How far right of its lane's centre a car held short has to be for a lane change to count as begun: past the 0.3 m
+// a pull-over within the lane aims at.
+const HELD_CROSSING_M = 0.5;
+
+// The furthest lane right (by index) a run of `run` m to the stop leaves room to change into: EV_STEER_M to steer
+// over and EV_CROSS_M for each lane crossed.
+const laneReach = (lane, run) => lane.index + Math.floor(Math.max(0, run - EV_STEER_M) / EV_CROSS_M);
+
 // An emergency vehicle calling on the car to give way (see EV_STOP_DECEL), or null: which one
 // (`kind`), where it comes from relative to the car, how far away it is and when it gets to the
 // car, whether the car can see it, and where the car stops (`stop_s_route`, front bumper) and how
@@ -211,7 +219,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     stop = Math.min(stop, route.length - 1);
     // (the furthest lane right the stop leaves room to change into: the curb lane, or short of a junction
     // perhaps only the one it is in)
-    const reach = lane.index + Math.floor(Math.max(0, stop - frontS - EV_STEER_M) / EV_CROSS_M);
+    const reach = laneReach(lane, stop - frontS);
     plan = world.evYield = {
       id: ev.id,
       route,
@@ -293,6 +301,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   if (held) plan.heldShort = true;
   else if (plan.heldShort) {
     plan.heldShort = false;
+    plan.heldLane = null;
     if (plan.stop - frontS < EV_STEER_M / 2) plan.tight = true;
   }
   // pulled over: into the parking lane where nothing is parked (nor waiting to pull out) from 10 m
@@ -311,8 +320,19 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     );
   });
   // (from a lane further out, across into the curb lane and over in it, as far as the stop leaves room for
-  // the lane changes; else over in the furthest lane it can reach)
-  const cross = lane.shift ? 0 : Math.max(0, Math.min(lane.lanes - 1, plan.reach ?? Infinity) - lane.index);
+  // the lane changes; else over in the furthest lane it can reach. Held short of the stop, as far as the run the
+  // pedestrian leaves has room for: a lane change aimed at the curb lane in the 5 m a child left stopped the car
+  // turned toward the kerb, astride the lane line. Worked out when the hold is taken up or moves, and kept while it
+  // stays where it is, as the call's reach is: the run shrinks as the car moves up. Once the car is on its way across
+  // (further right of its lane's centre than a pull-over within the lane takes it), a hold never takes back the reach
+  // it was crossing to, from the call or an earlier hold)
+  if (held && (!plan.heldLane || Math.abs(plan.heldLane.stop - stop) > STILL_RUN_M)) {
+    const reach = laneReach(lane, stop - frontS),
+      before = plan.heldLane ? plan.heldLane.reach : (plan.reach ?? Infinity);
+    plan.heldLane = { stop, reach: p.lateral - lane.center > HELD_CROSSING_M ? Math.max(reach, before) : reach };
+  }
+  const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? plan.heldLane.reach : Infinity);
+  const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
   const across = cross * e.lane_width,
     curb = lane.shift || lane.index + cross >= lane.lanes - 1;
   let offset = across + pullOverOffset(e, e.lanes - 1, ego.spec.width, curb && !lane.shift && free);

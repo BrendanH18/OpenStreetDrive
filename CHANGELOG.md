@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- A car in an inner lane, held short by a pedestrian while pulling over for an emergency vehicle,
+  pulls over within its own lane when the room the pedestrian leaves is too short to change lanes,
+  instead of steering for the kerb and stopping at an angle across the lane line. No benchmark,
+  soak or arena drive changes.
 - Parked cars are redrawn only on frames where a car parks, pulls out or is moved, instead of
   matching every parked car on the map against its drawing each frame. Nothing on screen changes.
 - Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).

@@ -155,6 +155,7 @@
     "test_emergency_cross_room.mjs": 1.41,
     "test_emergency_gap_progress.mjs": 0.38,
     "test_emergency_give_way_look.mjs": 0.15,
+    "test_emergency_held_across.mjs": 0.42,
     "test_emergency_held_pullover.mjs": 1.35,
     "test_emergency_junction_box.mjs": 0.1,
     "test_emergency_junction_clearance.mjs": 0.42,

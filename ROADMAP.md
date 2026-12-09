@@ -1,6 +1,6 @@
 # Roadmap
 
-Last reviewed: 2026-12-07 (model evidence round). Prior audit at
+Last reviewed: 2026-12-09 (Phase 7 exit; 1.8 pull-over across lanes). Prior audit at
 `3ca3178`, #99, [record](docs/validation/roadmap-audit-2026-11-20.md). This is the one place the
 plan lives. Update it when an item lands, when a priority changes, or when a decision under
 [Open decisions](#open-decisions) is made.
@@ -210,7 +210,7 @@ claimed before the exits it depends on.
 | [4](#phase-4-a-benchmark-that-separates-drivers) | Scores tell drivers apart | Two different models get measurably different scores for a stated reason | Met 20 Nov, on one run each |
 | [5](#phase-5-release-and-presentation) | The project presents what it is | 0.3.0 cut; README leads with results | Exited 20 Nov |
 | [6](#phase-6-grow-the-world-again) | New scenarios, under the admission rule | Each one passes the [checklist](#admission-rule-for-new-scenarios) | Open since Phase 3 exited; one at a time (see [order](#expansion-plan-from-20-november)) |
-| [7](#phase-7-results-that-hold-up) | Published results survive the simulator changing, and say how sure they are | A clean checkout verifies every published row on its declared tree, failures included; a repeated comparison reports its spread | 7.5 to 7.7 done 7 December |
+| [7](#phase-7-results-that-hold-up) | Published results survive the simulator changing, and say how sure they are | A clean checkout verifies every published row on its declared tree, failures included; a repeated comparison reports its spread | Exited 8 Dec |
 | [8](#phase-8-you-against-the-models) | "Take it yourself" meets the leaderboard | On the public demo, with no key, a visitor drives a challenge and sees their result beside Rules, Jev and Claude Haiku on the same drive | New |
 | [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | New |
 | [10](#phase-10-open-to-outside-drivers) | Someone else can bring a driver and a result | An outside driver goes from scaffold to a verified submission bundle offline in one documented path | Verified offline on all 62 drives |
@@ -400,8 +400,15 @@ issues and matched regressions across the saved dry city and feature-pair config
     challenges and road tests 62/62 with Rules and the cautious agent on both tracks. The references
     are rebaselined on suite `v3`
     ([record](docs/validation/city-traffic-faults-2026-12-05.md)).
-    Still open: a pull-over across lanes (the car in an inside lane) is not limited to the run a
-    pedestrian leaves it.
+    *Fixed 9 December:* a pull-over across lanes is limited to the run a pedestrian leaves the car.
+    Held short by a child after the call had given it room to change into the curb lane, the car
+    still aimed 4.7 m right in a run too short for a lane change, steered for the kerb and stopped
+    turned toward it, astride the lane line (33° with the child 5 m ahead, 59° and across both
+    lanes with them 7 m ahead). Held short, it now crosses only the lanes that run has room for and
+    otherwise pulls over within its own lane (`laneReach`, `sim/emergency-yield.js`;
+    [regression](scripts/test_emergency_held_across.mjs)). Every Kitsilano leg, the other eleven
+    maps and the hard slice are identical to their committed Rules runs, and the 62 challenges and
+    road tests are identical with Rules and the cautious agent on both tracks.
     Still open: a car waiting to turn left that has decided to clear the junction ahead of an oncoming
     emergency vehicle keeps that decision while moving, even held to a crawl as the vehicle closes
     (rechecking made it flip between clearing and waiting in city snow `s1-7`).
@@ -1015,6 +1022,10 @@ a repeated comparison reports its spread.
 *7 December:* every item is done and the repeated comparison reports its spread. The weekly replay
 job is what checks each published row on its declared tree; the exit is claimed when its next run
 shows the new tapes verified there.
+**Exited 8 December.** The weekly replay job's run on main
+([48166294935](https://github.com/BrendanH18/OpenStreetDrive/actions/runs/48166294935)) passed for all
+21 published tapes, and each of the eight 7 December tapes (three open-track runs and one guarded run
+of each model) played out all 62 drives as recorded.
 
 ## Phase 8: you against the models
 
