@@ -110,6 +110,10 @@ export function parkedReach(world, want, run, { center = 0, tight = false, vMax 
   return Math.max(0, Math.min(want, here));
 }
 
+// How far right of its lane's centre a car held short has to be for a lane change to count as begun: past the 0.3 m
+// a pull-over within the lane aims at.
+const HELD_CROSSING_M = 0.5;
+
 // The furthest lane right (by index) a run of `run` m to the stop leaves room to change into: EV_STEER_M to steer
 // over and EV_CROSS_M for each lane crossed.
 const laneReach = (lane, run) => lane.index + Math.floor(Math.max(0, run - EV_STEER_M) / EV_CROSS_M);
@@ -320,13 +324,12 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // pedestrian leaves has room for: a lane change aimed at the curb lane in the 5 m a child left stopped the car
   // turned toward the kerb, astride the lane line. Worked out when the hold is taken up and kept while it stays where
   // it is, as the call's reach is: the run shrinks as the car moves up, and a crossing begun must not be given up,
-  // nor when the hold moves further on, as when another pedestrian further ahead holds it)
+  // nor when the hold moves further on, as when another pedestrian further ahead holds it, once the car is already
+  // on its way across: further right of its lane's centre than a pull-over within the lane takes it)
   if (held && (!plan.heldLane || Math.abs(plan.heldLane.stop - stop) > STILL_RUN_M)) {
     const reach = laneReach(lane, stop - frontS);
-    plan.heldLane = {
-      stop,
-      reach: plan.heldLane && stop > plan.heldLane.stop ? Math.max(reach, plan.heldLane.reach) : reach,
-    };
+    const crossing = plan.heldLane && stop > plan.heldLane.stop && p.lateral - lane.center > HELD_CROSSING_M;
+    plan.heldLane = { stop, reach: crossing ? Math.max(reach, plan.heldLane.reach) : reach };
   }
   const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? plan.heldLane.reach : Infinity);
   const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
