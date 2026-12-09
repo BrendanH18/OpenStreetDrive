@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `scripts/shot.swift` exits 1 with the error when it can't write the screenshot, instead of
+  printing `saved` and exiting 0.
 - Parked cars are redrawn only on frames where a car parks, pulls out or is moved, instead of
   matching every parked car on the map against its drawing each frame. Nothing on screen changes.
 - Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).
