@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When the agent evaluation page cannot delete a saved run, it shows the browser's error instead of
+  always blaming unavailable storage, and the storage-usage line updates after a single delete.
 - Parked cars are redrawn only on frames where a car parks, pulls out or is moved, instead of
   matching every parked car on the map against its drawing each frame. Nothing on screen changes.
 - Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).
