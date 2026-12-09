@@ -181,16 +181,15 @@ export function laneSight(world, observer, lane, from, far) {
   const first = covers.length ? Math.min(...covers) : Infinity;
   let last = from;
   const samples = [];
-  for (let back = from; back <= far; back += SAMPLE_M) samples.push({ back, p: laneBack(lane, back) });
-  // One conservative pool preserves each sample's exact blocker order.
-  const pool = blockerPool(
-    world,
-    observer,
-    samples.map(({ p }) => p),
-  );
-  for (const { back, p } of samples) {
+  for (let back = from; back <= far && back < first; back += SAMPLE_M) samples.push(laneBack(lane, back));
+  let sampleIndex = 0,
+    pool = null;
+  for (let back = from; back <= far; back += SAMPLE_M) {
     if (back >= first) return null;
+    const p = samples[sampleIndex++];
     if (Math.hypot(p[0] - observer.x, p[1] - observer.y) > world.visibility.rangeAt(observer, ...p)) return null;
+    // One conservative pool preserves each sample's exact blocker order.
+    pool ??= blockerPool(world, observer, samples.slice(sampleIndex - 1));
     const by = hiderOf(observer, p[0], p[1], blockersFrom(pool, observer, p[0], p[1]));
     if (by) return { sight_m: Math.max(0, last), hidden_by: by.id, at: p, back };
     last = back;

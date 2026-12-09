@@ -246,6 +246,34 @@ await test("along a lane, a standing vehicle covers what is behind it, but one c
   assert.ok(T.laneSight(world, ego, lane, 6, 60), "a moving car covers nothing");
 });
 
+await test("laneSight skips blocker pooling when coverage or visibility ends the lane immediately", () => {
+  const map = junction(),
+    world = atStop(map),
+    lane = map.lane("s_in", 0),
+    covered = car("covered", HALF, -6, Math.PI / 2);
+  world.npcs.push(covered);
+  world.sees = () => true;
+  let nearQueries = 0;
+  const near = world.parked.near.bind(world.parked);
+  world.parked.near = (...args) => {
+    nearQueries++;
+    return near(...args);
+  };
+  assert.equal(T.laneSight(world, world.ego, lane, 6, 60), laneSightRef(world, world.ego, lane, 6, 60));
+  assert.equal(nearQueries, 0);
+
+  const outOfRange = atStop(map);
+  outOfRange.visibility.rangeAt = () => 0;
+  let rangeNearQueries = 0;
+  const rangeNear = outOfRange.parked.near.bind(outOfRange.parked);
+  outOfRange.parked.near = (...args) => {
+    rangeNearQueries++;
+    return rangeNear(...args);
+  };
+  assert.equal(T.laneSight(outOfRange, outOfRange.ego, lane, 6, 60), null);
+  assert.equal(rangeNearQueries, 0);
+});
+
 await test("laneSight's pooled blockers match per-sample blockers across seeded traffic", () => {
   let seed = 0x5eed1234;
   const random = () => {
