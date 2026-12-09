@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { costs, measuredTimes, plan, testFiles } from "./ci_shard.mjs";
-import { checkFiles, isMain, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import { annotate, checkFiles, isMain, readJson, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/node_checks.mjs [options] [FILE...]
   --jobs N         parallel workers (default: CPU count)
@@ -349,7 +349,7 @@ function safeLog(value) {
 }
 
 function workflowEscape(value, property = false) {
-  const message = String(value).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+  const message = annotate(value);
   return property ? message.replaceAll(":", "%3A").replaceAll(",", "%2C") : message;
 }
 

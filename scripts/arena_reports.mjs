@@ -6,6 +6,7 @@ import { csvText } from "../static/js/ui/export.js";
 import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
 import { EVALUATION_SCHEMA, HISTORY_ENGINE_VERSION } from "../static/js/lab/history.js";
 import { makeArenaPlan } from "../static/js/lab/arena-plan.js";
+import { annotate } from "./cli_tools.mjs";
 
 // "2/4": the second of four shards. Shards are 1-based and at most 64.
 export function parseShard(text) {
@@ -212,17 +213,16 @@ export function junitXml({ name, results, drifted = [] }) {
 // GitHub Actions workflow commands: an error for each failed drive, a warning for each replay that
 // drifted. Property and message text is escaped as the runner requires.
 export function annotationLines(results, drifted = [], title = "Arena") {
-  const data = (text) => String(text).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
-  const property = (text) => data(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
+  const property = (text) => annotate(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
   const lines = [];
   for (const r of results)
     if (!r.stopped && !r.pass)
       lines.push(
-        `::error title=${property(`${title}: ${r.challenge} failed`)}::${data(`${(r.failures ?? []).join(", ") || "failed"} (arrived=${r.arrived}, t=${r.time_s} s)`)}`,
+        `::error title=${property(`${title}: ${r.challenge} failed`)}::${annotate(`${(r.failures ?? []).join(", ") || "failed"} (arrived=${r.arrived}, t=${r.time_s} s)`)}`,
       );
   for (const id of drifted)
     lines.push(
-      `::warning title=${property(`${title}: ${id} drifted`)}::${data("The replay differs from the recording.")}`,
+      `::warning title=${property(`${title}: ${id} drifted`)}::${annotate("The replay differs from the recording.")}`,
     );
   return lines;
 }
