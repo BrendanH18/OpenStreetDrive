@@ -322,14 +322,14 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // (from a lane further out, across into the curb lane and over in it, as far as the stop leaves room for
   // the lane changes; else over in the furthest lane it can reach. Held short of the stop, as far as the run the
   // pedestrian leaves has room for: a lane change aimed at the curb lane in the 5 m a child left stopped the car
-  // turned toward the kerb, astride the lane line. Worked out when the hold is taken up and kept while it stays where
-  // it is, as the call's reach is: the run shrinks as the car moves up, and a crossing begun must not be given up,
-  // nor when the hold moves further on, as when another pedestrian further ahead holds it, once the car is already
-  // on its way across: further right of its lane's centre than a pull-over within the lane takes it)
+  // turned toward the kerb, astride the lane line. Worked out when the hold is taken up or moves, and kept while it
+  // stays where it is, as the call's reach is: the run shrinks as the car moves up. Once the car is on its way across
+  // (further right of its lane's centre than a pull-over within the lane takes it), a hold never takes back the reach
+  // it was crossing to, from the call or an earlier hold)
   if (held && (!plan.heldLane || Math.abs(plan.heldLane.stop - stop) > STILL_RUN_M)) {
-    const reach = laneReach(lane, stop - frontS);
-    const crossing = plan.heldLane && stop > plan.heldLane.stop && p.lateral - lane.center > HELD_CROSSING_M;
-    plan.heldLane = { stop, reach: crossing ? Math.max(reach, plan.heldLane.reach) : reach };
+    const reach = laneReach(lane, stop - frontS),
+      before = plan.heldLane ? plan.heldLane.reach : (plan.reach ?? Infinity);
+    plan.heldLane = { stop, reach: p.lateral - lane.center > HELD_CROSSING_M ? Math.max(reach, before) : reach };
   }
   const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? plan.heldLane.reach : Infinity);
   const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
