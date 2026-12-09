@@ -38,6 +38,7 @@ import { rng } from "../common.js";
 import { ROAD, G } from "./vehicle.js";
 import { cumulative, pointAt } from "../map/mapdata.js";
 import { approachSpeed, slowCap } from "./potholes.js";
+import { cachedAlong } from "./lane-hazards.js";
 
 // A patch's grip, from its own stream.
 export const MU_MIN = 0.1,
@@ -421,9 +422,7 @@ export class BlackIce {
 // The patches along a route (cached by route and placement): { patch, from, to } in route arc length,
 // in order: where the route's line is on each.
 const routeMarks = new WeakMap();
-function marksAlong(ice, route) {
-  const cached = routeMarks.get(route);
-  if (cached && cached.version === ice.version && cached.list === ice.list) return cached.marks;
+function buildPatchMarks(ice, route) {
   const marks = [],
     open = new Map();
   for (let s = 0; s <= route.length + 1e-6; s += 1) {
@@ -440,8 +439,10 @@ function marksAlong(ice, route) {
     open.get(p.id).to = Math.min(route.length, s + 0.5);
   }
   marks.sort((a, b) => a.from - b.from);
-  routeMarks.set(route, { version: ice.version, list: ice.list, marks });
   return marks;
+}
+function patchesAlong(ice, route) {
+  return cachedAlong(routeMarks, ice, route, buildPatchMarks);
 }
 // The bridges along a route (cached by route), in route arc length: { from, to, name }.
 const routeBridges = new WeakMap();
@@ -491,7 +492,7 @@ export function iceSensing(world, p, frontS) {
     v = Math.max(0, ego.v),
     see = seeRange(world),
     ahead = [];
-  for (const m of marksAlong(ice, route)) {
+  for (const m of patchesAlong(ice, route)) {
     if (m.to < s - 0.3) continue;
     const startsIn = m.from - frontS,
       on = s + wb >= m.from - 0.2;
@@ -549,7 +550,7 @@ export function iceTurn(world, frontS, distance) {
   const see = seeRange(world),
     wb = world.ego.spec.wheelbase;
   let out = null;
-  for (const m of marksAlong(ice, route)) {
+  for (const m of patchesAlong(ice, route)) {
     if (m.to < frontS - wb - 2 || m.from > frontS + distance) continue;
     if (m.from - frontS > see) continue;
     const pa = m.patch,
