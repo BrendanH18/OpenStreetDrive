@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Officer-directed junctions now apply the same waiting-on-own-side exemption from oncoming failed-to-yield audits as signal and stop junctions.
 - Parked cars are redrawn only on frames where a car parks, pulls out or is moved, instead of
   matching every parked car on the map against its drawing each frame. Nothing on screen changes.
 - Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).

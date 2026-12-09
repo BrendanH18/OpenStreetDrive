@@ -19,6 +19,7 @@ import { boxBlocker, routeBoxAhead } from "./junction-box.js";
 import { inspectParking } from "./parking-inspection.js";
 import { inspectWorld } from "./world-inspection.js";
 import { inspectCrowd } from "./crowd-inspection.js";
+import { junctionRecord } from "./junction-record.js";
 
 import {
   FEATURES,
@@ -136,6 +137,24 @@ const AUDIT_CROSSWALK_MOVING_MPS = 1;
 // street across) while traffic past it left no room for it beyond, and is then standing in it (slower than 1 m/s) while its light is
 // red, blocking the cross street's green. Counted once a visit.
 const AUDIT_BOX_MOVING_MPS = 1;
+
+function collisionFault(ego, n, egoCenterAhead, relHeading) {
+  // (reversing, the car is at fault for what it backs into)
+  const backedInto = ego.v < -0.3 && egoCenterAhead < 0;
+  // (or what a registered feature counts as one, a goose: the car is at fault for one it drives into)
+  return backedInto
+    ? "ego"
+    : n.kind === "pedestrian" || featureObstacle(n)?.likePedestrian
+      ? ego.v < 0.5
+        ? "other"
+        : "ego"
+      : ego.v < 0.5 || egoCenterAhead < -1
+        ? "other"
+        : egoCenterAhead > 0 && (relHeading < Math.PI / 4 || n.v < 0.5)
+          ? "ego"
+          : "shared";
+}
+
 export class World {
   // And the option of each registered feature (sim/features/index.js), with any option it reads beside
   // its own (hidden hazards' `stepOuts`, say).
@@ -494,20 +513,7 @@ export class World {
         const rel = this.ego.toLocal(cx, cy);
         const egoCenterAhead = rel.ahead - (this.ego.spec.length / 2 - this.ego.spec.rearOverhang);
         const relHeading = Math.abs(wrap(n.psi - this.ego.psi));
-        // (reversing, the car is at fault for what it backs into)
-        const backedInto = this.ego.v < -0.3 && egoCenterAhead < 0;
-        // (or what a registered feature counts as one, a goose: the car is at fault for one it drives into)
-        const fault = backedInto
-          ? "ego"
-          : n.kind === "pedestrian" || featureObstacle(n)?.likePedestrian
-            ? this.ego.v < 0.5
-              ? "other"
-              : "ego"
-            : this.ego.v < 0.5 || egoCenterAhead < -1
-              ? "other"
-              : egoCenterAhead > 0 && (relHeading < Math.PI / 4 || n.v < 0.5)
-                ? "ego"
-                : "shared";
+        const fault = collisionFault(this.ego, n, egoCenterAhead, relHeading);
         const atFault = fault === "ego";
         this.violations.collisions++;
         if (atFault) this.violations.collisions_at_fault++;
@@ -606,135 +612,10 @@ export class World {
         for (const audit of AUDIT_SIGNAL) audit(this, control, edge, rc, past, entered);
       if (entered && handled) this.giveWay = null;
       if (entered && !handled) {
-        if (control.type === "signal") {
-          const arrowAudit = signalAudit?.();
-          const inter = this.map.intersections.get(control.id);
-          const shows = inter?.plan?.advance
-            ? approachPhase(inter, rc ? rc.edge : edge.id, this.t)
-            : this.phase(control.id)[control.group];
-          // under a left arrow (green or turning yellow), which way it turns decides: judged once
-          // it is through the junction (auditArrow)
-          const arrow = shows === "arrow" || shows === "arrow_yellow";
-          const state = arrow ? "green" : movementSignal(shows, "straight");
-          // after a full stop, where turning right on red is allowed, which way it turns decides
-
-          // Preserve the signs in effect at entry if their schedule changes mid-turn.
-          const bannedExits = firstHookResult(SIGNED_EXITS, this, edge.id);
-          const extraTurn = firstHookResult(RED_TURN_MEMORY, this, edge, bannedExits);
-          const pending =
-            state === "red" &&
-            (this.map.rightOnRed || extraTurn) &&
-            !phaseBansRedTurns(inter) &&
-            inter &&
-            this.egoStop.controlId === control.id &&
-            this.egoStop.completed;
-          const signed = bannedExits ? { bannedExits } : {};
-          if (state === "red" && !pending) {
-            this.violations.red_lights_run++;
-            const event = { type: "red_light" };
-            for (const add of RED_LIGHT_EVENT) add(event, inter);
-            this.events.push(event);
-          }
-          this.arrowCheck =
-            arrow && inter
-              ? {
-                  id: control.id,
-                  centre: [inter.x, inter.y],
-                  approach: rc ? this.route.headingAt(rc.sRoute) : this.map.headingIn(edge.id),
-                  ...arrowAudit,
-                  ...signed,
-                  stopped: this.map.rightOnRed && this.egoStop.controlId === control.id && this.egoStop.completed,
-                }
-              : null;
-          // the approach's heading and, on a route, the street it turns into (without one, the
-          // street the car is heading into is the way it faces)
-          if (inter) {
-            const exit =
-              rc && rc.sJunction !== null ? this.route.headingAt(Math.min(this.route.length, rc.sJunction + 15)) : null;
-            const approach = rc ? this.route.headingAt(rc.sRoute) : this.map.headingIn(edge.id);
-            this.lastSignal = {
-              centre: [inter.x, inter.y],
-              nodes: this.map.junctionNodes(inter),
-              approaches: new Set(inter.approaches.map((a) => a.edge)),
-              edge: edge.id,
-              facing: approach + Math.PI,
-              exit,
-              counted: false,
-              ...(pending
-                ? {
-                    rightOnRed: {
-                      ...signed,
-                      ...extraTurn,
-                      edge: edge.id,
-                      approach,
-                      exit: exit ?? approach - Math.PI / 2,
-                      turned: false,
-                    },
-                  }
-                : {}),
-            };
-          }
-        } else if (control.type === "stop" && !this.egoStop.completed) {
-          this.violations.stop_signs_run++;
-          this.events.push({
-            type: "stop_sign",
-            ...Object.assign({}, ...CONTROL_EVENT.map((fields) => fields(control))),
-          });
-        } else if (
-          control.type === "yield" &&
-          ringBusy(this.map.roundabouts.get(control.roundabout), this.map.nodes.get(edge.to), this.npcs)
-        ) {
-          this.violations.failed_to_yield++;
-          this.events.push({ type: "failed_to_yield", to: "roundabout traffic" });
-        }
-        // A left turn at a stop sign, or at a junction without a sign or signal, yields to oncoming
-        // traffic as at a signal, and is checked the same way.
-        const turn = rc?.turn;
-        const unsigned = control.type === "stop" || control.type === "uncontrolled";
-        const node = unsigned && (!turn || turn === "left" || turn === "uturn") ? this.map.nodes.get(edge.to) : null;
-        if (unsigned) this.lastSignal = null;
-        if (node) {
-          const exit = Number.isFinite(rc?.sJunction)
-            ? this.route.headingAt(Math.min(this.route.length, rc.sJunction + 15))
-            : null;
-          const approach = rc ? this.route.headingAt(rc.sRoute) : this.map.headingIn(edge.id);
-          this.lastSignal = {
-            centre: [node.x, node.y],
-            nodes: new Set([edge.to]),
-            approaches: new Set(this.map.inn.get(edge.to) || []),
-            edge: edge.id,
-            facing: approach + Math.PI,
-            exit,
-            counted: false,
-            manualStop: !turn,
-          };
-        }
-        // giving way: at a two-way stop, or where its street has no sign and is not the major road
-        // (a stop standing in for a grouped junction gives way at that junction)
-        const junction = firstHookResult(PRIORITY_JUNCTION, this, control) || this.map.nodes.get(edge.to);
-        this.giveWay =
-          junction &&
-          ((control.type === "stop" && !control.all_way) ||
-            (control.type === "uncontrolled" && control.rule !== "major"))
-            ? {
-                node: junction.id ?? edge.to,
-                centre: [junction.x, junction.y],
-                edge: edge.id,
-                to: control.type === "stop" || control.rule === "minor" ? "through traffic" : "traffic from the right",
-                counted: false,
-                // the traffic on its way when the car crossed its line (not a car that pulls out from
-                // the curb, or turns into the street, after that: it must give way itself)
-                coming: new Set(
-                  this.npcs.filter(
-                    (n) =>
-                      n.path?.pts &&
-                      !n.pull &&
-                      (approachTo(this.map, n, junction.id ?? edge.to) ||
-                        Math.hypot(n.x - junction.x, n.y - junction.y) < AUDIT_BOX_M),
-                  ),
-                ),
-              }
-            : null;
+        if (control.type === "signal") this.auditSignalEntry(control, edge, rc, signalAudit);
+        else this.auditStopOrYieldEntry(control, edge);
+        this.noteUnsignedTurn(control, edge, rc);
+        this.noteGiveWay(control, edge);
       }
       // (keyed on the stop itself: with or without a route, it is the same line)
       if (this.allWayCounted !== control.id) this.allWayCounted = null;
@@ -791,6 +672,141 @@ export class World {
     for (const audit of AUDIT_LATE) audit(this);
     // (and last, destination parking's: sim/features/destination-parking.js)
     for (const audit of AUDIT_DESTINATION) audit(this);
+  }
+
+  // Judges signal entry, red lights, arrows and right turns on red.
+  auditSignalEntry(control, edge, rc, signalAudit) {
+    const arrowAudit = signalAudit?.();
+    const inter = this.map.intersections.get(control.id);
+    const shows = inter?.plan?.advance
+      ? approachPhase(inter, rc ? rc.edge : edge.id, this.t)
+      : this.phase(control.id)[control.group];
+    // under a left arrow (green or turning yellow), which way it turns decides: judged once
+    // it is through the junction (auditArrow)
+    const arrow = shows === "arrow" || shows === "arrow_yellow";
+    const state = arrow ? "green" : movementSignal(shows, "straight");
+    // after a full stop, where turning right on red is allowed, which way it turns decides
+
+    // Preserve the signs in effect at entry if their schedule changes mid-turn.
+    const bannedExits = firstHookResult(SIGNED_EXITS, this, edge.id);
+    const extraTurn = firstHookResult(RED_TURN_MEMORY, this, edge, bannedExits);
+    const pending =
+      state === "red" &&
+      (this.map.rightOnRed || extraTurn) &&
+      !phaseBansRedTurns(inter) &&
+      inter &&
+      this.egoStop.controlId === control.id &&
+      this.egoStop.completed;
+    const signed = bannedExits ? { bannedExits } : {};
+    if (state === "red" && !pending) {
+      this.violations.red_lights_run++;
+      const event = { type: "red_light" };
+      for (const add of RED_LIGHT_EVENT) add(event, inter);
+      this.events.push(event);
+    }
+    this.arrowCheck =
+      arrow && inter
+        ? {
+            id: control.id,
+            centre: [inter.x, inter.y],
+            approach: rc ? this.route.headingAt(rc.sRoute) : this.map.headingIn(edge.id),
+            ...arrowAudit,
+            ...signed,
+            stopped: this.map.rightOnRed && this.egoStop.controlId === control.id && this.egoStop.completed,
+          }
+        : null;
+    if (inter)
+      this.lastSignal = junctionRecord(
+        this,
+        {
+          centre: [inter.x, inter.y],
+          nodes: this.map.junctionNodes(inter),
+          approaches: new Set(inter.approaches.map((a) => a.edge)),
+          edge,
+          rc,
+        },
+        ({ approach, exit }) =>
+          pending
+            ? {
+                rightOnRed: {
+                  ...signed,
+                  ...extraTurn,
+                  edge: edge.id,
+                  approach,
+                  exit: exit ?? approach - Math.PI / 2,
+                  turned: false,
+                },
+              }
+            : {},
+      );
+  }
+
+  // Judges incomplete stops and yielding at roundabouts.
+  auditStopOrYieldEntry(control, edge) {
+    if (control.type === "stop" && !this.egoStop.completed) {
+      this.violations.stop_signs_run++;
+      this.events.push({
+        type: "stop_sign",
+        ...Object.assign({}, ...CONTROL_EVENT.map((fields) => fields(control))),
+      });
+    } else if (
+      control.type === "yield" &&
+      ringBusy(this.map.roundabouts.get(control.roundabout), this.map.nodes.get(edge.to), this.npcs)
+    ) {
+      this.violations.failed_to_yield++;
+      this.events.push({ type: "failed_to_yield", to: "roundabout traffic" });
+    }
+  }
+
+  // Records the approach and the traffic owed at an unsigned or stop-controlled turn.
+  noteUnsignedTurn(control, edge, rc) {
+    // A left turn at a stop sign, or at a junction without a sign or signal, yields to oncoming
+    // traffic as at a signal, and is checked the same way.
+    const turn = rc?.turn;
+    const unsigned = control.type === "stop" || control.type === "uncontrolled";
+    const node = unsigned && (!turn || turn === "left" || turn === "uturn") ? this.map.nodes.get(edge.to) : null;
+    if (unsigned) this.lastSignal = null;
+    if (node)
+      this.lastSignal = junctionRecord(
+        this,
+        {
+          centre: [node.x, node.y],
+          nodes: new Set([edge.to]),
+          approaches: new Set(this.map.inn.get(edge.to) || []),
+          edge,
+          rc,
+        },
+        () => ({ manualStop: !turn }),
+      );
+  }
+
+  // Records the traffic owed at a two-way stop or minor uncontrolled junction.
+  noteGiveWay(control, edge) {
+    // giving way: at a two-way stop, or where its street has no sign and is not the major road
+    // (a stop standing in for a grouped junction gives way at that junction)
+    const junction = firstHookResult(PRIORITY_JUNCTION, this, control) || this.map.nodes.get(edge.to);
+    this.giveWay =
+      junction &&
+      ((control.type === "stop" && !control.all_way) || (control.type === "uncontrolled" && control.rule !== "major"))
+        ? {
+            node: junction.id ?? edge.to,
+            centre: [junction.x, junction.y],
+            edge: edge.id,
+            to: control.type === "stop" || control.rule === "minor" ? "through traffic" : "traffic from the right",
+            counted: false,
+            // the traffic on its way when the car crossed its line (not a car that pulls out from
+            // the curb, or turns into the street, after that: it must give way itself)
+            coming: new Set(
+              this.npcs.filter(
+                (n) =>
+                  n.path?.pts &&
+                  !n.pull &&
+                  (approachTo(this.map, n, junction.id ?? edge.to) ||
+                    Math.hypot(n.x - junction.x, n.y - junction.y) < AUDIT_BOX_M),
+              ),
+            ),
+          }
+        : null;
   }
 
   // Through a junction on a left arrow: anything but a left turn (heading more than 45 deg left of
