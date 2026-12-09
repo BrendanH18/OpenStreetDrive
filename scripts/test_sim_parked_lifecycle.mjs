@@ -51,8 +51,11 @@ test("Derive just the unspecified reservation endpoint from the owner's dimensio
 test("Keep a duplicate parked-car add from creating a second obstacle or renderer event", () => {
   const parked = newParking();
   const car = carAt("duplicate");
+  assert.equal(parked.revision, 0);
   parked.add(car);
+  assert.equal(parked.revision, 1);
   parked.add(car);
+  assert.equal(parked.revision, 1);
   assert.equal(parked.near(0, 0, 10).length, 1);
   assert.equal(parked.list.length, 1);
   assert.equal(parked.added.length, 1);
@@ -65,7 +68,11 @@ test("Preserve a replacement bay occupant when removing the previous car", () =>
   const second = Object.assign(carAt("new"), { slot });
   parked.add(first);
   parked.add(second);
+  assert.equal(parked.revision, 2);
   assert.equal(parked.remove(first), true);
+  assert.equal(parked.revision, 3);
+  assert.equal(parked.remove(first), false);
+  assert.equal(parked.revision, 3);
   assert.equal(slot.occupant?.id, "new");
 });
 
@@ -88,7 +95,9 @@ test("Prune the abandoned cell when a parked car crosses the spatial grid bounda
   const parked = newParking();
   const car = carAt("moved", -30);
   parked.add(car);
+  assert.equal(parked.revision, 1);
   parked.move(car, 50, 0);
+  assert.equal(parked.revision, 2);
   assert.equal(parked.grid.size, 1);
   assert.equal(parked.near(-30, 0, 10).length, 0);
   assert.equal(parked.near(50, 0, 10)[0]?.id, "moved");
@@ -98,6 +107,7 @@ test("Keep an attempted move of an unparked car from creating a ghost obstacle",
   const parked = newParking();
   const car = carAt("unknown");
   parked.move(car, 40, 0);
+  assert.equal(parked.revision, 0);
   assert.equal(car.x, 0);
   assert.equal(parked.near(40, 0, 10).length, 0);
 });

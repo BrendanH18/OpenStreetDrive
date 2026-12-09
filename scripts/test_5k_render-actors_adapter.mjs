@@ -101,6 +101,7 @@ function sample() {
       list,
       added: list.slice(),
       removed: [],
+      revision: 0,
       activeDoors: [{ id: "open", owner: base, x: 23, y: -3.7, psi: 0.5 }],
     },
     crowd: {
@@ -360,6 +361,7 @@ test("moving, parking again and reinstating an earlier bay preserve one drawing"
   const sameIdElsewhere = pose(original.id, { x: 65 });
   world.parked.list.push(sameIdElsewhere);
   world.parked.added.push(sameIdElsewhere, sameIdElsewhere);
+  world.parked.revision++;
   actors.sync();
   mesh.getMatrixAt(i, m);
   assert.equal(m.elements[0], 0);
@@ -371,6 +373,7 @@ test("moving, parking again and reinstating an earlier bay preserve one drawing"
   world.parked.list.pop();
   world.parked.list.unshift({ ...original });
   world.parked.removed.push(original);
+  world.parked.revision++;
   const transient = at()[0].userData.pool.geometry;
   let retired = 0;
   transient.addEventListener("dispose", () => retired++);
@@ -384,6 +387,27 @@ test("moving, parking again and reinstating an earlier bay preserve one drawing"
   assert.equal(world.parked.removed.length, 2);
 });
 
+test("parked cars reconcile only when the parked revision changes", () => {
+  const { view, world, fleet } = sample();
+  const original = world.parked.list[0];
+  const actors = mountActorViews(view, world, fleet);
+  const { mesh, i } = view.scene.children.find((node) => node.userData.instances).userData.instances.get(original)[0];
+  const matrix = new THREE.Matrix4();
+  const at = () => view.scene.children.filter((node) => node.userData.style && node.position.x === 65);
+
+  world.parked.list[0] = pose(original.id, { x: 65 });
+  actors.sync();
+  mesh.getMatrixAt(i, matrix);
+  assert.equal(matrix.elements[12], original.x);
+  assert.equal(at().length, 0);
+
+  world.parked.revision++;
+  actors.sync();
+  mesh.getMatrixAt(i, matrix);
+  assert.equal(matrix.elements[0], 0);
+  assert.equal(at().length, 1);
+});
+
 test("a traffic car that finishes parking has unlit rear lamps", () => {
   const { view, world, fleet } = sample();
   const car = pose("parker", { x: 70 });
@@ -393,6 +417,7 @@ test("a traffic car that finishes parking has unlit rear lamps", () => {
   car.v = 0;
   world.parked.list.push(car);
   world.parked.added.push(car);
+  world.parked.revision++;
   actors.sync();
   const mesh = view.scene.children.find((node) => node.userData.style && node.position.x === car.x);
   assert.equal(mesh.userData.tail.emissiveIntensity, 0);
