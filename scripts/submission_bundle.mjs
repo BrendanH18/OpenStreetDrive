@@ -1,7 +1,7 @@
 // Submission files contain recorded data only. Replay never loads a submitted agent module.
 import { canonicalJson, RECORDING_FORMAT } from "../static/js/brain/recording.js";
 import { jsonDifferences } from "./cli_tools.mjs";
-import { isArenaSet, isFingerprint, isId, isRecord, isTrack } from "./recording_artifacts.mjs";
+import { authoredDriveMismatch, isArenaSet, isFingerprint, isId, isRecord, isTrack } from "./recording_artifacts.mjs";
 import { ARENA_SETS, parseArenaTape } from "./arena_tape.mjs";
 import { suiteDefinition } from "./canonical_suite.mjs";
 import { runCost } from "./run_manifest.mjs";
@@ -96,17 +96,13 @@ export function preflightSubmission(bundle) {
     const authored = manifest.suite.drives[id];
     if (drive.stopped || recorded.stopped || drive.simulation_error || recorded.simulation_error)
       throw new Error(`Drive ${id} stopped or encountered a simulation error.`);
-    if (
-      !isRecord(authored) ||
-      !Object.hasOwn(manifest.maps, authored.map) ||
-      drive.map !== authored.map ||
-      recorded.map !== authored.map
-    )
+    const differs = (field) =>
+      [drive, recorded].some((result) => authoredDriveMismatch(result, authored, { fields: [field], strict: true }));
+    if (!isRecord(authored) || !Object.hasOwn(manifest.maps, authored.map) || differs("map"))
       throw new Error(`Drive ${id} disagrees with its authored map.`);
-    if (!Number.isSafeInteger(authored.seed) || drive.seed !== authored.seed || recorded.seed !== authored.seed)
+    if (!Number.isSafeInteger(authored.seed) || differs("seed"))
       throw new Error(`Drive ${id} disagrees with its authored seed.`);
-    if (drive.version !== authored.version || recorded.version !== authored.version)
-      throw new Error(`Drive ${id} disagrees with its authored version.`);
+    if (differs("version")) throw new Error(`Drive ${id} disagrees with its authored version.`);
     if ((drive.track ?? "guarded") !== manifest.track) throw new Error(`Drive ${id} disagrees with its report track.`);
     if (recorded.mode !== "lockstep") throw new Error(`Drive ${id} must have been recorded in lockstep.`);
     if (!isFingerprint(recorded.result_sha)) throw new Error(`Drive ${id} is missing a valid result fingerprint.`);

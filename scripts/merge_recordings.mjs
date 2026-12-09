@@ -19,6 +19,7 @@ import { canonicalJson, ModelRecording } from "../static/js/brain/recording.js";
 import { sameArenaTrack } from "./arena_tape.mjs";
 import { arenaSuiteVersion, mergeDefinition } from "./canonical_suite.mjs";
 import {
+  authoredDriveMismatch,
   isArenaSet,
   isDateTime,
   isId,
@@ -165,13 +166,7 @@ recordings.forEach((r, i) => {
     if (
       result.challenge !== id ||
       !r.header.arena.ids.includes(id) ||
-      (r.header.manifest &&
-        (!authored ||
-          result.map !== authored.map ||
-          result.seed !== authored.seed ||
-          (authored.version !== undefined && result.version !== authored.version) ||
-          (authored.weather !== undefined && result.weather !== authored.weather) ||
-          (authored.time !== undefined && result.time !== authored.time)))
+      (r.header.manifest && (!authored || authoredDriveMismatch(result, authored) !== null))
     )
       fail(`${parts[i]} has a result for ${id} that disagrees with its authored drive.`);
     merged.results[id] = result;
