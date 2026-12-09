@@ -60,6 +60,51 @@ export function blockersNear(world, observer, x, y, skip = null) {
   return out;
 }
 
+function blockerPool(world, observer, points) {
+  if (!points.length) return { npcs: [], parked: [] };
+  let x0 = observer.x,
+    x1 = observer.x,
+    y0 = observer.y,
+    y1 = observer.y;
+  for (const [x, y] of points) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+  }
+  const npcs = [];
+  for (const v of world.npcs) {
+    if (v === observer || v.kind === "bike" || v.kind === "pedestrian" || v.parked) continue;
+    const m = Math.max(5, v.spec?.length || 0);
+    if (v.x > x0 - m && v.x < x1 + m && v.y > y0 - m && v.y < y1 + m) npcs.push({ v, m });
+  }
+  const cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2;
+  let radius = 0;
+  for (const [x, y] of points) {
+    const mx = (observer.x + x) / 2,
+      my = (observer.y + y) / 2,
+      r = Math.hypot(x - observer.x, y - observer.y) / 2 + 8;
+    radius = Math.max(radius, Math.hypot(mx - cx, my - cy) + r);
+  }
+  const parked = world.parked.near(cx, cy, radius + 1).filter(standsInRoad);
+  return { npcs, parked };
+}
+
+function blockersFrom(pool, observer, x, y) {
+  const x0 = Math.min(observer.x, x),
+    x1 = Math.max(observer.x, x),
+    y0 = Math.min(observer.y, y),
+    y1 = Math.max(observer.y, y);
+  const out = [];
+  for (const { v, m } of pool.npcs) if (v.x > x0 - m && v.x < x1 + m && v.y > y0 - m && v.y < y1 + m) out.push(v);
+  const mx = (observer.x + x) / 2,
+    my = (observer.y + y) / 2,
+    r = Math.hypot(x - observer.x, y - observer.y) / 2 + 8;
+  for (const c of pool.parked) if ((c.center[0] - mx) ** 2 + (c.center[1] - my) ** 2 <= r * r) out.push(c);
+  return out;
+}
+
 // The first of `bodies` that hides the point (x, y) from `observer`, or null.
 function hiderOf(observer, x, y, bodies) {
   for (const v of bodies) if (segmentHitsBox([observer.x, observer.y], [x, y], v.obb())) return v;
@@ -135,11 +180,18 @@ export function laneSight(world, observer, lane, from, far) {
   }
   const first = covers.length ? Math.min(...covers) : Infinity;
   let last = from;
-  for (let back = from; back <= far; back += SAMPLE_M) {
+  const samples = [];
+  for (let back = from; back <= far; back += SAMPLE_M) samples.push({ back, p: laneBack(lane, back) });
+  // One conservative pool preserves each sample's exact blocker order.
+  const pool = blockerPool(
+    world,
+    observer,
+    samples.map(({ p }) => p),
+  );
+  for (const { back, p } of samples) {
     if (back >= first) return null;
-    const p = laneBack(lane, back);
     if (Math.hypot(p[0] - observer.x, p[1] - observer.y) > world.visibility.rangeAt(observer, ...p)) return null;
-    const by = hiderOf(observer, p[0], p[1], blockersNear(world, observer, p[0], p[1]));
+    const by = hiderOf(observer, p[0], p[1], blockersFrom(pool, observer, p[0], p[1]));
     if (by) return { sight_m: Math.max(0, last), hidden_by: by.id, at: p, back };
     last = back;
   }
