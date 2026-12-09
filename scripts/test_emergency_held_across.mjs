@@ -182,6 +182,25 @@ for (const child of [2, 3.5, 5, 7]) {
 }
 console.log("✓ held short by a child too close to change lanes, the car is offered a pull-over within its lane");
 
+{
+  // Held with just room enough to change lanes (a run of 20.5 m to the stop short of the child, 8 m to steer and
+  // 12 m a lane), the car aims across into the curb lane and keeps to that as it moves up toward the child: the run
+  // shrinking below the threshold must not take back a crossing already begun.
+  const { world } = setup({ child: 22.5 });
+  const first = pullOver(world).snap.emergency;
+  assert.equal(first.held, true, "held short of the child");
+  assert.equal(first.offset_m > 3, true, `across into the curb lane (${first.offset_m.toFixed(2)} m)`);
+  world.ego.x += 1;
+  const then = pullOver(world).snap.emergency;
+  assert.equal(then.held, true);
+  assert.equal(
+    Math.abs(then.offset_m - first.offset_m) < 1e-9,
+    true,
+    `still across into the curb lane 1 m on (${then.offset_m.toFixed(2)} m)`,
+  );
+}
+console.log("✓ held with room for one lane change, the car keeps to it as it moves up toward the child");
+
 for (const child of [5, 7]) {
   // Closed loop: the car pulls right in its lane short of the child, square to it rather than across the lane line,
   // and yields as the ambulance draws level. (Before, it steered for the curb lane in a run too short for that and

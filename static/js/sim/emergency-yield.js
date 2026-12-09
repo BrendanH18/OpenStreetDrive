@@ -297,6 +297,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   if (held) plan.heldShort = true;
   else if (plan.heldShort) {
     plan.heldShort = false;
+    plan.heldLane = null;
     if (plan.stop - frontS < EV_STEER_M / 2) plan.tight = true;
   }
   // pulled over: into the parking lane where nothing is parked (nor waiting to pull out) from 10 m
@@ -317,8 +318,11 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // (from a lane further out, across into the curb lane and over in it, as far as the stop leaves room for
   // the lane changes; else over in the furthest lane it can reach. Held short of the stop, as far as the run the
   // pedestrian leaves has room for: a lane change aimed at the curb lane in the 5 m a child left stopped the car
-  // turned toward the kerb, astride the lane line)
-  const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? laneReach(lane, stop - frontS) : Infinity);
+  // turned toward the kerb, astride the lane line. Worked out when the hold is taken up and kept while it stays where
+  // it is, as the call's reach is: the run shrinks as the car moves up, and a crossing begun must not be given up)
+  if (held && (!plan.heldLane || Math.abs(plan.heldLane.stop - stop) > STILL_RUN_M))
+    plan.heldLane = { stop, reach: laneReach(lane, stop - frontS) };
+  const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? plan.heldLane.reach : Infinity);
   const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
   const across = cross * e.lane_width,
     curb = lane.shift || lane.index + cross >= lane.lanes - 1;
