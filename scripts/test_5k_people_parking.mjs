@@ -229,6 +229,25 @@ assert.equal(
   populated.slots.some((bay) => bay.edge === edge.id),
   true,
 );
+for (const id of corner.edges.keys()) {
+  const indexed = populated.rightKerbSlots(id),
+    filtered = populated.slots.filter((slot) => slot.edge === id && slot.curb === "right");
+  assert.equal(indexed.length === filtered.length, true, "the right-kerb index matches the slots filter");
+  for (let i = 0; i < filtered.length; i++)
+    assert.equal(indexed[i] === filtered[i], true, "the right-kerb index preserves slot identity and order");
+}
+assert.equal(populated.rightKerbSlots("__unknown_edge__").length, 0);
+const indexedEdge = populated.slots.find((bay) => bay.curb === "right").edge,
+  leftSlot = { edge: indexedEdge, curb: "left" };
+populated.slots.push(leftSlot);
+assert.equal(populated.rightKerbSlots(indexedEdge).includes(leftSlot), false, "left-kerb slots are not indexed");
+const addedSlot = { edge: indexedEdge, curb: "right" };
+populated.slots.push(addedSlot);
+assert.equal(
+  populated.rightKerbSlots(indexedEdge).includes(addedSlot),
+  true,
+  "the index rebuilds when slots are added",
+);
 const planning = { map: zoning, ego: car, parked: { slots: [{ ...slot, curb: "right" }] }, obstaclesNear: () => [] };
 const bay = planning.parked.slots[0];
 reserveSlot(null, bay, rival, { sFrom: 16, sTo: 22 });

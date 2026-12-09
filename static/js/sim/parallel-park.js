@@ -253,6 +253,12 @@ function subtract(spans, cut) {
   return out;
 }
 
+// Edge `id`'s right-kerb slots, or every slot for a world whose `parked` has no index (test stand-ins).
+function kerbSlots(world, id) {
+  const parked = world.parked;
+  return typeof parked.rightKerbSlots === "function" ? parked.rightKerbSlots(id) : parked.slots;
+}
+
 // What stands in edge `e`'s right parking lane between `a` and `b` (its own `s`): anything not moving
 // whose body reaches into it, and spaces another driver has reserved to park in, as [from, to, inner]
 // (`inner`: how far right of the street's centre line its side nearest the traffic lane is).
@@ -287,7 +293,7 @@ function taken(world, e, a, b) {
     }
     if (wMax > inner && wMin < kerb + 1 && s1 > a - 1 && s0 < b + 1) out.push([s0, s1, wMin]);
   }
-  for (const slot of world.parked.slots) {
+  for (const slot of kerbSlots(world, e.id)) {
     if (slot.edge !== e.id || slot.curb !== "right" || !slot.reserved || slot.reserved?.owner === world.ego) continue;
     out.push([slot.reserved.sFrom, slot.reserved.sTo, kerb - e.parking[1] + LANE_SIDE_M]);
   }
@@ -405,7 +411,7 @@ function planSpace(world, route, e, a, b, spec, spans, anywhere = false) {
   )
     return null;
   // the space's slots, to reserve
-  const slots = world.parked.slots.filter((slot) => {
+  const slots = kerbSlots(world, e.id).filter((slot) => {
     if (slot.edge !== e.id || slot.curb !== "right") return false;
     const u = projectPoint(e.pts, e.cum, [slot.x, slot.y]).s;
     return u > a - 3 && u < b + 1;
