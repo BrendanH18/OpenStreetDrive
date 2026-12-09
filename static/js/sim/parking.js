@@ -17,6 +17,7 @@ const CELL = PARKED_CELL_M;
 const OPEN_DOOR_S = 6;
 const RESERVATION_GAP_M = 0.5;
 const PARKED_REAR_AXLE_OFFSET = CAR.length / 2 - CAR.rearOverhang;
+const NO_SLOTS = Object.freeze([]);
 // On the inside of a bend a straight car body leaves the curve: its ends reach out of the parking lane
 // into the travel lane. A bay whose car would reach further in than this is not a bay.
 const BEND_INTRUSION_M = 0.3;
@@ -135,12 +136,29 @@ export class ParkedCars {
     this.removed = []; // the newest pulled out (noteChange)
     this.added = [];
     this.slots = [];
+    this.kerbIndex = null;
     this.activeDoors = [];
     this.random = rng(seed * 65537 + 23);
     this.nextDoor = 8 + this.random() * 10;
     this.zones = zones;
     if (density > 0) this.spawn(seed, density);
     this.added.length = 0;
+  }
+
+  // The right-kerb slots of edge `id`, in `slots` order. The index is rebuilt when `slots` is replaced or changes length.
+  rightKerbSlots(id) {
+    const idx = this.kerbIndex;
+    if (!idx || idx.slots !== this.slots || idx.length !== this.slots.length) {
+      const byEdge = new Map();
+      for (const slot of this.slots) {
+        if (slot.curb !== "right") continue;
+        const list = byEdge.get(slot.edge);
+        if (list) list.push(slot);
+        else byEdge.set(slot.edge, [slot]);
+      }
+      this.kerbIndex = { slots: this.slots, length: this.slots.length, byEdge };
+    }
+    return this.kerbIndex.byEdge.get(id) ?? NO_SLOTS;
   }
 
   spawn(seed, density) {
