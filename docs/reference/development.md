@@ -41,7 +41,12 @@ arena workflow. Install the browser once with
 `uv run --with playwright python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
 to use an existing browser. Use `--url http://localhost:PORT` for a different application port.
 The Arena check takes the full page URL including `/arena`. The main browser check's `--group ui`
-runs just driving controls and startup recovery. The opt-in commands below check Low, High and Ultra
+runs just driving controls and startup recovery. Its `--group demo` needs no server: it builds the
+static demo with `scripts/build_demo.py`, serves it under `/OpenStreetDrive/` as GitHub Pages does and
+checks [Phase 8's exit](../../ROADMAP.md#phase-8-you-against-the-models) there (a challenge picked in
+Drive Lab and driven by hand, its report beside Rules, Jev and Claude Haiku, and every gallery replay
+playing), failing on any page error, failed request or request outside the demo; CI runs it in the
+browser job ([record](../validation/phase-8-exit-2026-12-10.md)). The opt-in commands below check Low, High and Ultra
 in dry weather, rain, fog and snow on Boat.
 
 - `scripts/test_browser_pages.py --group render-matrix` runs renderer assertions.

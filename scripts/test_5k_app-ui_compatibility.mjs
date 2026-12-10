@@ -4,8 +4,9 @@ import { filterMaps } from "../static/js/ui/explorer.js";
 import { describe, freeDriveSwitchList } from "../static/js/ui/hud.js";
 import { clampLook } from "../static/js/ui/photo-mode.js";
 
-const repositoryUrl = new URL("../", import.meta.url);
-assert.equal(appUrl("/bench"), new URL("bench", repositoryUrl).href);
+// (the folder above js/: static/ here, the site root locally and /OpenStreetDrive/ on the demo)
+const appRoot = new URL("../static/", import.meta.url);
+assert.equal(appUrl("/bench"), new URL("bench", appRoot).href);
 assert.equal(new URL(appUrl("bench", { bbox: "1,2,3,4" })).searchParams.get("bbox"), "1,2,3,4");
 assert.equal(new URL(appUrl("", { challenge: "left & right" })).searchParams.get("challenge"), "left & right");
 assert.equal(new URL(appUrl("results")).search, "");
