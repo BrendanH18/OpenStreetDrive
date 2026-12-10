@@ -67,8 +67,9 @@ export const scenario = (map, challenge) =>
   });
 
 // The work zone (see flaggerSites), its flaggers holding STOP for the car, and the cars waiting at its
-// far end, short of their stop line, until the car comes up.
-function placeWorkZone(world, fleet, { closed, open, a }, seed) {
+// far end, short of their stop line, until the car comes up (also the compound drive "First snow in
+// Centretown").
+export function placeWorkZone(world, fleet, { closed, open, a }, seed) {
   const map = world.map,
     random = rng(seed),
     z = world.workZones.place({ closed, open, a, phase: "open" }),
@@ -103,33 +104,37 @@ export function install(world, fleet, challenge, scenario) {
   Object.assign(world.challenge, placeWorkZone(world, fleet, scenario.workZone, challenge.seed));
 }
 
+// The cars at the far end of the work zone set off through its one lane.
+export function releaseZoneCars(fleet, state) {
+  for (const id of state.zoneCarIds || []) {
+    const car = fleet.vehicles.find((v) => v.id === id);
+    if (car) car.frozen = 0;
+  }
+}
+
+// Once the last of them is past its stop line (or WZ_HOLD_MAX_S after they set off), the flaggers go
+// on as usual.
+export function followZone(world, fleet, state) {
+  if (!state.workZoneId || !state.triggered || state.released) return;
+  const z = world.workZones.zones.find((w) => w.id === state.workZoneId),
+    e = z && world.map.edges.get(z.open);
+  state.setOff ??= world.t;
+  const past = (car) =>
+    !car ||
+    projectPoint(e.pts, e.cum, [car.x, car.y], null).s + car.spec.length - car.spec.rearOverhang > e.length - z.b + 1;
+  if (
+    !z ||
+    state.zoneCarIds.every((id) => past(fleet.vehicles.find((v) => v.id === id))) ||
+    world.t - state.setOff >= WZ_HOLD_MAX_S
+  ) {
+    state.released = true;
+    if (z) z.held = false;
+  }
+}
+
 export const step = (world, fleet) =>
   stepAuthored(world, fleet, {
     trigger: frontWithin(WZ_TRIGGER_M),
-    // (the cars at the far end of the work zone set off through its one lane)
-    release: (_world, fleet, state) => {
-      for (const id of state.zoneCarIds || []) {
-        const car = fleet.vehicles.find((v) => v.id === id);
-        if (car) car.frozen = 0;
-      }
-    },
-    // (once the last of them is past its stop line, the flaggers go on as usual)
-    follow: (world, fleet, state) => {
-      if (!state.workZoneId || !state.triggered || state.released) return;
-      const z = world.workZones.zones.find((w) => w.id === state.workZoneId),
-        e = z && world.map.edges.get(z.open);
-      state.setOff ??= world.t;
-      const past = (car) =>
-        !car ||
-        projectPoint(e.pts, e.cum, [car.x, car.y], null).s + car.spec.length - car.spec.rearOverhang >
-          e.length - z.b + 1;
-      if (
-        !z ||
-        state.zoneCarIds.every((id) => past(fleet.vehicles.find((v) => v.id === id))) ||
-        world.t - state.setOff >= WZ_HOLD_MAX_S
-      ) {
-        state.released = true;
-        if (z) z.held = false;
-      }
-    },
+    release: (_world, fleet, state) => releaseZoneCars(fleet, state),
+    follow: followZone,
   });

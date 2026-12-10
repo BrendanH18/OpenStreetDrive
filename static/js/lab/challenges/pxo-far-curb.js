@@ -49,8 +49,10 @@ export function scenario(map, challenge) {
   };
 }
 
-export function install(world, _fleet, _challenge, scenario) {
-  const cw = world.crowd.marked.find((c) => c.id === scenario.pxoCrossing);
+// The person already crossing crossover `id` from the sidewalk farther from the car's start, at a slow
+// walk (also the compound drive "First snow in Centretown"). Returns the walker and where they set out.
+export function placeCrossoverWalker(world, id) {
+  const cw = world.crowd.marked.find((c) => c.id === id);
   const start = world.ego,
     near =
       Math.hypot(start.x - cw.ends[1][0], start.y - cw.ends[1][1]) <
@@ -77,5 +79,10 @@ export function install(world, _fleet, _challenge, scenario) {
     look: 0,
   });
   world.crowd.list.push(ped);
+  return { ped, from };
+}
+
+export function install(world, _fleet, _challenge, scenario) {
+  const { ped, from } = placeCrossoverWalker(world, scenario.pxoCrossing);
   Object.assign(world.challenge, { pedestrianId: ped.id, at: from, triggered: true });
 }

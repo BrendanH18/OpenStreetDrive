@@ -130,6 +130,7 @@
     "test_collection_trucks.mjs": 30.35,
     "test_compare_recorded_decisions.mjs": 0.25,
     "test_compound_drive.mjs": 24.98,
+    "test_compound_first_snow.mjs": 29.3,
     "test_contraflow.mjs": 7.89,
     "test_contraflow_exit.mjs": 4.2,
     "test_contraflow_merge.mjs": 0.2,
