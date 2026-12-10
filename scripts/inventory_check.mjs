@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/inventory_check.mjs (FILE... | --batch DIR) [options]
   --batch DIR     check every NN-<area>.md of a batch directory and total their entries
@@ -232,7 +232,7 @@ function main(argv) {
     for (const f of findings)
       console.log(
         opts.github
-          ? `::error file=${label},line=${f.line},title=inventory ${f.code}::${f.message.replace(/%/g, "%25").replace(/\n/g, "%0A")}`
+          ? `::error file=${label},line=${f.line},title=inventory ${f.code}::${annotate(f.message)}`
           : `${label}:${f.line}: ${f.code}: ${f.message}`,
       );
   }

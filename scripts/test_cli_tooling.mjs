@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
-import { benchPage, jsonDifferences, loopbackPort } from "./cli_tools.mjs";
+import { annotate, benchPage, jsonDifferences, loopbackPort } from "./cli_tools.mjs";
 import { publishedDrives } from "./driver_comparison.mjs";
 
 const cli = (script) => fileURLToPath(new URL(script, import.meta.url));
@@ -51,6 +51,8 @@ try {
   for (const value of ["", "0", "65536", "8331\n", "8e3", "8.5", "8331/path"])
     assert.throws(() => loopbackPort(value), /port must be a decimal integer/);
   assert.equal(loopbackPort("065535"), "65535");
+  assert.equal(annotate("50% done\r\nnext"), "50%25 done%0D%0Anext");
+  assert.equal(annotate(7), "7");
 
   let redirectPreflight = true;
   let redirectHits = 0;

@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { GROUPS, registerMore } from "./check_repo_more.mjs";
-import { isMain, parseOptions, readJson, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, parseOptions, readJson, writeArtifact } from "./cli_tools.mjs";
 import { buildGraph, closure, REPO } from "./import_graph.mjs";
 
 const USAGE = `Usage: node scripts/check_repo.mjs [--rule NAME[,NAME...]] [--group NAME[,NAME...]] [options]
@@ -1135,8 +1135,6 @@ export function summaryMarkdown(names, findings) {
   }
   return `${out.join("\n")}\n`;
 }
-
-const annotate = (s) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 
 // "doc-paths,doc-*": names, or patterns with * standing for any run of characters.
 export function selectRules(list) {

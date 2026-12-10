@@ -45,7 +45,7 @@ fails the Lint job when it is out of date.
 | `scripts/check_report.mjs` | Triage saved Node check reports without rerunning checks or replaying their captured output. |
 | `scripts/check_support.mjs` | Shared parts of the tooling checks (scripts/test_k3_tooling-docs_*.mjs): a named-test runner that counts, a throwaway file tree (optionally a git repository), and running a repository CLI and reading its exit status… |
 | `scripts/ci_shard.mjs` | Which scripts/test_*.mjs each parallel CI job runs (.github/workflows/demo.yml, ROADMAP 3.7). |
-| `scripts/cli_tools.mjs` | Shared parts of the command-line tools in scripts/: option parsing, checks on numbers, lists and modes, bounded JSON reading, input and output path checks, and artifact writes. |
+| `scripts/cli_tools.mjs` | Shared parts of the command-line tools in scripts/: option parsing, annotation escaping, checks on numbers, lists and modes, bounded JSON reading, input and output path checks, and artifact writes. |
 | `scripts/compare_maps.py` | Review changes in prepared map packs and layers without reading OSM or modifying either directory. |
 | `scripts/compare_recorded_decisions.mjs` | Compare only the aggregate answers allowed in the public recording summaries. |
 | `scripts/compare_repeats.mjs` | Summarise repeated arena recordings without calling a model. |
