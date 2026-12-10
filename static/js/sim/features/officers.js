@@ -1,6 +1,7 @@
 // The registry adapters for junctions controlled by police (sim/traffic-officer.js).
 import { officerNotice } from "../traffic-officer.js";
 import { r1 } from "../../common.js";
+import { junctionRecord } from "../junction-record.js";
 import { TAIL_STOP_DECEL } from "../tailgaters.js";
 import {
   SEEN_M,
@@ -40,17 +41,13 @@ function auditEntry(world, officer, control, edge, rc) {
   world.arrowCheck = null;
   const inter = world.map.intersections.get(control.id);
   if (!inter) return;
-  const exit =
-    rc && rc.sJunction !== null ? world.route.headingAt(Math.min(world.route.length, rc.sJunction + 15)) : null;
-  const approach = rc ? world.route.headingAt(rc.sRoute) : world.map.headingIn(edge.id);
-  world.lastSignal = {
+  world.lastSignal = junctionRecord(world, {
     centre: [inter.x, inter.y],
     nodes: world.map.junctionNodes(inter),
     approaches: new Set(inter.approaches.map((a) => a.edge)),
-    facing: approach + Math.PI,
-    exit,
-    counted: false,
-  };
+    edge,
+    rc,
+  });
 }
 
 const OFFICER_COACH = {

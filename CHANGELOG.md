@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Officer-directed junctions now apply the same waiting-on-own-side exemption from oncoming failed-to-yield audits as signal and stop junctions.
 - The public demo's in-app links (challenge cards, the leaderboard's **Drive it**, the drive report's
   links) stay under `/OpenStreetDrive/` instead of leading to a 404, and a new browser check
   (`test_browser_pages.py --group demo`) checks Phase 8's exit on the built demo: a visitor drives a
