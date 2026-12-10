@@ -136,8 +136,10 @@ export function rng(seed) {
   return random;
 }
 
+// A page of the app: its root is the folder above js/, which is the site root locally and the project
+// path on the public demo (/OpenStreetDrive/), so links stay inside the demo.
 export function appUrl(path = "", params = null) {
-  const base = new URL("../../", import.meta.url);
+  const base = new URL("../", import.meta.url);
   const url = new URL(path.replace(/^\//, ""), base);
   if (params) url.search = new URLSearchParams(params).toString();
   return url.href;

@@ -13,6 +13,10 @@ Use --group ui to run just the driving app controls and startup recovery from th
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
 WebGL error. --group ui-matrix runs the live HUD and driving controls across the same cases.
 Both matrix groups accept --case QUALITY:WEATHER and --record PATH.
+--group demo (never part of the default run; it needs no server at --url) builds the static demo with
+scripts/build_demo.py, serves it as GitHub Pages does and checks Phase 8's exit there: a challenge
+driven by hand from Drive Lab, its report beside Rules, Jev and Claude Haiku, and every gallery replay
+playing, with no key, no server API and no page or WebGL error.
 """
 
 import argparse
@@ -1105,6 +1109,188 @@ def check_library_progress(page):
     assert "drive=rules" in page.url
 
 
+# Phase 8's exit on the built static demo (ROADMAP Phase 8): Keep going safely is driven by an input
+# source that steers along the route, holds 36 km/h through the amber and stops at the destination.
+# It joins the app's inputs as a gamepad or the touch controls do (ui/input.js), so the drive is an
+# ordinary manual one. The world waits paused until the test steps it.
+DEMO_CHALLENGE = "amber-clear"
+DEMO_DRIVER = """requestAnimationFrame(function awaitApp() {
+  const app = window.__jev;
+  if (!app?.advance) { requestAnimationFrame(awaitApp); return; }
+  if (!app.world.challenge || window.__testDriver) return;
+  app.world.paused = true;
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  window.__testDriver = app.input.addSource({ kind: 'test', poll() {
+    const car = app.world.ego, route = app.world.route;
+    if (!route) return { steer: 0, throttle: 0, brake: 1 };
+    const at = route.project(car.x, car.y, Number.isInteger(route.hint) ? route.hint : 0);
+    const left = route.remaining(at.s);
+    const [x, y] = route.pointAt(Math.min(route.length, at.s + Math.max(6, car.v)));
+    const steer = clamp(-2 * wrap(Math.atan2(y - car.y, x - car.x) - car.psi), -1, 1);
+    const speed = Math.min(10, Math.sqrt(4 * Math.max(0, left - 1.5)));
+    if (left < 2) return { steer, throttle: 0, brake: 1 };
+    return { steer, throttle: clamp(0.4 * (speed - car.v), 0, 1), brake: clamp(0.4 * (car.v - speed), 0, 1) };
+  } });
+});"""
+
+DEMO_DRIVE = """async (challenge) => {
+  const app = window.__jev, started = app.world.t;
+  app.world.paused = false;
+  while (!app.drive.finished && app.world.t - started < 90) app.advance(0.25);
+  app.world.paused = true;
+  const { readPractice } = await import(new URL('js/lab/practice.js', document.baseURI));
+  const { readHistory } = await import(new URL('js/sim/drive-score.js', document.baseURI));
+  const report = readHistory()[0];
+  return { finished: app.drive.finished, seconds: Math.round((app.world.t - started) * 10) / 10,
+    status: report?.status, driver: report?.driver, title: report?.title, modified: report?.modified,
+    branched: report?.branched, collisions: report?.collisions, record: readPractice().records[challenge] ?? null,
+    rendered: window.__testFrameRendered === true };
+}"""
+
+
+def check_public_demo(browser):
+    """ROADMAP Phase 8's exit on the static demo that GitHub Pages serves: with no key and no server,
+    pick a challenge in Drive Lab, drive it by hand, see the drive beside Rules, Jev and Claude Haiku on
+    the same drive, then play every model drive in the leaderboard's gallery."""
+    import tempfile
+    import threading
+    from pathlib import Path
+    from urllib.parse import urlsplit
+
+    import build_demo
+
+    results = []
+    with tempfile.TemporaryDirectory() as temporary:
+        site = Path(temporary) / "site"
+        build_demo.build(site)
+        server = build_demo.demo_server(site, 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{server.server_port}{urlsplit(build_demo.DEMO_URL).path}"
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+            errors, outside, failed = [], [], []
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
+
+            def leaves_demo(request):
+                if not request.url.startswith((base, "data:", "blob:")):
+                    outside.append(request.method + " " + request.url)
+
+            page.on("request", leaves_demo)
+            page.on("response", lambda response: failed.append(response.url) if response.status >= 400 else None)
+            allow_one_driving_frame(page)
+            page.add_init_script(DEMO_DRIVER)
+
+            # Drive Lab's welcome, its challenge library and the challenge's card, as a visitor finds them.
+            page.goto(base, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            page.get_by_role("button", name="Can you beat the AI?").click(timeout=TIMEOUT_MS)
+            card = page.locator(f'[data-challenge="{DEMO_CHALLENGE}"]')
+            # (the card stays inside the project path: it once linked to the origin's root, a 404 on Pages)
+            href = card.get_attribute("href", timeout=TIMEOUT_MS)
+            assert href.startswith(base + "?") and "drive=manual" in href, href
+            card.click()
+            page.wait_for_function(
+                f"window.__jev?.world.challenge?.id === '{DEMO_CHALLENGE}' && !!window.__testDriver",
+                timeout=TIMEOUT_MS,
+            )
+            demo = page.evaluate("document.querySelector('meta[name=\"jev-demo\"]')?.content")
+            drive = page.evaluate(DEMO_DRIVE, DEMO_CHALLENGE)
+            print("demo drive:", json.dumps(drive), flush=True)
+            record = drive["record"] or {}
+            results.append(
+                {
+                    "name": f"A visitor drives {DEMO_CHALLENGE} by hand on the demo to the drive report",
+                    "ok": demo == "rules-only"
+                    and drive["finished"]
+                    and drive["rendered"]
+                    and drive["driver"] == "manual"
+                    and drive["modified"] is False
+                    and not drive["branched"]
+                    and record.get("attempts") == 1,
+                    "detail": json.dumps({"demo": demo, **drive}),
+                }
+            )
+
+            comparison = page.locator(".drive-comparison")
+            comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
+            comparison.get_by_text("Published rows use the guarded track.", exact=False).wait_for(timeout=TIMEOUT_MS)
+            drivers = comparison.locator("tbody th").all_text_contents()
+            rows = [row.locator("td").all_inner_texts() for row in comparison.locator("tbody tr").all()]
+            verdicts = [cells[0] for cells in rows]
+            print("same-drive comparison:", json.dumps(dict(zip(drivers, rows))), flush=True)
+            leaderboard = comparison.get_by_role("link", name="Find this drive on the leaderboard")
+            links = leaderboard.get_attribute("href")
+            yours = "Pass" if drive["status"] == "arrived" and record.get("completed") else "Fail"
+            results.append(
+                {
+                    "name": "The report sets the drive beside Rules, Jev and Claude Haiku on the same drive",
+                    "ok": drivers == ["You", "Rules", "Jev", "Claude Haiku 5.5"]
+                    and verdicts[0] == yours
+                    and all(verdict in ("Pass", "Fail") for verdict in verdicts[1:])
+                    and links.startswith(base + "results.html?"),
+                    "detail": json.dumps({"drivers": drivers, "verdicts": verdicts, "leaderboard": links}),
+                }
+            )
+
+            # The leaderboard's gallery: every model drive loads, plays and draws.
+            page.goto(base + "results.html#replay-heading", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            page.get_by_text("committed runs,", exact=False).wait_for(timeout=TIMEOUT_MS)
+            replay = page.locator("#published-replay")
+            select = replay.get_by_role("combobox", name="Published drive")
+            select.wait_for(timeout=TIMEOUT_MS)
+            drives = select.locator("option").evaluate_all("options => options.map(o => [o.value, o.textContent])")
+            played = []
+            for value, title in drives:
+                if select.input_value() != value:
+                    select.select_option(value)
+                verdict = replay.get_by_text(" · Open track · ", exact=False)
+                verdict.wait_for(timeout=TIMEOUT_MS)
+                canvas = replay.get_by_role("img", name="Overhead street map of the recorded drive")
+                slider = replay.get_by_role("slider", name="Replay time")
+                before = canvas.evaluate("canvas => canvas.toDataURL()")
+                replay.get_by_role("button", name="Play replay", exact=True).click()
+                page.wait_for_function(
+                    "Number(document.querySelector('#published-replay [aria-label=\"Replay time\"]').value) > 1",
+                    timeout=TIMEOUT_MS,
+                )
+                replay.get_by_role("button", name="Pause replay", exact=True).click()
+                played.append(
+                    {
+                        "id": value,
+                        "title": title,
+                        "verdict": verdict.inner_text().split(" · ")[2],
+                        "time": float(slider.input_value()),
+                        "duration": float(slider.get_attribute("max")),
+                        "drawn": canvas.evaluate("canvas => canvas.toDataURL()") != before,
+                    }
+                )
+            print("gallery:", json.dumps(played), flush=True)
+            models = {drive["title"].split(" · ")[0] for drive in played}
+            outcomes = {drive["verdict"] for drive in played}
+            results.append(
+                {
+                    "name": "The gallery plays at least four contrasting model drives",
+                    "ok": len(played) >= 4
+                    and all(drive["time"] > 1 and drive["drawn"] for drive in played)
+                    and {"Jev", "Claude Haiku"} <= models
+                    and {"Pass", "Fail"} <= outcomes,
+                    "detail": json.dumps(played),
+                }
+            )
+            results.append(
+                {
+                    "name": "No page error, WebGL error, failed request or request outside the demo",
+                    "ok": not errors and not outside and not failed,
+                    "detail": json.dumps({"errors": errors, "outside": outside, "failed": failed}),
+                }
+            )
+            page.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+    return report("public demo (Phase 8 exit)", results)
+
+
 GROUPS = ["pages", "practice", "parking"]
 MATRIX_QUALITIES = ("low", "high", "ultra")
 MATRIX_WEATHERS = ("dry", "rain", "fog", "snow")
@@ -1722,6 +1908,8 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
 
         if "render-matrix" in groups:
             ok &= check_render_matrix(browser, url, record, only)
+        if "demo" in groups:
+            ok &= check_public_demo(browser)
         if "ui-matrix" in groups:
             ok &= check_ui_matrix(browser, url, record, only)
 
@@ -1894,7 +2082,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--group", choices=(*GROUPS, "ui", "render-matrix", "ui-matrix"), help="run only this part")
+    parser.add_argument("--group", choices=(*GROUPS, "ui", "demo", "render-matrix", "ui-matrix"), help="one part")
     parser.add_argument("--record", help="with a matrix group: write each case's results here as JSON")
     parser.add_argument(
         "--case",

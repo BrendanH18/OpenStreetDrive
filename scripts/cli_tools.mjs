@@ -1,5 +1,5 @@
-// Shared parts of the command-line tools in scripts/: option parsing, checks on numbers, lists and
-// modes, bounded JSON reading, input and output path checks, and artifact writes.
+// Shared parts of the command-line tools in scripts/: option parsing, annotation escaping, checks
+// on numbers, lists and modes, bounded JSON reading, input and output path checks, and artifact writes.
 import {
   chmodSync,
   lstatSync,
@@ -71,6 +71,11 @@ export function commaList(name, value) {
 
 export function checkMode(value, modes) {
   if (value !== undefined && !modes.includes(value)) throw new Error(`--check must be one of ${modes.join(", ")}.`);
+}
+
+// Escapes text for the message of a GitHub Actions workflow command (::error, ::warning, ::notice).
+export function annotate(text) {
+  return String(text).replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 }
 
 // CLI artifacts are UTF-8 JSON, optionally compressed. A BOM from an editor is harmless.

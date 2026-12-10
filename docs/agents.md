@@ -203,8 +203,8 @@ node --experimental-default-type=module scripts/check_driver.mjs --port 8322 --a
 ```
 
 Use `--only right-on-red,flagger` for a subset, `--skip` to leave drives out, `--set all` to
-include the two road tests or `--set compound` for the [compound drive](drive-lab.md#compound-drives),
-which has no published model rows. Each
+include the two road tests or `--set compound` for the [compound drives](drive-lab.md#compound-drives),
+which have no published model rows. Each
 published verdict matches the track, map pack version and authored drive. The check also matches
 seed, weather and time where the published row provides them. If a driver has multiple matching
 results, the check shows the latest one.

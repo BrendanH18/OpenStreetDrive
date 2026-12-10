@@ -19,7 +19,7 @@ benchmark's fog, rain and snow legs run only on the schedule and on manual runs)
 | [CodeQL](../../.github/workflows/codeql.yml) | push to main; pull request; Monday at 08:29 UTC; manual run | `analyze` | 3 | 30 min | — |
 | [Browser demo](../../.github/workflows/demo.yml) | push to main; pull request; manual run | Python checks and Jev fixtures | 1 | 30 min | — |
 |  |  | `node` | 6 | 30 min | — |
-|  |  | `browser` | 7 | 30 min | — |
+|  |  | `browser` | 8 | 30 min | — |
 |  |  | Build the browser demo | 1 | 10 min | — |
 |  |  | Demo checks passed (required) | 1 | 5 min | python, node, browser, build |
 |  |  | Deploy the demo to GitHub Pages | 1 | 20 min | demo-passed |

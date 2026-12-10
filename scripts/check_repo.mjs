@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync } from 
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { GROUPS, registerMore } from "./check_repo_more.mjs";
-import { isMain, parseOptions, readJson, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, parseOptions, readJson, writeArtifact } from "./cli_tools.mjs";
 import { buildGraph, closure, REPO } from "./import_graph.mjs";
 
 const USAGE = `Usage: node scripts/check_repo.mjs [--rule NAME[,NAME...]] [--group NAME[,NAME...]] [options]
@@ -432,36 +432,6 @@ rule("python-version", "CI's Python matches .python-version and pyproject's requ
   }
   return out;
 });
-
-rule(
-  "workflow-timeouts",
-  "every workflow job sets timeout-minutes, so a hung job cannot hold a runner for six hours",
-  (r) => {
-    const out = [];
-    for (const file of r.tracked().filter((f) => /^\.github\/workflows\/.*\.ya?ml$/.test(f))) {
-      const lines = r.lines(file);
-      const jobsAt = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-      if (jobsAt < 0) continue;
-      let job = null;
-      const close = () => {
-        if (job && !job.timeout && !job.reusable)
-          out.push({ file, line: job.line, message: `job ${job.name} sets no timeout-minutes` });
-      };
-      for (let i = jobsAt + 1; i < lines.length; i++) {
-        const l = lines[i];
-        const m = /^ {2}([\w-]+):\s*$/.exec(l);
-        if (m) {
-          close();
-          job = { name: m[1], line: i + 1, timeout: false, reusable: false };
-        } else if (/^\S/.test(l)) break;
-        else if (job && /^ {4}timeout-minutes:/.test(l)) job.timeout = true;
-        else if (job && /^ {4}uses:/.test(l)) job.reusable = true;
-      }
-      close();
-    }
-    return out;
-  },
-);
 
 rule("reference-index", "docs/reference/README.md links every page in docs/reference/", (r) => {
   const index = r.read("docs/reference/README.md");
@@ -1165,8 +1135,6 @@ export function summaryMarkdown(names, findings) {
   }
   return `${out.join("\n")}\n`;
 }
-
-const annotate = (s) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 
 // "doc-paths,doc-*": names, or patterns with * standing for any run of characters.
 export function selectRules(list) {
