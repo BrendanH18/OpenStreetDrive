@@ -18,7 +18,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain, parseOptions, wholeNumber, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, parseOptions, wholeNumber, writeArtifact } from "./cli_tools.mjs";
 
 const USAGE = `Usage: node scripts/changelog.mjs MODE [options]
 Modes (one):
@@ -356,8 +356,6 @@ function todayNumber(value) {
   if (day === null) throw new Error(`"${value}" is not a date written YYYY-MM-DD.`);
   return day;
 }
-
-const annotate = (s) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 
 function main(argv, { stdin = () => readFileSync(0, "utf8") } = {}) {
   const modes = ["notes", "since", "find", "next", "cut"];

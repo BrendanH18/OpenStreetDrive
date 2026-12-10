@@ -22,31 +22,48 @@ export function worldBounds(object, target = sphere) {
   return Number.isFinite(s.radius) && s.radius >= 0 ? s : null;
 }
 
+function shouldCull(object, { position, forward, distance, minAngle, layers }) {
+  if (!object.isMesh || !object.frustumCulled) return false;
+  if (layers && !object.layers.test(layers)) return false;
+  const s = worldBounds(object);
+  if (!s) return false;
+  toCenter.subVectors(s.center, position);
+  const along = forward ? toCenter.dot(forward) : toCenter.length();
+  const near = forward ? Math.max(toCenter.length() - s.radius, 0) : along - s.radius;
+  return along - s.radius > distance || s.radius < minAngle * near;
+}
+
+function walkVisible(object, state, underCulledAncestor = false) {
+  if (object.visible === false) return;
+  const culled = state.limited && shouldCull(object, state);
+  if (culled) {
+    object.visible = false;
+    state.out.push(object);
+  } else if (!underCulledAncestor) {
+    state.visit?.(object);
+  }
+  const descendantsUnderCulledAncestor = underCulledAncestor || culled;
+  for (const child of object.children) {
+    walkVisible(child, state, descendantsUnderCulledAncestor);
+  }
+}
+
 // Hide the visible meshes of `scene` that a pass from `position` cannot show, pushing each onto `out`
 // (the caller shows them again). A mesh is left out when its bounds lie wholly farther than `distance`,
 // measured along `forward` when given (view depth, which is what fog and the occlusion fade use) or
 // straight from `position` otherwise, or when it subtends less than `minAngle` (radians of bounding
 // radius per meter: too small to cover a texel of the pass's target). `layers` limits it to the meshes
-// the pass's camera would draw. Meshes that skip frustum culling (the sky) always stay.
+// the pass's camera would draw; `visit` sees visible objects not under a cull in traversal order.
+// Meshes that skip frustum culling (the sky) always stay.
 export function cullForPass(
   scene,
   { position, forward = null, distance = Infinity, minAngle = 0, layers = null },
   out,
+  visit = null,
 ) {
-  if (!(distance < Infinity) && !(minAngle > 0)) return out;
-  scene.traverseVisible((object) => {
-    if (!object.isMesh || !object.frustumCulled) return;
-    if (layers && !object.layers.test(layers)) return;
-    const s = worldBounds(object);
-    if (!s) return;
-    toCenter.subVectors(s.center, position);
-    const along = forward ? toCenter.dot(forward) : toCenter.length();
-    const near = forward ? Math.max(toCenter.length() - s.radius, 0) : along - s.radius;
-    if (along - s.radius > distance || s.radius < minAngle * near) {
-      object.visible = false;
-      out.push(object);
-    }
-  });
+  const limited = distance < Infinity || minAngle > 0;
+  if (!limited && !visit) return out;
+  walkVisible(scene, { position, forward, distance, minAngle, layers, out, visit, limited });
   return out;
 }
 

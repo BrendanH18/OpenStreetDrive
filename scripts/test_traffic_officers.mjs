@@ -491,6 +491,7 @@ await test("crossing an officer-controlled line clears the previous junction's g
   assert.equal(w.giveWay !== null, true, "before reaching the new line");
   driveThrough(ctx, 8, 1);
   assert.equal(w.violations.officer_violations, 1, "crossed the new line");
+  assert.equal(w.lastSignal?.edge, "e344", "keeps the ego's approach edge for the oncoming audit");
   assert.equal(w.giveWay === null, true, "the earlier junction is no longer audited");
 });
 

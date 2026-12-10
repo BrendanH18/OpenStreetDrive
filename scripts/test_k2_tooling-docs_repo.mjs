@@ -211,12 +211,18 @@ await test("workflow-timeouts: a job with no timeout-minutes (a reusable workflo
   await fires(
     "workflow-timeouts",
     wf("  build:\n    runs-on: ubuntu-24.04\n    steps: []\n"),
+    /x\.yml:3: job build sets no timeout-minutes/,
+  );
+  await fires(
+    "workflow-timeouts",
+    wf("  build:  # main job\n    runs-on: ubuntu-24.04\n    steps: []\n"),
     /job build sets no timeout-minutes/,
   );
   await quiet(
     "workflow-timeouts",
     wf("  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n  call:\n    uses: ./.github/workflows/y.yml\n"),
   );
+  await quiet("workflow-timeouts", wf("  build:  # main job\n    timeout-minutes: 5\n"));
 });
 
 await test("reference-index: a reference page the index does not link", async () => {

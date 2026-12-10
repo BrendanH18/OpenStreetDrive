@@ -105,6 +105,9 @@ jobs:
             script: scripts/test_500_input-a11y_browser.py
           - title: benchmark page additions
             script: scripts/test_k2_bench_results_browser.py
+          # (builds and serves the static demo itself: Phase 8's exit, with no key and no server API)
+          - title: public demo, a challenge beside the models and the replay gallery
+            script: scripts/test_browser_pages.py --group demo
     env:
       PLAYWRIGHT: playwright==1.65.3
     steps:

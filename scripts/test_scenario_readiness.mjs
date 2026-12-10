@@ -19,9 +19,9 @@ test("captures every authored recipe and reconciles both frozen rosters", (conte
   assert.equal(full.format, "jev-scenario-readiness/1");
   assert.equal(full.scope, "roster");
   assert.deepEqual(full.missing_from_registry, []);
-  assert.equal(full.coverage.scenarios, 63);
+  assert.equal(full.coverage.scenarios, 64);
   assert.equal(full.coverage.canonical_members, 62);
-  assert.equal(full.coverage.deterministic_recipes, 63);
+  assert.equal(full.coverage.deterministic_recipes, 64);
   context.diagnostic(
     `${full.coverage.scenarios} drive recipes, ${full.coverage.maps} maps, ${full.coverage.archived_rows} archived setup rows`,
   );
@@ -43,6 +43,7 @@ test("captures every authored recipe and reconciles both frozen rosters", (conte
   }
   assert.equal(byId.get("rush-hour").kind, "compound");
   assert.equal(byId.get("rush-hour").publications.length, 0);
+  assert.equal(byId.get("first-snow").kind, "compound");
   assert.equal(byId.get("road-test-toronto").kind, "road-test");
   assert.ok(byId.get("road-test-toronto").recipe.projection.placement.roadTest.space.b > 0);
   assert.ok(Object.values(full.admission).every((status) => status.startsWith("requires-")));

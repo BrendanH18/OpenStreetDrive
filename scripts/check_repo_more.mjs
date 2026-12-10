@@ -364,6 +364,19 @@ export function registerMore(rule, { docFiles, markdownParts }) {
     return out;
   });
 
+  rule(
+    "workflow-timeouts",
+    "every workflow job sets timeout-minutes, so a hung job cannot hold a runner for six hours",
+    (r) => {
+      const out = [];
+      for (const w of workflows(r))
+        for (const { id, job } of jobsOf(w))
+          if (job?.["timeout-minutes"] === undefined && job?.uses === undefined)
+            out.push({ file: w.file, line: lineOf(w.doc.jobs, id), message: `job ${id} sets no timeout-minutes` });
+      return out;
+    },
+  );
+
   rule("run-pipefail", "a workflow script that pipes one command into another sets pipefail", (r) => {
     const out = [];
     for (const w of workflows(r))

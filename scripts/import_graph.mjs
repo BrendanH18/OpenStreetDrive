@@ -22,7 +22,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain, parseOptions, writeArtifact } from "./cli_tools.mjs";
+import { annotate, isMain, parseOptions, writeArtifact } from "./cli_tools.mjs";
 
 export const REPO = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 
@@ -916,8 +916,6 @@ export function changedSince(root, ref) {
     for (const line of out.split("\n")) if (line) files.add(line);
   return [...files].sort();
 }
-
-const annotate = (s) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 
 function main(argv) {
   const { help, args } = parseOptions(

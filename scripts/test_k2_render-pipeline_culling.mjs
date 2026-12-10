@@ -122,4 +122,79 @@ assert.ok(
   ),
 );
 real.dispose();
+
+// A visit-only pass follows traverseVisible order without culling anything.
+const visibleOrder = [];
+scene.traverseVisible((object) => visibleOrder.push(object));
+const visited = [],
+  uncullable = [];
+cullForPass(scene, { position: origin }, uncullable, (object) => visited.push(object));
+assert.deepEqual(
+  visited.map((object) => visibleOrder.indexOf(object)),
+  visibleOrder.map((_, index) => index),
+);
+assert.equal(uncullable.length, 0);
+
+// Culled descendants are still culled, but neither they nor their subtree are visited.
+const farParent = box(2, 0, 1, -400);
+const farChild = box(2, 0, 0, -400);
+farParent.add(farChild);
+scene.add(farParent);
+scene.updateMatrixWorld(true);
+const options = { position: origin, distance: 120 };
+const oldOut = cullForPass(scene, options, []);
+const expectedCulled = [...oldOut];
+restoreCulled(oldOut);
+const order = [];
+scene.traverseVisible((object) => order.push(object));
+visited.length = 0;
+const actualOut = cullForPass(scene, options, [], (object) => visited.push(object));
+const actualVisited = [...visited];
+visited.length = 0;
+assert.deepEqual(
+  actualOut.map((object) => order.indexOf(object)),
+  expectedCulled.map((object) => order.indexOf(object)),
+);
+assert.deepEqual(
+  [actualOut.indexOf(farParent) >= 0, actualOut.indexOf(farChild) > actualOut.indexOf(farParent)],
+  [true, true],
+  "a culled mesh's children are still culled, after it",
+);
+assert.equal(actualVisited.includes(farParent) || actualVisited.includes(farChild), false);
+const expectedVisited = order.filter((object) => {
+  if (expectedCulled.includes(object)) return false;
+  for (let ancestor = object.parent; ancestor; ancestor = ancestor.parent) {
+    if (expectedCulled.includes(ancestor)) return false;
+  }
+  return true;
+});
+assert.deepEqual(
+  actualVisited.map((object) => order.indexOf(object)),
+  expectedVisited.map((object) => order.indexOf(object)),
+);
+restoreCulled(actualOut);
+assert.equal(farParent.visible && farChild.visible, true);
+scene.remove(farParent);
+
+// A transparent child under a culled opaque mesh is not added to the prepass hide list.
+const distantOpaque = box(2, 0, 1, -400);
+const distantGlass = box(2, 0, 0, -400);
+distantGlass.material.transparent = true;
+distantOpaque.add(distantGlass);
+scene.add(distantOpaque);
+scene.updateMatrixWorld(true);
+let hiddenDuringRender;
+const captureRenderer = {
+  shadowMap: { autoUpdate: true },
+  setRenderTarget() {},
+  clear() {},
+  render() {
+    hiddenDuringRender = [...post.prepassHidden];
+  },
+};
+post.depthPrepass(captureRenderer);
+assert.equal(hiddenDuringRender.includes(distantGlass), false);
+assert.equal(distantOpaque.visible && distantGlass.visible, true);
+scene.remove(distantOpaque);
+
 console.log("Pass culling checks passed.");
