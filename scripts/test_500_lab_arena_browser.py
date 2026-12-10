@@ -634,7 +634,7 @@ def check_arena_recovery(page, url, _errors):
     expect(page.locator("#arena-status")).to_contain_text("Ready · server status unavailable")
     subset = page.locator("#arena-subset")
     subset.select_option("compound")
-    expect(page.locator("#arena-plan")).to_contain_text("1 drive × 2 agents = 2 attempts")
+    expect(page.locator("#arena-plan")).to_contain_text("2 drives × 2 agents = 4 attempts")
     expect(page.locator("#arena-road-tests")).to_be_disabled()
     subset.select_option("custom")
     catalog = page.locator("#arena-custom")
