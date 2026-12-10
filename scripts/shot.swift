@@ -74,7 +74,11 @@ func snapshot() {
               let rep = NSBitmapImageRep(data: tiff), let png = rep.representation(using: .png, properties: [:]) else {
             print("snapshot failed: \(String(describing: error))"); exit(1)
         }
-        try? png.write(to: URL(fileURLWithPath: out))
+        do {
+            try png.write(to: URL(fileURLWithPath: out))
+        } catch {
+            print("snapshot write failed: \(error.localizedDescription)"); exit(1)
+        }
         print("saved \(out)")
         exit(0)
     }

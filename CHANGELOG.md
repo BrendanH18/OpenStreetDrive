@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `scripts/shot.swift` exits 1 with the error when it can't write the screenshot, instead of
+  printing `saved` and exiting 0.
 - When the agent evaluation page cannot delete a saved run, it shows the browser's error instead of
   always blaming unavailable storage, and the storage-usage line updates after a single delete.
 - Officer-directed junctions now apply the same waiting-on-own-side exemption from oncoming failed-to-yield audits as signal and stop junctions.
