@@ -1748,22 +1748,13 @@ async function boot() {
     }
     disarmDelete();
     const baseline = baselineRun();
-    editingHistory = true;
-    busy(true);
-    try {
+    await editHistory(async () => {
       saved = await history.remove(doomed);
       $("#arena-history").value = "current";
       $("#arena-details").hidden = true;
       historyControls(baseline === doomed ? null : baseline);
       $("#history-status").textContent = "Saved evaluation deleted from this browser.";
-    } catch {
-      $("#history-status").textContent = "Could not delete: browser storage is unavailable.";
-    } finally {
-      editingHistory = false;
-      busy(false);
-      render();
-      updatePlan();
-    }
+    }, "Could not delete the saved evaluation");
   });
   // (an export states its suite label on the evaluation and on every attempt)
   const exportPayload = (run) => {

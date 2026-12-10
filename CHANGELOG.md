@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When the agent evaluation page cannot delete a saved run, it shows the browser's error instead of
+  always blaming unavailable storage, and the storage-usage line updates after a single delete.
 - Officer-directed junctions now apply the same waiting-on-own-side exemption from oncoming failed-to-yield audits as signal and stop junctions.
 - The public demo's in-app links (challenge cards, the leaderboard's **Drive it**, the drive report's
   links) stay under `/OpenStreetDrive/` instead of leading to a 404, and a new browser check
