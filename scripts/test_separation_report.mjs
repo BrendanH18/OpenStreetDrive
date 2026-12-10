@@ -202,13 +202,15 @@ await test("hard city legs come from benchmark reports with the slice's conditio
       { ...fogResult(true), time_s: 99 },
     ]),
   );
-  const report = separationReport(readSet(setPath), loadRuns([fog, dry, moved, held]));
+  const stopped = write("stopped.json", bench(config, fogManifest, [{ ...fogResult(false), stopped: true }]));
+  const report = separationReport(readSet(setPath), loadRuns([fog, dry, moved, held, stopped]));
   const leg = report.by_member.find((m) => m.id === "hard-city/fog-left");
   assert.equal(leg.drivers.rules.runs, 1);
   const input = (file) => report.inputs.find((i) => i.file === file).excluded;
   assert.match(input("dry.json"), /no hard city leg/);
   assert.match(input("moved-routes.json"), /fingerprint/);
   assert.match(input("held.json"), /held-out/);
+  assert.match(input("stopped.json"), /hard-city\/fog-left \(stopped\)/);
 });
 
 await test("one run listed twice, or runs of two suite versions, are refused", () => {

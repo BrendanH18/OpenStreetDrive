@@ -143,7 +143,11 @@ function memberResults(set, entry) {
   } else {
     const { leg, reason } = hardCityLeg(set, entry);
     if (!leg) return { reason };
-    for (const result of entry.report.results) if (leg.only.includes(result.id)) out.push({ member: leg.id, result });
+    for (const result of entry.report.results) {
+      if (!leg.only.includes(result.id)) continue;
+      if (result.stopped) skipped.push(`${leg.id} (stopped)`);
+      else out.push({ member: leg.id, result });
+    }
   }
   if (!out.length) return { reason: skipped.length ? `no usable member: ${skipped.join(", ")}` : "no set member" };
   return { results: out, skipped };
