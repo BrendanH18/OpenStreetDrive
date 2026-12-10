@@ -74,7 +74,7 @@ await test("real-time pacing starts after the signal cue", async () => {
 });
 
 await test("the compound drive is listed apart, and the numbered suites do not know it", () => {
-  assert.equal(COMPOUND_DRIVES.length, 1);
+  // (the first of them; scripts/test_compound_first_snow.mjs checks the second)
   assert.equal(COMPOUND_DRIVES[0] === lesson && challengeById("rush-hour") === lesson, true);
   assert.equal(lesson.compound, true);
   assert.equal(

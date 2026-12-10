@@ -12,9 +12,11 @@ In **Squeeze in**, the car must also park within 30 cm of the kerb. The coaching
 How each driver did is in the
 [results table](../README.md#results) and [docs/model-results.md](model-results.md).
 
-One longer [compound drive](drive-lab.md#compound-drives), **Rush hour on West 4th**
-(`?challenge=rush-hour`), strings five of these situations together on West 4th Avenue. It is not
-one of the sixty and is not in the results table.
+Two longer [compound drives](drive-lab.md#compound-drives) string several of these situations
+together. **Rush hour on West 4th** (`?challenge=rush-hour`) brings five of them on West 4th
+Avenue in Kitsilano. **First snow in Centretown** (`?challenge=first-snow`) brings three of them to
+Ottawa on packed snow: a pedestrian crossover, the lights on Metcalfe Street and a flagger on
+Somerset Street. Neither is one of the sixty, and neither is in the results table.
 
 | Challenge | Where | What it tests |
 |---|---|---|

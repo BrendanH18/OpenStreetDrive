@@ -69,6 +69,7 @@ import * as roomToPark from "./challenges/room-to-park.js";
 import * as roadClosed from "./challenges/road-closed.js";
 import * as followTheOfficer from "./challenges/follow-the-officer.js";
 import * as rushHour from "./challenges/rush-hour.js";
+import * as firstSnow from "./challenges/first-snow.js";
 
 const MODULES = [
   doorZone,
@@ -133,7 +134,7 @@ const MODULES = [
   followTheOfficer,
 ];
 
-const COMPOUND_MODULES = [rushHour];
+const COMPOUND_MODULES = [rushHour, firstSnow];
 
 export const CHALLENGE_VERSION = 2;
 export const CHALLENGES = MODULES.map((m) => m.challenge);
