@@ -80,7 +80,7 @@ export function latitudeCounts(result) {
 export function latitudeFromOutputs(outputs, { source, engine } = {}) {
   const drives = {};
   const byId = new Map(authoredDrives().map((drive) => [drive.id, drive]));
-  for (const { path, json } of outputs) {
+  for (const { path, json, imported } of outputs) {
     for (const [key, value] of Object.entries(LATITUDE_METHOD))
       if (json[key] !== value) throw new Error(`${path}: latitude ${key} ${json[key]} differs from ${value}.`);
     const track = json.track ?? "guarded";
@@ -92,7 +92,8 @@ export function latitudeFromOutputs(outputs, { source, engine } = {}) {
       if (drives[drive.id][track]) throw new Error(`${path}: ${drive.id} is measured twice on the ${track} track.`);
       drives[drive.id][track] = {
         ...latitudeCounts(result),
-        source_commit: source ?? null,
+        // An imported sweep keeps the commit it was measured on; a fresh one takes this invocation's.
+        source_commit: (imported ? json.source_commit : null) ?? source ?? null,
         engine: json.engine ?? engine ?? null,
       };
     }
@@ -309,7 +310,7 @@ export async function main(argv = process.argv.slice(2)) {
   } catch (error) {
     if (!values.write) throw error;
   }
-  const outputs = (values.from ?? []).map((file) => ({ path: file, json: readJson(file) }));
+  const outputs = (values.from ?? []).map((file) => ({ path: file, json: readJson(file), imported: true }));
   if (values.latitude) {
     const cached = cacheOf(current);
     const tasks = authoredDrives().flatMap(({ id }) =>

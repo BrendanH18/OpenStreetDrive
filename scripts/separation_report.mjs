@@ -25,6 +25,7 @@ import { ModelRecording, RECORDING_FORMAT } from "../static/js/brain/recording.j
 import { DEFAULT_SET, JUDGMENT_FORMAT } from "./build_judgment_set.mjs";
 import { authoredDrive } from "./canonical_suite.mjs";
 import { isMain, readJson, wholeNumber } from "./cli_tools.mjs";
+import { arenaReportDrive } from "./arena_tape.mjs";
 import { AUDIT_FIELDS } from "./compare_repeats.mjs";
 import { MAX_RECORDING_BYTES, writeNewJson } from "./recording_artifacts.mjs";
 import { describeReport, driveScore, mapId, savedScores } from "./run_groups.mjs";
@@ -61,6 +62,16 @@ function tapeAsReport(json) {
   throw new Error("the recording is neither an arena nor a benchmark tape");
 }
 
+// What a report and its own tape share: an arena tape keeps fields (result_sha and others) its report
+// drops, so both are compared as the report writer projects them, in drive order.
+function sameRunKey(report, entry, path) {
+  if (entry.kind !== "arena") return entry.content;
+  const results = report.results
+    .map(arenaReportDrive)
+    .sort((a, b) => String(a.challenge).localeCompare(String(b.challenge)));
+  return describeReport({ ...report, results }, basename(path)).content;
+}
+
 // The inputs named by `paths` (files, or directories standing for their .json and .json.gz files by
 // name), each described as run_groups.mjs describes a report.
 export function loadRuns(paths) {
@@ -76,8 +87,9 @@ export function loadRuns(paths) {
     const json = readJson(path, { maxBytes: MAX_RECORDING_BYTES });
     try {
       const tape = json?.format === RECORDING_FORMAT;
-      const entry = describeReport(tape ? tapeAsReport(json) : json, basename(path));
-      return { ...entry, path, tape };
+      const report = tape ? tapeAsReport(json) : json;
+      const entry = describeReport(report, basename(path));
+      return { ...entry, path, tape, same: sameRunKey(report, entry, path) };
     } catch (error) {
       throw new Error(`${path}: ${error.message}`, { cause: error });
     }
@@ -88,7 +100,7 @@ export function loadRuns(paths) {
   for (let i = 0; i < runs.length; i++)
     for (let j = 0; j < i; j++) {
       if (real[i] === real[j]) throw new Error(`${runs[i].path} is listed twice: list each run once.`);
-      if (runs[i].tape !== runs[j].tape && runs[i].content === runs[j].content && runs[i].driver === runs[j].driver)
+      if (runs[i].tape !== runs[j].tape && runs[i].same === runs[j].same && runs[i].driver === runs[j].driver)
         throw new Error(
           `${runs[j].path} and ${runs[i].path} played out identically: a report and its own tape are one run, so list one of them.`,
         );
@@ -284,17 +296,16 @@ export function separationReport(set, runs, { margin = 1 } = {}) {
       const score = { a: rangeOf(ra, "score"), b: rangeOf(rb, "score") };
       const passGap = rangeGap(passed.a, passed.b);
       const scoreGap = rangeGap(score.a, score.b);
-      const always = (driver, id) =>
-        byDriver
-          .get(driver)
-          .get(id)
-          .every((o) => o.result.pass);
+      const passRate = (driver, id) => {
+        const list = byDriver.get(driver).get(id);
+        return list.filter((o) => o.result.pass).length / list.length;
+      };
       const verdicts = (driver, id) => {
         const list = byDriver.get(driver).get(id);
         return `${list.filter((o) => o.result.pass).length}/${list.length}`;
       };
       const tells = shared
-        .filter((id) => always(a, id) !== always(b, id))
+        .filter((id) => passRate(a, id) !== passRate(b, id))
         .map((id) => ({ id, [a]: verdicts(a, id), [b]: verdicts(b, id) }));
       pairs.push({
         a,

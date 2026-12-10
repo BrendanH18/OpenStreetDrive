@@ -149,6 +149,14 @@ await test("drivers' ranges, pairwise margins and the reasons verdicts differ", 
     jh.drives_that_differ.map((d) => d.id),
     ["snow-stop", "scramble"],
   );
+  // (passing some repeats is not failing every one)
+  const fail1 = write("fails-1.json", arena("cautious", [drive("snow-stop", true), drive("scramble", false)]));
+  const fail2 = write("fails-2.json", arena("cautious", [drive("snow-stop", true), drive("scramble", false)]));
+  const mixed = separationReport(readSet(setPath), loadRuns([jev1, jev2, fail1, fail2]));
+  assert.deepEqual(
+    mixed.pairs[0].drives_that_differ.map((d) => d.id),
+    ["scramble"],
+  );
   const snow = report.by_member.find((m) => m.id === "snow-stop");
   assert.equal(snow.verdicts_differ, true);
   const second = snow.drivers["llm:claude-haiku-5-5"].observations[1];
@@ -215,6 +223,16 @@ await test("hard city legs come from benchmark reports with the slice's conditio
 
 await test("one run listed twice, or runs of two suite versions, are refused", () => {
   assert.throws(() => loadRuns([rules, rules]), /listed twice/);
+  // (a published report and its own tape, which keeps fields the report drops)
+  const published = (path) => join(import.meta.dirname, "..", path);
+  assert.throws(
+    () =>
+      loadRuns([
+        published("data/results/2026-12-07/jev-open-1.json"),
+        published("data/recordings/jev-open-1-2026-12-07.json.gz"),
+      ]),
+    /played out identically/,
+  );
   const repeat = write("rules-repeat.json", readJson(rules));
   assert.equal(loadRuns([rules, repeat]).length, 2, "a deterministic driver's identical repeats are two runs");
   const v4 = write("jev-v4.json", arena("jev", [drive("snow-stop", true)], { suite: "v4" }));
@@ -311,6 +329,14 @@ await test("the generator admits drives with ordinary room to fail and every com
   const fresh = latitudeFromOutputs([{ path: "x", json: { ...output, results: [result] } }], { source: SHA });
   assert.deepEqual(fresh["snow-stop"].open.ordinary_candidates, ["keep_lane_hold"]);
   assert.deepEqual(fresh["snow-stop"].open.ordinary_failure_kinds, ["stop sign"]);
+  assert.equal(fresh["snow-stop"].open.source_commit, SHA);
+  // (an imported sweep keeps the commit it was measured on)
+  const old = "b".repeat(40);
+  const imported = latitudeFromOutputs(
+    [{ path: "x", json: { ...output, source_commit: old, results: [result] }, imported: true }],
+    { source: SHA },
+  );
+  assert.equal(imported["snow-stop"].open.source_commit, old);
 });
 
 await test("the committed judgment set matches its counts, the registry and the slice (--check)", async () => {
