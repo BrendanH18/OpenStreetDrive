@@ -14,7 +14,7 @@
 //
 //   node --experimental-default-type=module scripts/separation_report.mjs [--set FILE] [--json OUT.json]
 //     [--markdown] [--check-margin PASSES] REPORT_OR_TAPE_OR_DIR ...
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { isHeldoutRun } from "../static/js/bench/heldout.js";
@@ -82,12 +82,17 @@ export function loadRuns(paths) {
       throw new Error(`${path}: ${error.message}`, { cause: error });
     }
   });
+  // A deterministic driver's repeats play out identically and stay separate runs; only the same
+  // file listed twice, or a report beside its own tape, is one run counted twice.
+  const real = files.map((path) => realpathSync(path));
   for (let i = 0; i < runs.length; i++)
-    for (let j = 0; j < i; j++)
-      if (runs[i].content === runs[j].content && runs[i].driver === runs[j].driver)
+    for (let j = 0; j < i; j++) {
+      if (real[i] === real[j]) throw new Error(`${runs[i].path} is listed twice: list each run once.`);
+      if (runs[i].tape !== runs[j].tape && runs[i].content === runs[j].content && runs[i].driver === runs[j].driver)
         throw new Error(
-          `${runs[j].path} and ${runs[i].path} played out identically: list each run once (a report and its own tape are one run).`,
+          `${runs[j].path} and ${runs[i].path} played out identically: a report and its own tape are one run, so list one of them.`,
         );
+    }
   return runs;
 }
 

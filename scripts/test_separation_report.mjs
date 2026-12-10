@@ -212,8 +212,9 @@ await test("hard city legs come from benchmark reports with the slice's conditio
 });
 
 await test("one run listed twice, or runs of two suite versions, are refused", () => {
-  const copy = write("rules-copy.json", readJson(rules));
-  assert.throws(() => loadRuns([rules, copy]), /played out identically/);
+  assert.throws(() => loadRuns([rules, rules]), /listed twice/);
+  const repeat = write("rules-repeat.json", readJson(rules));
+  assert.equal(loadRuns([rules, repeat]).length, 2, "a deterministic driver's identical repeats are two runs");
   const v4 = write("jev-v4.json", arena("jev", [drive("snow-stop", true)], { suite: "v4" }));
   assert.throws(() => separationReport(readSet(setPath), loadRuns([rules, v4])), /v4 and v5/);
 });

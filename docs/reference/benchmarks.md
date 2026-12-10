@@ -452,8 +452,9 @@ boat scp "$id":jev_fsd/data/judgment/v1.json data/judgment/
 
 `scripts/separation_report.mjs` reads saved arena or benchmark reports and model recordings of
 several drivers (files or directories) and keeps only their drives that are set members on the
-set's track. It refuses one run listed twice (a report and its own tape are one run) and runs of
-two numbered suite versions, and it leaves out, with the reason, held-out runs, runs on the other
+set's track. It refuses one file listed twice, a report beside its own tape (one run) and runs of
+two numbered suite versions; a deterministic driver's identical repeats count as separate runs. It
+leaves out, with the reason, held-out runs, runs on the other
 track and drives authored differently. The k-th repeat of a driver takes each member's k-th run in
 the order given. For each driver it gives the pass count and score (`bench/scores.js`) over its
 repeats, flags per 1,000 decisions, emergency brakes and fallbacks. For each pair it gives both
