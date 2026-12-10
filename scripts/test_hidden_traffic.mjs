@@ -8,10 +8,13 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 globalThis.document = { querySelector: () => null };
-const { MapData, joinLanes, cumulative, pointAt } = await import("../static/js/map/mapdata.js");
+const { MapData, joinLanes, cumulative, pointAt, headingAt, projectPoint } = await import(
+  "../static/js/map/mapdata.js"
+);
 const { Route } = await import("../static/js/map/route.js");
 const { World } = await import("../static/js/sim/world.js");
 const { Vehicle, CAR, BIKE, DELIVERY_VAN } = await import("../static/js/sim/vehicle.js");
+const { segmentHitsBox } = await import("../static/js/sim/crosswalk.js");
 const { stepWorld } = await import("../static/js/sim/step.js");
 const { setWeather } = await import("../static/js/sim/weather.js");
 const T = await import("../static/js/sim/hidden-traffic.js");
@@ -131,6 +134,56 @@ function atStop(map, { hazards = true, front = -6.6 } = {}) {
 }
 const car = (id, x, y, psi, v = 0, spec = CAR) => Object.assign(new Vehicle(x, y, psi, v, spec), { id });
 
+function laneSightRef(world, observer, lane, from, far) {
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const along = (n) => {
+    const L = lane.cum[lane.cum.length - 1],
+      pr = projectPoint(lane.pts, lane.cum, [n.x, n.y]);
+    if (pr.s < L - 0.01) return { s: pr.s, side: Math.abs(pr.lateral), heading: pr.heading };
+    const h = headingAt(lane.pts, lane.cum, L),
+      end = lane.pts[lane.pts.length - 1],
+      ex = n.x - end[0],
+      ey = n.y - end[1];
+    return {
+      s: L + ex * Math.cos(h) + ey * Math.sin(h),
+      side: Math.abs(ex * Math.sin(h) - ey * Math.cos(h)),
+      heading: h,
+    };
+  };
+  const L = lane.cum[lane.cum.length - 1],
+    covers = [];
+  for (const n of world.npcs) {
+    if (
+      n === observer ||
+      n.kind === "bike" ||
+      n.kind === "pedestrian" ||
+      Math.abs(n.v) > 0.5 ||
+      Math.hypot(n.x - observer.x, n.y - observer.y) > far + 40
+    )
+      continue;
+    const a = along(n);
+    const front = a ? a.s + (n.spec || CAR).length - (n.spec || CAR).rearOverhang : Infinity;
+    if (a.side > 1.6 || front > L + 1 || Math.abs(wrap(n.psi - a.heading)) > Math.PI / 6) continue;
+    if (world.sees(observer, n)) covers.push(Math.max(0, L - front));
+  }
+  const first = covers.length ? Math.min(...covers) : Infinity;
+  let last = from;
+  for (let back = from; back <= far; back += T.SAMPLE_M) {
+    if (back >= first) return null;
+    const p = T.laneBack(lane, back);
+    if (Math.hypot(p[0] - observer.x, p[1] - observer.y) > world.visibility.rangeAt(observer, ...p)) return null;
+    let by = null;
+    for (const v of T.blockersNear(world, observer, p[0], p[1]))
+      if (segmentHitsBox([observer.x, observer.y], [p[0], p[1]], v.obb())) {
+        by = v;
+        break;
+      }
+    if (by) return { sight_m: Math.max(0, last), hidden_by: by.id, at: p, back };
+    last = back;
+  }
+  return null;
+}
+
 await test("with hazards on, a vehicle in traffic hides a car or a cyclist behind it; a parked car does not, a double-parked van does; with hazards off nothing hides them", () => {
   const map = junction();
   for (const hazards of [true, false]) {
@@ -191,6 +244,104 @@ await test("along a lane, a standing vehicle covers what is behind it, but one c
   // coming along it instead: what follows it must be seen too
   queued.v = 8;
   assert.ok(T.laneSight(world, ego, lane, 6, 60), "a moving car covers nothing");
+});
+
+await test("laneSight skips blocker pooling when coverage or visibility ends the lane immediately", () => {
+  const map = junction(),
+    world = atStop(map),
+    lane = map.lane("s_in", 0),
+    covered = car("covered", HALF, -6, Math.PI / 2);
+  world.npcs.push(covered);
+  world.sees = () => true;
+  let nearQueries = 0;
+  const near = world.parked.near.bind(world.parked);
+  world.parked.near = (...args) => {
+    nearQueries++;
+    return near(...args);
+  };
+  assert.equal(T.laneSight(world, world.ego, lane, 6, 60), laneSightRef(world, world.ego, lane, 6, 60));
+  assert.equal(nearQueries, 0);
+
+  const outOfRange = atStop(map);
+  outOfRange.visibility.rangeAt = () => 0;
+  let rangeNearQueries = 0;
+  const rangeNear = outOfRange.parked.near.bind(outOfRange.parked);
+  outOfRange.parked.near = (...args) => {
+    rangeNearQueries++;
+    return rangeNear(...args);
+  };
+  assert.equal(T.laneSight(outOfRange, outOfRange.ego, lane, 6, 60), null);
+  assert.equal(rangeNearQueries, 0);
+});
+
+await test("laneSight's pooled blockers match per-sample blockers across seeded traffic", () => {
+  let seed = 0x5eed1234;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const map = junction(),
+    lanes = ["w_in", "e_in", "n_in", "s_in"].map((edge) => map.lane(edge, 0)),
+    ranges = [
+      [6, 48],
+      [6, 90],
+      [12, 60],
+    ];
+  let hidden = 0,
+    clear = 0;
+  for (let trial = 0; trial < 200; trial++) {
+    const world = atStop(map),
+      observer = world.ego,
+      lane = lanes[trial % lanes.length];
+    for (let i = 0; i < 100; i++) {
+      const kind = random(),
+        spec = kind < 0.08 ? BIKE : kind < 0.38 ? DELIVERY_VAN : CAR,
+        x = observer.x + (random() - 0.5) * 100,
+        y = observer.y + (random() - 0.5) * 100,
+        psi = (random() - 0.5) * Math.PI * 2,
+        v = random() < 0.5 ? 0 : 2 + random() * 10;
+      const n = car(`npc_${trial}_${i}`, x, y, psi, v, spec);
+      if (spec === BIKE) n.kind = "bike";
+      world.npcs.push(n);
+    }
+    for (let i = 0; i < 20; i++) {
+      const x = observer.x + (random() - 0.5) * 100,
+        y = observer.y + (random() - 0.5) * 100,
+        van = Object.assign(car(`parked_${trial}_${i}`, x, y, (random() - 0.5) * Math.PI * 2, 0, DELIVERY_VAN), {
+          doubleParked: true,
+        });
+      world.parked.add(van);
+    }
+    if (trial % 2 === 0) {
+      const p = T.laneBack(lane, 48),
+        dx = p[0] - observer.x,
+        dy = p[1] - observer.y,
+        heading = Math.atan2(dy, dx),
+        offset = DELIVERY_VAN.length / 2 - DELIVERY_VAN.rearOverhang,
+        van = car(
+          `line_van_${trial}`,
+          (observer.x + p[0]) / 2 - Math.cos(heading) * offset,
+          (observer.y + p[1]) / 2 - Math.sin(heading) * offset,
+          heading,
+          0,
+          DELIVERY_VAN,
+        );
+      world.npcs.push(van);
+    }
+    for (const [from, far] of ranges) {
+      const got = T.laneSight(world, observer, lane, from, far),
+        expected = laneSightRef(world, observer, lane, from, far),
+        shape = (sight) =>
+          JSON.stringify(
+            sight && { hidden_by: sight.hidden_by, sight_m: sight.sight_m, back: sight.back, at: sight.at },
+          );
+      assert.equal(shape(got), shape(expected), `trial ${trial}, ${lane.edge}, ${from}–${far} m`);
+      if (got) hidden++;
+      else clear++;
+    }
+  }
+  assert.ok(hidden > 0, `expected hidden lane results, got ${hidden}`);
+  assert.ok(clear > 0, `expected clear lane results, got ${clear}`);
 });
 
 await test("giving way at a two-way stop, the car waits where it looks from for a vehicle hiding the street to move, up to 8 s", () => {
