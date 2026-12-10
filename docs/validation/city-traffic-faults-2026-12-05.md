@@ -96,6 +96,7 @@ for `v3` before any repeat was recorded.
   it. *Fixed 9 December* (ROADMAP 1.8, [regression](../../scripts/test_emergency_held_across.mjs)).
 - Once a car waiting to turn left has decided to clear the junction ahead of an oncoming emergency
   vehicle, it keeps that decision while it moves, even if it is held to a crawl as the vehicle closes.
-  Rechecking it made the car flip between clearing and waiting in city snow `s1-7`.
+  Rechecking it made the car flip between clearing and waiting in city snow `s1-7`. *Fixed 10
+  December* ([record](emergency-left-clear-2026-12-10.md)).
 - In 28 m of fog the car still cannot rule out an oncoming car just beyond sight when it sets off from
   the wait point ([record](fog-unprotected-left-2026-12-05.md#what-28-m-cannot-fix)).

@@ -5,12 +5,12 @@ Jev and Claude Haiku differ by a stated margin over repeated runs (7.5), for rea
 names". This record builds that set, `judgment-v1`, and reports the margins the runs already
 published give on it. Nothing was driven by a model and nothing was paid for.
 
-**Result.** The set has nine members: the three challenges in which a manoeuvre other than the
-emergency brake can fail, the compound drive and the five hard city routes. Only the three
+**Result.** The set has ten members: the three challenges in which a manoeuvre other than the
+emergency brake can fail, the two compound drives and the five hard city routes. Only the three
 challenges have model runs, and every driver passed all three in every run. No pair is
 separated by passes. On score, Claude Haiku 5.5 is ahead of Rules by 2.2 points with no overlap,
 and Jev's range overlaps both. These score gaps come from hard brakes, not from judgment. The
-Phase 9 exit is not met. It needs model runs on the compound drive and the hard city slice. A
+Phase 9 exit is not met. It needs model runs on the compound drives and the hard city slice. A
 latitude measure that also forces flagged manoeuvres would also change which drives the set
 pins.
 
@@ -26,6 +26,7 @@ suite. It pins:
 | `scramble` (All walk) | challenge | Victoria, 32042 | at 68 and 69 s, holding speed (`keep_lane_hold`, `right_0.5_hold`) fails to yield to the all-walk |
 | `amber-clear` (Keep going safely) | challenge | Kitsilano, 45042 | at 46.7 s, slowing (`keep_lane_slow`) enters on red |
 | `rush-hour` (Rush hour on West 4th) | compound | Kitsilano, 63042 | every compound drive (3 ordinary points: `right_1_hold`, `right_1_target` brake hard with the tailgater behind, `stop_at_line` at 30.1 s enters on red) |
+| `first-snow` (First snow in Centretown) | compound | Ottawa, 64042 | every compound drive (2 ordinary points: `left_0.5_hold` at 6 s and `keep_lane_cautious` at 7 s leave the pedestrian crossover before the far curb; [record](compound-drive-first-snow-2026-12-10.md)) |
 | `hard-city/night-roundabout`, `dawn-junction`, `fog-left`, `snow-narrowing`, `destination-parking` | hard city | Kitsilano, seed 1 (`s1-4`, `s1-7`, `s1-6`, `s1-3`, `s1-10`) | the [hard city slice](../reference/benchmarks.md#hard-city-slice) with its weather, clock and parking |
 
 Every member is driven on the open track. The arena members keep their authored version, and the
@@ -45,6 +46,7 @@ forced for 3 s, judged over 6 s) was run over every authored drive on both track
 | 60 challenges | 3,042 | 28 | 4 | 3 |
 | 2 road tests | 467 | 0 | 0 | 0 |
 | compound drive (`rush-hour`) | 167 | 10 | 3 | 1 |
+| compound drive (`first-snow`), measured after the merge | 227 | 2 | 2 | 1 |
 
 The challenge counts are those of [14 November](driver-latitude-2026-11-14.md) to the decision, so
 four rounds of simulator fixes have not moved them. The emergency brake alone fails in
@@ -91,8 +93,8 @@ What the numbers say, and why:
 
 ## What is missing for the Phase 9 exit
 
-- **Model runs on six of the nine members.** No driver has an open-track run of `rush-hour`
-  (`arena_node.mjs --set compound --track open`) or of the five hard city legs on the open track.
+- **Model runs on seven of the ten members.** No driver has an open-track run of `rush-hour` or
+  `first-snow` (`arena_node.mjs --set compound --track open`) or of the five hard city legs on the open track.
   Jev and Claude Haiku each need repeats of both, and these are paid runs for the owner to approve.
   Rules needs one open-track run of each, which costs nothing. Rules drives the slice in CI on the
   guarded track, and the report keeps to the set's track.
@@ -105,15 +107,16 @@ What the numbers say, and why:
   on that measure would be `judgment-v2`, and it would likely include `blind-left` and `flagger`.
   Timeouts (`flagger`, `after-midnight`) also need horizons longer than six seconds.
 - **More members.** With three arena members, one drive decides a pass-count gap. The
-  compound drive and the five hard city legs are the six members that runs can add now.
+  two compound drives and the five hard city legs are the seven members that runs can add now.
 
-A second compound drive is being built. Once it is merged, the generator adds it to the set and
-measures its latitude
-([how](../reference/benchmarks.md#judgment-set-and-separation-report)).
+The second compound drive, `first-snow`, was merged after the first draft of this record. The
+generator then added it to the set and measured its latitude on the merged tree (2 of 227, the same
+as its own [record](compound-drive-first-snow-2026-12-10.md)), and the report below was generated
+again ([how](../reference/benchmarks.md#judgment-set-and-separation-report)).
 
 ## Generated report: separation on judgment-v1, open track, suite v5
 
-9 members; scores v1; a pair is separated when the leader's fewest passes exceed the other's most by at least 1. Ranges are over repeats: min to max (mean).
+10 members; scores v1; a pair is separated when the leader's fewest passes exceed the other's most by at least 1. Ranges are over repeats: min to max (mean).
 
 | Driver | Runs | Members driven | Repeats | Passed | Score | Flags per 1,000 decisions | Emergency brakes | Fallbacks |
 |---|---:|---:|---:|---|---|---|---|---|
@@ -143,4 +146,4 @@ Summed over each driver's runs, by the check that flagged the choice.
 
 ### Coverage
 
-No run from any driver: `rush-hour`, `hard-city/night-roundabout`, `hard-city/dawn-junction`, `hard-city/fog-left`, `hard-city/snow-narrowing`, `hard-city/destination-parking`.
+No run from any driver: `rush-hour`, `first-snow`, `hard-city/night-roundabout`, `hard-city/dawn-junction`, `hard-city/fog-left`, `hard-city/snow-narrowing`, `hard-city/destination-parking`.

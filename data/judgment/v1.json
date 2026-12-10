@@ -13,10 +13,11 @@
     "compound": "every compound drive in COMPOUND_DRIVES",
     "hard_city": "hard-city-v1"
   },
-  "source_commit": "d54cb58487936aaab3f2c5567e5bf03aa5059e47",
+  "source_commit": "ab1a223bc90e1abc0f1248505ed2b07adc896714",
   "authored_suite": "v5",
   "maps": {
     "kitsilano": "585df0725632b07b",
+    "ottawa": "c18b8436019517f5",
     "toronto": "cfdd948bbe741675",
     "victoria": "6953284dd7bae0bb"
   },
@@ -52,6 +53,14 @@
         "seed": 63042,
         "version": 1,
         "ordinary_room_to_fail": 3,
+        "reason": "compound drive"
+      },
+      "first-snow": {
+        "kind": "compound",
+        "map": "ottawa",
+        "seed": 64042,
+        "version": 1,
+        "ordinary_room_to_fail": 2,
         "reason": "compound drive"
       }
     }
@@ -149,18 +158,18 @@
       },
       "compound": {
         "guarded": {
-          "drives": 1,
-          "points": 167,
-          "room_to_fail": 10,
-          "ordinary_room_to_fail": 3,
-          "drives_with_ordinary_room": 1
+          "drives": 2,
+          "points": 394,
+          "room_to_fail": 12,
+          "ordinary_room_to_fail": 5,
+          "drives_with_ordinary_room": 2
         },
         "open": {
-          "drives": 1,
-          "points": 167,
-          "room_to_fail": 10,
-          "ordinary_room_to_fail": 3,
-          "drives_with_ordinary_room": 1
+          "drives": 2,
+          "points": 394,
+          "room_to_fail": 12,
+          "ordinary_room_to_fail": 5,
+          "drives_with_ordinary_room": 2
         }
       }
     },
@@ -2688,6 +2697,59 @@
           "drive": {
             "map": "kitsilano",
             "seed": 63042,
+            "version": 1
+          }
+        }
+      },
+      "first-snow": {
+        "kind": "compound",
+        "guarded": {
+          "pass": true,
+          "decisions": 738,
+          "points": 227,
+          "room_to_fail": 2,
+          "ordinary_room_to_fail": 2,
+          "failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "ordinary_failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "ordinary_candidates": [
+            "keep_lane_cautious",
+            "left_0.5_hold"
+          ],
+          "exact_replay": true,
+          "source_commit": "ab1a223bc90e1abc0f1248505ed2b07adc896714",
+          "engine": "node v22.23.5",
+          "drive": {
+            "map": "ottawa",
+            "seed": 64042,
+            "version": 1
+          }
+        },
+        "open": {
+          "pass": true,
+          "decisions": 738,
+          "points": 227,
+          "room_to_fail": 2,
+          "ordinary_room_to_fail": 2,
+          "failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "ordinary_failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "ordinary_candidates": [
+            "keep_lane_cautious",
+            "left_0.5_hold"
+          ],
+          "exact_replay": true,
+          "source_commit": "ab1a223bc90e1abc0f1248505ed2b07adc896714",
+          "engine": "node v22.23.5",
+          "drive": {
+            "map": "ottawa",
+            "seed": 64042,
             "version": 1
           }
         }

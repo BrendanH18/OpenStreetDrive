@@ -1,6 +1,7 @@
 # Roadmap
 
-Last reviewed: 2026-12-09 (Phase 7 exit; 1.8 pull-over across lanes). Prior audit at
+Last reviewed: 2026-12-10 (Phase 8 exit; Phase 9 judgment set; second compound drive; 1.8 left-turn
+clearing ahead of an emergency vehicle). Prior audit at
 `3ca3178`, #99, [record](docs/validation/roadmap-audit-2026-11-20.md). This is the one place the
 plan lives. Update it when an item lands, when a priority changes, or when a decision under
 [Open decisions](#open-decisions) is made.
@@ -172,7 +173,7 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 
 | Area | State |
 |---|---|
-| World | 12 neighbourhoods in 11 cities, 60 challenges, 2 road tests, 1 compound drive (9.3), 41 opt-in world features (42 free-drive switches), all 41 on the feature registry with their rendering |
+| World | 12 neighbourhoods in 11 cities, 60 challenges, 2 road tests, 2 compound drives (9.3; the second built, not yet admitted), 41 opt-in world features (42 free-drive switches), all 41 on the feature registry with their rendering |
 | Drivers | Rules, the cautious agent, decision models (Jev and others), LLMs through any OpenAI-compatible endpoint or a major lab's own API (Claude through the Claude Platform), your own module |
 | Public demo | Live on GitHub Pages: Rules and the browser agents drive; the results leaderboard; a gallery of four keyless model replays; a manual drive set beside Rules, Jev and Claude Haiku |
 | Checks | About 1,300 Python tests, 264 Node checks in six shards, six browser jobs, blocking Ruff and Biome lint; the hard city slice on every change; the city matrix weekly; the interaction soak weekly, report-only |
@@ -211,8 +212,8 @@ claimed before the exits it depends on.
 | [5](#phase-5-release-and-presentation) | The project presents what it is | 0.3.0 cut; README leads with results | Exited 20 Nov |
 | [6](#phase-6-grow-the-world-again) | New scenarios, under the admission rule | Each one passes the [checklist](#admission-rule-for-new-scenarios) | Open since Phase 3 exited; one at a time (see [order](#expansion-plan-from-20-november)) |
 | [7](#phase-7-results-that-hold-up) | Published results survive the simulator changing, and say how sure they are | A clean checkout verifies every published row on its declared tree, failures included; a repeated comparison reports its spread | Exited 8 Dec |
-| [8](#phase-8-you-against-the-models) | "Take it yourself" meets the leaderboard | On the public demo, with no key, a visitor drives a challenge and sees their result beside Rules, Jev and Claude Haiku on the same drive | New |
-| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | New |
+| [8](#phase-8-you-against-the-models) | "Take it yourself" meets the leaderboard | On the public demo, with no key, a visitor drives a challenge and sees their result beside Rules, Jev and Claude Haiku on the same drive | Exited 10 Dec |
+| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Open: set `judgment-v1` pinned 10 Dec; its compound and hard city drives await model runs |
 | [10](#phase-10-open-to-outside-drivers) | Someone else can bring a driver and a result | An outside driver goes from scaffold to a verified submission bundle offline in one documented path | Verified offline on all 62 drives |
 
 **Scenario freeze.** Lifted on 10 November under [D3](#open-decisions). Phase 3 exited on 26 November,
@@ -409,9 +410,19 @@ issues and matched regressions across the saved dry city and feature-pair config
     [regression](scripts/test_emergency_held_across.mjs)). Every Kitsilano leg, the other eleven
     maps and the hard slice are identical to their committed Rules runs, and the 62 challenges and
     road tests are identical with Rules and the cautious agent on both tracks.
-    Still open: a car waiting to turn left that has decided to clear the junction ahead of an oncoming
-    emergency vehicle keeps that decision while moving, even held to a crawl as the vehicle closes
-    (rechecking made it flip between clearing and waiting in city snow `s1-7`).
+    *Fixed 10 December:* a car turning left that had decided to clear the junction ahead of an
+    oncoming emergency vehicle kept that decision while it moved: held short by a pedestrian on the far
+    crosswalk, it stood across a fire truck's lane until the truck was stood down. On its way across it
+    now takes the decision back when it is held (by a pedestrian short of getting past the vehicle's
+    path, or to a crawl without the time left to get across), waits on its own side, and does not take
+    it up again for that call (`withdrawn`, `sim/emergency-yield.js`;
+    [regression](scripts/test_emergency_left_clear.mjs)). City snow `s1-7` changes its mind once and
+    never back. Every Kitsilano leg, the other eleven maps on seeds 1 and 2, the hard slice and the 62
+    challenges and road tests with Rules and the cautious agent on both tracks are identical, 405
+    drives ([record](docs/validation/emergency-left-clear-2026-12-10.md)).
+    Still open, seen while building the second compound drive and not traced: Rules fails to yield at
+    the Victoria all-walk (`scramble`) when that challenge is driven in rain or snow (it passes in its
+    authored dry weather).
   - The eight maps the weekly soak leaves out (Mount Pleasant, Montréal, Ottawa, Québec City, Halifax,
     Winnipeg, Edmonton, Saskatoon), seeds 1 and 2, two city routes each: 27/32 on 6 December.
     *Fixed 6 December:* all five failures, and the two faults fixing them exposed. Ottawa `s2-2`: a
@@ -1073,6 +1084,17 @@ never set beside a model's result on the same drive.
 Exit: on the public demo, with no key, a visitor drives a challenge, sees their result beside Rules,
 Jev and Claude Haiku on the same drive, and can watch at least four contrasting model drives.
 
+**Exited 10 December.** Checking it found the exit did not hold on the public demo: `appUrl`
+(`common.js`) resolved the app's root above `/OpenStreetDrive/`, so every challenge card, the
+leaderboard's **Drive it** links and the drive report's links led to a 404 on GitHub Pages while
+every local check passed. With that fixed, `scripts/test_browser_pages.py --group demo` builds and
+serves the static demo with no key and no server API. In it a visitor picks Keep going safely in
+Drive Lab, drives it by hand to a pass (15.1 s, score 80.3) and sees it beside Rules, Jev and Claude
+Haiku (all pass on suite `v5`). All four gallery drives play, three by Jev and one by Claude Haiku,
+with three passes and one failure, and there are no page errors or requests outside the demo. CI
+runs it in the browser job ([record](docs/validation/phase-8-exit-2026-12-10.md)). Short of the
+spirit of "contrasting": the gallery has exactly four drives, three of them Jev's.
+
 ## Phase 9: a harder test
 
 Phase 4 found that the challenges mostly test the filter (4.1: 4 of 3,042 sampled decisions offer an
@@ -1106,6 +1128,17 @@ ordinary manoeuvre that fails) and that most open-track flags never became viola
   when a stopped leader is only 18 m away. In the 45 m check, the car can still brake abruptly later
   as the rear car slows out of the tailgater threshold and collision prediction resumes assuming
   that it holds its speed.
+  *10 December: a second built, not admitted.* "First snow in Centretown" (`first-snow`, Ottawa,
+  packed snow, about 990 m): a person already on the Metcalfe Street crossover, the lights up
+  Metcalfe and along Somerset, and a flagger past Elgin Street. It teaches that on snow, slowing for
+  someone on a crossover is not stopping for them. Latitude: 2 of 227 sampled decisions offer an
+  ordinary manoeuvre that fails, both at the crossover; the lights and the flagger leave nothing to
+  the driver (snow variants of the streetcar, four-way-stop and flagger challenges gave none). Rules
+  and the cautious agent pass on both tracks; the bare and city suites and all 62 arena drives are
+  unchanged. Admission check 5 is open: its saved model case has not been checked live, and its
+  question instructions are 4,411 characters, over the 4,000 guideline, because the motion question
+  is asked with a pedestrian in the path
+  ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)).
 - [x] **9.4 A hard city slice.** (M) A small fixed set of city routes from the soak's hardest
   conditions (night, unprotected lefts in fog, snow narrowings, parking). Rules' failures there are
   results under 4.5; the slice becomes blocking once Rules passes it.
@@ -1120,6 +1153,20 @@ Exit: on a set built for it, Rules, Jev and Claude Haiku differ by a stated marg
 three runs each Jev passed 61 to 62 and Claude Haiku 60, with 0, about 0.7 and about 18 flagged
 choices per 1,000 decisions. That set was not built to separate drivers; the compound drive (9.3) and the hard city
 slice (9.4) have no model runs yet.
+
+*10 December:* [`judgment-v1`](data/judgment/v1.json) (`scripts/build_judgment_set.mjs`) pins the
+drives built to separate drivers: the three challenges in which a manoeuvre other than the emergency
+brake can fail (`snow-stop`, `scramble`, `amber-clear`; 4 of 3,042 sampled decisions, unchanged since
+14 November; the road tests 0 of 467), every compound drive (`rush-hour`, 3 of 167; `first-snow`, 2
+of 227) and the five hard city legs. `scripts/separation_report.mjs` reports each driver's pass and
+score ranges over repeats, the margin between each pair and the reason each differing verdict
+differs. On the 7 December open-track runs every driver passed all three challenges in every run, so
+no pair is separated by passes; Claude Haiku scored 2.2 points above Rules because it braked hard
+less often, not because it judged better ([record](docs/validation/judgment-set-2026-12-10.md)).
+Still due: open-track runs of both compound drives and the hard city legs (Jev and Claude Haiku
+repeated, paid; Rules once, free), and a latitude measure that also forces flagged manoeuvres, since
+all of Claude Haiku's 7 December losses (`blind-left`, `flagger`, `on-your-bumper`) came through
+choices the current one cannot force; a set built on it would be `judgment-v2`.
 
 ## Phase 10: open to outside drivers
 
@@ -1202,3 +1249,4 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | 6 Dec | The eight maps outside the weekly soak driven on two seeds: five failures and the three faults their fixes exposed fixed (a driveway reverser stand-off, a pothole line, a pedestrian held at the curb, a bus-lane audit, a contraflow wait in a junction, a school bus trapped at a bend and one turning across a waiting car, an audit gap, a parking hold); suite `v4` with new references ([record](docs/validation/other-maps-soak-2026-12-06.md)) |
 | 7 Dec | Mount Pleasant covering rows 19/26 to 24/26 and an East Broadway stall gone: a contraflow rider turning across a car's curve, a garbage truck and a car queued behind it, a bus lane's right-turn approach past a split street ([record](docs/validation/mount-pleasant-covering-2026-12-07.md)); four feature records' marks on the route's polyline ([record](docs/validation/route-edge-drift-2026-12-07.md)); every long vehicle waits short of a turn that would sweep over a car at the line ([record](docs/validation/corner-sweep-2026-12-07.md)); merged, no drive went from pass to fail; suite `v5` with new references ([record](docs/validation/city-faults-round-3-2026-12-07.md)) |
 | 7 Dec | Repeated model runs on suite `v5`: three open-track runs each of Jev (61, 62, 62 of 62) and Claude Haiku 5.5 (60 each), guarded runs of both (62/62), both on the held-out city routes, and suite `v5` results for Rules and the cautious agent; 7.5 to 7.7 done ([record](docs/validation/model-evidence-2026-12-07.md)) |
+| 10 Dec | Phase 8's exit checked on the built demo, after fixing demo links that led to a 404 ([record](docs/validation/phase-8-exit-2026-12-10.md)); the judgment set `judgment-v1` and the separation report, which find no pass margin between the drivers yet ([record](docs/validation/judgment-set-2026-12-10.md)); a second compound drive, `first-snow` (Ottawa), built but not admitted ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)); a left turn no longer stands in an emergency vehicle's path when held ([record](docs/validation/emergency-left-clear-2026-12-10.md)) |

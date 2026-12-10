@@ -1,7 +1,7 @@
 {
   "format": "jev-separation-report/1",
   "set": "judgment-v1",
-  "set_source_commit": "d54cb58487936aaab3f2c5567e5bf03aa5059e47",
+  "set_source_commit": "ab1a223bc90e1abc0f1248505ed2b07adc896714",
   "track": "open",
   "suite_version": "v5",
   "scores_version": 1,
@@ -26,6 +26,11 @@
       "id": "rush-hour",
       "kind": "compound",
       "ordinary_room_to_fail": 3
+    },
+    {
+      "id": "first-snow",
+      "kind": "compound",
+      "ordinary_room_to_fail": 2
     },
     {
       "id": "hard-city/night-roundabout",
@@ -930,6 +935,12 @@
       "drivers": {}
     },
     {
+      "id": "first-snow",
+      "kind": "compound",
+      "verdicts_differ": false,
+      "drivers": {}
+    },
+    {
       "id": "hard-city/night-roundabout",
       "kind": "hard-city",
       "verdicts_differ": false,
@@ -961,9 +972,10 @@
     }
   ],
   "coverage": {
-    "members": 9,
+    "members": 10,
     "no_runs": [
       "rush-hour",
+      "first-snow",
       "hard-city/night-roundabout",
       "hard-city/dawn-junction",
       "hard-city/fog-left",
@@ -973,6 +985,7 @@
     "missing": {
       "rules": [
         "rush-hour",
+        "first-snow",
         "hard-city/night-roundabout",
         "hard-city/dawn-junction",
         "hard-city/fog-left",
@@ -981,6 +994,7 @@
       ],
       "jev": [
         "rush-hour",
+        "first-snow",
         "hard-city/night-roundabout",
         "hard-city/dawn-junction",
         "hard-city/fog-left",
@@ -989,6 +1003,7 @@
       ],
       "llm:claude-haiku-5-5": [
         "rush-hour",
+        "first-snow",
         "hard-city/night-roundabout",
         "hard-city/dawn-junction",
         "hard-city/fog-left",
