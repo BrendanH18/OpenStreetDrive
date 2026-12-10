@@ -367,6 +367,7 @@
     "test_school_buses.mjs": 28.04,
     "test_scores.mjs": 0.41,
     "test_scrambles.mjs": 4.08,
+    "test_separation_report.mjs": 0.3,
     "test_sim_control_boundaries.mjs": 0.11,
     "test_sim_parked_lifecycle.mjs": 0.06,
     "test_sim_physics_boundaries.mjs": 0.16,

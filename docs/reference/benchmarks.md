@@ -424,6 +424,51 @@ suite, track, drivers, repeat counts and declared model settings.
 The [Arena evidence report](../validation/next-thousand/repeats.md) uses that same validation
 and adds matched driving metrics by authored panel, with separate coverage for each measure.
 
+## Judgment set and separation report
+
+[`judgment-v1`](../../data/judgment/v1.json) is the set built to separate drivers (ROADMAP Phase 9).
+It is not a numbered suite: no writer labels a run with it and `activeSuite` is unchanged. It pins
+the challenges and road tests in which `scripts/driver_latitude.mjs` finds at least one decision
+where a manoeuvre other than the emergency brake leads to a failure, every compound drive in
+`COMPOUND_DRIVES`, and the [hard city slice](#hard-city-slice)'s five routes and conditions. Each
+arena member keeps its map, seed and authored version. The file also caches every authored drive's
+latitude counts on both tracks with the commit and engine they were measured on. A member is
+driven on the open track.
+
+`scripts/build_judgment_set.mjs` writes and checks it. `--check`, which CI runs through
+`scripts/test_separation_report.mjs`, rebuilds the definition from the cached counts, the challenge
+registry and the slice and fails on any difference, without driving. `--write` rebuilds it, taking
+fresh counts from `--from` (`driver_latitude.mjs --json` outputs) and keeping the cached ones.
+`--port PORT --latitude missing` runs the latitude script for every drive and track with no cached
+counts (a new compound drive, say), and `--latitude all` reruns all of them (about two hours of
+single-core time; `--jobs N` runs them in parallel). A changed seed, map or authored version makes
+the build fail until that drive is measured again. To add a compound drive on Boat:
+
+```sh
+JEV_BOAT_IDLE=600 scripts/boat-check.sh -- "(PORT=8404 uv run --locked server.py >/dev/null 2>&1 &) && node --experimental-default-type=module scripts/build_judgment_set.mjs --port 8404 --latitude missing --jobs 4 --write --source $(git rev-parse HEAD)"
+id=$(cat "$(git rev-parse --path-format=absolute --git-path boat-check)/sandbox-${JEV_BOAT_SLOT:-main}")
+boat scp "$id":jev_fsd/data/judgment/v1.json data/judgment/
+```
+
+`scripts/separation_report.mjs` reads saved arena or benchmark reports and model recordings of
+several drivers (files or directories) and keeps only their drives that are set members on the
+set's track. It refuses one run listed twice (a report and its own tape are one run) and runs of
+two numbered suite versions, and it leaves out, with the reason, held-out runs, runs on the other
+track and drives authored differently. The k-th repeat of a driver takes each member's k-th run in
+the order given. For each driver it gives the pass count and score (`bench/scores.js`) over its
+repeats, flags per 1,000 decisions, emergency brakes and fallbacks. For each pair it gives both
+ranges on the members both drove, the gap between them and whether they overlap; a pair is
+separated when the leader's fewest passes exceed the other's most by at least `--check-margin`
+(1 by default), and that option makes the script exit 1 when a pair is not. For each member whose
+verdict differs between drivers or runs it names why: each failed run's `failures()`, the audit
+counters behind them, simulation errors, fallbacks and model share, and the flagged checks.
+Coverage lists the members with no run from any driver or from one of them.
+
+```sh
+node --experimental-default-type=module scripts/separation_report.mjs --markdown \
+  --json separation.json data/results/2026-12-07/
+```
+
 ## Analyse saved runs
 
 These tools read reports saved by `bench_node.mjs --json` or `arena_node.mjs --json` (`.json`,

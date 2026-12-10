@@ -34,6 +34,7 @@ fails the Lint job when it is out of date.
 | `scripts/browser_replay.mjs` | Export a read-only street view of an arena replay. |
 | `scripts/build_demo.py` | Build a self-contained Rules-only browser demo for GitHub Pages using the standard library. |
 | `scripts/build_jev_fixtures.mjs` | node --experimental-default-type=module scripts/build_jev_fixtures.mjs [--check] Only common.js's optional CSRF lookup needs a DOM; generation makes no API calls. |
+| `scripts/build_judgment_set.mjs` | The judgment set (ROADMAP Phase 9): a frozen list of drives built to separate drivers, as against the numbered suites (data/suites/), which pin the whole test. |
 | `scripts/build_recorded_decisions.py` | Build the public decision summaries from the four published Arena recordings. |
 | `scripts/build_results.py` | Build data/results.json and the README's results table from the committed records (ROADMAP 2.7). |
 | `scripts/canonical_suite.mjs` | The frozen input definition used by the Node writers and the publication builder. |
@@ -127,6 +128,7 @@ fails the Lint job when it is out of date.
 | `scripts/scenario_readiness.mjs` | Capture authored setup evidence without starting the simulator or a model. |
 | `scripts/score_report.mjs` | Offline score attribution, distribution and study sample-size planner (bench/score-display.js and bench/stats.js): where a saved run lost points, which driving habit cost the most, what moved scores between two runs… |
 | `scripts/script_index.mjs` | Builds the index of the tools in scripts/ (docs/reference/scripts.md): one row per script with what its opening comment or docstring says it does. |
+| `scripts/separation_report.mjs` | How far apart the drivers are on a set built to separate them (ROADMAP Phase 9): saved arena or benchmark reports, or model recordings, of several drivers, each driven one or more times, restricted to the members of a… |
 | `scripts/shot.swift` | Offscreen screenshot of a URL with WKWebView (WebGL renders through Metal). |
 | `scripts/soak.mjs` | Weekly interaction probe. |
 | `scripts/soak_history.mjs` | Compare raw City interaction soak shards without rerunning any routes. |
