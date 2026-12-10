@@ -54,6 +54,9 @@ const EV_HARD_DECEL = 6;
 const EV_TURN_MPS = 2;
 const EV_TURN_ACCEL = 1.5;
 const EV_TURN_MARGIN_S = 2;
+// Below this and not speeding up, a car on its way across is held to a crawl (by a queue in the street it turns into,
+// say): it gets across no faster than it is going, not at EV_TURN_MPS as its decision to clear the junction counted on.
+const EV_CRAWL_MPS = EV_TURN_MPS / 2;
 const EV_OVERSHOOT_M = 1.5; // how far a short stop overshoots
 // (standing still this far or more short of its stop, the car pulls over from where it is: see parkedReach)
 const STILL_MPS = 0.3;
@@ -110,6 +113,14 @@ export function parkedReach(world, want, run, { center = 0, tight = false, vMax 
   return Math.max(0, Math.min(want, here));
 }
 
+// How far right of its lane's centre a car held short has to be for a lane change to count as begun: past the 0.3 m
+// a pull-over within the lane aims at.
+const HELD_CROSSING_M = 0.5;
+
+// The furthest lane right (by index) a run of `run` m to the stop leaves room to change into: EV_STEER_M to steer
+// over and EV_CROSS_M for each lane crossed.
+const laneReach = (lane, run) => lane.index + Math.floor(Math.max(0, run - EV_STEER_M) / EV_CROSS_M);
+
 // An emergency vehicle calling on the car to give way (see EV_STOP_DECEL), or null: which one
 // (`kind`), where it comes from relative to the car, how far away it is and when it gets to the
 // car, whether the car can see it, and where the car stops (`stop_s_route`, front bumper) and how
@@ -141,6 +152,8 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   const ev = call.ev;
   let plan = world.evYield;
   const v = Math.max(0, ego.v);
+  // (a decision to wait for this vehicle, taken back from clearing the junction, outlasts a new plan: see `waits`)
+  const withdrawn = plan?.id === ev.id && !!plan.withdrawn;
   // (and again if the car could no longer stop there, or within the 1.5 m a short stop overshoots,
   // even braking hard, having been slow to start)
   // (well past it is handled below)
@@ -211,7 +224,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     stop = Math.min(stop, route.length - 1);
     // (the furthest lane right the stop leaves room to change into: the curb lane, or short of a junction
     // perhaps only the one it is in)
-    const reach = lane.index + Math.floor(Math.max(0, stop - frontS - EV_STEER_M) / EV_CROSS_M);
+    const reach = laneReach(lane, stop - frontS);
     plan = world.evYield = {
       id: ev.id,
       route,
@@ -221,6 +234,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
       tight: stop - frontS < EV_STEER_M - 1e-6,
       clearing,
       reach,
+      ...(withdrawn ? { withdrawn } : {}),
     };
   }
   // Waiting in a junction to turn across the path of one coming the other way (at a left turn's wait point,
@@ -232,15 +246,37 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   // and turns once the vehicle has gone by (`waits`, kept for the call). With time to spare it clears the junction,
   // as before, and keeps to that while it moves (`across`): one 100 m out, 10 s away, leaves a car crawling to its
   // turn time to get across (Kitsilano city snow s1-7). Standing still, it is going nowhere: held there (by
-  // oncoming traffic, say) it checks again.
-  if (plan.clearing && call.relation === "ahead" && !(plan.across && v >= STILL_MPS)) {
-    const halt = (v * v) / (2 * EV_FIRM_DECEL);
-    const crossAt = halt <= EV_OVERSHOOT_M ? crossesPath(ev, ego, route, frontS, plan.stop, lane.center) : null;
-    const evWidth = (ev.spec || ego.spec).width;
-    if (crossAt !== null && frontS + halt <= crossAt - (evWidth + ego.spec.width) / 2) {
-      const need = turnTime(v, crossAt - frontS + evWidth / 2 + ego.spec.length) + EV_TURN_MARGIN_S;
-      if (call.eta_s < need) Object.assign(plan, { stop: frontS + halt, clearing: false, tight: true, waits: true });
-      else plan.across = true;
+  // oncoming traffic, say) it checks again. On its way across it checks again only when it is held, and then only to
+  // take the decision back: by a pedestrian in its path short of getting its body past the vehicle's path (it would
+  // stand in the vehicle's way: no time is enough), or to a crawl (EV_CRAWL_MPS, not speeding up), with less than
+  // half the margin left at the speed it is held to. Committed to clearing and held short by a pedestrian on the far
+  // crosswalk, a car used to drive on and stand across a fire truck's lane, and the truck stood behind it until it
+  // stood down. Taken back, the decision stays taken back for the call (`withdrawn`): the car is not told again to
+  // clear the junction in front of that vehicle, so it cannot go back and forth between the two.
+  // (still from the side it was called from: turning, the car's own bearing on the vehicle swings round to its side)
+  if (plan.clearing && (call.relation === "ahead" || plan.across)) {
+    const moving = !!plan.across && v >= STILL_MPS,
+      crawl = moving && v < EV_CRAWL_MPS && ego.a <= 0,
+      heldShort = Number.isFinite(hold) && hold < plan.stop;
+    if (!moving || crawl || heldShort) {
+      const halt = (v * v) / (2 * EV_FIRM_DECEL);
+      const crossAt = halt <= EV_OVERSHOOT_M ? crossesPath(ev, ego, route, frontS, plan.stop, lane.center) : null;
+      const evWidth = (ev.spec || ego.spec).width;
+      if (crossAt !== null && frontS + halt <= crossAt - (evWidth + ego.spec.width) / 2) {
+        // (where its front has to get to for its rear to be past the vehicle's path)
+        const past = crossAt + evWidth / 2 + ego.spec.length;
+        const need =
+          plan.withdrawn || (heldShort && hold < past)
+            ? Infinity
+            : crawl
+              ? (past - frontS) / v + EV_TURN_MARGIN_S / 2
+              : moving
+                ? 0
+                : turnTime(v, past - frontS) + EV_TURN_MARGIN_S;
+        if (call.eta_s < need)
+          Object.assign(plan, { stop: frontS + halt, clearing: false, tight: true, waits: true, withdrawn: true });
+        else plan.across = true;
+      }
     }
   }
   // A pull-over still not begun a second after it was planned (its forward simulations kept rejecting it,
@@ -293,6 +329,7 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
   if (held) plan.heldShort = true;
   else if (plan.heldShort) {
     plan.heldShort = false;
+    plan.heldLane = null;
     if (plan.stop - frontS < EV_STEER_M / 2) plan.tight = true;
   }
   // pulled over: into the parking lane where nothing is parked (nor waiting to pull out) from 10 m
@@ -311,8 +348,19 @@ export function emergencyYield(world, p, frontS, lane, visible, intersection = n
     );
   });
   // (from a lane further out, across into the curb lane and over in it, as far as the stop leaves room for
-  // the lane changes; else over in the furthest lane it can reach)
-  const cross = lane.shift ? 0 : Math.max(0, Math.min(lane.lanes - 1, plan.reach ?? Infinity) - lane.index);
+  // the lane changes; else over in the furthest lane it can reach. Held short of the stop, as far as the run the
+  // pedestrian leaves has room for: a lane change aimed at the curb lane in the 5 m a child left stopped the car
+  // turned toward the kerb, astride the lane line. Worked out when the hold is taken up or moves, and kept while it
+  // stays where it is, as the call's reach is: the run shrinks as the car moves up. Once the car is on its way across
+  // (further right of its lane's centre than a pull-over within the lane takes it), a hold never takes back the reach
+  // it was crossing to, from the call or an earlier hold)
+  if (held && (!plan.heldLane || Math.abs(plan.heldLane.stop - stop) > STILL_RUN_M)) {
+    const reach = laneReach(lane, stop - frontS),
+      before = plan.heldLane ? plan.heldLane.reach : (plan.reach ?? Infinity);
+    plan.heldLane = { stop, reach: p.lateral - lane.center > HELD_CROSSING_M ? Math.max(reach, before) : reach };
+  }
+  const furthest = Math.min(lane.lanes - 1, plan.reach ?? Infinity, held ? plan.heldLane.reach : Infinity);
+  const cross = lane.shift ? 0 : Math.max(0, furthest - lane.index);
   const across = cross * e.lane_width,
     curb = lane.shift || lane.index + cross >= lane.lanes - 1;
   let offset = across + pullOverOffset(e, e.lanes - 1, ego.spec.width, curb && !lane.shift && free);

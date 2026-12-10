@@ -261,6 +261,12 @@ export class PostFX {
     const hidden = this.prepassHidden,
       swapped = this.prepassSwapped,
       culled = (this.prepassCulled ??= []);
+    const visit = (object) => {
+      const role = prepassRole(object);
+      if (role === "hide") {
+        if (object.isMesh || object.isPoints || object.isLine || object.isSprite) hidden.push(object);
+      } else if (role === "cutout") swapped.push(object, object.material, object.customDepthMaterial.allowOverride);
+    };
     this.camera.updateMatrixWorld();
     const texel = THREE.MathUtils.degToRad(this.camera.fov ?? 60) / Math.max(1, this.depthRT.height || 1);
     cullForPass(
@@ -273,13 +279,8 @@ export class PostFX {
         layers: this.camera.layers,
       },
       culled,
+      visit,
     );
-    this.scene.traverseVisible((object) => {
-      const role = prepassRole(object);
-      if (role === "hide") {
-        if (object.isMesh || object.isPoints || object.isLine || object.isSprite) hidden.push(object);
-      } else if (role === "cutout") swapped.push(object, object.material, object.customDepthMaterial.allowOverride);
-    });
     for (const object of hidden) object.visible = false;
     for (let i = 0; i < swapped.length; i += 3) {
       const object = swapped[i];

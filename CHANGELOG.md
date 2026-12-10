@@ -4,6 +4,30 @@
 
 - `scripts/shot.swift` exits 1 with the error when it can't write the screenshot, instead of
   printing `saved` and exiting 0.
+- When the agent evaluation page cannot delete a saved run, it shows the browser's error instead of
+  always blaming unavailable storage, and the storage-usage line updates after a single delete.
+- Officer-directed junctions now apply the same waiting-on-own-side exemption from oncoming failed-to-yield audits as signal and stop junctions.
+- The public demo's in-app links (challenge cards, the leaderboard's **Drive it**, the drive report's
+  links) stay under `/OpenStreetDrive/` instead of leading to a 404, and a new browser check
+  (`test_browser_pages.py --group demo`) checks Phase 8's exit on the built demo: a visitor drives a
+  challenge with no key, sees the result beside Rules, Jev and Claude Haiku, and plays every gallery
+  drive ([record](docs/validation/phase-8-exit-2026-12-10.md)).
+- Added the judgment set `judgment-v1` (`scripts/build_judgment_set.mjs`, `data/judgment/v1.json`)
+  and `scripts/separation_report.mjs`, which reports each driver's pass and score ranges, pairwise
+  margins and the reasons verdicts differ on a set. On the published 7 December runs no pair is
+  separated by passes ([record](docs/validation/judgment-set-2026-12-10.md)).
+- Added a second compound drive, "First snow in Centretown" (`?challenge=first-snow`): an Ottawa
+  drive on packed snow past a pedestrian crossover, the Metcalfe and Somerset lights and a work-zone
+  flagger. It is listed apart from the 60 challenges, and its live model check is pending
+  ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)).
+- A car turning left that has decided to clear a junction ahead of an oncoming emergency vehicle
+  now waits on its own side when a pedestrian or a crawl holds it up, instead of stopping in the
+  vehicle's path. No benchmark, soak or arena drive changes
+  ([record](docs/validation/emergency-left-clear-2026-12-10.md)).
+- A car in an inner lane, held short by a pedestrian while pulling over for an emergency vehicle,
+  pulls over within its own lane when the room the pedestrian leaves is too short to change lanes,
+  instead of steering for the kerb and stopping at an angle across the lane line. No benchmark,
+  soak or arena drive changes.
 - Parked cars are redrawn only on frames where a car parks, pulls out or is moved, instead of
   matching every parked car on the map against its drawing each frame. Nothing on screen changes.
 - Publish repeated model runs on suite `v5` ([record](docs/validation/model-evidence-2026-12-07.md)).

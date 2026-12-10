@@ -1,0 +1,168 @@
+{
+  "drive": "first-snow",
+  "script": "scripts/driver_latitude.mjs",
+  "runs": {
+    "guarded": {
+      "every_s": 1,
+      "force_s": 3,
+      "horizon_s": 6,
+      "engine": "node v22.23.5",
+      "results": [
+        {
+          "challenge": "first-snow",
+          "arrived": true,
+          "pass": true,
+          "decisions": 738,
+          "points": 227,
+          "with_alternatives": 227,
+          "room_to_fail": 2,
+          "ordinary_room_to_fail": 2,
+          "branches": 1588,
+          "failing_branches": 2,
+          "diverged_branches": 1069,
+          "failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "exact_replay": true,
+          "wall_s": 369.5,
+          "room": [
+            {
+              "t": 6,
+              "failing": [
+                {
+                  "id": "left_0.5_hold",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            },
+            {
+              "t": 7,
+              "failing": [
+                {
+                  "id": "keep_lane_cautious",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "open": {
+      "every_s": 1,
+      "force_s": 3,
+      "horizon_s": 6,
+      "track": "open",
+      "engine": "node v22.23.5",
+      "results": [
+        {
+          "challenge": "first-snow",
+          "arrived": true,
+          "pass": true,
+          "decisions": 738,
+          "points": 227,
+          "with_alternatives": 227,
+          "room_to_fail": 2,
+          "ordinary_room_to_fail": 2,
+          "branches": 1588,
+          "failing_branches": 2,
+          "diverged_branches": 1069,
+          "failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "exact_replay": true,
+          "wall_s": 370,
+          "room": [
+            {
+              "t": 6,
+              "failing": [
+                {
+                  "id": "left_0.5_hold",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            },
+            {
+              "t": 7,
+              "failing": [
+                {
+                  "id": "keep_lane_cautious",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "guarded_force_6_horizon_9": {
+      "every_s": 1,
+      "force_s": 6,
+      "horizon_s": 9,
+      "engine": "node v22.23.5",
+      "results": [
+        {
+          "challenge": "first-snow",
+          "arrived": true,
+          "pass": true,
+          "decisions": 738,
+          "points": 227,
+          "with_alternatives": 227,
+          "room_to_fail": 3,
+          "ordinary_room_to_fail": 3,
+          "branches": 1588,
+          "failing_branches": 3,
+          "diverged_branches": 1158,
+          "failure_kinds": [
+            "left a pedestrian crossover before the far curb"
+          ],
+          "exact_replay": true,
+          "wall_s": 574.2,
+          "room": [
+            {
+              "t": 4,
+              "failing": [
+                {
+                  "id": "left_0.5_hold",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            },
+            {
+              "t": 6,
+              "failing": [
+                {
+                  "id": "left_0.5_hold",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            },
+            {
+              "t": 7,
+              "failing": [
+                {
+                  "id": "keep_lane_cautious",
+                  "failures": [
+                    "left a pedestrian crossover before the far curb"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
