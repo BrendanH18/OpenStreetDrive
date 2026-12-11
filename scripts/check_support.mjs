@@ -75,23 +75,6 @@ export function tempTree(files = {}, { git = false, untracked = {}, modes = {} }
   return root;
 }
 
-// Commits the tree's current files (after a test edits them).
-export function commitTree(root, message = "change") {
-  const run = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
-  run("add", "-A");
-  run(
-    "-c",
-    "user.name=check",
-    "-c",
-    "user.email=check@example.invalid",
-    "commit",
-    "-q",
-    "--allow-empty",
-    "-m",
-    message,
-  );
-}
-
 process.on("exit", () => {
   for (const root of trees) rmSync(root, { recursive: true, force: true });
 });
