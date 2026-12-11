@@ -181,7 +181,7 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 | Seeded benchmark, features off | Rules 12/12 on Kitsilano dry, on every change |
 | Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v5`, 7 December), 22/22 on the other eleven maps on seed 1 and 22/22 on seed 2; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design), city 9/12 on suite `v5` (7 December) |
 | Model results | Suite `v5` (7 December), challenges and road tests: on the open track over three runs each, Jev 61, 62 and 62 of 62 (7 to 9 flagged choices) and Claude Haiku 5.5 60 each time (204 to 221 flagged); both 62/62 guarded; on the held-out Kitsilano city routes Rules 9/12, Jev 9/12, Claude Haiku 10/12 ([record](docs/validation/model-evidence-2026-12-07.md)). November, one run each: Jev 62/62 on both tracks (8 flagged choices on the open track), Claude Haiku 5.5 61/62 on each (216 flagged), DeepSeek V4.1 Flash 61/62 guarded (11 November). All recorded. Kitsilano dry city suite: Rules 12/12, Cautious 9/12 (21 November), Claude Haiku 5.5 10/12, Jev 7/12 (3 December; 3/12 and 2/12 before a bug in our instructions was fixed). **The city suite still has one run per model**. 11 December, open track, three repeats each of both compound drives and the five hard city legs: Jev 18 of 21, Claude Haiku 21 of 21 ([record](docs/validation/phase9-model-runs-2026-12-11.md)) |
-| Replay | Every published tape declares the revision it replays exactly on, and on 27 November each did (11 tapes; Node 22.23.5). On main after the lane-join parity fix (3.11): the two 21 November Kitsilano city tapes no longer replay, the three 20 November arena tapes replay on 58 of 62 drives, and the 11 November Jev and DeepSeek tapes on 52 of 62. Wording changes on 3 December made most model tapes drift further ([what replays where](docs/model-results.md#which-tapes-replay-on-the-current-tree)). The eight 7 December arena tapes replay every drive on `cd90de5`, where they were recorded, and on main after #189 (`40f1857`). CI replays only the stub tape; the weekly drift report replays the rest |
+| Replay | Every published tape declares the revision it replays exactly on, and on 27 November each did (11 tapes; Node 22.23.5). On main after the lane-join parity fix (3.11): the two 21 November Kitsilano city tapes no longer replay, the three 20 November arena tapes replay on 58 of 62 drives, and the 11 November Jev and DeepSeek tapes on 52 of 62. Wording changes on 3 December made most model tapes drift further ([what replays where](docs/model-results.md#which-tapes-replay-on-the-current-tree)). The eight 7 December arena tapes replay every drive on `cd90de5`, where they were recorded, and on main after #189 (`40f1857`). The 36 tapes of 11 December (both models' compound and hard city repeats) replay every drive on `e1783e7`, where they were recorded. CI replays only the stub tape; the weekly drift report replays the rest |
 | Release | `0.4.0` (26 November), with the city results, suite `v1`, the complete feature registry and outside submissions. Unreleased since: suite `v2` (27 November), suite `v3` (5 December), suite `v4` (6 December) and suite `v5`, the active suite (7 December) |
 | Size | `static/js` 70,392 lines in 253 files. Not comparable with earlier counts: Biome's formatting (#80) took it from 44,706 to 69,111 lines with no code change. Since #80 it has grown 1.9% while `sim/npc.js` (3,953) and `brain/sensors.js` (3,406) shrank as six features moved out |
 | Model spend | About $207 to date: $8.36 to 11 November, $136 on 20 November (of which $116 was a Claude Sonnet run that was dropped), $10.26 on 21 November, about $8 on 3 December, $30.68 on 7 December, $14.36 on 11 December |
@@ -213,7 +213,7 @@ claimed before the exits it depends on.
 | [6](#phase-6-grow-the-world-again) | New scenarios, under the admission rule | Each one passes the [checklist](#admission-rule-for-new-scenarios) | Open since Phase 3 exited; one at a time (see [order](#expansion-plan-from-20-november)) |
 | [7](#phase-7-results-that-hold-up) | Published results survive the simulator changing, and say how sure they are | A clean checkout verifies every published row on its declared tree, failures included; a repeated comparison reports its spread | Exited 8 Dec |
 | [8](#phase-8-you-against-the-models) | "Take it yourself" meets the leaderboard | On the public demo, with no key, a visitor drives a challenge and sees their result beside Rules, Jev and Claude Haiku on the same drive | Exited 10 Dec |
-| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Open: `judgment-v3` pinned 11 Dec, with every member driven by all three; Rules leads Jev by one pass, Claude Haiku is separated from neither, and two of Jev's three losses are a stall at a stop sign the filter would not let it pass |
+| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Open: `judgment-v3` pinned 11 Dec, with every member driven by all three; Rules leads Jev by one pass and Claude Haiku is separated from neither, but the reasons are not yet named: two of Jev's three losses are an untraced early wait on the parking leg |
 | [10](#phase-10-open-to-outside-drivers) | Someone else can bring a driver and a result | An outside driver goes from scaffold to a verified submission bundle offline in one documented path | Verified offline on all 62 drives |
 
 **Scenario freeze.** Lifted on 10 November under [D3](#open-decisions). Phase 3 exited on 26 November,
@@ -534,12 +534,15 @@ issues and matched regressions across the saved dry city and feature-pair config
   - Fixed the arena's shortened time limit and opening pause on drives that cue a signal
     (`rush-hour` advances the simulation clock by about 24 s). Both the limit and real-time pacing
     now use elapsed driving time. `scripts/test_compound_drive.mjs` checks both in the arena.
-  - A stall at a stop sign the car cannot see past (11 December, Jev on the hard city slice's
-    destination-parking leg, open track). After two reroutes the car stood 1.8 m past `stop52`'s line,
-    8.6 m short of a right turn, with all nine candidates rejected as `enters_unseen_junction`, until
-    it was stopped as stuck; a second repeat timed out at the same progress. Rules passed the leg. Not
-    traced: replay the tape (`data/recordings/20261211-083952-jev.json.gz`) and find why no creep
-    forward is offered ([record](docs/validation/phase9-model-runs-2026-12-11.md#jevs-three-losses)).
+  - A long wait before the road closure (11 December, Jev on the hard city slice's
+    destination-parking leg, open track). In two of three repeats the car re-planned round the
+    closure only at about 348 s (Rules at 98 s, the passing drives by 157 s) and ran out of time
+    without parking, having stood still for 274 s and 317 s. Rules passed the leg. Not traced: the
+    report's events don't say where it stood. Replay both tapes (`data/recordings/20261211-083706-jev.json.gz`
+    and `20261211-083952-jev.json.gz`) with a trace and find what held it. One of the two also met a
+    deadlock at stop sign `stop52` 11 s before the limit, with every manoeuvre rejected as
+    `enters_unseen_junction`; the passing repeat met the same one and was offered `creep_to_look`
+    within 0.2 s ([record](docs/validation/phase9-model-runs-2026-12-11.md#jevs-three-losses)).
 
 ## Phase 2: put the models on the road
 
@@ -1139,7 +1142,7 @@ ordinary manoeuvre that fails) and that most open-track flags never became viola
   and the cautious agent both pass on both tracks. In the saved case Jev initially eased off for the
   tailgater (67%). With the amber stop given priority in the instructions, it chose `stop_at_line`
   (96%, 2,772 input tokens). All six admission checks pass and the drive is in Drive Lab
-  ([record](docs/validation/compound-drive-2026-11-26.md)). Full-length model drives are still due.
+  ([record](docs/validation/compound-drive-2026-11-26.md)). Full-length model drives were still due (11 December: Jev and Claude Haiku passed all three open-track repeats each).
   The tailgater braking defect found while developing it now has a regression check in
   `scripts/test_tailgaters.mjs`. It covers both a gentle approach with 45 m of room and firm braking
   when a stopped leader is only 18 m away. In the 45 m check, the car can still brake abruptly later
@@ -1205,11 +1208,11 @@ every published run, so no margin changes; the sets stay pinned as published unt
 members no model had driven, three open-track repeats each ($14.05). Claude Haiku passed all 21 and
 Jev 18. On `judgment-v3`, with the repeats as recorded, Rules passed 10 of 10, Jev 9 in each repeat
 and Claude Haiku 9 to 10, so Rules and Jev are one pass apart and Claude Haiku is separated from
-neither. Two of Jev's three losses are stalls at one point of the destination-parking leg; in the one
-that logged why, every manoeuvre was rejected as entering an unseen junction (now in 1.8). The third,
-a failure to yield on the dawn junction leg, is not traced. Grouped by when the city runs were saved
-instead, no pair is separated. The exit is not met: what separates Jev from Rules is mostly the
-filter, and Claude Haiku took flagged manoeuvres about twenty times as often as Jev (about 11 per
+neither. Two of Jev's three losses are timeouts on the destination-parking leg after the car stood
+still for about four and a half minutes before reaching the road closure (now in 1.8); the third, a
+failure to yield on the dawn junction leg, is not traced either. Grouped by when the city runs were
+saved instead, no pair is separated. The exit is not met: only one pair is apart, for reasons not
+yet named, and Claude Haiku took flagged manoeuvres about twenty times as often as Jev (about 11 per
 1,000 decisions to 0.5) yet lost one drive in 30
 ([record](docs/validation/phase9-model-runs-2026-12-11.md)).
 

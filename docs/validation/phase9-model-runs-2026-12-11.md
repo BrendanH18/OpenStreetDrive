@@ -13,9 +13,10 @@ live check of `first-snow`'s saved model case, the last of that drive's admissio
   Rules (10 of 10) leads Jev (9 in each repeat) by one pass, the stated margin. Claude Haiku (9 to
   10) is separated from neither.
 - **Jev's losses:**
-  - Two are stalls at the same point of the destination-parking leg. In one, every manoeuvre was
-    rejected as entering an unseen junction: the filter held the car, not a judgment Jev made.
-  - The third is a failure to yield on the dawn junction leg, not traced.
+  - Two are on the destination-parking leg, where the car ran out of time after standing still for
+    about four and a half minutes before reaching the road closure. Where it waited and why is not
+    yet traced.
+  - The third is a failure to yield on the dawn junction leg, also not traced.
 - **Claude Haiku:** passed all 21 new drives. Its only loss on the set is still the 7 December
   `on-your-bumper` brake.
 - **Pairing caveat:** the one separated pair rests on three failures in 21 drives, and on pairing
@@ -76,18 +77,24 @@ city legs, named by the time they were saved). Each has its tape under `data/rec
 
 ## Jev's three losses
 
-- **Destination parking, repeats 2 and 3.**
-  - **Before the stall:** both drives reach the same point, 76.9% of the route. Each rerouted
-    twice at about 348 s and took a safety brake for the car ahead at about 372 s.
-  - **Repeat 3:** at 462 s it logged a deadlock 1.8 m past stop sign `stop52`'s line, 8.6 m short
-    of a right turn. It held for 12 s with all nine candidates rejected as `enters_unseen_junction`
-    and was stopped as stuck at 473 s, having stood still for 317 s of the drive.
-  - **Repeat 2:** ended at the same progress and timed out at 473 s, having stood still for 274 s.
-    No deadlock was logged, so where it stood is inferred from the matching progress.
-  - **What it means:** in repeat 3 the filter offered only a hold, so the model had no choice
-    there. Rules passed this leg on 10 December.
-  - **Status:** observed in the events and not traced; it goes on ROADMAP 1.8 as a stall at a stop
-    sign the car cannot see past.
+- **Destination parking, repeats 2 and 3.** Both ran to the leg's 473.3 s limit without parking.
+  - **Late to the closure:** the leg's road closure makes every driver re-plan twice. Rules did so
+    at 98 s, Jev's passing repeat at 116 s and Claude Haiku at 125 to 157 s; both failed repeats did
+    so only at about 348 s. They stood still for 274 s (repeat 2) and 317 s (repeat 3) in all,
+    against 36 to 59 s for the drives that parked, so most of the time was lost before the closure.
+  - **Repeat 2:** drove 1,157 m, about as far as the drives that parked (1,161 to 1,164 m), logged
+    no deadlock and timed out (`timeout`).
+  - **Repeat 3:** drove 950 m. At 462 s, 1.8 m past stop sign `stop52`'s line and 8.6 m short of a
+    right turn, it logged a deadlock with all nine candidates rejected as `enters_unseen_junction`.
+    The limit came 11 s later; a drive that ends short with a deadlock logged is reported as
+    `stuck` rather than `timeout` (`failures()`).
+  - **The same deadlock in a passing drive:** Jev's repeat 1 met it at 174 s, was offered
+    `creep_to_look` 0.2 s later, and parked at 233 s. So the hold at `stop52` cost repeat 3 at most
+    its last 11 s; it did not lose the drive.
+  - **Not traced:** the report's events do not say where the car stood before the closure, and the
+    tape holds the model's replies without times. Replaying both tapes with a trace would show it;
+    the item is on ROADMAP 1.8. `progress` is 0.769 in every drive of this leg, passes included,
+    because the re-plan replaces the 908 m route, so it says nothing about where a drive ended.
 - **Dawn junction, repeat 1.** A failure to yield (one audit), with three flagged `blocks_parking_car`
   choices on the drive. Not traced.
 
@@ -130,8 +137,9 @@ is stated in passes, and on passes the two overlap.
 
 - **Not all three apart.** The exit asks for Rules, Jev and Claude Haiku to differ by a stated
   margin, for reasons the report names. Only one pair is separated.
-- **The reason is not judgment.** Two of the three losses behind that pair are stalls at one point
-  of the parking leg, and in the one that logged why, the filter left Jev nothing but a hold.
+- **No reason named yet.** Two of the three losses behind that pair are the parking leg's long
+  early wait, not traced, so the report cannot yet say whether they were Jev's judgment, the filter
+  or the simulator.
 - **The pairing matters.** Repeats of different members are independent drives. Grouped by the
   time each hard city run was saved instead of by the recorded repeat, Jev's repeats pass 8, 9 and
   10, and no pair is separated.

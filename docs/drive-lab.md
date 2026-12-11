@@ -700,4 +700,4 @@ safety filter. Rules and the cautious agent pass it on both tracks. The numbers 
 
 Two saved runs with Rules and the cautious agent take about 146,500 bytes, 1.6% of the 9 MB
 localStorage fallback cap. Check: `scripts/test_compound_first_snow.mjs` (`--write-snapshot`
-rewrites the saved model case, `data/snapshots/first_snow.json`, which has not been checked live).
+rewrites the saved model case, `data/snapshots/first_snow.json`, which passed live on 11 December).

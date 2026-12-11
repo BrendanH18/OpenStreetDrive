@@ -8,7 +8,7 @@ OpenStreetDrive is an open-source 3D driving simulator and benchmark built on Op
 
 *Flashing reds (Kitsilano, Vancouver): a school bus on the far side of West 2nd Avenue has stopped with its red lights flashing as a child crosses. In BC, traffic in both directions must stop. The lines show what the driver can see.*
 
-The simulator runs in the browser with no frontend build step. Its maps include traffic, cyclists, pedestrians, changing weather and time of day, and provincial road rules. Try sixty authored challenges, a longer compound drive, two provincial-style road tests, or the seeded city benchmark.
+The simulator runs in the browser with no frontend build step. Its maps include traffic, cyclists, pedestrians, changing weather and time of day, and provincial road rules. Try sixty authored challenges, two longer compound drives, two provincial-style road tests, or the seeded city benchmark.
 
 Any of four driver types can take the wheel: a deterministic `Rules` baseline, a decision model such as [TypeSafe AI's Jev](https://typesafe.ai/) (a model that answers typed questions with probabilities), a chat LLM, or a custom JavaScript agent. Every AI driver receives the same visible observations, candidate manoeuvres, controller, and emergency brake, so differences in outcomes come from differences in decisions. Human drivers use a keyboard, gamepad, or touch screen on the same streets without the safety filter or emergency brake.
 
@@ -35,7 +35,7 @@ Turn on **AI eyes** to inspect what the driver could see, which hazards were hid
 
 ## What you can drive
 
-- **Challenges**: Sixty short scenarios with fixed seeds, weather, time of day, and traffic, plus one longer compound drive (*Rush hour on West 4th*). A pass requires arriving without a collision or driving violation and spending less than a second off the road (*Squeeze in* also requires parallel parking within 30 cm of the kerb). [See all sixty →](docs/challenges.md)
+- **Challenges**: Sixty short scenarios with fixed seeds, weather, time of day, and traffic, plus two longer compound drives (*Rush hour on West 4th* and *First snow in Centretown*). A pass requires arriving without a collision or driving violation and spending less than a second off the road (*Squeeze in* also requires parallel parking within 30 cm of the kerb). [See all sixty →](docs/challenges.md)
 
 | Challenge | City | Situation |
 |---|---|---|
