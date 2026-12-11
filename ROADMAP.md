@@ -1,12 +1,37 @@
 # Roadmap
 
+## Graphics overhaul
+
+**The graphics overhaul is our sole active priority. All other roadmap work is on hold.**
+That includes the Phase 9 investigation, new scenarios, model evaluations and release planning.
+The earlier phase order and calendar below are kept for reference.
+
+We're rebuilding the driving view around the first 40 metres of street. Drivers should be able
+to read the crossing, the signal and the people around them in daylight, rain, fog and snow,
+on desktop and on a phone. We'll put more detail into the car and the street close to it and
+reduce the work spent drawing distant vehicles, shadows and reflections.
+
+**[Read the proposal and follow the implementation guide](graphicsoverhaul.md).**
+The [11 December 2026 graphics audit](docs/graphics-audit.md) is complete. Implementation starts with the
+portrait HUD that hides the school bus, then the rendering counters, detail controls and
+photo export. The first playable milestone is one Kitsilano block, one car and one crossing
+in chase and hood views. Target the first two weeks for that milestone and 6–10 weeks for
+the full overhaul across all 12 neighbourhoods.
+
+We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
+documents visual quality, performance, accessibility, replay and public demo results.
+
+## Previous roadmap review
+
 Last reviewed: 2026-12-11 (Jev's and Claude Haiku's paid runs of `judgment-v3`'s compound and hard city members, Phase 9's exit not met; `first-snow` admitted; the all-walk fault in 1.8 fixed, a seven-drive gallery; before that, Phase 8 exit; Phase 9 judgment sets v1 and v2 and Rules' open-track runs; second compound drive; 1.8 left-turn
 clearing ahead of an emergency vehicle). Prior audit at
-`3ca3178`, #99, [record](docs/validation/roadmap-audit-2026-11-20.md). This is the one place the
-plan lives. Update it when an item lands, when a priority changes, or when a decision under
+`3ca3178`, #99, [record](docs/validation/roadmap-audit-2026-11-20.md). This roadmap sets the
+priorities. Update it when an item lands, when a priority changes, or when a decision under
 [Open decisions](#open-decisions) is made.
 
-## Top priority: 3D scene rendering & UI rewrite
+<a id="top-priority-3d-scene-rendering--ui-rewrite"></a>
+
+## Completed November rendering and HUD rewrite
 
 **Exited 30 November 2026.** The rewrite of the 3D rendering pipeline and driving HUD took priority
 over expansion work and followed the 27 November UI & rendering audit
@@ -186,38 +211,37 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 | Size | `static/js` 70,392 lines in 253 files. Not comparable with earlier counts: Biome's formatting (#80) took it from 44,706 to 69,111 lines with no code change. Since #80 it has grown 1.9% while `sim/npc.js` (3,953) and `brain/sensors.js` (3,406) shrank as six features moved out |
 | Model spend | About $207 to date: $8.36 to 11 November, $136 on 20 November (of which $116 was a Claude Sonnet run that was dropped), $10.26 on 21 November, about $8 on 3 December, $30.68 on 7 December, $14.36 on 11 December |
 
-The bold row sets the order below. Repeated runs now say how far one run of the challenges can be
-trusted (7.5), and both models have driven routes no fix was tuned against (7.6). What is missing is
-the same for the city suite, and a test that separates drivers by judgment by a stated margin
-(Phase 9).
+The model results informed the previous order of work. Repeated runs show how far one run of
+the challenges can be trusted (7.5), and both models have driven routes no fix was tuned
+against (7.6). Repeats on the city suite and a test that separates drivers by judgment by
+a stated margin (Phase 9) remain open.
 
 ## How work is ordered
 
 A phase is finished when its exit test passes, not when its items are ticked. Sizes are rough:
 **S** an hour or two, **M** a day, **L** several days.
 
-Phases 0 to 5 were planned to run in order; in practice 3, 4 and 5 ran beside the end of 2. From
-here the order is the [expansion plan](#expansion-plan-from-20-november): work is taken in the order
-of its table, a later phase may start when it does not depend on an earlier one, and no exit is
-claimed before the exits it depends on.
+Only the [graphics overhaul](#graphics-overhaul) is active. The [expansion plan](#expansion-plan-from-20-november)
+records the earlier ordering and dependencies. Unfinished items in that plan are paused.
 
 | Phase | Aim | Exit test | State |
 |---|---|---|---|
-| [Top priority: Render & UI](#top-priority-3d-scene-rendering--ui-rewrite) | Major 3D scene rendering & HUD rewrite | Renderer, UI and accessibility pass twelve cases with zero WebGL errors, >60% draw-call cut, slim HUD | Exited 30 Nov |
+| [Graphics overhaul](graphicsoverhaul.md) | Rebuild the driving view across all 12 neighbourhoods | [Completion checklist](graphicsoverhaul.md#completion-checklist) | **Only active work** |
+| [November rendering and HUD rewrite](#completed-november-rendering-and-hud-rewrite) | Major 3D scene rendering & HUD rewrite | Renderer, UI and accessibility pass twelve cases with zero WebGL errors, >60% draw-call cut, slim HUD | Exited 30 Nov |
 | [0](#phase-0-stop-the-freeze) | No drive freezes | The known crash is fixed and a thrown step can no longer stop the app | Exited 9 Nov |
 | [1](#phase-1-make-the-default-world-pass) | The world people actually drive is measured and passes | A seeded "city" suite with features on runs in CI and Rules passes it | Exited 10 Nov; 1.8 open |
 | [2](#phase-2-put-the-models-on-the-road) | Model results exist and are published | A committed, reproducible comparison of Rules, Jev and at least one LLM, on the challenges **and the city suite** | **Met** on 21 November with the Kitsilano dry city suite (2.5b) |
 | [3](#phase-3-make-features-cheap-to-add) | A new feature stops touching the core files | A new feature needs its own file, its challenge, its test and one registration line | Exited 26 Nov |
 | [4](#phase-4-a-benchmark-that-separates-drivers) | Scores tell drivers apart | Two different models get measurably different scores for a stated reason | Met 20 Nov, on one run each |
 | [5](#phase-5-release-and-presentation) | The project presents what it is | 0.3.0 cut; README leads with results | Exited 20 Nov |
-| [6](#phase-6-grow-the-world-again) | New scenarios, under the admission rule | Each one passes the [checklist](#admission-rule-for-new-scenarios) | Open since Phase 3 exited; one at a time (see [order](#expansion-plan-from-20-november)) |
+| [6](#phase-6-grow-the-world-again) | New scenarios, under the admission rule | Each one passes the [checklist](#admission-rule-for-new-scenarios) | Paused |
 | [7](#phase-7-results-that-hold-up) | Published results survive the simulator changing, and say how sure they are | A clean checkout verifies every published row on its declared tree, failures included; a repeated comparison reports its spread | Exited 8 Dec |
 | [8](#phase-8-you-against-the-models) | "Take it yourself" meets the leaderboard | On the public demo, with no key, a visitor drives a challenge and sees their result beside Rules, Jev and Claude Haiku on the same drive | Exited 10 Dec |
-| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Open: `judgment-v3` pinned 11 Dec, with every member driven by all three; Rules leads Jev by one pass and Claude Haiku is separated from neither, but the reasons are not yet named: two of Jev's three losses are an untraced early wait on the parking leg |
+| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Paused with the exit unmet. By 11 Dec all three had driven every member of `judgment-v3`. Rules leads Jev by one pass and Claude Haiku is separated from neither. Two of Jev's three losses involve an untraced early wait on the parking leg. |
 | [10](#phase-10-open-to-outside-drivers) | Someone else can bring a driver and a result | An outside driver goes from scaffold to a verified submission bundle offline in one documented path | Verified offline on all 62 drives |
 
-**Scenario freeze.** Lifted on 10 November under [D3](#open-decisions). Phase 3 exited on 26 November,
-so new scenarios may come one at a time, each through the admission rule, in the order below.
+**Scenario work is paused.** The earlier freeze was lifted on 10 November under [D3](#open-decisions).
+The admission rule still applies when scenario work resumes.
 
 ---
 
@@ -844,8 +868,8 @@ never became a violation, because it chose again before the line; whether a flag
 
 ## Phase 6: grow the world again
 
-New scenarios resume here, one at a time, each passing the rule below, and not before Phase 3 exits
-([D3](#open-decisions)). Compound drives are 9.3. Candidates, in no order and none committed:
+Paused during the [graphics overhaul](#graphics-overhaul). When work resumes, admit one scenario
+at a time under the rule below ([D3](#open-decisions)). Compound drives are 9.3. Candidates, in no order and none committed:
 
 - Season as a benchmark condition beside weather and `--hour` (1.7).
 - More Canadian cities, only where a city brings a rule or a road layout the eleven lack. The
@@ -881,6 +905,8 @@ setup captures, parity and city reports, model evidence and storage measurements
 
 ## Expansion plan (from 20 November)
 
+**Historical order.** The [graphics overhaul](#graphics-overhaul) supersedes this schedule.
+
 Built from an audit of this file against the repository at `3ca3178` and independent input from
 GPT-6.2 Sol and Gemini 4 Neon ([record](docs/validation/roadmap-audit-2026-11-20.md)). Both put
 the same thing first: the project has still not shown a model driving the city, and a result from
@@ -888,7 +914,7 @@ one run that replays only on the tree it was made on is weak evidence. Both put 
 
 | Order | Work | Why then | Waits for |
 |---|---|---|---|
-| 0 (exited 30 Nov) | [Top priority: 3D scene rendering & UI rewrite](#top-priority-3d-scene-rendering--ui-rewrite) (`R1`–`R3`) | Full-send visual, rendering performance and HUD overhaul | — |
+| 0 (exited 30 Nov) | [November rendering and HUD rewrite](#completed-november-rendering-and-hud-rewrite) (`R1`–`R3`) | Visual, rendering performance and HUD overhaul | — |
 | 1 | [7.1](#phase-7-results-that-hold-up), then [2.5b](#phase-2-put-the-models-on-the-road) | Closes Phase 2, the original point of the project | Budget ([D7](#open-decisions)) |
 | 2 | [Phase 7](#phase-7-results-that-hold-up) | Every later comparison stands on it | 2.5b for 7.5 and 7.6 |
 | 3 | [Phase 8](#phase-8-you-against-the-models) | The "take it yourself" half of the one-line statement; cheap, since the replay player, debriefs and scores exist | 7.2, to know which drives can be shown |
@@ -912,10 +938,9 @@ What makes 1.0 is [D6](#open-decisions). The original dates are in the
 
 ## Six-month plan (23 November 2026 to 21 May 2027)
 
-This calendar predates the promotion of the [rendering and UI rewrite](#top-priority-3d-scene-rendering--ui-rewrite).
-R1–R3 ran first and exited on 30 November. The blocks and release dates below are pending revision.
-Each block ends on a Friday. Check its exit tests, record any open items and start the next block.
-Review this plan at each block's end and move dates here, not in the phase sections.
+**Historical calendar.** The dates and work below are suspended during the
+[graphics overhaul](#graphics-overhaul). The [November rewrite](#completed-november-rendering-and-hud-rewrite)
+ran ahead of this schedule and exited on 30 November.
 
 **Capacity.** The listed items in Phases 2, 3 and 7 to 10 add up to about 35 working days at the
 S/M/L sizes. About 14 PRs a week merged from late October to 20 November, but the sizes leave out
@@ -1116,6 +1141,9 @@ the car the van hides, playable together, and Claude Haiku's hard brake with a t
 on `on-your-bumper` ([which drives](docs/model-results.md#gallery-drives-from-the-7-december-repeats)).
 
 ## Phase 9: a harder test
+
+**Paused during the [graphics overhaul](#graphics-overhaul).** The 11 December results and
+open questions below are preserved for when work resumes.
 
 Phase 4 found that the challenges mostly test the filter (4.1: 4 of 3,042 sampled decisions offer an
 ordinary manoeuvre that fails) and that most open-track flags never became violations.
