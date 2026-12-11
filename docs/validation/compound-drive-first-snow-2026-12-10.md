@@ -9,8 +9,9 @@ both tracks. `scripts/driver_latitude.mjs --only first-snow` samples 227 of Rule
 of them, a manoeuvre other than the emergency brake fails within six seconds. Both are at the
 crossover, in the first seven seconds. The lights and the flagger are decided by the safety
 filter, as in their single challenges. Five of the six admission checks are met offline. The
-saved model case is built, valid offline and within the instruction guideline, but it has **not
-been checked live**, so check 5 is pending and the drive is not admitted.
+saved model case is built, valid offline and within the instruction guideline. *11 December:* it
+passed live too, so check 5 is met and the drive is **admitted**
+([record](phase9-model-runs-2026-12-11.md#first-snows-live-check)).
 
 Measured on Boat, Node 22.23.5, before (`d54cb584`, the base of this branch) and after.
 
@@ -59,7 +60,7 @@ Measured on Boat, Node 22.23.5, before (`d54cb584`, the base of this branch) and
    is identical apart from `source_commit`. The bare report differs only in those fields.
 4. **`city` still passes.** `bench_node.mjs --map kitsilano --seed 1 --features city` passed 12 of
    12 before and after, and the reports are identical apart from the same fields.
-5. **One saved model case: built, valid offline, live check pending.**
+5. **One saved model case: built, valid offline and live (11 December).**
    `data/snapshots/first_snow.json` was written by
    `scripts/test_compound_first_snow.mjs --write-snapshot` from the production pipeline. It is the
    decision 7.0 s in, the first decision with the person still on the crossover where
@@ -83,9 +84,11 @@ Measured on Boat, Node 22.23.5, before (`d54cb584`, the base of this branch) and
      wording changed, so no fixture changed and the live check below is unchanged.
    - **Request: 9,170 characters**, about 2,300 input tokens at four characters a token. This is
      under the 5,500-token ceiling for a decision.
-   - **Live check: pending.** No paid run was made for this record. When the owner asks, run
-     `uv run scripts/verify_jev.py data/snapshots/first_snow.json` in a `jev-fsd-live` sandbox.
-     Until then check 5 is not met.
+   - **Live check: passed 11 December.** No paid run was made for this record. With the owner's
+     approval, `uv run scripts/verify_jev.py data/snapshots/first_snow.json` ran in a `jev-fsd-live`
+     sandbox: PASS from `jev-1.14.0`, vector `stop_for_pedestrian` 95% and motion `drive` 58%, in
+     3,782 input tokens for $0.000159
+     ([record](phase9-model-runs-2026-12-11.md#first-snows-live-check)). Check 5 is met.
 6. **Arena storage.** Two saved runs with Rules and the cautious agent take 146,462 bytes, 1.6% of
    the 9 MB localStorage fallback cap (`scripts/test_compound_first_snow.mjs`). They are outside
    the 60-challenge run, which is unchanged (`scripts/test_drive_lab.mjs`: 7,370,238 bytes, 78.1%, measured again on this tree; the arena comparison in check 3 shows the 60 drives unchanged).
@@ -148,7 +151,7 @@ West 4th" passed in the same runs.
 | Cautious agent | open | pass | 230.8 s | 755 | 0 | 76.6 |
 
 The open-track drives match the guarded ones in every field except those belonging to the track,
-as `scripts/test_compound_first_snow.mjs` checks. No model has driven this drive.
+as `scripts/test_compound_first_snow.mjs` checks. No model had driven this drive by then; Jev and Claude Haiku passed all three open-track repeats each on 11 December ([record](phase9-model-runs-2026-12-11.md)).
 
 ## What was tried first
 

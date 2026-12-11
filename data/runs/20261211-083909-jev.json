@@ -1,0 +1,330 @@
+{
+ "suite_version": "custom",
+ "config": {
+  "brain": "jev",
+  "count": 12,
+  "seed": 1,
+  "npcs": 40,
+  "mode": "lockstep",
+  "weather": "snow",
+  "features": "city",
+  "track": "open",
+  "map": "kitsilano",
+  "bbox": [
+   -123.17,
+   49.26,
+   -123.15,
+   49.27
+  ],
+  "pack": "6",
+  "engine": "node v22.23.5"
+ },
+ "summary": {
+  "scenarios": 1,
+  "pass_rate": 1,
+  "arrived_rate": 1,
+  "km": 0.71,
+  "collisions": 0,
+  "at_fault": 0,
+  "red_lights": 0,
+  "stop_signs": 0,
+  "failed_to_yield": 0,
+  "off_road_s": 0,
+  "safety_brakes": 0,
+  "deadlocks": 8,
+  "fallbacks": 0,
+  "violations_per_km": 0,
+  "avg_kmh": 5.8,
+  "min_gap_m": 2.2,
+  "min_ttc_s": 2.2,
+  "hard_brakes": 0,
+  "rms_jerk": 1.31,
+  "max_lat_accel": 1.63,
+  "lane_rms_m": 0.37,
+  "lane_changes": 0,
+  "speeding_s": 0,
+  "decisions": 1682,
+  "calls": 1668,
+  "tokens": 6807277,
+  "cost_usd": 0.285906,
+  "model_decisions": 1668,
+  "partial_decisions": 0,
+  "local_decisions": 14,
+  "fallback_decisions": 0,
+  "model_share": 0.992,
+  "local_share": 0.008,
+  "fallback_share": 0,
+  "flagged_choices": 0
+ },
+ "results": [
+  {
+   "id": "s1-3",
+   "tags": {
+    "length_m": 520,
+    "signals": 0,
+    "stops": 2,
+    "lefts": 1,
+    "rights": 1
+   },
+   "arrived": true,
+   "time_s": 439.2,
+   "distance_m": 711,
+   "progress": 0.841,
+   "avg_kmh": 5.8,
+   "collisions": 0,
+   "at_fault": 0,
+   "red_lights": 0,
+   "stop_signs": 0,
+   "failed_to_yield": 0,
+   "plow_right_passes": 0,
+   "close_passes": 0,
+   "pothole_hits": 0,
+   "snowbank_conflicts": 0,
+   "closure_entries": 0,
+   "off_road_s": 0,
+   "safety_brakes": 0,
+   "deadlocks": 8,
+   "fallbacks": 0,
+   "min_gap_m": 2.2,
+   "min_ttc_s": 2.2,
+   "min_headway_s": 2.83,
+   "max_accel": 2.44,
+   "max_decel": -2.41,
+   "hard_brakes": 0,
+   "rms_jerk": 1.31,
+   "max_jerk": 15.5,
+   "max_lat_accel": 1.63,
+   "lane_rms_m": 0.37,
+   "lane_max_m": 0.92,
+   "lane_changes": 0,
+   "speeding_s": 0,
+   "stopped_s": 102,
+   "decisions": 1682,
+   "calls": 1668,
+   "tokens": 6807277,
+   "cost_usd": 0.285906,
+   "latency_p50_ms": 152,
+   "latency_p95_ms": 182,
+   "model_decisions": 1668,
+   "partial_decisions": 0,
+   "local_decisions": 14,
+   "fallback_decisions": 0,
+   "model_share": 0.992,
+   "local_share": 0.008,
+   "fallback_share": 0,
+   "track": "open",
+   "flagged_choices": 0,
+   "flagged_by_check": {},
+   "failures": [],
+   "pass": true,
+   "model_recording": {
+    "mode": "record",
+    "calls": 1668,
+    "served": 0,
+    "missing": 0,
+    "drift": 0
+   },
+   "events": [
+    {
+     "t": 158.9,
+     "type": "reroute",
+     "count": 1
+    },
+    {
+     "t": 200.6,
+     "type": "deadlock",
+     "stuck_s": 12,
+     "holding": "hold",
+     "rejected": {
+      "collision": 9
+     },
+     "control": "yield yield11",
+     "line_m": 12.4,
+     "next_turn": "roundabout",
+     "turn_in_m": 20.8
+    },
+    {
+     "t": 200.7,
+     "type": "deadlock",
+     "stuck_s": 12.1,
+     "holding": "hold",
+     "rejected": {
+      "collision": 9
+     },
+     "control": "yield yield11",
+     "line_m": 12.4,
+     "next_turn": "roundabout",
+     "turn_in_m": 20.8
+    },
+    {
+     "t": 201,
+     "type": "deadlock",
+     "stuck_s": 12.4,
+     "holding": "keep_lane_stop",
+     "rejected": {
+      "collision": 8
+     },
+     "control": "yield yield11",
+     "line_m": 12.4,
+     "next_turn": "roundabout",
+     "turn_in_m": 20.7
+    },
+    {
+     "t": 201.2,
+     "type": "deadlock",
+     "stuck_s": 12.6,
+     "holding": "hard_brake",
+     "rejected": {
+      "collision": 13
+     },
+     "control": "yield yield11",
+     "line_m": 12.2,
+     "next_turn": "roundabout",
+     "turn_in_m": 20.6
+    },
+    {
+     "t": 213.9,
+     "type": "deadlock",
+     "stuck_s": 12,
+     "holding": "hold",
+     "rejected": {},
+     "control": "yield yield11",
+     "line_m": 10.9,
+     "next_turn": "roundabout",
+     "turn_in_m": 19.3
+    },
+    {
+     "t": 214,
+     "type": "deadlock",
+     "stuck_s": 12,
+     "holding": "hold",
+     "rejected": {},
+     "control": "yield yield11",
+     "line_m": 10.9,
+     "next_turn": "roundabout",
+     "turn_in_m": 19.3
+    },
+    {
+     "t": 214.2,
+     "type": "deadlock",
+     "stuck_s": 12.3,
+     "holding": "hold",
+     "rejected": {},
+     "control": "yield yield11",
+     "line_m": 10.9,
+     "next_turn": "roundabout",
+     "turn_in_m": 19.3
+    },
+    {
+     "t": 214.5,
+     "type": "deadlock",
+     "stuck_s": 12.5,
+     "holding": "hard_brake",
+     "rejected": {},
+     "control": "yield yield11",
+     "line_m": 10.8,
+     "next_turn": "roundabout",
+     "turn_in_m": 19.1
+    },
+    {
+     "t": 439.2,
+     "type": "arrived"
+    }
+   ],
+   "wall_ms": 568711,
+   "suite_version": "custom"
+  }
+ ],
+ "name": "20261211-083909-jev",
+ "saved_at": "2026-12-11T08:39:09.400Z",
+ "manifest": {
+  "format": "jev-run-manifest/2",
+  "suite_version": "custom",
+  "source_commit": "e1783e71cb3e140e82628fb154d495f5c093194f",
+  "source_dirty": false,
+  "engine": "node v22.23.5",
+  "engine_version": "12.4.254.21-node.57",
+  "driver": "jev",
+  "model": "jev-latest",
+  "prompt_hash": "e550cbc0892e2d36",
+  "track": "open",
+  "suite": {
+   "kind": "bench",
+   "config": {
+    "brain": "jev",
+    "count": 12,
+    "seed": 1,
+    "npcs": 40,
+    "mode": "lockstep",
+    "weather": "snow",
+    "features": "city",
+    "track": "open",
+    "map": "kitsilano",
+    "bbox": [
+     -123.17,
+     49.26,
+     -123.15,
+     49.27
+    ],
+    "pack": "6",
+    "engine": "node v22.23.5"
+   },
+   "ids": [
+    "s1-3"
+   ],
+   "generated_ids": [
+    "s1-1",
+    "s1-2",
+    "s1-3",
+    "s1-4",
+    "s1-5",
+    "s1-6",
+    "s1-7",
+    "s1-8",
+    "s1-9",
+    "s1-10",
+    "s1-11",
+    "s1-12"
+   ],
+   "route_sha": "1607d4bf5bdaaeec",
+   "only": true
+  },
+  "maps": {
+   "kitsilano": {
+    "pack_version": "6",
+    "fingerprint": "585df0725632b07b",
+    "components": {
+     "bbox": "1c9202d14fca0fc4",
+     "bridges": "428ada657542c5ee",
+     "buildings": "4e33a3e18f699156",
+     "buslanes": "ebb5f0f40dbe01c0",
+     "calming": "f5479d9eb28cf66f",
+     "contraflow": "83a42785988f140d",
+     "crossings": "4f0f89712c0dd098",
+     "driveways": "b24a83c68735bf66",
+     "edges": "7a92c5b76a96651a",
+     "extent": "2eefa060e70f8ecd",
+     "intersections": "2aa60378e8a91cbe",
+     "lanes": "1897097b7c168e5a",
+     "name": "b1cddc5a1972bb56",
+     "nodes": "df9e23e9f16c5afe",
+     "origin": "fc0e672f8966d0c5",
+     "pack_version": "d561ed8d020d5c15",
+     "parks": "c1296cb82ec2c57c",
+     "rail": "7d4588e74b08392f",
+     "restrictions": "3977979aa1145f79",
+     "roundabouts": "7321e79fecfafa47",
+     "routing_bbox": "1c9202d14fca0fc4",
+     "scrambles": "9eba7e525dbd3353",
+     "stats": "beb125fca6c76059",
+     "stops": "3419512ea6f07307",
+     "transit": "66354afaf7b99b5b",
+     "utc_offset": "01f8b23212002df8",
+     "yields": "6ea3d0d7ff48e50f",
+     "zones": "67555ef7e6758357"
+    }
+   }
+  },
+  "cost_usd": 0.285906
+ }
+}

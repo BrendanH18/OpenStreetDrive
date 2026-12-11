@@ -9,6 +9,13 @@
 - The gallery of published model drives has seven, four by Jev and three by Claude Haiku: both
   models at Kitsilano's Blind left, playable side by side, where Jev waits and Claude Haiku turns
   into the hidden car, and Claude Haiku braking hard with a tailgater close behind in Winnipeg.
+- The judgment set `judgment-v3`: `judgment-v2`'s rule measured again after the all-walk fix, so
+  without `scramble` ([record](docs/validation/judgment-v3-2026-12-11.md)).
+- Jev's and Claude Haiku's open-track runs of both compound drives and the five hard city legs, three
+  repeats each, are published with their recordings. Claude Haiku passed all 21 and Jev 18. On
+  `judgment-v3` Rules leads Jev by one pass and Claude Haiku is separated from neither, so Phase 9's
+  exit is not met ([record](docs/validation/phase9-model-runs-2026-12-11.md)).
+- The compound drive `first-snow` is admitted after its saved model case passed live.
 - `scripts/shot.swift` exits 1 with the error when it can't write the screenshot, instead of
   printing `saved` and exiting 0.
 - When the agent evaluation page cannot delete a saved run, it shows the browser's error instead of
