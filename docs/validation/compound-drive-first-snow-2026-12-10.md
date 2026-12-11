@@ -9,8 +9,8 @@ both tracks. `scripts/driver_latitude.mjs --only first-snow` samples 227 of Rule
 of them, a manoeuvre other than the emergency brake fails within six seconds. Both are at the
 crossover, in the first seven seconds. The lights and the flagger are decided by the safety
 filter, as in their single challenges. Five of the six admission checks are met offline. The
-saved model case is built and valid offline, but it has **not been checked live**, so check 5 is
-pending and the drive is not admitted.
+saved model case is built, valid offline and within the instruction guideline, but it has **not
+been checked live**, so check 5 is pending and the drive is not admitted.
 
 Measured on Boat, Node 22.23.5, before (`d54cb584`, the base of this branch) and after.
 
@@ -67,13 +67,20 @@ Measured on Boat, Node 22.23.5, before (`d54cb584`, the base of this branch) and
    ahead, in its path. Jev is asked `motion` and `vector`. The expected answer is motion `drive` and
    vector `stop_for_pedestrian`, the only manoeuvre in the lane that stops before the crossover.
    `verify_jev.py --offline` reports it `VALID (offline)`, with 41 snapshots and none invalid.
-   - **Question instructions: 4,411 characters.** This is **over** the 4,000-character guideline
-     for the city suite and under the server's 6,000-character refusal (`jev/decide.py`). The
-     `motion` question accounts for about 1,900 characters. It is asked here because a pedestrian
-     is in the car's path. One decision earlier, at 5.0 s, motion is answered locally and the
-     instructions are 2,522 characters, but no ordinary manoeuvre fails there. Shortening the
-     crossover wording is a wording change. It needs its own fixtures and live check, so it is not
-     made here.
+   - **Question instructions: `vector` 1,599 characters, `motion` 986**, each under the
+     4,000-character guideline. The guideline is per question's `instructions`, as AGENTS.md,
+     [model results](../model-results.md#what-a-decision-costs-roadmap-22), `jev/decide.py`,
+     `questionBudget` (`brain/introspect.js`) and `scripts/admission_evidence.mjs` measure it. This
+     record first gave 4,411 characters and called it over the guideline (corrected the same day):
+     that is both questions as sent, criteria and JSON included, the figure the first compound
+     drive's check (`scripts/test_compound_drive.mjs`) prints, not the guideline's measure.
+     `scripts/test_compound_first_snow.mjs` now checks each question's instructions against the
+     4,000 target and prints both figures. On the city suite (Kitsilano, seed 1), the 12 drives
+     replayed on Boat from the 3 December Jev recording with `bench_node.mjs --prompt-audit` give
+     at most `vector` 2,969 and `motion` 2,356 characters over 11,150 requests, while both
+     questions as sent reach 8,502 bytes. (The drives no longer play out as recorded, so most
+     decisions fell back to Rules; the audit counts every request the current code built.) No
+     wording changed, so no fixture changed and the live check below is unchanged.
    - **Request: 9,170 characters**, about 2,300 input tokens at four characters a token. This is
      under the 5,500-token ceiling for a decision.
    - **Live check: pending.** No paid run was made for this record. When the owner asks, run
@@ -179,9 +186,6 @@ as `scripts/test_compound_first_snow.mjs` checks. No model has driven this drive
 
 - Two points of latitude, both at the start, are thin. Like "Rush hour", the drive is a place
   where a driver can be wrong, not proof that it separates drivers. That needs model runs (7.5).
-- The crossover decision's instructions are over the 4,000-character guideline (check 5). Until
-  they are shortened, or the guideline is set differently for compound drives, a model's cost on
-  this decision is above that of the city suite.
 - The drive's timing rests on the signal plans and on the three work-zone cars' paths. A change to
   signals, NPC paths or work-zone timing can move its results, and its check pins them.
 - `test_compound_first_snow.mjs`'s 29.3 s in `scripts/ci_test_times.json` is an estimate: 24.6 s

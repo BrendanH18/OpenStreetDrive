@@ -1135,9 +1135,10 @@ ordinary manoeuvre that fails) and that most open-track flags never became viola
   ordinary manoeuvre that fails, both at the crossover; the lights and the flagger leave nothing to
   the driver (snow variants of the streetcar, four-way-stop and flagger challenges gave none). Rules
   and the cautious agent pass on both tracks; the bare and city suites and all 62 arena drives are
-  unchanged. Admission check 5 is open: its saved model case has not been checked live, and its
-  question instructions are 4,411 characters, over the 4,000 guideline, because the motion question
-  is asked with a pedestrian in the path
+  unchanged. Admission check 5's offline half is met: the saved model case is valid offline and
+  its question instructions (`vector` 1,599 characters, `motion` 986) are under the 4,000 guideline,
+  which is per question (the 4,411 first reported was both questions with their criteria). Its live
+  half, `verify_jev.py` without `--offline`, still awaits the owner
   ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)).
 - [x] **9.4 A hard city slice.** (M) A small fixed set of city routes from the soak's hardest
   conditions (night, unprotected lefts in fog, snow narrowings, parking). Rules' failures there are
