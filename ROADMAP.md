@@ -1,6 +1,6 @@
 # Roadmap
 
-Last reviewed: 2026-12-11 (the all-walk fault in 1.8 fixed, a seven-drive gallery; before that, Phase 8 exit; Phase 9 judgment sets v1 and v2 and Rules' open-track runs; second compound drive; 1.8 left-turn
+Last reviewed: 2026-12-11 (Jev's and Claude Haiku's paid runs of `judgment-v3`'s compound and hard city members, Phase 9's exit not met; `first-snow` admitted; the all-walk fault in 1.8 fixed, a seven-drive gallery; before that, Phase 8 exit; Phase 9 judgment sets v1 and v2 and Rules' open-track runs; second compound drive; 1.8 left-turn
 clearing ahead of an emergency vehicle). Prior audit at
 `3ca3178`, #99, [record](docs/validation/roadmap-audit-2026-11-20.md). This is the one place the
 plan lives. Update it when an item lands, when a priority changes, or when a decision under
@@ -173,18 +173,18 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 
 | Area | State |
 |---|---|
-| World | 12 neighbourhoods in 11 cities, 60 challenges, 2 road tests, 2 compound drives (9.3; the second built, not yet admitted), 41 opt-in world features (42 free-drive switches), all 41 on the feature registry with their rendering |
+| World | 12 neighbourhoods in 11 cities, 60 challenges, 2 road tests, 2 compound drives (9.3), 41 opt-in world features (42 free-drive switches), all 41 on the feature registry with their rendering |
 | Drivers | Rules, the cautious agent, decision models (Jev and others), LLMs through any OpenAI-compatible endpoint or a major lab's own API (Claude through the Claude Platform), your own module |
 | Public demo | Live on GitHub Pages: Rules and the browser agents drive; the results leaderboard; a gallery of seven keyless model replays, four by Jev and three by Claude Haiku; a manual drive set beside Rules, Jev and Claude Haiku |
 | Checks | About 1,300 Python tests, 264 Node checks in six shards, six browser jobs, blocking Ruff and Biome lint; the hard city slice on every change; the city matrix weekly; the interaction soak weekly, report-only |
 | Tools | 100 offline reports on saved runs and a matched comparison of two runs (`scripts/inspect_run.py`) |
 | Seeded benchmark, features off | Rules 12/12 on Kitsilano dry, on every change |
 | Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v5`, 7 December), 22/22 on the other eleven maps on seed 1 and 22/22 on seed 2; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design), city 9/12 on suite `v5` (7 December) |
-| Model results | Suite `v5` (7 December), challenges and road tests: on the open track over three runs each, Jev 61, 62 and 62 of 62 (7 to 9 flagged choices) and Claude Haiku 5.5 60 each time (204 to 221 flagged); both 62/62 guarded; on the held-out Kitsilano city routes Rules 9/12, Jev 9/12, Claude Haiku 10/12 ([record](docs/validation/model-evidence-2026-12-07.md)). November, one run each: Jev 62/62 on both tracks (8 flagged choices on the open track), Claude Haiku 5.5 61/62 on each (216 flagged), DeepSeek V4.1 Flash 61/62 guarded (11 November). All recorded. Kitsilano dry city suite: Rules 12/12, Cautious 9/12 (21 November), Claude Haiku 5.5 10/12, Jev 7/12 (3 December; 3/12 and 2/12 before a bug in our instructions was fixed). **The city suite still has one run per model** |
+| Model results | Suite `v5` (7 December), challenges and road tests: on the open track over three runs each, Jev 61, 62 and 62 of 62 (7 to 9 flagged choices) and Claude Haiku 5.5 60 each time (204 to 221 flagged); both 62/62 guarded; on the held-out Kitsilano city routes Rules 9/12, Jev 9/12, Claude Haiku 10/12 ([record](docs/validation/model-evidence-2026-12-07.md)). November, one run each: Jev 62/62 on both tracks (8 flagged choices on the open track), Claude Haiku 5.5 61/62 on each (216 flagged), DeepSeek V4.1 Flash 61/62 guarded (11 November). All recorded. Kitsilano dry city suite: Rules 12/12, Cautious 9/12 (21 November), Claude Haiku 5.5 10/12, Jev 7/12 (3 December; 3/12 and 2/12 before a bug in our instructions was fixed). **The city suite still has one run per model**. 11 December, open track, three repeats each of both compound drives and the five hard city legs: Jev 18 of 21, Claude Haiku 21 of 21 ([record](docs/validation/phase9-model-runs-2026-12-11.md)) |
 | Replay | Every published tape declares the revision it replays exactly on, and on 27 November each did (11 tapes; Node 22.23.5). On main after the lane-join parity fix (3.11): the two 21 November Kitsilano city tapes no longer replay, the three 20 November arena tapes replay on 58 of 62 drives, and the 11 November Jev and DeepSeek tapes on 52 of 62. Wording changes on 3 December made most model tapes drift further ([what replays where](docs/model-results.md#which-tapes-replay-on-the-current-tree)). The eight 7 December arena tapes replay every drive on `cd90de5`, where they were recorded, and on main after #189 (`40f1857`). CI replays only the stub tape; the weekly drift report replays the rest |
 | Release | `0.4.0` (26 November), with the city results, suite `v1`, the complete feature registry and outside submissions. Unreleased since: suite `v2` (27 November), suite `v3` (5 December), suite `v4` (6 December) and suite `v5`, the active suite (7 December) |
 | Size | `static/js` 70,392 lines in 253 files. Not comparable with earlier counts: Biome's formatting (#80) took it from 44,706 to 69,111 lines with no code change. Since #80 it has grown 1.9% while `sim/npc.js` (3,953) and `brain/sensors.js` (3,406) shrank as six features moved out |
-| Model spend | About $193 to date: $8.36 to 11 November, $136 on 20 November (of which $116 was a Claude Sonnet run that was dropped), $10.26 on 21 November, about $8 on 3 December, $30.68 on 7 December |
+| Model spend | About $207 to date: $8.36 to 11 November, $136 on 20 November (of which $116 was a Claude Sonnet run that was dropped), $10.26 on 21 November, about $8 on 3 December, $30.68 on 7 December, $14.36 on 11 December |
 
 The bold row sets the order below. Repeated runs now say how far one run of the challenges can be
 trusted (7.5), and both models have driven routes no fix was tuned against (7.6). What is missing is
@@ -213,7 +213,7 @@ claimed before the exits it depends on.
 | [6](#phase-6-grow-the-world-again) | New scenarios, under the admission rule | Each one passes the [checklist](#admission-rule-for-new-scenarios) | Open since Phase 3 exited; one at a time (see [order](#expansion-plan-from-20-november)) |
 | [7](#phase-7-results-that-hold-up) | Published results survive the simulator changing, and say how sure they are | A clean checkout verifies every published row on its declared tree, failures included; a repeated comparison reports its spread | Exited 8 Dec |
 | [8](#phase-8-you-against-the-models) | "Take it yourself" meets the leaderboard | On the public demo, with no key, a visitor drives a challenge and sees their result beside Rules, Jev and Claude Haiku on the same drive | Exited 10 Dec |
-| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Open: sets `judgment-v1` and `judgment-v2` pinned 10 Dec; no pass margin on either; their compound and hard city drives await model runs |
+| [9](#phase-9-a-harder-test) | The test separates drivers by judgment, not by the filter | Rules, Jev and Claude Haiku differ by a stated margin on a set built for it, for reasons the report names, over repeated runs | Open: `judgment-v3` pinned 11 Dec, with every member driven by all three; Rules leads Jev by one pass, Claude Haiku is separated from neither, and two of Jev's three losses are a stall at a stop sign the filter would not let it pass |
 | [10](#phase-10-open-to-outside-drivers) | Someone else can bring a driver and a result | An outside driver goes from scaffold to a verified submission bundle offline in one documented path | Verified offline on all 62 drives |
 
 **Scenario freeze.** Lifted on 10 November under [D3](#open-decisions). Phase 3 exited on 26 November,
@@ -534,6 +534,12 @@ issues and matched regressions across the saved dry city and feature-pair config
   - Fixed the arena's shortened time limit and opening pause on drives that cue a signal
     (`rush-hour` advances the simulation clock by about 24 s). Both the limit and real-time pacing
     now use elapsed driving time. `scripts/test_compound_drive.mjs` checks both in the arena.
+  - A stall at a stop sign the car cannot see past (11 December, Jev on the hard city slice's
+    destination-parking leg, open track). After two reroutes the car stood 1.8 m past `stop52`'s line,
+    8.6 m short of a right turn, with all nine candidates rejected as `enters_unseen_junction`, until
+    it was stopped as stuck; a second repeat timed out at the same progress. Rules passed the leg. Not
+    traced: replay the tape (`data/recordings/20261211-083952-jev.json.gz`) and find why no creep
+    forward is offered ([record](docs/validation/phase9-model-runs-2026-12-11.md#jevs-three-losses)).
 
 ## Phase 2: put the models on the road
 
@@ -1151,6 +1157,9 @@ ordinary manoeuvre that fails) and that most open-track flags never became viola
   which is per question (the 4,411 first reported was both questions with their criteria). Its live
   half, `verify_jev.py` without `--offline`, still awaits the owner
   ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)).
+  *11 December: admitted.* The live check passed: Jev (`jev-1.14.0`) chose `stop_for_pedestrian`
+  (95%) in 3,782 input tokens, so all six checks pass
+  ([record](docs/validation/phase9-model-runs-2026-12-11.md#first-snows-live-check)).
 - [x] **9.4 A hard city slice.** (M) A small fixed set of city routes from the soak's hardest
   conditions (night, unprotected lefts in fog, snow narrowings, parking). Rules' failures there are
   results under 4.5; the slice becomes blocking once Rules passes it.
@@ -1190,9 +1199,19 @@ single lapse fails them, though held flagged choices do, which the flag counts a
 fault fixed in 1.8 that day; with the fix it is 0, and a fresh sweep of all 64 drives otherwise
 matches `judgment-v2`'s counts. Re-measured, `scramble` leaves both sets. Every driver passed it in
 every published run, so no margin changes; the sets stay pinned as published until the next is built
-([record](docs/validation/all-walk-wet-2026-12-10.md)). Still due: Jev and Claude Haiku's
-repeated open-track runs of both compound drives and the hard city legs (paid), the seven members of
-either set that no model has driven.
+([record](docs/validation/all-walk-wet-2026-12-10.md)). [`judgment-v3`](data/judgment/v3.json) is
+`judgment-v2`'s rule measured again after that fix: the same members without `scramble`
+([record](docs/validation/judgment-v3-2026-12-11.md)). Then Jev and Claude Haiku drove the seven
+members no model had driven, three open-track repeats each ($14.05). Claude Haiku passed all 21 and
+Jev 18. On `judgment-v3`, with the repeats as recorded, Rules passed 10 of 10, Jev 9 in each repeat
+and Claude Haiku 9 to 10, so Rules and Jev are one pass apart and Claude Haiku is separated from
+neither. Two of Jev's three losses are stalls at one point of the destination-parking leg; in the one
+that logged why, every manoeuvre was rejected as entering an unseen junction (now in 1.8). The third,
+a failure to yield on the dawn junction leg, is not traced. Grouped by when the city runs were saved
+instead, no pair is separated. The exit is not met: what separates Jev from Rules is mostly the
+filter, and Claude Haiku took flagged manoeuvres about twenty times as often as Jev (about 11 per
+1,000 decisions to 0.5) yet lost one drive in 30
+([record](docs/validation/phase9-model-runs-2026-12-11.md)).
 
 ## Phase 10: open to outside drivers
 
@@ -1243,7 +1262,7 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | **D4** | Is `city` a second suite, or does it replace the current one? | *Decided and built (1.2):* a second suite, so earlier records stay comparable |
 | **D5** | Is the next release 0.3.0 or 1.0? | *Decided:* 0.3.0, cut 20 November. What makes 1.0 is now D6 |
 | **D6** | What makes 1.0? | Phase 2's exit (2.5b), 7.1 to 7.3, 7.8 and 8.1 on the public demo: models on the city, results that verify on a named suite, and a person set beside them. Until then, release 0.x on a rhythm (5.7). The [six-month plan](#six-month-plan-23-november-2026-to-21-may-2027) meets this at the end of January and cuts 1.0.0 on 26 February |
-| **D7** | What is the budget for 2.5b, 7.5 and 7.6? | **21 November:** up to $30 approved for the Jev and Claude Haiku city work, starting with one route per model. Provider-reported usage at published rates put the completed suites at $10.259457 in total, including the $0.3237 pilots. That verification method was approved for this city run. At 20 November prices Jev's 62 open-track drives cost $1.47 and Claude Haiku's $4.53 (effort low), so three repeats of both are about $18. The repeat and held-out budgets are open. **3 December:** up to $15 approved to rerun both city suites after the stop-sign fix; about $8 spent. **7 December:** up to $35 approved for the repeats (7.5), the held-out routes (7.6) and the drifted tapes (7.7); $30.68 spent, including $0.68 on a run stopped when the TypeSafe account ran out of credits |
+| **D7** | What is the budget for 2.5b, 7.5 and 7.6? | **21 November:** up to $30 approved for the Jev and Claude Haiku city work, starting with one route per model. Provider-reported usage at published rates put the completed suites at $10.259457 in total, including the $0.3237 pilots. That verification method was approved for this city run. At 20 November prices Jev's 62 open-track drives cost $1.47 and Claude Haiku's $4.53 (effort low), so three repeats of both are about $18. The repeat and held-out budgets are open. **3 December:** up to $15 approved to rerun both city suites after the stop-sign fix; about $8 spent. **7 December:** up to $35 approved for the repeats (7.5), the held-out routes (7.6) and the drifted tapes (7.7); $30.68 spent, including $0.68 on a run stopped when the TypeSafe account ran out of credits. **11 December:** up to $25 approved for both models' repeats of the `judgment-v3` members no model had driven and `first-snow`'s live check; $14.36 spent, including $0.31 of pilots |
 | **D9** | Merge the lane-join parity fix (3.11), and when? | *Decided 27 November:* merged with suite `v2` (same members as `v1`, defined from main before the merge) and the fix for Kitsilano fog `s1-3`, before the 7.5 repeat runs, so the repeats are recorded once on the suite they will be published under. The 20 and 21 November tapes replay only on their declared revisions, which Phase 7 already allows for |
 | **D8** | Where do model recordings live? | First slim them in Git (keep only what replay needs). Moving them to release assets, with a hash in Git, is a change of service and needs the owner's approval |
 
@@ -1276,4 +1295,4 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | 7 Dec | Mount Pleasant covering rows 19/26 to 24/26 and an East Broadway stall gone: a contraflow rider turning across a car's curve, a garbage truck and a car queued behind it, a bus lane's right-turn approach past a split street ([record](docs/validation/mount-pleasant-covering-2026-12-07.md)); four feature records' marks on the route's polyline ([record](docs/validation/route-edge-drift-2026-12-07.md)); every long vehicle waits short of a turn that would sweep over a car at the line ([record](docs/validation/corner-sweep-2026-12-07.md)); merged, no drive went from pass to fail; suite `v5` with new references ([record](docs/validation/city-faults-round-3-2026-12-07.md)) |
 | 7 Dec | Repeated model runs on suite `v5`: three open-track runs each of Jev (61, 62, 62 of 62) and Claude Haiku 5.5 (60 each), guarded runs of both (62/62), both on the held-out city routes, and suite `v5` results for Rules and the cautious agent; 7.5 to 7.7 done ([record](docs/validation/model-evidence-2026-12-07.md)) |
 | 10 Dec | Phase 8's exit checked on the built demo, after fixing demo links that led to a 404 ([record](docs/validation/phase-8-exit-2026-12-10.md)); the judgment set `judgment-v1` and the separation report, which find no pass margin between the drivers yet ([record](docs/validation/judgment-set-2026-12-10.md)); a second compound drive, `first-snow` (Ottawa), built but not admitted ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)); a left turn no longer stands in an emergency vehicle's path when held ([record](docs/validation/emergency-left-clear-2026-12-10.md)); Rules' open-track runs of the seven `judgment-v1` members that had none, all passed and identical to its guarded drives ([record](docs/validation/judgment-rules-open-2026-12-10.md)); a latitude measure that forces the open track's flagged manoeuvres, and `judgment-v2` built on a single lapse, still with no pass margin ([record](docs/validation/judgment-v2-2026-12-10.md)) |
-| 11 Dec | Rules yields to the all-walk's slow walker in rain, fog and snow, with no other drive changed ([record](docs/validation/all-walk-wet-2026-12-10.md)); the model-drive gallery at seven, both models at `blind-left` side by side |
+| 11 Dec | Rules yields to the all-walk's slow walker in rain, fog and snow, with no other drive changed ([record](docs/validation/all-walk-wet-2026-12-10.md)); the model-drive gallery at seven, both models at `blind-left` side by side; `judgment-v3` without `scramble` ([record](docs/validation/judgment-v3-2026-12-11.md)); Jev's and Claude Haiku's open-track repeats of both compound drives and the hard city legs, which leave Rules one pass ahead of Jev and Claude Haiku separated from neither, and `first-snow` admitted ([record](docs/validation/phase9-model-runs-2026-12-11.md)) |

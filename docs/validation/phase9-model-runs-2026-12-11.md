@@ -1,0 +1,179 @@
+# Jev and Claude Haiku on the rest of the judgment set (11 December 2026)
+
+ROADMAP [Phase 9](../../ROADMAP.md#phase-9-a-harder-test). The judgment sets pin the drives built to
+separate drivers by judgment, but Jev and Claude Haiku had driven only their arena members. Seven
+members had no model run: the compound drives `rush-hour` and `first-snow` and the five
+[hard city](../reference/benchmarks.md#hard-city-slice) legs. This record adds three open-track
+repeats of each model over those seven, with the owner's approval of up to $25. It also records the
+live check of `first-snow`'s saved model case, the last of that drive's admission checks.
+
+**Result.** The Phase 9 exit is **not met**.
+
+- **Separation on [`judgment-v3`](judgment-v3-2026-12-11.md):** with each repeat taken as recorded,
+  Rules (10 of 10) leads Jev (9 in each repeat) by one pass, the stated margin. Claude Haiku (9 to
+  10) is separated from neither.
+- **Jev's losses:**
+  - Two are stalls at the same point of the destination-parking leg. In one, every manoeuvre was
+    rejected as entering an unseen junction: the filter held the car, not a judgment Jev made.
+  - The third is a failure to yield on the dawn junction leg, not traced.
+- **Claude Haiku:** passed all 21 new drives. Its only loss on the set is still the 7 December
+  `on-your-bumper` brake.
+- **Pairing caveat:** the one separated pair rests on three failures in 21 drives, and on pairing
+  the independent drives into repeats as they were recorded.
+
+## The runs
+
+- **Tree:** `e1783e71` (main after #212), a clean checkout, Node 22.23.5 (V8 12.4.254.21-node.57),
+  the lockstep clock, the open track.
+- **Sandboxes:** one large Boat sandbox per model from the `jev-fsd-live` environment, each with its
+  own loopback server:
+  - Jev: `JEV_FSD_BUDGET_USD` 4.
+  - Claude Haiku: `JEV_FSD_BUDGET_USD` 12.
+  - Both servers had `JEV_FSD_RPM` 6000, so the local rate limit refused nothing. Nine drives ran
+    at a time per model.
+- **Models:** Jev answered as `jev-1.14.0` on every call. Claude Haiku 5.5 ran through the Claude
+  Platform at low effort, with the same endpoint settings as the 7 December repeats
+  (`docs/agents.md`, Claude Platform).
+- **A repeat** is `arena_node.mjs --set compound` (both compound drives) plus one `bench_node.mjs`
+  run per hard city leg, under the slice's conditions from `data/suites/hard-city-v1.json`, exactly
+  as Rules drove them on 10 December ([record](judgment-rules-open-2026-12-10.md)):
+
+```sh
+node --experimental-default-type=module scripts/arena_node.mjs --port 8331 --brain jev --track open \
+  --set compound --record jev-compound-open-1.json.gz --json jev-compound-open-1.json
+node --experimental-default-type=module scripts/bench_node.mjs --port 8331 --brain jev --track open \
+  --map kitsilano --seed 1 --count 12 --npcs 40 --features city --weather fog --hour 23.5 --park 0 \
+  --only s1-6 --record jev-hard-fog-left-1.json.gz --json jev-hard-fog-left-1.json
+```
+
+**Pilot.** Before recording, one `rush-hour` drive per model ran on `e7517353`:
+
+| Model | Result | Decisions | Model share | Fallbacks | Flagged choices | Cost |
+|---|---|---:|---:|---:|---:|---:|
+| Jev | passed | 592 | 100% | 0 | 2 | $0.078 |
+| Claude Haiku | passed | 574 | 99.8% | 1 | 12 | $0.234 |
+
+The pilots are not published.
+
+## What each model did
+
+Every drive was decided by the model: the model share was 99% or more on each, and the 42 drives
+had two fallbacks in all, both Jev's, on `rush-hour`. "Flags" counts the flagged manoeuvres each
+model took, summed over its three repeats.
+
+| Member | Rules (10 Dec) | Jev, repeats 1 / 2 / 3 | Jev flags | Claude Haiku, repeats 1 / 2 / 3 | Claude Haiku flags |
+|---|---|---|---:|---|---:|
+| `rush-hour` | pass | pass / pass / pass | 6 | pass / pass / pass | 36 |
+| `first-snow` | pass | pass / pass / pass | 0 | pass / pass / pass | 0 |
+| `hard-city/night-roundabout` | pass | pass / pass / pass | 0 | pass / pass / pass | 54 |
+| `hard-city/dawn-junction` | pass | **failed to yield** / pass / pass | 3 | pass / pass / pass | 49 |
+| `hard-city/fog-left` | pass | pass / pass / pass | 2 | pass / pass / pass | 43 |
+| `hard-city/snow-narrowing` | pass | pass / pass / pass | 0 | pass / pass / pass | 1 |
+| `hard-city/destination-parking` | pass | pass / **timeout** / **stuck** | 2 | pass / pass / pass | 58 |
+
+The reports are under `data/results/2026-12-11/` (the compound drives) and `data/runs/` (the hard
+city legs, named by the time they were saved). Each has its tape under `data/recordings/`.
+
+## Jev's three losses
+
+- **Destination parking, repeats 2 and 3.**
+  - **Before the stall:** both drives reach the same point, 76.9% of the route. Each rerouted
+    twice at about 348 s and took a safety brake for the car ahead at about 372 s.
+  - **Repeat 3:** at 462 s it logged a deadlock 1.8 m past stop sign `stop52`'s line, 8.6 m short
+    of a right turn. It held for 12 s with all nine candidates rejected as `enters_unseen_junction`
+    and was stopped as stuck at 473 s, having stood still for 317 s of the drive.
+  - **Repeat 2:** ended at the same progress and timed out at 473 s, having stood still for 274 s.
+    No deadlock was logged, so where it stood is inferred from the matching progress.
+  - **What it means:** in repeat 3 the filter offered only a hold, so the model had no choice
+    there. Rules passed this leg on 10 December.
+  - **Status:** observed in the events and not traced; it goes on ROADMAP 1.8 as a stall at a stop
+    sign the car cannot see past.
+- **Dawn junction, repeat 1.** A failure to yield (one audit), with three flagged `blocks_parking_car`
+  choices on the drive. Not traced.
+
+Both legs are tuned routes, not held-out ones, so they can be replayed and diagnosed.
+
+## Separation
+
+`scripts/separation_report.mjs` read Rules' published open-track runs (the 7 December challenges
+and the 10 December compound and hard city runs) and both models' 7 December open-track repeats of
+the challenges together with these runs. It takes each member's k-th run, in the order the inputs
+are given, as repeat k, so the inputs follow the recorded repeats. The command is
+[`separation.sh`](phase9-model-runs-2026-12-11/separation.sh) and its output is in the JSON files
+beside it.
+
+**`judgment-v3`** (10 members):
+
+| Driver | Repeats | Passed | Score | Flags per 1,000 decisions | Emergency brakes | Fallbacks |
+|---|---:|---|---|---|---|---|
+| Rules | 1 | 10 | 62.9 | 0.00 | 2 | 0 |
+| Jev | 3 | 9 | 59.1 to 63.6 (mean 61.0) | 0.34 to 0.89 (mean 0.53) | 4 to 6 | 0 to 1 |
+| Claude Haiku 5.5 | 3 | 9 to 10 (mean 9.7) | 58.2 to 62.2 (mean 60.5) | 8.71 to 12.35 (mean 10.77) | 3 to 9 | 0 |
+
+| Pair | Pass gap | Separated |
+|---|---|---|
+| Rules – Jev | 1 (Rules ahead) | yes |
+| Rules – Claude Haiku | 0 (overlapping) | no |
+| Jev – Claude Haiku | 0 (overlapping) | no |
+
+Rules' score (62.9) is above each of Claude Haiku's three repeats (58.2 to 62.2), but the margin
+is stated in passes, and on passes the two overlap.
+
+**On v2 and v1:**
+
+- **`judgment-v2`:** gives the same verdicts, with `scramble` added and passed by everyone.
+- **`judgment-v1`** (no `on-your-bumper`, so Claude Haiku has no loss on it):
+  - Rules–Jev and Jev–Claude Haiku are separated by one pass.
+  - Rules and Claude Haiku tie.
+
+**Why this is not the exit:**
+
+- **Not all three apart.** The exit asks for Rules, Jev and Claude Haiku to differ by a stated
+  margin, for reasons the report names. Only one pair is separated.
+- **The reason is not judgment.** Two of the three losses behind that pair are stalls at one point
+  of the parking leg, and in the one that logged why, the filter left Jev nothing but a hold.
+- **The pairing matters.** Repeats of different members are independent drives. Grouped by the
+  time each hard city run was saved instead of by the recorded repeat, Jev's repeats pass 8, 9 and
+  10, and no pair is separated.
+
+**What did differ, repeatedly, is how often each model took a flagged manoeuvre:**
+
+- Claude Haiku took one in about every 93 decisions, Jev about one in 1,900.
+- None of Claude Haiku's 241 flagged choices on these seven members became a failure.
+
+## Replays
+
+All 36 tapes replayed every drive exactly with no key and no model call, on a clean `e1783e71` with
+Node 22.23.5 (`--check replay`): 18 of Jev's and 18 of Claude Haiku's.
+
+## `first-snow`'s live check
+
+`uv run scripts/verify_jev.py data/snapshots/first_snow.json` ran in its own `jev-fsd-live` sandbox
+on `e7517353`:
+
+| Item | Value |
+|---|---|
+| Result | PASS, as the saved case expects |
+| Model | `jev-1.14.0` |
+| Time | 254 ms |
+| Input tokens | 3,782, under the 5,500 ceiling |
+| Cost | $0.000159 |
+| `vector` | `stop_for_pedestrian` 95% (`keep_lane_stop` 2%, `change_right_slow` 2%) |
+| `motion` | `drive` 58% (`stop` 42%) |
+
+That meets the live half of admission check 5, the last check `first-snow` lacked
+([record](compound-drive-first-snow-2026-12-10.md)).
+
+## Spend
+
+| Run | Cost |
+|---|---:|
+| `first-snow` live check | $0.000159 |
+| Pilot, Jev | $0.078468 |
+| Pilot, Claude Haiku | $0.233797 |
+| Jev, three repeats | $3.565 |
+| Claude Haiku 5.5, three repeats | $10.486 |
+| **Total** | **$14.36** |
+
+These are the servers' counts from provider-reported usage at published rates, within the $25 the
+owner approved.

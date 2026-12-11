@@ -29,7 +29,10 @@ with recorded replies and provider usage for both models.
 The [repeated runs of 7 December 2026](validation/model-evidence-2026-12-07.md) are the current
 results on suite `v5`: three open-track runs each of Jev and Claude Haiku 5.5 with their spread
 (Jev 61, 62 and 62 of 62; Claude Haiku 60 each time), a guarded run of each (62/62), and both
-models on the held-out Kitsilano city routes. The sections below describe the November runs.
+models on the held-out Kitsilano city routes. The [runs of 11 December 2026](validation/phase9-model-runs-2026-12-11.md)
+add three open-track repeats each of both compound drives and the five hard city legs (Jev 18 of 21,
+Claude Haiku 21 of 21), the `judgment-v3` members no model had driven. The sections below describe
+the November runs.
 
 ## Which tapes replay on the current tree
 
@@ -48,6 +51,7 @@ joins at traffic circles were made to match the router's
 | `20261203-233248-jev`, `20261204-002204-llmclaudehaiku55` (Kitsilano city, 12 drives each) | `3f4aa41` | all 12, each tape | recorded later |
 | `jev-open-1`, `-2`, `-3`, `claude-haiku-open-1`, `-2`, `-3`, `jev-arena`, `claude-haiku-arena`, each `-2026-12-07` (62 drives each) | `cd90de5` | all 62, each tape (7 December, Node 22.23.5) | recorded later; main was `cd90de5` |
 | `jev-open-2026-11-20`, `claude-haiku-arena-2026-11-20`, `claude-haiku-open-2026-11-20` (62 drives each) | `a616469` | all 62, each tape | 58 of 62: `scramble`, `roundabout-gap`, `bridges-freeze-first` and `road-test-kitsilano` drift |
+| `jev-compound-open-1`, `-2`, `-3`, `claude-haiku-compound-open-1`, `-2`, `-3`, each `-2026-12-11` (2 drives each), and the 30 hard city tapes `20261211-*-jev` and `20261211-*-llmclaudehaiku55` (1 drive each) | `e1783e7` | all, each tape (11 December, Node 22.23.5) | recorded later; main was `e1783e7` |
 | `jev-arena-2026-11-11`, `deepseek-arena-2026-11-11` (62 drives each) | `dcfc663` | all 62, each tape | 52 of 62: `door-zone`, `snow-plow`, `zipper`, `scramble`, `roundabout-gap`, `make-room`, `on-your-bumper`, `bridges-freeze-first` and both road tests drift |
 | `deepseek-door-zone-2026-11-11`, `liquid-d1-door-zone-2026-11-11`, `luna-door-zone-2026-11-11` (1 drive each) | `dcfc663` | as recorded, each tape | drifts, as before |
 | `granite-local-2026-11-11` (2 drives) | `dcfc663` | both drives | both drives |
@@ -381,6 +385,12 @@ About $30.68: $8.16 for Jev and $22.53 for Claude Haiku 5.5 over three open-trac
 guarded run and the held-out city routes each
 ([per run](validation/model-evidence-2026-12-07.md#spend)). The TypeSafe account ran out of credits
 during one Jev run, which was stopped and recorded again.
+
+## Spend on 11 December 2026
+
+About $14.36: $3.57 for Jev and $10.49 for Claude Haiku 5.5 over three open-track repeats of both
+compound drives and the five hard city legs, $0.31 of pilots and $0.0002 for `first-snow`'s live
+check ([per run](validation/phase9-model-runs-2026-12-11.md#spend)).
 
 ## What is still open for 2.5
 
