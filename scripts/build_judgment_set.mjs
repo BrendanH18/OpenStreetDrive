@@ -98,7 +98,7 @@ export function authoredDrives() {
 export function latitudeCounts(result) {
   const room = result.room ?? [];
   const ordinary = room.flatMap((point) => point.failing.filter((f) => f.id !== "hard_brake" && !f.flagged));
-  const flagged = room.flatMap((point) => point.failing.filter((f) => f.flagged));
+  const flagged = room.flatMap((point) => point.failing.filter((f) => f.flagged && f.id !== "hard_brake"));
   const kinds = (failing) =>
     [...new Set(failing.flatMap((f) => (f.failures?.length ? f.failures : ["simulation error"])))].sort();
   return {

@@ -1,7 +1,7 @@
 // Checks for scripts/separation_report.mjs on small synthetic runs, and for the judgment set's
 // generator (scripts/build_judgment_set.mjs): the committed definition passes --check, and the
 // membership rule, compound drives and stale counts behave as documented.
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -425,10 +425,8 @@ await test("the committed judgment set matches its counts, the registry and the 
   console.log = () => {};
   try {
     assert.equal(await buildMain(["--check"]), 0);
-    if (existsSync(SET_FILES["judgment-v2"])) {
-      assert.equal(checkDefinition(readJson(SET_FILES["judgment-v2"])).members > 0, true);
-      assert.equal(await buildMain(["--id", "judgment-v2", "--check"]), 0);
-    }
+    assert.equal(checkDefinition(readJson(SET_FILES["judgment-v2"])).members > 0, true);
+    assert.equal(await buildMain(["--id", "judgment-v2", "--check"]), 0);
   } finally {
     console.log = log;
   }

@@ -156,7 +156,9 @@ function wrapApply(autopilot, choose) {
   install();
   return install;
 }
-const flagsOf = (eligible) => Object.fromEntries(eligible.filter((c) => c.flagged).map((c) => [c.id, c.reject]));
+// (the emergency brake is never a flagged choice: a stop applies it, as brain/brain.js counts flagged choices)
+const flagsOf = (eligible) =>
+  Object.fromEntries(eligible.filter((c) => c.flagged && c.id !== "hard_brake").map((c) => [c.id, c.reject]));
 // Log or force the decisions of `autopilot`: Rules' own (the unflagged manoeuvres), or with --flagged
 // every one the autopilot applies. Returns what to call after a checkpoint is restored into it.
 function wrapDecisions(autopilot, choose) {
@@ -165,6 +167,9 @@ function wrapDecisions(autopilot, choose) {
     return () => {};
   }
   return wrapApply(autopilot, (eligible, chosen) => {
+    // (a lone flagged manoeuvre with nothing unflagged is offered to no driver: the autopilot brakes,
+    // brain/brain.js fire)
+    if (eligible.length < 2 && !eligible.some((c) => !c.flagged)) return choose(["hard_brake"], chosen, {});
     const ids = eligible.map((c) => c.id);
     // (a stop with nothing eligible offers the brake alone, as Rules' own log has it)
     if (chosen === "hard_brake" && !ids.includes("hard_brake")) ids.push("hard_brake");
@@ -206,11 +211,15 @@ async function latitude(challenge) {
   let forced = null,
     forcedFlagged = false,
     forcedAt = 0,
+    forceFrom = -Infinity,
     forceUntil = -Infinity;
   // (an unflagged choice is forced only while it stays unflagged, as Rules would have it, so an ordinary
   // branch never becomes a flagged one; a flagged choice is forced while it is on offer)
   const reinstall = wrapDecisions(branchCtx.autopilot, (ids, _chosen, flags) => {
     if (!forced || branchCtx.world.t >= forceUntil || !ids.includes(forced)) return null;
+    // (a decision counted against --force-decisions starts at the sampled one, not at the checkpoint
+    // before it)
+    if (branchCtx.world.t < forceFrom) return null;
     if (!forcedFlagged && flags[forced]) return null;
     if (forceDecisions !== undefined && forcedAt >= forceDecisions) return null;
     forcedAt++;
@@ -223,13 +232,14 @@ async function latitude(challenge) {
     setDrive() {},
     clock: {},
   };
-  async function branch(index, candidate, flagged = false) {
+  async function branch(index, candidate, flagged = false, from = -Infinity) {
     const frame = recorder.restore(index, target);
     reinstall();
     branchCtx.world.paused = false;
     forced = candidate;
     forcedFlagged = flagged;
     forcedAt = 0;
+    forceFrom = forceDecisions === undefined ? -Infinity : from - 1e-9;
     forceUntil = frame.t + FORCE;
     const before = auditFailures(branchCtx.world.violations);
     let error = null;
@@ -270,7 +280,7 @@ async function latitude(challenge) {
     const own = baseFailures.length ? await branch(i, null) : null;
     const rules = own && (own.added.length || own.error) ? (own.added.length ? own.added : ["simulation error"]) : null;
     for (const id of alternatives) {
-      const b = await branch(i, id, !!next.flags[id]);
+      const b = await branch(i, id, !!next.flags[id], next.t);
       if (b.added.length || b.error)
         failing.push({
           id,
