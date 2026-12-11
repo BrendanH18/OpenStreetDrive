@@ -15,7 +15,7 @@
     "compound": "every compound drive in COMPOUND_DRIVES",
     "hard_city": "hard-city-v1"
   },
-  "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+  "source_commit": "eb261846f876039db1215755b117349598e465b3",
   "authored_suite": "v5",
   "maps": {
     "kitsilano": "585df0725632b07b",
@@ -224,7 +224,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -250,7 +250,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "victoria",
@@ -276,7 +276,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "montreal",
@@ -311,7 +311,7 @@
             "keep_lane_limit"
           ],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -337,7 +337,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -363,7 +363,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -389,7 +389,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "ottawa",
@@ -415,7 +415,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "calgary",
@@ -441,7 +441,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -467,7 +467,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "mount_pleasant",
@@ -493,7 +493,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -519,7 +519,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "edmonton",
@@ -545,7 +545,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -571,7 +571,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -597,7 +597,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -623,7 +623,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -649,7 +649,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "winnipeg",
@@ -675,7 +675,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -701,7 +701,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "edmonton",
@@ -727,7 +727,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "montreal",
@@ -753,7 +753,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "winnipeg",
@@ -779,7 +779,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "ottawa",
@@ -805,7 +805,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "halifax",
@@ -831,7 +831,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "halifax",
@@ -857,7 +857,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -883,7 +883,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -909,7 +909,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -935,7 +935,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -961,7 +961,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "winnipeg",
@@ -987,7 +987,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "calgary",
@@ -1013,7 +1013,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1039,7 +1039,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "ottawa",
@@ -1083,7 +1083,7 @@
             "right_0.5_target"
           ],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "victoria",
@@ -1109,7 +1109,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1135,7 +1135,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "montreal",
@@ -1161,7 +1161,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "ottawa",
@@ -1187,7 +1187,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "mount_pleasant",
@@ -1213,7 +1213,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -1239,7 +1239,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "montreal",
@@ -1265,7 +1265,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "saskatoon",
@@ -1291,7 +1291,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "calgary",
@@ -1317,7 +1317,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "halifax",
@@ -1343,7 +1343,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -1369,7 +1369,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1395,7 +1395,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1421,7 +1421,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1447,7 +1447,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1473,7 +1473,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "edmonton",
@@ -1499,7 +1499,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": false,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "calgary",
@@ -1525,7 +1525,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "calgary",
@@ -1551,7 +1551,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "montreal",
@@ -1577,7 +1577,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1603,7 +1603,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "ottawa",
@@ -1637,7 +1637,7 @@
             "keep_lane_stop"
           ],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "winnipeg",
@@ -1672,7 +1672,7 @@
             "keep_lane_stop"
           ],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "saskatoon",
@@ -1698,7 +1698,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "montreal",
@@ -1724,7 +1724,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "mount_pleasant",
@@ -1750,7 +1750,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1776,7 +1776,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "halifax",
@@ -1802,7 +1802,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -1828,7 +1828,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1854,7 +1854,7 @@
           "flagged_failure_kinds": [],
           "flagged_candidates": [],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "toronto",
@@ -1889,7 +1889,7 @@
             "keep_lane_stop"
           ],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "kitsilano",
@@ -1929,7 +1929,7 @@
             "keep_lane_limit"
           ],
           "exact_replay": true,
-          "source_commit": "a7ef7739941f7612551bb94e79bf4b3049873ed4",
+          "source_commit": "eb261846f876039db1215755b117349598e465b3",
           "engine": "node v22.23.5",
           "drive": {
             "map": "ottawa",
