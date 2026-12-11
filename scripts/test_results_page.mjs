@@ -178,7 +178,7 @@ test("each leaderboard cohort selects its own newest runs", () => {
 
 test("every recording offered for replay is committed", () => {
   const list = recordings(data);
-  assert.equal(list.length, 21);
+  assert.equal(list.length, 57);
   for (const r of list) {
     assert.ok(fs.existsSync(new URL(`../${r.recording}`, import.meta.url)), r.recording);
     const row = data.rows.find((row) => row.recording === r.recording);
