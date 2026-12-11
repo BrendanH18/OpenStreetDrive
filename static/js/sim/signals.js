@@ -1,5 +1,3 @@
-import { NIGHT_CAUTION_MPS } from "./night-flash.js";
-
 // Signal phases as f(t), plus per-vehicle stop-sign memory.
 // Timing: yellow = 1 s reaction time + speed / (2 × 3.05 m/s²), clamped to 3–5 s; all-red clears the box;
 // cycle 60 s arterial / 50 s else; green split by lane×speed with walk + 1.2 m/s crossing floor.
@@ -295,17 +293,21 @@ export function movementSignal(state, turn) {
 // Whether the movement goes protected: a left turn under an advance green, oncoming traffic held.
 export const protectedLeft = (state, turn) => (state === "advance" || state === "arrow") && isLeft(turn);
 
+// The most a vehicle goes under a flashing amber: a simulator caution target, not a posted or statutory
+// limit; grip and sight may require slower travel.
+export const FLASHING_AMBER_MPS = 20 / 3.6;
+
 // How a vehicle takes the signal at `intersection` from approach `edgeId`, making `turn`: where a feature
 // directs it instead (`direction`, a police officer's "go" or "stop"), that; else the light for its
 // movement, taken as a stop sign (`stopSign`) where the lamps are out (`lamp` "dark") or flash red, and
-// kept to `cautionMps` under a flashing amber.
+// kept to `cautionMps` (FLASHING_AMBER_MPS) under a flashing amber.
 export function signalRule(intersection, edgeId, t, turn, { direction = null, lamp = null } = {}) {
   if (direction) return { light: direction === "go" ? "green" : "red", stopSign: false, cautionMps: Infinity };
   const light = movementSignal(approachPhase(intersection, edgeId, t), turn);
   return {
     light,
     stopSign: lamp === "dark" || light === "flashing_red",
-    cautionMps: light === "flashing_amber" ? NIGHT_CAUTION_MPS : Infinity,
+    cautionMps: light === "flashing_amber" ? FLASHING_AMBER_MPS : Infinity,
   };
 }
 
