@@ -19,6 +19,7 @@ const { failures } = await import("../static/js/bench/metrics.js");
 const { buildSnapshot } = await import("../static/js/brain/sensors.js");
 const { sampleCandidates, simulateAll } = await import("../static/js/brain/candidates.js");
 const { toJevState, buildQuestions } = await import("../static/js/brain/state.js");
+const { questionBudget } = await import("../static/js/brain/introspect.js");
 const { activeSuite } = await import("./canonical_suite.mjs");
 const drive = await import("../static/js/lab/challenges/first-snow.js");
 
@@ -246,19 +247,27 @@ if (process.argv.includes("--write-snapshot")) {
   fs.writeFileSync(snapshotUrl, `${JSON.stringify(built, null, 2)}\n`);
   console.log(`wrote ${snapshotUrl.pathname}`);
 }
-await test("the saved model case is that decision, under the server's limits", () => {
+await test("the saved model case is that decision, under the cost ceilings", () => {
   const saved = JSON.parse(fs.readFileSync(snapshotUrl, "utf8"));
   assert.equal(JSON.stringify(saved), JSON.stringify(built), "rewrite it with --write-snapshot");
-  const instructions = Object.values(saved.questions)
+  // (each question's instructions stay under the 4,000-character target, the measure AGENTS.md,
+  // jev/decide.py and scripts/admission_evidence.mjs use: brain/introspect.js questionBudget)
+  const budget = questionBudget(saved.questions);
+  const sizes = budget.questions.map((q) => `${q.id} ${q.chars}`).join(", ");
+  assert.equal(
+    budget.questions.every((q) => !q.overTarget),
+    true,
+    `question instructions: ${sizes}`,
+  );
+  // (all the questions as sent, criteria included, for comparison with the first record's figure)
+  const questions = Object.values(saved.questions)
     .map((q) => JSON.stringify(q))
     .join("").length;
-  // (the server refuses question instructions over 6,000 characters: jev/decide.py)
-  assert.equal(instructions < 6000, true, `question instructions: ${instructions} characters`);
   // (a Jev decision stays under 5,500 input tokens: at most four characters a token here)
   const request = JSON.stringify({ state: saved.state, questions: saved.questions }).length;
   assert.equal(request / 4 < 5500, true, `request: ${request} characters`);
   console.log(
-    `  model case: ${instructions} instruction characters, ${request} request characters, expect ${JSON.stringify(saved.expect)}`,
+    `  model case: instructions ${sizes} characters (${questions} with criteria), ${request} request characters, expect ${JSON.stringify(saved.expect)}`,
   );
 });
 

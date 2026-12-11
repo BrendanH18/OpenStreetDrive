@@ -13,6 +13,7 @@ import {
   DEFAULT_SET,
   latitudeFromOutputs,
   main as buildMain,
+  SET_FILES,
 } from "./build_judgment_set.mjs";
 import { finish, test } from "./check_support.mjs";
 import { readJson } from "./cli_tools.mjs";
@@ -339,6 +340,83 @@ await test("the generator admits drives with ordinary room to fail and every com
   assert.equal(imported["snow-stop"].open.source_commit, old);
 });
 
+await test("judgment-v2 admits drives where a flagged or unflagged manoeuvre fails, from --flagged sweeps", () => {
+  const drives = authoredDrives();
+  const compound = drives.filter((d) => d.kind === "compound").map((d) => d.id);
+  // A --flagged sweep: on blind-left only a flagged manoeuvre fails, on snow-stop an unflagged one, on
+  // scramble only the emergency brake.
+  const output = {
+    every_s: 1,
+    force_s: 3,
+    horizon_s: 6,
+    track: "open",
+    flagged: true,
+    force_decisions: 1,
+    results: [],
+  };
+  const result = (challenge, failing) => ({
+    challenge,
+    pass: true,
+    decisions: 9,
+    points: 4,
+    room_to_fail: failing.length ? 1 : 0,
+    ordinary_room_to_fail: failing.some((f) => f.id !== "hard_brake" && !f.flagged) ? 1 : 0,
+    flagged_room_to_fail: failing.some((f) => f.flagged) ? 1 : 0,
+    failure_kinds: [...new Set(failing.flatMap((f) => f.failures))],
+    exact_replay: true,
+    room: failing.length ? [{ t: 3, failing }] : [],
+  });
+  const results = drives.map(({ id }) =>
+    id === "blind-left"
+      ? result(id, [{ id: "turn_left_go", flagged: "fails_to_yield_to_oncoming", failures: ["failed to yield"] }])
+      : id === "snow-stop"
+        ? result(id, [{ id: "keep_lane_hold", failures: ["stop sign"] }])
+        : id === "scramble"
+          ? result(id, [{ id: "hard_brake", failures: ["collision"] }])
+          : result(id, []),
+  );
+  assert.throws(
+    () => latitudeFromOutputs([{ path: "x", json: { ...output, track: "guarded" } }]),
+    /only offered on the open track/,
+  );
+  // (a sweep that forced each flagged manoeuvre at every decision of the window is another measure)
+  assert.throws(
+    () => latitudeFromOutputs([{ path: "x", json: { ...output, force_decisions: undefined } }]),
+    /force_decisions/,
+  );
+  const fresh = latitudeFromOutputs([{ path: "x", json: { ...output, results } }], { source: SHA });
+  const blind = fresh["blind-left"].open_flagged;
+  assert.equal(fresh["blind-left"].open, undefined);
+  assert.equal(blind.flagged_room_to_fail, 1);
+  assert.equal(blind.driver_room_to_fail, 1);
+  assert.equal(blind.ordinary_room_to_fail, 0);
+  assert.deepEqual(blind.flagged_checks, ["fails_to_yield_to_oncoming"]);
+  assert.deepEqual(blind.ordinary_candidates, []);
+  assert.equal(fresh.scramble.open_flagged.driver_room_to_fail, 0);
+  const cache = Object.fromEntries(
+    drives.map(({ id, map, seed, version }) => [
+      id,
+      { open_flagged: { ...fresh[id].open_flagged, drive: { map, seed, version } } },
+    ]),
+  );
+  const def = buildDefinition({ latitude: cache, sourceCommit: SHA, id: "judgment-v2" });
+  assert.equal(def.id, "judgment-v2");
+  assert.equal(def.rule.latitude_flagged, true);
+  assert.equal(def.rule.min_driver_room_to_fail, 1);
+  const expected = drives.filter((d) => ["snow-stop", "blind-left"].includes(d.id) || d.kind === "compound");
+  assert.deepEqual(
+    Object.keys(def.arena.drives),
+    expected.map((d) => d.id),
+  );
+  assert.equal(def.arena.drives["blind-left"].reason, "flagged room to fail");
+  assert.equal(def.arena.drives["snow-stop"].reason, "ordinary room to fail");
+  assert.equal(def.latitude.totals.challenge.open_flagged.drives_with_driver_room, 2);
+  assert.equal(checkDefinition(def).members, 2 + compound.length);
+  // (v1's rule reads only the counts taken without --flagged, so this cache leaves it unmeasured)
+  assert.throws(() => buildDefinition({ latitude: cache, sourceCommit: SHA }), /No open-track latitude counts/);
+  assert.throws(() => buildDefinition({ latitude: cache, sourceCommit: SHA, id: "judgment-v9" }), /Unknown/);
+});
+
 await test("the committed judgment set matches its counts, the registry and the slice (--check)", async () => {
   const set = readJson(DEFAULT_SET);
   const { members } = checkDefinition(set);
@@ -347,6 +425,13 @@ await test("the committed judgment set matches its counts, the registry and the 
   console.log = () => {};
   try {
     assert.equal(await buildMain(["--check"]), 0);
+    assert.equal(checkDefinition(readJson(SET_FILES["judgment-v2"])).members > 0, true);
+    assert.equal(await buildMain(["--id", "judgment-v2", "--check"]), 0);
+    // A sweep of the other set's measure is refused, not dropped.
+    const sweep = join(dir, "flagged-sweep.json");
+    const flagged = { every_s: 1, force_s: 3, horizon_s: 6, track: "open", flagged: true, force_decisions: 1 };
+    writeFileSync(sweep, JSON.stringify({ ...flagged, results: [] }));
+    await assert.rejects(() => buildMain(["--check", "--from", sweep]), /judgment-v1 does not read/);
   } finally {
     console.log = log;
   }

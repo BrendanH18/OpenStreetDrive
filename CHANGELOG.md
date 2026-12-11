@@ -16,6 +16,12 @@
   and `scripts/separation_report.mjs`, which reports each driver's pass and score ranges, pairwise
   margins and the reasons verdicts differ on a set. On the published 7 December runs no pair is
   separated by passes ([record](docs/validation/judgment-set-2026-12-10.md)).
+- `scripts/driver_latitude.mjs --track open --flagged` also forces the flagged manoeuvres the open
+  track offers a driver, and `--force-decisions N` limits each forced choice to N decisions. The new
+  judgment set `judgment-v2` (`data/judgment/v2.json`) pins the drives where one such choice fails:
+  `snow-stop`, `scramble`, `on-your-bumper`, `bridges-freeze-first`, both compound drives and the
+  hard city legs. Rules has open-track runs of every member, and on the published runs no pair is
+  separated by passes yet ([record](docs/validation/judgment-v2-2026-12-10.md)).
 - Added a second compound drive, "First snow in Centretown" (`?challenge=first-snow`): an Ottawa
   drive on packed snow past a pedestrian crossover, the Metcalfe and Somerset lights and a work-zone
   flagger. It is listed apart from the 60 challenges, and its live model check is pending

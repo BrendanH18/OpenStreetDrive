@@ -97,7 +97,9 @@ What the numbers say, and why:
   `first-snow` (`arena_node.mjs --set compound --track open`) or of the five hard city legs on the open track.
   Jev and Claude Haiku each need repeats of both, and these are paid runs for the owner to approve.
   Rules needs one open-track run of each, which costs nothing. Rules drives the slice in CI on the
-  guarded track, and the report keeps to the set's track.
+  guarded track, and the report keeps to the set's track. *Later on 10 December:* Rules' open-track
+  runs of all seven were made. Rules passed all seven, matched its guarded drives and took no flagged
+  manoeuvre ([record](judgment-rules-open-2026-12-10.md)).
 - **A latitude measure that sees the open track.** All three of Claude Haiku's failing drives
   failed through manoeuvres that the latitude method cannot force. On `blind-left` it took 6 to 8
   choices flagged `fails_to_yield_to_oncoming` per run. On `flagger` it took 8 to 9 flagged
@@ -105,6 +107,10 @@ What the numbers say, and why:
   the method counts only as emergency-brake room. To measure what the open track leaves a
   driver, `driver_latitude.mjs` would have to force the flagged candidates as well. A set built
   on that measure would be `judgment-v2`, and it would likely include `blind-left` and `flagger`.
+  *Built later the same day* ([record](judgment-v2-2026-12-10.md)). Forced at one decision, a
+  flagged manoeuvre leaves room to fail in `snow-stop`, `scramble`, `on-your-bumper` and
+  `bridges-freeze-first`. No sampled one-decision trial fails `blind-left` or `flagger`, though
+  flagged choices held for three seconds fail both.
   Timeouts (`flagger`, `after-midnight`) also need horizons longer than six seconds.
 - **More members.** With three arena members, one drive decides a pass-count gap. The
   two compound drives and the five hard city legs are the seven members that runs can add now.

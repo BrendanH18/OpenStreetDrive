@@ -363,7 +363,11 @@ export function separationReport(set, runs, { margin = 1 } = {}) {
     suite_version: [...versions][0] ?? null,
     scores_version: SCORES_VERSION,
     margin_passes: margin,
-    members: members.map((m) => ({ ...m, ordinary_room_to_fail: set.arena.drives[m.id]?.ordinary_room_to_fail })),
+    // (judgment-v2's members also carry the flagged manoeuvres' room, measured with --flagged)
+    members: members.map((m) => {
+      const { ordinary_room_to_fail, flagged_room_to_fail } = set.arena.drives[m.id] ?? {};
+      return { ...m, ordinary_room_to_fail, ...(flagged_room_to_fail !== undefined ? { flagged_room_to_fail } : {}) };
+    }),
     inputs,
     drivers: driverRows,
     pairs,

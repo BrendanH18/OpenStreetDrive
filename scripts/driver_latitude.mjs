@@ -22,6 +22,18 @@
 // The sixty challenges are measured unless --only names drives; it may also name a road test or a
 // compound drive (ROADMAP 9.3). --track open measures the open track, where the filter flags road-rule
 // failures instead of removing them (brain/tracks.js).
+// Rules chooses only among the unflagged manoeuvres, so on the open track the method above forces only
+// what the guarded track would leave. --flagged (open track only) also forces the flagged manoeuvres the
+// open track offers a driver: the decisions are logged and forced where the autopilot applies them
+// (`Autopilot.apply`), with every eligible manoeuvre, so the decisions where only flagged manoeuvres are
+// left, at which Rules brakes, are sampled too. A failing branch then names the check that flagged it,
+// and `flagged_room_to_fail` counts the points where a flagged manoeuvre fails; `ordinary_room_to_fail`
+// keeps to the unflagged ones. Sampling those extra decisions can move which decision a checkpoint
+// samples, so the unflagged counts need not equal those of a run without --flagged.
+// --force-decisions N forces the alternative at no more than its first N decisions within --force
+// seconds (those at which it is on offer), then hands back to Rules: N = 1 asks whether one lapse, a
+// single choice held until the next decision, is enough to fail. Without it every decision in the
+// window is forced.
 //
 // PORT=8404 uv run server.py, then:
 // node --experimental-default-type=module scripts/driver_latitude.mjs --port 8404 [--only door-zone,four-way-stop]
@@ -30,21 +42,23 @@ import { benchPage, checkFiles, commaList, parseOptions, wholeNumber } from "./c
 import { writeJsonArtifact } from "./recording_artifacts.mjs";
 
 const usage =
-  "Usage: driver_latitude.mjs [--only ID,ID] [--track guarded|open] [--every SECONDS] [--force SECONDS] [--horizon SECONDS] [--port PORT] [--limit N] [--json FILE.json[.gz]] [--quiet] [--check]";
+  "Usage: driver_latitude.mjs [--only ID,ID] [--track guarded|open] [--flagged] [--force-decisions N] [--every SECONDS] [--force SECONDS] [--horizon SECONDS] [--port PORT] [--limit N] [--json FILE.json[.gz]] [--quiet] [--check]";
 const fail = (message) => {
   console.error(message);
   process.exit(1);
 };
-const options = ["port", "only", "track", "every", "force", "horizon", "json", "limit"];
-let parsed, only, limit;
+const options = ["port", "only", "track", "every", "force", "horizon", "json", "limit", "force-decisions"];
+let parsed, only, limit, forceDecisions;
 try {
-  parsed = parseOptions(process.argv.slice(2), options, ["quiet", "check"]);
+  parsed = parseOptions(process.argv.slice(2), options, ["quiet", "check", "flagged"]);
   if (parsed.help) {
     console.log(usage);
     process.exit(0);
   }
   only = commaList("only", parsed.args.only);
   if (parsed.args.limit !== undefined) limit = wholeNumber("limit", parsed.args.limit, undefined, { min: 1 });
+  if (parsed.args["force-decisions"] !== undefined)
+    forceDecisions = wholeNumber("force-decisions", parsed.args["force-decisions"], undefined, { min: 1 });
   if (parsed.args.json) {
     if (!/\.json(?:\.gz)?$/.test(parsed.args.json)) throw new Error("--json must end in .json or .json.gz.");
     checkFiles({}, { json: parsed.args.json });
@@ -64,6 +78,8 @@ const HORIZON = seconds("horizon", 6);
 if (FORCE > HORIZON) fail("--force must not exceed --horizon.");
 const TRACK = args.track ?? "guarded";
 if (!["guarded", "open"].includes(TRACK)) fail("--track must be guarded or open.");
+const FLAGGED = !!args.flagged;
+if (FLAGGED && TRACK !== "open") fail("--flagged needs --track open: only the open track offers flagged manoeuvres.");
 
 const { base, token } = await benchPage(args.port ?? process.env.PORT ?? "8331").catch((error) => fail(error.message));
 globalThis.document = { querySelector: (sel) => (sel.includes("jev-csrf") ? { content: token } : null) };
@@ -118,6 +134,48 @@ function wrapRules(autopilot, choose) {
     return r;
   };
 }
+// With --flagged: the autopilot's apply, wrapped the same way. `choose(eligible, chosenId)` sees every
+// eligible manoeuvre (flagged ones carry `flagged` and the check in `reject`) and the id about to be
+// applied ("hard_brake" for a stop), and returns the id to drive or null. A decision made outside
+// `fire` (none in these drives) is left alone. The wrapper is an own field of the autopilot, which a
+// checkpoint copies (lab/recorder.js restores the pilot's own fields), so the returned function puts
+// it back after each restore.
+function wrapApply(autopilot, choose) {
+  const original = Object.getPrototypeOf(autopilot).apply;
+  const wrapped = (result, snap, candidates, request, by) => {
+    if (request?.epoch !== undefined) {
+      const id = choose(request.eligible ?? [], result.motion === "stop" ? "hard_brake" : result.candidateId);
+      if (id && id !== (result.motion === "stop" ? "hard_brake" : result.candidateId))
+        Object.assign(result, { motion: id === "hard_brake" ? "stop" : "drive", candidateId: id });
+    }
+    return original.call(autopilot, result, snap, candidates, request, by);
+  };
+  const install = () => {
+    autopilot.apply = wrapped;
+  };
+  install();
+  return install;
+}
+// (the emergency brake is never a flagged choice: a stop applies it, as brain/brain.js counts flagged choices)
+const flagsOf = (eligible) =>
+  Object.fromEntries(eligible.filter((c) => c.flagged && c.id !== "hard_brake").map((c) => [c.id, c.reject]));
+// Log or force the decisions of `autopilot`: Rules' own (the unflagged manoeuvres), or with --flagged
+// every one the autopilot applies. Returns what to call after a checkpoint is restored into it.
+function wrapDecisions(autopilot, choose) {
+  if (!FLAGGED) {
+    wrapRules(autopilot, (ids, r) => choose(ids, r.motion === "stop" ? "hard_brake" : r.candidateId, {}));
+    return () => {};
+  }
+  return wrapApply(autopilot, (eligible, chosen) => {
+    // (a lone flagged manoeuvre with nothing unflagged is offered to no driver: the autopilot brakes,
+    // brain/brain.js fire)
+    if (eligible.length < 2 && !eligible.some((c) => !c.flagged)) return choose(["hard_brake"], chosen, {});
+    const ids = eligible.map((c) => c.id);
+    // (a stop with nothing eligible offers the brake alone, as Rules' own log has it)
+    if (chosen === "hard_brake" && !ids.includes("hard_brake")) ids.push("hard_brake");
+    return choose(ids, chosen, flagsOf(eligible));
+  });
+}
 async function stepOnce(ctx) {
   stepWorld(ctx, DT, ctx.world.t * 1000);
   if (ctx.autopilot.firing) await ctx.autopilot.firing;
@@ -132,8 +190,8 @@ async function latitude(challenge) {
   const ctx = setupChallenge(map, challenge, { brain: "rules", track: TRACK });
   const decisions = [],
     recorder = new DriveRecorder({ seconds: limit + 10, interval: EVERY });
-  wrapRules(ctx.autopilot, (ids, r) => {
-    decisions.push({ t: ctx.world.t, ids, chosen: r.motion === "stop" ? "hard_brake" : r.candidateId });
+  wrapDecisions(ctx.autopilot, (ids, chosen, flags) => {
+    decisions.push({ t: ctx.world.t, ids, chosen, flags });
     return null;
   });
   const positions = new Map();
@@ -151,10 +209,22 @@ async function latitude(challenge) {
   // 2. branches into a second world of the same challenge
   const branchCtx = setupChallenge(map, challenge, { brain: "rules", track: TRACK });
   let forced = null,
+    forcedFlagged = false,
+    forcedAt = 0,
+    forceFrom = -Infinity,
     forceUntil = -Infinity;
-  wrapRules(branchCtx.autopilot, (ids) =>
-    forced && branchCtx.world.t < forceUntil && ids.includes(forced) ? forced : null,
-  );
+  // (an unflagged choice is forced only while it stays unflagged, as Rules would have it, so an ordinary
+  // branch never becomes a flagged one; a flagged choice is forced while it is on offer)
+  const reinstall = wrapDecisions(branchCtx.autopilot, (ids, _chosen, flags) => {
+    if (!forced || branchCtx.world.t >= forceUntil || !ids.includes(forced)) return null;
+    // (a decision counted against --force-decisions starts at the sampled one, not at the checkpoint
+    // before it)
+    if (branchCtx.world.t < forceFrom) return null;
+    if (!forcedFlagged && flags[forced]) return null;
+    if (forceDecisions !== undefined && forcedAt >= forceDecisions) return null;
+    forcedAt++;
+    return forced;
+  });
   const target = {
     world: branchCtx.world,
     fleet: branchCtx.fleet,
@@ -162,10 +232,14 @@ async function latitude(challenge) {
     setDrive() {},
     clock: {},
   };
-  async function branch(index, candidate) {
+  async function branch(index, candidate, flagged = false, from = -Infinity) {
     const frame = recorder.restore(index, target);
+    reinstall();
     branchCtx.world.paused = false;
     forced = candidate;
+    forcedFlagged = flagged;
+    forcedAt = 0;
+    forceFrom = forceDecisions === undefined ? -Infinity : from - 1e-9;
     forceUntil = frame.t + FORCE;
     const before = auditFailures(branchCtx.world.violations);
     let error = null;
@@ -206,8 +280,14 @@ async function latitude(challenge) {
     const own = baseFailures.length ? await branch(i, null) : null;
     const rules = own && (own.added.length || own.error) ? (own.added.length ? own.added : ["simulation error"]) : null;
     for (const id of alternatives) {
-      const b = await branch(i, id);
-      if (b.added.length || b.error) failing.push({ id, failures: b.added, ...(b.error ? { error: b.error } : {}) });
+      const b = await branch(i, id, !!next.flags[id], next.t);
+      if (b.added.length || b.error)
+        failing.push({
+          id,
+          ...(next.flags[id] ? { flagged: next.flags[id] } : {}),
+          failures: b.added,
+          ...(b.error ? { error: b.error } : {}),
+        });
       // (a forced choice that left the car more than half a metre from where Rules had it: the branch drove differently)
       const p = positions.get(b.tick);
       if (!p || Math.abs(p.t - b.t) >= DT / 2 || Math.hypot(p.x - b.x, p.y - b.y) > 0.5) diverged++;
@@ -216,6 +296,8 @@ async function latitude(challenge) {
       t: Math.round(t * 10) / 10,
       surviving: next.ids.length,
       alternatives: alternatives.length,
+      flagged: alternatives.filter((id) => next.flags[id]).length,
+      flags: next.flags,
       diverged,
       failing,
       ...(rules
@@ -231,13 +313,24 @@ async function latitude(challenge) {
     points: points.length,
     with_alternatives: points.filter((p) => p.alternatives > 0).length,
     room_to_fail: points.filter((p) => p.failing.length).length,
-    ordinary_room_to_fail: points.filter((p) => p.failing.some((f) => f.id !== "hard_brake")).length,
+    ordinary_room_to_fail: points.filter((p) => p.failing.some((f) => f.id !== "hard_brake" && !f.flagged)).length,
+    ...(FLAGGED
+      ? {
+          flagged_room_to_fail: points.filter((p) => p.failing.some((f) => f.flagged)).length,
+          flagged_branches: points.reduce((a, p) => a + p.flagged, 0),
+          flagged_failing_checks: [
+            ...new Set(points.flatMap((p) => p.failing.filter((f) => f.flagged).map((f) => f.flagged))),
+          ].sort(),
+        }
+      : {}),
     ...(baseFailures.length
       ? {
           rules_failures: baseFailures,
           rules_fails: points.filter((p) => p.rules).length,
-          // (points where Rules' choice fails and a manoeuvre other than the emergency brake does not)
-          avoidable: points.filter((p) => p.rules && p.passing.some((id) => id !== "hard_brake")).length,
+          // (points where Rules' choice fails and a manoeuvre other than the emergency brake, and not
+          // flagged, does not)
+          avoidable: points.filter((p) => p.rules && p.passing.some((id) => id !== "hard_brake" && !p.flags[id]))
+            .length,
         }
       : {}),
     branches: points.reduce((a, p) => a + p.alternatives, 0),
@@ -267,7 +360,7 @@ for (const challenge of drives) {
   out.push(r);
   if (!args.quiet)
     console.log(
-      `${r.challenge} pass=${r.pass} points=${r.points} with_alternatives=${r.with_alternatives} room_to_fail=${r.room_to_fail} ordinary=${r.ordinary_room_to_fail}${r.rules_fails === undefined ? "" : ` rules_fails=${r.rules_fails} avoidable=${r.avoidable}`} branches=${r.branches} diverged=${r.diverged_branches} failing=${r.failing_branches} kinds=${r.failure_kinds.join("|") || "-"} exact=${r.exact_replay} wall=${r.wall_s}s`,
+      `${r.challenge} pass=${r.pass} points=${r.points} with_alternatives=${r.with_alternatives} room_to_fail=${r.room_to_fail} ordinary=${r.ordinary_room_to_fail}${FLAGGED ? ` flagged=${r.flagged_room_to_fail} (${r.flagged_failing_checks.join("|") || "-"})` : ""}${r.rules_fails === undefined ? "" : ` rules_fails=${r.rules_fails} avoidable=${r.avoidable}`} branches=${r.branches} diverged=${r.diverged_branches} failing=${r.failing_branches} kinds=${r.failure_kinds.join("|") || "-"} exact=${r.exact_replay} wall=${r.wall_s}s`,
     );
   if (args.json) {
     try {
@@ -277,8 +370,10 @@ for (const challenge of drives) {
           {
             every_s: EVERY,
             force_s: FORCE,
+            ...(forceDecisions !== undefined ? { force_decisions: forceDecisions } : {}),
             horizon_s: HORIZON,
             ...(TRACK === "open" ? { track: TRACK } : {}),
+            ...(FLAGGED ? { flagged: true } : {}),
             engine: `node ${process.version}`,
             results: out,
           },
@@ -296,6 +391,6 @@ const replayFailures = out.filter((r) => r.exact_replay !== true).map((r) => r.c
 if (args.check && replayFailures.length)
   console.error(`Latitude baseline replay could not be verified for ${replayFailures.join(", ")}.`);
 process.stdout.write(
-  `${JSON.stringify({ challenges: out.length, points: total("points"), room_to_fail: total("room_to_fail"), ordinary_room_to_fail: total("ordinary_room_to_fail"), none_left_to_driver: out.filter((r) => !r.room_to_fail).map((r) => r.challenge) })}\n`,
+  `${JSON.stringify({ challenges: out.length, points: total("points"), room_to_fail: total("room_to_fail"), ordinary_room_to_fail: total("ordinary_room_to_fail"), ...(FLAGGED ? { flagged_room_to_fail: total("flagged_room_to_fail") } : {}), none_left_to_driver: out.filter((r) => !r.room_to_fail).map((r) => r.challenge) })}\n`,
   () => process.exit(args.check && replayFailures.length ? 1 : 0),
 );
