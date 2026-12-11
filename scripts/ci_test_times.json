@@ -89,6 +89,7 @@
     "test_5k_transit_road.mjs": 0.07,
     "test_admission_evidence.mjs": 3.02,
     "test_advance_green.mjs": 5.72,
+    "test_all_walk_wet.mjs": 11.4,
     "test_all_way_stop.mjs": 12.62,
     "test_amber_challenges.mjs": 7.02,
     "test_amber_dilemma.mjs": 0.63,

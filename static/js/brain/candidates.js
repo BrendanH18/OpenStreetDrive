@@ -8,7 +8,7 @@ import { behindInLane } from "../sim/following.js";
 import { applyLaw, detourAt, lateralAt, laneCenterAt, laneChangeLength } from "../sim/controller.js";
 import { surfaceDistance } from "../map/junctions.js";
 import { obbOverlap } from "../sim/collision.js";
-import { wrap } from "../sim/world.js";
+import { alongCrossing, crossingSweep, CROSSWALK_YIELD_M, CROSSWALK_YIELD_MPS, wrap } from "../sim/world.js";
 import {
   CROSSWALK_STOP_M,
   LANE_CLEAR_M,
@@ -631,6 +631,11 @@ export function simulateAll(candidates, snap, world) {
         follower,
       };
     });
+  // The people the car has seen on a crossing (someone crossing mid-block must yield to traffic). Sensing
+  // stops reporting one as in the car's way once they are past its lane (`snap.pedestrian`,
+  // sim/pedestrians.js crosswalkConflict), but the audit counts the car's front crossing behind them until
+  // they are a lane's width from it (sim/world.js auditCrosswalks): each forward sim makes that same test.
+  const walkers = npcs.filter((o) => o.n.kind === "pedestrian" && o.n.crossing && !o.n.crossing.jaywalk);
   const startS = snap.routeProj ? snap.routeProj.s : 0;
   const control = snap.intersection;
   // A car well past the line is clearing the junction: a light that changes now does not stop it.
@@ -727,11 +732,26 @@ export function simulateAll(candidates, snap, world) {
     // a law already executing keeps the frame it was chosen in (its s0)
     const law = { ...c.law, s0: c.law.s0 ?? startS };
     if (law.stopAtRoute !== undefined) law.stopAt = law.stopAtRoute - law.s0;
+    let bumper = walkers.length ? car.front : null;
     for (let k = 1; k <= steps; k++) {
       const t = k * SIM_DT;
       const previousPose = poseOf(car);
       const wheelsBefore = needWheels ? wheelPoints(car) : null;
       applyLaw(car, law, route, s, SIM_DT, world);
+      if (bumper) {
+        // The front bumper crossing a crossing behind someone still on it, within a lane's width of them
+        // when it does (they walk on at their own pace, and are off it at its far end): what the audit counts.
+        const front = car.front;
+        if (!pedCross && car.v >= CROSSWALK_YIELD_MPS)
+          for (const o of walkers) {
+            const sweep = crossingSweep(bumper, front, o.n.crossing);
+            if (!sweep) continue;
+            const at = t - SIM_DT + sweep.step * SIM_DT;
+            const along = alongCrossing(o.n.crossing, sweep.len, o.x + o.vx * at, o.y + o.vy * at);
+            if (along < sweep.len && Math.abs(sweep.at - along) < CROSSWALK_YIELD_M) pedCross = true;
+          }
+        bumper = front;
+      }
       // (a wheel going into a pothole too fast, say: sim/features/index.js)
       for (const x of wheelChecks) x.afterLaw(car, wheelsBefore, t);
       // Static map geometry is known even when fog or a corner hides moving traffic. Use the

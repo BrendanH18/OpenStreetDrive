@@ -1129,22 +1129,42 @@ export class World {
   }
 }
 
+// A car fails to yield to a pedestrian on a crossing when its front bumper, moving at CROSSWALK_YIELD_MPS
+// or more, crosses it while they are within CROSSWALK_YIELD_M (a lane's width) of where it crosses,
+// measured along the crossing. The audit makes this test of every step the car takes (auditCrosswalks)
+// and the candidates' forward sims of every step they predict (brain/candidates.js simulateAll), so a
+// manoeuvre the audit would count is never offered as one that yields.
+export const CROSSWALK_YIELD_M = 3.0;
+export const CROSSWALK_YIELD_MPS = 0.3;
+
+// Where a front bumper going from `prev` to `front` in one step crosses the crossing `c` (from, to):
+// `at`, metres along it from its `from` end, `step`, how far through the step (0 to 1), and the
+// crossing's length; null when it does not cross it.
+export function crossingSweep(prev, front, c) {
+  const hit = segIntersect(prev, front, c.from, c.to);
+  if (!hit) return null;
+  const len = Math.hypot(c.to[0] - c.from[0], c.to[1] - c.from[1]);
+  return { at: hit.u * len, step: hit.t, len };
+}
+
+// How far along the crossing `c`, of length `len`, someone at (x, y) is, from its `from` end.
+export const alongCrossing = (c, len, x, y) =>
+  ((x - c.from[0]) * (c.to[0] - c.from[0]) + (y - c.from[1]) * (c.to[1] - c.from[1])) / len;
+
 // The ego's front bumper swept across a crosswalk this tick while a pedestrian on it was within a
 // lane's width of the car's line: a failure to yield (counted once per pedestrian and crossing).
 World.prototype.auditCrosswalks = function () {
   const f = this.ego.front;
   const prev = this._lastFront;
   this._lastFront = f;
-  if (!prev || this.ego.v < 0.3) return;
+  if (!prev || this.ego.v < CROSSWALK_YIELD_MPS) return;
   for (const ped of this.crowd.list) {
     const c = ped.crossing;
     // someone crossing mid-block must yield to traffic: hitting them is a collision, not this
     if (!c || c.jaywalk || ped.yieldCounted === c) continue;
-    const hit = segIntersect(prev, f, c.from, c.to);
-    if (!hit) continue;
-    const len = Math.hypot(c.to[0] - c.from[0], c.to[1] - c.from[1]);
-    const along = ((ped.x - c.from[0]) * (c.to[0] - c.from[0]) + (ped.y - c.from[1]) * (c.to[1] - c.from[1])) / len;
-    if (Math.abs(hit.u * len - along) < 3.0) {
+    const sweep = crossingSweep(prev, f, c);
+    if (!sweep) continue;
+    if (Math.abs(sweep.at - alongCrossing(c, sweep.len, ped.x, ped.y)) < CROSSWALK_YIELD_M) {
       ped.yieldCounted = c;
       this.violations.failed_to_yield++;
       this.events.push({ type: "failed_to_yield", to: "pedestrian", with: ped.id });
