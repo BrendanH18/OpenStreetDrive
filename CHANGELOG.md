@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Rules now yields to a slow walker still finishing the Victoria all-walk's diagonal in rain, fog and
+  snow, instead of crossing behind them too close: each candidate's forward simulation makes the
+  audit's own crosswalk test. No benchmark, soak or arena drive changes
+  ([record](docs/validation/all-walk-wet-2026-12-10.md)).
+- The gallery of published model drives has seven, four by Jev and three by Claude Haiku: both
+  models at Kitsilano's Blind left, playable side by side, where Jev waits and Claude Haiku turns
+  into the hidden car, and Claude Haiku braking hard with a tailgater close behind in Winnipeg.
 - `scripts/shot.swift` exits 1 with the error when it can't write the screenshot, instead of
   printing `saved` and exiting 0.
 - When the agent evaluation page cannot delete a saved run, it shows the browser's error instead of

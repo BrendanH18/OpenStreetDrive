@@ -78,7 +78,8 @@ tree it was published with (`a616469`; [later trees drift](#which-tapes-replay-o
 node --experimental-default-type=module scripts/arena_node.mjs --replay data/recordings/claude-haiku-open-2026-11-20.json.gz --check replay
 ```
 
-The results page plays four open-track drives on demand. In the paired Ottawa replay, pause at
+The results page plays seven open-track drives on demand: four from these recordings and
+[three from the 7 December repeats](#gallery-drives-from-the-7-december-repeats). In the paired Ottawa replay, pause at
 10 seconds to see where Haiku has stopped. Scrub forward to follow Jev through the work zone as
 Haiku waits. Both panels follow elapsed driving time, and a shared link opens both drives at the
 selected moment. [Compare Jev and Haiku at 10 seconds](https://brendanh18.github.io/OpenStreetDrive/results.html?replay=jev-flagger&compare=claude-haiku-flagger&at=10#replay-heading)
@@ -97,6 +98,9 @@ node --experimental-default-type=module scripts/arena_node.mjs \
 The export requires every tape answer and the replay result to match the original recording.
 It records a repository-relative source path when the recording is inside the repository.
 An export from elsewhere keeps the result hash and omits the local path.
+One drive of a numbered suite's tape is a partial replay, so its export is labelled `custom`; the
+player shows the suite of the run the drive came from, which the gallery's list
+(`static/js/ui/published-replay.js`) records beside the drive's result hash.
 
 | Driver | Model | Guarded | Open track | Flagged choices (drives) | Model's own decisions, open | Score, open | Cost, open |
 |---|---|---|---|---|---|---|---|
@@ -142,6 +146,32 @@ black ice and for cyclists, four drives of each open recording were recorded aga
 Claude Platform's replies carry an encrypted thinking `signature` of about 1.7 KB per call, which made each Haiku
 recording 16 MB; the server now leaves it out of the trace (`without_signatures`, `jev/llm.py`), and the published
 recordings had it emptied, which replays exactly. The per-drive results are in `data/results/2026-11-20/`.
+
+### Gallery drives from the 7 December repeats
+
+Three of the gallery's seven drives come from the [7 December repeats](validation/model-evidence-2026-12-07.md)
+on suite `v5`, exported on 10 December on main at `e751735`, where each replayed its tape exactly
+(Node 22.23.5):
+
+| Gallery drive | Tape (`data/recordings/`) | Verdict | What it shows |
+|---|---|---|---|
+| `claude-haiku-blind-left` | `claude-haiku-open-1-2026-12-07` (repeat 1) | Fail: collision, failed to yield (51.4 s) | Six choices flagged `fails_to_yield_to_oncoming` from 7.4 s, then it drives on into its left turn, across the lane the waiting van hides. It fails to yield at 10.8 s and collides with the hidden car at 11.1 s. |
+| `jev-blind-left` | `jev-open-1-2026-12-07` (repeat 1) | Pass (60.1 s) | Four choices flagged the same way from 7.6 s, then it brakes hard and stands from 10.2 s to 23.8 s while the hidden car passes and the van turns. |
+| `claude-haiku-on-your-bumper` | `claude-haiku-open-2-2026-12-07` (repeat 2) | Fail: braked hard with a tailgater close behind (88.3 s) | The light turns amber at 28.1 s and red at 31.4 s. It holds 50 km/h until 30.5 s and brakes hard at 32.8 s with the tailgater close behind. It passed this drive in repeats 1 and 3. |
+
+Claude Haiku failed `blind-left` in all three repeats and collided in the first and third; the
+gallery shows the first, the run in the leaderboard's suite `v5` column, so both `blind-left` cells
+there have **Watch the replay**. The leaderboard shows each model's first repeat, so the
+`on-your-bumper` drive from the second has no cell: open it from the list or
+[its address](https://brendanh18.github.io/OpenStreetDrive/results.html?replay=claude-haiku-on-your-bumper#replay-heading).
+[Compare Jev and Haiku on the blind left at 9 seconds](https://brendanh18.github.io/OpenStreetDrive/results.html?replay=jev-blind-left&compare=claude-haiku-blind-left&at=9#replay-heading):
+both are slowing for the junction; by 11 seconds Jev has stopped short of it and Haiku is in the hidden car's lane.
+
+```sh
+node --experimental-default-type=module scripts/arena_node.mjs \
+  --replay data/recordings/claude-haiku-open-1-2026-12-07.json.gz --only blind-left \
+  --browser-replay static/replays/claude-haiku-blind-left.json --check replay
+```
 
 ## The 60 challenges and the 2 road tests
 

@@ -51,10 +51,15 @@ server uses the extensionless paths `/bench`, `/arena` and `/results`.
   The challenge selects the map and conditions from its definition. Complete the original manual
   attempt to record practice and open the comparison in its drive report.
 - **Watch a published model.** On `results.html#replay-heading`, select a drive in **Replay a published drive**
-  and use its timeline. The four choices include two driver runs of Ottawa's Flagger scenario.
+  and use its timeline. Of the seven choices, four are Jev's and three are Claude Haiku's. Two
+  challenges have a drive by each model, which **Compare** plays side by side on one clock: Ottawa's
+  Flagger, and Kitsilano's Blind left, where Claude Haiku turns across a car the waiting van hides
+  and Jev stops for it. The seventh is Claude Haiku braking hard with a tailgater close behind in
+  Winnipeg.
   The page downloads the selected replay's frames separately. Playing them uses zero model calls.
-  An open-track cell of a model with a gallery drive has **Watch the replay**, which loads it in
-  the player. **Loop** repeats a short manoeuvre, comma and full stop step between decisions, and
+  An open-track cell of the run a gallery drive came from has **Watch the replay**, which loads it
+  in the player: four cells under legacy results and the Blind left pair under suite `v5`.
+  **Loop** repeats a short manoeuvre, comma and full stop step between decisions, and
   **Copy link to this moment** keeps a playback speed other than 1× in its `speed` parameter.
 - **Run Rules or the cautious starter.** In `arena.html`, choose a free driver and a set of
   authored drives. In `bench.html`, choose a neighbourhood, seed and preset to sample routes.

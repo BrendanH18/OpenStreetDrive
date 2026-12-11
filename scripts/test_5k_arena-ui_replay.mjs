@@ -11,7 +11,15 @@ import {
 } from "../static/js/ui/published-replay.js";
 
 const right = "jev-right-on-red";
-const ids = [right, "jev-unprotected-left", "jev-flagger", "claude-haiku-flagger"];
+const ids = [
+  right,
+  "jev-unprotected-left",
+  "jev-flagger",
+  "claude-haiku-flagger",
+  "claude-haiku-blind-left",
+  "jev-blind-left",
+  "claude-haiku-on-your-bumper",
+];
 const fixture = (id) => JSON.parse(readFileSync(new URL(`../static/replays/${id}.json`, import.meta.url), "utf8"));
 const replay = fixture(right);
 const bad = (field, change) => {
@@ -144,6 +152,15 @@ assert.deepEqual(pair.differences[0], { t: 6.917, to: 7.717 });
 assert.deepEqual(pairedChoiceIntervals(haiku, jev), pair);
 for (const change of [{ challenge: "other" }, { suite_version: "v2" }, { route: [...jev.route].reverse() }])
   assert.throws(() => pairedChoiceIntervals(jev, { ...haiku, ...change }), /same challenge, suite and initial route/);
+// The 7 December pair on the blind left: one clock up to the end of the shorter drive, Claude Haiku's.
+const jevBlind = fixture("jev-blind-left");
+const haikuBlind = fixture("claude-haiku-blind-left");
+const blind = pairedChoiceIntervals(jevBlind, haikuBlind);
+assert.equal(blind.end, haikuBlind.frames.at(-1).t);
+assert.equal(blind.end < jevBlind.frames.at(-1).t, true);
+assert.equal(blind.differences.length > 0 && blind.different > 0 && blind.different < blind.end, true);
+assert.deepEqual(pairedChoiceIntervals(haikuBlind, jevBlind), blind);
+assert.throws(() => pairedChoiceIntervals(jevBlind, jev), /same challenge, suite and initial route/);
 
 const decision = (t, motion, id, flag) => ({ t, motion, id, flag });
 const mini = (choices, end) => ({ ...jev, frames: [{ t: 0 }, { t: end }], choices });

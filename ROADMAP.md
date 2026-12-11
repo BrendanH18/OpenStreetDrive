@@ -1,6 +1,6 @@
 # Roadmap
 
-Last reviewed: 2026-12-10 (Phase 8 exit; Phase 9 judgment sets v1 and v2 and Rules' open-track runs; second compound drive; 1.8 left-turn
+Last reviewed: 2026-12-11 (the all-walk fault in 1.8 fixed, a seven-drive gallery; before that, Phase 8 exit; Phase 9 judgment sets v1 and v2 and Rules' open-track runs; second compound drive; 1.8 left-turn
 clearing ahead of an emergency vehicle). Prior audit at
 `3ca3178`, #99, [record](docs/validation/roadmap-audit-2026-11-20.md). This is the one place the
 plan lives. Update it when an item lands, when a priority changes, or when a decision under
@@ -175,7 +175,7 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 |---|---|
 | World | 12 neighbourhoods in 11 cities, 60 challenges, 2 road tests, 2 compound drives (9.3; the second built, not yet admitted), 41 opt-in world features (42 free-drive switches), all 41 on the feature registry with their rendering |
 | Drivers | Rules, the cautious agent, decision models (Jev and others), LLMs through any OpenAI-compatible endpoint or a major lab's own API (Claude through the Claude Platform), your own module |
-| Public demo | Live on GitHub Pages: Rules and the browser agents drive; the results leaderboard; a gallery of four keyless model replays; a manual drive set beside Rules, Jev and Claude Haiku |
+| Public demo | Live on GitHub Pages: Rules and the browser agents drive; the results leaderboard; a gallery of seven keyless model replays, four by Jev and three by Claude Haiku; a manual drive set beside Rules, Jev and Claude Haiku |
 | Checks | About 1,300 Python tests, 264 Node checks in six shards, six browser jobs, blocking Ruff and Biome lint; the hard city slice on every change; the city matrix weekly; the interaction soak weekly, report-only |
 | Tools | 100 offline reports on saved runs and a matched comparison of two runs (`scripts/inspect_run.py`) |
 | Seeded benchmark, features off | Rules 12/12 on Kitsilano dry, on every change |
@@ -420,9 +420,16 @@ issues and matched regressions across the saved dry city and feature-pair config
     never back. Every Kitsilano leg, the other eleven maps on seeds 1 and 2, the hard slice and the 62
     challenges and road tests with Rules and the cautious agent on both tracks are identical, 405
     drives ([record](docs/validation/emergency-left-clear-2026-12-10.md)).
-    Still open, seen while building the second compound drive and not traced: Rules fails to yield at
-    the Victoria all-walk (`scramble`) when that challenge is driven in rain or snow (it passes in its
-    authored dry weather).
+    *Fixed 11 December:* Rules failed to yield at the Victoria all-walk (`scramble`) in rain, fog and
+    snow; it passed in its authored dry weather by 0.12 m. Sensing stops reporting the slow walker
+    1.8 m past the car's line, while the audit counts the car's front crossing behind them until they
+    are 3.0 m from where it crosses. On a wet road the car stopped nearer the diagonal, moved half a
+    metre toward the walker's kerb as it set off, and crossed 2.83 to 2.97 m behind them. Each
+    candidate's forward simulation now makes the audit's own test (`crossingSweep`, `sim/world.js`),
+    so a manoeuvre that would cross that near is rejected as `fails_to_yield_to_pedestrian`
+    ([regression](scripts/test_all_walk_wet.mjs)). Every Kitsilano leg, the other eleven maps on
+    seeds 1 and 2, the hard slice and the 62 challenges and road tests with Rules and the cautious
+    agent on both tracks are identical, 405 drives ([record](docs/validation/all-walk-wet-2026-12-10.md)).
   - The eight maps the weekly soak leaves out (Mount Pleasant, Montréal, Ottawa, Québec City, Halifax,
     Winnipeg, Edmonton, Saskatoon), seeds 1 and 2, two city routes each: 27/32 on 6 December.
     *Fixed 6 December:* all five failures, and the two faults fixing them exposed. Ottawa `s2-2`: a
@@ -1064,9 +1071,9 @@ never set beside a model's result on the same drive.
 - [x] **8.2 From the leaderboard to the wheel.** (S) Each challenge on `/results` links to driving it
   with its authored setup, and the leaderboard shows the scores of `bench/scores.js` beside pass and
   fail when the recording or report has the required measurements.
-- [x] **8.3 A gallery of model drives.** Browse four verified recordings, including Jev and Claude
-  Haiku at the same Ottawa flagger. The player marks chosen and flagged manoeuvres. The two
-  Ottawa drives can also play together on one clock, with a shareable timestamp.
+- [x] **8.3 A gallery of model drives.** Browse seven verified recordings, including Jev and Claude
+  Haiku at the same Ottawa flagger and at Kitsilano's blind left. The player marks chosen and flagged
+  manoeuvres. Each pair can also play together on one clock, with a shareable timestamp.
   The [pair comparison](docs/validation/evidence-workflows/replay-comparison-ui.md) shows shared
   choice agreement and lets a viewer seek disagreements and events from either recording.
   The leaderboard also has [248 recorded decision summaries](https://brendanh18.github.io/OpenStreetDrive/results.html#decisions-heading)
@@ -1094,6 +1101,10 @@ Haiku (all pass on suite `v5`). All four gallery drives play, three by Jev and o
 with three passes and one failure, and there are no page errors or requests outside the demo. CI
 runs it in the browser job ([record](docs/validation/phase-8-exit-2026-12-10.md)). Short of the
 spirit of "contrasting": the gallery has exactly four drives, three of them Jev's.
+*11 December:* the gallery has seven drives, four by Jev and three by Claude Haiku, from the
+7 December suite `v5` tapes: both models at `blind-left`, where Jev waits and Claude Haiku turns into
+the car the van hides, playable together, and Claude Haiku's hard brake with a tailgater close behind
+on `on-your-bumper` ([which drives](docs/model-results.md#gallery-drives-from-the-7-december-repeats)).
 
 ## Phase 9: a harder test
 
@@ -1174,7 +1185,12 @@ flagged manoeuvre fails in 47 of the 64 authored drives, which separates nothing
 both compound drives and the hard city legs. On the 7 December runs Claude Haiku passed 3 to 4 of its
 4 arena members (it lost `on-your-bumper` once in three) and Rules and Jev 4, so no pair is separated
 ([record](docs/validation/judgment-v2-2026-12-10.md)). `blind-left` and `flagger` stay out: no sampled
-single lapse fails them, though held flagged choices do, which the flag counts already report. Still due: Jev and Claude Haiku's
+single lapse fails them, though held flagged choices do, which the flag counts already report.
+*11 December:* `scramble`'s room to fail in both sets (2 decisions on every measure) was the Rules
+fault fixed in 1.8 that day; with the fix it is 0, and a fresh sweep of all 64 drives otherwise
+matches `judgment-v2`'s counts. Re-measured, `scramble` leaves both sets. Every driver passed it in
+every published run, so no margin changes; the sets stay pinned as published until the next is built
+([record](docs/validation/all-walk-wet-2026-12-10.md)). Still due: Jev and Claude Haiku's
 repeated open-track runs of both compound drives and the hard city legs (paid), the seven members of
 either set that no model has driven.
 
@@ -1260,3 +1276,4 @@ offline check at each step. A full 62-drive bundle adds about 220 KiB (10.3).
 | 7 Dec | Mount Pleasant covering rows 19/26 to 24/26 and an East Broadway stall gone: a contraflow rider turning across a car's curve, a garbage truck and a car queued behind it, a bus lane's right-turn approach past a split street ([record](docs/validation/mount-pleasant-covering-2026-12-07.md)); four feature records' marks on the route's polyline ([record](docs/validation/route-edge-drift-2026-12-07.md)); every long vehicle waits short of a turn that would sweep over a car at the line ([record](docs/validation/corner-sweep-2026-12-07.md)); merged, no drive went from pass to fail; suite `v5` with new references ([record](docs/validation/city-faults-round-3-2026-12-07.md)) |
 | 7 Dec | Repeated model runs on suite `v5`: three open-track runs each of Jev (61, 62, 62 of 62) and Claude Haiku 5.5 (60 each), guarded runs of both (62/62), both on the held-out city routes, and suite `v5` results for Rules and the cautious agent; 7.5 to 7.7 done ([record](docs/validation/model-evidence-2026-12-07.md)) |
 | 10 Dec | Phase 8's exit checked on the built demo, after fixing demo links that led to a 404 ([record](docs/validation/phase-8-exit-2026-12-10.md)); the judgment set `judgment-v1` and the separation report, which find no pass margin between the drivers yet ([record](docs/validation/judgment-set-2026-12-10.md)); a second compound drive, `first-snow` (Ottawa), built but not admitted ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)); a left turn no longer stands in an emergency vehicle's path when held ([record](docs/validation/emergency-left-clear-2026-12-10.md)); Rules' open-track runs of the seven `judgment-v1` members that had none, all passed and identical to its guarded drives ([record](docs/validation/judgment-rules-open-2026-12-10.md)); a latitude measure that forces the open track's flagged manoeuvres, and `judgment-v2` built on a single lapse, still with no pass margin ([record](docs/validation/judgment-v2-2026-12-10.md)) |
+| 11 Dec | Rules yields to the all-walk's slow walker in rain, fog and snow, with no other drive changed ([record](docs/validation/all-walk-wet-2026-12-10.md)); the model-drive gallery at seven, both models at `blind-left` side by side |

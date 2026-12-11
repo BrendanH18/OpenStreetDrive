@@ -415,6 +415,8 @@ def check_published_replay(page, url):
         ("claude-haiku-flagger", "Fail", "runs_flagger_stop", "Oncoming traffic enters the work zone"),
         ("jev-flagger", "Pass", None, "Oncoming traffic enters the work zone"),
         ("jev-unprotected-left", "Pass", "fails_to_yield_to_oncoming", "Oncoming traffic released"),
+        ("claude-haiku-blind-left", "Fail", "fails_to_yield_to_oncoming", "Oncoming car released in the hidden lane"),
+        ("jev-blind-left", "Pass", "fails_to_yield_to_oncoming", "Oncoming car released in the hidden lane"),
     ]:
         select.select_option(drive)
         replay.get_by_text(f"Open track · {verdict}", exact=False).wait_for()
@@ -830,6 +832,29 @@ def check_paired_replay(page, url):
     finally:
         page.set_viewport_size(viewport)
     print("✓ Ottawa replay clocks, decisions, final frame, keyboard, mobile and shared moment", flush=True)
+
+    # The blind left in Kitsilano, from the 7 December repeats on suite v5: Claude Haiku turns across
+    # the car the van hides and is hit, while Jev waits for it.
+    page.goto(url + "?suite=v5&replay=jev-blind-left&compare=claude-haiku-blind-left&at=11.2#replay-heading")
+    jev.wait_for()
+    haiku.wait_for()
+    assert float(clock.input_value()) == 11.2 and all("11.2 /" in readout.inner_text() for readout in readouts)
+    assert "Open track · Pass · Suite v5" in jev.inner_text() and "Open track · Fail · Suite v5" in haiku.inner_text()
+    assert haiku.get_by_role("status").inner_text() == "Collision"
+    assert jev.get_by_role("status").inner_text() == "Hard braking"
+    assert "Shared footage: 51.417 s" in comparison.inner_text()
+    moment.select_option(label="4.75 s · Claude Haiku · Oncoming car released in the hidden lane")
+    jump.press("Enter")
+    assert float(clock.input_value()) == 4.75
+    play.press("Enter")
+    page.wait_for_function("Number(document.querySelector('#published-replay input[type=range]').value) > 5")
+    replay.get_by_role("button", name="Pause replay", exact=True).press("Enter")
+    time = float(clock.input_value())
+    assert all(abs(float(readout.inner_text().split(" /")[0]) - time) < 0.051 for readout in readouts)
+    seek(55)
+    assert cursor.inner_text() == "Shared footage ended at 51.417 s when Claude Haiku finished."
+    assert "Finished" in readouts[1].inner_text() and "55.0 /" in readouts[0].inner_text()
+    print("✓ Kitsilano blind-left pair: one clock, verdicts, the collision and the shorter drive's end", flush=True)
 
 
 def check_published_debrief(page, url):
@@ -1267,14 +1292,24 @@ def check_public_demo(browser):
             print("gallery:", json.dumps(played), flush=True)
             models = {drive["title"].split(" · ")[0] for drive in played}
             outcomes = {drive["verdict"] for drive in played}
+            # (a challenge both models drove, with different verdicts: the same streets, told apart)
+            by_challenge = {}
+            for drive in played:
+                model, challenge = drive["title"].split(" · ")[:2]
+                by_challenge.setdefault(challenge, {})[model] = drive["verdict"]
+            apart = sorted(
+                challenge for challenge, verdicts in by_challenge.items() if len(set(verdicts.values())) == 2
+            )
             results.append(
                 {
-                    "name": "The gallery plays at least four contrasting model drives",
-                    "ok": len(played) >= 4
+                    "name": "The gallery plays at least seven contrasting model drives",
+                    "ok": len(played) >= 7
                     and all(drive["time"] > 1 and drive["drawn"] for drive in played)
+                    and all(sum(drive["title"].startswith(model) for drive in played) >= 3 for model in models)
                     and {"Jev", "Claude Haiku"} <= models
-                    and {"Pass", "Fail"} <= outcomes,
-                    "detail": json.dumps(played),
+                    and {"Pass", "Fail"} <= outcomes
+                    and len(apart) >= 2,
+                    "detail": json.dumps({"apart": apart, "played": played}),
                 }
             )
             results.append(

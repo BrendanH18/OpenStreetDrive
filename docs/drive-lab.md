@@ -303,7 +303,7 @@ rows shown; and a line under the challenge tables names the drives the most driv
 of which narrows the table to it. Every table's **Copy link to this view** copies its filters, and
 / focuses the first search box.
 
-The published replay player steps to the **Previous drive** and **Next drive** of the gallery, offers
+The published replay player steps to the **Previous drive** and **Next drive** of the gallery's seven, offers
 3× and 4× speeds (links may name them), changes speed with [ and ], jumps to tenths of the drive with
 0 to 9, shows the distance driven and the decision's number, can list the flagged decisions alone,
 saves the frame as a PNG and can go full screen.
