@@ -30,6 +30,10 @@
 // and `flagged_room_to_fail` counts the points where a flagged manoeuvre fails; `ordinary_room_to_fail`
 // keeps to the unflagged ones. Sampling those extra decisions can move which decision a checkpoint
 // samples, so the unflagged counts need not equal those of a run without --flagged.
+// --force-decisions N forces the alternative at no more than its first N decisions within --force
+// seconds (those at which it is on offer), then hands back to Rules: N = 1 asks whether one lapse, a
+// single choice held until the next decision, is enough to fail. Without it every decision in the
+// window is forced.
 //
 // PORT=8404 uv run server.py, then:
 // node --experimental-default-type=module scripts/driver_latitude.mjs --port 8404 [--only door-zone,four-way-stop]
@@ -38,13 +42,13 @@ import { benchPage, checkFiles, commaList, parseOptions, wholeNumber } from "./c
 import { writeJsonArtifact } from "./recording_artifacts.mjs";
 
 const usage =
-  "Usage: driver_latitude.mjs [--only ID,ID] [--track guarded|open] [--flagged] [--every SECONDS] [--force SECONDS] [--horizon SECONDS] [--port PORT] [--limit N] [--json FILE.json[.gz]] [--quiet] [--check]";
+  "Usage: driver_latitude.mjs [--only ID,ID] [--track guarded|open] [--flagged] [--force-decisions N] [--every SECONDS] [--force SECONDS] [--horizon SECONDS] [--port PORT] [--limit N] [--json FILE.json[.gz]] [--quiet] [--check]";
 const fail = (message) => {
   console.error(message);
   process.exit(1);
 };
-const options = ["port", "only", "track", "every", "force", "horizon", "json", "limit"];
-let parsed, only, limit;
+const options = ["port", "only", "track", "every", "force", "horizon", "json", "limit", "force-decisions"];
+let parsed, only, limit, forceDecisions;
 try {
   parsed = parseOptions(process.argv.slice(2), options, ["quiet", "check", "flagged"]);
   if (parsed.help) {
@@ -53,6 +57,8 @@ try {
   }
   only = commaList("only", parsed.args.only);
   if (parsed.args.limit !== undefined) limit = wholeNumber("limit", parsed.args.limit, undefined, { min: 1 });
+  if (parsed.args["force-decisions"] !== undefined)
+    forceDecisions = wholeNumber("force-decisions", parsed.args["force-decisions"], undefined, { min: 1 });
   if (parsed.args.json) {
     if (!/\.json(?:\.gz)?$/.test(parsed.args.json)) throw new Error("--json must end in .json or .json.gz.");
     checkFiles({}, { json: parsed.args.json });
@@ -199,14 +205,17 @@ async function latitude(challenge) {
   const branchCtx = setupChallenge(map, challenge, { brain: "rules", track: TRACK });
   let forced = null,
     forcedFlagged = false,
+    forcedAt = 0,
     forceUntil = -Infinity;
   // (an unflagged choice is forced only while it stays unflagged, as Rules would have it, so an ordinary
   // branch never becomes a flagged one; a flagged choice is forced while it is on offer)
-  const reinstall = wrapDecisions(branchCtx.autopilot, (ids, _chosen, flags) =>
-    forced && branchCtx.world.t < forceUntil && ids.includes(forced) && (forcedFlagged || !flags[forced])
-      ? forced
-      : null,
-  );
+  const reinstall = wrapDecisions(branchCtx.autopilot, (ids, _chosen, flags) => {
+    if (!forced || branchCtx.world.t >= forceUntil || !ids.includes(forced)) return null;
+    if (!forcedFlagged && flags[forced]) return null;
+    if (forceDecisions !== undefined && forcedAt >= forceDecisions) return null;
+    forcedAt++;
+    return forced;
+  });
   const target = {
     world: branchCtx.world,
     fleet: branchCtx.fleet,
@@ -220,6 +229,7 @@ async function latitude(challenge) {
     branchCtx.world.paused = false;
     forced = candidate;
     forcedFlagged = flagged;
+    forcedAt = 0;
     forceUntil = frame.t + FORCE;
     const before = auditFailures(branchCtx.world.violations);
     let error = null;
@@ -350,6 +360,7 @@ for (const challenge of drives) {
           {
             every_s: EVERY,
             force_s: FORCE,
+            ...(forceDecisions !== undefined ? { force_decisions: forceDecisions } : {}),
             horizon_s: HORIZON,
             ...(TRACK === "open" ? { track: TRACK } : {}),
             ...(FLAGGED ? { flagged: true } : {}),

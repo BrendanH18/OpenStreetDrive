@@ -345,7 +345,15 @@ await test("judgment-v2 admits drives where a flagged or unflagged manoeuvre fai
   const compound = drives.filter((d) => d.kind === "compound").map((d) => d.id);
   // A --flagged sweep: on blind-left only a flagged manoeuvre fails, on snow-stop an unflagged one, on
   // scramble only the emergency brake.
-  const output = { every_s: 1, force_s: 3, horizon_s: 6, track: "open", flagged: true, results: [] };
+  const output = {
+    every_s: 1,
+    force_s: 3,
+    horizon_s: 6,
+    track: "open",
+    flagged: true,
+    force_decisions: 1,
+    results: [],
+  };
   const result = (challenge, failing) => ({
     challenge,
     pass: true,
@@ -370,6 +378,11 @@ await test("judgment-v2 admits drives where a flagged or unflagged manoeuvre fai
   assert.throws(
     () => latitudeFromOutputs([{ path: "x", json: { ...output, track: "guarded" } }]),
     /only offered on the open track/,
+  );
+  // (a sweep that forced each flagged manoeuvre at every decision of the window is another measure)
+  assert.throws(
+    () => latitudeFromOutputs([{ path: "x", json: { ...output, force_decisions: undefined } }]),
+    /force_decisions/,
   );
   const fresh = latitudeFromOutputs([{ path: "x", json: { ...output, results } }], { source: SHA });
   const blind = fresh["blind-left"].open_flagged;

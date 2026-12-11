@@ -119,6 +119,7 @@ try {
   expect(latitude("--port", "0"), /port must be a decimal integer/);
   expect(latitude("--flagged"), /needs --track open/);
   expect(latitude("--flagged", "--track", "guarded"), /needs --track open/);
+  expect(latitude("--force-decisions", "0"), /whole number/);
   expect(latitude("unparsed"), /Unexpected argument/);
   expect(latitude("--every", "1", "--every", "2"), /only once/);
 
