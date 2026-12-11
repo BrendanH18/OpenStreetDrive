@@ -108,8 +108,32 @@ Both legs are tuned routes, not held-out ones, so they can be replayed and diagn
 and the 10 December compound and hard city runs) and both models' 7 December open-track repeats of
 the challenges together with these runs. It takes each member's k-th run, in the order the inputs
 are given, as repeat k, so the inputs follow the recorded repeats. The command is
-[`separation.sh`](phase9-model-runs-2026-12-11/separation.sh) and its output is in the JSON files
-beside it.
+[`separation.sh`](phase9-model-runs-2026-12-11/separation.sh), run from the repository root, and
+its output is in the JSON files beside it (it also writes a Markdown copy of each, not committed).
+
+**Which run is which repeat.** A hard city report doesn't record its repeat. Each was launched as
+a job named by leg and repeat (`jev-hard-dawn-junction-1` and so on), nine at a time, whose `--json`
+output carries the saved report's name; that gives the order below, which `separation.sh` follows.
+The job outputs duplicate the reports and are not committed, so this table is the record of the
+grouping. The repeat number is a launch label, not an order in time: the separated verdict holds
+for this grouping and not for grouping by save time (below).
+
+| Leg | Jev 1 / 2 / 3 | Claude Haiku 1 / 2 / 3 |
+|---|---|---|
+| `night-roundabout` | `082830` / `082810` / `083339` | `090905` / `091049` / `095307` |
+| `dawn-junction` | `082937` / `082730` / `083412` | `085914` / `091645` / `095155` |
+| `fog-left` | `082741` / `083159` / `083343` | `085942` / `093303` / `094807` |
+| `snow-narrowing` | `083015` / `083411` / `083909` | `093017` / `100228` / `102408` |
+| `destination-parking` | `082717` / `083706` / `083952` | `090709` / `094404` / `101252` |
+
+Each name is `data/runs/20261211-<time>-jev.json` or `-llmclaudehaiku55.json`.
+
+**One simulator.** Rules' compound and hard city runs were made on `1c7412d4` (10 December), the
+models' on `e1783e71`. Between the two, #205, #206, #208 and #212 changed simulation code. Rules was
+run again on its seven members on `e1783e71` (the open track, the same commands, a Boat sandbox,
+Node 22.23.5), and every drive matches the published one in every field but `wall_ms`: the
+comparison is the same as if all three had driven one tree. Rules' and both models' challenge runs
+are all from `cd90de58` (7 December).
 
 **`judgment-v3`** (10 members):
 
