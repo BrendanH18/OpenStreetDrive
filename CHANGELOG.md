@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The [graphics overhaul](graphicsoverhaul.md) is the roadmap's sole active priority.
+  The [audit](docs/graphics-audit.md) records the current driving views and rendering costs,
+  including the school bus hidden by the portrait controls.
 - Rules now yields to a slow walker still finishing the Victoria all-walk's diagonal in rain, fog and
   snow, instead of crossing behind them too close: each candidate's forward simulation makes the
   audit's own crosswalk test. No benchmark, soak or arena drive changes

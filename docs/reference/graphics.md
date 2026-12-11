@@ -1,5 +1,8 @@
 # Graphics and recent rendering fixes
 
+The [11 December 2026 graphics audit](../graphics-audit.md) reviews the driving view, profiles
+all twelve combinations of quality and weather, and proposes the next round of work.
+
 ![A rainy-night Rules drive in Kitsilano with the current HUD and lights reflected in the wet road](../night-hud.jpg)
 
 The sky draws a drifting procedural cloud deck. Each cloud is lit from the sun's side, with a
