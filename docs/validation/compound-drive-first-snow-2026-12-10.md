@@ -151,7 +151,7 @@ West 4th" passed in the same runs.
 | Cautious agent | open | pass | 230.8 s | 755 | 0 | 76.6 |
 
 The open-track drives match the guarded ones in every field except those belonging to the track,
-as `scripts/test_compound_first_snow.mjs` checks. No model has driven this drive.
+as `scripts/test_compound_first_snow.mjs` checks. No model had driven this drive by then; Jev and Claude Haiku passed all three open-track repeats each on 11 December ([record](phase9-model-runs-2026-12-11.md)).
 
 ## What was tried first
 

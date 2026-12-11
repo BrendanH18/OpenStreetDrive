@@ -1158,7 +1158,7 @@ ordinary manoeuvre that fails) and that most open-track flags never became viola
   unchanged. Admission check 5's offline half is met: the saved model case is valid offline and
   its question instructions (`vector` 1,599 characters, `motion` 986) are under the 4,000 guideline,
   which is per question (the 4,411 first reported was both questions with their criteria). Its live
-  half, `verify_jev.py` without `--offline`, still awaits the owner
+  half, `verify_jev.py` without `--offline`, then awaited the owner
   ([record](docs/validation/compound-drive-first-snow-2026-12-10.md)).
   *11 December: admitted.* The live check passed: Jev (`jev-1.14.0`) chose `stop_for_pedestrian`
   (95%) in 3,782 input tokens, so all six checks pass
@@ -1208,8 +1208,8 @@ every published run, so no margin changes; the sets stay pinned as published unt
 members no model had driven, three open-track repeats each ($14.05). Claude Haiku passed all 21 and
 Jev 18. On `judgment-v3`, with the repeats as recorded, Rules passed 10 of 10, Jev 9 in each repeat
 and Claude Haiku 9 to 10, so Rules and Jev are one pass apart and Claude Haiku is separated from
-neither. Two of Jev's three losses are timeouts on the destination-parking leg after the car stood
-still for about four and a half minutes before reaching the road closure (now in 1.8); the third, a
+neither. Two of Jev's three losses are on the destination-parking leg, where the car reached the
+road closure three to four minutes late and ran out of time (now in 1.8); the third, a
 failure to yield on the dawn junction leg, is not traced either. Grouped by when the city runs were
 saved instead, no pair is separated. The exit is not met: only one pair is apart, for reasons not
 yet named, and Claude Haiku took flagged manoeuvres about twenty times as often as Jev (about 11 per

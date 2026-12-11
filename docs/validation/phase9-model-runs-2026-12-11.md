@@ -13,9 +13,9 @@ live check of `first-snow`'s saved model case, the last of that drive's admissio
   Rules (10 of 10) leads Jev (9 in each repeat) by one pass, the stated margin. Claude Haiku (9 to
   10) is separated from neither.
 - **Jev's losses:**
-  - Two are on the destination-parking leg, where the car ran out of time after standing still for
-    about four and a half minutes before reaching the road closure. Where it waited and why is not
-    yet traced.
+  - Two are on the destination-parking leg, where the car reached the road closure three to four
+    minutes later than in the drives that parked and then ran out of time. Where it waited and why
+    is not yet traced.
   - The third is a failure to yield on the dawn junction leg, also not traced.
 - **Claude Haiku:** passed all 21 new drives. Its only loss on the set is still the 7 December
   `on-your-bumper` brake.
@@ -85,12 +85,14 @@ city legs, named by the time they were saved). Each has its tape under `data/rec
   - **Repeat 2:** drove 1,157 m, about as far as the drives that parked (1,161 to 1,164 m), logged
     no deadlock and timed out (`timeout`).
   - **Repeat 3:** drove 950 m. At 462 s, 1.8 m past stop sign `stop52`'s line and 8.6 m short of a
-    right turn, it logged a deadlock with all nine candidates rejected as `enters_unseen_junction`.
-    The limit came 11 s later; a drive that ends short with a deadlock logged is reported as
+    right turn, it logged a deadlock with all nine candidates rejected as `enters_unseen_junction`;
+    a deadlock is logged after 12 s standing, so it had stood there since about 450 s. The limit came
+    11 s later; a drive that ends short with a deadlock logged is reported as
     `stuck` rather than `timeout` (`failures()`).
   - **The same deadlock in a passing drive:** Jev's repeat 1 met it at 174 s, was offered
-    `creep_to_look` 0.2 s later, and parked at 233 s. So the hold at `stop52` cost repeat 3 at most
-    its last 11 s; it did not lose the drive.
+    `creep_to_look` 0.2 s later, and parked at 233 s. Repeat 3 reached `stop52` with about 23 s left
+    and some 210 m still to drive; repeat 1 took 59 s from the same deadlock to park. The hold there
+    cost repeat 3 its last 23 s, but the drive was already lost.
   - **Not traced:** the report's events do not say where the car stood before the closure, and the
     tape holds the model's replies without times. Replaying both tapes with a trace would show it;
     the item is on ROADMAP 1.8. `progress` is 0.769 in every drive of this leg, passes included,
