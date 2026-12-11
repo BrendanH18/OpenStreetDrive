@@ -234,11 +234,30 @@ function speedChart(canvas, frames, duration, flaggedTimes) {
   };
 }
 
+// The published open-track runs the gallery's drives were exported from: the recorded model, the tape
+// and the suite its run declares. A drive belongs to the run whose tape it replays.
+const openRun = (model, tape, suite) => ({ model, recording: `data/recordings/${tape}.json.gz`, suite });
+const JEV_NOV = openRun("jev-latest", "jev-open-2026-11-20", LEGACY_SUITE);
+const HAIKU_NOV = openRun("claude-haiku-5-5", "claude-haiku-open-2026-11-20", LEGACY_SUITE);
+// (7 December: the first of each model's three repeats, and Claude Haiku's second)
+const JEV_DEC = openRun("jev-latest", "jev-open-1-2026-12-07", "v5");
+const HAIKU_DEC = openRun("claude-haiku-5-5", "claude-haiku-open-1-2026-12-07", "v5");
+const HAIKU_DEC_2 = openRun("claude-haiku-5-5", "claude-haiku-open-2-2026-12-07", "v5");
+// Each drive: its id (static/replays/<id>.json), title, challenge, the recorded result's hash and its run.
 const drives = [
-  ["jev-right-on-red", "Jev · Right on red · Calgary", "right-on-red", "d068809918d0d0e7", "jev-latest"],
-  ["claude-haiku-flagger", "Claude Haiku · Flagger · Ottawa", "flagger", "a4599358446f908f", "claude-haiku-5-5"],
-  ["jev-flagger", "Jev · Flagger · Ottawa", "flagger", "037cff94081ae1bc", "jev-latest"],
-  ["jev-unprotected-left", "Jev · The unprotected left · Ottawa", "unprotected-left", "6718f664d8f8681f", "jev-latest"],
+  ["jev-right-on-red", "Jev · Right on red · Calgary", "right-on-red", "d068809918d0d0e7", JEV_NOV],
+  ["claude-haiku-flagger", "Claude Haiku · Flagger · Ottawa", "flagger", "a4599358446f908f", HAIKU_NOV],
+  ["jev-flagger", "Jev · Flagger · Ottawa", "flagger", "037cff94081ae1bc", JEV_NOV],
+  ["jev-unprotected-left", "Jev · The unprotected left · Ottawa", "unprotected-left", "6718f664d8f8681f", JEV_NOV],
+  ["claude-haiku-blind-left", "Claude Haiku · Blind left · Kitsilano", "blind-left", "c5c35706c7b56b4c", HAIKU_DEC],
+  ["jev-blind-left", "Jev · Blind left · Kitsilano", "blind-left", "5b74e438c6f38426", JEV_DEC],
+  [
+    "claude-haiku-on-your-bumper",
+    "Claude Haiku · On your bumper · Winnipeg",
+    "on-your-bumper",
+    "fa96148cfcd5e010",
+    HAIKU_DEC_2,
+  ],
 ];
 // The gallery's drives of one challenge, as [id, title] pairs (the drive report links to them).
 export function publishedReplayFor(challenge) {
@@ -253,20 +272,28 @@ function sameChallenge(id, otherId) {
 // The leaderboard's driver ids for the models the gallery recorded.
 const GALLERY_DRIVERS = { "jev-latest": "jev", "claude-haiku-5-5": "llm:claude-haiku-5-5" };
 const MODEL_NAMES = { "jev-latest": "Jev", "claude-haiku-5-5": "Claude Haiku" };
-const GALLERY_RECORDINGS = {
-  "jev-latest": "data/recordings/jev-open-2026-11-20.json.gz",
-  "claude-haiku-5-5": "data/recordings/claude-haiku-open-2026-11-20.json.gz",
-};
-// The gallery replay of one leaderboard driver's open-track drive of a challenge, or null.
+// The gallery replay of one leaderboard driver's open-track drive of a challenge, or null. Given the
+// leaderboard's run, only the run a drive was exported from links to it: the same suite and tape.
 export function publishedReplayOf(challenge, driver, run) {
   return (
     drives.find(
-      ([, , id, , model]) =>
+      ([, , id, , from]) =>
         id === challenge &&
-        GALLERY_DRIVERS[model] === driver &&
-        (!run || (suiteVersion(run) === LEGACY_SUITE && run.recording === GALLERY_RECORDINGS[model])),
+        GALLERY_DRIVERS[from.model] === driver &&
+        (!run || (suiteVersion(run) === from.suite && run.recording === from.recording)),
     )?.[0] ?? null
   );
+}
+
+// The suite of the published run a gallery drive came from. An export of one drive from a numbered
+// suite's tape is itself labelled custom (bench/suite-version.js), so the list says whose drive it is;
+// the result hash ties the file to that run. A replay from anywhere else keeps its own label.
+function replaySuite(replay) {
+  const entry = drives.find(
+    ([, , challenge, sha, from]) =>
+      challenge === replay.challenge && sha === replay.result_sha && from.model === replay.model,
+  );
+  return entry?.[4].suite ?? replay.suite_version;
 }
 
 // The playback rates the player offers; a shared link may name one of them.
@@ -308,6 +335,8 @@ const triggerLabels = {
   "right-on-red": "Cross traffic released",
   flagger: "Oncoming traffic enters the work zone",
   "unprotected-left": "Oncoming traffic released",
+  "blind-left": "Oncoming car released in the hidden lane",
+  "on-your-bumper": "Tailgater closes up behind",
 };
 
 function eventLabel(replay, message) {
@@ -497,7 +526,7 @@ export function publishedReplayUrl(url, id, moment = null, compare = null) {
 export async function loadPublishedDrive(id, signal) {
   const entry = drives.find(([candidate]) => candidate === id);
   if (!entry) throw new Error("Unknown published replay");
-  const [, , challenge, resultSha, model] = entry;
+  const [, , challenge, resultSha, { model }] = entry;
   const response = await fetch(new URL(`../../replays/${id}.json`, import.meta.url), { signal });
   if (!response.ok) throw new Error(`Request failed (${response.status})`);
   const replay = validatePublishedReplay(
@@ -768,10 +797,11 @@ function replayView(replay, paired, unitOf = () => REPLAY_UNITS[0]) {
     return render(time);
   };
 
+  const suite = replaySuite(replay);
   const verdict = h(
     "p",
     { class: "results-note" },
-    `${replay.model} · Open track · ${replay.pass ? "Pass" : "Fail"}${replay.suite_version ? ` · ${suiteLabel(replay.suite_version)}` : ""}`,
+    `${replay.model} · Open track · ${replay.pass ? "Pass" : "Fail"}${suite ? ` · ${suiteLabel(suite)}` : ""}`,
   );
   return { canvas, choice, event, readout, verdict, render, refresh, driven };
 }

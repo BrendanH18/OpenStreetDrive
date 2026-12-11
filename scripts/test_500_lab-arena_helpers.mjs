@@ -361,9 +361,20 @@ test("Gallery replays are found by challenge and leaderboard driver, and links k
     publishedReplayFor("flagger").map(([id]) => id),
     ["claude-haiku-flagger", "jev-flagger"],
   );
+  assert.deepEqual(
+    publishedReplayFor("blind-left").map(([id]) => id),
+    ["claude-haiku-blind-left", "jev-blind-left"],
+  );
+  assert.deepEqual(publishedReplayFor("on-your-bumper"), [
+    ["claude-haiku-on-your-bumper", "Claude Haiku · On your bumper · Winnipeg"],
+  ]);
   assert.deepEqual(publishedReplayFor("door-zone"), []);
   assert.equal(publishedReplayOf("flagger", "jev"), "jev-flagger");
   assert.equal(publishedReplayOf("flagger", "llm:claude-haiku-5-5"), "claude-haiku-flagger");
+  assert.equal(publishedReplayOf("blind-left", "jev"), "jev-blind-left");
+  assert.equal(publishedReplayOf("blind-left", "llm:claude-haiku-5-5"), "claude-haiku-blind-left");
+  assert.equal(publishedReplayOf("on-your-bumper", "llm:claude-haiku-5-5"), "claude-haiku-on-your-bumper");
+  assert.equal(publishedReplayOf("on-your-bumper", "jev"), null);
   assert.equal(publishedReplayOf("right-on-red", "llm:claude-haiku-5-5"), null);
   assert.equal(publishedReplayOf("flagger", "rules"), null);
   const url = (query) => new URL(`https://example.test/results?${query}`);

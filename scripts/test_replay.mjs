@@ -10,19 +10,25 @@ const { DriveLab } = await import("../static/js/ui/lab.js");
 const { incidentDrive, loadPublishedDrive } = await import("../static/js/ui/published-replay.js");
 const fetchDrive = globalThis.fetch;
 try {
-  for (const [driver, challenges] of [
-    ["jev", ["flagger", "right-on-red", "unprotected-left"]],
-    ["claude-haiku", ["flagger"]],
+  // Each gallery drive against the tape it was exported from. A drive of an unversioned tape stays
+  // legacy; one drive of a numbered suite's tape is a partial replay, so its export says custom.
+  for (const [driver, tape, suite, challenges] of [
+    ["jev", "jev-open-2026-11-20", "legacy", ["flagger", "right-on-red", "unprotected-left"]],
+    ["claude-haiku", "claude-haiku-open-2026-11-20", "legacy", ["flagger"]],
+    ["jev", "jev-open-1-2026-12-07", "v5", ["blind-left"]],
+    ["claude-haiku", "claude-haiku-open-1-2026-12-07", "v5", ["blind-left"]],
+    ["claude-haiku", "claude-haiku-open-2-2026-12-07", "v5", ["on-your-bumper"]],
   ]) {
-    const recording = `data/recordings/${driver}-open-2026-11-20.json.gz`;
+    const recording = `data/recordings/${tape}.json.gz`;
     const source = JSON.parse(gunzipSync(readFileSync(new URL(`../${recording}`, import.meta.url))));
+    assert.equal(source.header.suite_version ?? "legacy", suite);
     for (const challenge of challenges) {
       const id = `${driver}-${challenge}`;
       const replay = JSON.parse(readFileSync(new URL(`../static/replays/${id}.json`, import.meta.url)));
       const { map, pack, version, seed, weather, time, result_sha, pass, flagged_choices } = source.results[challenge];
       assert.equal(replay.challenge, challenge);
       assert.equal(replay.source, recording);
-      assert.equal(replay.suite_version, "legacy");
+      assert.equal(replay.suite_version, suite === "legacy" ? "legacy" : "custom");
       assert.equal(replay.model, source.header.model);
       assert.equal(replay.result_sha, result_sha);
       assert.equal(replay.pass, pass);
@@ -30,7 +36,8 @@ try {
       assert.ok(replay.frames.every((frame, i) => i === 0 || frame.t > replay.frames[i - 1].t));
       globalThis.fetch = async () => Response.json(replay);
       assert.equal((await loadPublishedDrive(id)).result_sha, result_sha);
-      if (driver === "jev") {
+      // (a failed manual drive is compared with Jev's November drives: incidentDrive)
+      if (driver === "jev" && suite === "legacy") {
         const config = { challenge, map, pack, version, seed, weather, time, map_sha: source.header.maps[map] };
         const end = replay.frames.at(-1).t;
         assert.equal(incidentDrive(config, { at_s: end }), id);

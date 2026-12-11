@@ -37,6 +37,44 @@ test("Only the run that supplied a gallery recording points to it", () => {
   assert.equal(publishedReplayOf("flagger", "jev", run), "jev-flagger");
   assert.equal(publishedReplayOf("flagger", "jev", { ...run, suite_version: "v2" }), null);
   assert.equal(publishedReplayOf("flagger", "jev", { ...run, recording: "" }), null);
+  // (and three from the 7 December repeats on suite v5: only the repeat a drive came from links to it)
+  const repeat = (name) => data.rows.find((r) => r.recording === `data/recordings/${name}-2026-12-07.json.gz`);
+  const haiku = "llm:claude-haiku-5-5";
+  assert.equal(publishedReplayOf("blind-left", "jev", repeat("jev-open-1")), "jev-blind-left");
+  assert.equal(publishedReplayOf("blind-left", haiku, repeat("claude-haiku-open-1")), "claude-haiku-blind-left");
+  assert.equal(
+    publishedReplayOf("on-your-bumper", haiku, repeat("claude-haiku-open-2")),
+    "claude-haiku-on-your-bumper",
+  );
+  for (const other of ["jev-open-2", "jev-open-3"])
+    assert.equal(publishedReplayOf("blind-left", "jev", repeat(other)), null);
+  for (const other of ["claude-haiku-open-2", "claude-haiku-open-3"])
+    assert.equal(publishedReplayOf("blind-left", haiku, repeat(other)), null);
+  for (const other of ["claude-haiku-open-1", "claude-haiku-open-3"])
+    assert.equal(publishedReplayOf("on-your-bumper", haiku, repeat(other)), null);
+  assert.equal(publishedReplayOf("blind-left", "jev", run), null);
+  assert.equal(publishedReplayOf("flagger", "jev", repeat("jev-open-1")), null);
+  assert.equal(publishedReplayOf("blind-left", "jev", { ...repeat("jev-open-1"), suite_version: "legacy" }), null);
+});
+
+test("Each open-track table links the gallery drives of the runs it shows", () => {
+  const linked = (version) => {
+    const matrix = challengeMatrix(data, "open", version);
+    return matrix.rows
+      .flatMap((row) =>
+        matrix.drivers.map((driver, i) => row.cells[i] && publishedReplayOf(row.id, driver, matrix.runs[i])),
+      )
+      .filter(Boolean)
+      .sort();
+  };
+  assert.deepEqual(linked("legacy"), [
+    "claude-haiku-flagger",
+    "jev-flagger",
+    "jev-right-on-red",
+    "jev-unprotected-left",
+  ]);
+  // (the table shows each model's first repeat, so Claude Haiku's second, the tailgater drive, has no cell)
+  assert.deepEqual(linked("v5"), ["claude-haiku-blind-left", "jev-blind-left"]);
 });
 
 test("A different replay starts fresh while a moment URL keeps the selected playback settings", () => {
@@ -54,12 +92,14 @@ test("A paired moment keeps both recordings and the leaderboard filters", () => 
   for (const [id, compare] of [
     ["jev-flagger", "claude-haiku-flagger"],
     ["claude-haiku-flagger", "jev-flagger"],
+    ["jev-blind-left", "claude-haiku-blind-left"],
+    ["claude-haiku-blind-left", "jev-blind-left"],
   ]) {
     const pair = publishedReplayUrl(url, id, moment, compare);
     assert.deepEqual(replaySelection(pair), { id, compare, ...moment });
     assert.equal(pair.searchParams.get("suite"), "legacy");
     assert.equal(replaySelection(publishedReplayUrl(pair, id)).compare, undefined);
-    for (const invalid of [id, "jev-unprotected-left", "unknown"]) {
+    for (const invalid of [id, "jev-unprotected-left", "claude-haiku-on-your-bumper", "unknown"]) {
       pair.searchParams.set("compare", invalid);
       assert.deepEqual(replaySelection(pair), { id, ...moment });
       assert.equal(publishedReplayUrl(pair, id, moment, invalid).searchParams.has("compare"), false);
@@ -143,9 +183,11 @@ test("Digit keys jump to tenths of the drive", () => {
 });
 
 test("Previous and next drive wrap around the gallery", () => {
-  assert.equal(neighbourReplay("jev-right-on-red", -1), "jev-unprotected-left");
-  assert.equal(neighbourReplay("jev-unprotected-left", 1), "jev-right-on-red");
+  assert.equal(neighbourReplay("jev-right-on-red", -1), "claude-haiku-on-your-bumper");
+  assert.equal(neighbourReplay("claude-haiku-on-your-bumper", 1), "jev-right-on-red");
   assert.equal(neighbourReplay("jev-right-on-red", 1), "claude-haiku-flagger");
+  assert.equal(neighbourReplay("jev-unprotected-left", 1), "claude-haiku-blind-left");
+  assert.equal(neighbourReplay("claude-haiku-blind-left", 1), "jev-blind-left");
   assert.equal(neighbourReplay("no-such-drive", 1), "jev-right-on-red");
 });
 
