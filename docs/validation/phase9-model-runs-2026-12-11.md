@@ -109,7 +109,9 @@ and the 10 December compound and hard city runs) and both models' 7 December ope
 the challenges together with these runs. It takes each member's k-th run, in the order the inputs
 are given, as repeat k, so the inputs follow the recorded repeats. The command is
 [`separation.sh`](phase9-model-runs-2026-12-11/separation.sh), run from the repository root, and
-its output is in the JSON files beside it (it also writes a Markdown copy of each, not committed).
+its output is in the JSON files beside it. The script writes to a new directory (`OUT`, or a fresh
+temporary one it prints), since the report never overwrites a file, with a Markdown copy of each
+report; its JSON is byte-identical to the committed files.
 
 **Which run is which repeat.** A hard city report doesn't record its repeat. Each was launched as
 a job named by leg and repeat (`jev-hard-dawn-junction-1` and so on), nine at a time, whose `--json`

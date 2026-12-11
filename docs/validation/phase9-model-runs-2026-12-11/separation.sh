@@ -1,7 +1,10 @@
 #!/bin/bash
 # Run from the repository root. Inputs are in repeat order (see the record's table).
-# The report never overwrites a file: delete the committed JSON first, or set OUT to a new directory.
-out=${OUT:-docs/validation/phase9-model-runs-2026-12-11}
+# The report never overwrites a file, so the outputs go to a new directory (OUT, or a fresh temporary
+# one); compare them with the committed JSON beside this script, e.g. cmp "$OUT/separation-v3.json" ...
+out=${OUT:-$(mktemp -d)}
+mkdir -p "$out" || exit 1
+echo "writing to $out"
 status=0
 for v in v3 v2 v1; do
   node --experimental-default-type=module scripts/separation_report.mjs --set data/judgment/$v.json --markdown --json $out/separation-$v.json \
