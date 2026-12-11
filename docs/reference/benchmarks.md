@@ -446,6 +446,14 @@ then fails in 47 of the 64 authored drives, so that measure separates nothing
 data/judgment/v2.json`) builds and checks it, and `--set data/judgment/v2.json` restricts the
 separation report to it.
 
+[`judgment-v3`](../../data/judgment/v3.json) is v2's rule measured again after Rules stopped failing
+to yield at the all-walk in rain, fog and snow (#212). That fault gave `scramble` room to fail that was
+Rules' own: a single other choice handed back to Rules, and Rules then crossed behind the slow walker.
+Measured on the fixed tree, `scramble` leaves v3 and nothing else changes
+([record](../validation/judgment-v3-2026-12-11.md)). v1 and v2 keep their cached counts and stay as
+published, so a comparison made on them can still be checked. `--id judgment-v3` builds and checks
+v3, and `--set data/judgment/v3.json` restricts the separation report to it.
+
 `scripts/build_judgment_set.mjs` writes and checks it. `--check`, which CI runs through
 `scripts/test_separation_report.mjs`, rebuilds the definition from the cached counts, the challenge
 registry and the slice and fails on any difference, without driving. `--write` rebuilds it, taking
@@ -453,14 +461,15 @@ fresh counts from `--from` (`driver_latitude.mjs --json` outputs) and keeping th
 `--port PORT --latitude missing` runs the latitude script for every drive and track with no cached
 counts (a new compound drive, say), and `--latitude all` reruns all of them (about two hours of
 single-core time; `--jobs N` runs them in parallel). A changed seed, map or authored version makes
-the build fail until that drive is measured again. A new compound drive joins both sets, so rebuild
-both. On Boat:
+the build fail until that drive is measured again. A new compound drive joins every set, so rebuild
+all three. On Boat:
 
 ```sh
-JEV_BOAT_IDLE=600 scripts/boat-check.sh -- "(PORT=8404 uv run --locked server.py >/dev/null 2>&1 9>&- &) && for set in judgment-v1 judgment-v2; do node --experimental-default-type=module scripts/build_judgment_set.mjs --id \$set --port 8404 --latitude missing --jobs 4 --write --source $(git rev-parse HEAD) || exit 1; done"
+JEV_BOAT_IDLE=600 scripts/boat-check.sh -- "(PORT=8404 uv run --locked server.py >/dev/null 2>&1 9>&- &) && for set in judgment-v1 judgment-v2 judgment-v3; do node --experimental-default-type=module scripts/build_judgment_set.mjs --id \$set --port 8404 --latitude missing --jobs 4 --write --source $(git rev-parse HEAD) || exit 1; done"
 id=$(cat "$(git rev-parse --path-format=absolute --git-path boat-check)/sandbox-${JEV_BOAT_SLOT:-main}")
 boat scp "$id":jev_fsd/data/judgment/v1.json data/judgment/
 boat scp "$id":jev_fsd/data/judgment/v2.json data/judgment/
+boat scp "$id":jev_fsd/data/judgment/v3.json data/judgment/
 ```
 
 `scripts/separation_report.mjs` reads saved arena or benchmark reports and model recordings of

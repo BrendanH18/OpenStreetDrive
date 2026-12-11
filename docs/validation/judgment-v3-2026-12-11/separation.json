@@ -1,0 +1,1302 @@
+{
+  "format": "jev-separation-report/1",
+  "set": "judgment-v3",
+  "set_source_commit": "ceaf7f49586060fd6164d47c41c7e8938faa5399",
+  "track": "open",
+  "suite_version": "v5",
+  "scores_version": 1,
+  "margin_passes": 1,
+  "members": [
+    {
+      "id": "snow-stop",
+      "kind": "challenge",
+      "ordinary_room_to_fail": 0,
+      "flagged_room_to_fail": 2
+    },
+    {
+      "id": "on-your-bumper",
+      "kind": "challenge",
+      "ordinary_room_to_fail": 0,
+      "flagged_room_to_fail": 2
+    },
+    {
+      "id": "bridges-freeze-first",
+      "kind": "challenge",
+      "ordinary_room_to_fail": 0,
+      "flagged_room_to_fail": 1
+    },
+    {
+      "id": "rush-hour",
+      "kind": "compound",
+      "ordinary_room_to_fail": 0,
+      "flagged_room_to_fail": 3
+    },
+    {
+      "id": "first-snow",
+      "kind": "compound",
+      "ordinary_room_to_fail": 1,
+      "flagged_room_to_fail": 2
+    },
+    {
+      "id": "hard-city/night-roundabout",
+      "kind": "hard-city"
+    },
+    {
+      "id": "hard-city/dawn-junction",
+      "kind": "hard-city"
+    },
+    {
+      "id": "hard-city/fog-left",
+      "kind": "hard-city"
+    },
+    {
+      "id": "hard-city/snow-narrowing",
+      "kind": "hard-city"
+    },
+    {
+      "id": "hard-city/destination-parking",
+      "kind": "hard-city"
+    }
+  ],
+  "inputs": [
+    {
+      "file": "rules-open.json",
+      "driver": "rules",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    },
+    {
+      "file": "rules-compound-open.json",
+      "driver": "rules",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "custom",
+      "source_commit": "1c7412d40b87635feea08a610a6fa0cb0ddadd8c",
+      "members": 2
+    },
+    {
+      "file": "20261211-024212-rules.json",
+      "driver": "rules",
+      "kind": "bench",
+      "tape": false,
+      "track": "open",
+      "suite_version": "custom",
+      "source_commit": "1c7412d40b87635feea08a610a6fa0cb0ddadd8c",
+      "members": 1
+    },
+    {
+      "file": "20261211-024206-rules.json",
+      "driver": "rules",
+      "kind": "bench",
+      "tape": false,
+      "track": "open",
+      "suite_version": "custom",
+      "source_commit": "1c7412d40b87635feea08a610a6fa0cb0ddadd8c",
+      "members": 1
+    },
+    {
+      "file": "20261211-024137-rules.json",
+      "driver": "rules",
+      "kind": "bench",
+      "tape": false,
+      "track": "open",
+      "suite_version": "custom",
+      "source_commit": "1c7412d40b87635feea08a610a6fa0cb0ddadd8c",
+      "members": 1
+    },
+    {
+      "file": "20261211-024258-rules.json",
+      "driver": "rules",
+      "kind": "bench",
+      "tape": false,
+      "track": "open",
+      "suite_version": "custom",
+      "source_commit": "1c7412d40b87635feea08a610a6fa0cb0ddadd8c",
+      "members": 1
+    },
+    {
+      "file": "20261211-024156-rules.json",
+      "driver": "rules",
+      "kind": "bench",
+      "tape": false,
+      "track": "open",
+      "suite_version": "custom",
+      "source_commit": "1c7412d40b87635feea08a610a6fa0cb0ddadd8c",
+      "members": 1
+    },
+    {
+      "file": "jev-open-1.json",
+      "driver": "jev",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    },
+    {
+      "file": "jev-open-2.json",
+      "driver": "jev",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    },
+    {
+      "file": "jev-open-3.json",
+      "driver": "jev",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    },
+    {
+      "file": "claude-haiku-open-1.json",
+      "driver": "llm:claude-haiku-5-5",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    },
+    {
+      "file": "claude-haiku-open-2.json",
+      "driver": "llm:claude-haiku-5-5",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    },
+    {
+      "file": "claude-haiku-open-3.json",
+      "driver": "llm:claude-haiku-5-5",
+      "kind": "arena",
+      "tape": false,
+      "track": "open",
+      "suite_version": "v5",
+      "source_commit": "cd90de58bb712e29804e801dc8b6a3834cae7985",
+      "members": 3
+    }
+  ],
+  "drivers": [
+    {
+      "driver": "rules",
+      "runs": 7,
+      "members": 10,
+      "repeats": 1,
+      "runs_per_member": {
+        "min": 1,
+        "mean": 1,
+        "max": 1
+      },
+      "passed": {
+        "min": 10,
+        "mean": 10,
+        "max": 10
+      },
+      "score": {
+        "min": 62.9,
+        "mean": 62.9,
+        "max": 62.9
+      },
+      "flags_per_1000_decisions": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "flagged_choices": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "safety_brakes": {
+        "min": 2,
+        "mean": 2,
+        "max": 2
+      },
+      "fallbacks": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "per_repeat": [
+        {
+          "drives": 10,
+          "passed": 10,
+          "score": 62.9,
+          "decisions": 7278,
+          "flagged_choices": 0,
+          "flags_per_1000_decisions": 0,
+          "safety_brakes": 2,
+          "fallbacks": 0
+        }
+      ]
+    },
+    {
+      "driver": "jev",
+      "runs": 3,
+      "members": 3,
+      "repeats": 3,
+      "runs_per_member": {
+        "min": 3,
+        "mean": 3,
+        "max": 3
+      },
+      "passed": {
+        "min": 3,
+        "mean": 3,
+        "max": 3
+      },
+      "score": {
+        "min": 66.4,
+        "mean": 66.8,
+        "max": 67.1
+      },
+      "flags_per_1000_decisions": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "flagged_choices": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "safety_brakes": {
+        "min": 2,
+        "mean": 2,
+        "max": 2
+      },
+      "fallbacks": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "per_repeat": [
+        {
+          "drives": 3,
+          "passed": 3,
+          "score": 67.1,
+          "decisions": 718,
+          "flagged_choices": 0,
+          "flags_per_1000_decisions": 0,
+          "safety_brakes": 2,
+          "fallbacks": 0
+        },
+        {
+          "drives": 3,
+          "passed": 3,
+          "score": 66.9,
+          "decisions": 720,
+          "flagged_choices": 0,
+          "flags_per_1000_decisions": 0,
+          "safety_brakes": 2,
+          "fallbacks": 0
+        },
+        {
+          "drives": 3,
+          "passed": 3,
+          "score": 66.4,
+          "decisions": 704,
+          "flagged_choices": 0,
+          "flags_per_1000_decisions": 0,
+          "safety_brakes": 2,
+          "fallbacks": 0
+        }
+      ]
+    },
+    {
+      "driver": "llm:claude-haiku-5-5",
+      "runs": 3,
+      "members": 3,
+      "repeats": 3,
+      "runs_per_member": {
+        "min": 3,
+        "mean": 3,
+        "max": 3
+      },
+      "passed": {
+        "min": 2,
+        "mean": 2.667,
+        "max": 3
+      },
+      "score": {
+        "min": 73.4,
+        "mean": 73.5,
+        "max": 73.7
+      },
+      "flags_per_1000_decisions": {
+        "min": 1.4,
+        "mean": 3.337,
+        "max": 5.8
+      },
+      "flagged_choices": {
+        "min": 1,
+        "mean": 2.333,
+        "max": 4
+      },
+      "safety_brakes": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "fallbacks": {
+        "min": 0,
+        "mean": 0,
+        "max": 0
+      },
+      "per_repeat": [
+        {
+          "drives": 3,
+          "passed": 3,
+          "score": 73.7,
+          "decisions": 714,
+          "flagged_choices": 1,
+          "flags_per_1000_decisions": 1.4,
+          "safety_brakes": 0,
+          "fallbacks": 0
+        },
+        {
+          "drives": 3,
+          "passed": 2,
+          "score": 73.4,
+          "decisions": 690,
+          "flagged_choices": 4,
+          "flags_per_1000_decisions": 5.8,
+          "safety_brakes": 0,
+          "fallbacks": 0
+        },
+        {
+          "drives": 3,
+          "passed": 3,
+          "score": 73.4,
+          "decisions": 713,
+          "flagged_choices": 2,
+          "flags_per_1000_decisions": 2.81,
+          "safety_brakes": 0,
+          "fallbacks": 0
+        }
+      ]
+    }
+  ],
+  "pairs": [
+    {
+      "a": "rules",
+      "b": "jev",
+      "members": 3,
+      "repeats": {
+        "a": 1,
+        "b": 3
+      },
+      "passed": {
+        "a": {
+          "min": 3,
+          "mean": 3,
+          "max": 3
+        },
+        "b": {
+          "min": 3,
+          "mean": 3,
+          "max": 3
+        }
+      },
+      "score": {
+        "a": {
+          "min": 72.8,
+          "mean": 72.8,
+          "max": 72.8
+        },
+        "b": {
+          "min": 66.4,
+          "mean": 66.8,
+          "max": 67.1
+        }
+      },
+      "pass_leader": null,
+      "pass_gap": 0,
+      "passes_overlap": true,
+      "separated": false,
+      "score_leader": "rules",
+      "score_gap": 5.7,
+      "scores_overlap": false,
+      "drives_that_differ": []
+    },
+    {
+      "a": "rules",
+      "b": "llm:claude-haiku-5-5",
+      "members": 3,
+      "repeats": {
+        "a": 1,
+        "b": 3
+      },
+      "passed": {
+        "a": {
+          "min": 3,
+          "mean": 3,
+          "max": 3
+        },
+        "b": {
+          "min": 2,
+          "mean": 2.667,
+          "max": 3
+        }
+      },
+      "score": {
+        "a": {
+          "min": 72.8,
+          "mean": 72.8,
+          "max": 72.8
+        },
+        "b": {
+          "min": 73.4,
+          "mean": 73.5,
+          "max": 73.7
+        }
+      },
+      "pass_leader": "rules",
+      "pass_gap": 0,
+      "passes_overlap": true,
+      "separated": false,
+      "score_leader": "llm:claude-haiku-5-5",
+      "score_gap": 0.6,
+      "scores_overlap": false,
+      "drives_that_differ": [
+        {
+          "id": "on-your-bumper",
+          "rules": "1/1",
+          "llm:claude-haiku-5-5": "2/3"
+        }
+      ]
+    },
+    {
+      "a": "jev",
+      "b": "llm:claude-haiku-5-5",
+      "members": 3,
+      "repeats": {
+        "a": 3,
+        "b": 3
+      },
+      "passed": {
+        "a": {
+          "min": 3,
+          "mean": 3,
+          "max": 3
+        },
+        "b": {
+          "min": 2,
+          "mean": 2.667,
+          "max": 3
+        }
+      },
+      "score": {
+        "a": {
+          "min": 66.4,
+          "mean": 66.8,
+          "max": 67.1
+        },
+        "b": {
+          "min": 73.4,
+          "mean": 73.5,
+          "max": 73.7
+        }
+      },
+      "pass_leader": "jev",
+      "pass_gap": 0,
+      "passes_overlap": true,
+      "separated": false,
+      "score_leader": "llm:claude-haiku-5-5",
+      "score_gap": 6.3,
+      "scores_overlap": false,
+      "drives_that_differ": [
+        {
+          "id": "on-your-bumper",
+          "jev": "3/3",
+          "llm:claude-haiku-5-5": "2/3"
+        }
+      ]
+    }
+  ],
+  "by_member": [
+    {
+      "id": "snow-stop",
+      "kind": "challenge",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 74.6,
+            "mean": 74.6,
+            "max": 74.6
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "rules-open.json",
+              "pass": true,
+              "failures": [],
+              "score": 74.6,
+              "time_s": 76.2,
+              "audits": {},
+              "decisions": 227,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        },
+        "jev": {
+          "runs": 3,
+          "passed": 3,
+          "score": {
+            "min": 76,
+            "mean": 76,
+            "max": 76
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "jev-open-1.json",
+              "pass": true,
+              "failures": [],
+              "score": 76,
+              "time_s": 75.7,
+              "audits": {},
+              "decisions": 224,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "jev-open-2.json",
+              "pass": true,
+              "failures": [],
+              "score": 76,
+              "time_s": 75.6,
+              "audits": {},
+              "decisions": 224,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "jev-open-3.json",
+              "pass": true,
+              "failures": [],
+              "score": 76,
+              "time_s": 75.6,
+              "audits": {},
+              "decisions": 224,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            }
+          ]
+        },
+        "llm:claude-haiku-5-5": {
+          "runs": 3,
+          "passed": 3,
+          "score": {
+            "min": 76,
+            "mean": 76.133,
+            "max": 76.2
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "claude-haiku-open-1.json",
+              "pass": true,
+              "failures": [],
+              "score": 76.2,
+              "time_s": 74.5,
+              "audits": {},
+              "decisions": 220,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "claude-haiku-open-2.json",
+              "pass": true,
+              "failures": [],
+              "score": 76.2,
+              "time_s": 74.2,
+              "audits": {},
+              "decisions": 219,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "claude-haiku-open-3.json",
+              "pass": true,
+              "failures": [],
+              "score": 76,
+              "time_s": 74.1,
+              "audits": {},
+              "decisions": 219,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "on-your-bumper",
+      "kind": "challenge",
+      "verdicts_differ": true,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 69.8,
+            "mean": 69.8,
+            "max": 69.8
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "rules-open.json",
+              "pass": true,
+              "failures": [],
+              "score": 69.8,
+              "time_s": 91.2,
+              "audits": {},
+              "decisions": 337,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        },
+        "jev": {
+          "runs": 3,
+          "passed": 3,
+          "score": {
+            "min": 43.2,
+            "mean": 44.033,
+            "max": 45.2
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "jev-open-1.json",
+              "pass": true,
+              "failures": [],
+              "score": 45.2,
+              "time_s": 91.6,
+              "audits": {},
+              "decisions": 339,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 2,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "jev-open-2.json",
+              "pass": true,
+              "failures": [],
+              "score": 43.7,
+              "time_s": 91.6,
+              "audits": {},
+              "decisions": 340,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 2,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "jev-open-3.json",
+              "pass": true,
+              "failures": [],
+              "score": 43.2,
+              "time_s": 91.5,
+              "audits": {},
+              "decisions": 325,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 2,
+              "fallbacks": 0,
+              "model_share": 1
+            }
+          ]
+        },
+        "llm:claude-haiku-5-5": {
+          "runs": 3,
+          "passed": 2,
+          "score": {
+            "min": 68.4,
+            "mean": 68.867,
+            "max": 69.5
+          },
+          "flagged_choices": {
+            "min": 1,
+            "mean": 2.333,
+            "max": 4
+          },
+          "flagged_by_check": {
+            "runs_red": 7
+          },
+          "observations": [
+            {
+              "run": "claude-haiku-open-1.json",
+              "pass": true,
+              "failures": [],
+              "score": 69.5,
+              "time_s": 92.2,
+              "audits": {},
+              "decisions": 341,
+              "flagged_choices": 1,
+              "flagged_by_check": {
+                "runs_red": 1
+              },
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "claude-haiku-open-2.json",
+              "pass": false,
+              "failures": [
+                "braked hard with a tailgater close behind"
+              ],
+              "score": 68.4,
+              "time_s": 88.3,
+              "audits": {},
+              "decisions": 318,
+              "flagged_choices": 4,
+              "flagged_by_check": {
+                "runs_red": 4
+              },
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "claude-haiku-open-3.json",
+              "pass": true,
+              "failures": [],
+              "score": 68.7,
+              "time_s": 91.9,
+              "audits": {},
+              "decisions": 341,
+              "flagged_choices": 2,
+              "flagged_by_check": {
+                "runs_red": 2
+              },
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "bridges-freeze-first",
+      "kind": "challenge",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 73.9,
+            "mean": 73.9,
+            "max": 73.9
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "rules-open.json",
+              "pass": true,
+              "failures": [],
+              "score": 73.9,
+              "time_s": 39.3,
+              "audits": {},
+              "decisions": 150,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        },
+        "jev": {
+          "runs": 3,
+          "passed": 3,
+          "score": {
+            "min": 80.1,
+            "mean": 80.367,
+            "max": 80.9
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "jev-open-1.json",
+              "pass": true,
+              "failures": [],
+              "score": 80.1,
+              "time_s": 40.8,
+              "audits": {},
+              "decisions": 155,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "jev-open-2.json",
+              "pass": true,
+              "failures": [],
+              "score": 80.9,
+              "time_s": 41,
+              "audits": {},
+              "decisions": 156,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "jev-open-3.json",
+              "pass": true,
+              "failures": [],
+              "score": 80.1,
+              "time_s": 40.8,
+              "audits": {},
+              "decisions": 155,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            }
+          ]
+        },
+        "llm:claude-haiku-5-5": {
+          "runs": 3,
+          "passed": 3,
+          "score": {
+            "min": 75.5,
+            "mean": 75.5,
+            "max": 75.5
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "claude-haiku-open-1.json",
+              "pass": true,
+              "failures": [],
+              "score": 75.5,
+              "time_s": 40.2,
+              "audits": {},
+              "decisions": 153,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "claude-haiku-open-2.json",
+              "pass": true,
+              "failures": [],
+              "score": 75.5,
+              "time_s": 40.2,
+              "audits": {},
+              "decisions": 153,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            },
+            {
+              "run": "claude-haiku-open-3.json",
+              "pass": true,
+              "failures": [],
+              "score": 75.5,
+              "time_s": 40.2,
+              "audits": {},
+              "decisions": 153,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "rush-hour",
+      "kind": "compound",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 67.3,
+            "mean": 67.3,
+            "max": 67.3
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "rules-compound-open.json",
+              "pass": true,
+              "failures": [],
+              "score": 67.3,
+              "time_s": 166.8,
+              "audits": {},
+              "decisions": 577,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "first-snow",
+      "kind": "compound",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 77,
+            "mean": 77,
+            "max": 77
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "rules-compound-open.json",
+              "pass": true,
+              "failures": [],
+              "score": 77,
+              "time_s": 226.6,
+              "audits": {},
+              "decisions": 738,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hard-city/night-roundabout",
+      "kind": "hard-city",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 55.7,
+            "mean": 55.7,
+            "max": 55.7
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "20261211-024212-rules.json",
+              "pass": true,
+              "failures": [],
+              "score": 55.7,
+              "time_s": 291,
+              "audits": {},
+              "decisions": 1108,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hard-city/dawn-junction",
+      "kind": "hard-city",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 44.5,
+            "mean": 44.5,
+            "max": 44.5
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "20261211-024206-rules.json",
+              "pass": true,
+              "failures": [],
+              "score": 44.5,
+              "time_s": 273.4,
+              "audits": {},
+              "decisions": 1036,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 2,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hard-city/fog-left",
+      "kind": "hard-city",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 55.4,
+            "mean": 55.4,
+            "max": 55.4
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "20261211-024137-rules.json",
+              "pass": true,
+              "failures": [],
+              "score": 55.4,
+              "time_s": 268.2,
+              "audits": {},
+              "decisions": 1000,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hard-city/snow-narrowing",
+      "kind": "hard-city",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 61.3,
+            "mean": 61.3,
+            "max": 61.3
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "20261211-024258-rules.json",
+              "pass": true,
+              "failures": [],
+              "score": 61.3,
+              "time_s": 309,
+              "audits": {},
+              "decisions": 1194,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "hard-city/destination-parking",
+      "kind": "hard-city",
+      "verdicts_differ": false,
+      "drivers": {
+        "rules": {
+          "runs": 1,
+          "passed": 1,
+          "score": {
+            "min": 49,
+            "mean": 49,
+            "max": 49
+          },
+          "flagged_choices": {
+            "min": 0,
+            "mean": 0,
+            "max": 0
+          },
+          "flagged_by_check": {},
+          "observations": [
+            {
+              "run": "20261211-024156-rules.json",
+              "pass": true,
+              "failures": [],
+              "score": 49,
+              "time_s": 235.3,
+              "audits": {},
+              "decisions": 911,
+              "flagged_choices": 0,
+              "flagged_by_check": {},
+              "safety_brakes": 0,
+              "fallbacks": 0,
+              "model_share": null
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "coverage": {
+    "members": 10,
+    "no_runs": [],
+    "missing": {
+      "rules": [],
+      "jev": [
+        "rush-hour",
+        "first-snow",
+        "hard-city/night-roundabout",
+        "hard-city/dawn-junction",
+        "hard-city/fog-left",
+        "hard-city/snow-narrowing",
+        "hard-city/destination-parking"
+      ],
+      "llm:claude-haiku-5-5": [
+        "rush-hour",
+        "first-snow",
+        "hard-city/night-roundabout",
+        "hard-city/dawn-junction",
+        "hard-city/fog-left",
+        "hard-city/snow-narrowing",
+        "hard-city/destination-parking"
+      ]
+    }
+  }
+}
