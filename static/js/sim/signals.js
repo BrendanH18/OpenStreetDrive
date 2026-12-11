@@ -293,6 +293,24 @@ export function movementSignal(state, turn) {
 // Whether the movement goes protected: a left turn under an advance green, oncoming traffic held.
 export const protectedLeft = (state, turn) => (state === "advance" || state === "arrow") && isLeft(turn);
 
+// The most a vehicle goes under a flashing amber: a simulator caution target, not a posted or statutory
+// limit; grip and sight may require slower travel.
+export const FLASHING_AMBER_MPS = 20 / 3.6;
+
+// How a vehicle takes the signal at `intersection` from approach `edgeId`, making `turn`: where a feature
+// directs it instead (`direction`, a police officer's "go" or "stop"), that; else the light for its
+// movement, taken as a stop sign (`stopSign`) where the lamps are out (`lamp` "dark") or flash red, and
+// kept to `cautionMps` (FLASHING_AMBER_MPS) under a flashing amber.
+export function signalRule(intersection, edgeId, t, turn, { direction = null, lamp = null } = {}) {
+  if (direction) return { light: direction === "go" ? "green" : "red", stopSign: false, cautionMps: Infinity };
+  const light = movementSignal(approachPhase(intersection, edgeId, t), turn);
+  return {
+    light,
+    stopSign: lamp === "dark" || light === "flashing_red",
+    cautionMps: light === "flashing_amber" ? FLASHING_AMBER_MPS : Infinity,
+  };
+}
+
 // A scramble's all-walk phase at `t`: { phase ("walk", "flash" or "dont"), walk_in_s (until the next
 // walk starts; 0 during it), ends_in_s (until the walk and its flashing hand are over, during them) },
 // or null where there is none.

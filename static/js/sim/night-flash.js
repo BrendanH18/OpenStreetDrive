@@ -1,8 +1,8 @@
 // Overnight operation is a deterministic simulation policy, not an assertion about a city's
 // actual signal programming. Only strictly separated road-class groups qualify; no random draws.
 import { roadRank } from "../map/mapdata.js";
-// Simulator caution target, not a posted/statutory limit; grip and sight may require slower travel.
-export const NIGHT_CAUTION_MPS = 20 / 3.6;
+// Simulator caution target under a flashing amber, defined with the signals that show it.
+export { FLASHING_AMBER_MPS as NIGHT_CAUTION_MPS } from "./signals.js";
 let activeWorld = null;
 export function setNightFlash(world, enabled = world?.nightFlash) {
   activeWorld = enabled ? world : null;
