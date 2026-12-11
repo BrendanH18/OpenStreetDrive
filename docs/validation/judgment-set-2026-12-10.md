@@ -109,7 +109,8 @@ What the numbers say, and why:
   on that measure would be `judgment-v2`, and it would likely include `blind-left` and `flagger`.
   *Built later the same day* ([record](judgment-v2-2026-12-10.md)). Forced at one decision, a
   flagged manoeuvre leaves room to fail in `snow-stop`, `scramble`, `on-your-bumper` and
-  `bridges-freeze-first`, but not in `blind-left` or `flagger`, where it takes several lapses.
+  `bridges-freeze-first`. No sampled one-decision trial fails `blind-left` or `flagger`, though
+  flagged choices held for three seconds fail both.
   Timeouts (`flagger`, `after-midnight`) also need horizons longer than six seconds.
 - **More members.** With three arena members, one drive decides a pass-count gap. The
   two compound drives and the five hard city legs are the seven members that runs can add now.

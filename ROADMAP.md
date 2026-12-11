@@ -1173,8 +1173,8 @@ flagged manoeuvre fails in 47 of the 64 authored drives, which separates nothing
 `bridges-freeze-first`) and neither road test. [`judgment-v2`](data/judgment/v2.json) pins those,
 both compound drives and the hard city legs. On the 7 December runs Claude Haiku passed 3 to 4 of its
 4 arena members (it lost `on-your-bumper` once in three) and Rules and Jev 4, so no pair is separated
-([record](docs/validation/judgment-v2-2026-12-10.md)). `blind-left` and `flagger` stay out: they fail
-only after several lapses, which the flag counts already report. Still due: Jev and Claude Haiku's
+([record](docs/validation/judgment-v2-2026-12-10.md)). `blind-left` and `flagger` stay out: no sampled
+single lapse fails them, though held flagged choices do, which the flag counts already report. Still due: Jev and Claude Haiku's
 repeated open-track runs of both compound drives and the hard city legs (paid), the seven members of
 either set that no model has driven.
 

@@ -453,12 +453,14 @@ fresh counts from `--from` (`driver_latitude.mjs --json` outputs) and keeping th
 `--port PORT --latitude missing` runs the latitude script for every drive and track with no cached
 counts (a new compound drive, say), and `--latitude all` reruns all of them (about two hours of
 single-core time; `--jobs N` runs them in parallel). A changed seed, map or authored version makes
-the build fail until that drive is measured again. To add a compound drive on Boat:
+the build fail until that drive is measured again. A new compound drive joins both sets, so rebuild
+both. On Boat:
 
 ```sh
-JEV_BOAT_IDLE=600 scripts/boat-check.sh -- "(PORT=8404 uv run --locked server.py >/dev/null 2>&1 9>&- &) && node --experimental-default-type=module scripts/build_judgment_set.mjs --port 8404 --latitude missing --jobs 4 --write --source $(git rev-parse HEAD)"
+JEV_BOAT_IDLE=600 scripts/boat-check.sh -- "(PORT=8404 uv run --locked server.py >/dev/null 2>&1 9>&- &) && for set in judgment-v1 judgment-v2; do node --experimental-default-type=module scripts/build_judgment_set.mjs --id \$set --port 8404 --latitude missing --jobs 4 --write --source $(git rev-parse HEAD) || exit 1; done"
 id=$(cat "$(git rev-parse --path-format=absolute --git-path boat-check)/sandbox-${JEV_BOAT_SLOT:-main}")
 boat scp "$id":jev_fsd/data/judgment/v1.json data/judgment/
+boat scp "$id":jev_fsd/data/judgment/v2.json data/judgment/
 ```
 
 `scripts/separation_report.mjs` reads saved arena or benchmark reports and model recordings of
