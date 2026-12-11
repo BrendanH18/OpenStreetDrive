@@ -27,9 +27,10 @@
 //     come near one (World.potholesSeen).
 
 import { rng } from "../common.js";
-import { pointAt, headingAt, projectPoint, wrapAngle } from "../map/mapdata.js";
+import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { comfort, CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
+import { CELL, MAIN, QUIET, marksAlong } from "./lane-hazards.js";
 
 // The speed to drive over a pothole REF_DEPTH_M deep at, and the range for others (shallower ones a
 // little faster, deeper ones slower: v ~ 1/sqrt(depth)).
@@ -72,17 +73,6 @@ const MAIN_EVERY_M = 70,
   MIN_GAP_M = 25,
   END_M = 12,
   MIN_LANE_M = 40;
-const MAIN = new Set([
-  "primary",
-  "primary_link",
-  "secondary",
-  "secondary_link",
-  "tertiary",
-  "tertiary_link",
-  "trunk",
-  "trunk_link",
-]);
-const QUIET = new Set(["residential", "unclassified", "living_street"]);
 // Easing round one: over EASE_M (twice the street's limit in metres, within these bounds), done
 // before the front wheels reach it and held until the rear wheels and the pursuit point are past it.
 const EASE_MIN_M = 12,
@@ -91,7 +81,6 @@ const EASE_MIN_M = 12,
 export const NPC_SHIFT_MPS = 0.6;
 const NPC_EASE_M = 35,
   NPC_LOOK_M = 80;
-const CELL = 20;
 // A car comes near a pothole (World.potholesSeen) with one this close ahead of its front, in or beside
 // its lane.
 const NEAR_AHEAD_M = 30,
@@ -138,6 +127,29 @@ export function wheelsCross(lat, dl, h, spec, pad = 0) {
   const half = trackOf(spec) / 2,
     c = h.b + TYRE_HALF_M + pad;
   return Math.abs(lat - half - dl) < c || Math.abs(lat + half - dl) < c;
+}
+
+// Traffic's choice for one lane hazard on its path: ease round it inside the lane where `room` allows
+// and it gets there in time, else slow to `mps`. `plan` = { shift, limit } gathered along the path;
+// `now` its current shift in the lane; `base` where it keeps otherwise; `easeM` how far short of it
+// the ease is done.
+export function npcEaseOrSlow(plan, h, { at, s, v, wb, spec, room, now, base = 0, easeM, mps }) {
+  const ahead = at - h.a - (s + wb);
+  let round = false;
+  // (one it can get round only if it gets there in time: over at NPC_SHIFT_MPS from where it is
+  // before its front wheels reach it, or, past the one it is easing round, clear of it where it is going)
+  if (room !== null && plan.shift === null) {
+    // (the first it can get round: over by the time its front wheels are easeM short of it)
+    if (ahead < easeM) {
+      plan.shift = room;
+      round = Math.abs(room - now) <= (NPC_SHIFT_MPS * Math.max(0, ahead)) / Math.max(1, v) + 0.05;
+    } else round = true;
+  } else if (room !== null) round = !wheelsCross(base + plan.shift, h.offset, h, spec, ROOM_MARGIN_M);
+  if (!round) {
+    const from = at - h.a - wb - NPC_EARLY_M;
+    if (at + h.a + 0.5 >= s)
+      plan.limit = Math.min(plan.limit, s >= from ? mps : approachSpeed(mps, from - s, NPC_SLOW_SHARE));
+  }
 }
 
 // Whether a tyre at (x, y) is in pothole `h` (an ellipse, the tyre's half width added across it).
@@ -310,46 +322,6 @@ export class Potholes {
 export const approachSpeed = (mps, ahead, share = SLOW_SHARE) =>
   Math.sqrt(mps * mps + 2 * comfort().decel * share * Math.max(0, ahead));
 
-// The potholes along a route (cached by route and placement): { h, s (route arc length of its
-// centre), lateral (metres right of the route) }, in order. Only those lying along the route's
-// street, going its way, within 6 m of its line.
-const routeMarks = new WeakMap();
-function marksAlong(potholes, route) {
-  const cached = routeMarks.get(route);
-  if (cached && cached.version === potholes.version && cached.list === potholes.list) return cached.marks;
-  const marks = [],
-    seen = new Set();
-  for (let s = 0; s <= route.length; s += CELL / 2) {
-    const [x, y] = route.pointAt(s);
-    for (const h of potholes.near(x, y, CELL / 2 + 6)) {
-      if (seen.has(h.id)) continue;
-      const p = route.project(
-        h.x,
-        h.y,
-        Math.max(0, route.pts.length > 1 ? Math.min(route.pts.length - 2, segAt(route, s)) : 0),
-      );
-      if (!p || p.distance > 6 || Math.abs(wrapAngle(h.heading - p.heading)) > 0.6) continue;
-      seen.add(h.id);
-      marks.push({ h, s: p.s, lateral: p.lateral });
-    }
-  }
-  marks.sort((x, y) => x.s - y.s);
-  routeMarks.set(route, { version: potholes.version, list: potholes.list, marks });
-  return marks;
-}
-// (the index of the route segment at arc length s, as a projection hint)
-function segAt(route, s) {
-  const cum = route.cum;
-  let lo = 0,
-    hi = cum.length - 1;
-  while (hi - lo > 1) {
-    const m = (lo + hi) >> 1;
-    if (cum[m] <= s) lo = m;
-    else hi = m;
-  }
-  return lo;
-}
-
 // The potholes ahead in the driven car's lane (brain/sensors.js): the next one (`pothole`) and every
 // one within sight (`ahead`), each { id, s_route (its centre), starts_in_m (front bumper to its near
 // edge; negative once over it), wheels_in_m (front wheels to its near edge), lateral_m (right of the
@@ -447,8 +419,7 @@ export function npcPothole(world, n, front) {
   if (!ph?.list.length || !path?.edges) return null;
   const wb = spec.wheelbase,
     s = path.s;
-  let shift = null,
-    limit = Infinity;
+  const plan = { shift: null, limit: Infinity };
   for (const pe of path.edges) {
     if (pe.sEnd < s - 2) continue;
     if (pe.sStart > front + NPC_LOOK_M) break;
@@ -481,25 +452,20 @@ export function npcPothole(world, n, front) {
           });
         if (blocked) room = null;
       }
-      // (one it can get round only if it gets there in time: over at NPC_SHIFT_MPS from where it is
-      // before its front wheels reach it, or, past the one it is easing round, clear of it where it is going)
-      let round = false;
-      if (room !== null && shift === null) {
-        // (the first it can get round: over by the time its front wheels are NPC_EASE_M short of it)
-        if (ahead < NPC_EASE_M) {
-          shift = room;
-          round = Math.abs(room - (n.phShift || 0)) <= (NPC_SHIFT_MPS * Math.max(0, ahead)) / Math.max(1, n.v) + 0.05;
-        } else round = true;
-      } else if (room !== null) round = !wheelsCross(shift, h.offset, h, spec, ROOM_MARGIN_M);
-      if (!round) {
-        const mps = safeSpeed(h) * Math.min(1, weather.speed) * NPC_SHARE,
-          from = at - h.a - wb - NPC_EARLY_M;
-        if (at + h.a + 0.5 >= s)
-          limit = Math.min(limit, s >= from ? mps : approachSpeed(mps, from - s, NPC_SLOW_SHARE));
-      }
+      npcEaseOrSlow(plan, h, {
+        at,
+        s,
+        v: n.v,
+        wb,
+        spec,
+        room,
+        now: n.phShift || 0,
+        easeM: NPC_EASE_M,
+        mps: safeSpeed(h) * Math.min(1, weather.speed) * NPC_SHARE,
+      });
     }
   }
-  return shift === null && limit === Infinity ? null : { shift: shift ?? 0, limit };
+  return plan.shift === null && plan.limit === Infinity ? null : { shift: plan.shift ?? 0, limit: plan.limit };
 }
 
 // The audit (World.audit): a tyre of the car going into a pothole faster than its safe speed plus

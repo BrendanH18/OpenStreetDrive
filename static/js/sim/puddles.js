@@ -37,12 +37,12 @@
 // (render/puddles.js).
 
 import { rng } from "../common.js";
-import { pointAt, headingAt, wrapAngle } from "../map/mapdata.js";
+import { pointAt, headingAt } from "../map/mapdata.js";
 import { GUTTER } from "../map/streets.js";
 import { CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
+import { CELL, MAIN, QUIET, marksAlong } from "./lane-hazards.js";
 import {
-  approachSpeed,
   crossesPothole,
   easeLength,
   inPothole,
@@ -50,7 +50,7 @@ import {
   wheelPoints,
   wheelRoom,
   wheelsCross,
-  ROOM_MARGIN_M,
+  npcEaseOrSlow,
 } from "./potholes.js";
 
 // The speed a tyre throws water over the kerb from a puddle REF_DEPTH_M deep, and the range for others
@@ -83,13 +83,10 @@ export const SEE_M = 60;
 // reach it, and plans to go through at this share of the splash speed.
 const EARLY_M = 5,
   PLAN_SHARE = 0.9;
-// Traffic plans more gently (braking at no more than this share of comfort().decel), a little earlier,
-// a little slower.
-const NPC_SLOW_SHARE = 0.4,
-  NPC_EARLY_M = 6,
-  NPC_SHARE = 0.85;
-// Traffic eases over at most this fast, looking this far ahead, and is over by NPC_EASE_M short of it.
-export const NPC_SHIFT_MPS = 0.6;
+// Traffic plans as for a pothole (npcEaseOrSlow), a little slower.
+const NPC_SHARE = 0.85;
+// Traffic eases at the pothole rate, looking this far ahead, and is over by NPC_EASE_M short of it.
+export { NPC_SHIFT_MPS } from "./potholes.js";
 const NPC_EASE_M = 30,
   NPC_LOOK_M = 70;
 // Placement, in each kerb lane of a main (tertiary and up) or quiet street at least MIN_LANE_M long: a
@@ -106,18 +103,6 @@ const MIN_LANE_M = 30,
   QUIET_EVERY_M = 200,
   GAP_M = 2,
   END_M = 6;
-const MAIN = new Set([
-  "primary",
-  "primary_link",
-  "secondary",
-  "secondary_link",
-  "tertiary",
-  "tertiary_link",
-  "trunk",
-  "trunk_link",
-]);
-const QUIET = new Set(["residential", "unclassified", "living_street"]);
-const CELL = 20;
 // A car comes up to a puddle (World.puddlesSeen) with one this close ahead of its front, in or beside
 // its lane, while someone is within reach of it.
 const NEAR_AHEAD_M = 30,
@@ -298,47 +283,6 @@ export function splashRisk(world, h, eta = null, seen = null) {
   return out;
 }
 
-// The water along a route (cached by route and placement): { h, s (route arc length of its centre),
-// lateral (metres right of the route) }, in order. Only that lying along the route's street, going its
-// way, within 6 m of its line.
-const routeMarks = [new WeakMap(), new WeakMap()];
-function marksAlong(set, route, which) {
-  const cache = routeMarks[which],
-    cached = cache.get(route);
-  if (cached && cached.version === set.version && cached.list === set.list) return cached.marks;
-  const marks = [],
-    seen = new Set();
-  for (let s = 0; s <= route.length; s += CELL / 2) {
-    const [x, y] = route.pointAt(s);
-    for (const h of set.near(x, y, CELL / 2 + 6)) {
-      if (seen.has(h.id)) continue;
-      const p = route.project(
-        h.x,
-        h.y,
-        Math.max(0, route.pts.length > 1 ? Math.min(route.pts.length - 2, segAt(route, s)) : 0),
-      );
-      if (!p || p.distance > 6 || Math.abs(wrapAngle(h.heading - p.heading)) > 0.6) continue;
-      seen.add(h.id);
-      marks.push({ h, s: p.s, lateral: p.lateral });
-    }
-  }
-  marks.sort((x, y) => x.s - y.s);
-  cache.set(route, { version: set.version, list: set.list, marks });
-  return marks;
-}
-// (the index of the route segment at arc length s, as a projection hint)
-function segAt(route, s) {
-  const cum = route.cum;
-  let lo = 0,
-    hi = cum.length - 1;
-  while (hi - lo > 1) {
-    const m = (lo + hi) >> 1;
-    if (cum[m] <= s) lo = m;
-    else hi = m;
-  }
-  return lo;
-}
-
 // The puddles ahead in the driven car's lane with someone within splash reach (brain/sensors.js): the
 // next one the car must ease round or slow for (`puddle`, or null) and every one within sight (`ahead`), each { id, kind ("puddle" or "pothole", one
 // full of water), s_route (its centre), starts_in_m (front bumper to its near end; negative once in it),
@@ -367,8 +311,8 @@ export function puddlesAhead(world, p, frontS, lane, limit, visible = null) {
       )(new Set(visible))
     : null;
   const ahead = [];
-  sets.forEach((set, which) => {
-    for (const m of marksAlong(set, route, which)) {
+  for (const set of sets) {
+    for (const m of marksAlong(set, route)) {
       const h = m.h;
       if (m.s + h.a < s - 0.5) continue;
       if (m.s - h.a - frontS > see) break;
@@ -422,7 +366,7 @@ export function puddlesAhead(world, p, frontS, lane, limit, visible = null) {
         b: h.b,
       });
     }
-  });
+  }
   ahead.sort((x, y) => x.s_route - y.s_route);
   for (const a of ahead) if (a.detour) a.detour.to = a.detour.back + ease;
   // (the one reported is the next that asks something of the car: one its wheels already miss in the
@@ -479,8 +423,7 @@ export function npcPuddle(world, n, front, base = 0, busy = false, heading = bas
   if (!sets.length || !path?.edges) return null;
   const wb = spec.wheelbase,
     s = path.s;
-  let shift = null,
-    limit = Infinity;
+  const plan = { shift: null, limit: Infinity };
   for (const pe of path.edges) {
     if (pe.sEnd < s - 2) continue;
     if (pe.sStart > front + NPC_LOOK_M) break;
@@ -501,27 +444,27 @@ export function npcPuddle(world, n, front, base = 0, busy = false, heading = bas
           !wheelsCross(heading, h.offset, h, spec, 0.1)
         )
           continue;
-        const ahead = at - h.a - (s + wb);
         if (!splashRisk(world, h, Math.max(0, at - h.a - front) / Math.max(3, n.v)).length) continue;
+        // Unlike npcPothole, puddles need no obstacle check: easing round one is always left, away
+        // from the kerb and parked cars, and stays inside the lane; when it is off the middle of the
+        // lane for anything else (busy), traffic slows instead.
         const room = h.puddle && !busy ? wheelRoom(h.offset, h, h.lane_w, spec) : null;
-        let round = false;
-        if (room !== null && shift === null) {
-          // (over by the time its front wheels are NPC_EASE_M short of it, from where it is now)
-          if (ahead < NPC_EASE_M) {
-            shift = room;
-            round = Math.abs(room - (n.pdShift || 0)) <= (NPC_SHIFT_MPS * Math.max(0, ahead)) / Math.max(1, n.v) + 0.05;
-          } else round = true;
-        } else if (room !== null) round = !wheelsCross(base + shift, h.offset, h, spec, ROOM_MARGIN_M);
-        if (!round) {
-          const mps = splashSpeed(h) * Math.min(1, weather.speed) * NPC_SHARE,
-            from = at - h.a - wb - NPC_EARLY_M;
-          if (at + h.a + 0.5 >= s)
-            limit = Math.min(limit, s >= from ? mps : approachSpeed(mps, from - s, NPC_SLOW_SHARE));
-        }
+        npcEaseOrSlow(plan, h, {
+          at,
+          s,
+          v: n.v,
+          wb,
+          spec,
+          room,
+          now: n.pdShift || 0,
+          base,
+          easeM: NPC_EASE_M,
+          mps: splashSpeed(h) * Math.min(1, weather.speed) * NPC_SHARE,
+        });
       }
     }
   }
-  return shift === null && limit === Infinity ? null : { shift: shift ?? 0, limit };
+  return plan.shift === null && plan.limit === Infinity ? null : { shift: plan.shift ?? 0, limit: plan.limit };
 }
 
 // The puddles (and potholes full of water) a vehicle's tyres are in, with the speed it is going through
