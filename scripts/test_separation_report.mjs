@@ -427,6 +427,11 @@ await test("the committed judgment set matches its counts, the registry and the 
     assert.equal(await buildMain(["--check"]), 0);
     assert.equal(checkDefinition(readJson(SET_FILES["judgment-v2"])).members > 0, true);
     assert.equal(await buildMain(["--id", "judgment-v2", "--check"]), 0);
+    // A sweep of the other set's measure is refused, not dropped.
+    const sweep = join(dir, "flagged-sweep.json");
+    const flagged = { every_s: 1, force_s: 3, horizon_s: 6, track: "open", flagged: true, force_decisions: 1 };
+    writeFileSync(sweep, JSON.stringify({ ...flagged, results: [] }));
+    await assert.rejects(() => buildMain(["--check", "--from", sweep]), /judgment-v1 does not read/);
   } finally {
     console.log = log;
   }

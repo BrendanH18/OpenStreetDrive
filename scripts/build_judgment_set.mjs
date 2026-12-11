@@ -431,6 +431,12 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const source = values.source ?? (values.write || outputs.length ? gitHead() : null);
   const fresh = latitudeFromOutputs(outputs, { source });
+  // (a sweep of a measure the set does not read would be dropped without a word)
+  for (const { path: from, json } of outputs)
+    if (!SET.measures.includes(measureOf(json, from)))
+      throw new Error(
+        `${from} measured ${measureOf(json, from)}, which ${SET.id} does not read (${SET.measures.join(", ")}).`,
+      );
   if (!values.write) {
     const { members, unmeasured } = checkDefinition(current);
     // (fresh counts on --check: compare them with the cached ones, provenance aside)

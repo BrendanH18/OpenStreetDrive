@@ -192,6 +192,14 @@ def check_bench_tools(page, url):
     page.locator("#brain").select_option("rules")
     expect(page.locator("#bench-cost")).to_be_hidden()
     expect(page.locator("#bench-earlier")).to_be_hidden()
+    # (the earlier runs under REPEATED's conditions join the list too: newer committed runs push them out
+    # of the newest 30 it holds)
+    page.evaluate("""async () => {
+      const list = document.querySelector("#compare");
+      const { runs } = await (await fetch("/api/bench/runs?summary=1&driver=rules&before=20261208")).json();
+      const known = new Set((list._runs || []).map((run) => run.name));
+      list._runs = [...(list._runs || []), ...runs.filter((run) => !known.has(run.name))];
+    }""")
     choose(page, "#saved-run", REPEATED)
     expect(page.locator("#bench-earlier")).to_contain_text(
         " saved runs of rules under these conditions", timeout=TIMEOUT_MS
