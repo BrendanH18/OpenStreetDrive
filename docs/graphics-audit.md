@@ -590,12 +590,18 @@ The [map key table](maps.md) resolves the bundled pack IDs. The default audit ca
 the repository's own graphics, map packs and offline drivers.
 
 Run the following **inside the targeted Boat check** described in
-[development](reference/development.md#boat-checks), with the repository's loopback server
-running for the browser command and the same Playwright Chromium setup as
-[the comparison script](../scripts/render_compare.sh). The profile screenshots are rendered
-after measurement at 1080 × 675. They include the UI at this revision.
+[development](reference/development.md#boat-checks). The browser command uses Socket
+Firewall (`sfw`) because `uv run --with` can download Playwright. The first step installs
+the wrapper in the Boat sandbox if it is missing. Use the repository's loopback server
+and the same Playwright Chromium setup as [the comparison script](../scripts/render_compare.sh).
+The profile screenshots are rendered after measurement at 1080 × 675 and include the UI.
 
 ```sh
+set -e
+if ! command -v sfw >/dev/null; then
+  npm install -g sfw
+fi
+
 for pack in data/maps/*.v6.pack.json; do
   key=$(basename "$pack" .v6.pack.json)
   node --experimental-default-type=module scripts/render_inspect.mjs \
