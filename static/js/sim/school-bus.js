@@ -48,7 +48,6 @@ const SAME_WAY = Math.PI / 6;
 
 export const isSchoolBus = (v) => !!v && v.kind === "school_bus";
 export const redsOn = (bus) => isSchoolBus(bus) && bus.school?.lights === "red";
-export const ambersOn = (bus) => isSchoolBus(bus) && bus.school?.lights === "amber";
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const relationFor = (angle) => {
   const rel = Math.abs(wrap(angle));
