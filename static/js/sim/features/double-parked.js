@@ -234,12 +234,12 @@ export default {
   },
   target: {
     at: "parking",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       // a double-parked van with no way round it yet: wait behind it
       const dp = snap.double_parked;
       if (dp?.wait && dp.bumper_to_stop_m > -1) {
         const room = dp.bumper_to_stop_m;
-        const vv = room < 1.0 ? 0 : stopSpeedFor(room - 0.5, decel);
+        const vv = holdSpeed(room, decel);
         const what = dp.truck ? "a garbage truck" : "a double-parked van";
         if (vv < v) {
           v = vv;

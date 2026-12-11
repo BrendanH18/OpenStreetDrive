@@ -129,13 +129,12 @@ export default {
   hazard: { at: "afterRightHook", run: (snap) => (snap.emergency ? "emergency vehicle" : null) },
   target: {
     at: "afterBus",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, holdSpeed }) {
       const ev = snap.emergency;
       if (ev && ev.bumper_to_stop_m !== null) {
         const room = ev.bumper_to_stop_m;
         // (slowing from the start, as gently as it planned to)
-        const ve =
-          room < 1.0 ? 0 : Math.min(ev.max_speed_mps, stopSpeedFor(room - 0.5, Math.min(decel, EV_STOP_DECEL)));
+        const ve = Math.min(ev.max_speed_mps, holdSpeed(room, Math.min(decel, EV_STOP_DECEL)));
         if (ve < v) {
           v = ve;
           reasons.push(`pulling over for the ${ev.kind}`);

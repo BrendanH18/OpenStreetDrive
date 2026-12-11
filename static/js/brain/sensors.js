@@ -1934,7 +1934,7 @@ export function desiredSpeed(snap) {
   for (const cap of TARGET.streetcars) v = cap(snap, v, reasons, targetCtx);
   for (const cap of TARGET.beforeMerge) v = cap(snap, v, reasons, targetCtx);
   for (const cap of TARGET.beforeParking) v = cap(snap, v, reasons, targetCtx);
-  for (const cap of TARGET.parking) v = cap(snap, v, reasons, { decel, stopSpeedFor });
+  for (const cap of TARGET.parking) v = cap(snap, v, reasons, targetCtx);
   // a signal it could not clear for traffic past the junction: wait at the line
   const jb = snap.junction_box;
   if (jb) {
@@ -1954,7 +1954,7 @@ export function desiredSpeed(snap) {
     }
   }
   // (a space to park in at the destination, say: sim/features/destination-parking.js)
-  for (const cap of TARGET.destination) v = cap(snap, v, reasons, { decel, stopSpeedFor });
+  for (const cap of TARGET.destination) v = cap(snap, v, reasons, targetCtx);
   if (snap.nav && snap.nav.turn_round_in_m !== undefined) {
     const vr = stopSpeedFor(Math.max(0, snap.nav.turn_round_in_m), decel);
     if (vr < v) {

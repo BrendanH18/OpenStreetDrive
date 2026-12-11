@@ -304,15 +304,11 @@ export default {
   // A streetcar with its doors open: stop behind them; slowing for its stop, slow down, ready to.
   target: {
     at: "streetcars",
-    run(snap, v, reasons, { decel, stopSpeedFor }) {
+    run(snap, v, reasons, { decel, stopSpeedFor, holdSpeed }) {
       const sc = snap.streetcar;
       if (sc) {
         const room = sc.bumper_to_stop_m;
-        const vs = sc.doors
-          ? room < 1.0
-            ? 0
-            : stopSpeedFor(room - 0.5, decel)
-          : Math.max(AMBER_MIN_MPS, stopSpeedFor(room, decel));
+        const vs = sc.doors ? holdSpeed(room, decel) : Math.max(AMBER_MIN_MPS, stopSpeedFor(room, decel));
         if (vs < v) {
           v = vs;
           reasons.push(sc.doors ? "streetcar stopped, doors open" : "streetcar stopping");
