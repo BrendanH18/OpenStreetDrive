@@ -107,6 +107,9 @@ What the numbers say, and why:
   the method counts only as emergency-brake room. To measure what the open track leaves a
   driver, `driver_latitude.mjs` would have to force the flagged candidates as well. A set built
   on that measure would be `judgment-v2`, and it would likely include `blind-left` and `flagger`.
+  *Built later the same day* ([record](judgment-v2-2026-12-10.md)). Forced at one decision, a
+  flagged manoeuvre leaves room to fail in `snow-stop`, `scramble`, `on-your-bumper` and
+  `bridges-freeze-first`, but not in `blind-left` or `flagger`, where it takes several lapses.
   Timeouts (`flagger`, `after-midnight`) also need horizons longer than six seconds.
 - **More members.** With three arena members, one drive decides a pass-count gap. The
   two compound drives and the five hard city legs are the seven members that runs can add now.
