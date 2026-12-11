@@ -42,7 +42,11 @@ test("captures every authored recipe and reconciles both frozen rosters", (conte
     );
   }
   assert.equal(byId.get("rush-hour").kind, "compound");
-  assert.equal(byId.get("rush-hour").publications.length, 0);
+  // (Rules' open-track pilot of the compound drives, 10 December, is the only published run of them)
+  assert.deepEqual(
+    byId.get("rush-hour").publications.map(({ driver, track }) => [driver, track]),
+    [["rules", "open"]],
+  );
   assert.equal(byId.get("first-snow").kind, "compound");
   assert.equal(byId.get("road-test-toronto").kind, "road-test");
   assert.ok(byId.get("road-test-toronto").recipe.projection.placement.roadTest.space.b > 0);
