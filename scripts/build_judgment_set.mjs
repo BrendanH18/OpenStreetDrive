@@ -43,11 +43,12 @@ export const SET_FILES = Object.freeze({
 // driver_latitude.mjs's defaults, which the cached counts were taken with.
 export const LATITUDE_METHOD = Object.freeze({ every_s: 1, force_s: 3, horizon_s: 6 });
 // What a latitude sweep measured: the guarded track, the open track as Rules sees it (the unflagged
-// manoeuvres only), or the open track with its flagged manoeuvres forced too (--flagged).
+// manoeuvres only), or the open track with its flagged manoeuvres forced too (--flagged), each
+// alternative at one decision only (--force-decisions 1: a single lapse, then Rules).
 const MEASURES = Object.freeze({
   guarded: { track: "guarded", flagged: false },
   open: { track: "open", flagged: false },
-  open_flagged: { track: "open", flagged: true },
+  open_flagged: { track: "open", flagged: true, force_decisions: 1 },
 });
 // The rule of each judgment set. `measure` is what membership is read from, `measures` what is cached.
 export const SETS = Object.freeze({
@@ -130,7 +131,12 @@ export function measureOf(json, path = "output") {
   if (!["guarded", "open"].includes(track)) throw new Error(`${path}: unknown track ${track}.`);
   if (json.flagged && track !== "open")
     throw new Error(`${path}: flagged manoeuvres are only offered on the open track.`);
-  return json.flagged ? "open_flagged" : track;
+  const measure = json.flagged ? "open_flagged" : track;
+  if (json.force_decisions !== MEASURES[measure].force_decisions)
+    throw new Error(
+      `${path}: latitude force_decisions ${json.force_decisions} differs from ${MEASURES[measure].force_decisions}.`,
+    );
+  return measure;
 }
 
 // The cache entries from driver_latitude.mjs --json outputs: { id: { guarded?, open? } }, each with
@@ -260,11 +266,13 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
     track: SET.track,
     rule: {
       latitude_track: SET.track,
-      ...(MEASURES[SET.measure].flagged ? { latitude_flagged: true } : {}),
+      ...(MEASURES[SET.measure].flagged
+        ? { latitude_flagged: true, force_decisions: MEASURES[SET.measure].force_decisions }
+        : {}),
       [`min_${SET.room}`]: min,
       ...LATITUDE_METHOD,
       latitude_note: MEASURES[SET.measure].flagged
-        ? "driver_latitude.mjs --flagged forces the flagged manoeuvres the open track offers a driver as well as the unflagged ones Rules chooses among; driver_room_to_fail counts the sampled decisions where a manoeuvre other than the emergency brake, flagged or not, leads to a failure within the horizon."
+        ? "driver_latitude.mjs --flagged --force-decisions 1 forces the flagged manoeuvres the open track offers a driver as well as the unflagged ones Rules chooses among, each at one decision only before Rules takes over again; driver_room_to_fail counts the sampled decisions where one such choice of a manoeuvre other than the emergency brake, flagged or not, leads to a failure within the horizon. Forced at every decision for 3 s instead, a flagged manoeuvre fails in 47 of the 64 authored drives, which separates nothing."
         : "driver_latitude.mjs forces only the manoeuvres Rules chooses among, the unflagged ones, so its open-track counts equal the guarded ones; flagged manoeuvres are not measured.",
       compound: "every compound drive in COMPOUND_DRIVES",
       hard_city: slice,
@@ -298,7 +306,7 @@ async function runLatitude(tasks, { port, jobs }) {
         const { track, flagged } = MEASURES[measure];
         const json = join(dir, `${measure}-${id}.json`);
         const args = ["--experimental-default-type=module", script, "--port", port, "--only", id, "--track", track];
-        if (flagged) args.push("--flagged");
+        if (flagged) args.push("--flagged", "--force-decisions", String(MEASURES[measure].force_decisions));
         const status = await new Promise((resolve) => {
           const child = spawn(process.execPath, [...args, "--json", json, "--quiet"], { stdio: "ignore" });
           child.on("exit", resolve);
