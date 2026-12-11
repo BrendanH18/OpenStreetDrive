@@ -27,6 +27,16 @@ export const isTrack = (value) => value === "guarded" || value === "open";
 export const isArenaSet = (value) => ["all", "challenges", "road-tests", "compound"].includes(value);
 export const isDateTime = (value) => typeof value === "string" && Number.isFinite(Date.parse(value));
 
+export const AUTHORED_DRIVE_FIELDS = ["map", "seed", "version", "weather", "time"];
+// The first of `fields` where a recorded Arena result differs from its authored drive, or null. Map
+// and seed always count; other fields only when the drive sets them, unless `strict`.
+export const authoredDriveMismatch = (result, authored, { fields = AUTHORED_DRIVE_FIELDS, strict = false } = {}) =>
+  fields.find(
+    (field) =>
+      (strict || field === "map" || field === "seed" || authored[field] !== undefined) &&
+      result[field] !== authored[field],
+  ) ?? null;
+
 export function readArtifactBytes(path, max = MAX_ARTIFACT_BYTES) {
   let fd;
   try {

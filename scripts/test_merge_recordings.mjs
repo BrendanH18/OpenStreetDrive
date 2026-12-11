@@ -8,9 +8,37 @@ import path from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import suiteV5 from "../data/suites/v5.json" with { type: "json" };
 import { setRecordingSuiteVersion } from "../static/js/bench/suite-version.js";
+import { authoredDriveMismatch } from "./recording_artifacts.mjs";
 globalThis.document = { querySelector: () => null };
 const { ModelRecording } = await import("../static/js/brain/recording.js");
 const { benchRouteFingerprint } = await import("./run_manifest.mjs");
+
+const authoredValues = { map: "kitsilano", seed: 42 };
+assert.equal(authoredDriveMismatch({ map: "kitsilano", seed: 42 }, authoredValues), null);
+assert.equal(authoredDriveMismatch({ map: "toronto", seed: 42 }, authoredValues), "map");
+assert.equal(authoredDriveMismatch({ map: "kitsilano", seed: 43 }, authoredValues), "seed");
+assert.equal(
+  authoredDriveMismatch({ map: "kitsilano", seed: 42, version: 1, weather: "rain", time: 12 }, authoredValues),
+  null,
+);
+assert.equal(
+  authoredDriveMismatch({ map: "kitsilano", seed: 42, weather: "rain" }, { ...authoredValues, weather: "fog" }),
+  "weather",
+);
+assert.equal(authoredDriveMismatch({ map: "kitsilano", seed: 42, time: 12 }, { ...authoredValues, time: 10 }), "time");
+assert.equal(
+  authoredDriveMismatch({ map: "kitsilano", seed: 42, version: 1 }, authoredValues, { strict: true }),
+  "version",
+);
+assert.equal(
+  authoredDriveMismatch(
+    { map: "kitsilano", seed: 42, version: 1, weather: "rain" },
+    { ...authoredValues, weather: "fog" },
+    { fields: ["map", "seed", "version"] },
+  ),
+  null,
+);
+assert.equal(authoredDriveMismatch({ map: "toronto", seed: 43 }, authoredValues, { fields: ["seed", "map"] }), "seed");
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-recordings-"));
 const header = (ids, extra = {}) => ({
