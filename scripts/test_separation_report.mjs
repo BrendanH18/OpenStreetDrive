@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { RECORDING_FORMAT } from "../static/js/brain/recording.js";
+import { canonicalJson, RECORDING_FORMAT } from "../static/js/brain/recording.js";
 import {
   authoredDrives,
   buildDefinition,
@@ -412,6 +412,13 @@ await test("judgment-v2 admits drives where a flagged or unflagged manoeuvre fai
   assert.equal(def.arena.drives["snow-stop"].reason, "ordinary room to fail");
   assert.equal(def.latitude.totals.challenge.open_flagged.drives_with_driver_room, 2);
   assert.equal(checkDefinition(def).members, 2 + compound.length);
+  // (judgment-v3 is v2's rule measured again: the same cache gives the same members, rule and counts)
+  const v3 = buildDefinition({ latitude: cache, sourceCommit: SHA, id: "judgment-v3" });
+  assert.equal(v3.id, "judgment-v3");
+  assert.equal(v3.about.startsWith(def.about), true);
+  assert.equal(v3.about.includes("#212"), true);
+  assert.equal(canonicalJson({ ...v3, id: def.id, about: def.about }), canonicalJson(def));
+  assert.equal(checkDefinition(v3).members, 2 + compound.length);
   // (v1's rule reads only the counts taken without --flagged, so this cache leaves it unmeasured)
   assert.throws(() => buildDefinition({ latitude: cache, sourceCommit: SHA }), /No open-track latitude counts/);
   assert.throws(() => buildDefinition({ latitude: cache, sourceCommit: SHA, id: "judgment-v9" }), /Unknown/);
@@ -427,6 +434,8 @@ await test("the committed judgment set matches its counts, the registry and the 
     assert.equal(await buildMain(["--check"]), 0);
     assert.equal(checkDefinition(readJson(SET_FILES["judgment-v2"])).members > 0, true);
     assert.equal(await buildMain(["--id", "judgment-v2", "--check"]), 0);
+    assert.equal(checkDefinition(readJson(SET_FILES["judgment-v3"])).members > 0, true);
+    assert.equal(await buildMain(["--id", "judgment-v3", "--check"]), 0);
     // A sweep of the other set's measure is refused, not dropped.
     const sweep = join(dir, "flagged-sweep.json");
     const flagged = { every_s: 1, force_s: 3, horizon_s: 6, track: "open", flagged: true, force_decisions: 1 };
