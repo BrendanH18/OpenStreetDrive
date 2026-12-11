@@ -67,7 +67,7 @@ existing `pedCross`. The pedestrian is taken to walk on at their present velocit
 crossing at its far end. The rejection is the existing `fails_to_yield_to_pedestrian`: no new
 reason, no new wording, and the open track flags it as before.
 
-The test itself moved into three exports of `static/js/sim/world.js` that the audit and the forward
+The test itself moved into four exports of `static/js/sim/world.js` that the audit and the forward
 sims share: `crossingSweep` (where a front bumper crosses a crossing in one step), `alongCrossing`
 and the constants `CROSSWALK_YIELD_M` (3.0) and `CROSSWALK_YIELD_MPS` (0.3). `auditCrosswalks` calls
 them with the arithmetic it had, so the audit counts exactly what it counted.
