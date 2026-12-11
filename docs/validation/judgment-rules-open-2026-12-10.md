@@ -48,8 +48,7 @@ committed.
 Scores are display scores from `bench/scores.js` (v1). The arena report is published as an
 open-track pilot row, and the five benchmark reports are published as custom-suite rows.
 `scripts/build_results.py` adds all six to [`data/results.json`](../../data/results.json). The
-README results block is unchanged. In `rush-hour`, Rules braked hard four times with the tailgater
-behind. None of those brakes was an emergency-brake intervention, and the drive passed. The two
+README results block is unchanged. In `rush-hour`, Rules braked hard four times. None of those brakes was an emergency-brake intervention, and the drive passed. The two
 emergency brakes on `dawn-junction` occurred on the guarded track as well.
 
 ## Generated report
