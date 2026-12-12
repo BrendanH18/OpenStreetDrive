@@ -3,7 +3,7 @@ import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
-const { actorTime, advanceRotation, flashPhase, followAnimation, readBrakeLevel, resetActorMotion } = await import(
+const { actorTime, advanceRotation, flashPhase, followAnimation, resetActorMotion, vehicleBrakeLevel } = await import(
   "../static/js/render/actor-motion.js"
 );
 const { createBusMesh, syncBus } = await import("../static/js/render/bus.js");
@@ -47,14 +47,51 @@ test("rotation stays bounded, respects reverse, and holds at bad time or speed s
   approx(flashPhase(0.7, 0.8), 0.875);
 });
 
-test("brakes distinguish slowing in reverse from starting to reverse", () => {
+test("speed-only poses distinguish slowing in reverse from starting to reverse", () => {
   const state = { prevV: null, brakeLevel: 0 };
-  assert.equal(readBrakeLevel(state, -8, 0.2), 0);
-  assert.equal(readBrakeLevel(state, -6, 0.2), 1);
-  assert.equal(readBrakeLevel(state, -9, 0.2), 0);
-  assert.equal(readBrakeLevel(state, 0, 0.1), 1);
-  assert.equal(readBrakeLevel(state, Number.NaN, 0.1), 1);
-  assert.equal(readBrakeLevel(state, 2, 0), 1);
+  const level = (v, dt) => vehicleBrakeLevel(state, { v }, dt, false);
+  assert.equal(level(-8, 0.2), 0);
+  assert.equal(level(-6, 0.2), 1);
+  assert.equal(level(-9, 0.2), 0);
+  assert.equal(level(0, 0.1), 1);
+  assert.equal(level(Number.NaN, 0.1), 1);
+  assert.equal(level(2, 0), 1);
+});
+
+test("live brake lamps reach the HUD cue threshold even when frames outnumber physics ticks", () => {
+  const car = createCarMesh();
+  addHeadlights(car);
+  const u = car.userData;
+  for (const hz of [60, 144, 180, 240]) {
+    for (const sign of [1, -1]) {
+      resetActorMotion(car);
+      syncCar(car, { ...pose, v: sign * 6, ax: 0 }, 0);
+      assert.equal(u.brakeLevel, 0);
+      for (let frame = 1; frame <= hz / 2; frame++) {
+        const tick = Math.floor((frame * 60) / hz);
+        const v = sign * (6 - (3 * tick) / 60);
+        syncCar(car, { ...pose, v, ax: tick ? -3 * sign : 0 }, 1 / hz, frame / hz);
+        if (frame >= hz / 10) assert.ok(u.brakeLevel > 0.45, `${hz} Hz, frame ${frame}, v=${v}`);
+      }
+      const held = u.brakeLevel;
+      syncCar(car, { ...pose, v: sign * 4.5, ax: 0 }, 0);
+      assert.equal(u.brakeLevel, held);
+      syncCar(car, { ...pose, v: sign * 4.5, ax: 0 }, 1 / hz);
+      assert.ok(u.brakeLevel > 0 && u.brakeLevel < held, "the live lamp fades on release");
+    }
+  }
+});
+
+test("the train's lower brake threshold holds between physics ticks", () => {
+  const train = createTrainMesh(pose.id);
+  syncTrain(train, { ...pose, ax: 0 });
+  const braking = { ...pose, v: pose.v - 0.5 / 60, ax: -0.5 };
+  let previous = train.userData.brake.emissiveIntensity;
+  for (let frame = 0; frame < 3; frame++) {
+    syncTrain(train, braking, 1 / 180);
+    assert.ok(train.userData.brake.emissiveIntensity > previous);
+    previous = train.userData.brake.emissiveIntensity;
+  }
 });
 
 test("a seek restores the driven car's lamps and load, and holding a checkpoint never pulses them", () => {
@@ -81,7 +118,7 @@ test("a seek restores the driven car's lamps and load, and holding a checkpoint 
     }
   }
   syncCar(mesh, { ...pose, v: 8 }, 0.1);
-  assert.equal(u.brakeLevel, 0, "a live frame uses speed again");
+  assert.equal(u.brakeLevel, 0, "a live pose without acceleration falls back to speed");
 });
 
 const models = [

@@ -78,26 +78,18 @@ export function followAnimation(current, target, dt, rate) {
 const BRAKE_THRESHOLD = 0.6;
 const stopped = (speed) => Math.abs(speed) < 0.15;
 
-// Speed is held between replay checkpoints. Differencing it at display
-// rate gives a flash at each checkpoint, and no light at all after a seek.
-// Use the saved longitudinal acceleration, including when reversing.
+// Speed holds between physics ticks and between replay checkpoints. Use
+// signed acceleration so extra display frames don't look like coasting.
 export function vehicleBrakeLevel(actor, { v, ax }, dt, replay, threshold = BRAKE_THRESHOLD) {
-  if (!replay || !Number.isFinite(v)) return readBrakeLevel(actor, v, dt, threshold);
+  if (!Number.isFinite(v)) return actor.brakeLevel;
+  const snap = replay || actor.prevV == null;
+  if (!snap && !animationTime(dt)) return actor.brakeLevel;
+  const slowing = Number.isFinite(ax)
+    ? -Math.sign(v) * ax > threshold
+    : !snap && (Math.abs(actor.prevV) - Math.abs(v)) / dt > threshold;
+  const target = Number(stopped(v) || slowing);
+  actor.brakeLevel = snap ? target : followAnimation(actor.brakeLevel, target, dt, 12);
   actor.prevV = v;
-  actor.brakeLevel = Number(stopped(v) || -Math.sign(v) * ax > threshold);
-  return actor.brakeLevel;
-}
-
-export function readBrakeLevel(actor, speed, dt, threshold = BRAKE_THRESHOLD) {
-  if (!Number.isFinite(speed)) return actor.brakeLevel;
-  if (actor.prevV == null) {
-    actor.prevV = speed;
-    actor.brakeLevel = Number(stopped(speed));
-  } else if (animationTime(dt)) {
-    const slowing = (Math.abs(actor.prevV) - Math.abs(speed)) / dt > threshold;
-    actor.brakeLevel = followAnimation(actor.brakeLevel, Number(stopped(speed) || slowing), dt, 12);
-    actor.prevV = speed;
-  }
   return actor.brakeLevel;
 }
 

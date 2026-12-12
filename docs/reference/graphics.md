@@ -200,8 +200,10 @@ together in rain and snow.
 [Rear bodywork](../../static/js/render/car-fascia.js) gives each style a different set
 of lamp outlines, a shaped bumper and an inset for the plate. The driver gets a fictional
 mountain plate that lights up at night. The centre stop lamp on both the driver and moving traffic stays dark
-under the position lights. In a replay the lamp follows the saved longitudinal
-acceleration, including when the driver is backing up.
+under the position lights. The brake lamps follow signed longitudinal acceleration,
+including when backing up. In a live drive the lamps stay lit across the display
+frames between physics ticks and fade out on release. Replay shows the recorded state
+immediately at each checkpoint.
 
 The garage models have a full cabin behind the glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and

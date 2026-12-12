@@ -6,6 +6,7 @@
     "static/index.html": "d2ea8b5ed9bafdb250619578a9ff5fb1c8fce5b4"
   },
   "current": {
+    "revision": "0c408bf0bee9c1d23d8ff5d771487b89f461d6e8",
     "static/js": "976526360d1706a114c5fe0ecbeda278453a459d",
     "static/css": "572a4b6afde52e5bab6f88b3df1bc93eb4b38ad6",
     "static/tests": "8c9f4f48d5a7ad63c08c246c82c729459864331d",
@@ -21,6 +22,6 @@
     "scripts/test_browser_pages.py": "98d995eecb02ad0783a2d1895eb6b6b1343e1e85",
     "scripts/test_500_input-a11y_browser.py": "ba157cfc820240a67c16f686b329390106a957d7"
   },
-  "verification": "Git object IDs in the graphics checkout. From a commit containing these changes, use git rev-parse HEAD:path for a file blob or a directory tree. The JavaScript tree includes the renderer, app, driving model and UI. The identifiers omit validation outputs.",
-  "scope": "Current refers to the final renderer, UI and capture tools. The motion clips, browser matrices, profiles and replay comparison use the listed application source. The welcome preview photo was subsequently refreshed from the recorded dry crossing. The comparison method and earlier art studies are identified separately in README.md."
+  "verification": "Use git rev-parse <revision>:<path> for each file or directory at the revision in its section. To retrieve the pre-fix revision after the squash merge, run git fetch origin refs/pull/216/head. The JavaScript tree includes the renderer, app, driving model and UI. The identifiers omit validation outputs.",
+  "scope": "Current identifies the renderer, UI and capture tools before the live brake lamp correction for fast displays. The motion clips, browser matrices, profiles and replay comparison use the listed application source. The welcome preview photo was subsequently refreshed from the recorded dry crossing. The comparison method and earlier art studies are identified separately in README.md."
 }

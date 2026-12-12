@@ -37,7 +37,9 @@ The [source record](source.json) identifies the JavaScript, styles, page, tests,
 vendor code and capture tools by Git object ID. The profiles, driving videos,
 browser matrices and replay checks use those application sources. The welcome
 photograph was refreshed from the new daylight drive. Earlier art studies and
-experiments below record the intermediate changes they tested.
+experiments below record the intermediate changes they tested. These captures precede
+the live brake lamp correction for fast displays. The [motion check](../../../scripts/test_5k_render-actors_motion.mjs)
+checks the lamp against the **Braking** cue's activation threshold at 60, 144, 180 and 240 Hz.
 
 The [captured pose](still.json) matched exactly on the two revisions, including the lens,
 the pedestrian's position and stride phase and the driver's choice. These two stills use
