@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 const THREE = await import("three");
 const { SignalBatch, signalGlowMaterial, signalLensMaterial } = await import("../static/js/render/signal-lamps.js");
 const { chunkLOD } = await import("../static/js/render/lod.js");
-const { buildSurroundings, haze, isWater, tintSurroundings } = await import("../static/js/render/surroundings.js");
+const { buildSurroundings, haze, isWater, tintSurroundings, CHUNK } = await import(
+  "../static/js/render/surroundings.js"
+);
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { buildTrees } = await import("../static/js/render/trees.js");
 
@@ -129,6 +131,28 @@ for (const o of once.children.filter((c) => c.name === "Surrounding buildings"))
   }
 }
 assert.equal(inside, 0);
+// A camera at a map edge needs the original crowns near the road and the
+// same height at the cheaper tree line. Each instance, including overhang,
+// must fit its culling bounds even in the far corner of a cell.
+const crownFaces = new Map();
+const extent = new THREE.Box3();
+for (const o of once.children.filter((obj) => obj.isInstancedMesh)) {
+  if (o.name === "Surrounding trees" || o.name === "Distant trees") {
+    crownFaces.set(o.name, o.geometry.getAttribute("position").count / 3);
+    assert.ok(Math.abs(o.geometry.boundingBox.max.y - 1) < 1e-5);
+    assert.ok(Math.abs(o.geometry.boundingBox.min.y + 1) < 1e-5);
+  }
+  assert.ok(o.boundingSphere.radius < CHUNK * 0.8);
+  for (let i = 0; i < o.count; i++) {
+    o.getMatrixAt(i, m);
+    extent.copy(o.geometry.boundingBox).applyMatrix4(m);
+    assert.ok(o.boundingBox.containsBox(extent));
+    p.setFromMatrixPosition(m);
+    if (o.name === "Distant trees") assert.ok(Math.max(Math.abs(p.x), Math.abs(p.z)) >= 440);
+  }
+}
+assert.equal(crownFaces.get("Surrounding trees"), 80);
+assert.equal(crownFaces.get("Distant trees"), 20);
 
 // 9. Purple-leaf plums keep their colour among the green street trees.
 const fixture = {};

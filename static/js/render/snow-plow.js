@@ -245,13 +245,13 @@ export function createPlowMesh(vehicle) {
   return g;
 }
 
-export function syncPlow(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncPlow(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   if (!mesh) return;
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
   syncHeadMaterial(u.head, lightsOn);
-  syncBrakeMaterial(u, vehicle.v, dt, lightsOn);
+  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
   rollWheels(u, vehicle, dt, TIRE);
   syncBodySway(u, u.body, vehicle, dt, { pitchPer: 0.0025, rollPer: 0.005, pivot: [u.wheelbase / 2, 1.1] });
   const phase = flashPhase(t, FLASH_S, u.phase),

@@ -37,11 +37,7 @@
 .touch-button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
 .touch-pedal.active { box-shadow: inset 0 -3px currentColor; }
 
-@media (max-width: 760px) and (max-height: 460px) {
-  body.touch-driving { --touch-h: 166px; }
-}
 @media (max-width: 340px) {
-  body.touch-driving { --touch-h: 216px; }
   .touch-pedals { gap: 6px; }
   .touch-pedal { width: 54px; }
 }
@@ -145,6 +141,9 @@ body.photo-mode .sound-captions { display: none; }
 /* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. */
 body.ui-scaled :is(.hud-column, .keys-help, .settings-sheet, .drawer, .photo-panel, .sound-captions, .badge, .cluster) { zoom: var(--ui-scale, 1); }
 
+/* Notices docked under guidance inherit the column's scale. */
+body.ui-scaled .hud-column .badge { zoom: 1; }
+
 /* Wider text spacing (WCAG 1.4.12). */
 body.text-spacing :is(.hud, .keys-help, .settings-sheet, .drawer, .photo-panel, dialog) { letter-spacing: 0.12em; word-spacing: 0.16em; line-height: 1.5; }
 
@@ -190,15 +189,36 @@ body.reduce-motion .flash { background: radial-gradient(circle, transparent 55%,
 
 /* Touch controls: size, opacity and the optional actions row (ui/touch.js). */
 .touch-controls > * { opacity: var(--touch-opacity, 1); }
-.touch-buttons.touch-actions-hidden > .touch-button:not([aria-label="Hold hard brake"]) { display: none; }
-body.touch-driving.touch-large { --touch-h: 176px; }
+.touch-actions-hidden .touch-button:not([aria-label="Hold hard brake"]) { display: none; }
+@media (min-width: 761px) {
+  body.touch-driving.touch-large { --touch-h: 176px; }
+  body.touch-driving.touch-compact { --touch-h: 116px; }
+}
 body.touch-large .touch-steer { height: 132px; }
 body.touch-large .touch-pedal { width: 92px; height: 116px; }
 body.touch-large .touch-throttle { height: 140px; }
-body.touch-driving.touch-compact { --touch-h: 116px; }
 body.touch-compact .touch-steer { height: 82px; }
 body.touch-compact .touch-pedal { width: 60px; height: 74px; }
 body.touch-compact .touch-throttle { height: 88px; }
+/* Reserve both button rows on phones. A wrapped hard brake must never push
+   steering and pedals below the viewport, including with the pedals on the left. */
+@media (max-width: 760px) {
+  body.touch-driving {
+    --pedal-row: 100px; --actions-h: 36px;
+    --touch-h: calc(var(--pedal-row) + var(--actions-h) + 30px + env(safe-area-inset-bottom, 0px));
+  }
+  body.touch-driving.touch-large { --pedal-row: 140px; }
+  body.touch-driving.touch-compact { --pedal-row: 88px; }
+  .touch-button { height: 36px; padding: 0 4px; }
+}
+@media (max-width: 760px) and (max-height: 460px) { body.touch-driving { --pedal-row: 80px; } }
+@media (max-width: 540px) {
+  body.touch-driving { --actions-h: 78px; }
+  .touch-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .touch-button { line-height: 1.1; }
+  body.touch-actions-hidden { --actions-h: 36px; }
+  .touch-actions-hidden .touch-button { grid-column: 1 / -1; }
+}
 /* Analog pedals show how far they are pressed. */
 .touch-pedal { background-image: linear-gradient(to top, var(--fill-strong) calc(var(--pedal, 0) * 100%), transparent 0); }
 

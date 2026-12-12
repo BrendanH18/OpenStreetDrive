@@ -40,7 +40,7 @@ registry: import the new module there and add it to `MODULES` in lab order;
    | Field | Meaning |
    |---|---|
    | `id` | Stable kebab-case id, used in links (`?challenge=<id>`), saved progress and arena history. Never reuse or rename one. |
-   | `title`, `icon`, `difficulty`, `description`, `lesson` | What the picker and the debrief show. The lesson says what the driver should have done. |
+   | `title`, `icon`, `difficulty`, `description`, `lesson` | What the picker and the debrief show. The lesson says what the driver should have done. Add one action of up to 40 characters to [CHALLENGE_CUES](../static/js/ui/challenge-cues.js) under the same id for the collapsed driving HUD. |
    | `map`, `weather`, `time`, `seed` | The conditions. Seeds are unique; recent challenges use `<n>042`. |
    | `hazard` | The kind of challenge: `challengeScenario` dispatches on it. |
    | `street` | The street the site is looked for on, so the challenge stays put if the map gains sites elsewhere. |

@@ -91,6 +91,15 @@ class ProfileHelpers(unittest.TestCase):
         self.assertEqual(table[4].split(" | ")[2], "200 (-153)")
         self.assertEqual(rp.markdown_table([]).count("\n"), 2, "just the head")
 
+    def test_camera_mismatch(self):
+        base = record("base", where={"camera": {"eye": [25, 4, 10]}})
+        head = record("head", draws=512, where={"camera": {"eye": [25, 4, 8]}})
+        self.assertIn("camera mismatch", rp.delta_lines(base, head)[0])
+        self.assertEqual(len(rp.delta_lines(base, head)), 1)
+        self.assertEqual(rp.regressions([base, head], 1), [])
+        self.assertEqual(rp.markdown_table([base, head]).splitlines()[-1].split(" | ")[2], "512")
+        self.assertIn("camera mismatch", rp.delta_lines(record("legacy"), head)[0])
+
     def test_delta_lines(self):
         base = record("base", draws=353, total_bytes=100 * 1024 * 1024)
         head = record(
@@ -138,6 +147,26 @@ class Printout(unittest.TestCase):
         varying["profile"]["draw_calls_range"] = [241, 250]
         self.assertIn("250 draws (241-250)", rp.summary(varying))
         self.assertIn("250 draws", rp.summary(record("base", draws=250)), "older records have no range")
+
+    def test_cycle_mean_for_deltas_and_peak_for_budgets(self):
+        # The last frame alone would miss the regression and the shadow spike.
+        base = record("base", draws=220)
+        head = record("head", draws=200)
+        head["profile"].update(
+            draw_calls_mean=240,
+            draw_calls_range=[200, 280],
+            triangles_mean=235_000,
+            samples=[
+                {"passes": {"main": {"draws": 200}, "shadow": {"draws": 80}}},
+                {"passes": {"main": {"draws": 200}}},
+            ],
+        )
+        self.assertEqual(rp.peak_count(head, "draw_calls"), 280)
+        self.assertEqual(len(rp.regressions([base, head], 5)), 1)
+        self.assertIn("head 235,000", rp.delta_lines(base, head)[1])
+        self.assertIn("shadow 60 -> 40", rp.delta_lines(base, head)[2])
+        self.assertEqual(len(rp.over_pass_budgets([head], "head", [("shadow", 79)])), 1)
+        self.assertFalse(rp.over_pass_budgets([head], "head", [("shadow", 80)]))
 
     def test_largest_textures(self):
         rec = record("head", total_bytes=1)

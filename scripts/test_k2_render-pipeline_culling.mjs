@@ -180,7 +180,12 @@ scene.remove(farParent);
 const distantOpaque = box(2, 0, 1, -400);
 const distantGlass = box(2, 0, 0, -400);
 distantGlass.material.transparent = true;
-distantOpaque.add(distantGlass);
+const closeChild = box(2, 0, 0, 370);
+const closeGlass = box(2, 0, 0, 365);
+closeGlass.material.transparent = true;
+const nested = box(2, 0, 0, 1);
+closeGlass.add(nested);
+distantOpaque.add(distantGlass, closeChild, closeGlass);
 scene.add(distantOpaque);
 scene.updateMatrixWorld(true);
 let hiddenDuringRender;
@@ -190,11 +195,30 @@ const captureRenderer = {
   clear() {},
   render() {
     hiddenDuringRender = [...post.prepassHidden];
+    const visible = [];
+    scene.traverseVisible((o) => {
+      if (o.layers.test(camera.layers)) visible.push(o);
+    });
+    assert.ok(visible.includes(closeChild) && visible.includes(nested), "near children still supply depth");
+    assert.ok(!visible.includes(distantOpaque) && !visible.includes(closeGlass), "hidden parents stay out");
   },
 };
 post.depthPrepass(captureRenderer);
 assert.equal(hiddenDuringRender.includes(distantGlass), false);
 assert.equal(distantOpaque.visible && distantGlass.visible, true);
+assert.equal(distantOpaque.layers.mask, 1);
+assert.equal(closeGlass.layers.mask, 1);
+const broken = box(2, 0, 0, -5);
+broken.geometry = new THREE.BoxGeometry();
+broken.geometry.computeBoundingSphere = () => {
+  throw new Error("bad bounds");
+};
+scene.add(broken);
+assert.throws(() => post.depthPrepass(captureRenderer), /bad bounds/);
+assert.equal(distantOpaque.layers.mask, 1);
+assert.equal(post.prepassCulled.length + post.prepassSwapped.length + post.prepassHidden.length, 0);
+assert.ok(distantGlass.visible && closeGlass.visible && nested.visible);
+scene.remove(broken);
 scene.remove(distantOpaque);
 
 console.log("Pass culling checks passed.");

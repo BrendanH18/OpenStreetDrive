@@ -1,0 +1,93 @@
+{
+  "weather": "snow",
+  "split": 63,
+  "peak": 0.6052462593875287,
+  "start": {
+    "time": 29.33333333333295,
+    "heading": 0.12434297724403424,
+    "x": 338.8984374563767,
+    "y": -114.710194778948,
+    "speed": 3.0741471037421606,
+    "alpha": 0,
+    "playing": false,
+    "laid": 47,
+    "count": 282,
+    "marks": true,
+    "puffs": true,
+    "weather": "snow",
+    "skids": 0
+  },
+  "turn": {
+    "time": 32.666666666666096,
+    "heading": 1.4630476034499063,
+    "x": 332.94503213705576,
+    "y": -119.51877475043895,
+    "speed": 2.4688673969060657,
+    "alpha": 0,
+    "playing": false,
+    "laid": 106,
+    "count": 636,
+    "marks": true,
+    "puffs": true,
+    "weather": "snow",
+    "skids": 0
+  },
+  "temp": {
+    "time": 32.666666666666096,
+    "heading": 1.4630476034499063,
+    "x": 332.94503213705576,
+    "y": -119.51877475043895,
+    "speed": 2.4688673969060657,
+    "alpha": 0,
+    "playing": false,
+    "laid": 106,
+    "count": 636,
+    "marks": false,
+    "puffs": false,
+    "weather": "snow",
+    "skids": 0
+  },
+  "restore": {
+    "time": 32.666666666666096,
+    "heading": 1.4630476034499063,
+    "x": 332.94503213705576,
+    "y": -119.51877475043895,
+    "speed": 2.4688673969060657,
+    "alpha": 0,
+    "playing": false,
+    "laid": 106,
+    "count": 636,
+    "marks": true,
+    "puffs": true,
+    "weather": "snow",
+    "skids": 0
+  },
+  "eye": [
+    335.92173479671624,
+    17,
+    117.11448476469347
+  ],
+  "pixels": {
+    "width": 1024,
+    "height": 640,
+    "darker4": 9612,
+    "darker12": 4355,
+    "brighter4": 8,
+    "maximum": 50
+  },
+  "dry": {
+    "time": 32.749999999999424,
+    "heading": 1.47672685649669,
+    "x": 332.73924812896786,
+    "y": -119.53474768935716,
+    "speed": 2.4893290621521613,
+    "alpha": 0,
+    "playing": false,
+    "laid": 0,
+    "count": 0,
+    "marks": false,
+    "puffs": false,
+    "weather": "dry",
+    "skids": 0
+  }
+}

@@ -96,6 +96,183 @@ test("2: summary puts a run of windows in one record", () => {
   assert.equal(stats.summarizeStats([]), null);
 });
 
+function timedReadout(view = null) {
+  const { frame } = readout({ view, visible: false, memoryEvery: 0 });
+  const page = new EventTarget();
+  const canvas = Object.assign(new EventTarget(), { ownerDocument: page, width: 800, height: 500 });
+  frame.renderer.domElement = canvas;
+  let now = 1200,
+    t = 20;
+  const step = (ms, sim = t + Math.min(ms, 80) / 1000, weather = "dry", hour = 15.5) => {
+    now += ms;
+    t = sim;
+    frame.begin();
+    frame.end(now, t, weather, hour);
+  };
+  return { frame, step, canvas, page };
+}
+
+test("timed driving keeps visible stalls outside the rolling history", async () => {
+  const { frame, step } = timedReadout();
+  const run = frame.measureDrive(600);
+  step(0);
+  for (let i = 0; i < 100; i++) step(80);
+  step(2000);
+  for (let i = 0; i < 29500; i++) step(20);
+  const result = await run;
+  assert.equal(result.intervals, 29601);
+  assert.equal(result.elapsed_s, 600);
+  assert.ok(close(result.fps, 29601 / 600));
+  assert.ok(close(result.simulated_s, 598.08));
+  assert.ok(close(result.sim_per_wall, 598.08 / 600));
+  assert.equal(result.median_ms, 20);
+  assert.equal(result.p95_ms, 20);
+  assert.equal(result.p99_ms, 20);
+  assert.equal(result.worst_ms, 2000);
+  assert.equal(result.stalls_over_50_ms, 101);
+  assert.equal(result.gaps_at_least_1s, 1);
+  assert.equal(result.gpu_coverage, 0);
+  assert.equal(result.gpu_ms, null);
+  assert.equal(result.gpu_samples, 0);
+  assert.equal(frame.summary().worst_ms, 20, "older windows still roll off the readout");
+  assert.equal(frame.snapshot().paused, 1, "the readout keeps its own gap policy");
+});
+
+test("a timed drive reports the measured buffer, percentiles and memory at its endpoints", async () => {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  const view = { scene, mode: "chase", quality: "high", qualityReport: () => ({ quality: view.quality }) };
+  const { frame, step, canvas } = timedReadout(view);
+  const run = frame.measureDrive(5.04);
+  const held = frame.memory;
+  step(0);
+  scene.clear();
+  for (let i = 1; i <= 100; i++) step(i);
+  assert.equal(frame.memory === held, true, "the rolling readout skips its memory scan during measurements");
+  const result = await run;
+  assert.equal(result.median_ms, 50.5);
+  assert.equal(result.stalls_over_50_ms, 50);
+  assert.equal(result.worst_ms, 100);
+  assert.equal(result.p95_ms, 96);
+  assert.equal(result.p99_ms, 100);
+  assert.equal(result.elapsed_s, 5.05);
+  assert.equal(result.quality.quality, "high");
+  assert.deepEqual([result.width, result.height], [800, 500]);
+  assert.equal(result.camera, "chase");
+  assert.equal(result.weather, "dry");
+  assert.equal(result.end_hour, 15.5);
+  assert.ok(result.render_cpu_ms >= 0 && result.render_cpu_p95_ms >= 0);
+  assert.ok(result.start_gpu_memory_bytes > result.end_gpu_memory_bytes);
+  assert.equal(result.end_gpu_memory_bytes, frame.memory.total_bytes);
+  const resized = frame.measureDrive(1);
+  canvas.width++;
+  step(16);
+  await assert.rejects(resized, /resolution/);
+  const preset = frame.measureDrive(1);
+  view.quality = "low";
+  step(16);
+  await assert.rejects(preset, /quality/);
+  const moved = frame.measureDrive(1);
+  view.mode = "hood";
+  step(16);
+  await assert.rejects(moved, /camera/);
+  const wet = frame.measureDrive(1);
+  step(16);
+  step(16, undefined, "rain");
+  await assert.rejects(wet, /weather/);
+});
+
+test("a drive reports the available GPU timings for exactly the corresponding intervals", async () => {
+  const { frame, step } = timedReadout();
+  let id = 0,
+    available = false;
+  frame.gpu = new stats.GPUTimer({
+    getExtension: () => ({ TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 }),
+    QUERY_RESULT_AVAILABLE: 1,
+    QUERY_RESULT: 2,
+    createQuery: () => ({ id: ++id }),
+    beginQuery() {},
+    endQuery() {},
+    deleteQuery() {},
+    getParameter: () => false,
+    getQueryParameter: (query, key) => (key === 1 ? available : query.id * 1e6),
+  });
+  const run = frame.measureDrive(0.1);
+  step(0);
+  for (let i = 0; i < 9; i++) step(10);
+  assert.equal(id, 8, "at most eight outstanding queries");
+  available = true;
+  step(10);
+  const result = await run;
+  assert.equal(result.intervals, 10);
+  assert.equal(result.gpu_samples, 8);
+  assert.equal(result.gpu_coverage, 0.8);
+  assert.equal(result.gpu_ms, 4.5);
+  assert.equal(result.gpu_median_ms, 4.5);
+  assert.equal(result.gpu_p95_ms, 8);
+  available = false;
+  const delayed = frame.measureDrive(0.02);
+  step(10);
+  step(10);
+  step(10);
+  assert.equal((await delayed).gpu_samples, 0);
+  const next = frame.measureDrive(0.02);
+  available = true;
+  step(10);
+  step(10);
+  step(10);
+  const complete = await next;
+  assert.equal(complete.gpu_coverage, 1);
+  assert.equal(complete.gpu_ms, 12.5, "exclude late results from the previous drive and the final frame");
+  const failed = frame.measureDrive();
+  frame.begin();
+  frame.discardFrame();
+  await assert.rejects(failed, /render failed/);
+  assert.equal(frame.gpu.active, null);
+});
+
+test("a stalled animation loop releases the timed readout", async (t) => {
+  const { frame, step } = timedReadout();
+  let expire;
+  const timer = t.mock.method(globalThis, "setTimeout", (callback, delay) => {
+    assert.ok(delay > 1000);
+    expire = callback;
+  });
+  const stalled = frame.measureDrive(1);
+  timer.mock.restore();
+  expire();
+  await assert.rejects(stalled, /no closing frame/);
+  const fresh = frame.measureDrive(0.1);
+  step(0);
+  step(100);
+  assert.equal((await fresh).intervals, 1);
+});
+
+test("a tab switch, context loss, backwards clock or paused simulation interrupts a hardware sample", async () => {
+  const { frame, step, canvas, page } = timedReadout();
+  await assert.rejects(frame.measureDrive(0), /positive duration/);
+  page.hidden = true;
+  await assert.rejects(frame.measureDrive(), /unavailable/);
+  page.hidden = false;
+  const hidden = frame.measureDrive();
+  await assert.rejects(frame.measureDrive(), /already running/);
+  page.dispatchEvent(new Event("visibilitychange"));
+  await assert.rejects(hidden, /visibility/);
+  const lost = frame.measureDrive();
+  canvas.dispatchEvent(new Event("webglcontextlost"));
+  await assert.rejects(lost, /graphics lost/);
+  const seek = frame.measureDrive();
+  step(20, 10);
+  step(20, 8);
+  await assert.rejects(seek, /backwards/);
+  const pause = frame.measureDrive();
+  step(20, null);
+  await assert.rejects(pause, /pause/);
+  const closed = frame.measureDrive();
+  frame.dispose();
+  await assert.rejects(closed, /closed/);
+});
+
 test("3: the history exports as CSV", () => {
   const { frame } = readout();
   feed(frame, 0, 1100, 16);

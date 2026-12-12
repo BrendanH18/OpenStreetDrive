@@ -1,0 +1,27 @@
+{
+  "original": {
+    "revision": "720bc6d42f407ced61ef894bddba878de9eea2b2",
+    "static/js": "e06037320f8106453c93c76136f6a63d10f1dee1",
+    "static/css": "8c3c44d9c55262f7cbd6c2c0b8e787fa50b54a64",
+    "static/index.html": "d2ea8b5ed9bafdb250619578a9ff5fb1c8fce5b4"
+  },
+  "current": {
+    "revision": "0c408bf0bee9c1d23d8ff5d771487b89f461d6e8",
+    "static/js": "976526360d1706a114c5fe0ecbeda278453a459d",
+    "static/css": "572a4b6afde52e5bab6f88b3df1bc93eb4b38ad6",
+    "static/tests": "8c9f4f48d5a7ad63c08c246c82c729459864331d",
+    "static/vendor": "734722538e93a048bf175151ac5b12d50cfa59bc",
+    "static/index.html": "28e21bce455fe1e1a7caf66e3fe21624eb719502",
+    "static/assets/west-8th.jpg": "dadc3ae12b0c6d0aebd3eb9e544702ae8cfa1176",
+    "scripts/graphics_drive.py": "13509c5aba6be66a636bd2c9450e299fdd9c90e1",
+    "scripts/render_profile.py": "ff1ea6e7e2070432fd16e2632b1113a537f73684",
+    "scripts/render_parity.mjs": "86cee7de8931403e193dee57771dc6455b6ef306",
+    "scripts/browser_driving_view.py": "c293064c8e87bf700481d3f6675562873f020587",
+    "scripts/browser_photos.py": "0e35531a1d087d0ed7235a140a3707b515cd6527",
+    "scripts/test_graphics_drives.mjs": "a2eea93b4eca5502f7c3fa77c31e76d720d9464b",
+    "scripts/test_browser_pages.py": "98d995eecb02ad0783a2d1895eb6b6b1343e1e85",
+    "scripts/test_500_input-a11y_browser.py": "ba157cfc820240a67c16f686b329390106a957d7"
+  },
+  "verification": "Use git rev-parse <revision>:<path> for each file or directory at the revision in its section. To retrieve the pre-fix revision after the squash merge, run git fetch origin refs/pull/216/head. The JavaScript tree includes the renderer, app, driving model and UI. The identifiers omit validation outputs.",
+  "scope": "Current identifies the renderer, UI and capture tools before the live brake lamp correction for fast displays. The motion clips, browser matrices, profiles and replay comparison use the listed application source. The welcome preview photo was subsequently refreshed from the recorded dry crossing. The comparison method and earlier art studies are identified separately in README.md."
+}

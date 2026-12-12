@@ -93,6 +93,13 @@ const { counts } = buildings.userData;
 assert.equal(Object.keys(counts.styles).length >= 5, true, `styles in Kitsilano: ${JSON.stringify(counts.styles)}`);
 assert.equal(counts.rooftop > 50, true, `rooftop units: ${counts.rooftop}`);
 assert.equal(counts.awnings > 10, true, `awnings: ${counts.awnings}`);
+let sharedCorners = 0;
+for (const { geometry, material } of buildings.children) {
+  const textured = Boolean(material.map || material.normalMap || material.roughnessMap || material.aoMap);
+  assert.equal(geometry.hasAttribute("uv"), textured, "only textured building parts carry UVs");
+  if (geometry.index) sharedCorners += geometry.index.count - geometry.attributes.position.count;
+}
+assert.ok(sharedCorners > 0, "building faces share vertices");
 const facades = buildings.children.filter((m) => m.geometry.hasAttribute("aFacade"));
 assert.equal(facades.length > 0, true);
 for (const mesh of facades) {
@@ -125,7 +132,7 @@ for (const mesh of facades.slice(0, 1)) {
   assert.equal(vertexShader.includes("vFacade = aFacade"), true);
   assert.equal(uniforms.nightLamps, nightLights.nightLamps);
   assert.equal(uniforms.nightEgoBeam, nightLights.nightEgoBeam);
-  assert.match(fragmentShader, /#define FACADE_SPOTLIGHTS/);
+  assert.match(fragmentShader, /#define EGO_SPOTLIGHTS/);
   assert.match(fragmentShader, /if \( i == nightEgoBeam \) continue/);
   assert.equal(uniforms.uNight, lighting.night);
   assert.equal(uniforms.uTime, lighting.time);
@@ -210,6 +217,11 @@ assert.equal((twoWay.asphalt[1] + 0.3 - frame.base) / frame.width > frame.right,
 const wear = patched(asphalt[0].material).fragmentShader;
 for (const added of ["wheelPath", "crackSeal", "gutterGrime", "macroMap", "uSnow", "tReflect"])
   assert.equal(wear.includes(added), true, `asphalt shader has ${added}`);
+assert.match(
+  wear,
+  /float macroV[\s\S]+float gutterPan[\s\S]+mix\(diffuseColor.rgb, snowColor/,
+  "snow covers the aggregate and the gutter",
+);
 assert.equal(asphalt[0].material.normalMap?.isDataTexture && asphalt[0].material.roughnessMap?.isDataTexture, true);
 const patches = roads.group.children.filter((m) => m.renderOrder === LAYER.patch);
 assert.equal(patches.length > 0, true, "older streets have patched cuts");
@@ -217,7 +229,11 @@ assert.equal(patched(patches[0].material).fragmentShader.includes("wheelPath"), 
 const white = roads.group.children.find(
   (m) => m.renderOrder === LAYER.marking && m.material.color?.getHex() === 0xe6e6df,
 );
-assert.equal(patched(white.material).fragmentShader.includes("paintWear"), true, "lane paint wears");
+assert.match(
+  patched(white.material).fragmentShader,
+  /float paintWear[\s\S]+mix\(diffuseColor.rgb, snowColor/,
+  "paint wears under the snow",
+);
 const covers = roads.group.children.filter((m) => m.material?.map && m.renderOrder === LAYER.marking);
 assert.equal(covers.length > 0, true, "drains and manhole lids are drawn");
 const coverTris = covers.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);

@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -71.235,
+      46.805,
+      -71.218,
+      46.815
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 27,
+        "render": 92,
+        "brick": 67,
+        "stucco": 337,
+        "siding": 908,
+        "shakes": 422
+      },
+      "rooftop": 1557,
+      "awnings": 3010,
+      "signs": 3010,
+      "balconies": 3366,
+      "beacons": 3,
+      "solar": 150,
+      "lobbies": 61,
+      "skylights": 341,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 206,
+      "gardenWalks": 174
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3611,
+    "draw_and_read_ms": 12082,
+    "initial_frame": 15693,
+    "errors": 0
+  },
+  "street": {
+    "file": "quebec_city-street.jpg",
+    "name": "Rue de la Tourelle",
+    "street_class": "residential",
+    "edge": "e446",
+    "idx": 0,
+    "station": 46,
+    "x": 380.90499921052105,
+    "y": 167.67695098132623,
+    "psi": -2.573915511083415,
+    "eye": [
+      387.6502167391261,
+      3.1,
+      -171.9783508106608
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.02987528582746545,
+      0.8751393948357693,
+      0.05448420816983025,
+      0.47986454126484196
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 353,
+      "triangles": 3091345,
+      "passes": {
+        "shadow": {
+          "draws": 122,
+          "triangles": 1103995
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 215,
+          "triangles": 1987334
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 188734642,
+      "textures": 66130999,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 396642649
+    },
+    "rendered": {
+      "geometries": 263,
+      "textures": 286,
+      "programs": 169
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "quebec_city-feature.jpg",
+    "name": "Boulevard Charest Est",
+    "street_class": "primary",
+    "edge": "e351",
+    "idx": 0,
+    "station": 112,
+    "x": -41.22382299792107,
+    "y": 285.95205283558283,
+    "psi": -2.6452284434398114,
+    "eye": [
+      -34.18926421235528,
+      3.1,
+      -289.76190620446977
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.031798599061743905,
+      0.8574764864499533,
+      0.05338455526532596,
+      0.5107572941645345
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 371,
+      "triangles": 2619324,
+      "passes": {
+        "shadow": {
+          "draws": 125,
+          "triangles": 1206047
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 230,
+          "triangles": 1413261
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 188734642,
+      "textures": 66133047,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 396644697
+    },
+    "rendered": {
+      "geometries": 280,
+      "textures": 288,
+      "programs": 169
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

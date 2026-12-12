@@ -9,6 +9,7 @@ import { freeDriveOptions } from "../sim/free-drive.js";
 import { getDeadZone, setDeadZone } from "./gamepad.js";
 import { displaySource, noticeHoldMs, noticePriority, orderedProbabilities } from "./readouts.js";
 import {
+  COMPACT_HUD,
   HUD_DEFAULTS,
   SETTINGS_TABS,
   createStore,
@@ -133,6 +134,7 @@ export class Hud {
   ) {
     const find = (selector) => $(selector, root);
     this.layout = layout;
+    this.compact = globalThis.matchMedia?.(COMPACT_HUD);
     this.navigate = navigate;
     this.el = {
       cluster: find(".cluster"),
@@ -148,6 +150,8 @@ export class Hud {
       speedUnit: find("#speed-readout small"),
       noticeTime: find("#notice-time"),
       setSpeed: find("#set-speed"),
+      brakeStatus: find("#brake-status"),
+      pedestrianStatus: find("#pedestrian-status"),
       gear: find("#gear"),
       navApproach: find("#nav-approach"),
       navPick: find("#nav-pick"),
@@ -744,22 +748,43 @@ export class Hud {
       decision,
       totals,
       paused,
+      replayAt = null,
       autopilot,
       hasRoute,
       routeLength = null,
       score = null,
       target = null,
+      brakeLevel = 0,
+      pedestrianAhead = false,
       clockHour = null,
       turns = null,
     },
     now = performance.now(),
   ) {
-    if (now - this.lastUpdate < 100) return;
+    // These cues can change between the usual 10 Hz instrument updates.
+    // A sensed path conflict and actual braking are independent. Seeing
+    // a pedestrian does not tell us why the pilot changed speed.
+    const speed = Number.isFinite(ego.v) ? Math.abs(ego.v) : null;
+    // Follow the smoothed lamp level. A small gap between on and off
+    // keeps a marginal deceleration from alternating the label every frame.
+    const threshold = this.el.brakeStatus?.hidden === false ? 0.3 : 0.45;
+    // Review pauses the world, but the dashboard shows the selected moment.
+    const replay = replayAt !== null;
+    const cue = replay || !paused;
+    const braking = cue && speed > 0.15 && brakeLevel > threshold && !(ego.ax * ego.v > 0);
+    const crossing = !!(autopilot && cue && pedestrianAhead);
+    const brakeChanged = this.el.brakeStatus?.hidden === braking;
+    const crossingChanged = this.el.pedestrianStatus?.hidden === crossing;
+    if ((this.replayAt ?? null) !== replayAt) {
+      this.shownKmh = null;
+      this.replayAt = replayAt;
+    } else if (now - this.lastUpdate < 100 && !brakeChanged && !crossingChanged) return;
     this.lastUpdate = now;
+    if (brakeChanged) this.el.brakeStatus.hidden = !braking;
+    if (crossingChanged) this.el.pedestrianStatus.hidden = !crossing;
     let expired = 0;
     while (this.decisionTimes[expired] <= now - 60000) expired++;
     if (expired) this.decisionTimes.splice(0, expired);
-    const speed = Number.isFinite(ego.v) ? Math.abs(ego.v) : null;
     const limit = Number.isFinite(road?.limit) && road.limit > 0 ? road.limit : null;
     // (amber past the limit and its grace, red once more than 10 km/h over)
     const level = speedingLevel(speed, limit, SPEED_GRACE_MPS);
@@ -772,21 +797,22 @@ export class Hud {
     this.el.speedDisplay.classList.toggle("well-over", level === "well-over");
     this.el.cluster.classList.toggle("well-over", level === "well-over");
     this.updateLimitChange(limit, now);
-    // (the autopilot's set speed, under the mode, while it drives)
     if (this.el.setSpeed) {
-      const set = autopilot && !paused ? setSpeedIn(target, this.units) : null;
+      const set = autopilot && !paused && !braking ? setSpeedIn(target, this.units) : null;
       if (this.el.setSpeed.hidden !== (set === null)) this.el.setSpeed.hidden = set === null;
       if (set !== null) setText(this.el.setSpeed, `SET ${set}`);
     }
     setText(
       this.el.mode,
-      paused
-        ? "PAUSED"
-        : autopilot
-          ? `${this.brain.replace(/^(?:llm|decision):/, "").toUpperCase()} PILOT`
-          : ego.v < -0.05
-            ? "REVERSE"
-            : "MANUAL",
+      replay
+        ? "REPLAY"
+        : paused
+          ? "PAUSED"
+          : autopilot
+            ? `${this.brain.replace(/^(?:llm|decision):/, "").toUpperCase()} PILOT`
+            : ego.v < -0.05
+              ? "REVERSE"
+              : "MANUAL",
     );
     setClass(this.el.mode, paused ? "paused" : autopilot ? "auto" : "");
     // (an R before the figure while the car rolls backwards: the figure itself is always positive)
@@ -951,7 +977,11 @@ export class Hud {
           ? roundaboutAction(nav.exit)
           : TURN_ACTIONS[nav.next_turn] || "Follow the route";
       const onto = turning && nav.turn_street ? ` onto ${nav.turn_street}` : "";
-      setText(detail, `${imminent ? "Now · " : ""}${action}${onto}`);
+      // Keep the whole spoken instruction. Beside the map and menu buttons
+      // there's only room for one word under the distance to the destination.
+      const cue =
+        !turning && this.compact?.matches ? (nav.remaining_m <= DESTINATION_AHEAD_M ? "Ahead" : "Continue") : action;
+      setText(detail, `${imminent ? "Now · " : ""}${cue}${onto}`);
       this.announceNav(`${action}${onto}`);
       approach = turning ? turnApproach(nav.turn_in_m) : null;
       // (a second turn close behind the next one is named under it: "Then turn right")

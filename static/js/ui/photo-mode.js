@@ -823,15 +823,16 @@ export class PhotoMode {
     const crop = this.cropCheck.checked && Object.hasOwn(CROPS, this.guide.value);
     const stamp = this.stampCheck.checked;
     const frame = this.frameSelect.value;
-    if (scale !== 1) {
-      renderer.setPixelRatio(ratio * scale);
-      this.view.resize?.();
-    }
     try {
+      if (scale !== 1) {
+        renderer.setPixelRatio(ratio * scale);
+        this.view.resize?.();
+      }
       this.view.render(0, true);
-      const border = frameWidth(canvas.width, canvas.height, frame);
-      if (!crop && !stamp && !border)
-        return { source: canvas, width: canvas.width, height: canvas.height, scaled: scale !== 1 };
+      // Restoring the pixel ratio clears the WebGL drawing buffer. Only an
+      // unscaled, undecorated shot can be encoded directly from the live canvas.
+      if (scale === 1 && !crop && !stamp && !frameWidth(canvas.width, canvas.height, frame))
+        return { source: canvas, width: canvas.width, height: canvas.height, scaled: false };
       const area = cropRect(canvas.width, canvas.height, crop ? this.guide.value : "none");
       const edge = frameWidth(area.width, area.height, frame);
       const out = document.createElement("canvas");

@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -63.59,
+      44.64,
+      -63.57,
+      44.652
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 56,
+        "render": 116,
+        "brick": 88,
+        "siding": 475,
+        "stucco": 185,
+        "shakes": 223
+      },
+      "rooftop": 1493,
+      "awnings": 2994,
+      "signs": 2994,
+      "balconies": 7779,
+      "beacons": 24,
+      "solar": 54,
+      "lobbies": 85,
+      "skylights": 273,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 123,
+      "gardenWalks": 168
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3007,
+    "draw_and_read_ms": 10582,
+    "initial_frame": 13589,
+    "errors": 0
+  },
+  "street": {
+    "file": "halifax-street.jpg",
+    "name": "Maynard Street",
+    "street_class": "residential",
+    "edge": "e66",
+    "idx": 0,
+    "station": 42,
+    "x": -383.1267364497764,
+    "y": 544.2403467665224,
+    "psi": 2.392844120518441,
+    "eye": [
+      -377.266405697438,
+      2.25,
+      -538.794566430042
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.03288073543242709,
+      0.3992910596647356,
+      0.014331037707893554,
+      0.9161223325885306
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 232,
+      "triangles": 1192135,
+      "passes": {
+        "shadow": {
+          "draws": 112,
+          "triangles": 684621
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 104,
+          "triangles": 507498
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 209665842,
+      "textures": 58454497,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 409897347
+    },
+    "rendered": {
+      "geometries": 258,
+      "textures": 276,
+      "programs": 176
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "halifax-feature.jpg",
+    "name": "Lower Water Street",
+    "street_class": "tertiary",
+    "edge": "e235",
+    "idx": 0,
+    "station": 112,
+    "x": 790.6168270933575,
+    "y": -159.30272739726047,
+    "psi": 1.9440759742054243,
+    "eye": [
+      793.5341965866892,
+      2.3161428897832197,
+      166.75181829745614
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.037263846228513434,
+      0.1854246530535514,
+      0.007036815880854824,
+      0.9819264672196624
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 391,
+      "triangles": 2859360,
+      "passes": {
+        "shadow": {
+          "draws": 127,
+          "triangles": 1025624
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 248,
+          "triangles": 1833720
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 209688690,
+      "textures": 58457569,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 409923267
+    },
+    "rendered": {
+      "geometries": 365,
+      "textures": 306,
+      "programs": 181
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

@@ -126,6 +126,41 @@ export const grassTexture = () =>
     ),
   );
 
+// Shaded leaf clusters and small highlights where the clipped twigs catch
+// light. Both noise scales wrap around the hedge without a visible join.
+export const hedgeTexture = () =>
+  once("hedge", () =>
+    toTexture(
+      paint(256, (x, y) => {
+        const clump = fbm(x, y, 256, 9, 4, 206);
+        const leaf = fbm(x, y, 256, 48, 2, 207);
+        const v = 116 + clump * 95 + 32 * smoothstep(0.48, 0.79, leaf) + (hash(x, y, 208) - 0.5) * 26;
+        return [v, v + 10, v - 15];
+      }),
+    ),
+  );
+
+// One disc per boulevard tree. Bark chips lie in the open and darken
+// around the foot. Break up the edge where the grass grows back over it.
+export const mulchTexture = () =>
+  once("mulch", () =>
+    toTexture(
+      paint(128, (x, y) => {
+        const drift = fbm(x, y, 128, 6, 3, 211);
+        const chip = fbm(x + y * 0.5, y, 128, 32, 2, 212);
+        const r = Math.hypot(x - 63.5, y - 63.5) / 64;
+        const edge = smoothstep(0.72, 0.95, r + 0.52 * Math.max(0, drift - 0.35));
+        const bark = (74 + 46 * drift + 54 * (chip - 0.5)) * (0.57 + 0.43 * smoothstep(0.26, 0.76, r));
+        return [
+          bark * (1 - edge) + 80 * edge,
+          bark * 0.72 * (1 - edge) + 120 * edge,
+          bark * 0.53 * (1 - edge) + 50 * edge,
+        ];
+      }),
+      { repeat: false },
+    ),
+  );
+
 // Low-frequency variation, sampled at a large scale on grass and asphalt.
 export const macroTexture = () =>
   once("macro", () =>
@@ -1007,10 +1042,10 @@ export const crosswalkSignTexture = () =>
     ctx.lineWidth = 3;
     ctx.strokeRect(17, 17, size - 34, size - 34);
     ctx.fillStyle = ctx.strokeStyle = "#111";
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 10;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.arc(68, 32, 7, 0, Math.PI * 2);
+    ctx.arc(68, 32, 8, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
     ctx.moveTo(65, 43);
@@ -1232,6 +1267,24 @@ export const glowTexture = () =>
     g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, size, size);
+    return toTexture(c, { repeat: false });
+  });
+
+// One small pool behind each rear lens, strongest just behind the bumper.
+// One shared texture keeps both spots on one quad and out of the centreline.
+export const rearSpillTexture = () =>
+  once("rear-spill", () => {
+    const size = 128,
+      c = canvas(size),
+      ctx = c.getContext("2d");
+    for (const y of [37, 91]) {
+      const g = ctx.createRadialGradient(75, y, 0, 62, y, 34);
+      g.addColorStop(0, "rgba(255,255,255,1)");
+      g.addColorStop(0.42, "rgba(255,255,255,0.4)");
+      g.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    }
     return toTexture(c, { repeat: false });
   });
 

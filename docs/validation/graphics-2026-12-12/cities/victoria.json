@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -123.374,
+      48.419,
+      -123.357,
+      48.432
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 71,
+        "render": 157,
+        "siding": 384,
+        "brick": 141,
+        "shakes": 170,
+        "stucco": 151
+      },
+      "rooftop": 2059,
+      "awnings": 3808,
+      "signs": 3808,
+      "balconies": 4723,
+      "beacons": 30,
+      "solar": 20,
+      "lobbies": 115,
+      "skylights": 500,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 238,
+      "gardenWalks": 189
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 2885,
+    "draw_and_read_ms": 11728,
+    "initial_frame": 14613,
+    "errors": 0
+  },
+  "street": {
+    "file": "victoria-street.jpg",
+    "name": "Green Street",
+    "street_class": "residential",
+    "edge": "e18",
+    "idx": 0,
+    "station": 79,
+    "x": 650.6320805847564,
+    "y": 657.3396225517988,
+    "psi": 3.060114906258587,
+    "eye": [
+      658.6055407787052,
+      2.25,
+      -656.6885215338951
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.02637449837299476,
+      0.6772852273164428,
+      0.024308583667815957,
+      0.7348456977179305
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 358,
+      "triangles": 2156543,
+      "passes": {
+        "shadow": {
+          "draws": 103,
+          "triangles": 796508
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 239,
+          "triangles": 1360019
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 176338732,
+      "textures": 57730746,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 375846486
+    },
+    "rendered": {
+      "geometries": 399,
+      "textures": 305,
+      "programs": 190
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "victoria-feature.jpg",
+    "name": "Johnson Street",
+    "street_class": "secondary",
+    "edge": "e430",
+    "idx": 0,
+    "station": 10,
+    "x": -434.745679680821,
+    "y": 323.1064870874599,
+    "psi": -2.9775060300923397,
+    "eye": [
+      -426.85313593616416,
+      3.1,
+      -324.413297417492
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.04018925377600104,
+      0.761202837687111,
+      0.04739077467286571,
+      0.6455301528619121
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 205,
+      "triangles": 1116555,
+      "passes": {
+        "shadow": {
+          "draws": 97,
+          "triangles": 632534
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 92,
+          "triangles": 484005
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 176338732,
+      "textures": 57730746,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 375846486
+    },
+    "rendered": {
+      "geometries": 399,
+      "textures": 305,
+      "programs": 190
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

@@ -1,6 +1,6 @@
 // Compare CPU render submission and geometry in the current view, without advancing the world.
 // Warm-up excludes shader compilation. This does not measure GPU time or delivered frame rate.
-export function profileRendering(app = window.__jev, { frames = 60, warmup = 12 } = {}) {
+export function profileRendering(app = window.__jev, { frames = 60, warmup = 12, top = null, subtree = null } = {}) {
   if (!app) throw new Error("Open the simulator and wait for it to load first");
   if (!Number.isInteger(frames) || frames < 1 || !Number.isInteger(warmup) || warmup < 0) {
     throw new Error("frames must be positive and warmup must be nonnegative integers");
@@ -14,14 +14,63 @@ export function profileRendering(app = window.__jev, { frames = 60, warmup = 12 
   try {
     for (let i = 0; i < warmup; i++) view.render(0);
     const times = [],
-      draws = [];
-    for (let i = 0; i < frames; i++) {
-      info.reset();
-      const start = performance.now();
-      view.render(0);
-      times.push(performance.now() - start);
-      draws.push(info.render.calls);
+      samples = [];
+    // The comparison runner requests a breakdown. Trace every frame there,
+    // including on older servers, so both sides pay for the same per-draw hook.
+    // Resolve scene membership once, outside the timed region. Include every
+    // matching node (for example, each cell named "Surrounding trees").
+    let members;
+    if (subtree) {
+      members = new WeakSet();
+      let found = false;
+      view.scene.traverse((o) => {
+        // Before the compacted instance renderer, the fallback's parking group
+        // had no name. Identify it by its handles on this world's parked cars.
+        const oldParking =
+          subtree === "Parked cars" &&
+          !o.name &&
+          o.isGroup &&
+          o.userData.instances instanceof WeakMap &&
+          (world.parked?.list.length === 0
+            ? o.userData.count === 0
+            : world.parked?.list.some((car) => o.userData.instances.has(car)));
+        if (o.name !== subtree && !oldParking) return;
+        found = true;
+        o.traverse((child) => members.add(child));
+      });
+      if (!found) throw new Error(`No scene object named ${subtree}`);
     }
+    const traced = top !== null || view.frameId == null || !!members;
+    let breakdown;
+    for (let i = 0; i < frames; i++) {
+      const label = top !== null && i === frames - 1;
+      let measured;
+      if (traced) {
+        measured = profileDrawCalls(app, { top: label ? top : 0, members });
+        // Walking ancestors to label objects would distort render submission time.
+        if (!label || frames === 1) times.push(measured.cpu_ms);
+      } else {
+        info.reset();
+        const start = performance.now();
+        view.render(0);
+        times.push(performance.now() - start);
+      }
+      const sample = view.lastFrame ?? {
+        frame_id: i + 1,
+        cascade_mask: measured.cascade_mask,
+        draw_calls: measured.draw_calls,
+        triangles: measured.triangles,
+        passes: measured.passes,
+      };
+      checkTotals(sample, info.render);
+      samples.push(members ? { ...sample, subtree: measured.subtree } : sample);
+      if (label) breakdown = { ...measured, frame_id: sample.frame_id };
+    }
+    const last = samples.at(-1);
+    const draws = samples.map((sample) => sample.draw_calls);
+    const triangles = samples.map((sample) => sample.triangles);
+    const mean = (values) => values.reduce((sum, n) => sum + n, 0) / values.length;
+    const worst = (key) => samples.reduce((a, b) => (b[key] > a[key] ? b : a)).frame_id;
     const sorted = [...times].sort((a, b) => a - b);
     return {
       quality: view.quality,
@@ -29,20 +78,49 @@ export function profileRendering(app = window.__jev, { frames = 60, warmup = 12 
       camera: view.mode,
       frames,
       viewport: [view.canvas.width, view.canvas.height],
-      draw_calls: info.render.calls,
-      // (frames of one frozen pose differ when the far cascades take turns refreshing)
+      frame_source: view.lastFrame ? "renderer" : "trace",
+      frame_id: last.frame_id,
+      cascade_mask: last.cascade_mask,
+      samples,
+      ...(members
+        ? {
+            subtree,
+            subtree_triangles_mean: mean(samples.map((s) => s.subtree.triangles)),
+            subtree_draws_mean: mean(samples.map((s) => s.subtree.draws)),
+          }
+        : {}),
+      breakdown,
+      draw_calls: last.draw_calls,
+      draw_calls_mean: mean(draws),
+      draw_calls_worst_frame: worst("draw_calls"),
       draw_calls_range: [Math.min(...draws), Math.max(...draws)],
-      triangles: info.render.triangles,
+      triangles: last.triangles,
+      triangles_mean: mean(triangles),
+      triangles_worst_frame: worst("triangles"),
+      triangles_range: [Math.min(...triangles), Math.max(...triangles)],
       cpu_ms: {
-        mean: times.reduce((a, b) => a + b, 0) / frames,
-        p50: sorted[Math.floor(frames * 0.5)],
-        p95: sorted[Math.floor(frames * 0.95)],
+        traced,
+        frames: times.length,
+        mean: mean(times),
+        p50: sorted[Math.floor(times.length * 0.5)],
+        p95: sorted[Math.floor(times.length * 0.95)],
       },
     };
   } finally {
     world.paused = paused;
     info.autoReset = autoReset;
   }
+}
+
+function checkTotals(sample, counters) {
+  const passes = Object.values(sample.passes);
+  if (
+    sample.draw_calls !== counters.calls ||
+    sample.triangles !== counters.triangles ||
+    passes.reduce((n, p) => n + p.draws, 0) !== counters.calls ||
+    passes.reduce((n, p) => n + p.triangles, 0) !== counters.triangles
+  )
+    throw new Error(`Passes do not account for frame ${sample.frame_id}`);
 }
 
 // Hardware timer queries measure GPU work, including shadows and reflections. They complete
@@ -102,16 +180,18 @@ export async function profileGPU(app = window.__jev, { frames = 10, warmup = 6 }
 // Which pass and which scene object each draw call belongs to, for one frame of the current view.
 // Draws are grouped by the nearest named ancestors (a batch counts once per pass that draws it) and
 // by the top-level scene object they hang from, so a draw-call target can be traced to its source.
-export function profileDrawCalls(app = window.__jev, { top = 40 } = {}) {
+export function profileDrawCalls(app = window.__jev, { top = 40, members = null } = {}) {
   if (!app) throw new Error("Open the simulator and wait for it to load first");
-  if (!Number.isInteger(top) || top < 1) throw new Error("top must be a positive integer");
+  if (!Number.isInteger(top) || top < 0) throw new Error("top must be a nonnegative integer");
   const { world, view } = app,
     renderer = view.renderer;
   // Every shadow-casting light's camera (each sun cascade, the headlamps) draws into a shadow map.
   const shadowCameras = new Set();
+  let cascadeMask = 0;
   view.scene.traverse((o) => {
     if (o.isLight && o.shadow?.camera) shadowCameras.add(o.shadow.camera);
   });
+  const subtree = { draws: 0, triangles: 0, passes: {} };
   const passes = {},
     labels = new Map(),
     roots = new Map();
@@ -135,7 +215,11 @@ export function profileDrawCalls(app = window.__jev, { top = 40 } = {}) {
   };
   const passOf = (camera) => {
     const target = renderer.getRenderTarget();
-    if (shadowCameras.has(camera)) return "shadow";
+    if (shadowCameras.has(camera)) {
+      const i = view.cascades?.findIndex((light) => light.shadow.camera === camera);
+      if (i >= 0) cascadeMask |= 1 << i;
+      return "shadow";
+    }
     if (target && target === view.reflection?.rt) return "reflection";
     if (target && target === view.post?.depthRT) return "prepass";
     if (view.post ? target === view.post.sceneRT : target === null) return "main";
@@ -144,6 +228,7 @@ export function profileDrawCalls(app = window.__jev, { top = 40 } = {}) {
   const original = renderer.renderBufferDirect;
   const paused = world.paused;
   world.paused = true;
+  const autoReset = renderer.info.autoReset;
   const info = renderer.info.render;
   let skipped = 0;
   renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
@@ -160,9 +245,18 @@ export function profileDrawCalls(app = window.__jev, { top = 40 } = {}) {
     // (a batch's instances that survived its per-instance culling for this camera)
     const instances = object.isInstancedMesh ? object.count : object.isBatchedMesh ? (object._multiDrawCount ?? 1) : 1;
     const entry = (passes[pass] ??= { draws: 0, instances: 0, triangles: 0 });
-    entry.draws++;
+    const submitted = info.calls - calls;
+    entry.draws += submitted;
     entry.instances += instances;
     entry.triangles += drawn;
+    if (members?.has(object)) {
+      subtree.draws += submitted;
+      subtree.triangles += drawn;
+      const cost = (subtree.passes[pass] ??= { draws: 0, triangles: 0 });
+      cost.draws += submitted;
+      cost.triangles += drawn;
+    }
+    if (!top) return result;
     const names = [];
     for (let o = object; o && names.length < 2; o = o.parent) if (o.name) names.push(o.name);
     // Unnamed meshes are told apart by their shape and material (with the material's own name, which
@@ -177,27 +271,46 @@ export function profileDrawCalls(app = window.__jev, { top = 40 } = {}) {
         ? `${kind} < ${names.join(" < ")}`
         : `${object.type} ${kind} in ${rootOf(object)}`;
     const row = labels.get(label) ?? { label, draws: 0, instances: 0, triangles: 0, passes: {} };
-    row.draws++;
+    row.draws += submitted;
     row.instances += instances;
     row.triangles += drawn;
-    row.passes[pass] = (row.passes[pass] ?? 0) + 1;
+    row.passes[pass] = (row.passes[pass] ?? 0) + submitted;
     labels.set(label, row);
     const root = rootOf(object);
-    roots.set(root, (roots.get(root) ?? 0) + 1);
+    roots.set(root, (roots.get(root) ?? 0) + submitted);
     return result;
   };
+  let cpu;
   try {
+    renderer.info.autoReset = false;
+    renderer.info.reset?.();
+    const start = performance.now();
     view.render(0);
+    cpu = performance.now() - start;
   } finally {
+    renderer.info.autoReset = autoReset;
     renderer.renderBufferDirect = original;
     world.paused = paused;
+  }
+  // Classifying individual GPU submissions by camera and render target gives
+  // an independent check on the cheaper pass boundaries in the live readout.
+  const frame = view.lastFrame;
+  for (const [pass, counts] of Object.entries(frame?.passes ?? {})) {
+    if ((passes[pass]?.draws ?? 0) !== counts.draws || (passes[pass]?.triangles ?? 0) !== counts.triangles) {
+      throw new Error(`Frame ${frame.frame_id}: ${pass} disagrees with the draw trace`);
+    }
   }
   const total = Object.values(passes).reduce((sum, p) => sum + p.draws, 0);
   return {
     quality: view.quality,
     weather: world.weather,
+    frame_id: frame?.frame_id ?? null,
+    cpu_ms: cpu,
+    cascade_mask: frame?.cascade_mask ?? cascadeMask,
     draw_calls: total,
+    triangles: Object.values(passes).reduce((sum, p) => sum + p.triangles, 0),
     empty_draws: skipped,
+    ...(members ? { subtree } : {}),
     passes,
     roots: [...roots].map(([root, draws]) => ({ root, draws })).sort((a, b) => b.draws - a.draws),
     top: [...labels.values()].sort((a, b) => b.draws - a.draws).slice(0, top),
@@ -234,8 +347,20 @@ export function setProfilePose(app = window.__jev, pose = "spawn") {
   } else if (pose !== "spawn") throw new Error(`Unknown pose ${pose}: use spawn, pedestrian, traffic or cyclist`);
   world.paused = true;
   view.snapCamera = true;
-  app.advance(1 / 30);
-  return { pose, t: world.t, ego: { x: ego.x, y: ego.y, psi: ego.psi } };
+  // The reference is the original unimpeded eye, even at a foreground post.
+  // A console call should release the camera back to the driver afterwards.
+  const clearance = view.chaseClearance;
+  view.chaseClearance = false;
+  view.chase?.reset();
+  try {
+    app.advance(1 / 30);
+  } finally {
+    view.chaseClearance = clearance;
+  }
+  const camera = view.camera
+    ? { eye: view.camera.position.toArray(), rotation: view.camera.quaternion.toArray(), fov: view.camera.fov }
+    : null;
+  return { pose, t: world.t, ego: { x: ego.x, y: ego.y, psi: ego.psi }, camera };
 }
 
 // What the scene holds: objects by kind, how many instances the batches carry, materials and

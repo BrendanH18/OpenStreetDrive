@@ -70,13 +70,16 @@ test("people turn toward their heading over a few frames instead of spinning on 
   assert.ok(person.rotation.y > Math.PI / 2, "turning through the back, not the front");
 });
 
-test("walking, the shoulders turn against the hips; a child's step is bouncier", () => {
+test("walking, the shoulders turn with the swinging arms and a child's step is bouncier", () => {
   const adult = createPersonMesh(looks[3]),
     child = createPersonMesh(looks[3], { child: true });
   const twist = new Set();
   for (const phase of [0.2, 1]) {
     syncPerson(adult, { ...at, v: 1.3, phase }, camera, false, 0);
-    twist.add(Math.sign(adult.userData.body.rotation.y));
+    const { body, arms } = adult.userData;
+    for (const { shoulder, side } of arms)
+      assert.ok(body.rotation.y * side * shoulder.rotation.z > 0, "the forward shoulder follows its arm");
+    twist.add(Math.sign(body.rotation.y));
   }
   assert.ok(twist.has(1) && twist.has(-1));
   let a = 0,
@@ -84,10 +87,93 @@ test("walking, the shoulders turn against the hips; a child's step is bouncier",
   for (let phase = 0; phase < 2; phase += 0.05) {
     syncPerson(adult, { ...at, v: 1.3, phase }, camera, false, 0);
     syncPerson(child, { ...at, v: 1.3, phase }, camera, false, 0);
-    a = Math.max(a, adult.userData.body.position.y);
-    c = Math.max(c, child.userData.body.position.y);
+    a = Math.max(a, 0.92 - adult.userData.body.position.y);
+    c = Math.max(c, 0.92 - child.userData.body.position.y);
   }
-  assert.ok(c - 0.92 > (a - 0.92) * 1.4);
+  assert.ok(c > a * 1.25 && a > 0.07, "a child bends more at each step");
+});
+
+test("bent limbs cover their pivots and both soles keep the bind-pose footprint", () => {
+  const person = createPersonMesh("ped_7");
+  const pivotHeight = (bone) => person.worldToLocal(bone.getWorldPosition(new THREE.Vector3())).y;
+  for (const { knee, ankle } of person.userData.legs) {
+    const top = boneSection(person, knee).max.y;
+    assert.ok(top > pivotHeight(knee) + 0.05);
+    const bounds = boneSection(person, ankle);
+    assert.ok(Math.abs(bounds.min.y) < 1e-6);
+    assert.ok(Math.abs(bounds.min.x + 0.07) < 1e-6 && Math.abs(bounds.max.x - 0.17) < 1e-6);
+    assert.ok(Math.abs(bounds.max.z - bounds.min.z - 0.095) < 1e-6);
+  }
+  for (const { elbow } of person.userData.arms)
+    assert.ok(boneSection(person, elbow).max.y > pivotHeight(elbow) + 0.035);
+});
+
+test("a planted foot stays flat and stationary in world space for a complete step", () => {
+  for (const [options, weather, speed] of [
+    [{}, "dry", 1.3],
+    [{ child: true }, "snow", 1.1],
+    [{ worker: true }, "rain", 1.6],
+  ]) {
+    const person = createPersonMesh("ped_7", options);
+    const heading = Math.PI / 5;
+    const feet = person.userData.legs.map(({ ankle }) => {
+      const bone = person.skeleton.bones.indexOf(ankle);
+      const { skinIndex, position } = person.geometry.attributes;
+      const indices = [];
+      for (let i = 0; i < skinIndex.count; i++)
+        if (skinIndex.getX(i) === bone && position.getY(i) < 0.001) indices.push(i);
+      assert.ok(indices.length >= 4);
+      return { indices, support: null, held: 0, longest: 0 };
+    });
+    for (let frame = 0; frame < 160; frame++) {
+      const d = (speed * frame) / 60;
+      syncPerson(
+        person,
+        { ...at, x: d * Math.cos(heading), y: d * Math.sin(heading), psi: heading, v: speed, phase: d },
+        camera,
+        weather,
+        frame / 60,
+      );
+      person.updateMatrixWorld(true);
+      let support = false;
+      for (const foot of feet) {
+        const vertices = foot.indices.map((i) =>
+          person.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(person.matrixWorld),
+        );
+        assert.ok(
+          vertices.every((p) => p.y >= -0.001),
+          "the toe stays above pavement",
+        );
+        if (vertices.every((p) => Math.abs(p.y) < 0.001)) {
+          support = true;
+          foot.support ??= vertices[0];
+          assert.ok(foot.support.distanceTo(vertices[0]) < 0.001, "the supporting shoe stays planted");
+          foot.longest = Math.max(foot.longest, ++foot.held);
+        } else {
+          foot.support = null;
+          foot.held = 0;
+        }
+      }
+      assert.ok(support, "walking always has a planted sole");
+    }
+    assert.ok(
+      feet.every((f) => f.longest > 12),
+      "both feet carried the body",
+    );
+  }
+});
+
+test("the umbrella shaft passes through the palm as the shoulders turn", () => {
+  const person = createPersonMesh(looks.find((l) => createPersonMesh(l).userData.carries));
+  for (const phase of [0, 0.4, 0.96]) {
+    syncPerson(person, { ...at, v: 1.4, phase }, camera, "rain");
+    person.updateMatrixWorld(true);
+    const arm = person.userData.arms.find((a) => a.side > 0);
+    const palm = arm.elbow.localToWorld(new THREE.Vector3(0, -0.28, 0));
+    const local = person.userData.body.worldToLocal(palm);
+    assert.ok(Math.abs(local.x - 0.21) < 0.01 && Math.abs(local.z - arm.shoulder.position.z) < 0.01);
+    assert.ok(local.y + 0.92 >= 1.28 - 0.01);
+  }
 });
 
 test("in the rain, someone without an umbrella hunches into it", () => {

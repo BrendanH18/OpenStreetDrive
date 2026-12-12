@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 
 const THREE = await import("three");
 const { createCarMesh, syncCar } = await import("../static/js/render/cars.js");
+const { SceneBatch } = await import("../static/js/render/batching.js");
 const { TrafficCarBatches } = await import("../static/js/render/traffic-cars.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
 
@@ -22,6 +23,10 @@ const frame = (list) => {
 };
 frame(cars);
 const drawn = batched();
+assert.ok(
+  drawn.length && drawn.every((mesh) => mesh instanceof SceneBatch),
+  "traffic uses the mirror's per-instance fog limit",
+);
 const visible = (batch) => {
   let n = 0;
   for (let i = 0; i < batch.maxInstanceCount; i++) if (batch.getVisibleAt(i)) n++;

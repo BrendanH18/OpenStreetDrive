@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -113.512,
+      53.513,
+      -113.488,
+      53.523
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 43,
+        "render": 118,
+        "siding": 1042,
+        "shakes": 461,
+        "brick": 84,
+        "stucco": 405
+      },
+      "rooftop": 1714,
+      "awnings": 1773,
+      "signs": 1773,
+      "balconies": 1144,
+      "beacons": 4,
+      "solar": 43,
+      "lobbies": 83,
+      "skylights": 388,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 539,
+      "gardenWalks": 569
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3812,
+    "draw_and_read_ms": 14638,
+    "initial_frame": 18450,
+    "errors": 0
+  },
+  "street": {
+    "file": "edmonton-street.jpg",
+    "name": "79 Avenue NW",
+    "street_class": "residential",
+    "edge": "e415",
+    "idx": 0,
+    "station": 66,
+    "x": -731.2406907714151,
+    "y": -310.35196249703546,
+    "psi": -0.004575205310755387,
+    "eye": [
+      -739.2406070415466,
+      3.1,
+      310.3153609822433
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.04383717916940175,
+      -0.7073529750477294,
+      -0.04403820347875185,
+      0.7041240707772745
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 600,
+      "triangles": 3537605,
+      "passes": {
+        "shadow": {
+          "draws": 118,
+          "triangles": 769047
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 466,
+          "triangles": 2768542
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 192757126,
+      "textures": 51246648,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 385780782
+    },
+    "rendered": {
+      "geometries": 450,
+      "textures": 301,
+      "programs": 186
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "edmonton-feature.jpg",
+    "name": "Tommy Banks Way NW",
+    "street_class": "residential",
+    "edge": "e292",
+    "idx": 0,
+    "station": 62,
+    "x": 353.7496100931913,
+    "y": 580.0766831849489,
+    "psi": 1.666432204407876,
+    "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.061957394317907005,
+      0.04770767427439804,
+      0.002964935063960232,
+      0.996933532520965
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 229,
+      "triangles": 943616,
+      "passes": {
+        "shadow": {
+          "draws": 117,
+          "triangles": 526876
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 96,
+          "triangles": 416724
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 192785274,
+      "textures": 51247780,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 385810062
+    },
+    "rendered": {
+      "geometries": 456,
+      "textures": 303,
+      "programs": 187
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

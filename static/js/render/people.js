@@ -6,8 +6,10 @@
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
+import { lighting } from "./atmosphere.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { hash01 } from "./geo.js";
+import { HIP, SEGMENT, SOLE, gaitPhase, poseSteps } from "./walk-cycle.js";
 
 const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xd9a47e, 0x6b4226];
 const TOPS = [
@@ -23,8 +25,9 @@ const HARD_HATS = [0xf4f4f0, 0xf2a20c, 0xe8d31c];
 const BAGS = [0xb08a5a, 0xe9e4da, 0x2d5a3d, 0x8a1c1c, 0x1a1d22];
 const DRAW_WITHIN_M = 130;
 export const FAR_POSE_M = 60;
-const HIP = 0.92;
 const NECK = 1.6;
+const UPPER_ARM = 0.29;
+const ELBOW_TO_PALM = 0.28;
 
 // What a person carries or wears beyond their clothes, seeded by their look: a phone (about one in
 // five adults), a shopping bag (one in seven), a skirt or dress (one in five). Workers carry nothing.
@@ -42,6 +45,24 @@ export function carriedOf(look, { child = false, worker = false } = {}) {
 }
 
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
+// Wrap some skylight around rounded faces, hands and clothing. A
+// little wrap from the existing hemisphere keeps the shaded side readable
+// between street lamps. It follows the scene light and still fades into fog.
+material.onBeforeCompile = (shader) => {
+  shader.uniforms.personNight = lighting.night;
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nuniform float personNight;")
+    .replace(
+      "#include <opaque_fragment>",
+      `
+      #if NUM_HEMI_LIGHTS > 0
+        float edge = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
+        vec3 wrap = hemisphereLights[0].skyColor * mix(0.025, 0.52, personNight);
+        outgoingLight += diffuseColor.rgb * wrap * (0.7 + edge * edge);
+      #endif
+      #include <opaque_fragment>`,
+    );
+};
 shareActorResources([material]);
 
 // Give a geometry one flat vertex color.
@@ -64,6 +85,61 @@ function tint(geo, hex) {
 const segment = (r0, r1, len) => new THREE.CylinderGeometry(r0, r1, len, 8).translate(0, -len / 2, 0);
 const ball = (r) => new THREE.SphereGeometry(r, 8, 6);
 
+// The upper and lower sections rotate separately. A rounded end on
+// the lower one fills the wedge exposed at a bent knee or elbow.
+function lowerLimb(r0, r1, length, color) {
+  const bend = new THREE.SphereGeometry(r0, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
+  return mergeGeometries([tint(segment(r0, r1, length), color), tint(bend, color)], false);
+}
+
+// Keep the flat sole where the walking, cycling and driving poses expect
+// it. Only the upper tapers, from the cuff to a low toe.
+const shoeUpper = new THREE.ExtrudeGeometry(
+  new THREE.Shape([
+    new THREE.Vector2(-0.068, 0.016),
+    new THREE.Vector2(0.167, 0.016),
+    new THREE.Vector2(0.157, 0.046),
+    new THREE.Vector2(0.093, 0.057),
+    new THREE.Vector2(0.043, 0.088),
+    new THREE.Vector2(-0.052, 0.088),
+    new THREE.Vector2(-0.068, 0.062),
+  ]),
+  { depth: 0.09, bevelEnabled: false },
+).translate(0, -SOLE, -0.045);
+const outsole = tint(new THREE.BoxGeometry(0.24, 0.016, 0.095).translate(0.05, 0.008 - SOLE, 0), 0x565963);
+
+function shoe(color) {
+  return mergeGeometries([outsole, tint(shoeUpper.clone(), color)], false);
+}
+
+// The vest follows the same taper as the shirt. Narrow bands at the
+// shoulders and waist keep a worker distinct from someone in a bright coat.
+function vestBands(parts) {
+  const stripe = (bottom, top, angle, width, color, offset) => {
+    const radius = (y) => 0.155 + (0.045 * (y - 1.01)) / 0.52 + offset;
+    const band = new THREE.CylinderGeometry(
+      radius(top),
+      radius(bottom),
+      top - bottom,
+      Math.ceil(width * 3),
+      1,
+      true,
+      angle - width / 2,
+      width,
+    );
+    parts.push(tint(band.scale(0.62, 1, 1).translate(0, (bottom + top) / 2, 0), color));
+  };
+  for (const direction of [1, -1]) {
+    for (const side of [1, -1]) {
+      const angle = (direction * Math.PI) / 2 + side * 0.52;
+      stripe(1.07, 1.53, angle, 0.46, 0xe26322, 0.007);
+      stripe(1.08, 1.53, angle, 0.24, 0xf1f4ee, 0.012);
+    }
+  }
+  stripe(1.055, 1.15, 0, 2 * Math.PI, 0xe26322, 0.016);
+  stripe(1.08, 1.125, 0, 2 * Math.PI, 0xf1f4ee, 0.021);
+}
+
 // What a person wears on their head, seeded by their look: a knitted toque with a pompom, a ball
 // cap with its brim forward, or nothing.
 export function headwearOf(look) {
@@ -85,9 +161,10 @@ export function createPersonMesh(look = 0, { child = false, worker = false, helm
   const height = child ? 0.62 + k(5) * 0.14 : 0.9 + k(5) * 0.18,
     build = 0.9 + k(7) * 0.25;
   const longHair = k(8) < 0.35,
-    backpack = child || k(9) < 0.25,
-    coat = k(10) < 0.4;
-  const extras = carriedOf(look, { child, worker });
+    backpack = child || (!worker && k(9) < 0.25),
+    coat = !worker && k(10) < 0.4;
+  // A rider uses the same hands for the handlebars and turn signals.
+  const extras = carriedOf(look, { child, worker: worker || helmet });
 
   // the rigid body: pelvis, torso, neck, head, hair, backpack (local +x is forward)
   const parts = [
@@ -104,6 +181,7 @@ export function createPersonMesh(look = 0, { child = false, worker = false, helm
     ), // shoulders
     tint(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8).translate(0, 1.58, 0), skin),
   ];
+  if (worker) vestBands(parts);
   // The head and what is on it. A child's head is larger for their height, as children's are.
   const head = [
     tint(ball(0.105).scale(1, 1.18, 0.92).translate(0.01, 1.72, 0), skin),
@@ -114,12 +192,17 @@ export function createPersonMesh(look = 0, { child = false, worker = false, helm
       hair,
     ),
   ];
+  // Simple facial planes make a turned head legible in a close view.
+  head.push(tint(new THREE.OctahedronGeometry(0.016).scale(1, 1.3, 0.8).translate(0.111, 1.704, 0), skin));
+  for (const side of [-1, 1]) {
+    head.push(
+      tint(new THREE.OctahedronGeometry(0.011).scale(0.8, 1.15, 0.94).translate(0.1, 1.723, side * 0.037), 0x281e22),
+      tint(new THREE.OctahedronGeometry(0.022).scale(0.8, 1.42, 0.75).translate(0, 1.699, side * 0.092), skin),
+    );
+  }
   if (longHair)
     head.push(
-      tint(
-        new THREE.CylinderGeometry(0.1, 0.085, 0.24, 10, 1, true, Math.PI * 0.5, Math.PI).translate(-0.02, 1.64, 0),
-        hair,
-      ),
+      tint(new THREE.CylinderGeometry(0.1, 0.085, 0.24, 10, 1, true, Math.PI, Math.PI).translate(-0.02, 1.64, 0), hair),
     );
   const hat = hardHat ? "hardhat" : worker || helmet ? null : headwearOf(look),
     hatColor = pick(HATS, 17);
@@ -192,30 +275,29 @@ export function createPersonMesh(look = 0, { child = false, worker = false, helm
   const legs = [],
     arms = [];
   for (const side of [-1, 1]) {
-    const hip = joint(body, 0, 0, side * 0.085, tint(segment(0.075 * build, 0.058, 0.43), bottom));
-    const knee = joint(
-      hip,
-      0,
-      -0.43,
-      0,
-      mergeGeometries(
-        [
-          tint(segment(0.056, 0.042, 0.43), bottom),
-          tint(new THREE.BoxGeometry(0.24, 0.07, 0.095).translate(0.05, -0.46, 0), shoes),
-        ],
-        false,
-      ),
-    );
-    legs.push({ hip, knee, side });
+    const hip = joint(body, 0, 0, side * 0.085, tint(segment(0.075 * build, 0.058, SEGMENT), bottom));
+    const knee = joint(hip, 0, -SEGMENT, 0, lowerLimb(0.058, 0.042, SEGMENT, bottom));
+    const ankle = joint(knee, 0, -SEGMENT, 0, shoe(shoes));
+    legs.push({ hip, knee, ankle, side });
+    const sleeve = worker ? 0x243d5b : top;
     const shoulder = joint(
       body,
       0,
       1.48 - HIP,
       side * 0.2 * build,
-      tint(segment(0.047, 0.04, 0.29), coat ? top : pick([top, skin], 12)),
+      mergeGeometries(
+        [
+          tint(ball(0.065).scale(1.1, 1.15, 0.93), sleeve),
+          tint(segment(0.054, 0.041, UPPER_ARM), coat || worker ? sleeve : pick([top, skin], 12)),
+        ],
+        false,
+      ),
     );
     // (in the right hand, some carry a phone; in the left, a shopping bag)
-    const hand = [tint(segment(0.04, 0.033, 0.25), coat ? top : skin), tint(ball(0.042).translate(0, -0.28, 0), skin)];
+    const hand = [
+      lowerLimb(0.041, 0.033, 0.25, coat || worker ? sleeve : skin),
+      tint(ball(0.043).scale(1, 1.34, 0.69).translate(0, -ELBOW_TO_PALM, 0), skin),
+    ];
     if (side > 0 && extras.cane)
       hand.push(
         tint(new THREE.CylinderGeometry(0.011, 0.011, 0.86, 5).translate(0.03, -0.72, 0), 0x3b2a1e),
@@ -228,18 +310,21 @@ export function createPersonMesh(look = 0, { child = false, worker = false, helm
         tint(new THREE.BoxGeometry(0.1, 0.3, 0.3).translate(0, -0.5, -0.04), pick(BAGS, 20)),
         tint(new THREE.TorusGeometry(0.06, 0.008, 4, 10, Math.PI).translate(0, -0.35, -0.04), 0x2a2a2a),
       );
-    const elbow = joint(shoulder, 0, -0.29, 0, mergeGeometries(hand, false));
+    const elbow = joint(shoulder, 0, -UPPER_ARM, 0, mergeGeometries(hand, false));
     arms.push({ shoulder, elbow, side });
   }
   // Append the umbrella at its bind position. Closing it shortens the same draw.
-  const canopy = new THREE.ConeGeometry(0.55, 0.22, 10, 1, true).translate(0, 0.11, 0);
+  const canopy = new THREE.SphereGeometry(0.55, 12, 4, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.4, 1);
+  const cloth = pick(UMBRELLAS, 13);
+  const edging = new THREE.Color(cloth).lerp(new THREE.Color(0xfff6db), 0.28);
   const umbrella = mergeGeometries(
     [
-      tint(canopy, pick(UMBRELLAS, 13)),
+      tint(canopy, cloth),
+      tint(new THREE.CylinderGeometry(0.55, 0.55, 0.032, 12, 1, true).translate(0, -0.016, 0), edging),
       tint(new THREE.CylinderGeometry(0.01, 0.01, 0.8, 5).translate(0, -0.3, 0), 0x333333),
     ],
     false,
-  ).translate(0.12, 1.98, 0.16);
+  ).translate(0.21, 1.98, 0.2 * build);
   const geometry = mergeGeometries([...sections, umbrella], false);
   const count = geometry.attributes.position.count;
   const indices = new Uint8Array(count * 4),
@@ -278,7 +363,7 @@ export function createPersonMesh(look = 0, { child = false, worker = false, helm
   return g;
 }
 
-const RUN_MPS = 2.2; // faster than this, a person runs: leaning in, elbows bent, a longer stride
+const RUN_MPS = 2.2; // a runner leans in, bends their elbows and lifts their heels higher
 
 // Follow the simulation: place, face, and animate. `camera` culls the far ones; `rain` opens the
 // umbrellas; `t` (seconds) lets someone standing shift their weight now and then. Between frames a
@@ -307,9 +392,9 @@ export function syncPerson(mesh, ped, camera, weather = false, t = 0) {
   const distance = Math.hypot(ped.x - camera.position.x, -ped.y - camera.position.z);
   if (easing && distance > FAR_POSE_M && (u.skipped = ((u.skipped ?? 0) + 1) % 3) !== 0) return;
   const moving = !down && ped.v > 0.1;
-  const phi = Number.isFinite(ped.phase) ? ped.phase * 4.2 : 0;
+  const phi = gaitPhase(ped.phase, mesh.scale.y);
   const run = moving ? Math.max(0, Math.min(1, (ped.v - RUN_MPS) / 1.5)) : 0;
-  const target = moving ? Math.min(1, ped.v / 1.3) * (1 + 0.45 * run) : 0;
+  const target = Number(moving);
   const stride = down ? 0 : easing ? (u.stride ?? 0) + (target - (u.stride ?? 0)) * Math.min(1, dt * 6) : target;
   u.stride = stride;
   const striding = stride > 0.01;
@@ -319,25 +404,13 @@ export function syncPerson(mesh, ped, camera, weather = false, t = 0) {
   // Standing still, a phone comes up in front of its owner, who looks down at it.
   const onPhone = u.phone && !striding && !down && !umbrellaUp;
   mesh.geometry.setDrawRange(0, umbrellaUp ? Infinity : u.umbrellaStart);
-  for (const { hip, knee, side } of u.legs) {
-    // (knocked down, lying on their side: the walk stops, the legs a little apart, knees bent)
-    hip.rotation.x = down ? -side * 0.22 : 0;
-    if (down) {
-      hip.rotation.z = 0;
-      knee.rotation.z = -0.55;
-      continue;
-    }
-    const p = phi + (side > 0 ? Math.PI : 0);
-    hip.rotation.z = 0.42 * stride * Math.sin(p);
-    // the knee bends as the leg swings through, and stays nearly straight while it carries weight
-    knee.rotation.z = -stride * (0.08 + 0.75 * Math.max(0, Math.sin(p + 1.2)) ** 2);
-  }
   for (const { shoulder, elbow, side } of u.arms) {
     const p = phi + (side > 0 ? 0 : Math.PI);
     if (umbrellaUp && side > 0) {
-      shoulder.rotation.z = 0.5;
-      shoulder.rotation.x = 0.25;
-      elbow.rotation.z = 1.3;
+      // Bend the elbow back to put the palm around the shaft at chest height.
+      shoulder.rotation.z = -0.19;
+      shoulder.rotation.x = 0;
+      elbow.rotation.z = 2.075;
       continue;
     }
     if (down) {
@@ -359,14 +432,13 @@ export function syncPerson(mesh, ped, camera, weather = false, t = 0) {
     shoulder.rotation.z = 0.32 * stride * swing * Math.sin(p);
     elbow.rotation.z = 0.25 + 0.25 * stride * Math.max(0, Math.sin(p)) + 1.1 * run + 0.5 * hunch;
   }
-  // (a child's step is bouncier than an adult's)
-  u.body.position.y = HIP + (striding ? (u.child ? 0.042 : 0.025) * Math.abs(Math.cos(phi)) * stride : 0);
   u.body.rotation.z = (run > 0 ? -0.2 * run : 0) - 0.14 * hunch;
-  // The shoulders turn a little against the hips with each step.
-  u.body.rotation.y = striding ? -0.09 * stride * Math.sin(phi) : 0;
+  // Swing the shoulder forward with the arm, opposite the advancing leg.
+  u.body.rotation.y = striding ? 0.09 * stride * Math.sin(phi) : 0;
   // Standing still, a person sways a little from foot to foot, each on their own rhythm.
   const sway = !moving && !down && Number.isFinite(t) ? Math.sin(t * 0.9 + (u.idle ?? 0)) : 0;
   u.body.rotation.x = 0.025 * sway;
+  poseSteps(u, phi, striding ? stride : 0, run, down);
   if (u.neck) {
     // Waiting, people look about, now one way down the street, now the other; on a phone, down at it.
     const look = !moving && !down && !onPhone && Number.isFinite(t) ? lookAbout(t, u.idle ?? 0) : 0;
@@ -387,6 +459,39 @@ function turnToward(from, to, dt, rate) {
   return from + d * Math.min(1, dt * rate);
 }
 
+// Solve a two-link arm to a grip in the unscaled person's local coordinates.
+// The preferred elbow direction is down and a little out from the torso.
+// Reuse the working vectors on every frame of a pedestrian's walk.
+const downArm = new THREE.Vector3(0, -1, 0);
+const gripLine = new THREE.Vector3();
+const bendDir = new THREE.Vector3();
+const upperArm = new THREE.Vector3();
+const forearm = new THREE.Vector3();
+const inverse = new THREE.Quaternion();
+export function gripAt(mesh, arm, x, y, z) {
+  const { body } = mesh.userData;
+  const { shoulder, elbow, side } = arm;
+  gripLine.set(x, y, z).sub(body.position).sub(upperArm.copy(shoulder.position).applyQuaternion(body.quaternion));
+  const length = THREE.MathUtils.clamp(gripLine.length(), UPPER_ARM - ELBOW_TO_PALM, UPPER_ARM + ELBOW_TO_PALM);
+  if (gripLine.lengthSq() < 1e-12) gripLine.copy(downArm);
+  else gripLine.normalize();
+  const along = (length * length + UPPER_ARM ** 2 - ELBOW_TO_PALM ** 2) / (2 * length);
+  bendDir.set(0, -1, side * 0.18);
+  bendDir.addScaledVector(gripLine, -bendDir.dot(gripLine));
+  // Directly below and out from the shoulder, bend backwards instead.
+  if (bendDir.lengthSq() < 1e-12) bendDir.set(-1, 0, 0);
+  upperArm
+    .copy(gripLine)
+    .multiplyScalar(along)
+    .addScaledVector(bendDir.normalize(), Math.sqrt(Math.max(0, UPPER_ARM ** 2 - along * along)));
+  forearm.copy(gripLine).multiplyScalar(length).sub(upperArm);
+  inverse.copy(body.quaternion).invert();
+  shoulder.quaternion.setFromUnitVectors(downArm, upperArm.applyQuaternion(inverse).normalize());
+  forearm.applyQuaternion(inverse);
+  inverse.copy(shoulder.quaternion).invert();
+  elbow.quaternion.setFromUnitVectors(downArm, forearm.applyQuaternion(inverse).normalize());
+}
+
 // The driven car's driver: seated, leaning back a little, hands on the wheel. `seat` is the cushion
 // (x, y, z on the car body) and `wheel` the steering wheel's centre (x, y).
 export function poseDriver(mesh, seat) {
@@ -394,60 +499,27 @@ export function poseDriver(mesh, seat) {
   const s = 0.88;
   mesh.scale.setScalar(s);
   mesh.position.set(seat.x + 0.06, seat.y + 0.04 - HIP * s, seat.z);
-  u.body.rotation.z = 0.28;
-  for (const { hip, knee } of u.legs) {
-    hip.rotation.z = Math.PI / 2 - 0.2;
-    knee.rotation.z = -1.35;
+  const lean = seat.recline ?? 0.28;
+  u.body.rotation.z = lean;
+  u.neck.rotation.z = 0.06 - lean;
+  // Raise the knees in a low seat. Solve both links to the footwell and
+  // tip the shoes against the pedals, independent of the backrest angle.
+  const pedal = 0.32;
+  const heelDrop = SOLE * Math.cos(pedal) + 0.07 * Math.sin(pedal);
+  const down = seat.y + 0.04 - (seat.floor ?? seat.y - 0.22) - heelDrop * s;
+  const reach = 0.59;
+  const angle = Math.atan2(reach, down);
+  const bend = Math.acos(Math.min(1, Math.hypot(reach, down) / (2 * SEGMENT * s)));
+  for (const { hip, knee, ankle } of u.legs) {
+    hip.rotation.z = angle + bend - lean;
+    knee.rotation.z = -2 * bend;
+    ankle.rotation.z = pedal - angle + bend;
   }
-  for (const { shoulder, elbow, side } of u.arms) {
-    shoulder.rotation.z = 1.05;
-    shoulder.rotation.x = side * -0.08;
-    elbow.rotation.z = 0.4;
-  }
-  if (u.neck) u.neck.rotation.z = -0.22; // (looking down the road, not at the roof lining)
+  // The seat and steering wheel are in car space. Convert the two grips
+  // on the rim at nine and three o'clock to the driver's local space.
+  const [wheelX, wheelY] = seat.wheel;
+  for (const arm of u.arms)
+    gripAt(mesh, arm, (wheelX - mesh.position.x) / s, (wheelY - mesh.position.y) / s, (arm.side * 0.15) / s);
   mesh.geometry.setDrawRange(0, u.umbrellaStart);
   u.driver = true;
-}
-
-// A person seated on a bicycle: leaning over the bars, hands on the grips, feet on the pedals.
-// `crank` is the crank angle (rad). `state` (cars.js riderState): stopped, the left foot comes off its
-// pedal down to the road and the rider sits up; standing, they rise out of the saddle over the
-// pedals to pull away; otherwise they pedal seated.
-// `signal` ("left" or "right"): the rider holds that arm straight out, to show the turn.
-export function poseRider(mesh, crank, state = "pedalling", signal = null) {
-  const u = mesh.userData;
-  const stopped = state === "stopped",
-    standing = state === "standing";
-  u.body.rotation.z = stopped ? -0.3 : standing ? -0.4 : -0.55;
-  if (Number.isFinite(u.seatY)) mesh.position.y = u.seatY + (standing ? 0.09 : 0);
-  for (const { hip, knee, side } of u.legs) {
-    if (stopped && side < 0) {
-      // (the foot down: the leg straight, a little out and forward, to the road)
-      hip.rotation.z = 0.32;
-      hip.rotation.x = -0.12;
-      knee.rotation.z = -0.08;
-      continue;
-    }
-    hip.rotation.x = 0;
-    const c = crank + (side > 0 ? Math.PI : 0);
-    hip.rotation.z = (standing ? 0.7 : 1.05) + 0.4 * Math.sin(c);
-    knee.rotation.z = (standing ? -0.8 : -1.25) - 0.45 * Math.cos(c);
-  }
-  for (const { shoulder, elbow, side } of u.arms) {
-    if ((signal === "left" && side < 0) || (signal === "right" && side > 0)) {
-      shoulder.rotation.z = 0.55;
-      shoulder.rotation.x = -side * 1.45;
-      elbow.rotation.z = 0;
-      continue;
-    }
-    shoulder.rotation.z = stopped ? 1.0 : 1.25;
-    shoulder.rotation.x = side * 0.1;
-    elbow.rotation.z = stopped ? 0.55 : 0.35;
-  }
-  // (bent over the bars, the rider still looks up the road ahead, and over the shoulder before a turn)
-  if (u.neck) {
-    u.neck.rotation.z = stopped ? 0.1 : 0.4;
-    u.neck.rotation.y = signal === "left" ? 0.65 : signal === "right" ? -0.65 : 0;
-  }
-  mesh.geometry.setDrawRange(0, u.umbrellaStart);
 }

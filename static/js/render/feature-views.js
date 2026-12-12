@@ -12,14 +12,14 @@
 //               camera, dt, lightsOn }), signals?(mounted) }   its scene objects for this World: `run` returns
 //               null while the feature is off, or what it mounted, kept under the record's key for its
 //               notices to read; `frame` then runs once a frame, and `signals` as the signal lamps change
-//   vehicles    { [kind]: { create(vehicle), sync(mesh, pose, dt, t, lightsOn), roadEffects?, onRails?,
+//   vehicles    { [kind]: { create(vehicle), sync(mesh, pose, dt, t, lightsOn, replay), roadEffects?, onRails?,
 //               minimap? } }   the mesh and animator of a kind of traffic. `roadEffects: false` leaves it out
 //               of the road effects below, `onRails: true` tells them it runs on rails, and `minimap` marks
 //               it on the minimap as "emergency" or "transit" (an ordinary dot otherwise).
 //   traffic     { order, list(world), after?(mesh, actor), minimap? }   road users it keeps outside the
 //               fleet, drawn and interpolated as traffic (`list` is also read from a replay's next
 //               checkpoint); `after` runs once the mesh is in place, `minimap` shows them on the minimap
-//   parked      { order, flag?, create?(car, world), sync?(world, meshOf, { dt, t, lightsOn, camera }) }
+//   parked      { order, flag?, create?(car, world), sync?(world, meshOf, { dt, t, lightsOn, camera, replay }) }
 //               a parked car with `car[flag]` set gets a mesh of its own instead of a place in the batch.
 //               `create` returns it, placed (or null to leave it to the next feature, then to an ordinary
 //               car), and `sync` animates the feature's own each frame (`meshOf(car)` finds one).
@@ -28,17 +28,19 @@
 //   ego         { order, pose(world, pose) }        fields added to the pose the driven car is drawn from
 //   roadEffect  { order, run(world, mesh, pose, dt, { onRails }) }   what the road does to a vehicle's mesh
 //               (the adapter levels `rotation.z` first, so effects compose in order)
-//   person      { order, mount(mesh, person), sync(mesh, person) }   something a person carries
+//   person      { order, mount(mesh, person), sync(mesh, person, world, t) }   something a person carries
 //   transientPeople  [prefix, ...]                  ids of people who come and go, whose meshes are retired
 //                                                   once they leave
-import { actorTime, resetActorMotion } from "./actor-motion.js";
+import { actorTime, resetActorMotion, rollWheels } from "./actor-motion.js";
 import { retireActor } from "./actor-resources.js";
 import { createPersonMesh, syncPerson } from "./people.js";
+import { FootContacts } from "./foot-contacts.js";
 import { TrafficCarBatches } from "./traffic-cars.js";
 import {
   createCarMesh,
   syncCar,
   buildParkedCars,
+  parkedSteer,
   createBikeMesh,
   syncBike,
   hideParkedCar,
@@ -48,10 +50,11 @@ import {
 } from "./cars.js";
 import { Vector3 } from "three";
 import { capturePose, interpolatePose } from "../sim/interpolate.js";
+import { CHANGE_LOG } from "../sim/parking.js";
 import { FEATURE_VIEWS } from "../sim/features/index.js";
 
 const carView = {
-  create: (car) => createCarMesh(car.color, car.id, car.style ?? null),
+  create: (car, seed = car.id) => createCarMesh(car.color, seed, car.style ?? null),
   sync: syncCar,
 };
 
@@ -196,12 +199,13 @@ const parkedKeys = ["x", "y", "psi", "color", "style", "kind", ...VIEWS.parkedOw
 const parkedLook = (car) => parkedKeys.map((key) => car[key]);
 const sameParkedLook = (look, car) => parkedKeys.every((key, i) => look[i] === car[key]);
 
-function createParkedActor(car, world) {
+function createParkedActor(car, world, seed) {
   for (const { flag, create } of VIEWS.parkedOwn) {
     const mesh = car[flag] ? create(car, world) : null;
     if (mesh) return mesh;
   }
-  const mesh = carView.create(car);
+  const mesh = carView.create(car, seed);
+  rollWheels(mesh.userData, car, 0, mesh.userData.tire);
   mesh.position.set(car.x, 0, -car.y);
   mesh.rotation.y = car.psi;
   mesh.userData.tail.emissiveIntensity = 0;
@@ -238,12 +242,33 @@ export function replayActorPose(actor, next, alpha) {
   // If the interpolation rejected a jump, keep the current checkpoint visible until it advances.
   if (pose === next) return actor;
   // Geometry moves smoothly. Lights, doors and other state changes belong to the current checkpoint.
-  return { ...actor, x: pose.x, y: pose.y, psi: pose.psi };
+  const result = { ...actor, x: pose.x, y: pose.y, psi: pose.psi };
+  // The parked wheels straighten over half a second, a whole checkpoint.
+  // Only their visual pose needs the countdown between those two samples.
+  if (actor.pull?.wait > 0.5 && Number.isFinite(next.pull?.wait)) {
+    const wait = actor.pull.wait + (next.pull.wait - actor.pull.wait) * Math.max(0, Math.min(1, alpha));
+    result.pull = { ...actor.pull, wait };
+  }
+  return result;
 }
 
 function actorPose(actor, previous, alpha, next, replayAlpha) {
   if (next) return replayActorPose(actor, next.get(actor.id), replayAlpha);
   return interpolatePose(actor, previous.get(actor.id), alpha);
+}
+
+// A pedestrian's phase is measured in metres. Interpolate it with the
+// displayed position, including between replay checkpoints. The actor
+// itself must never change, and a rejected teleport keeps its own phase.
+function walkingPose(actor, previous, alpha, next, replayAlpha) {
+  const pose = actorPose(actor, previous, alpha, next, replayAlpha);
+  if (pose === actor) return actor;
+  const start = (next ? actor : previous.get(actor.id))?.phase;
+  const end = (next ? next.get(actor.id) : actor)?.phase;
+  const mix = next ? replayAlpha : alpha;
+  if (Number.isFinite(start) && Number.isFinite(end) && Number.isFinite(mix))
+    pose.phase = start + (end - start) * Math.max(0, Math.min(1, mix));
+  return pose;
 }
 
 const cameraAt = new Vector3();
@@ -260,6 +285,7 @@ export function mountActorViews(view, world, fleet) {
   );
   // (a mesh per person, by id: some come and go)
   const pedMeshes = new Map();
+  const contacts = new FootContacts(view.scene);
   const pedMesh = (p) => {
     if (!pedMeshes.has(p.id)) {
       const m = createPersonMesh(p.look, { child: !!p.child, worker: !!p.worker });
@@ -274,6 +300,41 @@ export function mountActorViews(view, world, fleet) {
   const trafficBatches = new TrafficCarBatches(view.scene, { camera: view.camera });
   const parkedMeshes = new Map();
   const parkedMesh = (car) => parkedMeshes.get(car.id)?.mesh;
+  // A departing car gets a new traffic ID. Most bays carry an explicit
+  // style. For the rest the old ID chose the body. Match the stationary
+  // handoff at the axle and keep the seed and wheel pose across seeks.
+  // No Vehicle references from the recording belong in this map.
+  const departures = new Map();
+  function departure(car) {
+    const prior = departures.get(car.id);
+    return prior?.color === car.color && prior?.style === car.style ? prior : null;
+  }
+  const bodySeed = (car) => departure(car)?.id ?? car.id;
+  function departingCar(car) {
+    if (car.pull && !car.pull.moving) {
+      const bay = world.parked.removed.findLast(
+        (p) => p.x === car.x && p.y === car.y && p.color === car.color && p.style === car.style,
+      );
+      if (bay) {
+        const initial = initialInstances.get(bay.id);
+        const angle = initial && sameParkedLook(initial.look, bay) ? parkedSteer(bay) : (bay.delta ?? 0);
+        const id = bodySeed(bay);
+        departures.delete(car.id);
+        departures.set(car.id, { id, angle, color: car.color, style: car.style });
+        if (departures.size > CHANGE_LOG) {
+          for (const key of departures.keys()) {
+            if (key === car.id || parkedMeshes.has(key) || npcMeshes.has(key)) continue;
+            departures.delete(key);
+            if (departures.size <= CHANGE_LOG) break;
+          }
+        }
+      }
+    }
+    const prior = departure(car);
+    const mesh = carView.create(car, prior?.id);
+    mesh.userData.parkedAngle = prior?.angle ?? 0;
+    return mesh;
+  }
   let reconciled = null;
   let lastVehicleTime = world.t;
   const doorMeshes = new Map();
@@ -301,7 +362,7 @@ export function mountActorViews(view, world, fleet) {
       }
     }
     for (const car of current.values()) {
-      const mesh = createParkedActor(car, world);
+      const mesh = createParkedActor(car, world, bodySeed(car));
       view.scene.add(mesh);
       parkedMeshes.set(car.id, { mesh, look: parkedLook(car) });
     }
@@ -329,7 +390,7 @@ export function mountActorViews(view, world, fleet) {
           retireActor(previous.mesh);
           previousCars.delete(n.id);
         }
-        const mesh = adapter.create(n);
+        const mesh = adapter === carView ? departingCar(n) : adapter.create(n);
         view.scene.add(mesh);
         npcMeshes.set(n.id, { adapter, mesh, look: vehicleLook(n) });
       }
@@ -345,7 +406,7 @@ export function mountActorViews(view, world, fleet) {
     for (const door of world.parked.activeDoors) {
       doors.add(door.id);
       if (!doorMeshes.has(door.id)) {
-        const m = createDoorMesh(door.owner, door);
+        const m = createDoorMesh(door.owner, door, bodySeed(door.owner));
         view.scene.add(m);
         doorMeshes.set(door.id, m);
       }
@@ -376,13 +437,18 @@ export function mountActorViews(view, world, fleet) {
     capture() {
       for (const group of trafficGroups())
         for (const actor of group) previousCars.set(actor.id, capturePose(actor, previousCars.get(actor.id)));
-      for (const p of world.crowd.list) previousPeople.set(p.id, capturePose(p, previousPeople.get(p.id)));
+      for (const p of world.crowd.list) {
+        const pose = capturePose(p, previousPeople.get(p.id));
+        pose.phase = p.phase;
+        previousPeople.set(p.id, pose);
+      }
     },
     restore(egoMesh, seek = true) {
       if (seek || world.t < lastVehicleTime || world.t - lastVehicleTime > 1) {
         if (egoMesh) resetActorMotion(egoMesh);
         for (const { mesh } of npcMeshes.values()) resetActorMotion(mesh);
         for (const { mesh } of parkedMeshes.values()) resetActorMotion(mesh);
+        for (const mesh of pedMeshes.values()) mesh.userData.lastT = null;
       }
       previousCars.clear();
       previousPeople.clear();
@@ -390,15 +456,15 @@ export function mountActorViews(view, world, fleet) {
       for (const mesh of doorMeshes.values()) retireActor(mesh);
       doorMeshes.clear();
     },
-    updateEgo(egoMesh, renderEgo, dt, lightsOn, t = world.t) {
+    updateEgo(egoMesh, renderEgo, dt, lightsOn, t = world.t, replay = false) {
       for (const { pose } of VIEWS.ego) renderEgo = pose(world, renderEgo);
-      syncCar(egoMesh, renderEgo, dt, t, lightsOn);
+      syncCar(egoMesh, renderEgo, dt, t, lightsOn, replay);
       updateRoadEffects(world, egoMesh, renderEgo, dt);
       // (the driven car's parts join the traffic batches, flushed with the fleet in updateVehicles)
       if (egoMesh.userData.body && egoMesh.userData.wheels) trafficBatches.add(egoMesh);
       return renderEgo;
     },
-    updateVehicles(dt, lightsOn, alpha, replayNext, replayAlpha, visitRoadVehicle) {
+    updateVehicles(dt, lightsOn, alpha, replayNext, replayAlpha, visitRoadVehicle, replay = !!replayNext) {
       lastVehicleTime = world.t;
       const t = actorTime(world.t, replayNext?.world.t, replayAlpha);
       const fleetNext = indexReplay(replayNext?.fleet.vehicles);
@@ -407,7 +473,7 @@ export function mountActorViews(view, world, fleet) {
         const { mesh, adapter } = npcMeshes.get(n.id);
         const car = adapter === carView;
         if (car) for (const drawn of VIEWS.car) if (drawn.pose) pose = drawn.pose(world, n, pose);
-        adapter.sync(mesh, pose, dt, t, lightsOn);
+        adapter.sync(mesh, pose, dt, t, lightsOn, replay);
         if (adapter.roadEffects !== false) updateRoadEffects(world, mesh, pose, dt, adapter);
         if (car) for (const drawn of VIEWS.car) drawn.effect?.(world, mesh, n);
         if (visitRoadVehicle && adapter.roadEffects !== false && !adapter.onRails) visitRoadVehicle(pose);
@@ -419,7 +485,7 @@ export function mountActorViews(view, world, fleet) {
           const pose = actorPose(n, previousCars, alpha, next, replayAlpha);
           const entry = npcMeshes.get(n.id);
           if (!entry) continue;
-          entry.adapter.sync(entry.mesh, pose, dt, t, lightsOn);
+          entry.adapter.sync(entry.mesh, pose, dt, t, lightsOn, replay);
           after?.(entry.mesh, n);
           if (entry.adapter === bikeView) bikes.push(entry.mesh);
           // (a car kept beside the fleet draws its own parts, but its brake glows join the fleet's)
@@ -436,25 +502,29 @@ export function mountActorViews(view, world, fleet) {
       }
       for (const bike of bikes) trafficBatches.addBike(bike);
       trafficBatches.flush();
-      const frame = { dt, t, lightsOn, camera: view.camera };
+      const frame = { dt, t, lightsOn, camera: view.camera, replay };
       for (const { sync } of VIEWS.parked) sync?.(world, parkedMesh, frame);
     },
     updatePeople(alpha, replayNext, replayAlpha, weather = world.weather) {
       const here = new Set();
       const next = indexReplay(replayNext?.world.crowd.list);
+      const t = actorTime(world.t, replayNext?.world.t, replayAlpha);
       const eye = view.camera.getWorldPosition(cameraAt);
       const [inward, outward] = PEOPLE_SHADOW_M;
+      contacts.begin();
       for (const p of world.crowd.list) {
         here.add(p.id);
         const mesh = pedMesh(p);
-        syncPerson(mesh, actorPose(p, previousPeople, alpha, next, replayAlpha), view.camera, weather, world.t);
-        for (const carried of VIEWS.person) carried.sync(mesh, p);
+        syncPerson(mesh, walkingPose(p, previousPeople, alpha, next, replayAlpha), view.camera, weather, t);
+        for (const carried of VIEWS.person) carried.sync(mesh, p, world, t);
         // (someone too far to be drawn at all keeps the setting until they are drawn again)
         if (!mesh.visible) continue;
         const d2 = mesh.position.distanceToSquared(eye);
+        contacts.add(mesh, d2);
         const casting = mesh.userData.castsShadow ?? true;
         if (casting ? d2 > outward * outward : d2 < inward * inward) setShadowCasting(mesh, !casting);
       }
+      contacts.flush();
       for (const [id, m] of pedMeshes)
         if (!here.has(id)) {
           m.visible = false;

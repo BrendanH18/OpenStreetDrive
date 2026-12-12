@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -114.087,
+      51.034,
+      -114.063,
+      51.045
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 87,
+        "render": 176,
+        "siding": 538,
+        "brick": 151,
+        "shakes": 273,
+        "stucco": 214
+      },
+      "rooftop": 2278,
+      "awnings": 4097,
+      "signs": 4097,
+      "balconies": 8807,
+      "beacons": 43,
+      "solar": 29,
+      "lobbies": 115,
+      "skylights": 459,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 256,
+      "gardenWalks": 312
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 4264,
+    "draw_and_read_ms": 17893,
+    "initial_frame": 22157,
+    "errors": 0
+  },
+  "street": {
+    "file": "calgary-street.jpg",
+    "name": "5A Street SW",
+    "street_class": "residential",
+    "edge": "e76",
+    "idx": 0,
+    "station": 59,
+    "x": -39.25930269984311,
+    "y": -455.9300140361901,
+    "psi": 1.5701065419917746,
+    "eye": [
+      -39.26482097783049,
+      3.1,
+      463.9300121329778
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.06213743786068081,
+      -0.00034422592538357964,
+      -2.1430731020366307e-05,
+      0.9980675427371367
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 531,
+      "triangles": 3089074,
+      "passes": {
+        "shadow": {
+          "draws": 123,
+          "triangles": 898868
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 392,
+          "triangles": 2190190
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 230297940,
+      "textures": 51506387,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 423581335
+    },
+    "rendered": {
+      "geometries": 453,
+      "textures": 295,
+      "programs": 177
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "calgary-feature.jpg",
+    "name": "11 Avenue SW",
+    "street_class": "secondary",
+    "edge": "e478",
+    "idx": 0,
+    "station": 90,
+    "x": -199.29980320598725,
+    "y": 360.5683107452933,
+    "psi": 3.096818687019408,
+    "eye": [
+      -191.3078206987884,
+      3.1,
+      -360.210238679045
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.04491034921499856,
+      0.6897654483104603,
+      0.04294324366594896,
+      0.7213616046574032
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 268,
+      "triangles": 2197222,
+      "passes": {
+        "shadow": {
+          "draws": 105,
+          "triangles": 1026693
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 147,
+          "triangles": 1170513
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 230297940,
+      "textures": 51506387,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 423581335
+    },
+    "rendered": {
+      "geometries": 459,
+      "textures": 295,
+      "programs": 177
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

@@ -30,7 +30,9 @@ fails the Lint job when it is out of date.
 | `scripts/bench_trace.mjs` | Compare two captures from bench_node.mjs --trace. |
 | `scripts/bench_trace_profile.mjs` | Profiles how far two traces of the same drive drift apart, by window, signal and measure, so the first step at which they differ can be found without reading both traces. |
 | `scripts/boat-check.sh` | Run checks in this worktree's own long-lived Boat sandbox. |
+| `scripts/browser_driving_view.py` | Check the school bus sightline, driving instruments and a recorded crossing in rain. |
 | `scripts/browser_explorer_route_plans.py` | Check a manually planned trip in Chromium against a running local app or built static demo. |
+| `scripts/browser_photos.py` | Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize. |
 | `scripts/browser_replay.mjs` | Export a read-only street view of an arena replay. |
 | `scripts/build_demo.py` | Build a self-contained Rules-only browser demo for GitHub Pages using the standard library. |
 | `scripts/build_jev_fixtures.mjs` | node --experimental-default-type=module scripts/build_jev_fixtures.mjs [--check] Only common.js's optional CSRF lookup needs a DOM; generation makes no API calls. |
@@ -66,6 +68,7 @@ fails the Lint job when it is out of date.
 | `scripts/driver_scaffold.mjs` | Writes a starter agent module for a new driver (the --scaffold option of scripts/check_driver.mjs). |
 | `scripts/driver_submission.mjs` | Packs, verifies and publishes an outside driver's submission: a recording with its report. |
 | `scripts/fetch_map.py` | Build a prepared street map and its layers from OpenStreetMap data. |
+| `scripts/graphics_drive.py` | Record the playable Kitsilano references from chase and hood cameras at matching sim times. |
 | `scripts/hard_city_report.mjs` | Consolidate the fixed slice's soak artifacts without running or replaying any drives. |
 | `scripts/heldout_report.mjs` | A driver's held-out result beside its tuned one, in aggregate (ROADMAP 7.6 and 4.4), offline: it reads two saved bench_node.mjs --json reports per driver and drives nothing. |
 | `scripts/heldout_study.mjs` | Plan the two held-out model runs and read their saved evidence without driving or replaying a route. |

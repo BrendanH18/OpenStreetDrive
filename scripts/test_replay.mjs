@@ -99,6 +99,7 @@ const lab = Object.assign(Object.create(DriveLab.prototype), {
   replay: {},
   slider: { value: 0 },
   play: {},
+  rewind: {},
   controls: {},
   replayStatus: {},
   recorder: { frames },
@@ -132,6 +133,7 @@ near(lab.replayAlpha, 0);
 near(lab.replayElapsed, 0);
 lab.endReview();
 assert(!lab.playing && !lab.reviewing && lab.controls.hidden);
+assert.equal(lab.rewind.textContent, "Rewind");
 
 // A report's event time is relative to its drive, not the world's clock. The
 // retained recording begins partway through this drive at world t=150.
@@ -200,6 +202,7 @@ lab.recorder = { frames: retained };
 lab.reviewing = true;
 lab.playing = true;
 lab.openReplay(3);
+assert.equal(lab.rewind.textContent, "Return to drive");
 assert.equal(lab.slider.value, 3);
 assert(!lab.playing);
 assert(lab.reviewing);

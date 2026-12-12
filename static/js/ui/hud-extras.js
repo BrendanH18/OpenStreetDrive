@@ -13,6 +13,7 @@ import { getVehicleModel } from "../sim/vehicle-models.js";
 import { currentStep, directionsText, routeSteps, routeSummary } from "./directions.js";
 import { downloadBlob } from "./export.js";
 import { etaSeconds, formatEta } from "./guidance.js";
+import { bindNoticePosition } from "./hud-layout.js";
 import { ManualAssists } from "./manual-assists.js";
 import { edgePointer, zoomButtons } from "./minimap-tools.js";
 import { filterLog, logFilename, logSummary, logText, sentenceCase } from "./notice-tools.js";
@@ -406,9 +407,7 @@ export class HudExtras {
       this.el.noticePosition,
       preference("notice-position", "auto", this.storage, { valid: (v) => places.includes(v) }),
       places,
-      (place) => {
-        if (this.el.hud) this.el.hud.dataset.noticePlace = place;
-      },
+      bindNoticePosition(this.el.hud),
     );
     const sizes = ["standard", "large", "larger"];
     this.select(

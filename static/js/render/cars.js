@@ -2,7 +2,7 @@ import {
   rollWheels,
   advanceRotation,
   animationTime,
-  readBrakeLevel,
+  vehicleBrakeLevel,
   flashPhase,
   followAnimation,
   springToward,
@@ -31,16 +31,21 @@ import { blobTexture, glowTexture, poolTexture } from "./textures.js";
 import { analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
-import { createPersonMesh, poseRider } from "./people.js";
-import { chunkLOD } from "./lod.js";
+import { createPersonMesh } from "./people.js";
+import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_H, PEDAL_Z, poseRider } from "./bike-rig.js";
+import { parkedShell } from "./parked-shell.js";
+import { SHADOW_ONLY_LAYER } from "./lod.js";
 import { multiDrawAvailable } from "./batching.js";
 import { buildBatchedParkedCars } from "./parked-batch.js";
+import { buildInstancedParkedCars } from "./parked-instances.js";
 import { skipInMirror } from "./reflection.js";
 import { addEgoEffects, syncEgoEffects, syncRearGlow } from "./ego-effects.js";
+import { rearFascia, addTouringPlate } from "./car-fascia.js";
+import { frontDoor } from "./car-door.js";
+import { carContact, addParkedContacts } from "./car-contact.js";
 import { addBeaconSpill } from "./actor-details.js";
 
-const XR = -CAR.rearOverhang,
-  W = CAR.width;
+const W = CAR.width;
 const PITCH_PER_MS2 = 0.0045; // rad of nose dive per m/s^2 of braking (about 2 deg at 8 m/s^2)
 const ROLL_PER_MS2 = 0.007; // rad of body roll per m/s^2 of cornering (about 3.5 deg at 0.9 g)
 
@@ -239,7 +244,9 @@ const roofRows = (k) => Array.from({ length: k + 7 }, (_, i) => k + 4 + k / 2 + 
 
 // The lofted surfaces of a style: the lower body and the greenhouse, and where each panel is, so
 // trim placed on them sits on the metal or the glass. `k` is the corner detail of each section.
-function bodySurfaces(st, { step = 0.08, k = 4 } = {}) {
+function bodySurfaces(st, { driver = false, shell = false, far = false } = {}) {
+  const step = 0.08,
+    k = 4;
   const { name, xr, width: w } = st;
   const utility = name === "suv" || name === "pickup",
     coupe = name === "sport";
@@ -260,6 +267,9 @@ function bodySurfaces(st, { step = 0.08, k = 4 } = {}) {
     0.02 * smooth(hood - 0.25, hood + 0.05, x) -
     (recess ? 0.032 * (1 - smooth(deckEnd - 0.06, deckEnd + 0.1, x)) : 0);
   const ring = { rb: 0.07, rt: coupe ? 0.15 : 0.13, tumble: utility ? 0.035 : 0.07, top: roof, crown, k };
+  // Two pressed lines catch different parts of the sky in the hood view. Only the driven
+  // car needs the extra rows. Fade them into the panel at the windshield and the nose.
+  if (driver) ring.pressing = (x) => smooth(hood, hood + 0.38, x) * (1 - smooth(st.xf - 0.55, st.xf - 0.22, x));
   const glassPoly = growOutline(st.glass, 0.03);
   const gxs = glassPoly.map((p) => p[0]);
   const gmin = Math.min(...gxs),
@@ -267,9 +277,10 @@ function bodySurfaces(st, { step = 0.08, k = 4 } = {}) {
   const glassHalf = (x) => planHalfWidth(x, w * 0.43, gmin, gmax, 0.035, 0.3, 0.3);
   const glassRing = { rb: 0.012, rt: 0.11, tumble: utility ? 0.12 : 0.16, top: roof + 0.05, crown: 0.03, k };
   const header = clipAbove(glassPoly, roof).map((p) => p[0]);
+  if (shell) return parkedShell(st, { min, max, poly, half, glassPoly, glassHalf, glassRing, roof, header }, far);
   const sectionAt = (x) => {
     const span = outlineSpan(poly, x);
-    return span && sectionRing(span[0], span[1], half(x), { ...ring, crown: crown(x) });
+    return span && sectionRing(span[0], span[1], half(x), { ...ring, crown: crown(x), pressing: ring.pressing?.(x) });
   };
   const glassAt = (x) => {
     const span = outlineSpan(glassPoly, x);
@@ -322,12 +333,88 @@ function sideLine(surface, pts, across, half, z = surface.sideZ) {
   );
 }
 
-function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
-  const key = `body-${name}:${spec.length}:${spec.width}:${spec.wheelbase}:${spec.rearOverhang}:${height}`;
+// These few edges still span several pixels at the first parked-body switch.
+function mirrorCaps(st) {
+  const height = st.name === "suv" || st.name === "pickup" ? 0.12 : 0.09;
+  return tag(
+    "mirror-cap",
+    [-1, 1].map((sign) => box(0.23, height, 0.14, st.mirrorX, st.belt + 0.085, sign * (st.width / 2 + 0.045))),
+  );
+}
+
+function bodyEdges(st, surface) {
+  const { xr, xf, width: w } = st;
+  // Link both mirror caps back into the painted shoulder below the side glass.
+  const foot = surface.sideZ(st.mirrorX, st.belt - 0.03) - 0.04;
+  const reach = w / 2 + 0.04 - foot;
+  const arms = [-1, 1].map((sign) =>
+    new THREE.BoxGeometry(0.1, 0.048, Math.hypot(reach, 0.11))
+      .rotateX(-sign * Math.atan2(0.11, reach))
+      .translate(st.mirrorX, st.belt + 0.025, sign * (foot + reach / 2)),
+  );
+  return [
+    ...tag("mirror-stem", arms),
+    ...tag("body-edge", [
+      // (the window line's rubber seal, on the shoulder below the glass)
+      ...[-1, 1].map((sign) =>
+        box(
+          st.glass[1][0] - st.glass[0][0],
+          0.03,
+          0.045,
+          (st.glass[1][0] + st.glass[0][0]) / 2,
+          st.belt + 0.06,
+          sign * (surface.glassZ((st.glass[1][0] + st.glass[0][0]) / 2, st.belt + 0.08) + 0.01),
+        ),
+      ),
+      box(0.075, st.name === "sport" ? 0.045 : 0.09, w * 0.84, xf + 0.005, st.sill + 0.01, 0),
+      box(0.075, 0.1, w * 0.84, xr - 0.015, st.sill + 0.045, 0),
+    ]),
+  ];
+}
+
+function windowFrames(st, surface, paint, trim) {
+  const roof = roofLine(st);
+  // Pillars lie on the lofted glass, just proud of it, whatever the section's corner does there.
+  const pillarBar = (a, b, sign, thick = 0.055) => {
+    const onGlass = ([x, y]) => {
+      const top = (outlineSpan(st.glass, x)?.[1] ?? y) - 0.02;
+      const yy = Math.min(y, top);
+      return new THREE.Vector3(x, yy, sign * (surface.glassZ(x, yy) + 0.012));
+    };
+    const av = onGlass(a),
+      bv = onGlass(b);
+    const delta = bv.clone().sub(av),
+      geometry = new THREE.BoxGeometry(delta.length(), 0.065, thick);
+    geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), delta.normalize()));
+    geometry.userData.part = "window-frame";
+    return geometry.translate(...av.add(bv).multiplyScalar(0.5).toArray());
+  };
+  for (const sign of [-1, 1]) {
+    paint.push(pillarBar(st.glass[1], st.glass[2], sign));
+    const rear = st.glass.slice(3).concat([st.glass[0]]);
+    for (let i = 0; i < rear.length - 1; i++) paint.push(pillarBar(rear[i], rear[i + 1], sign));
+    // (the B-pillar, black on the side glass)
+    trim.push(...tag("b-pillar", [pillarBar([st.pillar, st.belt], [st.pillar, roof], sign, 0.035)]));
+  }
+}
+
+function pickupBed(st) {
+  const front = st.glass[0][0] - 0.05;
+  const rear = st.xr + 0.11;
+  return tag("load-bed", [
+    ...[-1, 1].map((sign) =>
+      box(front - rear, 0.34, 0.125, (front + rear) / 2, st.belt - 0.16, sign * (st.width / 2 - 0.075)),
+    ),
+    box(0.12, 0.36, st.width - 0.2, st.xr + 0.085, st.belt - 0.17, 0),
+  ]);
+}
+
+function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name], { driver = false, cabin = false } = {}) {
+  const key = `body-${name}:${driver}:${cabin}:${spec.length}:${spec.width}:${spec.wheelbase}:${spec.rearOverhang}:${height}`;
   if (geoCache.has(key)) return geoCache.get(key);
   const st = profile(name, spec, height);
   const { xr, xf, width: w, noseY, tailY } = st;
-  const surface = bodySurfaces(st);
+  const surface = bodySurfaces(st, { driver });
   const roof = surface.roof,
     utility = name === "suv" || name === "pickup",
     coupe = name === "sport";
@@ -341,28 +428,12 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
       return span && span[1] > y + 0.05 && span[0] < y - 0.02;
     });
   const upright = (x, from, to, n = 8) => Array.from({ length: n + 1 }, (_, i) => [x, from + ((to - from) * i) / n]);
-  const bodyParts = [
-    ...tag("body", [surface.paint]),
-    ...tag("roof", [surface.roofSkin]),
-    ...side((sign) => box(0.23, utility ? 0.12 : 0.09, 0.14, st.mirrorX, st.belt + 0.085, sign * (w / 2 + 0.045))),
-  ];
+  const bodyParts = [...tag("body", [surface.paint]), ...tag("roof", [surface.roofSkin]), ...mirrorCaps(st)];
   const trim = [
     pill(0.045, st.grilleHeight, w * st.grilleWidth, xf + 0.018, st.sill + st.grilleHeight * 0.64, 0, 0.035),
     chassisGeometry(st),
     ...rockerGeometries(st),
-    // (the window line's rubber seal, on the shoulder below the glass)
-    ...side((sign) =>
-      box(
-        st.glass[1][0] - st.glass[0][0],
-        0.03,
-        0.045,
-        (st.glass[1][0] + st.glass[0][0]) / 2,
-        st.belt + 0.06,
-        sign * (surface.glassZ((st.glass[1][0] + st.glass[0][0]) / 2, st.belt + 0.08) + 0.01),
-      ),
-    ),
-    box(0.075, coupe ? 0.045 : 0.09, w * 0.84, xf + 0.005, st.sill + 0.01, 0),
-    box(0.075, 0.1, w * 0.84, xr - 0.015, st.sill + 0.045, 0),
+    ...bodyEdges(st, surface),
     ...side((sign) => box(0.018, 0.045, 0.14, st.mirrorX - 0.095, st.belt + 0.085, sign * (w / 2 + 0.045))),
   ];
   // Door shut lines: the front door from the windshield's base to the B-pillar, then a rear door
@@ -404,7 +475,7 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
   trim.push(...tag("diffuser", [box(0.5, 0.025, w * 0.62, xr + 0.25, st.sill - 0.005, 0)]));
   for (let i = 0; i < strakes; i++) {
     const z = ((i + 0.5) / strakes - 0.5) * w * (coupe ? 0.42 : 0.3);
-    trim.push(...tag("diffuser-strake", [box(0.42, 0.075, 0.018, xr + 0.23, st.sill + 0.03, z)]));
+    trim.push(...tag("diffuser-strake", [box(0.42, 0.064, 0.018, xr + 0.168, st.sill - 0.022, z)]));
   }
   trim.push(
     ...tag("intake", [
@@ -413,44 +484,46 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
   );
   if (coupe) trim.push(...tag("splitter", [box(0.12, 0.018, w * 0.8, xf - 0.02, st.sill - 0.035, 0)]));
   const chrome = [];
-  const seatY = st.sill + (utility ? 0.3 : 0.18),
-    seatX = st.glass[1][0] - 0.55;
-  // Dashboard and seats sit behind the smoked windows, while traffic/parked glass remains opaque.
-  trim.push(
-    box(0.37, 0.13, w * 0.66, st.glass[1][0] - 0.14, st.belt - 0.13, 0),
-    box(0.7, 0.2, 0.22, seatX - 0.12, seatY - 0.06, 0),
-  );
-  for (const sign of [-1, 1]) {
-    trim.push(
-      box(0.43, 0.1, 0.41, seatX - 0.13, seatY, sign * w * 0.23),
-      box(0.1, 0.43, 0.41, seatX - 0.3, seatY + 0.24, sign * w * 0.23),
-      box(0.105, 0.14, 0.26, seatX - 0.31, seatY + 0.49, sign * w * 0.23),
-    );
+  // Keep a constant driver height. The coupe puts its seat lower and
+  // farther aft, under the high point of the short cabin.
+  const seatY = st.sill + (utility ? 0.3 : coupe ? 0.055 : name === "sedan" ? 0.15 : 0.18),
+    seatX = st.glass[1][0] - (coupe ? 0.69 : 0.55),
+    floor = st.sill - 0.04,
+    wheelX = seatX + 0.21,
+    wheelY = st.belt - 0.1,
+    recline = coupe ? 0.4 : 0.28;
+  // The numeric street styles use opaque windows. Keep the cabin only on
+  // garage models with transparent glass.
+  if (cabin) {
+    const consoleTop = seatY + 0.04;
+    const consoleBase = Math.max(floor, consoleTop - 0.2);
+    const column = st.glass[1][0] - 0.3 - wheelX;
+    const interior = [
+      box(0.37, 0.13, w * 0.66, st.glass[1][0] - 0.14, st.belt - 0.13, 0),
+      box(0.7, consoleTop - consoleBase, 0.22, seatX - 0.12, (consoleBase + consoleTop) / 2, 0),
+      // The steering column reaches the dashboard even with the coupe's seat set back.
+      new THREE.CylinderGeometry(0.046, 0.055, column, 8)
+        .rotateZ(-Math.PI / 2)
+        .translate(wheelX + column / 2, wheelY, -w * 0.23),
+      box(0.036, 0.041, 0.284, wheelX, wheelY, -w * 0.23),
+      new THREE.TorusGeometry(0.15, 0.021, 5, 14).rotateY(Math.PI / 2).translate(wheelX, wheelY, -w * 0.23),
+    ];
+    for (const sign of [-1, 1]) {
+      const z = sign * w * 0.23;
+      const support = (height, width, y) =>
+        new THREE.BoxGeometry(0.1, height, width)
+          .rotateZ(recline)
+          .translate(seatX - 0.22 - y * Math.tan(recline), seatY + y, z);
+      interior.push(
+        box(0.43, 0.1, 0.41, seatX - 0.13, seatY, z),
+        support(0.45, 0.41, 0.23),
+        support(0.14, 0.26, 0.495),
+      );
+    }
+    trim.push(...tag("cabin", interior));
   }
-  const steering = new THREE.TorusGeometry(0.15, 0.021, 5, 14)
-    .rotateY(Math.PI / 2)
-    .translate(seatX + 0.21, st.belt - 0.1, -w * 0.23);
-  trim.push(steering);
-  // Pillars lie on the lofted glass, just proud of it, whatever the section's corner does there.
-  const pillarBar = (a, b, sign, thick = 0.055) => {
-    const onGlass = ([x, y]) => {
-      const top = (outlineSpan(st.glass, x)?.[1] ?? y) - 0.02;
-      const yy = Math.min(y, top);
-      return new THREE.Vector3(x, yy, sign * (surface.glassZ(x, yy) + 0.012));
-    };
-    const av = onGlass(a),
-      bv = onGlass(b);
-    const delta = bv.clone().sub(av),
-      geometry = new THREE.BoxGeometry(delta.length(), 0.065, thick);
-    geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), delta.normalize()));
-    return geometry.translate(...av.add(bv).multiplyScalar(0.5).toArray()).toNonIndexed();
-  };
+  windowFrames(st, surface, bodyParts, trim);
   for (const sign of [-1, 1]) {
-    bodyParts.push(pillarBar(st.glass[1], st.glass[2], sign));
-    const rear = st.glass.slice(3).concat([st.glass[0]]);
-    for (let i = 0; i < rear.length - 1; i++) bodyParts.push(pillarBar(rear[i], rear[i + 1], sign));
-    // (the B-pillar, black on the side glass)
-    trim.push(...tag("b-pillar", [pillarBar([st.pillar, st.belt], [st.pillar, roof], sign, 0.035)]));
     const handle = (x) => {
       const y = st.belt - 0.16;
       return tag("door-handle", [box(0.15, 0.027, 0.025, x, y, sign * (surface.sideZ(x, y) + 0.008))])[0];
@@ -523,35 +596,33 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
       trim.push(
         ...tag("mud-flap", [box(0.012, 0.3, 0.26, x - st.tire - 0.12, st.tire * 0.55, Math.sign(z) * (w / 2 - 0.17))]),
       );
-  if (name === "suv")
+  if (utility) {
+    // The doors have different pillar stations. Size a step by the clear span
+    // between wheel arches so it cannot pass through either wheel.
+    const length = spec.wheelbase - 2 * (st.tire + 0.13);
     trim.push(
       ...tag(
         "running-board",
-        side((sign) => box(1.3, 0.05, 0.16, st.pillar - 0.05, st.sill - 0.06, sign * (w / 2 - 0.02))),
+        side((sign) => box(length, 0.06, 0.16, spec.wheelbase / 2, st.sill - 0.04, sign * (w / 2 - 0.01))),
       ),
     );
+  }
   if (name === "hatch") bodyParts.push(...tag("roof-spoiler", [box(0.14, 0.04, w * 0.68, xr + 0.29, roof + 0.012, 0)]));
   if (name === "pickup") {
     const bedFront = st.glass[0][0] - 0.05,
       bedRear = xr + 0.11,
       bedLength = bedFront - bedRear;
-    bodyParts.push(
-      ...side((sign) => box(bedLength, 0.34, 0.125, (bedFront + bedRear) / 2, st.belt - 0.16, sign * (w / 2 - 0.075))),
-      box(0.12, 0.36, w - 0.2, xr + 0.085, st.belt - 0.17, 0),
-    );
+    bodyParts.push(...pickupBed(st));
     trim.push(
       box(bedLength - 0.09, 0.025, w - 0.31, (bedFront + bedRear) / 2, st.belt - 0.245, 0),
       ...side((sign) => box(bedLength, 0.035, 0.14, (bedFront + bedRear) / 2, st.belt + 0.014, sign * (w / 2 - 0.077))),
-      ...side((sign) => box(1.5, 0.075, 0.15, st.pillar, st.sill - 0.005, sign * (w / 2 + 0.015))),
     );
     for (let i = -3; i <= 3; i++)
       trim.push(box(bedLength - 0.1, 0.015, 0.02, (bedFront + bedRear) / 2, st.belt - 0.228, (i * (w - 0.35)) / 8));
     chrome.push(box(0.03, 0.06, 0.23, xr + 0.01, st.belt - 0.12, 0));
   }
-  const rearLampHeight = name === "pickup" ? 0.3 : name === "hatch" || name === "suv" ? 0.22 : 0.11;
-  const rearLampWidth = name === "pickup" ? 0.15 : name === "hatch" ? 0.2 : 0.43;
-  const rearLampZ = Math.min(w / 2 - rearLampWidth / 2 - 0.08, surface.half(xr + 0.05) - rearLampWidth / 2 - 0.02);
-  const tails = side((sign) => pill(0.06, rearLampHeight, rearLampWidth, xr - 0.01, tailY, sign * rearLampZ, 0.025));
+  const tails = [];
+  const { rearLampZ, plateY, indicatorY } = rearFascia(st, { paint: bodyParts, trim, chrome, tails });
   // North American rear side markers: small red lenses low on each rear quarter, lit with the tails.
   tails.push(
     ...tag(
@@ -563,11 +634,12 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
       }),
     ),
   );
-  if (name === "sedan" || name === "sport") tails.push(box(0.04, 0.028, w * 0.46, xr - 0.025, tailY + 0.018, 0));
   // The high-mounted stop lamp, at the top of the rear glass (on the coupe's ducktail).
   const chmslY = coupe ? st.belt + 0.1 : roof - 0.04;
   const chmslX = coupe ? xr + 0.045 : (outlineRow(surface.glassPoly, chmslY)?.[0] ?? xr) - 0.012;
-  tails.push(...tag("high-mount-stop-lamp", [pill(0.04, 0.035, coupe ? 0.4 : 0.32, chmslX, chmslY, 0, 0.012)]));
+  // A housing in the fixed trim stays dark under the position lights. Only
+  // the separate lens emits while braking, on a traffic car as on the driver.
+  trim.push(...tag("stop-housing", [box(0.038, 0.054, coupe ? 0.43 : 0.36, chmslX, chmslY, 0)]));
   // A shark-fin antenna at the back of the roof (a pyramid stretched along the car), and a rear wiper
   // parked at the foot of the tailgate glass on the hatch, wagon and SUV.
   // (standing on the painted roof's crown, the highest point of its skin near the fin)
@@ -613,17 +685,20 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
   const g = {
     st,
     surface,
+    plateY,
     tailY,
     noseY,
     lampZ: zLamp,
     rearLampZ,
+    stop: pill(0.018, 0.043, coupe ? 0.41 : 0.34, chmslX - 0.015, chmslY, 0, 0.012),
     paint: merge(bodyParts),
     glass: surface.glass,
     trim: merge(trim),
     chrome: merge(chrome),
     plate: merge([
       box(0.025, 0.11, 0.43, xf + 0.048, st.sill + 0.13, 0),
-      box(0.025, 0.11, 0.43, xr - 0.044, st.sill + 0.22, 0),
+      // The printed plate takes this place on the driver's car.
+      ...(driver ? [] : [box(0.025, 0.164, 0.42, xr - 0.044, plateY, 0)]),
       ...tag("reverse-lamp", reverseLens(0)),
       ...tag("fog-lamp", fogLens(0)),
     ]),
@@ -636,16 +711,23 @@ function styleGeometry(name, spec = CAR, height = STYLE_HEIGHT[name]) {
     reverse: merge(tag("reverse-lamp", reverseLens(0.003))),
     // (where the driven car's own effects attach: render/ego-effects.js)
     exhaust: { x: xr - 0.1, y: st.sill + 0.02, z: tips.map((f) => f * w) },
-    seat: { x: seatX - 0.13, y: seatY, z: -w * 0.23, wheel: [seatX + 0.21, st.belt - 0.1] },
+    seat: {
+      x: seatX - 0.13,
+      y: seatY,
+      z: -w * 0.23,
+      wheel: [wheelX, wheelY],
+      recline,
+      floor,
+    },
     fog: merge(tag("fog-lamp", fogLens(0.003))),
     blinkL: merge([
       box(0.065, 0.07, 0.13, xf + 0.025, noseY - 0.1, -blinkZ),
-      box(0.065, 0.07, 0.11, xr - 0.035, tailY - 0.12, -rearLampZ),
+      box(0.065, 0.07, 0.11, xr - 0.035, indicatorY, -rearLampZ),
       repeater(-1),
     ]),
     blinkR: merge([
       box(0.065, 0.07, 0.13, xf + 0.025, noseY - 0.1, blinkZ),
-      box(0.065, 0.07, 0.11, xr - 0.035, tailY - 0.12, rearLampZ),
+      box(0.065, 0.07, 0.11, xr - 0.035, indicatorY, rearLampZ),
       repeater(1),
     ]),
   };
@@ -704,12 +786,18 @@ const shared = {
     metalness: 0.4,
   }),
   drl: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f8ff, emissiveIntensity: 2.2, roughness: 0.2 }),
-  blink: new THREE.MeshStandardMaterial({ color: 0xffa31a, emissive: 0xff8c00, emissiveIntensity: 4, roughness: 0.3 }),
+  stop: new THREE.MeshStandardMaterial({ color: 0x390803, emissive: 0xff0804, emissiveIntensity: 1.7 }),
+  blink: new THREE.MeshStandardMaterial({
+    color: 0xffa31a,
+    emissive: 0xff8c00,
+    emissiveIntensity: 1.55,
+    roughness: 0.3,
+  }),
   // Lit lenses, shown over the pale unlit ones in the plates' draw; shared, so batches stay batched.
   reverseOn: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf6f8ff, emissiveIntensity: 5 }),
   cabin: new THREE.MeshStandardMaterial({
     color: 0x4a3a28,
-    emissive: 0xffd9a0,
+    emissive: 0xb68553,
     emissiveIntensity: 0.9,
     roughness: 0.8,
   }),
@@ -821,7 +909,7 @@ export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null) {
   const style = model?.style || (id === "ego" ? "sedan" : streetCarStyle(id, styleIndex));
   const spec = model?.spec || CAR;
   const height = model?.height || STYLE_HEIGHT[style];
-  const geo = styleGeometry(style, spec, height),
+  const geo = styleGeometry(style, spec, height, { driver: id === "ego", cabin: !!model }),
     st = geo.st;
   const { xr, xf, width: w } = st;
   const cgX = spec.wheelbase - spec.cgToFront,
@@ -858,6 +946,8 @@ export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null) {
   const head = add(geo.head, shared.head, false, "headlamp-lenses");
   add(geo.drl, shared.drl, false, "daytime-running-lights");
   add(geo.tail, tail, false, "rear-lamps");
+  const stop = add(geo.stop, shared.stop, false, "centre-stop");
+  stop.visible = false;
   const blinkers = { left: new THREE.Mesh(geo.blinkL, shared.blink), right: new THREE.Mesh(geo.blinkR, shared.blink) };
   blinkers.left.visible = blinkers.right.visible = false;
   body.add(blinkers.left, blinkers.right);
@@ -885,10 +975,8 @@ export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null) {
     brake.push(sprite);
   }
 
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(spec.length + 0.5, w + 0.5).rotateX(-Math.PI / 2), shared.blob);
-  blob.position.set((xr + xf) / 2, 0.02, 0);
-  blob.renderOrder = 1;
-  g.add(skipInMirror(blob)); // (it faces up, away from the wet-road mirror: one draw less per car)
+  const blob = carContact(spec);
+  g.add(blob);
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 7).rotateX(-Math.PI / 2), shared.pool.clone());
   pool.position.set(xf + 8, 0.03, 0);
   pool.renderOrder = 2;
@@ -929,6 +1017,8 @@ export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null) {
     modelId: model?.id || null,
     height,
     headlampPosition: { x: xf + 0.02, y: geo.noseY, z: geo.lampZ },
+    plateY: geo.plateY,
+    stop,
     exhaust: geo.exhaust,
     seat: geo.seat,
     rimRadius: st.tire * st.rimFraction,
@@ -977,6 +1067,11 @@ export function addHeadlights(mesh) {
   addWipers(mesh);
   addEgoEffects(mesh);
   if (mesh.userData.headlights) return;
+  const u = mesh.userData;
+  u.plate = addTouringPlate(u.body, u.spec, u.plateY);
+  u.stop.material = shared.stop.clone();
+  u.stop.material.emissiveIntensity = 0;
+  u.stop.visible = true;
   const lights = [],
     lamp = mesh.userData.headlampPosition;
   for (const z of [-lamp.z, lamp.z]) {
@@ -987,6 +1082,7 @@ export function addHeadlights(mesh) {
     light.shadow.mapSize.set(1024, 1024);
     light.shadow.bias = -0.0006;
     light.shadow.camera.near = 0.5;
+    light.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
     light.visible = false; // dark until syncCar turns the lamps on
     mesh.userData.body.add(light, light.target);
     lights.push(light);
@@ -1002,28 +1098,46 @@ let lightLevel = 0;
 // The daytime running lights dim to position lamps once the headlamps are on. `weather` is also
 // remembered for the driven car's fog lamps and exhaust.
 let lightWeather = null;
-export function syncCarLights(night, poorWeather = false, weather = null) {
-  wipePeriod = WIPE_PERIOD_S[weather] ?? 0;
+// Keep the red channels below the point where filmic tone mapping turns
+// them amber. Night exposure needs less input light for the same colour.
+const stopIntensity = (lightsOn) => 1.7 - 0.56 * lightsOn;
+
+export function syncCarLights(night, poorWeather = false, weather = null, wipers = true) {
+  wipePeriod = wipers ? (WIPE_PERIOD_S[weather] ?? 0) : 0;
   lightWeather = weather;
   const on = Math.max(night, poorWeather ? 0.6 : 0);
   shared.head.emissiveIntensity = 0.35 + on * 7;
+  shared.stop.emissiveIntensity = stopIntensity(on);
   shared.pool.opacity = on * 0.55;
   shared.drl.emissiveIntensity = 2.2 - 1.4 * Math.min(1, on);
   lightLevel = Math.max(0, Math.min(1, night));
   return on;
 }
 
-export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
-  rollWheels(u, vehicle, dt, u.tire);
+  // Keep the parked wheel pose while signalling. Ease it out as the gap
+  // opens, before the half-second retry wait. Actual steering and motion
+  // always take precedence. The wait is recorded, so seeking gives the same angle.
+  const angle =
+    u.parkedAngle && vehicle.pull?.wait > 0.5 && !vehicle.v && !vehicle.delta
+      ? u.parkedAngle * THREE.MathUtils.smoothstep(vehicle.pull.wait, 0.5, 1)
+      : vehicle.delta;
+  rollWheels(u, vehicle, dt, u.tire, angle);
   // pitch and roll follow the car's accelerations through a soft suspension
-  if (animationTime(dt)) {
+  if (animationTime(dt) || (replay && u.prevV == null)) {
     const ax = Number.isFinite(vehicle.ax) ? vehicle.ax : 0,
       lat = Number.isFinite(vehicle.latAccel) ? vehicle.latAccel : 0;
-    springToward(u, "pitch", ax * PITCH_PER_MS2, dt);
-    springToward(u, "roll", lat * ROLL_PER_MS2, dt);
+    if (replay && u.prevV == null) {
+      // The springs have no history at a seek. Start at their loaded position.
+      u.pitch = ax * PITCH_PER_MS2;
+      u.roll = lat * ROLL_PER_MS2;
+    } else {
+      springToward(u, "pitch", ax * PITCH_PER_MS2, dt);
+      springToward(u, "roll", lat * ROLL_PER_MS2, dt);
+    }
     u.pivot.rotation.set(u.roll, 0, u.pitch);
   }
   // indicators blink at about 75 per minute; hazard lights flash both sides together
@@ -1060,11 +1174,16 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
       l.target.position.y = high ? 0.2 : -0.6;
     }
   // brake lights: on while decelerating or held stopped; the tail lamps glow dimly at night
-  const brake = readBrakeLevel(u, vehicle.v, dt) * (emergencyStop(vehicle, t) ? 0 : 1);
-  u.tail.emissiveIntensity = 0.3 + lightsOn * 1.5 + brake * (2.2 + lightsOn * 2);
+  const level = vehicleBrakeLevel(u, vehicle, dt, replay);
+  const brake = emergencyStop(vehicle, t) ? 0 : level;
+  u.tail.emissiveIntensity = 0.095 + lightsOn * 0.23 + brake * (1.55 - 0.72 * lightsOn);
+  if (u.headlights) {
+    u.stop.material.emissiveIntensity = brake * stopIntensity(lightsOn);
+    u.plate.material.emissiveIntensity = 0.16 * lightsOn;
+  } else u.stop.visible = brake > 0.1;
   if (u.egoEffects) syncRearGlow(u.egoEffects, brake, vehicle.v < -0.2, lightsOn);
   for (const sprite of u.brake) {
-    sprite.material.opacity = brake * 0.5 + lightsOn * 0.25;
+    sprite.material.opacity = u.headlights ? brake * 0.26 + lightsOn * 0.08 : brake * 0.5 + lightsOn * 0.25;
     sprite.visible = sprite.material.opacity > 0.02;
   }
 }
@@ -1076,150 +1195,98 @@ export function emergencyStop(vehicle, t) {
   return hard && flashPhase(t, 0.25) >= 0.5;
 }
 
-// Distant parked cars keep the lofted silhouette, glass and wheel colors, through coarser sections
-// and without trim or individual spokes, so a car keeps its shape as it changes detail. The driven
-// car and moving traffic always use full detail.
-function distantCarGeometry(style) {
-  const key = `distant-${style}`;
+// The first switch still shows the gaps between spokes. Keep the recessed
+// brake disc and a bevel on the lip for highlights. At the next switch the
+// narrowest spokes approach a pixel, so both smaller bodies share one plain wheel.
+// The sidewalls meet the rim at a common edge, with no tyre cap behind it
+// to fight the metal face at long distances.
+function parkedWheel(st, distant) {
+  const n = distant ? 8 : 12;
+  const r = st.tire * st.rimFraction * (distant ? 0.92 : 1);
+  const both = (front) => [front, front.clone().rotateY(Math.PI)];
+  const tire = [
+    new THREE.CylinderGeometry(st.tire, st.tire, 0.24, n, 1, true).rotateX(Math.PI / 2),
+    ...both(new THREE.RingGeometry(r, st.tire, n).translate(0, 0, 0.12)),
+  ];
+  const rim = [];
+  if (distant) {
+    rim.push(new THREE.CircleGeometry(r, n).translate(0, 0, 0.12));
+  } else {
+    // The dark backing meets the disc behind the spokes. Looking through
+    // the gaps should not show flashes of the road on the far side.
+    const brakeRadius = r * 0.7;
+    tire.push(...both(new THREE.RingGeometry(brakeRadius, r, n).translate(0, 0, 0.05)));
+    const lip = new THREE.RingGeometry(r - 0.028, r, n);
+    const p = lip.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setZ(i, i <= n ? 0.097 : 0.12);
+    lip.computeVertexNormals();
+    rim.push(
+      lip,
+      new THREE.CircleGeometry(0.059, 8).translate(0, 0, 0.121),
+      new THREE.CircleGeometry(brakeRadius, n).translate(0, 0, 0.05),
+    );
+    for (let i = 0; i < st.spokes; i++) {
+      const spoke = new THREE.PlaneGeometry(st.name === "sport" ? 0.035 : 0.055, r * 0.82);
+      spoke.translate(0, r * 0.52, 0.115).rotateZ((i * 2 * Math.PI) / st.spokes);
+      rim.push(spoke);
+    }
+  }
+  return mergeGeometries(
+    [mergeGeometries(tire).toNonIndexed(), mergeGeometries(both(mergeGeometries(rim))).toNonIndexed()],
+    true,
+  );
+}
+
+// The two smaller parked bodies share the profile, wheelbase and materials of traffic.
+function parkedGeometry(style, far) {
+  const key = `parked-${style}-${far}`;
   if (geoCache.has(key)) return geoCache.get(key);
   const st = STYLES[style];
-  const surface = bodySurfaces(st, { step: 0.22, k: 2 });
+  const surface = bodySurfaces(st, { shell: true, far });
   const shell = [...tag("body", [surface.paint]), ...tag("roof", [surface.roofSkin])];
-  if (style === "pickup") {
-    const bedFront = st.glass[0][0] - 0.05,
-      bedRear = XR + 0.11;
-    for (const sign of [-1, 1])
-      shell.push(
-        box(bedFront - bedRear, 0.34, 0.125, (bedFront + bedRear) / 2, st.belt - 0.16, sign * (W / 2 - 0.075)),
-      );
-    shell.push(box(0.12, 0.36, W - 0.2, XR + 0.085, st.belt - 0.17, 0));
+  const full = styleGeometry(style);
+  if (!far) shell.push(...mirrorCaps(st));
+  if (style === "pickup") shell.push(...pickupBed(st));
+  const trim = [chassisGeometry(st)],
+    tails = [];
+  // Keep the dark grille and the rear lamp and bumper outlines even on
+  // the smallest car. Its body colour must not fill the entire rear face.
+  trim.push(box(0.06, st.grilleHeight, W * st.grilleWidth, surface.max, st.sill + st.grilleHeight * 0.64, 0));
+  if (!far) {
+    trim.push(...rockerGeometries(st), ...bodyEdges(st, full.surface));
+    windowFrames(st, full.surface, shell, trim);
   }
+  rearFascia(st, { trim, tails }, far ? "silhouette" : "shell");
   const geo = {
     paint: merge(shell),
     glass: surface.glass,
-    trim: merge([chassisGeometry(st), ...rockerGeometries(st)]),
-    wheels: mergeGeometries(
-      [
-        new THREE.CylinderGeometry(st.tire, st.tire, 0.24, 10).rotateX(Math.PI / 2).toNonIndexed(),
-        new THREE.CylinderGeometry(st.tire * 0.66, st.tire * 0.66, 0.25, 10).rotateX(Math.PI / 2).toNonIndexed(),
-      ],
-      true,
-    ),
+    trim: merge(trim),
+    wheels: parkedWheel(st, far),
   };
+  if (!far) {
+    const lamps = (x, y, z, height, width) => merge([-1, 1].map((sign) => box(0.06, height, width, x, y, sign * z)));
+    geo.head = lamps(st.xf + 0.006, st.noseY, full.lampZ, st.lampHeight, st.lampWidth);
+    geo.tail = merge(tails);
+    geo.plate = merge([box(0.025, 0.164, 0.42, st.xr - 0.044, full.plateY, 0)]);
+  }
+  // The depth pass reads positions and indices only.
+  geo.shadow = mergeGeometries([geo.paint, geo.glass]);
+  geo.shadow.deleteAttribute("normal");
+  geo.shadow.deleteAttribute("uv");
   geoCache.set(key, geo);
   return geo;
 }
 
-// Parked parts are instanced per chunk to keep draw calls low as the camera crosses the city.
-// Both detail levels retain instance references, so a pull-out removes the car at any distance.
-const PARKED_CHUNK = 360;
 const STYLE_NAMES = ["sedan", "sedan", "hatch", "suv", "suv", "sport", "wagon", "pickup"];
 
 function streetCarStyle(id, styleIndex) {
   const n = STYLE_NAMES.length;
   return STYLE_NAMES[Number.isInteger(styleIndex) ? ((styleIndex % n) + n) % n : Math.floor(hash01(id, 4) * n)];
 }
-// Keep the same instance buffers and draw count. A style batch only needs spokes while
-// one of its cars is close enough to see them. Photo mode keeps the original near detail.
-class ParkedCarLOD extends THREE.LOD {
-  constructor(cars, instances, wheels, detailed, simple) {
-    super();
-    this.cars = cars;
-    this.instances = instances;
-    this.wheels = wheels;
-    this.detailed = detailed;
-    this.simple = simple;
-  }
-
-  update(camera, photoMode = false) {
-    super.update(camera);
-    if (this.getCurrentLevel() !== 0) return;
-    const radius = this.wheels.geometry === this.detailed ? 16 : 12;
-    const { x, y, z } = camera.position;
-    const close =
-      photoMode ||
-      this.cars.some(
-        (car) =>
-          !hiddenParked.has(this.instances.get(car)) && (car.x - x) ** 2 + (car.y + z) ** 2 + y * y < radius * radius,
-      );
-    this.wheels.geometry = close ? this.detailed : this.simple;
-  }
-}
-
 export function buildParkedCars(cars) {
-  // With multi-draw every parked car in a wide cell shares one draw per material (parked-batch.js).
-  if (multiDrawAvailable()) return buildBatchedParkedCars(cars, batchKit());
-  const group = new THREE.Group();
-  const instances = (group.userData.instances = new WeakMap());
-  if (!cars.length) {
-    group.userData.count = 0;
-    return group;
-  }
-  const { white, tailOff, headOff } = parkedMaterials();
-  const chunks = new Map();
-  for (const car of cars) {
-    const style = streetCarStyle(car.id, car.style);
-    const key = `${Math.floor(car.x / PARKED_CHUNK)},${Math.floor(car.y / PARKED_CHUNK)}|${style}`;
-    if (!chunks.has(key)) chunks.set(key, []);
-    chunks.get(key).push(car);
-  }
-  const Y = new THREE.Vector3(0, 1, 0),
-    one = new THREE.Vector3(1, 1, 1);
-  for (const [key, list] of chunks) {
-    const style = key.split("|")[1];
-    const st = STYLES[style],
-      geo = styleGeometry(style),
-      distant = distantCarGeometry(style);
-    const near = new THREE.Group(),
-      far = new THREE.Group();
-    const mats = list.map((c) =>
-      new THREE.Matrix4().compose(
-        new THREE.Vector3(c.x, 0, -c.y),
-        new THREE.Quaternion().setFromAxisAngle(Y, c.psi),
-        one,
-      ),
-    );
-    for (const c of list) instances.set(c, []);
-    const emit = (level, geometry, material, matrices, colors = null, shadow = false) => {
-      const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
-      const per = matrices.length / list.length; // 1, or 4 for the wheels
-      matrices.forEach((m, i) => {
-        mesh.setMatrixAt(i, m);
-        if (colors) mesh.setColorAt(i, colors[i]);
-        instances.get(list[Math.floor(i / per)]).push({ mesh, i, matrix: m.clone() });
-      });
-      mesh.castShadow = shadow;
-      mesh.receiveShadow = true;
-      mesh.computeBoundingSphere();
-      level.add(mesh);
-      return mesh;
-    };
-    const colors = list.map((c) => new THREE.Color(c.color));
-    emit(near, geo.paint, white, mats, colors, true);
-    emit(near, geo.glass, shared.glass, mats, null, true);
-    emit(near, geo.trim, shared.trim, mats);
-    emit(near, geo.chrome, shared.chrome, mats);
-    emit(near, geo.plate, shared.plate, mats);
-    emit(near, geo.head, headOff, mats);
-    emit(near, geo.tail, tailOff, mats);
-    const wheels = [];
-    mats.forEach((m, i) => {
-      const steer = parkedSteer(list[i]);
-      for (const [lx, lz] of wheelsAt(CAR)) {
-        const local = new THREE.Matrix4().makeTranslation(lx, st.tire, lz);
-        if (steer && lx === CAR.wheelbase) local.multiply(new THREE.Matrix4().makeRotationY(steer));
-        wheels.push(m.clone().multiply(local));
-      }
-    });
-    const detailed = wheelGeometry(st.tire, style);
-    const nearWheels = emit(near, detailed, [shared.tire, shared.rim], wheels);
-    emit(far, distant.paint, white, mats, colors, true);
-    emit(far, distant.glass, shared.glass, mats, null, true);
-    emit(far, distant.trim, shared.trim, mats);
-    emit(far, distant.wheels, [shared.tire, shared.rim], wheels);
-    group.add(chunkLOD(near, far, 100, new ParkedCarLOD(list, instances, nearWheels, detailed, distant.wheels)));
-  }
-  group.userData.count = cars.length;
+  const build = multiDrawAvailable() ? buildBatchedParkedCars : buildInstancedParkedCars;
+  const group = build(cars, parkedKit());
+  addParkedContacts(group, cars, CAR);
   return group;
 }
 
@@ -1240,7 +1307,7 @@ function parkedMaterials() {
 }
 
 // The shapes and materials the batched parked cars draw: the same ones as the chunks above.
-function batchKit() {
+function parkedKit() {
   const { white, tailOff, headOff } = parkedMaterials();
   return {
     styleOf: (car) => streetCarStyle(car.id, car.style),
@@ -1249,7 +1316,8 @@ function batchKit() {
       const st = STYLES[name];
       return {
         near: styleGeometry(name),
-        distant: distantCarGeometry(name),
+        shell: parkedGeometry(name, false),
+        distant: parkedGeometry(name, true),
         wheels: wheelGeometry(st.tire, name),
         tire: st.tire,
       };
@@ -1273,61 +1341,47 @@ function batchKit() {
 // drivers leave them after parallel parking (seeded by the car, render-only).
 export function parkedSteer(car) {
   if (hash01(car.id, 21) >= 0.32) return 0;
-  return (car.curb === "left" ? 1 : -1) * (0.16 + 0.2 * hash01(car.id, 22));
+  // The two render paths share a small set of fixed steering angles.
+  const angle = (car.curb === "left" ? 1 : -1) * (0.16 + 0.2 * hash01(car.id, 22));
+  return Math.round(angle / 0.04) * 0.04;
 }
 
-// A parked car has pulled out: collapse its instances (it is drawn as traffic from now on).
-// Batched parked cars hide through their detail controller, which keeps them hidden at any level.
-const hiddenParked = new WeakSet();
+// Both rendering paths keep a stable car handle through detail changes and
+// replay seeks. The small contact patch belongs to the shared fleet mesh.
 const HIDDEN = new THREE.Matrix4().makeScale(0, 0, 0);
-export function hideParkedCar(instances) {
-  hiddenParked.add(instances);
-  if (instances.lod) return instances.lod.setHidden(instances.index, true);
-  for (const { mesh, i } of instances) {
-    mesh.setMatrixAt(i, HIDDEN);
-    mesh.instanceMatrix.needsUpdate = true;
-  }
+function setParkedHidden({ lod, index, contact }, hidden) {
+  lod.setHidden(index, hidden);
+  const { mesh, i, matrix } = contact;
+  mesh.setMatrixAt(i, hidden ? HIDDEN : matrix);
+  mesh.instanceMatrix.needsUpdate = true;
 }
 
-export function restoreParkedCar(instances) {
-  hiddenParked.delete(instances);
-  if (instances.lod) return instances.lod.setHidden(instances.index, false);
-  for (const { mesh, i, matrix } of instances) {
-    mesh.setMatrixAt(i, matrix);
-    mesh.instanceMatrix.needsUpdate = true;
-  }
+export function hideParkedCar(handle) {
+  setParkedHidden(handle, true);
+}
+
+export function restoreParkedCar(handle) {
+  setParkedHidden(handle, false);
 }
 
 // Street-side door panel: match the simulation hinge, angle, length and thickness exactly.
-export function createDoorMesh(car, door = null) {
+export function createDoorMesh(car, door = null, seed = car.id) {
   const { length = 1.1, width = 0.12 } = door?.spec ?? {};
   const carWidth = car.spec?.width ?? W;
   // The door's panel and window follow the parked car's own body: an SUV's door is taller than a coupe's.
-  const st = STYLES[streetCarStyle(car.id, car.style)];
-  const bottom = st.sill + 0.08,
-    roof = roofLine(st);
-  const group = new THREE.Group();
-  const swing = new THREE.Group();
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(length, st.belt - bottom, width), paint(car.color));
-  panel.name = "door-panel";
-  panel.position.y = (st.belt + bottom) / 2;
-  const window = new THREE.Mesh(
-    new THREE.BoxGeometry(length - 0.1, roof - st.belt - 0.04, width * (0.07 / 0.12)),
-    shared.glass,
-  );
-  window.name = "door-window";
-  window.position.y = (roof + st.belt) / 2;
-  swing.add(panel, window);
-  // Parked bodies are batched geometry. Cover the closed panel with a recessed dark cabin
-  // opening while its separate door swings, without rebuilding thousands of instances.
-  const opening = new THREE.Mesh(new THREE.BoxGeometry(length - 0.02, roof - bottom - 0.05, 0.025), shared.trim);
-  opening.name = "door-opening";
-  opening.position.set(1.55, (roof + bottom) / 2 - 0.02, (car.curb === "right" ? -1 : 1) * (carWidth / 2 + 0.015));
-  group.add(opening, swing);
-  group.userData.swing = swing;
-  group.userData.opening = opening;
-  panel.castShadow = window.castShadow = true;
-  return group;
+  const { st, surface } = styleGeometry(streetCarStyle(seed, car.style));
+  return frontDoor({
+    length,
+    width,
+    carWidth,
+    side: car.curb === "right" ? -1 : 1,
+    bottom: st.sill + 0.08,
+    belt: st.belt,
+    surface,
+    paint: paint(car.color),
+    glass: shared.clearGlass,
+    trim: shared.trim,
+  });
 }
 
 export function syncDoor(mesh, door) {
@@ -1343,6 +1397,8 @@ export function syncDoor(mesh, door) {
     dx * Math.sin(car.psi) - dy * Math.cos(car.psi),
   );
   swing.rotation.y = door.psi - car.psi;
+  // At the closed endpoint the parked body already contains the entire door.
+  mesh.visible = Math.abs(swing.rotation.y) > 1e-6;
   // After dark the cabin light comes on with the door open, and shows in the opening.
   if (mesh.userData.opening) mesh.userData.opening.material = lightLevel > 0.4 ? shared.cabin : shared.trim;
 }
@@ -1378,8 +1434,6 @@ const rod = (x0, y0, x1, y1, r = 0.022) => {
 // retireActor), so a hundred cyclists upload one tire, one frame and one helmet instead of a hundred,
 // and the moving-traffic batches (traffic-cars.js) see one shape per part.
 const BIKE_R = 0.34,
-  BIKE_CRANK = [0.45, 0.3],
-  BIKE_SEAT = [0.3, 0.85],
   BIKE_HEAD = [0.92, 0.82];
 let bikeShapes = null;
 export function bikeGeometry() {
@@ -1405,13 +1459,12 @@ export function bikeGeometry() {
         rod(crank[0], crank[1], head[0], head[1] - 0.08),
         rod(seat[0], seat[1] - 0.05, head[0], head[1]),
         rod(head[0], head[1], wb, R),
-        rod(head[0], head[1], head[0] - 0.05, head[1] + 0.18),
+        rod(head[0], head[1], BIKE_BAR[0], BIKE_BAR[1]),
       ],
       false,
     ),
-    bars: new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6)
-      .rotateX(Math.PI / 2)
-      .translate(head[0] - 0.05, head[1] + 0.18, 0),
+    bars: new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6).rotateX(Math.PI / 2),
+    pedal: new THREE.BoxGeometry(0.09, PEDAL_H, 0.1),
     helmet: new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.15, 0.9, 1),
     saddle: new THREE.BoxGeometry(0.28, 0.054, 0.14),
     lampFront: new THREE.SphereGeometry(0.045, 8, 6),
@@ -1445,6 +1498,7 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   const shapes = bikeGeometry();
   const frameMat = bikeFrameMaterial(color);
   g.name = "bicycle";
+  g.rotation.order = "YXZ"; // the bicycle banks about its own forward axis at every heading
   const wheels = [];
   for (const x of [0, wb]) {
     const pivot = new THREE.Group();
@@ -1468,16 +1522,16 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   g.add(frame);
   const bars = new THREE.Mesh(shapes.bars, bikeShared.metal);
   bars.name = "handlebars";
+  bars.position.set(BIKE_BAR[0], BIKE_BAR[1], 0);
   g.add(bars);
   // rider: a person in the saddle, leaning over the bars, pedaling
   const rider = createPersonMesh(look, { helmet: true });
-  rider.position.set(seat[0] - 0.05, seat[1] + 0.02 - 0.92 * rider.scale.y, 0);
-  rider.userData.seatY = rider.position.y;
   poseRider(rider, 0);
+  rider.userData.seatY = rider.position.y;
   const helmet = new THREE.Mesh(shapes.helmet, helmetOf(look));
   helmet.name = "helmet";
-  helmet.position.set(0, 1.77 - 0.92, 0); // on the head, in the rider's hip frame
-  rider.userData.body.add(helmet);
+  helmet.position.set(0, 0.17, 0);
+  rider.userData.neck.add(helmet);
   g.add(rider);
   const saddle = new THREE.Mesh(shapes.saddle, bikeShared.tire);
   saddle.name = "saddle";
@@ -1500,6 +1554,13 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   crankset.name = "crankset";
   crankset.position.set(crank[0], crank[1], 0);
   crankset.add(new THREE.Mesh(crankGeometry(), bikeShared.metal));
+  const pedals = [-1, 1].map((side) => {
+    const pedal = new THREE.Mesh(shapes.pedal, bikeShared.metal);
+    pedal.name = "pedal";
+    pedal.position.set(0, side * CRANK_M, side * PEDAL_Z);
+    crankset.add(pedal);
+    return pedal;
+  });
   g.add(crankset);
   // Some bicycles carry mudguards over both wheels and a rack over the back one (seeded by the bike).
   if (hash01(String(look), 31) < 0.45) {
@@ -1524,6 +1585,8 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
     spin: 0,
     crank: 0,
     crankset,
+    pedals,
+    bars,
     blob,
     rear: lampRear,
     pool,
@@ -1533,17 +1596,12 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   return g;
 }
 
-const CRANK_M = 0.17;
 let crankCache = null;
 function crankGeometry() {
   if (crankCache) return crankCache;
   const parts = [new THREE.CylinderGeometry(0.1, 0.1, 0.012, 18).rotateX(Math.PI / 2).translate(0, 0, 0.05)];
   for (const side of [-1, 1]) {
-    // (the arms point opposite ways, with a pedal at the end of each)
-    parts.push(
-      new THREE.BoxGeometry(0.026, CRANK_M, 0.016).translate(0, (side * CRANK_M) / 2, side * 0.07),
-      new THREE.BoxGeometry(0.09, 0.022, 0.1).translate(0, side * CRANK_M, side * 0.12),
-    );
+    parts.push(new THREE.BoxGeometry(0.026, CRANK_M, 0.016).translate(0, (side * CRANK_M) / 2, side * 0.07));
   }
   parts.push(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 8).rotateX(Math.PI / 2));
   crankCache = mergeGeometries(
@@ -1602,28 +1660,32 @@ export function riderState(speed, accel) {
 
 // `t` and `lightsOn`: after dark the rear lamp blinks (about twice a second, each bicycle on its own
 // phase) and the front lamp shines with the cars' headlamps.
-export function syncBike(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncBike(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
-  // (how fast the bicycle is gaining or losing speed, from the speeds it was drawn at)
+  // Checkpoint speeds step discretely. Use the saved acceleration on replay.
   const step = animationTime(dt);
-  if (step && Number.isFinite(vehicle.v) && Number.isFinite(u.prevV))
+  if (replay && Number.isFinite(vehicle.ax)) u.accel = Math.sign(vehicle.v) * vehicle.ax;
+  else if (step && Number.isFinite(vehicle.v) && Number.isFinite(u.prevV))
     u.accel =
       (u.accel ?? 0) + ((Math.abs(vehicle.v) - Math.abs(u.prevV)) / step - (u.accel ?? 0)) * Math.min(1, step * 6);
   if (Number.isFinite(vehicle.v) && (step || !Number.isFinite(u.prevV))) u.prevV = vehicle.v;
   const state = riderState(vehicle.v, u.accel);
   // lean into turns: tan(lean) = v^2 * curvature / g; stopped, it leans onto the rider's left foot
   const lean = Math.atan((vehicle.latAccel || 0) / 9.81) * -0.9;
+  const firstPose = u.lean == null;
   u.lean = followAnimation(u.lean, state === "stopped" ? -0.11 : lean, dt, 5);
-  mesh.rotation.x = step ? u.lean : state === "stopped" ? -0.11 : lean;
+  mesh.rotation.x = u.lean;
   rollWheels(u, vehicle, dt, 0.34);
   // the cranks turn only under power: coasting or stopped, they hold where they are
   if (state !== "coasting" && state !== "stopped") u.crank = advanceRotation(u.crank, cadence(vehicle.v), dt, 1);
-  // (a rider about to turn holds that arm out: render/people.js poseRider)
-  const signal = vehicle.signal === "left" || vehicle.signal === "right" ? vehicle.signal : null;
-  poseRider(u.rider, u.crank, state, signal);
-  if (u.crankset) u.crankset.rotation.z = -u.crank;
+  // Keep the platform level while its spindle goes around the crank.
+  u.crankset.rotation.z = -u.crank;
+  for (const pedal of u.pedals) pedal.rotation.z = u.crank;
+  const steer = u.wheels[1].pivot.rotation.y;
+  u.bars.rotation.y = steer;
+  poseRider(u.rider, u.crank, state, vehicle.signal, steer, mesh.rotation.x, firstPose ? null : step);
   if (u.pool) {
     u.pool.visible = lightsOn > 0.2;
     u.pool.material.opacity = 0.35 * Math.min(1, lightsOn);

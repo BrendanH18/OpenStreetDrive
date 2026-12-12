@@ -15,9 +15,11 @@ const {
   setMultiDraw,
   splitGroups,
 } = await import("../static/js/render/batching.js");
+const { worldBounds } = await import("../static/js/render/pass-culling.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { buildTrees, TREE_DETAIL_M } = await import("../static/js/render/trees.js");
 const { buildParkedCars, hideParkedCar, restoreParkedCar } = await import("../static/js/render/cars.js");
+const { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } = await import("../static/js/render/lod.js");
 const { PARKED_DETAIL_M } = await import("../static/js/render/parked-batch.js");
 const { buildStreetSigns } = await import("../static/js/render/signs.js");
 
@@ -115,6 +117,7 @@ assert.deepEqual(view(9), [ids.get(shapes[0]), true]);
 assert.deepEqual(view(500), [ids.get(shapes[2]), false], "a part without a far shape is hidden");
 assert.deepEqual(view(5), [ids.get(shapes[0]), true], "a camera snap settles in one update");
 assert.deepEqual(view(50, true), [ids.get(shapes[0]), true], "photo mode keeps the closest level");
+assert.deepEqual(view(500, true), [ids.get(shapes[2]), false], "photo detail still stops at the far limit");
 assert.deepEqual(view(50), [ids.get(shapes[1]), true]);
 lod.setHidden(index, true);
 assert.equal(lodBuilder.batch.getVisibleAt(0) || lodBuilder.batch.getVisibleAt(1), false);
@@ -164,6 +167,13 @@ assert.equal(batched.name, "Street trees");
 const batches = batched.children.filter((o) => o.isBatchedMesh);
 const treeLod = batched.children.find((o) => o.isLOD);
 assert.equal(treeLod.objects.length, 40);
+const countsFor = (group) =>
+  group.children
+    .filter((child) => child.isLOD)
+    .flatMap(levelCounts)
+    .reduce((a, b) => a + b, 0);
+assert.equal(countsFor(chunked), 40, "one instance per tree, including conifers");
+assert.equal(countsFor(batched), 40);
 assert.deepEqual(
   worldPositions(batched),
   worldPositions(chunked),
@@ -225,11 +235,12 @@ assert.deepEqual([...new Set(parkedBatches.map((o) => o.name.replace("Parked car
   "paint",
   "plate",
   "rim",
+  "shadow",
   "tail",
   "tire",
   "trim",
 ]);
-assert.equal(parkedBatches.length, 9, "the fixture fits one cell");
+assert.equal(parkedBatches.length, 10, "the fixture fits one cell");
 const paintBatch = parkedBatches.find((o) => o.name === "Parked cars paint");
 assert.equal(paintBatch.instanceCount, 12);
 assert.equal(
@@ -237,28 +248,35 @@ assert.equal(
   true,
   "each car keeps its paint",
 );
-assert.equal(parkedBatches.filter((o) => o.castShadow).length, 2, "paint and glass cast shadows, as before");
+assert.equal(parkedBatches.filter((o) => o.castShadow).length, 1, "one combined silhouette per shadow pass");
 const handle = parked.userData.instances.get(cars[5]);
 const carLod = parked.children.find((o) => o.isLOD);
 const visibleParts = () => carLod.objects[handle.index].parts.filter((p) => p.batch.getVisibleAt(p.id)).length;
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(visibleParts(), 9);
+assert.equal(visibleParts(), 10);
 const tirePart = carLod.objects[handle.index].parts.find((p) => p.batch.name === "Parked cars tire");
 assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[0], "spoked wheels up close");
+camera.position.set(cars[5].x + 20, 1.5, -cars[5].y);
+carLod.update(camera);
+assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[1], "flat spokes beyond 16 m");
 camera.position.set(cars[5].x + 40, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[1], "plain wheels beyond 16 m");
+for (const part of carLod.objects[handle.index].parts.filter((p) => / (tire|rim)$/.test(p.batch.name))) {
+  assert.notEqual(part.ids[1], part.ids[2]);
+  assert.equal(part.ids[2], part.ids[3], "no spokes in either distant level");
+  assert.equal(part.batch.getGeometryIdAt(part.id), part.ids[2]);
+}
 camera.position.set(cars[5].x + PARKED_DETAIL_M[1] + 50, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(visibleParts(), 5, "the distant silhouette drops chrome, plates and lamps");
+assert.equal(visibleParts(), 6, "the distant silhouette drops chrome, plates and lamps");
 hideParkedCar(handle);
 assert.equal(visibleParts(), 0);
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
 carLod.update(camera);
 assert.equal(visibleParts(), 0, "a car that pulled out stays hidden when the camera comes close");
 restoreParkedCar(handle);
-assert.equal(visibleParts(), 9);
+assert.equal(visibleParts(), 10);
 const neighbour = parked.userData.instances.get(cars[6]);
 assert.equal(carLod.objects[neighbour.index].hidden, false);
 // Same placement as the chunked parked cars.
@@ -266,6 +284,158 @@ const pose = new THREE.Matrix4();
 paintBatch.getMatrixAt(5, pose);
 const position = new THREE.Vector3().setFromMatrixPosition(pose);
 assert.deepEqual([position.x, position.y, position.z], [cars[5].x, 0, -cars[5].y]);
+// Compare the same stationary car across both rendering paths.
+for (const multiDraw of [false, true]) {
+  setMultiDraw(multiDraw);
+  const single = buildParkedCars([cars[0]]);
+  const controller = single.children.find((o) => o.isLOD);
+  const instance = single.userData.instances.get(cars[0]);
+  const levels = (distance, photo = false, projection = 1) => {
+    camera.position.set(distance, 0, 0);
+    camera.updateMatrixWorld();
+    controller.update(camera, photo, projection);
+    return levelCounts(controller);
+  };
+  assert.deepEqual(levels(20), [0, 1, 0, 0]);
+  setLodScale(controller, 2);
+  assert.deepEqual(levels(20), [1, 0, 0, 0], "scaled inward wheel limit");
+  assert.deepEqual(levels(30), [1, 0, 0, 0], "scaled outward wheel limit");
+  setLodScale(controller, 1);
+  assert.deepEqual(levels(30), [0, 1, 0, 0]);
+  assert.deepEqual(levels(35), [0, 0, 1, 0]);
+  assert.deepEqual(levels(30), [0, 0, 1, 0], "shell holds inside its hysteresis band");
+  assert.deepEqual(levels(25), [0, 1, 0, 0]);
+  assert.deepEqual(levels(45, true), [1, 0, 0, 0]);
+  assert.deepEqual(levels(500, true), [0, 0, 0, 1]);
+  assert.deepEqual(levels(5), [1, 0, 0, 0], "one camera jump");
+  setLodScale(controller, 0.25);
+  assert.deepEqual(levels(60), [0, 0, 0, 1]);
+  setLodScale(controller, 1);
+  assert.deepEqual(levels(60), [0, 0, 1, 0], "stationary body picks up the new distance");
+  assert.deepEqual(levels(200), [0, 0, 0, 1]);
+  const farShadow = single.getObjectByName(multiDraw ? "Parked cars shadow" : "Distant parked car shadow");
+  assert.ok(farShadow.castShadow && !farShadow.receiveShadow && farShadow.layers.mask === 1 << SHADOW_ONLY_LAYER);
+  assert.ok(multiDraw ? farShadow.getVisibleAt(0) : farShadow.visible && farShadow.count === 1);
+  const lens = new THREE.PerspectiveCamera(58, 1.6);
+  const projected = (zoom, height) => {
+    lens.zoom = zoom;
+    lens.updateProjectionMatrix();
+    return levels(45, false, projectionScale(lens, height));
+  };
+  assert.deepEqual(projected(1, 900), [0, 0, 1, 0]);
+  assert.deepEqual(projected(2, 900), [0, 1, 0, 0], "telephoto picks up more detail");
+  assert.deepEqual(projected(2, 450), [0, 0, 1, 0], "pixel size changes at the same position");
+  hideParkedCar(instance);
+  assert.deepEqual(levels(60), [0, 0, 0, 0]);
+  assert.deepEqual(levels(4), [0, 0, 0, 0]);
+  restoreParkedCar(instance);
+  assert.deepEqual(levels(4), [1, 0, 0, 0]);
+  // A close and a distant sedan in the same cell must select independently.
+  const pair = [cars[0], { ...cars[0], id: "second", x: 55 }];
+  const fleet = buildParkedCars(pair);
+  const detail = fleet.children.find((o) => o.isLOD);
+  const proxies = fleet.getObjectsByProperty("name", multiDraw ? "Parked cars shadow" : "Parked car shadow");
+  assert.equal(proxies.length, 1);
+  for (const proxy of proxies) {
+    assert.ok(proxy.castShadow && !proxy.receiveShadow && proxy.layers.mask === 1 << SHADOW_ONLY_LAYER);
+    assert.ok(!proxy.layers.test(camera.layers));
+  }
+  const contact = fleet.getObjectByName("Parked tire contact");
+  const first = fleet.userData.instances.get(pair[0]);
+  assert.ok(contact.isInstancedMesh && contact.count === 2 && !contact.castShadow && contact.layers.mask === 2);
+  const { CAR } = await import("../static/js/sim/vehicle.js");
+  contact.getMatrixAt(1, pose);
+  assert.ok(Math.abs(pose.elements[12] - (55 + CAR.length / 2 - CAR.rearOverhang)) < 1e-5);
+  assert.ok(Math.abs(pose.elements[13] - 0.02) < 1e-5);
+  fleet.updateMatrixWorld(true);
+  detail.update(camera);
+  assert.deepEqual(levelCounts(detail), [1, 0, 1, 0]);
+  hideParkedCar(first);
+  for (const proxy of proxies) {
+    if (multiDraw) assert.equal(proxy.getVisibleAt(0), false);
+    else {
+      assert.equal(proxy.count, 1);
+      proxy.getMatrixAt(0, pose);
+      assert.equal(pose.elements[12], 55, "the neighbour replaces the vacated shadow slot");
+      assert.ok(worldBounds(proxy).radius < 5, "the emptied half of a cell no longer casts");
+    }
+  }
+  detail.update(camera);
+  contact.getMatrixAt(0, pose);
+  assert.equal(pose.determinant(), 0);
+  contact.getMatrixAt(1, pose);
+  assert.equal(pose.determinant(), 1);
+  assert.deepEqual(levelCounts(detail), [0, 0, 1, 0]);
+  restoreParkedCar(first);
+  for (const proxy of proxies) {
+    if (multiDraw) assert.equal(proxy.getVisibleAt(0), true);
+    else {
+      assert.equal(proxy.count, 2);
+      proxy.getMatrixAt(1, pose);
+      assert.equal(pose.elements[12], 0, "a replay restores the shadow");
+      assert.ok(worldBounds(proxy).radius > 27, "restoring a car expands the proxy bounds before culling");
+    }
+  }
+  detail.update(camera);
+  contact.getMatrixAt(0, pose);
+  assert.equal(pose.determinant(), 1);
+  assert.deepEqual(levelCounts(detail), [1, 0, 1, 0]);
+}
+setMultiDraw(false);
+// Exercise swaps at the head, middle and tail of all active buffers. A
+// camera cut and a replay restore can happen without an intervening draw.
+{
+  const list = Array.from({ length: 31 }, (_, i) => ({
+    id: `swap${i}`,
+    style: 1,
+    x: 9 * i,
+    y: 0,
+    psi: 0.01 * i,
+    color: 0x331200 + 5 * i,
+  }));
+  const fleet = buildParkedCars(list);
+  const detail = fleet.children.find((o) => o.isLOD);
+  const handles = list.map((car) => fleet.userData.instances.get(car));
+  const hidden = new Set();
+  const matrix = new THREE.Matrix4(),
+    paint = new THREE.Color();
+  for (let pass = 0; pass < 55; pass++) {
+    const index = (pass * 17) % list.length;
+    if (pass < 23) {
+      hideParkedCar(handles[index]);
+      hidden.add(index);
+    } else {
+      restoreParkedCar(handles[index]);
+      hidden.delete(index);
+    }
+    camera.position.set((pass * 51) % 275, 2, 0);
+    detail.update(camera, pass % 9 === 0);
+    assert.equal(
+      detail.levelCounts().reduce((n, k) => n + k, 0),
+      list.length - hidden.size,
+    );
+    for (const group of detail.sets) {
+      assert.equal(group.visible, group.cars.length > 0);
+      for (const mesh of group.children) {
+        const per = mesh.instanceMatrix.count / list.length;
+        assert.equal(mesh.count, group.cars.length * per);
+        assert.equal(mesh.visible, group.visible);
+        assert.ok(mesh.instanceMatrix.updateRanges.length <= 1);
+        if (!mesh.instanceColor) continue;
+        for (let slot = 0; slot < mesh.count; slot++) {
+          const i = group.cars[slot];
+          assert.equal(group.slots[i], slot);
+          assert.ok(!hidden.has(i) && group.levels.includes(detail.objects[i].level));
+          mesh.getMatrixAt(slot, matrix);
+          mesh.getColorAt(slot, paint);
+          assert.equal(matrix.elements[12], list[i].x);
+          assert.equal(paint.getHex(), list[i].color);
+        }
+      }
+    }
+  }
+  assert.equal(hidden.size, 0);
+}
 // Static chunk meshes: one batch per material and render state; anything else stays put.
 const staticGroup = () => {
   const group = new THREE.Group();
@@ -302,6 +472,7 @@ assert.equal(on.group.children[0].layers.mask, 2, "the mirror-skip layer carries
 assert.equal(on.group.children[0].material === on.road && on.group.children[2].material === on.paint, true);
 assert.equal(on.group.children.includes(on.moving) && on.group.children.includes(on.lamps), true);
 assert.equal(released, 1, "copied source geometry is released");
+assert.equal(on.group.children[0].userData.geometryIds.size, 0, "a static batch releases its references too");
 assert.equal(on.group.children[0].parent === on.group, true);
 // Instanced chunks: street signs collapse to one plate and one post mesh per atlas page, keeping
 // every plate's transform and label in order. This needs no multi-draw.

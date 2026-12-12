@@ -320,7 +320,7 @@ export function createStreetcarMesh(id = "streetcar", text = "") {
   return g;
 }
 
-export function syncStreetcar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncStreetcar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
@@ -332,7 +332,7 @@ export function syncStreetcar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
     d.leaf.position.z = 0.1 * u.open;
     d.leaf.position.x = d.side * 0.55 * u.open;
   }
-  syncBrakeMaterial(u, vehicle.v, dt, lightsOn, 0.5);
+  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay, 0.5);
   if (u.arc) u.arc.visible = trolleyArcing(t, u.arcSeed, vehicle.v, lightsOn);
   syncHeadlampPool(u.pool, lightsOn);
   // (the LED destination sign reads brighter after dark)

@@ -308,10 +308,59 @@ export async function runUiTests() {
     observer.observe(cockpit.root, { attributes: true, subtree: true });
     cockpit.update("hood", "rain", 0.6);
     check("An unchanged windshield emits no attribute mutations", observer.takeRecords().length === 0);
-    cockpit.update("hood", "dry", 0.6);
+    check("Rain sweeps the same fraction as the exterior blades", cockpit.lastAngle === "13.00");
+    const covered = (y) => cockpit.frame.isPointInFill(new DOMPoint(800, y));
+    const oldGlass = cockpit.wipers.getAttribute("transform");
+    // Use the actual SVG stroke at each angle, independent of the sector
+    // calculation that keeps the beads off the moving blades.
+    const clearSweep = (fov) => {
+      for (let i = 0; i <= 20; i++) {
+        cockpit.update("hood", "rain", i / 20, fov);
+        const glass = cockpit.drops.getScreenCTM();
+        for (const { g } of cockpit.blades) {
+          const blade = g.children[1];
+          const local = blade.getScreenCTM().inverse().multiply(glass);
+          for (const drop of cockpit.drops.children) {
+            const p = new DOMPoint(drop.cx.baseVal.value, drop.cy.baseVal.value);
+            if (blade.isPointInStroke(p.matrixTransform(local))) return false;
+          }
+        }
+      }
+      return cockpit.drops.childElementCount > 0;
+    };
+    check("Rain beads stay outside the sweep of both blades in landscape", clearSweep(64));
+    const landscapeBeads = cockpit.drops.innerHTML;
+    cockpit.update("hood", "rain", 0.6, 113);
+    check(
+      "A portrait lens hides the cut edge of the hood without covering the crossing",
+      covered(700) && !covered(590),
+    );
+    const pivot = new DOMPoint(550, 990)
+      .matrixTransform(cockpit.wipers.getScreenCTM())
+      .matrixTransform(cockpit.root.getScreenCTM().inverse());
+    check("The wiper pivots follow the windshield in portrait", pivot.y < 710 && cockpit.frame.isPointInFill(pivot));
+    check(
+      "Portrait uses the shorter sweep for the droplets too",
+      clearSweep(113) && cockpit.drops.innerHTML !== landscapeBeads,
+    );
+    cockpit.update("hood", "snow", 1);
+    check(
+      "Returning to landscape restores the full windshield",
+      !covered(700) &&
+        covered(910) &&
+        cockpit.wipers.getAttribute("transform") === oldGlass &&
+        cockpit.drops.innerHTML === landscapeBeads,
+    );
+    check("Snow sweeps without rain droplets", cockpit.lastAngle === "53.00" && cockpit.drops.style.display === "none");
+    cockpit.update("hood", "rain", 0);
+    check(
+      "Switching the blades off parks them behind the dash",
+      cockpit.lastAngle === "-47.00" && cockpit.root.lastElementChild.tagName === "path",
+    );
+    cockpit.update("hood", "dry", 0);
     check(
       "Dry weather hides the rain droplets and parks the wipers",
-      cockpit.drops.style.display === "none" && cockpit.blades[0].g.getAttribute("transform").startsWith("rotate(-20"),
+      cockpit.drops.style.display === "none" && cockpit.blades[0].g.getAttribute("transform").startsWith("rotate(-47"),
     );
   } finally {
     observer.disconnect();

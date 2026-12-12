@@ -4,22 +4,62 @@
 .lab-dialog { width: min(1000px, calc(100vw - 48px)); max-height: calc(100dvh - 48px); padding: 32px; color: var(--text); border: 1px solid var(--lab-border); border-radius: 24px; background: radial-gradient(ellipse at 90% 0%, var(--lab-glow) 0, var(--lab-deep) 42%, var(--lab-deepest) 80%); box-shadow: var(--shadow-dialog); overflow-y: auto; }
 .lab-dialog::backdrop { background: var(--backdrop); }
 .lab-dialog-top, .lab-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-.lab-dialog-top { margin-bottom: 42px; }
+.lab-dialog-top { margin-bottom: 32px; }
+.lab-dialog-top .chip-button { flex-shrink: 0; min-height: 36px; padding-inline: 12px; color: var(--text); }
 .lab-eyebrow { font: 11px var(--mono); color: var(--lab); letter-spacing: .1em; }
-.lab-hero-title { font-size: clamp(40px, 6vw, 76px); line-height: 1.03; letter-spacing: -.055em; margin: 20px 0; font-weight: 650; }
+.lab-hero { display: grid; grid-template-columns: 1fr 1.08fr; align-items: center; gap: 28px; margin-bottom: 22px; }
+.lab-hero-title { font-size: clamp(38px, 5.2vw, 56px); line-height: 1.03; letter-spacing: -.055em; margin: 20px 0; font-weight: 650; }
 .lab-hero-title span { color: var(--lab); }
-.lab-hero-copy { max-width: 580px; color: var(--lab-text); font-size: 16px; line-height: 1.7; margin: 0 0 30px; }
+.lab-hero-copy { max-width: 385px; text-wrap: balance; color: var(--lab-text); font-size: 16px; line-height: 1.65; margin: 0; }
 .welcome-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.welcome-card { display: flex; flex-direction: column; align-items: flex-start; }
 .welcome-card, .challenge-card { color: var(--text); font: inherit; text-align: left; background: var(--fill-faint); border: 1px solid var(--border); border-radius: 14px; padding: 23px; cursor: pointer; transition: transform .2s, background .2s, border-color .2s; }
 .welcome-card:hover, .challenge-card:hover { background: var(--lab-tint-strong); border-color: var(--lab-line-strong); transform: translateY(-3px); }
 .welcome-card:focus-visible, .challenge-card:focus-visible { outline: 2px solid var(--lab); outline-offset: 3px; }
 .welcome-number { color: var(--lab); font: 12px var(--mono); }
 .welcome-card h2, .challenge-card h2, .challenge-card h3 { font-size: 19px; letter-spacing: -.02em; margin: 24px 0 10px; }
 .welcome-card p, .challenge-card p { color: var(--lab-text); font-size: 13px; line-height: 1.7; min-height: 65px; }
+.welcome-card p { flex-grow: 1; }
 .welcome-card strong, .challenge-card strong { color: var(--lab); font-size: 12px; display: block; margin-top: 24px; }
+.lab-crossing {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between;
+  width: 100%; aspect-ratio: 1.68; min-height: 234px; padding: 18px; border: 1px solid var(--lab-border);
+  border-radius: var(--radius); background: var(--lab-deepest); overflow: hidden;
+}
+.lab-crossing img, .lab-crossing::after { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
+.lab-crossing img { object-fit: cover; }
+.lab-crossing::after {
+  content: "";
+  background: var(--lab-photo-shade);
+}
+.lab-crossing-name { display: grid; gap: 4px; color: var(--lab-photo-text); font-size: 16px; }
+.lab-crossing-name span { font-size: 12px; }
+.lab-crossing-options { display: flex; gap: 8px; flex-wrap: wrap; }
+.lab-crossing a {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px;
+  background: var(--lab-field); border: 1px solid var(--lab-line-strong); border-radius: 10px;
+  color: var(--lab); font-weight: 600; font-size: 13px; text-decoration: none;
+}
+.lab-crossing a::before { content: ""; border: 5px solid transparent; border-left: 7px solid currentColor; border-right: 0; }
+.lab-crossing a:hover, .lab-crossing a:focus-visible { background: var(--lab); color: var(--lab-deepest); }
+@media (max-width: 760px) {
+  .lab-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .lab-hero-title { margin: 12px 0; font-size: clamp(30px, 9.6vw, 38px); }
+  .lab-dialog-top .chip-button { min-height: 44px; }
+  .lab-crossing { padding: 12px; max-height: 290px; }
+  .lab-crossing a { flex: 1 1 auto; padding-inline: 8px; }
+}
+@media (max-width: 365px) {
+  .lab-dialog[open] { padding: 16px; }
+  .lab-dialog-top { gap: 6px; }
+  .lab-dialog-top .brand { font-size: 12px; }
+  .lab-crossing-name { font-size: 14px; }
+  .lab-crossing-options { display: grid; grid-template-columns: 1fr 1.2fr; gap: 5px; }
+  .lab-crossing a { padding-inline: 4px; font-size: 12px; gap: 4px; }
+}
 .lab-footer { border-top: 1px solid var(--border); padding-top: 20px; margin-top: 25px; font-size: 12px; color: var(--lab-text); }
 .lab-footer a { color: var(--lab); text-decoration: none; }
-.lab-footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+.lab-footer-links { display: flex; flex-wrap: wrap; gap: 10px 18px; }
 .lab-footnote { margin: 16px 0 0; font-size: 11px; line-height: 1.6; color: var(--lab-dim); }
 .challenge-title { font-size: clamp(30px, 5vw, 52px); letter-spacing: -.045em; margin: 18px 0; }
 .challenge-driver { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; color: var(--lab-text); }
@@ -167,6 +207,10 @@
 .drive-dialog .dialog-footer .toggle { flex-shrink: 0; white-space: nowrap; text-decoration: none; }
 .challenge-banner { background: var(--lab-tint); border: 1px solid var(--lab-line); border-radius: 10px; padding: 10px; margin-top: 10px; font-size: 11px; line-height: 1.5; color: var(--lab-text); }
 .challenge-banner strong { display: block; color: var(--lab); }
+details.challenge-banner { padding: 0 10px; }
+details.challenge-banner[open] { padding-bottom: 10px; }
+.challenge-banner summary { cursor: pointer; padding-block: 8px; color: var(--lab); font-size: 13px; font-weight: 650; }
+.challenge-banner summary::marker { color: var(--lab); }
 @media (max-width: 760px) { .lab-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); padding: 22px; border-radius: 18px; } .lab-dialog-top { margin-bottom: 28px; } .welcome-options { grid-template-columns: 1fr; } .welcome-card { padding: 18px; } .welcome-card h2 { margin-top: 10px; } .welcome-card p { min-height: 0; } .welcome-card strong { margin-top: 12px; } .lab-footer { align-items: flex-start; flex-direction: column; } .challenge-grid { grid-template-columns: 1fr; } .lab-hero-copy { font-size: 14px; } }
 @media (max-width: 760px) { .challenge-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } .challenge-filters input, .challenge-filters select { font-size: 16px; } .challenge-driver { flex-wrap: wrap; } .challenge-driver select { max-width: 100%; } }
 @media (prefers-reduced-motion: reduce) { .welcome-card, .challenge-card { transition: none; } .welcome-card:hover, .challenge-card:hover { transform: none; } }

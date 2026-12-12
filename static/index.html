@@ -46,7 +46,10 @@
     <a id="skip-drive-settings" class="skip-link" href="#settings-toggle">Skip to driving settings</a>
     <a id="skip-drive-map" class="skip-link" href="#minimap">Skip to route minimap</a>
     <div id="hud-left" class="hud-column hud-left">
-      <section class="hud-top-left panel" aria-label="Trip">
+      <section id="trip-panel" class="hud-top-left panel" aria-label="Trip">
+        <button id="compact-map" class="tool" type="button" aria-controls="minimap" aria-expanded="false" aria-label="Open full map">Map</button>
+        <button id="compact-menu" class="tool" type="button" aria-expanded="false" aria-controls="current-city pilot-row drive-tools orbit-toolbar">Menu</button>
+        <button id="compact-finish" class="tool" type="button" hidden>Finish &amp; review</button>
         <div class="world-heading"><span class="brand">JEV <small>DRIVE LAB</small></span><span class="world-actions"><button id="explore-world" class="chip-button" aria-haspopup="dialog" data-drive-shortcut="X">Explore cities ↗</button><button id="keys-toggle" class="chip-button keys-toggle" aria-expanded="false" aria-controls="keys-help" aria-label="Keyboard shortcuts" data-drive-shortcut="? /" aria-haspopup="dialog">?</button></span></div>
         <div id="current-city" class="current-city">Vancouver · Kitsilano</div>
         <div id="nav-card" class="nav-card idle" role="group" aria-label="Route guidance">
@@ -62,7 +65,7 @@
           <i id="nav-approach" class="nav-approach" aria-hidden="true" hidden><b></b></i>
         </div>
         <div class="street-line"><span class="label">on</span><span id="street">–</span><span id="street-heading" class="street-heading" title="Direction of travel"></span></div>
-        <div class="pilot-row">
+        <div class="pilot-row" id="pilot-row">
           <div class="segmented" role="radiogroup" aria-label="Autopilot brain">
             <button id="brain-rules" role="radio" data-brain="rules" title="2 · deterministic code, free" aria-checked="true" data-drive-shortcut="2">Rules</button>
             <button id="brain-decision" role="radio" data-brain="decision" title="1 · a decision model: Jev, or another chosen with ▾" aria-checked="false" data-drive-shortcut="1" tabindex="-1">Decision</button>
@@ -72,13 +75,13 @@
           </div>
           <button id="autopilot" class="switch" role="switch" aria-checked="false" data-drive-shortcut="J"><i aria-hidden="true"></i><span>Autopilot</span></button>
         </div>
-        <div class="toolbar">
+        <div class="toolbar" id="drive-tools">
           <button id="settings-toggle" class="tool" aria-expanded="false" aria-controls="settings" aria-haspopup="dialog">Settings</button>
           <button id="camera-view" class="tool" data-drive-shortcut="C" aria-label="Camera view: chase">Chase</button>
           <button id="drive-sound" class="tool" aria-pressed="false" data-drive-shortcut="M">Sound off</button>
           <button id="insights-toggle" class="tool" aria-expanded="false" aria-controls="insights-body" data-drive-shortcut="T">Insights</button>
         </div>
-        <div class="orbit-toolbar" role="group" aria-label="Camera and drive controls">
+        <div class="orbit-toolbar" id="orbit-toolbar" role="group" aria-label="Camera and drive controls">
           <button id="camera-orbit" aria-controls="orbit-actions camera-help" class="chip-button" aria-pressed="false" title="Rotate freely around the car">360° view</button>
           <button id="photo-mode" aria-controls="photo-panel" class="chip-button" title="O · freeze the world and take a photo" data-drive-shortcut="O">Photo mode</button>
           <div id="orbit-actions" class="orbit-actions" hidden>
@@ -213,13 +216,14 @@
     </div>
 
     <div id="dock-bottom" class="dock-bottom">
+      <a id="compact-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
       <div id="pause-veil" class="pause-veil panel" role="group" aria-label="Paused" hidden><strong>Paused</strong><span id="pause-veil-detail" class="muted"></span><button id="pause-veil-resume" type="button" class="toggle">Resume</button></div>
       <div id="badge" class="badge" role="status" aria-live="polite" hidden></div>
       <div id="instrument-group" class="cluster panel" role="group" aria-label="Driving instruments">
         <span id="left-indicator" class="indicator" aria-hidden="true">◀</span>
         <div id="limit-sign" class="limit-sign" title="Speed limit" role="group" aria-label="Speed limit in kilometres per hour"><small>MAXIMUM</small><b id="limit">–</b><span id="limit-was" class="limit-was" hidden></span></div>
         <div id="speed-readout" class="speed" role="group" aria-label="Current speed"><span id="gear" class="gear" title="Reversing" hidden>R</span><span id="speed">0</span><small>km/h</small></div>
-        <div class="cluster-mode"><span id="drive-mode">MANUAL</span><span id="set-speed" class="set-speed" hidden></span><span id="cruise-speed" class="set-speed cruise-speed" hidden></span><span id="limiter-lamp" class="set-speed limiter-lamp" title="The speed limiter is easing the accelerator" hidden>LIMITER</span><span id="speed-warning" hidden>Slow down</span></div>
+        <div class="cluster-mode"><span id="drive-mode">MANUAL</span><span id="brake-status" hidden>Braking</span><span id="pedestrian-status" hidden>Pedestrian ahead</span><span id="set-speed" class="set-speed" hidden></span><span id="cruise-speed" class="set-speed cruise-speed" hidden></span><span id="limiter-lamp" class="set-speed limiter-lamp" title="The speed limiter is easing the accelerator" hidden>LIMITER</span><span id="speed-warning" hidden>Slow down</span></div>
         <div id="input-bars" class="input-bars" role="img" aria-label="Steering and pedals" hidden><i class="input-steer"><b id="input-steer"></b></i><i class="input-pedal brake"><b id="input-brake"></b></i><i class="input-pedal throttle"><b id="input-throttle"></b></i></div>
         <div id="cluster-extra" class="cluster-extra" hidden><span id="cluster-clock" hidden></span><span id="cluster-fps" hidden></span></div>
         <span id="right-indicator" class="indicator" aria-hidden="true">▶</span>
@@ -545,7 +549,7 @@
       <button id="copy-curl" type="button" class="toggle" aria-describedby="copy-curl-help">Copy as curl</button>
       <button id="save-snapshot" type="button" class="toggle" aria-describedby="save-snapshot-help">Save snapshot</button>
       <button id="edit-style" type="button" class="toggle" aria-describedby="edit-style-help">Driving style</button>
-      <label class="check"><input type="checkbox" id="show-candidates" checked aria-describedby="show-candidates-help"> candidates</label>
+      <label class="check"><input type="checkbox" id="show-candidates" aria-describedby="show-candidates-help"> candidates</label>
     </div>
     <form id="panel-inline" class="panel-inline" hidden>
       <label id="panel-inline-label" for="panel-inline-input" class="label"></label>
@@ -579,7 +583,7 @@
   <span id="copy-drive-link-help" hidden>Copies a link that opens this drive with the same city, car, paint, weather and time.</span>
   <span id="notice-level-help" hidden>Important only shows incidents, safety warnings and stops; every notice still reaches the insights log.</span>
   <span id="notice-time-help" hidden>Longer keeps each notice two and a half times as long; Until dismissed keeps it until you select it or another replaces it.</span>
-  <span id="notice-position-help" hidden>Standard shows notices at the top on wide screens and above the instruments on phones. Choose one place for every screen.</span>
+  <span id="notice-position-help" hidden>Standard keeps notices near guidance on short phones and above the instruments on taller phones. Choose Top of the screen or Above the instruments to override it.</span>
   <span id="speed-units-help" hidden>Changes the speed, the limit sign and guidance distances. The simulation stays metric.</span>
   <span id="clock-style-help" hidden>How arrival times and the instrument clock read.</span>
   <span id="hud-opacity-help" hidden>Fades the driving panels so more of the road shows through. Settings and dialogs stay solid.</span>
@@ -614,6 +618,6 @@
   <span id="copy-curl-help" hidden>Copies a command for reproducing the displayed model request.</span>
   <span id="save-snapshot-help" hidden>Saves the displayed decision state and its questions.</span>
   <span id="edit-style-help" hidden>Adds the supplied driving style to model requests.</span>
-  <span id="show-candidates-help" hidden>Draws the offered manoeuvre paths in the driving view.</span>
+  <span id="show-candidates-help" hidden>Draw the offered manoeuvres on the road. Live driving and replay remember separate settings. AI eyes always shows these paths.</span>
 </body>
 </html>

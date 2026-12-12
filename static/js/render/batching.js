@@ -7,7 +7,20 @@
 // calls than the instanced chunks it replaces. SceneView records whether the extension exists
 // (setMultiDraw) before the scenery is built, and builders keep their instanced layout without it.
 import * as THREE from "three";
+import { detailLevel } from "./lod.js";
+import { usesSceneFog } from "./pass-culling.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+// A mirror's oblique projection clips at the road, but loses the normal
+// far plane. Use the same view with a fog-limited frustum for the instance
+// list only. Three still draws with the real camera, and onBeforeShadow
+// builds a separate list for the light.
+export class SceneBatch extends THREE.BatchedMesh {
+  onBeforeRender(renderer, scene, camera, geometry, material, group) {
+    const frustum = camera.instanceCamera && usesSceneFog(material) ? camera.instanceCamera : camera;
+    super.onBeforeRender(renderer, scene, frustum, geometry, material, group);
+  }
+}
 
 let multiDraw = false;
 
@@ -110,7 +123,7 @@ export class BatchBuilder {
       vertices += view.getAttribute("position").count;
       indices += view.getIndex()?.count ?? 0;
     }
-    const batch = new THREE.BatchedMesh(this.instances.length, vertices, Math.max(indices, 1), this.material);
+    const batch = new SceneBatch(this.instances.length, vertices, Math.max(indices, 1), this.material);
     batch.name = this.options.name;
     batch.castShadow = this.options.castShadow;
     batch.receiveShadow = this.options.receiveShadow;
@@ -175,16 +188,28 @@ export class BatchCells {
 // instance and a geometry for every level (null hides it at that level). Levels change where the
 // distance crosses `limits[k] = [inward, outward]`: an object farther than `outward` leaves level k
 // for k + 1, and comes back once it is nearer than `inward`, so detail does not flicker. In photo
-// mode the first limit is ignored (the closest level reaches out to the second).
+// mode the closest level reaches the last limit.
 export class BatchLOD extends THREE.Object3D {
-  constructor(limits) {
+  constructor(limits, { projected = false } = {}) {
     super();
+    this.projected = projected;
     this.isLOD = true; // SceneView updates it once a frame from the viewing camera (addScenery)
     this.autoUpdate = false;
-    this.limits = limits;
+    this.baseLimits = limits.map((pair) => [...pair]);
+    this.setDetailScale(1);
     this.objects = [];
     this.last = new THREE.Vector3(Infinity, Infinity, Infinity);
-    this.lastPhoto = null;
+  }
+
+  setDetailScale(scale) {
+    this.limits = this.baseLimits.map(([inward, outward]) => [inward * scale, outward * scale]);
+    this.lastPhoto = null; // force an update even when the camera has not moved
+  }
+
+  levelCounts() {
+    const counts = Array(this.limits.length + 1).fill(0);
+    for (const object of this.objects) if (!object.hidden) counts[object.level]++;
+    return counts;
   }
 
   // x, z in Three's ground plane. `parts`: [{ batch, id, levels: [geometry | null, ...] }], or
@@ -196,6 +221,7 @@ export class BatchLOD extends THREE.Object3D {
       const geometries = part.batch.userData.geometryIds;
       part.ids = part.levels.map((g) => (g ? geometries.get(g) : -1));
     }
+    this.lastPhoto = null;
     return this.objects.push({ x, z, parts, level: 0, hidden: false }) - 1;
   }
 
@@ -217,32 +243,21 @@ export class BatchLOD extends THREE.Object3D {
   }
 
   levelFor(object, d2, photoMode) {
-    let level = object.level;
-    for (let k = 0; k < this.limits.length; k++) {
-      const [inward, outward] = photoMode && k === 0 ? [Infinity, Infinity] : this.limits[k];
-      if (level > k) {
-        if (d2 < inward * inward) level = k;
-      } else if (level === k && d2 > outward * outward) level = k + 1;
-    }
-    // Recheck downward once more so a jump (a camera snap) settles in one update.
-    while (level > 0) {
-      const [inward] = photoMode && level === 1 ? [Infinity] : this.limits[level - 1];
-      if (d2 < inward * inward) level--;
-      else break;
-    }
-    return level;
+    return detailLevel(object.level, d2, this.limits, photoMode);
   }
 
-  update(camera, photoMode = false) {
+  update(camera, photoMode = false, projection = 1) {
     const p = camera.position;
+    const scale = this.projected ? projection : 1;
     // Small camera moves cannot carry an object across a limit's hysteresis band.
-    if (this.lastPhoto === photoMode && p.distanceToSquared(this.last) < 0.25) return;
+    if (this.lastPhoto === photoMode && this.lastScale === scale && p.distanceToSquared(this.last) < 0.25) return;
+    this.lastScale = scale;
     this.last.copy(p);
     this.lastPhoto = photoMode;
     for (const object of this.objects) {
       const dx = object.x - p.x,
         dz = object.z - p.z;
-      const level = this.levelFor(object, dx * dx + dz * dz + p.y * p.y, photoMode);
+      const level = this.levelFor(object, (dx * dx + dz * dz + p.y * p.y) / (scale * scale), photoMode);
       if (level === object.level) continue;
       object.level = level;
       if (!object.hidden) this.apply(object);
@@ -293,6 +308,9 @@ export function batchStaticMeshes(group) {
     batch.layers.mask = first.layers.mask;
     batch.frustumCulled = first.frustumCulled;
     batch.userData.sources = meshes.length;
+    // Static instances never change shape. Disposing a source does not free
+    // its attribute arrays while the geometry is still a key in this map.
+    batch.userData.geometryIds.clear();
     const at = group.children.indexOf(first);
     for (const mesh of meshes) mesh.removeFromParent();
     const kept = new Set(group.children.map((o) => o.geometry));

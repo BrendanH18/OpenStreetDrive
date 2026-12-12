@@ -17,7 +17,7 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
-import { cullForPass, restoreCulled } from "./pass-culling.js";
+import { cullForPass, hideForPass, restoreCulled } from "./pass-culling.js";
 
 // Ambient occlusion fades out between these view depths (meters): depth-reconstructed normals are
 // noise a few hundred meters out, and occlusion there is invisible anyway.
@@ -133,6 +133,21 @@ export class PostFX {
     this.setAO(ao);
 
     this.bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.32, 0.45, 1.0);
+    // A street lamp reflected in glossy paint can exceed 600 in just a few
+    // pixels. Spreading that peak through five blur levels veils the crossing.
+    // Roll only the glow from 8 towards 16, preserving hue and the original
+    // HDR image. Below 8 the scale is exactly one, including normal lamps.
+    const bright = this.bloom.materialHighPassFilter;
+    bright.fragmentShader = bright.fragmentShader.replace(
+      "gl_FragColor = mix",
+      `
+      // A half-float overflow would otherwise produce infinity times zero.
+      texel.rgb = min( texel.rgb, vec3(65504.0) );
+      float peak = max( texel.r, max( texel.g, texel.b ) );
+      float ratio = 8.0 / max( 8.0, peak );
+      texel.rgb *= ratio * ( 2.0 - ratio );
+      gl_FragColor = mix`,
+    );
     this.bloomClear = new THREE.Color();
     this.noBloom = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     this.noBloom.needsUpdate = true;
@@ -234,7 +249,7 @@ export class PostFX {
     u.vignette.value = vignette;
   }
 
-  render() {
+  render(frame = null) {
     if (this.disposed) return;
     const r = this.renderer;
     const target = r.getRenderTarget(),
@@ -244,7 +259,7 @@ export class PostFX {
       alpha = r.getClearAlpha();
     r.getClearColor(this.clearColor);
     try {
-      this.renderPasses(r);
+      this.renderPasses(r, frame);
     } catch (error) {
       r.setRenderTarget(target, face, mip);
       r.setClearColor(this.clearColor, alpha);
@@ -260,7 +275,8 @@ export class PostFX {
   depthPrepass(r) {
     const hidden = this.prepassHidden,
       swapped = this.prepassSwapped,
-      culled = (this.prepassCulled ??= []);
+      culled = (this.prepassCulled ??= []),
+      masks = (this.prepassMasks ??= []);
     const visit = (object) => {
       const role = prepassRole(object);
       if (role === "hide") {
@@ -269,55 +285,53 @@ export class PostFX {
     };
     this.camera.updateMatrixWorld();
     const texel = THREE.MathUtils.degToRad(this.camera.fov ?? 60) / Math.max(1, this.depthRT.height || 1);
-    cullForPass(
-      this.scene,
-      {
-        position: (this.eye ??= new THREE.Vector3()).setFromMatrixPosition(this.camera.matrixWorld),
-        forward: this.camera.getWorldDirection((this.forward ??= new THREE.Vector3())),
-        distance: AO_FADE_M[1],
-        minAngle: texel * 0.5,
-        layers: this.camera.layers,
-      },
-      culled,
-      visit,
-    );
-    for (const object of hidden) object.visible = false;
-    for (let i = 0; i < swapped.length; i += 3) {
-      const object = swapped[i];
-      object.material = object.customDepthMaterial;
-      object.material.allowOverride = false;
-    }
     const shadows = r.shadowMap.autoUpdate,
       override = this.scene.overrideMaterial;
-    r.shadowMap.autoUpdate = false;
-    this.scene.overrideMaterial = this.prepassMaterial;
-    // (while the renderer's counters add up over the frame, as `?stats=1` keeps them, the prepass's share)
-    const counting = r.info?.autoReset === false,
-      before = counting ? r.info.render.calls : 0;
     try {
+      cullForPass(
+        this.scene,
+        {
+          position: (this.eye ??= new THREE.Vector3()).setFromMatrixPosition(this.camera.matrixWorld),
+          forward: this.camera.getWorldDirection((this.forward ??= new THREE.Vector3())),
+          distance: AO_FADE_M[1],
+          minAngle: texel * 0.5,
+          layers: this.camera.layers,
+          masks,
+        },
+        culled,
+        visit,
+      );
+      for (const object of hidden) hideForPass(object, masks);
+      for (let i = 0; i < swapped.length; i += 3) {
+        const object = swapped[i];
+        object.material = object.customDepthMaterial;
+        object.material.allowOverride = false;
+      }
+      r.shadowMap.autoUpdate = false;
+      this.scene.overrideMaterial = this.prepassMaterial;
       r.setRenderTarget(this.depthRT);
       r.clear();
       r.render(this.scene, this.camera);
-      this.prepassDraws = counting ? r.info.render.calls - before : null;
     } finally {
       this.scene.overrideMaterial = override;
       r.shadowMap.autoUpdate = shadows;
-      for (const object of hidden) object.visible = true;
+      restoreCulled(hidden);
       for (let i = 0; i < swapped.length; i += 3) {
         swapped[i].customDepthMaterial.allowOverride = swapped[i + 2];
         swapped[i].material = swapped[i + 1];
       }
-      hidden.length = 0;
       swapped.length = 0;
-      restoreCulled(culled);
+      restoreCulled(culled, masks);
     }
   }
 
-  renderPasses(r) {
+  renderPasses(r, frame) {
     if (this.ao) this.depthPrepass(r);
+    frame?.end("prepass");
     r.setRenderTarget(this.sceneRT);
     r.clear();
     r.render(this.scene, this.camera);
+    frame?.end("main");
     let source = this.sceneRT;
     if (this.ao) {
       this.ao.render(r, this.blendRT, this.sceneRT);
@@ -331,6 +345,7 @@ export class PostFX {
     r.setRenderTarget(this.displayRT);
     this.displayQuad.render(r);
     this.smaa.render(r, null, this.displayRT);
+    frame?.end("post");
   }
 
   // UnrealBloomPass's own render ends by copying the glow additively onto the full-size scene

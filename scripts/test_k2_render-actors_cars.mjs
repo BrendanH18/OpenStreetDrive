@@ -219,7 +219,7 @@ test("tyre marks: laid under a slide or a hard stop, in world space, cleared on 
   assert.equal(fx.skids.laid, 0);
 });
 
-test("in snow: rear-wheel tracks and exhaust vapour; neither in the dry", () => {
+test("snow tracks separate through a curve and exhaust vapour clears in the dry", () => {
   const car = createCarMesh(0x2f7cff, "ego", "compact");
   addHeadlights(car);
   const fx = car.userData.egoEffects;
@@ -230,8 +230,9 @@ test("in snow: rear-wheel tracks and exhaust vapour; neither in the dry", () => 
   syncCarLights(0.2, true, "snow");
   for (let i = 0; i < 20; i++) syncCar(car, { ...pose, x: i * 0.6, v: 8 }, 1 / 20, 2 + i / 20);
   assert.ok(fx.tracks.laid > 20, "tracks behind the rear wheels");
-  // only the two rear wheels track
-  assert.ok(fx.tracks.last.size <= 2);
+  // On a straight the front and rear paths coincide.
+  assert.equal(fx.tracks.last.size, 2);
+  assert.equal(fx.tracks.mesh.geometry.drawRange.count, fx.tracks.laid * 6);
   assert.equal(fx.vapour.points.visible, true);
   const c = fx.vapour.points.geometry.attributes.color.array;
   let alive = 0;
@@ -240,9 +241,98 @@ test("in snow: rear-wheel tracks and exhaust vapour; neither in the dry", () => 
   // puffs start at the tailpipe, behind the car
   const pipe = car.userData.exhaust;
   assert.ok(pipe.x < 0 && pipe.z.length >= 1);
+  const snowCount = fx.tracks.laid;
+  syncCarLights(0, false, "dry");
+  syncCar(car, pose, 0, 3);
+  assert.equal(fx.tracks.mesh.visible || fx.vapour.points.visible, false, "hide snow effects for a dry photo");
+  syncCarLights(0.2, true, "snow");
+  syncCar(car, pose, 0, 3);
+  assert.equal(fx.tracks.laid, snowCount);
+  assert.ok(fx.tracks.mesh.visible && fx.vapour.points.visible, "the paused pose comes back");
+  const radius = 6;
+  for (let i = 0; i < 8; i++) {
+    const a = i / 8;
+    syncCar(
+      car,
+      {
+        ...pose,
+        x: 11.4 + radius * Math.sin(a),
+        y: radius * (1 - Math.cos(a)),
+        psi: a,
+        delta: Math.atan(car.userData.spec.wheelbase / radius),
+      },
+      1 / 10,
+      3 + i / 10,
+    );
+  }
+  assert.equal(fx.tracks.last.size, 4, "all four contact points track through the turn");
+  // Seven steps of 0.75 m exceed the 0.5 m spacing, on four tyres.
+  assert.equal(fx.tracks.laid - snowCount, 28);
+  // Every strip, including the curved front and rear marks, faces the sky.
+  const geo = fx.tracks.mesh.geometry;
+  const at = (i) => new THREE.Vector3().fromBufferAttribute(geo.attributes.position, geo.index.getX(i));
+  for (let i = 0; i < geo.drawRange.count; i += 3) {
+    const triangle = new THREE.Triangle(at(i), at(i + 1), at(i + 2));
+    assert.ok(triangle.getNormal(new THREE.Vector3()).y > 0.99);
+  }
+  const outer = [...fx.tracks.last.values()].map(([x, y]) => Math.hypot(x - 11.4, y - radius));
+  assert.ok(Math.max(...outer) > radius + car.userData.spec.track / 2 + 0.25, "front tread runs outside the rear arc");
+  // A slipping car can go straight with the wheel turned or slide
+  // sideways with the wheel straight. Trust the motion of its axles.
+  const move = (x, vy, delta = 0) => syncCar(car, { ...pose, x, vy, r: 0, delta }, 0.1, 4 + x / 10);
+  fx.tracks.clear();
+  move(0, 0, 0.45);
+  assert.equal(fx.tracks.last.size, 2);
+  move(1, 1);
+  assert.equal(fx.tracks.last.size, 4);
+  move(2, 1);
+  const tones = fx.tracks.mesh.geometry.attributes.color;
+  const max = tones.getW(0);
+  assert.ok(max > 0 && Math.abs(tones.getW(8) - max) < 1e-6);
+  move(3, 0.25);
+  const visible = new Set();
+  for (let i = 6; i < 10; i++) visible.add(tones.getW(i * 4));
+  assert.equal(visible.size, 2);
+  assert.ok(Math.min(...visible) > 0 && Math.min(...visible) < max, "partial front tread in the fade band");
+  // Exercise the live yaw velocity path with no steering input. A rear
+  // axle travelling on a radius R puts the front axle at hypot(R, L).
+  const { wheelbase, cgToFront } = car.userData.spec;
+  const arc = (x, radius) => {
+    const r = pose.v / radius;
+    syncCar(car, { ...pose, x, vy: (wheelbase - cgToFront) * r, r }, 0.1, 4 + x / 10);
+  };
+  arc(4, 6);
+  assert.equal(fx.tracks.last.size, 4);
+  const halfFade = 1.5 * ego.TRACKS.halfWidth;
+  const radiusAtHalf = (wheelbase ** 2 - halfFade ** 2) / (2 * halfFade);
+  const next = fx.tracks.next;
+  arc(5, radiusAtHalf);
+  const alphas = Array.from({ length: 4 }, (_, i) => tones.getW(4 * (i + next))).sort((a, b) => a - b);
+  for (let i = 0; i < 4; i++) assert.ok(Math.abs(alphas[i] - max * (i < 2 ? 0.5 : 1)) < 1e-6);
+  const pos = fx.tracks.mesh.geometry.attributes.position;
+  const steps = (fx.tracks.quads - 2 - fx.tracks.laid) / 4;
+  for (let i = 0; i < steps; i++) move(6 + i, 1);
+  assert.equal(fx.tracks.next, fx.tracks.quads - 2);
+  const oldest = pos.getX(0);
+  pos.clearUpdateRanges();
+  tones.clearUpdateRanges();
+  move(6 + steps, 1);
+  assert.equal(fx.tracks.laid, fx.tracks.quads);
+  assert.equal(geo.drawRange.count, fx.tracks.quads * 6);
+  assert.equal(fx.tracks.next, 2);
+  assert.ok(pos.getX(0) > oldest + steps - 2, "the new strip replaces the oldest");
+  for (const attr of [pos, tones]) {
+    const count = attr.itemSize * 8;
+    assert.deepEqual(attr.updateRanges, [
+      { start: attr.array.length - count, count },
+      { start: 0, count },
+    ]);
+  }
   syncCarLights(0, false, "dry");
   for (let i = 0; i < 60; i++) syncCar(car, { ...pose, v: 8 }, 1 / 20, 5 + i / 20);
   assert.equal(fx.vapour.points.visible, false, "the vapour clears once out of the cold");
+  assert.equal(fx.tracks.mesh.visible, false);
+  assert.equal(fx.tracks.laid, 0, "old tracks cannot reappear in the next snowfall");
   // the instrument glow is dark by day and lit at night
   syncCar(car, pose, 0.1, 9, 0);
   assert.equal(fx.instruments.visible, false);
@@ -272,7 +362,7 @@ test("bicycles: cranks still while coasting, a foot down at a stop, out of the s
   assert.equal(u.state, "stopped");
   assert.ok(bike.rotation.x < -0.08, "leans onto the foot down");
   const left = rider.legs.find((l) => l.side < 0);
-  assert.ok(Math.abs(left.knee.rotation.z) < 0.2, "the foot-down leg is straight");
+  assert.ok(Math.abs(left.ankle.localToWorld(new THREE.Vector3(0.05, -0.06, 0)).y) < 1e-6, "left foot down");
   for (let i = 0; i < 6; i++) syncBike(bike, { ...pose, v: 0.4 + i * 0.25 }, 0.1, 4 + i / 10);
   assert.equal(u.state, "standing");
   assert.ok(u.rider.position.y > rider.seatY + 0.05, "out of the saddle");
@@ -281,6 +371,110 @@ test("bicycles: cranks still while coasting, a foot down at a stop, out of the s
   assert.ok(cars.cadence(8) / cars.cadence(4) < 1.35);
   assert.ok(cars.cadence(8) < 10 && cars.cadence(8) > 8);
   assert.equal(cars.cadence(Number.NaN), 0);
+});
+
+test("bicycle shoes follow the level platforms and both hands steer on the bars", () => {
+  const bike = createBikeMesh(0x2b6cb0, "challenge_cyclist");
+  const u = bike.userData;
+  const { arms, legs } = u.rider.userData;
+  const vector = (x, y, z) => new THREE.Vector3(x, y, z);
+  const top = (pedal) => {
+    pedal.geometry.computeBoundingBox();
+    return pedal.localToWorld(vector(0, pedal.geometry.boundingBox.max.y, 0));
+  };
+  for (const scale of [0.9, 1, 1.08]) {
+    u.rider.scale.setScalar(scale);
+    for (const [state, v, ax] of [
+      ["pedalling", 5, 0],
+      ["standing", 2, 1],
+      ["coasting", 4, -1],
+      ["stopped", 0, 0],
+    ]) {
+      resetActorMotion(bike);
+      for (let i = 0; i < 24; i++) {
+        const delta = (((i % 3) - 1) * 40 * Math.PI) / 180;
+        u.crank = (i * Math.PI) / 12;
+        const signal = i === 6 ? "left" : i === 12 ? "right" : null;
+        const recorded = Object.freeze({ ...pose, x: 20, y: -3, psi: 1.8, latAccel: delta * 2, v, ax, delta, signal });
+        syncBike(bike, recorded, 0, 4, 1, true);
+        assert.equal(u.state, state);
+        assert.equal(u.bars.rotation.y, delta);
+        for (const { hip, knee, ankle, side } of legs) {
+          const sole = ankle.localToWorld(vector(0.05, -0.06, 0));
+          if (state === "stopped" && side < 0) {
+            const foot = bike.worldToLocal(ankle.getWorldPosition(vector()));
+            const joint = bike.worldToLocal(hip.getWorldPosition(vector()));
+            assert.ok(Math.abs(foot.x - joint.x - 0.14) < 1e-6, "short step under the rider");
+            if (scale > 1) assert.ok(knee.rotation.z < -0.2, "tall riders bend the supporting knee");
+            const left = u.pedals.find((p) => p.position.z < 0);
+            const rim = left.position.z - left.geometry.parameters.depth / 2;
+            for (const x of [-0.07, 0.17]) {
+              const inside = bike.worldToLocal(ankle.localToWorld(vector(x, -0.06, 0.0475)));
+              assert.ok(inside.z < rim, "the planted shoe clears the pedal");
+            }
+            for (const x of [-0.07, 0.17])
+              for (const z of [-0.0475, 0.0475])
+                assert.ok(
+                  Math.abs(ankle.localToWorld(vector(x, -0.06, z)).y) < 1e-6,
+                  "shoe flat on the road at a stop",
+                );
+            continue;
+          }
+          const pedal = u.pedals.find((p) => Math.sign(p.position.z) === side);
+          const gap = sole.distanceTo(top(pedal));
+          assert.ok(gap < 1e-6, `${state} at ${i} scale ${scale} foot ${side} missed the pedal by ${gap} m`);
+          assert.ok(Math.abs(pedal.rotation.z + u.crankset.rotation.z) < 1e-6);
+        }
+        for (const { elbow, side } of arms) {
+          const palm = elbow.localToWorld(vector(0, -0.28, 0));
+          const handle = u.bars.localToWorld(vector(0, 0, side * 0.23));
+          const gap = palm.distanceTo(handle);
+          if (signal === (side < 0 ? "left" : "right")) assert.ok(gap > 0.35, "the signalling hand leaves the bars");
+          else assert.ok(gap < 1e-6, `${state} at ${i} scale ${scale} hand ${side} missed the bar by ${gap} m`);
+        }
+      }
+    }
+  }
+});
+
+test("a stopped rider steps back onto the pedal smoothly, holds on pause and resets on seek", () => {
+  const bike = createBikeMesh();
+  const u = bike.userData;
+  const left = u.rider.userData.legs.find((l) => l.side < 0);
+  const shoe = () => left.ankle.localToWorld(new THREE.Vector3(0.05, -0.06, 0));
+  const stop = { ...pose, v: 0, ax: 0, latAccel: 0 };
+  const start = { ...stop, v: 1.1, ax: 1.2 };
+  syncBike(bike, stop, 0, 0, 0, true);
+  const planted = shoe();
+  assert.ok(Math.abs(planted.y) < 1e-6);
+  const seat = u.rider.position.clone();
+  syncBike(bike, start, 1 / 60, 1 / 60, 0, true);
+  assert.ok(seat.distanceTo(u.rider.position) < 0.01);
+  const lifting = shoe();
+  assert.ok(lifting.distanceTo(planted) < 0.03 && lifting.y > 0);
+  syncBike(bike, start, 0, 1 / 60, 0, true);
+  assert.ok(shoe().distanceTo(lifting) < 1e-6, "no motion on pause");
+  let last = lifting;
+  for (let i = 2; i <= 18; i++) {
+    syncBike(bike, start, 1 / 60, i / 60, 0, true);
+    const next = shoe();
+    assert.ok(next.distanceTo(last) < 0.09 && next.y >= 0, "no snap or shoe below the road");
+    last = next;
+  }
+  assert.ok(u.rider.position.y > seat.y + 0.05);
+  resetActorMotion(bike);
+  syncBike(bike, stop, 0, 0, 0, true);
+  assert.ok(shoe().distanceTo(planted) < 1e-6, "seek goes directly to the planted foot");
+});
+
+test("bicycles: a replay holds the pedals still while slowing between checkpoints", () => {
+  const bike = createBikeMesh();
+  syncBike(bike, { ...pose, ax: -1.6 }, 0, 4, 0, true);
+  syncBike(bike, { ...pose, ax: -1.6 }, 0.08, 4.08, 0, true);
+  assert.equal(bike.userData.crank, 0);
+  assert.ok(bike.userData.spin > 0);
+  syncBike(bike, { ...pose, ax: 0 }, 0.08, 4.16, 0, true);
+  assert.ok(bike.userData.crank > 0);
 });
 
 test("bicycles: hand signals, blinking rear lamps after dark, helmets in several colours", () => {

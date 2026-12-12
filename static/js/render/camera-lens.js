@@ -3,15 +3,21 @@
 //
 // A portrait window (a phone held upright) keeps the vertical field of view and so shows a narrow
 // slice of the road: at 390x844 the chase lens covers under 29 degrees across. `fovForAspect` widens
-// the vertical lens there until the view across reaches MIN_HFOV, up to MAX_VFOV. A landscape
-// window keeps its lens exactly.
+// the vertical lens there so the road still fits. The hood sits much closer to the
+// crossing and needs more room to keep both kerbs between the windshield pillars.
+// A landscape window keeps its lens exactly.
 //
 // The overhead camera sits more than a hundred metres up, where a 0.3 m near plane spends almost
 // all of the depth buffer on empty air. `clipPlanes` moves the near plane out for the high cameras,
 // and `tallRoofs` says how high the towers under the overhead one are.
 
-export const MIN_HFOV = 50; // degrees across that every view keeps
-export const MAX_VFOV = 85; // the widest vertical lens a portrait window is given
+// Portrait chase favours a 50° opening across the street. At very narrow
+// aspect ratios the 85° vertical cap limits distortion.
+export const MIN_HFOV = 50;
+export const MAX_VFOV = 85;
+export const HOOD_FOV = 64;
+const HOOD_ACROSS = 70;
+const HOOD_MAX_VFOV = 115;
 
 const rad = (deg) => (deg * Math.PI) / 180;
 const deg = (r) => (r * 180) / Math.PI;
@@ -22,12 +28,17 @@ export function horizontalFov(fov, aspect) {
   return deg(2 * Math.atan(Math.tan(rad(fov) / 2) * aspect));
 }
 
-// The vertical lens to use in a window of `aspect`, so the view across is at least MIN_HFOV.
-export function fovForAspect(fov, aspect) {
+// Keep the requested vertical angle where it already fits. On narrow screens
+// open it just far enough to reach the horizontal target for the current rig.
+export function fovForAspect(fov, aspect, mode) {
   if (!(fov > 0 && fov < 180) || !(aspect > 0) || aspect >= 1) return fov;
-  if (horizontalFov(fov, aspect) >= MIN_HFOV) return fov;
-  const wanted = deg(2 * Math.atan(Math.tan(rad(MIN_HFOV) / 2) / aspect));
-  return Math.max(fov, Math.min(MAX_VFOV, wanted));
+  const hood = mode === "hood";
+  // Ease into the wider view between square and 3:4. Only the lens changes,
+  // leaving the driver's position and real obstructions in place.
+  const across = hood ? fov + (HOOD_ACROSS - fov) * Math.min(1, (1 - aspect) * 4) : MIN_HFOV;
+  if (horizontalFov(fov, aspect) >= across) return fov;
+  const wanted = deg(2 * Math.atan(Math.tan(rad(across) / 2) / aspect));
+  return Math.max(fov, Math.min(hood ? HOOD_MAX_VFOV : MAX_VFOV, wanted));
 }
 
 export const CLIP = Object.freeze({

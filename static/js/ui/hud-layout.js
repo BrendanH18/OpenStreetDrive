@@ -9,6 +9,7 @@ export const HUD_DEFAULTS = Object.freeze({
   insights: false,
   insightsTab: "pilot",
   tripMore: false,
+  tools: false, // transient compact menu, independent of the remembered More preference
   replay: "none", // "none", "deck" (the recording strip) or "controls" (the full replay controls)
   mapOverview: false,
   touch: false,
@@ -51,6 +52,7 @@ export function layoutAttributes(state) {
     "data-touch": state.touch ? "on" : "off",
     "data-map": state.mapOverview ? "overview" : "follow",
     "data-trip": state.tripMore ? "more" : "compact",
+    "data-tools": state.tools ? "open" : "closed",
   };
 }
 
@@ -59,6 +61,66 @@ export function bindLayout(root, store) {
     for (const [name, value] of Object.entries(layoutAttributes(state)))
       if (root.getAttribute(name) !== value) root.setAttribute(name, value);
   });
+}
+
+// Small screens keep the turn cue and move the full trip controls behind Menu. The
+// existing map button owns the overview and its keyboard controls on every screen.
+export const COMPACT_HUD = "(max-width: 760px), (max-width: 1100px) and (max-height: 800px)";
+export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_HUD)) {
+  const find = (selector) => root.querySelector(selector);
+  const menu = find("#compact-menu");
+  const map = find("#compact-map");
+  const toggleMap = () => find("#map-view-toggle").click();
+  compact.addEventListener("change", () => store.set({ tools: false }));
+  menu.addEventListener("click", () => {
+    store.set(({ tools }) => ({ tools: !tools }));
+    find("#hud-left").scrollTop = 0;
+    menu.focus({ preventScroll: true });
+  });
+  map.addEventListener("click", toggleMap);
+  find("#skip-drive-map").addEventListener("click", (event) => {
+    if (!compact.matches) return;
+    event.preventDefault();
+    if (!store.get().mapOverview) toggleMap();
+    find("#minimap").focus({ preventScroll: true });
+  });
+  find("#skip-drive-settings").addEventListener("click", () => {
+    if (compact.matches) store.set({ tools: true });
+  });
+  store.subscribe((state, previous) => {
+    menu.setAttribute("aria-expanded", String(state.tools));
+    map.setAttribute("aria-label", state.mapOverview ? "Close map" : "Open full map");
+    map.setAttribute("aria-expanded", String(state.mapOverview));
+    if (previous?.mapOverview && !state.mapOverview && compact.matches) map.focus({ preventScroll: true });
+  });
+}
+
+// Short phones have a narrow strip of road between the instruments and
+// guidance. Dock notices under the trip card there, where a longer message
+// grows away from the controls. Keep the same live region and dismiss action.
+export function bindNoticePosition(
+  root,
+  compact = globalThis.matchMedia?.(COMPACT_HUD),
+  short = globalThis.matchMedia?.("(max-width: 540px) and (max-height: 720px)"),
+) {
+  const badge = root?.querySelector?.("#badge");
+  const trip = root?.querySelector?.("#hud-left");
+  const cluster = root?.querySelector?.("#instrument-group");
+  const dock = () => {
+    if (!badge || !trip || !cluster) return;
+    const place = root.dataset.noticePlace;
+    const nearTrip = place === "top" ? compact?.matches : place !== "bottom" && short?.matches;
+    if (nearTrip && badge.parentNode !== trip) trip.append(badge);
+    if (!nearTrip && badge.parentNode === trip) cluster.before(badge);
+  };
+  if (badge) {
+    compact?.addEventListener("change", dock);
+    short?.addEventListener("change", dock);
+  }
+  return (place) => {
+    if (root) root.dataset.noticePlace = place;
+    dock();
+  };
 }
 
 // The drive lab owns the replay deck (ui/lab.js) and shows it by its hidden flags: the deck alone while

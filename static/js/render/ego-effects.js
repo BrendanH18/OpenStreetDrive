@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { animationTime, onMotionReset } from "./actor-motion.js";
 import { rememberActorMaterial } from "./actor-resources.js";
 import { carriedOf, createPersonMesh, poseDriver } from "./people.js";
-import { glowTexture } from "./textures.js";
+import { glowTexture, rearSpillTexture } from "./textures.js";
 import { addBeaconSpill } from "./actor-details.js";
 import { skipInMirror } from "./reflection.js";
 
@@ -54,8 +54,21 @@ export function skidIntensity(vehicle) {
 
 const MARKS = 480; // quads in the ring
 const MARK_HALF_M = 0.1;
-// In the snow the rear tyres press tracks into it: fainter, darker, and a longer ring of them.
+// In snow keep a longer trail, showing where front and rear tyre paths diverge.
 export const TRACKS = Object.freeze({ quads: 1600, step: 0.5, alpha: 0.4, halfWidth: 0.09 });
+
+// Distance between the paths traced by the two axles. Their turn radii
+// are the axle speeds divided by the yaw rate. Subtract the squared
+// speeds first to cancel the yaw rate, even when the car slides sideways
+// with little or no rotation. Old poses only have the steering angle.
+function trackSeparation({ v, vy, r, delta }, spec) {
+  const length = spec?.wheelbase ?? 0;
+  if (!Number.isFinite(vy) || !Number.isFinite(r)) return length * Math.tan(Math.abs(delta || 0) / 2);
+  const front = vy + (spec?.cgToFront ?? length / 2) * r;
+  const rear = front - length * r;
+  const total = Math.hypot(v, front) + Math.hypot(v, rear);
+  return total > 0 ? (length * Math.abs(front + rear)) / total : 0;
+}
 
 class SkidMarks {
   constructor({
@@ -91,7 +104,7 @@ class SkidMarks {
     });
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = name;
-    // (on the asphalt, under the lane markings: the ground layers' order, render/scene.js LAYER)
+    // Draw the transparent film on the pavement before the route guidance.
     this.mesh.renderOrder = -21;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -106,8 +119,13 @@ class SkidMarks {
       this.last.clear();
       return 0;
     }
+    const start = this.next;
     let added = 0;
-    for (const [key, x, y] of wheels) {
+    for (const [key, x, y, weight = 1] of wheels) {
+      if (!(weight > 0)) {
+        this.last.delete(key);
+        continue;
+      }
       const from = this.last.get(key);
       if (!from) {
         this.last.set(key, [x, y]);
@@ -126,15 +144,17 @@ class SkidMarks {
       const q = this.next;
       const p = this.mesh.geometry.attributes.position.array,
         c = this.mesh.geometry.attributes.color.array;
+      // Right side first, so the face points up after mapping (x,y)
+      // on the road to (x,height,-y) in the scene.
       const corners = [
-        [from[0] + nx, from[1] + ny],
-        [x + nx, y + ny],
-        [x - nx, y - ny],
         [from[0] - nx, from[1] - ny],
+        [x - nx, y - ny],
+        [x + nx, y + ny],
+        [from[0] + nx, from[1] + ny],
       ];
       corners.forEach(([cx, cy], i) => {
         p.set([cx, 0.012, -cy], q * 12 + i * 3);
-        c.set([1, 1, 1, 0.55 * intensity], q * 16 + i * 4);
+        c.set([1, 1, 1, 0.55 * intensity * weight], q * 16 + i * 4);
       });
       this.next = (q + 1) % this.quads;
       this.laid = Math.min(this.quads, this.laid + 1);
@@ -142,17 +162,26 @@ class SkidMarks {
       added++;
     }
     if (added) {
-      this.mesh.geometry.attributes.position.needsUpdate = true;
-      this.mesh.geometry.attributes.color.needsUpdate = true;
+      this.mesh.geometry.setDrawRange(0, this.laid * 6);
+      // Normally two neighbouring quads. A write past the end of
+      // the ring continues at zero, so keep both spans for the GPU.
+      const first = Math.min(added, this.quads - start);
+      for (const attr of Object.values(this.mesh.geometry.attributes)) {
+        const stride = attr.itemSize * 4;
+        attr.addUpdateRange(start * stride, first * stride);
+        if (added > first) attr.addUpdateRange(0, (added - first) * stride);
+        attr.needsUpdate = true;
+      }
       this.mesh.visible = true;
     }
     return added;
   }
 
   clear() {
-    this.mesh.geometry.attributes.color.array.fill(0);
-    this.mesh.geometry.attributes.color.needsUpdate = true;
+    // The next trail overwrites every vertex before raising the draw count.
+    for (const attr of Object.values(this.mesh.geometry.attributes)) attr.clearUpdateRanges();
     this.mesh.visible = false;
+    this.mesh.geometry.setDrawRange(0, 0);
     this.next = this.laid = 0;
     this.last.clear();
   }
@@ -196,10 +225,17 @@ class Vapour {
     this.points.name = "exhaust-vapour";
     this.points.frustumCulled = false;
     this.points.visible = false;
+    this.alive = 0;
     this.age = new Float32Array(PUFFS).fill(PUFF_LIFE_S);
     this.vel = new Float32Array(PUFFS * 3);
     this.next = 0;
     this.clock = 0;
+  }
+
+  clear() {
+    this.age.fill(PUFF_LIFE_S);
+    this.next = 0;
+    this.step(0, [], false, 0);
   }
 
   step(dt, sources, emit, speed) {
@@ -236,6 +272,7 @@ class Vapour {
       c.set([1, 1, 1, 0.32 * (1 - k) * (1 - k)], i * 4);
       size[i] = 0.25 + 1.1 * Math.sqrt(k);
     }
+    this.alive = alive;
     this.points.visible = alive > 0;
     for (const name of ["position", "color", "puffSize"]) this.points.geometry.attributes[name].needsUpdate = true;
     return alive;
@@ -287,7 +324,8 @@ export function addEgoEffects(mesh) {
   }
   // the road behind lit red by the brake lamps after dark, or white by the reversing lamps
   if (u.spec) {
-    effects.rearGlow = addBeaconSpill(mesh, 4.5, (u.spec.width ?? 1.8) + 1.2, -(u.spec.rearOverhang ?? 0.9) - 2.1);
+    effects.rearGlow = addBeaconSpill(mesh, 4.4, (u.spec.width ?? 1.8) + 1.2, -(u.spec.rearOverhang ?? 0.9) - 1.1);
+    effects.rearGlow.material.map = rearSpillTexture();
     effects.rearGlow.name = "rear-lamp-glow";
   }
   const world = new WorldSpace();
@@ -355,20 +393,30 @@ export function syncEgoEffects(mesh, vehicle, dt, weather = null, lightsOn = 0) 
     fx.instruments.material.opacity = 0.85 * glow;
     fx.instruments.visible = glow > 0.05;
   }
-  const step = animationTime(dt);
+  const step = animationTime(dt),
+    snow = weather === "snow";
+  // A paused photo can temporarily change the weather. Hide the old
+  // tracks and vapour until it changes back, preserving the live drive.
+  fx.tracks.mesh.visible = snow && fx.tracks.laid > 0;
+  fx.vapour.points.visible = snow && fx.vapour.alive > 0;
   if (!step) return;
   const wheels = (u.wheels ?? []).map(({ pivot }, i) => [i, ...onRoad(vehicle, pivot.position.x, pivot.position.z)]);
   fx.skids.lay(wheels, skidIntensity(vehicle));
-  // (the rear wheels' tracks, while moving on snow)
-  const rear = wheels.filter((_, i) => !u.wheels[i].steer);
-  fx.tracks.lay(rear, weather === "snow" && Math.abs(Number(vehicle.v)) > 0.5 ? TRACKS.alpha : 0);
+  if (!snow) {
+    if (fx.tracks.laid || fx.tracks.last.size) fx.tracks.clear();
+    if (fx.vapour.alive || fx.vapour.clock) fx.vapour.clear();
+    return;
+  }
+  const front = THREE.MathUtils.smoothstep(trackSeparation(vehicle, u.spec), TRACKS.halfWidth, 2 * TRACKS.halfWidth);
+  for (const w of wheels) if (u.wheels[w[0]].steer) w.push(front);
+  fx.tracks.lay(wheels, Math.abs(Number(vehicle.v)) > 0.5 ? TRACKS.alpha : 0);
   const pipe = u.exhaust;
   const back = [-Math.cos(vehicle.psi), Math.sin(vehicle.psi)]; // the car's rear, in Three's x and z
   const sources = (pipe?.z ?? []).map((z) => {
     const [x, y] = onRoad(vehicle, pipe.x, z);
     return [x, pipe.y, -y, back[0], back[1]];
   });
-  fx.vapour.step(step, sources, weather === "snow" && sources.length > 0, Number(vehicle.v) || 0);
+  fx.vapour.step(step, sources, sources.length > 0, Number(vehicle.v) || 0);
 }
 
 // The rear lamps' glow on the road: red with the brakes, white backing up, only after dark.
@@ -376,7 +424,7 @@ export function syncRearGlow(fx, brake, reversing, lightsOn) {
   const glow = fx?.rearGlow;
   if (!glow) return;
   const dark = Math.max(0, Math.min(1, Number(lightsOn) || 0));
-  const level = dark * (reversing ? 0.5 : 0.35 * Math.max(0, Math.min(1, Number(brake) || 0)));
+  const level = dark * (reversing ? 0.3 : 0.14 * Math.max(0, Math.min(1, Number(brake) || 0)));
   glow.visible = level > 0.02;
   glow.material.opacity = level;
   glow.material.color.setHex(reversing ? 0xf4f6ff : 0xff2410);
@@ -388,6 +436,5 @@ export function resetEgoEffects(mesh) {
   if (!fx) return;
   fx.skids.clear();
   fx.tracks?.clear();
-  fx.vapour.age.fill(PUFF_LIFE_S);
-  fx.vapour.step(0, [], false, 0);
+  fx.vapour.clear();
 }

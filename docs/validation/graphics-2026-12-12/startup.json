@@ -1,0 +1,1279 @@
+{
+  "notes": "Fresh Playwright context for each load. Chromium SwiftShader, 640 x 400, manual, seed 1, traffic 0, High dry afternoon. Original and current served on 8323 and 8322 on the same sandbox. Polling at 50 ms. Reads one pixel after a single fixed tick. Buffer counts include reservations and writes. Durations are milliseconds, rounded. Program counts are cumulative WebGL link calls, not stored programs.",
+  "source": "source.json",
+  "maps": {
+    "kitsilano": {
+      "cold": [
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 3353,
+            "ready_work": {
+              "links": 86,
+              "shaders": 172,
+              "texture_calls": 51,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 21738
+          },
+          "switch_ms": 0,
+          "submit_ms": 7636,
+          "read_ms": 10749,
+          "work": {
+            "links": 91,
+            "shaders": 182,
+            "texture_calls": 397,
+            "buffer_calls": 1104,
+            "buffer_bytes": 188363880
+          },
+          "gpu": {
+            "geometries": 249,
+            "textures": 276,
+            "programs": 177
+          },
+          "bytes": 378932187,
+          "geometry_bytes": 201732140,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "original"
+        },
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 3431,
+            "ready_work": {
+              "links": 89,
+              "shaders": 178,
+              "texture_calls": 51,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 15912
+          },
+          "switch_ms": 0,
+          "submit_ms": 6648,
+          "read_ms": 5833,
+          "work": {
+            "links": 94,
+            "shaders": 188,
+            "texture_calls": 399,
+            "buffer_calls": 1262,
+            "buffer_bytes": 195798394
+          },
+          "gpu": {
+            "geometries": 268,
+            "textures": 293,
+            "programs": 183
+          },
+          "bytes": 394912435,
+          "geometry_bytes": 216566546,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "current"
+        },
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 3932,
+            "ready_work": {
+              "links": 89,
+              "shaders": 178,
+              "texture_calls": 51,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 16497
+          },
+          "switch_ms": 0,
+          "submit_ms": 5342,
+          "read_ms": 7223,
+          "work": {
+            "links": 94,
+            "shaders": 188,
+            "texture_calls": 399,
+            "buffer_calls": 1262,
+            "buffer_bytes": 195798394
+          },
+          "gpu": {
+            "geometries": 268,
+            "textures": 293,
+            "programs": 183
+          },
+          "bytes": 394912435,
+          "geometry_bytes": 216566546,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "current"
+        },
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 3047,
+            "ready_work": {
+              "links": 86,
+              "shaders": 172,
+              "texture_calls": 51,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 16454
+          },
+          "switch_ms": 0,
+          "submit_ms": 4687,
+          "read_ms": 8720,
+          "work": {
+            "links": 91,
+            "shaders": 182,
+            "texture_calls": 397,
+            "buffer_calls": 1104,
+            "buffer_bytes": 188363880
+          },
+          "gpu": {
+            "geometries": 249,
+            "textures": 276,
+            "programs": 177
+          },
+          "bytes": 378932187,
+          "geometry_bytes": 201732140,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "original"
+        }
+      ],
+      "before_switches": {
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "tick": 1,
+        "controls": true,
+        "first": {
+          "ready_ms": 4272,
+          "ready_work": {
+            "links": 89,
+            "shaders": 178,
+            "texture_calls": 51,
+            "buffer_calls": 8,
+            "buffer_bytes": 24552
+          },
+          "visible_ms": 18691
+        },
+        "switch_ms": 0,
+        "submit_ms": 6067,
+        "read_ms": 8352,
+        "work": {
+          "links": 94,
+          "shaders": 188,
+          "texture_calls": 399,
+          "buffer_calls": 1262,
+          "buffer_bytes": 195798394
+        },
+        "gpu": {
+          "geometries": 268,
+          "textures": 293,
+          "programs": 183
+        },
+        "bytes": 394912435,
+        "geometry_bytes": 216566546,
+        "error": 0,
+        "paused": false,
+        "issue": false
+      },
+      "rounds": [
+        [
+          {
+            "current": [
+              "high",
+              "rain",
+              22.5,
+              "hood"
+            ],
+            "tick": 2,
+            "controls": true,
+            "first": null,
+            "switch_ms": 16,
+            "submit_ms": 7788,
+            "read_ms": 9081,
+            "work": {
+              "links": 69,
+              "shaders": 138,
+              "texture_calls": 291,
+              "buffer_calls": 56,
+              "buffer_bytes": 1140256
+            },
+            "gpu": {
+              "geometries": 277,
+              "textures": 297,
+              "programs": 252
+            },
+            "bytes": 403383399,
+            "geometry_bytes": 216648902,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "low",
+              "fog",
+              9,
+              "orbit"
+            ],
+            "tick": 3,
+            "controls": true,
+            "first": null,
+            "switch_ms": 9,
+            "submit_ms": 6999,
+            "read_ms": 7149,
+            "work": {
+              "links": 83,
+              "shaders": 166,
+              "texture_calls": 324,
+              "buffer_calls": 55,
+              "buffer_bytes": 33272
+            },
+            "gpu": {
+              "geometries": 288,
+              "textures": 282,
+              "programs": 323
+            },
+            "bytes": 305775363,
+            "geometry_bytes": 216573410,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "ultra",
+              "snow",
+              15.5,
+              "hood"
+            ],
+            "tick": 4,
+            "controls": true,
+            "first": null,
+            "switch_ms": 20,
+            "submit_ms": 650,
+            "read_ms": 7667,
+            "work": {
+              "links": 33,
+              "shaders": 66,
+              "texture_calls": 422,
+              "buffer_calls": 18,
+              "buffer_bytes": 887540
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 305,
+              "programs": 356
+            },
+            "bytes": 408977784,
+            "geometry_bytes": 216860738,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "high",
+              "dry",
+              15.5,
+              "chase"
+            ],
+            "tick": 5,
+            "controls": true,
+            "first": null,
+            "switch_ms": 7,
+            "submit_ms": 24,
+            "read_ms": 4729,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 244,
+              "buffer_calls": 3,
+              "buffer_bytes": 84
+            },
+            "gpu": {
+              "geometries": 291,
+              "textures": 300,
+              "programs": 351
+            },
+            "bytes": 403401963,
+            "geometry_bytes": 216666378,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          }
+        ],
+        [
+          {
+            "current": [
+              "high",
+              "rain",
+              22.5,
+              "hood"
+            ],
+            "tick": 6,
+            "controls": true,
+            "first": null,
+            "switch_ms": 6,
+            "submit_ms": 56,
+            "read_ms": 7139,
+            "work": {
+              "links": 2,
+              "shaders": 4,
+              "texture_calls": 291,
+              "buffer_calls": 10,
+              "buffer_bytes": 80612
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 301,
+              "programs": 353
+            },
+            "bytes": 403484319,
+            "geometry_bytes": 216748734,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "low",
+              "fog",
+              9,
+              "orbit"
+            ],
+            "tick": 7,
+            "controls": true,
+            "first": null,
+            "switch_ms": 10,
+            "submit_ms": 30,
+            "read_ms": 5844,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 322,
+              "buffer_calls": 1,
+              "buffer_bytes": 24
+            },
+            "gpu": {
+              "geometries": 290,
+              "textures": 283,
+              "programs": 334
+            },
+            "bytes": 305868331,
+            "geometry_bytes": 216666378,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "ultra",
+              "snow",
+              15.5,
+              "hood"
+            ],
+            "tick": 8,
+            "controls": true,
+            "first": null,
+            "switch_ms": 7,
+            "submit_ms": 198,
+            "read_ms": 6020,
+            "work": {
+              "links": 22,
+              "shaders": 44,
+              "texture_calls": 421,
+              "buffer_calls": 8,
+              "buffer_bytes": 194420
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 305,
+              "programs": 356
+            },
+            "bytes": 408977784,
+            "geometry_bytes": 216860738,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "high",
+              "dry",
+              15.5,
+              "chase"
+            ],
+            "tick": 9,
+            "controls": true,
+            "first": null,
+            "switch_ms": 5,
+            "submit_ms": 25,
+            "read_ms": 3848,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 244,
+              "buffer_calls": 3,
+              "buffer_bytes": 84
+            },
+            "gpu": {
+              "geometries": 291,
+              "textures": 300,
+              "programs": 351
+            },
+            "bytes": 403401963,
+            "geometry_bytes": 216666378,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          }
+        ],
+        [
+          {
+            "current": [
+              "high",
+              "rain",
+              22.5,
+              "hood"
+            ],
+            "tick": 10,
+            "controls": true,
+            "first": null,
+            "switch_ms": 6,
+            "submit_ms": 55,
+            "read_ms": 7611,
+            "work": {
+              "links": 2,
+              "shaders": 4,
+              "texture_calls": 291,
+              "buffer_calls": 10,
+              "buffer_bytes": 80612
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 301,
+              "programs": 353
+            },
+            "bytes": 403484319,
+            "geometry_bytes": 216748734,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "low",
+              "fog",
+              9,
+              "orbit"
+            ],
+            "tick": 11,
+            "controls": true,
+            "first": null,
+            "switch_ms": 8,
+            "submit_ms": 20,
+            "read_ms": 4655,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 322,
+              "buffer_calls": 1,
+              "buffer_bytes": 24
+            },
+            "gpu": {
+              "geometries": 290,
+              "textures": 283,
+              "programs": 334
+            },
+            "bytes": 305868331,
+            "geometry_bytes": 216666378,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "ultra",
+              "snow",
+              15.5,
+              "hood"
+            ],
+            "tick": 12,
+            "controls": true,
+            "first": null,
+            "switch_ms": 6,
+            "submit_ms": 231,
+            "read_ms": 5682,
+            "work": {
+              "links": 22,
+              "shaders": 44,
+              "texture_calls": 421,
+              "buffer_calls": 8,
+              "buffer_bytes": 194420
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 305,
+              "programs": 356
+            },
+            "bytes": 408977784,
+            "geometry_bytes": 216860738,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "high",
+              "dry",
+              15.5,
+              "chase"
+            ],
+            "tick": 13,
+            "controls": true,
+            "first": null,
+            "switch_ms": 5,
+            "submit_ms": 20,
+            "read_ms": 3564,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 244,
+              "buffer_calls": 3,
+              "buffer_bytes": 84
+            },
+            "gpu": {
+              "geometries": 291,
+              "textures": 300,
+              "programs": 351
+            },
+            "bytes": 403401963,
+            "geometry_bytes": 216666378,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          }
+        ]
+      ],
+      "restarted": {
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "tick": 1,
+        "controls": true,
+        "first": {
+          "ready_ms": 4147,
+          "ready_work": {
+            "links": 89,
+            "shaders": 178,
+            "texture_calls": 51,
+            "buffer_calls": 8,
+            "buffer_bytes": 24552
+          },
+          "visible_ms": 15725
+        },
+        "switch_ms": 0,
+        "submit_ms": 5820,
+        "read_ms": 5758,
+        "work": {
+          "links": 94,
+          "shaders": 188,
+          "texture_calls": 399,
+          "buffer_calls": 1262,
+          "buffer_bytes": 195798394
+        },
+        "gpu": {
+          "geometries": 268,
+          "textures": 293,
+          "programs": 183
+        },
+        "bytes": 394912435,
+        "geometry_bytes": 216566546,
+        "error": 0,
+        "paused": false,
+        "issue": false
+      },
+      "steady_resource_counts": true,
+      "restart_resource_counts": true
+    },
+    "ottawa": {
+      "cold": [
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 4376,
+            "ready_work": {
+              "links": 84,
+              "shaders": 168,
+              "texture_calls": 87,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 19680
+          },
+          "switch_ms": 0,
+          "submit_ms": 5517,
+          "read_ms": 9787,
+          "work": {
+            "links": 87,
+            "shaders": 174,
+            "texture_calls": 356,
+            "buffer_calls": 1071,
+            "buffer_bytes": 319513940
+          },
+          "gpu": {
+            "geometries": 221,
+            "textures": 244,
+            "programs": 171
+          },
+          "bytes": 550757672,
+          "geometry_bytes": 367403456,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "original"
+        },
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 4043,
+            "ready_work": {
+              "links": 87,
+              "shaders": 174,
+              "texture_calls": 87,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 18428
+          },
+          "switch_ms": 0,
+          "submit_ms": 7556,
+          "read_ms": 6829,
+          "work": {
+            "links": 90,
+            "shaders": 180,
+            "texture_calls": 358,
+            "buffer_calls": 1200,
+            "buffer_bytes": 268664860
+          },
+          "gpu": {
+            "geometries": 234,
+            "textures": 254,
+            "programs": 177
+          },
+          "bytes": 516959466,
+          "geometry_bytes": 332577096,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "current"
+        },
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 4671,
+            "ready_work": {
+              "links": 87,
+              "shaders": 174,
+              "texture_calls": 87,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 16738
+          },
+          "switch_ms": 0,
+          "submit_ms": 5490,
+          "read_ms": 6577,
+          "work": {
+            "links": 90,
+            "shaders": 180,
+            "texture_calls": 358,
+            "buffer_calls": 1200,
+            "buffer_bytes": 268664860
+          },
+          "gpu": {
+            "geometries": 234,
+            "textures": 254,
+            "programs": 177
+          },
+          "bytes": 516959466,
+          "geometry_bytes": 332577096,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "current"
+        },
+        {
+          "current": [
+            "high",
+            "dry",
+            15.5,
+            "chase"
+          ],
+          "tick": 1,
+          "controls": true,
+          "first": {
+            "ready_ms": 4575,
+            "ready_work": {
+              "links": 84,
+              "shaders": 168,
+              "texture_calls": 87,
+              "buffer_calls": 8,
+              "buffer_bytes": 24552
+            },
+            "visible_ms": 20009
+          },
+          "switch_ms": 0,
+          "submit_ms": 5327,
+          "read_ms": 10108,
+          "work": {
+            "links": 87,
+            "shaders": 174,
+            "texture_calls": 356,
+            "buffer_calls": 1071,
+            "buffer_bytes": 319513940
+          },
+          "gpu": {
+            "geometries": 221,
+            "textures": 244,
+            "programs": 171
+          },
+          "bytes": 550757672,
+          "geometry_bytes": 367403456,
+          "error": 0,
+          "paused": false,
+          "issue": false,
+          "revision": "original"
+        }
+      ],
+      "before_switches": {
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "tick": 1,
+        "controls": true,
+        "first": {
+          "ready_ms": 4037,
+          "ready_work": {
+            "links": 87,
+            "shaders": 174,
+            "texture_calls": 87,
+            "buffer_calls": 8,
+            "buffer_bytes": 24552
+          },
+          "visible_ms": 17673
+        },
+        "switch_ms": 0,
+        "submit_ms": 6408,
+        "read_ms": 7228,
+        "work": {
+          "links": 90,
+          "shaders": 180,
+          "texture_calls": 358,
+          "buffer_calls": 1200,
+          "buffer_bytes": 268664860
+        },
+        "gpu": {
+          "geometries": 234,
+          "textures": 254,
+          "programs": 177
+        },
+        "bytes": 516959466,
+        "geometry_bytes": 332577096,
+        "error": 0,
+        "paused": false,
+        "issue": false
+      },
+      "rounds": [
+        [
+          {
+            "current": [
+              "high",
+              "rain",
+              22.5,
+              "hood"
+            ],
+            "tick": 2,
+            "controls": true,
+            "first": null,
+            "switch_ms": 11,
+            "submit_ms": 6208,
+            "read_ms": 10049,
+            "work": {
+              "links": 65,
+              "shaders": 130,
+              "texture_calls": 312,
+              "buffer_calls": 166,
+              "buffer_bytes": 45608352
+            },
+            "gpu": {
+              "geometries": 277,
+              "textures": 303,
+              "programs": 242
+            },
+            "bytes": 525262886,
+            "geometry_bytes": 332488644,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "low",
+              "fog",
+              9,
+              "orbit"
+            ],
+            "tick": 3,
+            "controls": true,
+            "first": null,
+            "switch_ms": 11,
+            "submit_ms": 6698,
+            "read_ms": 6388,
+            "work": {
+              "links": 79,
+              "shaders": 158,
+              "texture_calls": 319,
+              "buffer_calls": 50,
+              "buffer_bytes": 125840
+            },
+            "gpu": {
+              "geometries": 287,
+              "textures": 290,
+              "programs": 309
+            },
+            "bytes": 427654850,
+            "geometry_bytes": 332413152,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "ultra",
+              "snow",
+              15.5,
+              "hood"
+            ],
+            "tick": 4,
+            "controls": true,
+            "first": null,
+            "switch_ms": 22,
+            "submit_ms": 758,
+            "read_ms": 8146,
+            "work": {
+              "links": 32,
+              "shaders": 64,
+              "texture_calls": 406,
+              "buffer_calls": 22,
+              "buffer_bytes": 1038592
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 313,
+              "programs": 341
+            },
+            "bytes": 530977559,
+            "geometry_bytes": 332820768,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "high",
+              "dry",
+              15.5,
+              "chase"
+            ],
+            "tick": 5,
+            "controls": true,
+            "first": null,
+            "switch_ms": 8,
+            "submit_ms": 25,
+            "read_ms": 4972,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 229,
+              "buffer_calls": 3,
+              "buffer_bytes": 84
+            },
+            "gpu": {
+              "geometries": 291,
+              "textures": 308,
+              "programs": 336
+            },
+            "bytes": 525281450,
+            "geometry_bytes": 332506120,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          }
+        ],
+        [
+          {
+            "current": [
+              "high",
+              "rain",
+              22.5,
+              "hood"
+            ],
+            "tick": 6,
+            "controls": true,
+            "first": null,
+            "switch_ms": 7,
+            "submit_ms": 64,
+            "read_ms": 7177,
+            "work": {
+              "links": 2,
+              "shaders": 4,
+              "texture_calls": 286,
+              "buffer_calls": 10,
+              "buffer_bytes": 80248
+            },
+            "gpu": {
+              "geometries": 293,
+              "textures": 309,
+              "programs": 338
+            },
+            "bytes": 525363806,
+            "geometry_bytes": 332588476,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "low",
+              "fog",
+              9,
+              "orbit"
+            ],
+            "tick": 7,
+            "controls": true,
+            "first": null,
+            "switch_ms": 10,
+            "submit_ms": 23,
+            "read_ms": 5962,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 314,
+              "buffer_calls": 31,
+              "buffer_bytes": 29864
+            },
+            "gpu": {
+              "geometries": 298,
+              "textures": 291,
+              "programs": 320
+            },
+            "bytes": 427747818,
+            "geometry_bytes": 332506120,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "ultra",
+              "snow",
+              15.5,
+              "hood"
+            ],
+            "tick": 8,
+            "controls": true,
+            "first": null,
+            "switch_ms": 8,
+            "submit_ms": 210,
+            "read_ms": 6223,
+            "work": {
+              "links": 21,
+              "shaders": 42,
+              "texture_calls": 403,
+              "buffer_calls": 8,
+              "buffer_bytes": 314708
+            },
+            "gpu": {
+              "geometries": 301,
+              "textures": 313,
+              "programs": 341
+            },
+            "bytes": 530977559,
+            "geometry_bytes": 332820768,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "high",
+              "dry",
+              15.5,
+              "chase"
+            ],
+            "tick": 9,
+            "controls": true,
+            "first": null,
+            "switch_ms": 6,
+            "submit_ms": 25,
+            "read_ms": 4127,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 229,
+              "buffer_calls": 3,
+              "buffer_bytes": 84
+            },
+            "gpu": {
+              "geometries": 299,
+              "textures": 308,
+              "programs": 336
+            },
+            "bytes": 525281450,
+            "geometry_bytes": 332506120,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          }
+        ],
+        [
+          {
+            "current": [
+              "high",
+              "rain",
+              22.5,
+              "hood"
+            ],
+            "tick": 10,
+            "controls": true,
+            "first": null,
+            "switch_ms": 5,
+            "submit_ms": 56,
+            "read_ms": 6291,
+            "work": {
+              "links": 2,
+              "shaders": 4,
+              "texture_calls": 286,
+              "buffer_calls": 10,
+              "buffer_bytes": 80248
+            },
+            "gpu": {
+              "geometries": 301,
+              "textures": 309,
+              "programs": 338
+            },
+            "bytes": 525363806,
+            "geometry_bytes": 332588476,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "low",
+              "fog",
+              9,
+              "orbit"
+            ],
+            "tick": 11,
+            "controls": true,
+            "first": null,
+            "switch_ms": 10,
+            "submit_ms": 21,
+            "read_ms": 5166,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 314,
+              "buffer_calls": 1,
+              "buffer_bytes": 24
+            },
+            "gpu": {
+              "geometries": 298,
+              "textures": 291,
+              "programs": 320
+            },
+            "bytes": 427747818,
+            "geometry_bytes": 332506120,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "ultra",
+              "snow",
+              15.5,
+              "hood"
+            ],
+            "tick": 12,
+            "controls": true,
+            "first": null,
+            "switch_ms": 7,
+            "submit_ms": 254,
+            "read_ms": 6035,
+            "work": {
+              "links": 21,
+              "shaders": 42,
+              "texture_calls": 403,
+              "buffer_calls": 8,
+              "buffer_bytes": 314708
+            },
+            "gpu": {
+              "geometries": 301,
+              "textures": 313,
+              "programs": 341
+            },
+            "bytes": 530977559,
+            "geometry_bytes": 332820768,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          },
+          {
+            "current": [
+              "high",
+              "dry",
+              15.5,
+              "chase"
+            ],
+            "tick": 13,
+            "controls": true,
+            "first": null,
+            "switch_ms": 5,
+            "submit_ms": 19,
+            "read_ms": 4079,
+            "work": {
+              "links": 0,
+              "shaders": 0,
+              "texture_calls": 229,
+              "buffer_calls": 3,
+              "buffer_bytes": 84
+            },
+            "gpu": {
+              "geometries": 299,
+              "textures": 308,
+              "programs": 336
+            },
+            "bytes": 525281450,
+            "geometry_bytes": 332506120,
+            "error": 0,
+            "paused": false,
+            "issue": false
+          }
+        ]
+      ],
+      "restarted": {
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "tick": 1,
+        "controls": true,
+        "first": {
+          "ready_ms": 6542,
+          "ready_work": {
+            "links": 87,
+            "shaders": 174,
+            "texture_calls": 87,
+            "buffer_calls": 8,
+            "buffer_bytes": 24552
+          },
+          "visible_ms": 17057
+        },
+        "switch_ms": 0,
+        "submit_ms": 4749,
+        "read_ms": 5765,
+        "work": {
+          "links": 90,
+          "shaders": 180,
+          "texture_calls": 358,
+          "buffer_calls": 1200,
+          "buffer_bytes": 268664860
+        },
+        "gpu": {
+          "geometries": 234,
+          "textures": 254,
+          "programs": 177
+        },
+        "bytes": 516959466,
+        "geometry_bytes": 332577096,
+        "error": 0,
+        "paused": false,
+        "issue": false
+      },
+      "steady_resource_counts": false,
+      "restart_resource_counts": true
+    }
+  },
+  "browser": "159.0.8154.6"
+}

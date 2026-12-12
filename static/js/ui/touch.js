@@ -383,7 +383,7 @@ export class TouchControls {
     return value;
   }
   showActions(on) {
-    this.el.querySelector(".touch-buttons")?.classList.toggle("touch-actions-hidden", !on);
+    document.body.classList.toggle("touch-actions-hidden", !on);
   }
 
   // How far a pedal is pressed now: 1 for a key or an assistive press, else its fingers' travel.

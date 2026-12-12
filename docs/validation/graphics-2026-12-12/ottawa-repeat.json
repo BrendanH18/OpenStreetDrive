@@ -1,0 +1,771 @@
+{
+  "source": "source.json",
+  "map": "Ottawa",
+  "notes": "Repeat the sequence from startup.json eight times on one fresh page, one fixed tick per stop. Inspect every geometry in the scene after rendering. Three r187 attaches its onGeometryDispose listener on first upload and removes it on disposal. Compare the active renderer count with the ids carrying this listener. Label the additions between rounds two and three in High rain by scene parent, mesh and material. Counts can also include renderer-owned buffers outside this traversal.",
+  "viewport": [
+    640,
+    400
+  ],
+  "driver": "manual",
+  "seed": 1,
+  "traffic": 0,
+  "browser": "159.0.8154.6",
+  "rounds": [
+    [
+      {
+        "tick": 2,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 277,
+          "textures": 303,
+          "programs": 242
+        },
+        "bytes": 525262886,
+        "geometry_bytes": 332488644,
+        "resident_in_scene": 275,
+        "webgl_links": 65,
+        "buffer_bytes": 45608352
+      },
+      {
+        "tick": 3,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 287,
+          "textures": 290,
+          "programs": 309
+        },
+        "bytes": 427654850,
+        "geometry_bytes": 332413152,
+        "resident_in_scene": 286,
+        "webgl_links": 79,
+        "buffer_bytes": 125840
+      },
+      {
+        "tick": 4,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 293,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 291,
+        "webgl_links": 32,
+        "buffer_bytes": 1038592
+      },
+      {
+        "tick": 5,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 291,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 289,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 6,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 293,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 291,
+        "webgl_links": 2,
+        "buffer_bytes": 80248
+      },
+      {
+        "tick": 7,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 29864
+      },
+      {
+        "tick": 8,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 9,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 10,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 299,
+        "webgl_links": 2,
+        "buffer_bytes": 80248
+      },
+      {
+        "tick": 11,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 24
+      },
+      {
+        "tick": 12,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 13,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 14,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 299,
+        "webgl_links": 2,
+        "buffer_bytes": 80248
+      },
+      {
+        "tick": 15,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 24
+      },
+      {
+        "tick": 16,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 17,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 18,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 299,
+        "webgl_links": 2,
+        "buffer_bytes": 80248
+      },
+      {
+        "tick": 19,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 24
+      },
+      {
+        "tick": 20,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 21,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 22,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 299,
+        "webgl_links": 2,
+        "buffer_bytes": 80248
+      },
+      {
+        "tick": 23,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 24
+      },
+      {
+        "tick": 24,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 25,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 26,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 299,
+        "webgl_links": 2,
+        "buffer_bytes": 80248
+      },
+      {
+        "tick": 27,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 24
+      },
+      {
+        "tick": 28,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 29,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 84
+      }
+    ],
+    [
+      {
+        "tick": 30,
+        "current": [
+          "high",
+          "rain",
+          22.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 309,
+          "programs": 338
+        },
+        "bytes": 525363806,
+        "geometry_bytes": 332588476,
+        "resident_in_scene": 299,
+        "webgl_links": 2,
+        "buffer_bytes": 86116
+      },
+      {
+        "tick": 31,
+        "current": [
+          "low",
+          "fog",
+          9,
+          "orbit"
+        ],
+        "gpu": {
+          "geometries": 298,
+          "textures": 291,
+          "programs": 320
+        },
+        "bytes": 427747818,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 64
+      },
+      {
+        "tick": 32,
+        "current": [
+          "ultra",
+          "snow",
+          15.5,
+          "hood"
+        ],
+        "gpu": {
+          "geometries": 301,
+          "textures": 313,
+          "programs": 341
+        },
+        "bytes": 530977559,
+        "geometry_bytes": 332820768,
+        "resident_in_scene": 299,
+        "webgl_links": 21,
+        "buffer_bytes": 314708
+      },
+      {
+        "tick": 33,
+        "current": [
+          "high",
+          "dry",
+          15.5,
+          "chase"
+        ],
+        "gpu": {
+          "geometries": 299,
+          "textures": 308,
+          "programs": 336
+        },
+        "bytes": 525281450,
+        "geometry_bytes": 332506120,
+        "resident_in_scene": 297,
+        "webgl_links": 0,
+        "buffer_bytes": 704
+      }
+    ]
+  ],
+  "start": {
+    "tick": 1,
+    "current": [
+      "high",
+      "dry",
+      15.5,
+      "chase"
+    ],
+    "gpu": {
+      "geometries": 234,
+      "textures": 254,
+      "programs": 177
+    },
+    "bytes": 516959466,
+    "geometry_bytes": 332577096,
+    "resident_in_scene": 232,
+    "webgl_links": 90,
+    "buffer_bytes": 268664860
+  },
+  "rain_added": [
+    {
+      "name": "snow-plow / bodywork",
+      "type": "BufferGeometry",
+      "material": "MeshPhysicalMaterial",
+      "vertices": 108,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow / frame",
+      "type": "BufferGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 216,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow / blade",
+      "type": "BoxGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 24,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow / wing",
+      "type": "BoxGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 24,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow",
+      "type": "CylinderGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 124,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow",
+      "type": "CylinderGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 124,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow",
+      "type": "CylinderGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 124,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "snow-plow",
+      "type": "CylinderGeometry",
+      "material": "MeshStandardMaterial",
+      "vertices": 124,
+      "present_in_other_scene": true
+    },
+    {
+      "name": "rain",
+      "type": "InstancedBufferGeometry",
+      "material": "ShaderMaterial",
+      "vertices": 4,
+      "present_in_other_scene": false
+    },
+    {
+      "name": "rain-splashes",
+      "type": "InstancedBufferGeometry",
+      "material": "ShaderMaterial",
+      "vertices": 4,
+      "present_in_other_scene": false
+    }
+  ],
+  "rain_removed": [
+    {
+      "name": "rain",
+      "type": "InstancedBufferGeometry",
+      "material": "ShaderMaterial",
+      "vertices": 4,
+      "present_in_other_scene": false
+    },
+    {
+      "name": "rain-splashes",
+      "type": "InstancedBufferGeometry",
+      "material": "ShaderMaterial",
+      "vertices": 4,
+      "present_in_other_scene": false
+    }
+  ],
+  "stable_from": {
+    "high-rain": 3,
+    "low-fog": 2,
+    "ultra-snow": 2,
+    "high-dry": 2
+  },
+  "restart": {
+    "tick": 1,
+    "current": [
+      "high",
+      "dry",
+      15.5,
+      "chase"
+    ],
+    "gpu": {
+      "geometries": 234,
+      "textures": 254,
+      "programs": 177
+    },
+    "bytes": 516959466,
+    "geometry_bytes": 332577096,
+    "resident_in_scene": 232,
+    "webgl_links": 90,
+    "buffer_bytes": 268664860
+  }
+}

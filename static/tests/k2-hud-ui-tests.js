@@ -95,6 +95,42 @@ async function runChecks(check) {
     "the autopilot's set speed shows in the cluster",
     !$("set-speed").hidden && $("set-speed").textContent === "SET 50",
   );
+  update({ ego: { v: 7 }, brakeLevel: 0.7, autopilot: true, target: 13.9 });
+  check(
+    "braking temporarily replaces set speed, preserving driver state",
+    !$("brake-status").hidden && $("set-speed").hidden && $("drive-mode").textContent.includes("PILOT"),
+  );
+  check("braking alone never suggests a pedestrian", $("pedestrian-status").hidden);
+  const marginal = { ego: { v: 6, ax: -0.5 }, brakeLevel: 0.42, autopilot: true };
+  update(marginal, 10);
+  check("a fading brake lamp holds the braking cue through the threshold", !$("brake-status").hidden);
+  update({ ...marginal, brakeLevel: 0.2 }, 10);
+  update(marginal, 10);
+  check("a marginal brake level cannot relight the cue", $("brake-status").hidden);
+  update({ ego: { v: 5, ax: 0.1 }, brakeLevel: 0.7, pedestrianAhead: true, autopilot: true }, 10);
+  check("the pilot can see someone while accelerating", !$("pedestrian-status").hidden && $("brake-status").hidden);
+  t += 10;
+  hud.update({ ...base, ego: { v: 5, ax: -2 }, brakeLevel: 0.7, pedestrianAhead: true, autopilot: true }, t);
+  check(
+    "the two cues can coincide before the next instrument update",
+    !$("pedestrian-status").hidden && !$("brake-status").hidden,
+  );
+  const saved = { paused: true, ego: { v: 5, ax: -2 }, brakeLevel: 1, pedestrianAhead: true, autopilot: true };
+  update(saved, 10);
+  check("a regular pause hides the live cues", $("brake-status").hidden && $("pedestrian-status").hidden);
+  hud.update({ ...base, ...saved, replayAt: 9.5 }, t);
+  check(
+    "review identifies the recording and shows the selected checkpoint's cues",
+    $("drive-mode").textContent === "REPLAY" && !$("brake-status").hidden && !$("pedestrian-status").hidden,
+  );
+  hud.update({ ...base, ...saved, replayAt: 9, ego: { v: 10, ax: -2 } }, t);
+  check("a rapid seek updates the instruments even with identical cues", $("speed").textContent === "36");
+  hud.update({ ...base, ...saved }, t);
+  check("leaving review restores the pause label", $("drive-mode").textContent === "PAUSED");
+  update({ ego: { v: 2 }, brakeLevel: 1, pedestrianAhead: true, autopilot: false }, 10);
+  check("manual braking shows no pilot state", $("pedestrian-status").hidden && !$("brake-status").hidden);
+  update({ ego: { v: 0 }, brakeLevel: 1, autopilot: true, target: 13.9 });
+  check("holding a stop returns to the target", $("brake-status").hidden && !$("set-speed").hidden);
   update({ autopilot: false, target: 13.9 });
   check("the set speed hides when driving by hand", $("set-speed").hidden);
   update({ ego: { v: -2, psi: 0 } });

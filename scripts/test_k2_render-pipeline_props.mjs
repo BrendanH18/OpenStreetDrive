@@ -458,6 +458,18 @@ const positions = (root) => {
   assert.equal(where.pose, "cyclist");
   assert.equal(app.view.snapCamera, true);
   assert.throws(() => setProfilePose({ ...app, fleet: { vehicles: [] } }, "cyclist"), /No bicycle/);
+  const obstacles = {};
+  app.view.chaseObstacles = obstacles;
+  app.world.crowd = { list: [{ id: "ped_1", x: 20, y: 3, psi: 0 }] };
+  app.view.camera = new THREE.PerspectiveCamera();
+  app.view.camera.position.set(-1, 3, 4);
+  for (const pose of ["spawn", "cyclist", "pedestrian"]) {
+    const ref = setProfilePose({ ...app, advance: () => assert.equal(app.view.chaseClearance, false) }, pose);
+    assert.deepEqual(ref.camera.eye, [-1, 3, 4]);
+    assert.equal(app.view.chaseClearance, undefined);
+  }
+  assert.equal(app.view.chaseObstacles === obstacles, true);
+  assert.deepEqual([ego.x, ego.y], [8, 3]);
   const scene = new THREE.Scene();
   const batch = new THREE.BatchedMesh(16, 8, 8, new THREE.MeshBasicMaterial());
   const id = batch.addGeometry(new THREE.PlaneGeometry());

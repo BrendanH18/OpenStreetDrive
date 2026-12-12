@@ -1,6 +1,6 @@
-// A small geometry builder: flat arrays in, one non-indexed BufferGeometry out. Everything the
-// scenery draws (roads, walls, roofs, markings) is accumulated here so each material becomes one
-// draw call. Inputs are sim coordinates (x east, y north, z up); output is Three.js (x, z, -y).
+// GeoBuilder emits triangles. IndexedGeoBuilder shares the two repeated corners of a flat quad.
+// Accumulate scenery by material. Inputs are sim coordinates (x east, y north, z up).
+// Output is Three.js (x, z, -y).
 
 import * as THREE from "three";
 
@@ -8,10 +8,11 @@ export class GeoBuilder {
   // `attributes` declares extra per-vertex attributes as { name: size } (or { name: [default] }).
   // A vertex takes its value from the per-vertex extras a primitive passes, else from the value
   // set with `use(name, value)`, else from the declared default (zeros).
-  constructor({ colors = false, attributes = null } = {}) {
+  // Omit texture coordinates for solid colours and world-space shading only.
+  constructor({ colors = false, attributes = null, uvs = true } = {}) {
     this.pos = [];
     this.nrm = [];
-    this.uv = [];
+    this.uv = uvs ? [] : null;
     this.col = colors ? [] : null;
     this.uvScale = 1; // applied to automatic (planar) texture coordinates
     this.extra = {};
@@ -45,7 +46,13 @@ export class GeoBuilder {
   vert(p, n, uv, color, extras = null) {
     this.pos.push(p[0], p[2], -p[1]);
     this.nrm.push(n[0], n[2], -n[1]);
-    this.uv.push(uv[0], uv[1]);
+    if (this.uv) {
+      if (uv) this.uv.push(uv[0], uv[1]);
+      else {
+        const [u, v] = planarUV(p, n);
+        this.uv.push(u * this.uvScale, v * this.uvScale);
+      }
+    }
     if (this.col) this.col.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
     for (const name in this.extra) {
       const a = this.extra[name],
@@ -61,22 +68,15 @@ export class GeoBuilder {
   tri(a, b, c, uvs, color, flipTo = null, extras = null) {
     let n = normalOf(a, b, c);
     if (!n.every(Number.isFinite) || (n[0] === 0 && n[1] === 0 && n[2] === 0)) return;
-    if (flipTo && n[0] * flipTo[0] + n[1] * flipTo[1] + n[2] * flipTo[2] < 0) {
+    if (facesAway(n, flipTo)) {
       [b, c] = [c, b];
       uvs = uvs && [uvs[0], uvs[2], uvs[1]];
       extras = extras && [extras[0], extras[2], extras[1]];
       n = [-n[0], -n[1], -n[2]];
     }
-    if (!uvs) {
-      const k = this.uvScale;
-      uvs = [a, b, c].map((p) => {
-        const [u, v] = planarUV(p, n);
-        return [u * k, v * k];
-      });
-    }
-    this.vert(a, n, uvs[0], color, extras?.[0]);
-    this.vert(b, n, uvs[1], color, extras?.[1]);
-    this.vert(c, n, uvs[2], color, extras?.[2]);
+    this.vert(a, n, uvs?.[0], color, extras?.[0]);
+    this.vert(b, n, uvs?.[1], color, extras?.[1]);
+    this.vert(c, n, uvs?.[2], color, extras?.[2]);
   }
 
   quad(a, b, c, d, uvs, color, flipTo = null, extras = null) {
@@ -136,8 +136,8 @@ export class GeoBuilder {
   // A flat strip along a polyline at height z, between signed lateral offsets left..right
   // (right of travel is positive). uv: "world" tiles in world meters / scale; "along" runs u
   // along the line and v across it.
-  // `attrs(lat)`, when given, returns the extra attribute values at a lateral offset; values must be
-  // linear in the offset, since they are interpolated across the strip.
+  // attrs(lat, s, p) gets the lateral offset, station and mitred position in sim coordinates.
+  // They interpolate linearly across a segment, including clipped end rows.
   ribbon(
     pts,
     left,
@@ -167,7 +167,8 @@ export class GeoBuilder {
       else hi = mid;
     }
     const up = [0, 0, 1];
-    const sides = attrs && [attrs(left), attrs(right)];
+    const sides = (s, l, r) => [attrs(left, s, l), attrs(right, s, r)];
+    let previous;
     const at = (r, lat) => [r.x + r.nx * lat, r.y + r.ny * lat, z];
     const uvOf = (p, r, lat) => (uv === "along" ? [r.s / scale, lat / scale] : [p[0] / scale, p[1] / scale]);
     for (let i = lo; i < n - 1 && rows[i].s < to; i++) {
@@ -180,7 +181,13 @@ export class GeoBuilder {
         c = at(r1, left),
         d = at(r0, left);
       const uvs = [uvOf(a, r0, right), uvOf(b, r1, right), uvOf(c, r1, left), uvOf(d, r0, left)];
-      this.quad(a, b, c, d, uvs, color, up, sides && [sides[1], sides[1], sides[0], sides[0]]);
+      let corners;
+      if (attrs) {
+        const start = previous ?? sides(r0.s, d, a);
+        previous = sides(r1.s, c, b);
+        corners = [start[1], previous[1], previous[0], start[0]];
+      }
+      this.quad(a, b, c, d, uvs, color, up, corners);
     }
   }
 
@@ -210,13 +217,15 @@ export class GeoBuilder {
   }
 
   // A rectangle on the ground centered at (x, y) with the given heading, length along it and width.
-  rect(x, y, heading, length, width, z = 0, color = null) {
+  rect(x, y, heading, length, width, z = 0, color = null, tile = 0) {
     if (!(length > 0 && width > 0)) return;
     const c = Math.cos(heading),
       s = Math.sin(heading);
     const hl = length / 2,
       hw = width / 2;
     const p = (a, b) => [x + a * c + b * s, y + a * s - b * c, z];
+    const u = tile > 0 ? length / tile : 1,
+      v = tile > 0 ? width / tile : 1;
     this.quad(
       p(-hl, hw),
       p(hl, hw),
@@ -224,9 +233,9 @@ export class GeoBuilder {
       p(-hl, -hw),
       [
         [0, 0],
-        [1, 0],
-        [1, 1],
-        [0, 1],
+        [u, 0],
+        [u, v],
+        [0, v],
       ],
       color,
       [0, 0, 1],
@@ -237,12 +246,71 @@ export class GeoBuilder {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
     geo.setAttribute("normal", new THREE.Float32BufferAttribute(this.nrm, 3));
-    geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    if (this.uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
     if (this.col) geo.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
     for (const [name, a] of Object.entries(this.extra))
       geo.setAttribute(name, new THREE.Float32BufferAttribute(a.data, a.size));
     geo.computeBoundingSphere();
     return geo;
+  }
+}
+
+// Compare what the GPU reads. Sloping roofs often differ only below the
+// precision of a Float32 normal. Planar UVs are computed before rounding,
+// so both shared corners must independently agree there too.
+function sameFace(n, m, a, c, uvs, scale) {
+  if (!n.some(Boolean) || !m.some(Boolean)) return false;
+  if (!n.every((v, i) => Number.isFinite(v) && Object.is(Math.fround(v), Math.fround(m[i])))) return false;
+  if (scale === null || n.every((v, i) => Object.is(v, m[i]))) return true;
+  for (const i of [0, 2]) {
+    if (uvs?.[i]) continue;
+    const p = i === 0 ? a : c;
+    const other = planarUV(p, m);
+    if (!planarUV(p, n).every((v, j) => Object.is(Math.fround(v * scale), Math.fround(other[j] * scale)))) return false;
+  }
+  return true;
+}
+
+function facesAway(n, target) {
+  return target && n[0] * target[0] + n[1] * target[1] + n[2] * target[2] < 0;
+}
+
+// Opt-in for the tens of thousands of small planar faces on a city block.
+// Sharing stops at each quad, never across a window seam, a hard edge or a
+// change of material. Lone triangles keep their winding, UVs and normals.
+export class IndexedGeoBuilder extends GeoBuilder {
+  // Primitives other than shared quads must emit each corner through vert().
+  indices = [];
+
+  vert(p, n, uv, color, extras) {
+    this.indices.push(this.vertexCount);
+    super.vert(p, n, uv, color, extras);
+  }
+
+  quad(a, b, c, d, uvs, color, flipTo = null, extras = null) {
+    let n = normalOf(a, b, c);
+    let m = normalOf(a, c, d);
+    const flip = facesAway(n, flipTo);
+    const otherFlip = facesAway(m, flipTo);
+    if (flip) {
+      n = [-n[0], -n[1], -n[2]];
+      m = [-m[0], -m[1], -m[2]];
+    }
+    if (flip !== otherFlip || !sameFace(n, m, a, c, uvs, this.uv ? this.uvScale : null)) {
+      super.quad(a, b, c, d, uvs, color, flipTo, extras);
+      return;
+    }
+    const first = this.vertexCount;
+    const points = [a, b, c, d];
+    for (let i = 0; i < 4; i++) super.vert(points[i], i === 3 ? m : n, uvs?.[i], color, extras?.[i]);
+    if (flip) this.indices.push(first, first + 2, first + 1, first, first + 3, first + 2);
+    else this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+  }
+
+  toGeometry() {
+    const geometry = super.toGeometry();
+    if (this.indices.length > this.vertexCount) geometry.setIndex(this.indices);
+    return geometry;
   }
 }
 

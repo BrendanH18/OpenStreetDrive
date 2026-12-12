@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { harmonize, multiDrawAvailable, splitGroups } from "./batching.js";
+import { harmonize, multiDrawAvailable, SceneBatch, splitGroups } from "./batching.js";
 import { signalGlowMaterial } from "./signal-lamps.js";
 
 // Keep batches spatial so reflection, shadow and main cameras can still cull distant traffic.
@@ -440,7 +440,7 @@ class MultiDrawTraffic {
       indices += view.getIndex()?.count ?? 0;
     }
     const capacity = Math.max(16, count * 2, entry.batch?.maxInstanceCount ?? 0);
-    const batch = new THREE.BatchedMesh(capacity, vertices, Math.max(1, indices), entry.material);
+    const batch = new SceneBatch(capacity, vertices, Math.max(1, indices), entry.material);
     batch.name = entry.name ?? "moving-traffic-batch";
     batch.renderOrder = entry.renderOrder;
     batch.layers.mask = entry.layers;

@@ -3,7 +3,42 @@
 The [11 December 2026 graphics audit](../graphics-audit.md) reviews the driving view, profiles
 all twelve combinations of quality and weather, and proposes the next round of work.
 
-![A rainy-night Rules drive in Kitsilano with the current HUD and lights reflected in the wet road](../night-hud.jpg)
+## Drive the reference block
+
+Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** under the West 8th
+crossing. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
+[repeat it in rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night).
+Use **View** or `C` twice to go from chase through orbit to the hood. A pedestrian steps out
+from behind a parked vehicle. **Pedestrian ahead** reports what the driver senses and
+**Braking** reports deceleration. They can appear separately. New drives show the route.
+Rewind also shows the paths the driver considered. Use **candidates** in the decision
+inspector to change either view. AI eyes always includes those paths. See the
+[paired views and recordings](../validation/graphics-2026-12-12/README.md).
+
+Two other bookmarks follow [West 6th](http://localhost:8322/?showcase=stop&quality=high)
+and [a right turn from Yew to West Broadway](http://localhost:8322/?showcase=turn&quality=high).
+Each uses the Watch player with a fixed Kitsilano route, the local Rules driver, parked
+vehicles and a seeded crowd. There is no moving traffic in these drives. `weather` and
+`time` work as in free drive. An explicit challenge or Watch replay takes priority.
+Changing cameras leaves the driver, clock and route alone. **Copy setup link** in
+the drive report shares the same bookmark and conditions.
+
+For a quick replay check, let the wet drive run for 12 seconds. Choose **Rewind**
+and step to 10.5 seconds. The centre stop lamp and **Braking** should be on.
+At 9 seconds the lamp is dark and the pedestrian is still ahead. During review
+the lamp uses the saved acceleration, since speed is constant between half-second
+checkpoints. Wheel rotation follows elapsed replay time. At a seek the suspension
+starts at the load for the recorded acceleration. Its exact earlier oscillation
+is absent from the recording.
+
+If the browser loses its WebGL context, the drive and replay pause and the shutter
+timer is cancelled. Close any dialog to reach **Reload graphics**. Reloading starts
+the drive over. It discards the current recording and any photos saved only in
+the live gallery.
+
+## Weather and light
+
+![Kitsilano in rain at night with the driving HUD](../night-hud.jpg)
 
 The sky draws a drifting procedural cloud deck. Each cloud is lit from the sun's side, with a
 silver rim near the sun. Coverage follows the weather: scattered fair-weather cumulus when dry and
@@ -79,7 +114,18 @@ down and out over the street; a dipped beam spreads wide below the horizon and a
 further, and the road takes a beam at no less than half its head-on strength so the lit road ahead
 reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
-Facades keep the driven car’s shadow-casting spotlights and skip its matching analytic beam.
+Facades and car paint keep the driven car’s real spotlights and skip its matching analytic beam.
+This prevents a white vehicle in the beam from losing its bumper and wheel edges. On the road,
+the analytic beam spreads the foreground light over the first four metres to protect the
+markings and returns to its original brightness at 22 m. Hiding the car in Photo mode
+also removes its light pool and tire spray.
+
+A small specular highlight can otherwise spread a veil across the hood camera at night.
+The [bloom pass](../../static/js/render/post.js) keeps highlights unchanged through a peak
+linear channel value of 8. Brighter highlights approach 16 in the blurred image, scaling
+all channels together to keep the colour. The unblurred reflection keeps its brightness.
+Compare the [same night crossing](../validation/graphics-2026-12-12/README.md#the-view-through-the-windshield).
+
 The six nearest lamps are also real point lights for other scenery and people, and each fades out
 before it moves to another lamp. Lamps differ a little in colour temperature. A power cut puts all
 of it out at once.
@@ -105,14 +151,19 @@ On High and Ultra, a grade pass after tone mapping sets contrast, saturation, a 
 The **chase** camera trails the car along a heading that follows the car's with a short lag, so a
 turn swings the view round behind the car instead of dragging it sideways. It pulls back, rises and
 widens its lens slightly with speed, and aims a little way into the curve the car is driving
-(`static/js/render/chase-camera.js`). With camera motion off it keeps a fixed distance, height and
-lens. After a seek or restart it starts again straight behind the car. The 360° camera glides to
-the distance a wheel or pinch asks for.
+(`static/js/render/chase-camera.js`). A wall, trunk or post between the car and the camera
+pulls the eye in. It eases back once clear and can dip under foliage. Turning camera motion
+off removes speed and turn effects and applies clearance immediately. A replay seek clears
+the previous obstruction while retaining framing for the recorded speed. The hood view
+keeps its own physical line of sight, including parked vehicles. The 360° camera glides
+to the distance a wheel or pinch asks for.
 
 The **cinematic** camera cuts automatically between six shots: a roadside camera the car sweeps
 past, a low bumper chase, a slow helicopter orbit, a tracking shot from ahead, a wheel-height
 side profile and a low hero shot from ahead on a long lens. The chase shots follow a reversing car
-from its front, and the low shots keep their height to the vehicle's. **Photo mode** (`O`) pauses the world and hides the HUD. You can frame the car with
+from its front, and the low shots keep their height to the vehicle's. **Photo mode** (`O`) pauses the world and hides the HUD. If you open it during replay, it holds the
+exact pose between checkpoints. Closing it restores the previous weather and playback state.
+You can frame the car with
 the free, cinematic, chase or hood camera. Sliders set exposure (±2 EV), contrast, saturation,
 vignette, field of view (20° to 100°, or the camera's own) and time of day; **Natural**, **Vivid**,
 **Moody**, **Muted** and **Faded** set the four grades at once. **Guides** overlays the rule of
@@ -122,7 +173,12 @@ moves through the panel and `B` leaves. **Save photo** downloads the rendered fr
 canvas resolution and names the file; **Copy** puts it on the clipboard where the browser allows
 images there. The controls and guides are never included. Leaving photo mode restores the previous
 camera, field of view, look and pause state, and shows the car again if **Show the car** hid it.
-Photo mode also has a 3 or 10 s self-timer, 2× saves (screen size past 8,192 px), **Crop to guide**
+A 2× photo uses twice the drawing-buffer width and height unless either would exceed
+8,192 px. Save, Copy and Share capture the pixels before returning the live view to its
+original size. The exported street is opaque. At a leaf edge, alpha selects
+which samples show the leaf and the sky fills the others. The red lane and its lettering
+blend with the road without making the photo see-through.
+Photo mode also has a 3 or 10 s self-timer, **Crop to guide**
 (square, 4:5 or the 2.39:1 cinema guide), **Stamp place and time**, buttons that jump to dawn,
 noon, golden hour, dusk or night, `[` / `]` for the look presets, comma and full stop for a quarter
 hour and `R` to reset the look, a strip of the session's last six photos, **Share** where the
@@ -137,13 +193,60 @@ a skin a few millimetres over its top. Sedans and coupes have a trunk lid recess
 fenders. Every body has door shut lines, dark wheel-arch liners, a rear diffuser (four strakes on the
 coupe), a lower front intake, a high-mounted stop lamp, side repeaters on the mirrors and exhaust
 tips. Trim, pillars and lamps are placed on the lofted surface. Merged car parts are indexed and keep
-named vertex ranges (`geometry.userData.parts`). Distant parked cars use the same loft with coarser
-sections. About a third of parked cars rest with their front wheels turned toward the kerb. The
-driven car's wipers sweep in rain and snow.
+named vertex ranges (`geometry.userData.parts`). The driver's hood has pressed creases. Each
+tire has a contact shadow. The Wipers setting controls the exterior and cockpit blades
+together in rain and snow.
+
+[Rear bodywork](../../static/js/render/car-fascia.js) gives each style a different set
+of lamp outlines, a shaped bumper and an inset for the plate. The driver gets a fictional
+mountain plate that lights up at night. The centre stop lamp on both the driver and moving traffic stays dark
+under the position lights. The brake lamps follow signed longitudinal acceleration,
+including when backing up. In a live drive the lamps stay lit across the display
+frames between physics ticks and fade out on release. Replay shows the recorded state
+immediately at each checkpoint.
+
+The garage models have a full cabin behind the glass. The seat height and backrest
+angle set the driver's head position. The arms reach the steering wheel at nine and
+three o'clock and the driver's heels stay on the floor. The coupe has a lower seat
+under its sloping roof. Parked and moving street cars have opaque windows and skip
+the interior geometry.
+
+The nearest parked vehicles use the same rear panels as traffic. When their wheels
+get smaller on screen, flat spokes keep the gaps in each rim visible. The simpler
+body retains the lamp lenses, dark pockets, bumper, mirror mounts and window frames.
+The distant silhouette keeps the dark shapes at the grille and tail. About a third
+of parked cars rest with
+their front wheels turned toward the kerb. A car leaving a bay gets a new traffic
+ID. If it has no explicit body style, the renderer matches the original vehicle at
+the stationary rear axle and keeps its body when the car moves, parks again or
+reappears on a replay seek. The [opening door](../../static/js/render/car-door.js)
+takes its panel height, glass and windshield slope from the same body. The frame,
+armrest and edge reflector move with the door. The sill and seat stay with the car.
+While signalling, the driver straightens the parked wheels
+as the remaining gap wait drops from one second to half a second. Actual wheel
+steer and forward motion take precedence. This leaves the recording unchanged.
 
 Pedestrians wear seeded toques or caps, children have proportionally larger heads, people standing
 still shift their weight, runners lean in with bent elbows, and a person knocked down lies on the
-road surface. Bicycles have turning cranks with pedals, and some carry mudguards and a rack.
+road surface. During a steady stride the planted shoe moves back as far as the body
+moves forward. The toe slopes down from the cuff and the sole stays flat during
+the planted part of the step. The lower limbs have rounded ends that cover the
+join at a bent knee or elbow. Two small contact shadows fade as the feet lift. On a tight turn or as a
+person changes pace the stance can still slide slightly.
+
+A cyclist's palms follow the steering angle, except when the rider signals. Shoes
+follow separate level pedals. At a stop the left shoe steps clear of the pedal,
+the knee bends to suit the rider's height and the sole rests flat on the street.
+Some bikes carry mudguards and a rack. Review uses the recorded acceleration to
+choose whether a rider coasts, pedals or stands. A seek resets the crank angle.
+[Compare the strides, gestures and grips from eight metres away](../validation/graphics-2026-12-12/README.md#people-at-eight-metres).
+
+A crossing guard turns the STOP sign towards traffic when the crossing opens.
+The lift takes 0.3 seconds and follows the recorded phase of the crossing. On
+the way back the sign stays readable until the guard reaches the sidewalk.
+The guard's right arm follows the shaft, including during a turn. Guards and
+flaggers wear reflective bands and keep their paddle hand free of umbrellas.
+
 Emergency vehicles, snow plows and collection trucks wash the road with the colour of their lit
 beacons, most visibly at night. Buses and streetcars light their cabins after dark, and the
 reflective bands on cones, barrels and police officers' vests shine at night.
@@ -154,16 +257,25 @@ perception view the visibility footprint follows the car every frame and eases b
 quarter-second samples, has an outlined edge, and hidden road users are outlined with dashes as
 well as in red.
 
-Parked cars and trees use distance-based detail to reduce distant geometry. Nearby scenery
-retains detailed meshes and shadows, while hysteresis prevents repeated detail switches around
-the distance threshold. Static scenery transforms are computed once.
+[Parked cars change detail by projected size](../render-performance.md#projected-detail-and-shadow-casters),
+individually on both render paths. Trees change by distance. Each transition has separate
+inward and outward limits so small camera movements do not repeatedly switch the geometry.
+
+`__jev.view.setDetailScale(2)` doubles every transition distance on either rendering
+path. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
+lists the controller count (`chunks`) and logical instances per level (`levels`). The
+four slots hold full detail, flat spokes, simplified shells and silhouettes. A tree
+uses only the first and last slots. Each object counts once before camera culling.
+Cars that have pulled out count nowhere in this report.
 
 Where the browser offers `WEBGL_multi_draw` (Chromium does), trees, parked cars, moving traffic,
 road layers and building walls draw through multi-draw batches: one draw per material for a wide
 area instead of one per chunk, with each object culled and given its detail level on its own. Other
 browsers keep the instanced chunks. The wet-road mirror skips the ground layers (they face away
-from it), whatever lies beyond the fog and props narrower than one of its texels, and in rain
-raindrop rings ripple the reflections in standing water near the camera.
+from it), props narrower than a texel and objects hidden by the street fog. The
+skyline uses its own haze and stays visible across the street fog boundary. Shadow casters
+outside the mirror stay in the lights' views. In rain, raindrop rings ripple the reflections
+in standing water near the camera.
 
 Bicycles' rigid parts, every car's paint (whatever its colour) and the driven car's wipers draw
 through the same moving-traffic batches, with paint in the instance colour; every braking car's glow
@@ -275,9 +387,25 @@ more often): new asphalt is dark and even, old asphalt pale and grey with more s
 rain, water stands along the curbs; in snow, traffic wears tyre tracks through the snow in each lane
 and slush banks up in the gutters (a surface sets `SNOW_TRACK`, which `snowable` in `weather.js`
 applies to its drifts). Sidewalk slabs differ a little in tint, carry scattered stains, hold puddles
-in rain and show a trodden line down the middle in snow. Signal and mid-block crosswalks have yellow
-tactile plates at both curbs; the raised curb drops flush at mid-block crosswalks and where
-driveways cross it. Rails have polished heads over rusty sides on stone ballast and weathered ties.
+in rain and show a trodden line down the middle in snow. Signal and mid-block
+crossings have tactile plates and flush curb ramps at both ends. In snow a band
+of exposed asphalt follows each crossing from one gutter to the other. It draws
+above junction fills and coloured asphalt, below the paint. The shader adds
+snow after the cracks and surface wear so they show through only where the
+snow is thin. Where two bands meet, the darker one shows through. The tactile plates keep less snow than the paint around them.
+The driven car leaves narrow tracks through the snow. On a straight the tyres
+follow the same pair of lines. The front tracks separate on a turn or slide
+according to the motion of the two axles. A replay seek clears the trail.
+Driveway letdowns follow the same curb profile. Rails have polished heads over rusty
+sides on stone ballast and weathered ties.
+
+[Street entrances](../validation/graphics-2026-12-12/README.md#doors-windows-and-planting)
+fit the window bays of the mapped buildings. Montréal has paired doors where
+the eaves leave room and a wide walk reaches the sidewalk. Winnipeg has
+projecting sills and stone reveals around brick windows. Porch paths avoid
+hedges, other houses, driveways and solid street scenery. The clipped hedges
+taper towards the top. Street trees lean slightly above the mapped root and
+stand in rings of bark mulch. These details are generated for the view.
 
 Buildings gained balconies on the street walls of most apartment blocks (steel railings, or frosted
 glass on curtain walls) in columns over the facade's bays, a fascia sign above each shop awning
@@ -293,8 +421,7 @@ the small hours, coming back on from 05:00, and shop windows dim to a night ligh
 mid-rise roofs fly a maple leaf flag (`flags.js`); and while it snows, smoke rises from the chimneys of
 houses with a fire lit (`chimney-smoke.js`). Bulk carriers wait at anchor in English Bay beyond the
 Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). About a fifth of the broadleaf trees have begun to turn for autumn and
-drop leaves beneath them, street trees stand in mulch rings, leaves glow when the sun is behind
-them, and rain soaks the trunks dark.
+drop leaves beneath them. Leaves glow when the sun is behind them, and rain soaks the trunks dark.
 
 `scripts/render_looks.py` takes `--map`, `--at X,Y,HEADING` (to frame a park, a bridge or a river)
 and `--jpeg QUALITY` for compact documentation shots, and counts a shader that fails to compile as
@@ -306,7 +433,7 @@ The camera control steps through six views (chase, 360°, hood, top, far, cinema
 
 Rules every view follows (`static/js/render/camera-lens.js`):
 
-- **Portrait windows.** A window narrower than it is tall gets a wider vertical lens, until the view across reaches 50 degrees or the lens reaches 85 degrees. Landscape windows keep their lens exactly, and photo mode's chosen lens is taken as chosen.
+- **Portrait windows.** Most cameras widen the vertical lens until the view across reaches 50 degrees or the lens reaches 85 degrees. The hood camera is close to the crossing. It widens gradually from a square view to 70 degrees across at 3:4 and narrower, capped at 115 degrees vertically. This keeps both sides of the street between the pillars on a 390 × 844 phone. Landscape windows and the lens chosen in photo mode stay unchanged.
 - **Clip planes.** The overhead view's near plane is 20 m and the far view's 1 m; the others keep 0.3 m. From 130 m up this makes the depth buffer over 60 times finer at the road. Beside a tower the overhead camera climbs to 25 m above its roof, and while it is still climbing the near plane moves in so the roof is not cut open.
 - **A car with no finite pose** keeps the last good view, and a car placed somewhere else (a replay seek, a restart) is cut to instead of flown to.
 

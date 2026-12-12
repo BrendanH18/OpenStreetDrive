@@ -316,12 +316,14 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
         .multiplyScalar(0.2 + 0.8 * day)
         .lerp(col(0x3a3028), 0.6 * night)
         .lerp(col(0xdfe4ea).multiplyScalar(0.15 + 0.85 * day), weather === "snow" ? 0.55 : 0),
-      intensity: 0.12 + 0.43 * day + 0.45 * cloud * day + 0.35 * night,
+      // Skylight keeps the shaded side of a person visible between the pools of street light.
+      intensity: 0.12 + 0.43 * day + 0.45 * cloud * day + 0.62 * night,
     },
     env: 0.2 + 0.35 * day + 0.25 * cloud * day,
     exposure: 1.0 + 0.3 * night - 0.05 * cloud * day,
     wet: W.wet,
-    bloom: { strength: 0.22 + 0.2 * night, threshold: 1.0 },
+    // Keep the bloom around a lamp, clear of the adjoining signal and the road markings.
+    bloom: { strength: 0.1 + 0.14 * night, threshold: 1.35 + 0.3 * day },
   };
 }
 

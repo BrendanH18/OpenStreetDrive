@@ -1,0 +1,623 @@
+{
+  "method": "Chromium with ANGLE SwiftShader in Boat, 480 × 300 at device scale 1. Decoded downloads, gallery entries and browser handoffs. Copy and Share use stub operating system destinations. Range is brightest minus darkest sum of RGB inside the central rectangle. Ink is white pixels sampled in the lower left. Transparent counts pixels with alpha below 255 over the full image.",
+  "cases": {
+    "high": {
+      "images": {
+        "plain 1×": {
+          "width": 480,
+          "height": 300,
+          "range": 678,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            29,
+            61,
+            15,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083300.png",
+          "count": 1,
+          "gl": 0
+        },
+        "stamp 1×": {
+          "width": 480,
+          "height": 300,
+          "range": 679,
+          "ink": 124,
+          "transparent": 0,
+          "corner": [
+            28,
+            61,
+            14,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083305.png",
+          "count": 2,
+          "gl": 0
+        },
+        "frame 1×": {
+          "width": 502,
+          "height": 322,
+          "range": 677,
+          "ink": 696,
+          "transparent": 0,
+          "corner": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083310.png",
+          "count": 3,
+          "gl": 0
+        },
+        "crop 1×": {
+          "width": 300,
+          "height": 300,
+          "range": 678,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            24,
+            49,
+            15,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083315.png",
+          "count": 4,
+          "gl": 0
+        },
+        "plain 2×": {
+          "width": 960,
+          "height": 600,
+          "range": 681,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083320.png",
+          "count": 5,
+          "gl": 0
+        },
+        "stamp 2×": {
+          "width": 960,
+          "height": 600,
+          "range": 682,
+          "ink": 377,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083326.png",
+          "count": 6,
+          "gl": 0
+        },
+        "frame 2×": {
+          "width": 1002,
+          "height": 642,
+          "range": 688,
+          "ink": 2752,
+          "transparent": 0,
+          "corner": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083332.png",
+          "count": 6,
+          "gl": 0
+        },
+        "crop 2×": {
+          "width": 600,
+          "height": 600,
+          "range": 683,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            25,
+            50,
+            15,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083338.png",
+          "count": 6,
+          "gl": 0
+        },
+        "copiedPhoto": {
+          "width": 960,
+          "height": 600,
+          "range": 682,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083338.png",
+          "count": 6,
+          "gl": 0
+        },
+        "sharedPhoto": {
+          "width": 960,
+          "height": 600,
+          "range": 681,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083338.png",
+          "count": 6,
+          "gl": 0
+        }
+      },
+      "recovery": "Photo timer cancelled on WebGL context loss, reload produced a running drive",
+      "passed": true
+    },
+    "low": {
+      "images": {
+        "plain 1×": {
+          "width": 480,
+          "height": 300,
+          "range": 656,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            43,
+            79,
+            28,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083525.png",
+          "count": 1,
+          "gl": 0
+        },
+        "stamp 1×": {
+          "width": 480,
+          "height": 300,
+          "range": 656,
+          "ink": 124,
+          "transparent": 0,
+          "corner": [
+            43,
+            79,
+            28,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083529.png",
+          "count": 2,
+          "gl": 0
+        },
+        "frame 1×": {
+          "width": 502,
+          "height": 322,
+          "range": 657,
+          "ink": 696,
+          "transparent": 0,
+          "corner": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083534.png",
+          "count": 3,
+          "gl": 0
+        },
+        "crop 1×": {
+          "width": 300,
+          "height": 300,
+          "range": 648,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            34,
+            59,
+            25,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083539.png",
+          "count": 4,
+          "gl": 0
+        },
+        "plain 2×": {
+          "width": 960,
+          "height": 600,
+          "range": 660,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            35,
+            61,
+            25,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083545.png",
+          "count": 5,
+          "gl": 0
+        },
+        "stamp 2×": {
+          "width": 960,
+          "height": 600,
+          "range": 660,
+          "ink": 377,
+          "transparent": 0,
+          "corner": [
+            35,
+            61,
+            25,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083551.png",
+          "count": 6,
+          "gl": 0
+        },
+        "frame 2×": {
+          "width": 1002,
+          "height": 642,
+          "range": 668,
+          "ink": 2752,
+          "transparent": 0,
+          "corner": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083557.png",
+          "count": 6,
+          "gl": 0
+        },
+        "crop 2×": {
+          "width": 600,
+          "height": 600,
+          "range": 653,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            35,
+            60,
+            25,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083603.png",
+          "count": 6,
+          "gl": 0
+        },
+        "copiedPhoto": {
+          "width": 960,
+          "height": 600,
+          "range": 660,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            35,
+            61,
+            25,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083603.png",
+          "count": 6,
+          "gl": 0
+        },
+        "sharedPhoto": {
+          "width": 960,
+          "height": 600,
+          "range": 660,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            35,
+            61,
+            25,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083603.png",
+          "count": 6,
+          "gl": 0
+        }
+      },
+      "recovery": "Photo timer cancelled on WebGL context loss, reload produced a running drive",
+      "passed": true
+    },
+    "ultra": {
+      "images": {
+        "plain 1×": {
+          "width": 480,
+          "height": 300,
+          "range": 678,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            24,
+            55,
+            12,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083754.png",
+          "count": 1,
+          "gl": 0
+        },
+        "stamp 1×": {
+          "width": 480,
+          "height": 300,
+          "range": 679,
+          "ink": 124,
+          "transparent": 0,
+          "corner": [
+            24,
+            54,
+            11,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083759.png",
+          "count": 2,
+          "gl": 0
+        },
+        "frame 1×": {
+          "width": 502,
+          "height": 322,
+          "range": 677,
+          "ink": 696,
+          "transparent": 0,
+          "corner": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083805.png",
+          "count": 3,
+          "gl": 0
+        },
+        "crop 1×": {
+          "width": 300,
+          "height": 300,
+          "range": 678,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            21,
+            44,
+            12,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083809.png",
+          "count": 4,
+          "gl": 0
+        },
+        "plain 2×": {
+          "width": 960,
+          "height": 600,
+          "range": 681,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083815.png",
+          "count": 5,
+          "gl": 0
+        },
+        "stamp 2×": {
+          "width": 960,
+          "height": 600,
+          "range": 682,
+          "ink": 377,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083822.png",
+          "count": 6,
+          "gl": 0
+        },
+        "frame 2×": {
+          "width": 1002,
+          "height": 642,
+          "range": 688,
+          "ink": 2752,
+          "transparent": 0,
+          "corner": [
+            255,
+            255,
+            255,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083829.png",
+          "count": 6,
+          "gl": 0
+        },
+        "crop 2×": {
+          "width": 600,
+          "height": 600,
+          "range": 683,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            24,
+            48,
+            14,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083835.png",
+          "count": 6,
+          "gl": 0
+        },
+        "copiedPhoto": {
+          "width": 960,
+          "height": 600,
+          "range": 681,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083835.png",
+          "count": 6,
+          "gl": 0
+        },
+        "sharedPhoto": {
+          "width": 960,
+          "height": 600,
+          "range": 681,
+          "ink": 0,
+          "transparent": 0,
+          "corner": [
+            22,
+            46,
+            13,
+            255
+          ],
+          "live": [
+            480,
+            300
+          ],
+          "name": "jev-kitsilano-vancouver-2026-12-12-083835.png",
+          "count": 6,
+          "gl": 0
+        }
+      },
+      "recovery": "Photo timer cancelled on WebGL context loss, reload produced a running drive",
+      "passed": true
+    }
+  }
+}

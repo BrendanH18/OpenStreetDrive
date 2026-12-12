@@ -1,22 +1,73 @@
 # Rendering performance
 
-Parked cars and trees now use distance-based detail. Nearby scenery retains its existing meshes;
-distant parked cars omit small trim and wheel spokes, and distant trees use fewer leaf cards,
-simpler cores and trunks, and one batch per part instead of three variants. Both levels preserve
-instance colors, placement and scale. Pull-outs hide the parked car in both levels.
+## Projected detail and shadow casters
 
-The switch distance is 100 m plus the batch's bounding radius, with 10% hysteresis to avoid
-flickering between levels. This conservatively keeps every nearby object detailed. Distant
-levels do not cast shadows; the detailed levels retain shadows around the car. Static chunk
-transforms are computed once, while parked-instance edits still upload normally.
+Both rendering paths select detail **per parked car**. At 900 drawing-buffer pixels high and
+a vertical field of view of 58°, the following bands are in metres from the camera. A car
+keeps its current detail while it is inside a band. A camera jump can cross several bands
+in one frame.
+
+| Change moving away | Revert when closer than | Switch beyond |
+|---|---:|---:|
+| Replace the modelled rims with flat spokes | 12 | 16 |
+| Replace the body loft with a simple shell | 26 | 34 |
+| Keep the silhouette, glass, dark trim and wheels | 110 | 130 |
+
+The scale follows the vertical focal length in device pixels, bounded between 0.6 and
+2.5 times the reference. The detail control multiplies that scale. Photo mode holds full
+detail through the first two bands. Paint and glass cast as a simpler shape on the
+shadow cameras alone. Removing a car from parking also removes the proxy and tire contact.
+
+With multi-draw, the renderer changes a car's geometry ID in each material batch. Otherwise,
+[the instanced path](../static/js/render/parked-instances.js) groups cars by body style in
+720 m cells. Each set of parts shares a dense list of active cars. A departing car's slot
+takes the last member and the submitted count drops. Moving a whole cell into full detail
+because one car is nearby was particularly costly on this path. The cell size trades some
+additional vertex work for fewer draws. See the [matched captures](validation/graphics-2026-12-12/README.md).
+
+Trees retain two levels. The multi-draw version switches to the distant crown beyond
+200 m and back inside 180 m. The instanced version uses a group radius plus 100 m, with
+10% hysteresis. Both paths use the same generated crown shapes.
+
+## Street and building geometry
+
+In [matched eight-frame profiles](validation/graphics-2026-12-12/profiles.json), High
+at the historical pedestrian pose peaked at 249 draws in daylight, including shadows. Rain used about 51 more calls per
+frame and submitted 62% fewer triangles. High snow submitted 75% fewer triangles.
+Without multi-draw the parked fleet at the dry start submitted 89% fewer triangles.
+Estimated total memory on High dry grew by 15.4 MiB. Smaller backdrop cells can
+require more draws.
+Each cell has a tighter bound, and trees in the distance use simpler crowns. The wet
+mirror culls against its own view depth. The skyline keeps its own haze. Off-screen
+shadow casters stay available to the sun and the headlamps.
+
+The High dry target of fewer than 300 calls applies to the historical pose.
+At the dry driving start,
+Low averaged 311 calls and High averaged 327 in [eight frames](validation/graphics-2026-12-12/repeat.json)
+on each setting. Both sent about 2.46 million triangles per frame. The separate
+[browser matrix](validation/graphics-2026-12-12/render-matrix.json) recorded 340 calls
+on Low and 356 on High in one live sample. Low saves post-processing work here but
+sends almost the same geometry. The traced
+submission times rose in five of the six initial comparisons and varied widely between
+[repeated runs](validation/graphics-2026-12-12/README.md#frame-costs) with identical
+geometry. Measure the cost of the added draws on the target devices before changing
+the presets.
+
+Snowbanks use 50 m cells with multi-draw and 100 m with instancing. Each section takes
+its vertices and normals from the continuous bank. See the
+[cell-size trials](validation/graphics-2026-12-12/sweeps.json) for the draw and triangle trade-off.
+
+The [building builder](../static/js/render/buildings.js) shares corners within flat
+quads whose stored normals and UVs agree. It omits texture coordinates on untextured
+trim, lights and beacons. Static batches drop references to the copied source buffers.
+The [12-map indexing comparison](validation/graphics-2026-12-12/buildings.json) includes
+the cost of the index arrays. With [all the street details](validation/graphics-2026-12-12/street-art.json),
+Ottawa’s building buffers after batching fell from 213.9 MiB to 163.1 MiB, including 315
+extra houses along the streets beyond the mapped buildings.
 
 ## Parked wheels and sky refreshes
 
-Parked bodies retain their 360 m batches. Near each batch, detailed wheels appear when a car of
-that style is within 12 m of the camera and stay until all are at least 16 m away. The wheel mesh
-switches geometry in place, retaining its instance transforms and draw count. Photo mode uses the
-original detailed wheels wherever the body uses its near level.
-
+The following WebKit figures describe the earlier 360 m layout and its wheel-only switch.
 On an Apple M5 in offscreen WebKit, the frozen Kitsilano afternoon chase view (seed 1, High,
 1440 × 900) submitted 0.95 million fewer triangles per dry frame and 1.90 million fewer per
 rainy frame. Switching between photo and driving wheel detail at the same pose kept the draw
@@ -182,7 +233,7 @@ frame cadence is throttled, so it cannot establish delivered FPS. The hardware G
 measures rendering work independently; check actual FPS in a visible browser while driving.
 
 Smaller parked-car batches were also evaluated. They culled more geometry but increased draw
-calls and CPU submission time, so parked cars retain their existing 360 m batches.
+calls and CPU submission time. That measurement predates the per-car selection above.
 
 ## Traffic signal batching
 
@@ -290,11 +341,9 @@ cell instead of one per chunk and variant, with every instance culled against ea
 own. `SceneView` records the extension before the scenery is built; without it
 the instanced chunks above stay. What changed:
 
-- **Detail per object.** `BatchLOD` gives each tree and parked car its own detail level by its
-  distance from the camera, with the same 10% hysteresis (trees and parked bodies switch at 180 m
-  out, 200 m in; parked wheels keep their spokes within 12 m, until 16 m). A chunk no longer
-  switches a whole 180 or 360 m block at once. A parked car's four wheels are one instance (they
-  never turn), and a pull-out hides the car at every level.
+- **Detail per object.** `BatchLOD` selects the [current bands](#projected-detail-and-shadow-casters)
+  for each tree and parked car. A parked car's four wheels are one instance in a multi-draw
+  wheel batch, with the steering angle baked in. A pull-out hides the car at every level.
 - **Trees and parked cars** share one batch per material and cell, whatever the variant or body
   style. **Road layers and building walls** fold every chunk mesh of a material into one batch
   (`batchStaticMeshes`); each chunk stays its own culled instance.
@@ -490,7 +539,7 @@ simulator's browser console:
 
 ```js
 const { profileRendering, profileGPU } = await import('/tests/render-profile.js');
-profileRendering();
+profileRendering(window.__jev, { frames: 8, warmup: 1, top: 60 });
 await profileGPU(); // reports unavailable if hardware timing is unsupported or invalid
 
 const { runRenderTests } = await import('/tests/render-tests.js');
@@ -498,7 +547,16 @@ runRenderTests(); // each result should have ok: true
 ```
 
 The profiler restores the pause state and renderer statistics configuration after sampling.
-`profileDrawCalls()` breaks one frame's draws down by pass (shadow, mirror, main, post) and by the
+The Python runner samples eight frames by default, covering two four-frame shadow cycles.
+Each sample records its frame ID, a three-bit mask of refreshed cascades (near first in the
+low bit), and calls and triangles for five passes. Shadow work inside the wet mirror
+counts once, under shadows. With `top` set, the profiler traces individual submissions on
+every server and checks the pass boundaries where available. The CPU summary includes
+that overhead but skips the last frame's object labelling when other samples are available.
+The JSON gives means, ranges and worst frame IDs. Absolute draw budgets use the highest
+sample. The comparison table and relative changes use means.
+
+`profileDrawCalls()` breaks one frame's draws down by pass (shadow, mirror, depth prepass, main, post) and by the
 scene object that submitted them, `setProfilePose(app, "pedestrian")` places the matched pose above
 (also `spawn` and `traffic`), and `profileScene()` counts the scene's meshes, batches, instances,
 materials and programs. `?stats=1` shows the live frame rate, draw calls and triangles of the whole
@@ -513,7 +571,7 @@ scripts/boat-check.sh -- scripts/render_compare.sh <base commit> --case high:dry
 busiest draw sources, the change against the first server, and fails on a WebGL or page error, or
 when a case on the last server (the "after") submits more than `--fail-above DRAWS`.
 Renderer tests cover world transforms, paint, detail selection, hysteresis, geometry reduction,
-nearby shadows, removal of a parked car from both detail levels without removing its neighbor,
+nearby shadows, removal of a parked car from every detail level without removing its neighbor,
 reflection clipping, sampler/state restoration, quality changes and actual wet WebGL draws
 (106 assertions when run from the simulator, including city lighting, sign proportions, city skyline
 silhouettes, artifact regressions and front/rear WebGL lettering).
@@ -528,7 +586,11 @@ remain shared with the benchmark.
 
 - **1% low**: the frame rate of the slowest hundredth of the window's frames.
 - **jitter**: the standard deviation of the frame times, which tells an uneven 50 fps from a smooth one.
-- **scenery**: how many scenery chunks show their detailed mesh and how many their distant one.
+- **Scenery** lists logical instances before frustum culling in four slots. Full detail is
+  first, then flat spokes, simple shells and silhouettes. Trees only use the first and last.
+  `lod_near` sums the first three and `lod_far` is the last. These fields counted chunks
+  before the December overhaul. A tree group still changes detail as a unit on the fallback
+  path. Parked cars switch individually on both paths.
 - **over N MB** on the GPU line when the readout was built with a `memoryBudgetMB` and the scene's estimate is over it.
 
 A gap of a second or more between frames (a hidden tab) is counted as a pause, not as a hitch or the window's worst frame. The readout keeps its last 120 half-second windows:
@@ -542,6 +604,68 @@ stats.setVisible(false); // keep collecting without the overlay
 ```
 
 With `?adaptive=1`, `window.__jev.view.adaptive.snapshot()` gives the dynamic resolution's scale, its waits and its latest changes. A step up that has to be undone within ten seconds doubles the wait before the next try, so the resolution does not flip back and forth.
+
+### Timing a visible drive
+
+Use [Kitsilano on High](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=high)
+or [Low](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=low)
+on the device under test. Leave the viewport fixed, with adaptive resolution off.
+Record the device, browser version, power mode, viewport, route, traffic, camera,
+light and weather alongside each result. Time a cold start separately from navigation
+to the first frame that responds to input.
+
+On a phone, open the [GitHub Pages demo](https://brendanh18.github.io/OpenStreetDrive/)
+once the deployment matches the revision under test. Append
+`?drive=manual&stats=1&map=kitsilano&seed=1&quality=low` to its home page. For a
+local build, share only the [static demo output](browser-demo.md#build-and-serve-a-local-copy)
+on a trusted local network. Keep the simulator server on loopback. Check that the build has
+`window.__jev.view.frameStats.measureDrive` before timing. Choose a circuit that
+you can repeat without finishing the drive. Follow the same turns in each run and
+record any stops. Keep the browser bars in the same position throughout the sample.
+
+Once the drive has warmed up, run this in the browser console or the phone's remote
+inspector. Keep the game visible and drive the chosen route.
+
+```js
+const readout = window.__jev.view.frameStats;
+readout.setVisible(false);
+const minute = await readout.measureDrive(60);
+console.log(JSON.stringify(minute));
+```
+
+Repeat with `await readout.measureDrive(600)` for sustained driving. A [timed
+sample](../static/js/render/frame-stats.js) starts on the next frame. Call it
+while driving. A paused frame interrupts the sample. It ends on the first
+frame at or past the requested duration. It uses the browser's
+animation timestamps. Compare the actual drawing buffer and quality in the result
+before comparing frame times. The readout still collects statistics while hidden.
+
+- `median_ms`, `p95_ms`, `p99_ms`, `worst_ms` and `stalls_over_50_ms` use every
+  interval in the run, including long visible stalls. The two high percentiles use
+  the same rank as the live p95. The median averages the middle pair for even counts.
+  Check `gaps_at_least_1s` for stalls of a second or longer before drawing conclusions.
+- `sim_per_wall` divides the simulation seconds advanced by elapsed seconds. It
+  can fall below one when the physics loop hits its catch-up limit.
+- The CPU mean and p95 cover render submission. `long_tasks` counts reports
+  received during the run where the browser supports them. Delivery is asynchronous,
+  so a report can miss either endpoint.
+- `gpu_ms` averages valid timer queries issued and received during this run.
+  Read it alongside the GPU median, p95 and `gpu_coverage`, the fraction of
+  intervals with samples. If eight queries are outstanding, sampling waits for a
+  result. This can underrepresent busy stretches. A clock reset discards the
+  outstanding queries. With no results the timings are `null`.
+- The renderer estimates GPU memory before and after the timed frames. It suspends
+  the readout's periodic scene walk in between. The figures exclude the compositor.
+
+Finishing the drive, pausing, entering replay review or Photo mode and stepping
+frames by hand all interrupt measurement. So do tab changes, simulation or render
+errors, graphics loss and changes in resolution, quality, detail, camera or weather.
+The timeout starts when you call the method. If the closing frame never arrives,
+the sample expires after the requested duration plus 30 seconds, subject to browser
+timer throttling. Start a fresh run once driving resumes. The [readout tests](../scripts/test_k3_render_stats.mjs)
+exercise ten minutes of synthetic timestamps, including a two-second stall.
+The [hardware goals](../graphicsoverhaul.md#step-7-verify-the-complete-drive)
+still need measurements from a visible game on real devices.
 
 ## Scene inspection
 

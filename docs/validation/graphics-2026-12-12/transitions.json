@@ -1,0 +1,391 @@
+{
+  "browser": "Chromium 159.0.8154.6 on Boat, ANGLE SwiftShader",
+  "viewport": [
+    800,
+    500
+  ],
+  "quality": "high",
+  "brain": "rules",
+  "method": "For each challenge play from zero in independent chase and hood pages, with and without WEBGL_multi_draw. Advance the app's manual clock five ticks at a time and sample at half-second intervals plus the first tick group. Keep the scene graph up to date and skip GPU draws between stills. Jump to checkpoints out of order. Compare vehicle, door, wheel and light states exactly on both cameras and paths. The angle fields are in radians, length fields in metres, and speeds in metres per second.",
+  "curb-merge": {
+    "runs": [
+      "curb-merge-chase-multi",
+      "curb-merge-hood-multi",
+      "curb-merge-chase-fallback",
+      "curb-merge-hood-fallback"
+    ],
+    "body": "sedan",
+    "initial_paint_rgb": "0xd9b685",
+    "initial_steer": -0.32,
+    "live_samples_per_run": 38,
+    "replay_jumps_s": [
+      5,
+      0,
+      2.5,
+      3.5,
+      6,
+      7,
+      0.5,
+      0,
+      4,
+      9,
+      11,
+      11.5,
+      12,
+      15,
+      10.5,
+      15.5,
+      16,
+      5.5,
+      10,
+      0,
+      13
+    ],
+    "all_states_matched": true,
+    "collisions": 0,
+    "first_handoff": {
+      "t": 0.0833,
+      "id": "car_p1",
+      "style": "sedan",
+      "parked": false,
+      "joined": false,
+      "colour": 14268037,
+      "axle": [
+        -74.70406466761901,
+        462.92904291009506
+      ],
+      "wait": 2.748047508058759,
+      "speed": 0,
+      "signal": "left",
+      "left": true,
+      "right": false,
+      "delta": 0,
+      "steer": -0.32,
+      "door": false,
+      "gap": null,
+      "angle": 0,
+      "target": null,
+      "psi": null,
+      "collisions": 0
+    },
+    "peak_steer": 0.32,
+    "first_completed_pull_s": 13.5,
+    "samples": [
+      {
+        "t": 0,
+        "id": null,
+        "style": null,
+        "speed": null,
+        "signal": null,
+        "left": null,
+        "right": null,
+        "delta": null,
+        "steer": null,
+        "joined": null
+      },
+      {
+        "t": 0.0833,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0,
+        "steer": -0.32,
+        "joined": false
+      },
+      {
+        "t": 0.5,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0,
+        "signal": "left",
+        "left": false,
+        "right": false,
+        "delta": 0,
+        "steer": -0.32,
+        "joined": false
+      },
+      {
+        "t": 1,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0,
+        "steer": -0.32,
+        "joined": false
+      },
+      {
+        "t": 3.5,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0.01662715929748113,
+        "steer": 0.01662715929748113,
+        "joined": false
+      },
+      {
+        "t": 8,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0,
+        "signal": "left",
+        "left": false,
+        "right": false,
+        "delta": 0.01662715929748113,
+        "steer": 0.01662715929748113,
+        "joined": false
+      },
+      {
+        "t": 10,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0.0037942218194056223,
+        "steer": 0.0037942218194056223,
+        "joined": false
+      },
+      {
+        "t": 10.5,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0.056,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0.0767764663386792,
+        "steer": 0.0767764663386792,
+        "joined": false
+      },
+      {
+        "t": 11,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 0.573,
+        "signal": "left",
+        "left": false,
+        "right": false,
+        "delta": 0.20164172554976156,
+        "steer": 0.20164172554976156,
+        "joined": false
+      },
+      {
+        "t": 11.5,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 1.221,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0.2950522276442569,
+        "steer": 0.2950522276442569,
+        "joined": false
+      },
+      {
+        "t": 12,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 1.883,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0.30565855052139523,
+        "steer": 0.30565855052139523,
+        "joined": false
+      },
+      {
+        "t": 13,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 3.163,
+        "signal": "left",
+        "left": true,
+        "right": false,
+        "delta": 0.10526016746449679,
+        "steer": 0.10526016746449679,
+        "joined": false
+      },
+      {
+        "t": 14,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 4.341,
+        "signal": null,
+        "left": false,
+        "right": false,
+        "delta": -0.16225527845965257,
+        "steer": -0.16225527845965257,
+        "joined": true
+      },
+      {
+        "t": 15,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 5.65,
+        "signal": null,
+        "left": false,
+        "right": false,
+        "delta": -0.06913242163425759,
+        "steer": -0.06913242163425759,
+        "joined": true
+      },
+      {
+        "t": 16,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 6.88,
+        "signal": null,
+        "left": false,
+        "right": false,
+        "delta": 0.005335858866857849,
+        "steer": 0.005335858866857849,
+        "joined": true
+      },
+      {
+        "t": 17,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 7.974,
+        "signal": null,
+        "left": false,
+        "right": false,
+        "delta": 0.003913971992790786,
+        "steer": 0.003913971992790786,
+        "joined": true
+      },
+      {
+        "t": 18,
+        "id": "car_p1",
+        "style": "sedan",
+        "speed": 8.889,
+        "signal": null,
+        "left": false,
+        "right": false,
+        "delta": -0.0002681701041041811,
+        "steer": -0.0002681701041041811,
+        "joined": true
+      }
+    ]
+  },
+  "door-zone": {
+    "runs": [
+      "door-zone-chase-multi",
+      "door-zone-hood-multi",
+      "door-zone-chase-fallback",
+      "door-zone-hood-fallback"
+    ],
+    "body": "sedan",
+    "initial_paint_rgb": "0xd9b685",
+    "initial_steer": -0.32,
+    "live_samples_per_run": 38,
+    "replay_jumps_s": [
+      5,
+      0,
+      2.5,
+      3.5,
+      6,
+      7,
+      0.5,
+      0,
+      4,
+      9,
+      11,
+      11.5,
+      12,
+      15,
+      10.5,
+      15.5,
+      16,
+      5.5,
+      10,
+      0,
+      13
+    ],
+    "all_states_matched": true,
+    "collisions": 0,
+    "peak_centre_error_m": 0,
+    "peak_yaw_error_rad": 0.0,
+    "samples": [
+      {
+        "t": 5,
+        "door": false,
+        "angle": 0,
+        "psi": null,
+        "target": null
+      },
+      {
+        "t": 5.5,
+        "door": true,
+        "angle": 0.41451569734865323,
+        "psi": -0.41451569734865323,
+        "target": -0.41451569734865323
+      },
+      {
+        "t": 6,
+        "door": true,
+        "angle": 1.0471975511965976,
+        "psi": -1.0471975511965979,
+        "target": -1.0471975511965979
+      },
+      {
+        "t": 7,
+        "door": true,
+        "angle": 1.0471975511965976,
+        "psi": -1.0471975511965979,
+        "target": -1.0471975511965979
+      },
+      {
+        "t": 8,
+        "door": true,
+        "angle": 1.0471975511965976,
+        "psi": -1.0471975511965979,
+        "target": -1.0471975511965979
+      },
+      {
+        "t": 9,
+        "door": true,
+        "angle": 1.0471975511965976,
+        "psi": -1.0471975511965979,
+        "target": -1.0471975511965979
+      },
+      {
+        "t": 10,
+        "door": true,
+        "angle": 1.0471975511965976,
+        "psi": -1.0471975511965979,
+        "target": -1.0471975511965979
+      },
+      {
+        "t": 11,
+        "door": true,
+        "angle": 0.23998277214924035,
+        "psi": -0.23998277214924046,
+        "target": -0.23998277214924046
+      },
+      {
+        "t": 12,
+        "door": false,
+        "angle": 0,
+        "psi": null,
+        "target": null
+      },
+      {
+        "t": 13,
+        "door": false,
+        "angle": 0,
+        "psi": null,
+        "target": null
+      }
+    ]
+  }
+}

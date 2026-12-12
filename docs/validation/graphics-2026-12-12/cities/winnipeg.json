@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -97.15,
+      49.892,
+      -97.131,
+      49.903
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 65,
+        "render": 155,
+        "brick": 117,
+        "siding": 381,
+        "stucco": 140,
+        "shakes": 158
+      },
+      "rooftop": 1726,
+      "awnings": 3747,
+      "signs": 3747,
+      "balconies": 7613,
+      "beacons": 35,
+      "solar": 38,
+      "lobbies": 103,
+      "skylights": 342,
+      "pairedEntrances": 0,
+      "masonryWindows": 1880,
+      "streetHouses": 233,
+      "gardenWalks": 241
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3761,
+    "draw_and_read_ms": 14001,
+    "initial_frame": 17762,
+    "errors": 0
+  },
+  "street": {
+    "file": "winnipeg-street.jpg",
+    "name": "Harriet Street",
+    "street_class": "residential",
+    "edge": "e124",
+    "idx": 0,
+    "station": 45,
+    "x": -585.5045298341281,
+    "y": 441.1834615418477,
+    "psi": -2.024033819864246,
+    "eye": [
+      -582.0015023080609,
+      3.1,
+      -448.3757350455192
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.01396128977105727,
+      0.9725486877007116,
+      0.06054869140695585,
+      0.22424983480140526
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 271,
+      "triangles": 1813905,
+      "passes": {
+        "shadow": {
+          "draws": 117,
+          "triangles": 817478
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 138,
+          "triangles": 996411
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216101350,
+      "textures": 56862535,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 414740893
+    },
+    "rendered": {
+      "geometries": 228,
+      "textures": 282,
+      "programs": 178
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "winnipeg-feature.jpg",
+    "name": "Main Street",
+    "street_class": "primary",
+    "edge": "e406",
+    "idx": 0,
+    "station": 104,
+    "x": 112.65007295607688,
+    "y": 148.17732795882935,
+    "psi": 1.0795612374808818,
+    "eye": [
+      108.87635064549994,
+      3.1,
+      -141.12332059261163
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.060272532310354836,
+      -0.24268550867188024,
+      -0.015109053314599408,
+      0.9681129491115715
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 247,
+      "triangles": 2318275,
+      "passes": {
+        "shadow": {
+          "draws": 111,
+          "triangles": 1397468
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 120,
+          "triangles": 920791
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216101350,
+      "textures": 56863559,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 414741917
+    },
+    "rendered": {
+      "geometries": 229,
+      "textures": 283,
+      "programs": 178
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

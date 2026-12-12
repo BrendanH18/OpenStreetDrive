@@ -4,9 +4,9 @@ OpenStreetDrive is an open-source 3D driving simulator and benchmark built on Op
 
 [Play in the browser](https://brendanh18.github.io/OpenStreetDrive/) · [Leaderboard and replays](https://brendanh18.github.io/OpenStreetDrive/results.html) · [Run locally](#run-locally)
 
-![A school bus stopped with its red lights flashing on West 2nd Avenue in Kitsilano, Vancouver, as a child crosses in front of it. The driver's lines of sight fan out from the car, and the lesson card on the left explains BC's school bus law.](docs/readme/hero-school-bus.jpg)
+![A blue sedan brakes for a child crossing in front of a school bus. The brake lights and Pedestrian ahead cue are on, and the AI eyes panel identifies the crossing.](docs/readme/hero-school-bus.jpg)
 
-*Flashing reds (Kitsilano, Vancouver): a school bus on the far side of West 2nd Avenue has stopped with its red lights flashing as a child crosses. In BC, traffic in both directions must stop. The lines show what the driver can see.*
+*In Flashing reds, the Rules driver brakes as a child crosses West 2nd Avenue in Kitsilano, Vancouver. The school bus on the far side of the street has its red lights flashing. In BC, traffic in both directions must stop. The coloured lines show what the driver can see.*
 
 The simulator runs in the browser with no frontend build step. Its maps include traffic, cyclists, pedestrians, changing weather and time of day, and provincial road rules. Try sixty authored challenges, two longer compound drives, two provincial-style road tests, or the seeded city benchmark.
 
@@ -34,6 +34,8 @@ Buildings, fog, and darkness occlude hazards and signals; a traffic light the ca
 Turn on **AI eyes** to inspect what the driver could see, which hazards were hidden behind buildings, where it predicted other road users would go, and why candidate manoeuvres were rejected. The replay buffer keeps the last two minutes of the active drive, so you can scrub back to an incident, swap drivers or try another eligible manoeuvre, and take over manually.
 
 ## What you can drive
+
+For a first look, open Drive Lab with `L` and choose **Afternoon** or **Rain at night** under **Watch the crossing on West 8th**. Watch for the yellow coat behind the parked car. Use **Rewind** to see when the driver starts braking, then press `C` twice to see the approach through the windshield. [Compare the chase and hood views](docs/validation/graphics-2026-12-12/README.md#the-crossing).
 
 - **Challenges**: Sixty short scenarios with fixed seeds, weather, time of day, and traffic, plus two longer compound drives (*Rush hour on West 4th* and *First snow in Centretown*). A pass requires arriving without a collision or driving violation and spending less than a second off the road (*Squeeze in* also requires parallel parking within 30 cm of the kerb). [See all sixty →](docs/challenges.md)
 

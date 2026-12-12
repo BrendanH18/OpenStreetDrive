@@ -626,6 +626,10 @@ view.render(0.125);
 assert.equal(lodCalls, 1);
 assert.equal(view.sceneryLODs.size, 0);
 assert.equal(view.sky.material.uniforms.cloudTime.value, skyTime + 0.125);
+const submitted = view.frameId;
+view.prepareFrame(0.25);
+assert.equal(view.frameId, submitted, "advancing a recording to a still submits no GPU work");
+assert.equal(view.sky.material.uniforms.cloudTime.value, skyTime + 0.375);
 view.post.render = () => {
   throw new Error("composite failed");
 };

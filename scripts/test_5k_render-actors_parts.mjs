@@ -141,7 +141,7 @@ test("the same style survives parking and an open door uses the obstacle panel's
   const parked = buildParkedCars([car]);
   assert.equal(moving.userData.style, "pickup");
   assert.equal(
-    parked.userData.instances.get(car)[0].mesh.geometry === moving.getObjectByName("bodywork").geometry,
+    parked.userData.instances.get(car).lod.full.children[0].geometry === moving.getObjectByName("bodywork").geometry,
     true,
   );
   const door = createDoorMesh(car, { spec: { length: 1.35, width: 0.1 } });
@@ -163,13 +163,18 @@ test("parked wheel LOD ignores a hidden nearby body but includes it when restore
   lod.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
   lod.update(camera);
-  assert.equal(lod.wheels.geometry === lod.detailed, true);
+  assert.deepEqual(lod.levelCounts(), [1, 0, 1, 0]);
+  assert.equal(lod.spokes.children[0].count, 4);
   hideParkedCar(instances);
   lod.update(camera);
-  assert.equal(lod.wheels.geometry === lod.simple, true);
+  assert.deepEqual(lod.levelCounts(), [0, 0, 1, 0]);
+  assert.equal(lod.spokes.children[0].count, 0);
+  assert.equal(lod.discs.children[0].count, 4);
+  assert.equal(lod.plain.children[0].count, 0);
   restoreParkedCar(instances);
   lod.update(camera);
-  assert.equal(lod.wheels.geometry === lod.detailed, true);
+  assert.deepEqual(lod.levelCounts(), [1, 0, 1, 0]);
+  assert.equal(lod.spokes.children[0].count, 4);
 });
 
 test("garage cars place wheels, lights, camera and suspension from their own model dimensions", () => {

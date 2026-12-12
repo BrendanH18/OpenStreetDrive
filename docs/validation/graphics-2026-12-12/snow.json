@@ -1,0 +1,307 @@
+{
+  "e24-high": {
+    "street": "West 11th Avenue",
+    "station": 120.34,
+    "world": "snow",
+    "view": "high",
+    "quality_report": {
+      "quality": "high",
+      "pixel_ratio": 1,
+      "resolution_scale": 1,
+      "post": true,
+      "ambient_occlusion": false,
+      "samples": 4,
+      "reflection": true,
+      "reflection_scale": 0.25,
+      "shadow_map": 2048,
+      "cascades": 3,
+      "multi_draw": true,
+      "detail_scale": 1
+    },
+    "ext": true,
+    "camera": [
+      -577.6063362901568,
+      15,
+      304.5313277323706
+    ],
+    "up": [
+      -0.8017799372729928,
+      0,
+      0.597619387391771
+    ],
+    "width": 800,
+    "height": 500,
+    "fov": 45,
+    "change": {
+      "peak": 118,
+      "above12": 61892,
+      "mean": 8.3593
+    },
+    "order": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "same": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "original": {
+      "bars": 205.44,
+      "gaps": 176.84,
+      "difference": 28.6,
+      "measurements": 24
+    },
+    "revised": {
+      "bars": 205.44,
+      "gaps": 88.53,
+      "difference": 116.92,
+      "measurements": 24
+    }
+  },
+  "e359-high": {
+    "street": "West Broadway",
+    "station": 3.5,
+    "world": "snow",
+    "view": "high",
+    "quality_report": {
+      "quality": "high",
+      "pixel_ratio": 1,
+      "resolution_scale": 1,
+      "post": true,
+      "ambient_occlusion": false,
+      "samples": 4,
+      "reflection": true,
+      "reflection_scale": 0.25,
+      "shadow_map": 2048,
+      "cascades": 3,
+      "multi_draw": true,
+      "detail_scale": 1
+    },
+    "ext": true,
+    "camera": [
+      345.6126972206753,
+      15,
+      125.09261998061014
+    ],
+    "up": [
+      -0.9992293655213498,
+      0,
+      -0.039251434111389406
+    ],
+    "width": 800,
+    "height": 500,
+    "fov": 45,
+    "change": {
+      "peak": 111,
+      "above12": 87316,
+      "mean": 12.4882
+    },
+    "order": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "same": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "original": {
+      "bars": 196.94,
+      "gaps": 158.24,
+      "difference": 38.7,
+      "measurements": 33
+    },
+    "revised": {
+      "bars": 196.94,
+      "gaps": 76.54,
+      "difference": 120.4,
+      "measurements": 33
+    }
+  },
+  "x8523090445-high": {
+    "street": "West 8th Avenue",
+    "station": 189.3,
+    "world": "snow",
+    "view": "high",
+    "quality_report": {
+      "quality": "high",
+      "pixel_ratio": 1,
+      "resolution_scale": 1,
+      "post": true,
+      "ambient_occlusion": false,
+      "samples": 4,
+      "reflection": true,
+      "reflection_scale": 0.25,
+      "shadow_map": 2048,
+      "cascades": 3,
+      "multi_draw": true,
+      "detail_scale": 1
+    },
+    "ext": true,
+    "camera": [
+      -806.7485453733127,
+      15,
+      -2.1326648384015536
+    ],
+    "up": [
+      -0.9995697061453389,
+      0,
+      -0.029332619325945674
+    ],
+    "width": 800,
+    "height": 500,
+    "fov": 45,
+    "change": {
+      "peak": 91,
+      "above12": 36544,
+      "mean": 4.3361
+    },
+    "order": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "same": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "original": {
+      "bars": 196.01,
+      "gaps": 135.08,
+      "difference": 60.94,
+      "measurements": 24
+    },
+    "revised": {
+      "bars": 196.01,
+      "gaps": 79.45,
+      "difference": 116.57,
+      "measurements": 24
+    }
+  },
+  "e359-low": {
+    "street": "West Broadway",
+    "station": 3.5,
+    "world": "snow",
+    "view": "low",
+    "quality_report": {
+      "quality": "low",
+      "pixel_ratio": 1,
+      "resolution_scale": 1,
+      "post": false,
+      "ambient_occlusion": false,
+      "samples": null,
+      "reflection": false,
+      "reflection_scale": 0.25,
+      "shadow_map": 1024,
+      "cascades": 3,
+      "multi_draw": false,
+      "detail_scale": 1
+    },
+    "ext": false,
+    "camera": [
+      345.6126972206753,
+      15,
+      125.09261998061014
+    ],
+    "up": [
+      -0.9992293655213498,
+      0,
+      -0.039251434111389406
+    ],
+    "width": 800,
+    "height": 500,
+    "fov": 45,
+    "change": {
+      "peak": 117,
+      "above12": 89350,
+      "mean": 13.3887
+    },
+    "order": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "same": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "original": {
+      "bars": 196.32,
+      "gaps": 157.68,
+      "difference": 38.64,
+      "measurements": 33
+    },
+    "revised": {
+      "bars": 196.32,
+      "gaps": 75.4,
+      "difference": 120.91,
+      "measurements": 33
+    }
+  },
+  "e359-ultra": {
+    "street": "West Broadway",
+    "station": 3.5,
+    "world": "snow",
+    "view": "ultra",
+    "quality_report": {
+      "quality": "ultra",
+      "pixel_ratio": 1,
+      "resolution_scale": 1,
+      "post": true,
+      "ambient_occlusion": true,
+      "samples": 4,
+      "reflection": true,
+      "reflection_scale": 0.5,
+      "shadow_map": 2048,
+      "cascades": 3,
+      "multi_draw": true,
+      "detail_scale": 1
+    },
+    "ext": true,
+    "camera": [
+      345.6126972206753,
+      15,
+      125.09261998061014
+    ],
+    "up": [
+      -0.9992293655213498,
+      0,
+      -0.039251434111389406
+    ],
+    "width": 800,
+    "height": 500,
+    "fov": 45,
+    "change": {
+      "peak": 111,
+      "above12": 87318,
+      "mean": 12.4866
+    },
+    "order": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "same": {
+      "peak": 0,
+      "above12": 0,
+      "mean": 0
+    },
+    "original": {
+      "bars": 196.94,
+      "gaps": 158.24,
+      "difference": 38.7,
+      "measurements": 33
+    },
+    "revised": {
+      "bars": 196.94,
+      "gaps": 76.53,
+      "difference": 120.4,
+      "measurements": 33
+    }
+  }
+}

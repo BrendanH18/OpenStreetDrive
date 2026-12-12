@@ -34,7 +34,7 @@ browser pages check measures (`HUD_ROAD_SHARE` in `scripts/test_browser_pages.py
 | Area | What it shows |
 |---|---|
 | Trip card (left) | City and current street, next turn and distance, Rules / Decision ▾ / LLM ▾ buttons, autopilot switch, a toolbar (**Settings**, **View**, **Sound**, **Insights**, **?**), 360° view, Photo mode and Pause. **More** unfolds the world conditions and the drive lab's shortcuts (Drive lab, Challenges, AI eyes, Telemetry) and is remembered |
-| Instrument cluster (bottom) | Speed in km/h, mapped speed limit, indicators, manual, pilot or paused mode, how far over the limit when speeding, and a hairline of route progress |
+| Instrument cluster | Speed in km/h, mapped speed limit, indicators, driver or replay mode, braking and pedestrian cues, how far over the limit when speeding, and a hairline of route progress |
 | Minimap (right) | The heading-up street map; **Full map** opens the north-up destination picker |
 | Insights drawer (right, under the minimap) | Collapsed, one line of incidents and the drive score, with **Finish** while a drive runs. Open, four tabs: **Pilot** (the latest decision, candidate probabilities, latency, tokens, cost and fallbacks), **Incidents**, **Coach** (the live drive coach) and **AI eyes** |
 
@@ -43,13 +43,28 @@ opens it on the AI eyes tab. The drawer and its tab are remembered for the next 
 
 The HUD's regions dock by state rather than by measuring each other: one small store
 (`static/js/ui/hud-layout.js`) records which regions are open and writes them on `#hud` as
-`data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map` and `data-trip`, which
-`app.css` lays out. The drive lab's replay deck docks under the instrument cluster in the bottom
+`data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip` and
+`data-tools`. The layout rules live in `app.css` and `hud.css`. The drive lab's replay deck docks under the instrument cluster in the bottom
 region. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
 which `lab.css` uses too (`scripts/test_500_hud_tokens.mjs` checks it).
 
 The trip card gives turn-by-turn guidance during both manual and autopilot driving. Speed and
-limit highlights use the same 5 km/h speeding grace as the drive coach.
+limit highlights use the same 5 km/h speeding grace as the drive coach. While the car slows
+with the brake lamps lit, **Braking** replaces the pilot's set speed. The pilot also shows
+**Pedestrian ahead** when its current observations include someone crossing its path ahead.
+These cues work independently. The pilot can see someone while coasting or braking for another
+reason. Manual driving gets the brake cue alone.
+
+Choose **Rewind** to see the recorded cues. The display changes to **Replay** and
+shows the selected checkpoint's speed, braking and pedestrian observation. Moving the
+slider or stepping by half a second updates all three at once. An ordinary pause
+hides both cues.
+
+The **candidates** checkbox in the decision inspector (`I`) controls the offered paths
+on the road. The live drive starts with the route alone. Rewind also shows the
+alternatives, including dashed rejected paths and dotted flagged paths. Each view
+remembers its own choice. Enabling AI eyes shows the alternatives in either view
+and leaves both saved choices alone.
 
 The **Pilot decision** card displays candidate speeds in km/h and up to five probability rows,
 keeping the executed candidate visible when it has a probability. Rules probabilities describe
@@ -58,17 +73,28 @@ have an amber label and no model probabilities. Locally resolved choices may als
 probabilities. Turning autopilot off clears the latest latency and token fields; cost and p50
 remain session statistics.
 
-Below 1080 px the cluster stays at the bottom in a compact form and Settings opens as a centred
-sheet. Below 760 px an open insights drawer becomes a sheet along the bottom and notices join the
-bottom dock above the cluster. At very narrow widths the minimap sits at the bottom right beside
-the compact instruments, standing on the replay deck when one shows. On coarse-pointer (touch)
-screens — or on a desktop with `?touch=1` (`?touch=0` hides them) — on-screen touch driving
-controls appear along the bottom strip with the HUD above them, and hide in photo mode. HUD
-animations and transitions respect the system's reduced-motion preference.
+The compact layout applies up to 760 px wide and on short landscape screens up to
+1100 × 800. The trip card keeps the turn cue and distance. Tap the challenge action to read the
+full lesson. **Map** opens the destination picker. Tap **Map** again, **Follow car** or
+`Escape` to return without changing the route. **Menu** reveals the drive controls,
+**Finish & review** during a drive and the **Insights** sheet. It leaves the desktop **More**
+preference alone. **Rewind** replaces the pedals with playback controls and puts the
+camera button beside the turn cue. On short landscape screens the
+instruments sit opposite the turn cue to keep the road between them clear.
+On phones up to 540 × 720 the standard notice sits just below the trip card.
+Choose **Top of the screen** or **Above the instruments** to keep one placement
+as the phone turns.
+
+Touch controls appear below the HUD on coarse-pointer screens or with `?touch=1`.
+Use `?touch=0` to hide them. With the action row hidden, Pause moves to the trip card.
+Photo mode hides both HUD and pedals. HUD animations respect reduced motion.
 
 The minimap draws at the screen's pixel ratio. While it has focus, `+` and `−` (or the mouse
 wheel) step its heading-up view between about 90, 175 and 350 metres across; a scale bar shows
-the distance and the choice is remembered.
+the distance and the choice is remembered. Some mapped roads continue past the area where a
+player can pick a destination. The map shows the active route, the car and its destination
+in this darker margin. Open **Full map** to choose a new destination inside the original
+rectangle. The view stays fixed while you pick, even if the car reroutes.
 
 ## Controls and driving feel
 
@@ -101,7 +127,7 @@ for full control tables and validation notes.
 | `I` / `V` / `T` | Toggle the decision inspector, AI Eyes, or the insights drawer |
 | `M` / `X` / `L` | Toggle sound, open Explorer, or open Drive Lab |
 | `?` or `/` | Toggle keyboard shortcuts |
-| `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings or the insights drawer |
+| `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings, Insights, the destination map or the compact menu |
 | **Explore cities** / **Explore drives** | Pick a city or suggested route |
 | **Finish & review** / **History** | Review the current drive / saved drives |
 | **Inspect JSON** | Open the decision inspector, from the Pilot tab or the Settings header |

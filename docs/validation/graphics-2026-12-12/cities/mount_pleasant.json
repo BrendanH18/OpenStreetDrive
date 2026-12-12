@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -123.112,
+      49.257,
+      -123.094,
+      49.268
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 39,
+        "render": 188,
+        "brick": 150,
+        "shakes": 310,
+        "siding": 697,
+        "stucco": 252
+      },
+      "rooftop": 1955,
+      "awnings": 4277,
+      "signs": 4277,
+      "balconies": 3221,
+      "beacons": 0,
+      "solar": 38,
+      "lobbies": 118,
+      "skylights": 486,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 209,
+      "gardenWalks": 378
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3465,
+    "draw_and_read_ms": 13095,
+    "initial_frame": 16560,
+    "errors": 0
+  },
+  "street": {
+    "file": "mount_pleasant-street.jpg",
+    "name": "West 14th Avenue",
+    "street_class": "residential",
+    "edge": "e63",
+    "idx": 0,
+    "station": 50,
+    "x": -207.83660071864713,
+    "y": -442.52252490543134,
+    "psi": 3.1184410835654663,
+    "eye": [
+      -199.8387446036636,
+      3.1,
+      442.70772092056234
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.04444346575694435,
+      0.6975237695302112,
+      0.04342625927566748,
+      0.7138624022157202
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 261,
+      "triangles": 1981185,
+      "passes": {
+        "shadow": {
+          "draws": 110,
+          "triangles": 980337
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 135,
+          "triangles": 1000832
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 199661650,
+      "textures": 63512569,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 404951227
+    },
+    "rendered": {
+      "geometries": 323,
+      "textures": 303,
+      "programs": 187
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "mount_pleasant-feature.jpg",
+    "name": "West 7th Avenue",
+    "street_class": "unclassified",
+    "edge": "e7",
+    "idx": 0,
+    "station": 102,
+    "x": -375.9863757411131,
+    "y": 248.4588200056789,
+    "psi": 3.1159151260608855,
+    "eye": [
+      -367.9890129378885,
+      2.264677306084717,
+      -248.25342235817465
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.026012649918761514,
+      0.6975097600042033,
+      0.025353140433953363,
+      0.7156540330447521
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 261,
+      "triangles": 1521304,
+      "passes": {
+        "shadow": {
+          "draws": 110,
+          "triangles": 830438
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 135,
+          "triangles": 690850
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 199661650,
+      "textures": 63512569,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 404951227
+    },
+    "rendered": {
+      "geometries": 323,
+      "textures": 303,
+      "programs": 187
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

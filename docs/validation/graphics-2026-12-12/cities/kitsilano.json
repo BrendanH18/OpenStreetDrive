@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -123.17,
+      49.26,
+      -123.15,
+      49.27
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 33,
+        "render": 98,
+        "brick": 82,
+        "siding": 1504,
+        "stucco": 598,
+        "shakes": 671
+      },
+      "rooftop": 1623,
+      "awnings": 1984,
+      "signs": 1984,
+      "balconies": 1412,
+      "beacons": 0,
+      "solar": 65,
+      "lobbies": 74,
+      "skylights": 399,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 924,
+      "gardenWalks": 903
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 4092,
+    "draw_and_read_ms": 14175,
+    "initial_frame": 18266,
+    "errors": 0
+  },
+  "street": {
+    "file": "kitsilano-street.jpg",
+    "name": "West 13th Avenue",
+    "street_class": "residential",
+    "edge": "e28",
+    "idx": 0,
+    "station": 52,
+    "x": -515.3689306833734,
+    "y": -500.81711305376484,
+    "psi": 3.1209587481719776,
+    "eye": [
+      -507.37063365516207,
+      3.1,
+      500.9821725839549
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.044388764179537306,
+      0.6984218496763567,
+      0.043482171723358096,
+      0.71298377138017
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 233,
+      "triangles": 1764347,
+      "passes": {
+        "shadow": {
+          "draws": 104,
+          "triangles": 823192
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 113,
+          "triangles": 941139
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 212746094,
+      "textures": 54189452,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 408712554
+    },
+    "rendered": {
+      "geometries": 245,
+      "textures": 292,
+      "programs": 180
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "kitsilano-feature.jpg",
+    "name": "West Broadway",
+    "street_class": "primary",
+    "edge": "e73",
+    "idx": 0,
+    "station": 590,
+    "x": -1186.4828092968635,
+    "y": -85.00124000898282,
+    "psi": 3.115572066504367,
+    "eye": [
+      -1178.4855174278678,
+      3.1,
+      85.20938121608322
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.04450571534675907,
+      0.6964990104885903,
+      0.04336246008518815,
+      0.7148622711720407
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 181,
+      "triangles": 812250,
+      "passes": {
+        "shadow": {
+          "draws": 89,
+          "triangles": 397885
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 76,
+          "triangles": 414349
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 212805658,
+      "textures": 54191608,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 408774274
+    },
+    "rendered": {
+      "geometries": 247,
+      "textures": 295,
+      "programs": 180
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}
