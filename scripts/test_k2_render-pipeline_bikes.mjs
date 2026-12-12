@@ -93,6 +93,11 @@ const shown = (batch) => {
   assert.equal(ofShape(byName(scene, "moving traffic tire"), shapes.tire), 4, "two tires a bike");
   assert.equal(ofShape(byName(scene, "moving traffic tire"), shapes.saddle), 2, "saddles share the tires' rubber");
   assert.equal(ofShape(byName(scene, "moving traffic hub-and-spokes"), shapes.bars), 2, "bars share the hubs' steel");
+  assert.equal(
+    ofShape(byName(scene, "moving traffic hub-and-spokes"), shapes.pedal),
+    4,
+    "level pedals join the steel batch",
+  );
   assert.equal(shown(byName(scene, "moving traffic helmet")), 2, "the rider's helmet joins too");
   // Batched parts leave every camera; the rider's skinned body keeps its own draw.
   for (const bike of bikes) {
@@ -150,6 +155,7 @@ const shown = (batch) => {
   batches.flush();
   const instanced = scene.children.filter((o) => o.isInstancedMesh && o.name === "moving-traffic-batch");
   assert.ok(instanced.some((mesh) => mesh.geometry === bikeGeometry().tire && mesh.count === 4));
+  assert.ok(instanced.some((mesh) => mesh.geometry === bikeGeometry().pedal && mesh.count === 4));
   assert.equal(instanced.filter((mesh) => mesh.geometry === bikeGeometry().frame).length, 0);
 }
 

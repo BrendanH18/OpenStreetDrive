@@ -1,0 +1,564 @@
+{
+  "method": "West 8th dry crossing, 1080 x 675 at 10.5 s with the chase camera reset. At both times of day, compare the opaque scene and soft shadows against the same view with tyre and sole contacts hidden. The sole view is 2.8 metres east of the pedestrian and 1.35 metres off the road. The two car and pedestrian contact materials are disabled for the comparison, including all batches. Rectangles in buffer pixels from top left. n counts pixels darkened by more than four digital levels on a 0-255 weighted RGB scale. almostBlack counts results below four among those pixels. Car contact opacity 0.83. Every pixel of each colour image was opaque. No photo effects, no decision overlays. Exposure settled, post dither held fixed.",
+  "cases": [
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "high",
+      "mode": "chase",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -785.4908449574305,
+          3.1,
+          -3.110026191547103
+        ],
+        "rot": [
+          -0.04457755429888002,
+          0.695312726074484,
+          0.04328860468872371,
+          0.7160161669373836
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "tires": {
+        "box": [
+          442,
+          478,
+          640,
+          525
+        ],
+        "n": 5022,
+        "meanWithout": 50,
+        "mean": 33.1,
+        "almostBlack": 13,
+        "peakDrop": 46.4
+      },
+      "walker": {
+        "box": [
+          396,
+          335,
+          451,
+          358
+        ],
+        "n": 3,
+        "meanWithout": 32.2,
+        "mean": 27.2,
+        "almostBlack": 0,
+        "peakDrop": 5.2
+      },
+      "parked": {
+        "box": [
+          248,
+          352,
+          385,
+          396
+        ],
+        "n": 1711,
+        "meanWithout": 85.2,
+        "mean": 59.5,
+        "almostBlack": 0,
+        "peakDrop": 71.4
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "high",
+      "mode": "hood",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -795.7914107792582,
+          1.19,
+          -3.412298833700973
+        ],
+        "rot": [
+          -0.005439304151248321,
+          0.6966389240617382,
+          0.0052820279373433044,
+          0.7173818534318547
+        ],
+        "fov": 64,
+        "gl": 0
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "high",
+      "mode": "chase",
+      "time": 9,
+      "sun": [
+        0.8919650701274632,
+        0.27469567101563636,
+        0.3590830015439035
+      ],
+      "camera": {
+        "eye": [
+          -785.4908449574305,
+          3.1,
+          -3.110026191547103
+        ],
+        "rot": [
+          -0.04457755429888002,
+          0.695312726074484,
+          0.04328860468872371,
+          0.7160161669373836
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "tires": {
+        "box": [
+          442,
+          478,
+          640,
+          525
+        ],
+        "n": 5034,
+        "meanWithout": 48.7,
+        "mean": 31.5,
+        "almostBlack": 0,
+        "peakDrop": 47.1
+      },
+      "walker": {
+        "box": [
+          396,
+          335,
+          451,
+          358
+        ],
+        "n": 0,
+        "meanWithout": 0,
+        "mean": 0,
+        "almostBlack": 0,
+        "peakDrop": 0
+      },
+      "parked": {
+        "box": [
+          248,
+          352,
+          385,
+          396
+        ],
+        "n": 1703,
+        "meanWithout": 54.8,
+        "mean": 31.2,
+        "almostBlack": 36,
+        "peakDrop": 46.8
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "high",
+      "mode": "sole",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -804.0567901785073,
+          1.35,
+          0.4867842469372836
+        ],
+        "rot": [
+          -0.0980765674857889,
+          0.7002720806302402,
+          0.09807656748578888,
+          0.70027208063024
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "walker": {
+        "box": [
+          327,
+          300,
+          760,
+          610
+        ],
+        "n": 372,
+        "meanWithout": 114.5,
+        "mean": 107.5,
+        "almostBlack": 0,
+        "peakDrop": 21.1
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "ultra",
+      "mode": "chase",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -785.4908449574305,
+          3.1,
+          -3.110026191547103
+        ],
+        "rot": [
+          -0.04457755429888002,
+          0.695312726074484,
+          0.04328860468872371,
+          0.7160161669373836
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "tires": {
+        "box": [
+          442,
+          478,
+          640,
+          525
+        ],
+        "n": 4219,
+        "meanWithout": 35,
+        "mean": 25.9,
+        "almostBlack": 682,
+        "peakDrop": 24.5
+      },
+      "walker": {
+        "box": [
+          396,
+          335,
+          451,
+          358
+        ],
+        "n": 0,
+        "meanWithout": 0,
+        "mean": 0,
+        "almostBlack": 0,
+        "peakDrop": 0
+      },
+      "parked": {
+        "box": [
+          248,
+          352,
+          385,
+          396
+        ],
+        "n": 1649,
+        "meanWithout": 61,
+        "mean": 45.4,
+        "almostBlack": 0,
+        "peakDrop": 48.5
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "ultra",
+      "mode": "chase",
+      "time": 9,
+      "sun": [
+        0.8919650701274632,
+        0.27469567101563636,
+        0.3590830015439035
+      ],
+      "camera": {
+        "eye": [
+          -785.4908449574305,
+          3.1,
+          -3.110026191547103
+        ],
+        "rot": [
+          -0.04457755429888002,
+          0.695312726074484,
+          0.04328860468872371,
+          0.7160161669373836
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "tires": {
+        "box": [
+          442,
+          478,
+          640,
+          525
+        ],
+        "n": 4058,
+        "meanWithout": 34.6,
+        "mean": 25.3,
+        "almostBlack": 623,
+        "peakDrop": 25
+      },
+      "walker": {
+        "box": [
+          396,
+          335,
+          451,
+          358
+        ],
+        "n": 0,
+        "meanWithout": 0,
+        "mean": 0,
+        "almostBlack": 0,
+        "peakDrop": 0
+      },
+      "parked": {
+        "box": [
+          248,
+          352,
+          385,
+          396
+        ],
+        "n": 1423,
+        "meanWithout": 37.6,
+        "mean": 23.3,
+        "almostBlack": 363,
+        "peakDrop": 29.9
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "ultra",
+      "mode": "sole",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -804.0567901785073,
+          1.35,
+          0.4867842469372836
+        ],
+        "rot": [
+          -0.0980765674857889,
+          0.7002720806302402,
+          0.09807656748578888,
+          0.70027208063024
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "walker": {
+        "box": [
+          327,
+          300,
+          760,
+          610
+        ],
+        "n": 267,
+        "meanWithout": 134.2,
+        "mean": 125.4,
+        "almostBlack": 0,
+        "peakDrop": 79.1
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "low",
+      "mode": "chase",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -785.4908449574305,
+          3.1,
+          -3.110026191547103
+        ],
+        "rot": [
+          -0.04457755429888002,
+          0.695312726074484,
+          0.04328860468872371,
+          0.7160161669373836
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "tires": {
+        "box": [
+          442,
+          478,
+          640,
+          525
+        ],
+        "n": 5132,
+        "meanWithout": 52.9,
+        "mean": 35.9,
+        "almostBlack": 0,
+        "peakDrop": 52.3
+      },
+      "walker": {
+        "box": [
+          396,
+          335,
+          451,
+          358
+        ],
+        "n": 3,
+        "meanWithout": 165.4,
+        "mean": 160.7,
+        "almostBlack": 0,
+        "peakDrop": 5.3
+      },
+      "parked": {
+        "box": [
+          248,
+          352,
+          385,
+          396
+        ],
+        "n": 1734,
+        "meanWithout": 78.5,
+        "mean": 47.8,
+        "almostBlack": 0,
+        "peakDrop": 87.3
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "low",
+      "mode": "chase",
+      "time": 9,
+      "sun": [
+        0.8919650701274632,
+        0.27469567101563636,
+        0.3590830015439035
+      ],
+      "camera": {
+        "eye": [
+          -785.4908449574305,
+          3.1,
+          -3.110026191547103
+        ],
+        "rot": [
+          -0.04457755429888002,
+          0.695312726074484,
+          0.04328860468872371,
+          0.7160161669373836
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "tires": {
+        "box": [
+          442,
+          478,
+          640,
+          525
+        ],
+        "n": 5273,
+        "meanWithout": 54.6,
+        "mean": 37.5,
+        "almostBlack": 0,
+        "peakDrop": 52.3
+      },
+      "walker": {
+        "box": [
+          396,
+          335,
+          451,
+          358
+        ],
+        "n": 1,
+        "meanWithout": 138.6,
+        "mean": 133.8,
+        "almostBlack": 0,
+        "peakDrop": 4.8
+      },
+      "parked": {
+        "box": [
+          248,
+          352,
+          385,
+          396
+        ],
+        "n": 1706,
+        "meanWithout": 60.9,
+        "mean": 36.8,
+        "almostBlack": 0,
+        "peakDrop": 47.8
+      }
+    },
+    {
+      "width": 1080,
+      "height": 675,
+      "quality": "low",
+      "mode": "sole",
+      "time": 15.5,
+      "sun": [
+        -0.5639093330852983,
+        0.5188031472035914,
+        0.6425337022374333
+      ],
+      "camera": {
+        "eye": [
+          -804.0567901785073,
+          1.35,
+          0.4867842469372836
+        ],
+        "rot": [
+          -0.0980765674857889,
+          0.7002720806302402,
+          0.09807656748578888,
+          0.70027208063024
+        ],
+        "fov": 58,
+        "gl": 0
+      },
+      "walker": {
+        "box": [
+          327,
+          300,
+          760,
+          610
+        ],
+        "n": 470,
+        "meanWithout": 135.6,
+        "mean": 122.1,
+        "almostBlack": 0,
+        "peakDrop": 59.8
+      }
+    }
+  ],
+  "browser": "159.0.8154.6",
+  "pose": {
+    "x": -793.4874026065932,
+    "y": 3.3446871461546683,
+    "psi": 3.1122558263242994,
+    "speed": 2.694046279328735,
+    "ax": -0.25710035399786363,
+    "t": 10.500000000000101,
+    "ped": [
+      -806.8567901785073,
+      -0.4867842469372836,
+      14.56797267360608
+    ],
+    "chosen": "keep_lane_hold",
+    "collisions": 0
+  }
+}

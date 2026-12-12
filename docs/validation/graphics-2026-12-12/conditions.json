@@ -1,0 +1,1935 @@
+{
+  "browser": "159.0.8154.6",
+  "viewport": [
+    800,
+    500
+  ],
+  "record": [
+    {
+      "quality": "low",
+      "camera": "chase",
+      "visits": [
+        {
+          "clock": 15.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 1,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 200,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 62.72
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4384
+          }
+        },
+        {
+          "clock": 22.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "rain",
+          "exposure": 1,
+          "target": 1.3,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1.3,
+            "walker": {
+              "n": 198,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 43.924
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4396
+          }
+        },
+        {
+          "clock": 9,
+          "quality": "low",
+          "multi": true,
+          "weather": "fog",
+          "exposure": 1.3,
+          "target": 0.95,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.95,
+            "walker": {
+              "n": 188,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 52.069
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4146
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "snow",
+          "exposure": 0.95,
+          "target": 0.955,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.955,
+            "walker": {
+              "n": 222,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 89.842
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3681
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 0.955,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 201,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 62.378
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4385
+          }
+        }
+      ]
+    },
+    {
+      "quality": "low",
+      "camera": "hood",
+      "visits": [
+        {
+          "clock": 15.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 1,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 625,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 69.736
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3398
+          }
+        },
+        {
+          "clock": 22.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "rain",
+          "exposure": 1,
+          "target": 1.3,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1.3,
+            "walker": {
+              "n": 612,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 46.587
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3222
+          }
+        },
+        {
+          "clock": 9,
+          "quality": "low",
+          "multi": true,
+          "weather": "fog",
+          "exposure": 1.3,
+          "target": 0.95,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.95,
+            "walker": {
+              "n": 600,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 64.007
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3083
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "snow",
+          "exposure": 0.95,
+          "target": 0.955,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.955,
+            "walker": {
+              "n": 656,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 88.322
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3272
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "low",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 0.955,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 625,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 69.698
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3399
+          }
+        }
+      ]
+    },
+    {
+      "quality": "high",
+      "camera": "chase",
+      "visits": [
+        {
+          "clock": 15.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 1,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 223,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 54.018
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4645
+          }
+        },
+        {
+          "clock": 22.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "rain",
+          "exposure": 1,
+          "target": 1.3,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1.3,
+            "walker": {
+              "n": 190,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 36.837
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4838
+          }
+        },
+        {
+          "clock": 9,
+          "quality": "high",
+          "multi": true,
+          "weather": "fog",
+          "exposure": 1.3,
+          "target": 0.95,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.95,
+            "walker": {
+              "n": 195,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 40.974
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4206
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "snow",
+          "exposure": 0.95,
+          "target": 0.955,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.955,
+            "walker": {
+              "n": 214,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 79.682
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 2065
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 0.955,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 221,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 54.299
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4650
+          }
+        }
+      ]
+    },
+    {
+      "quality": "high",
+      "camera": "hood",
+      "visits": [
+        {
+          "clock": 15.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 1,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 654,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 58.162
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3605
+          }
+        },
+        {
+          "clock": 22.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "rain",
+          "exposure": 1,
+          "target": 1.3,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1.3,
+            "walker": {
+              "n": 582,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 33.347
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3694
+          }
+        },
+        {
+          "clock": 9,
+          "quality": "high",
+          "multi": true,
+          "weather": "fog",
+          "exposure": 1.3,
+          "target": 0.95,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.95,
+            "walker": {
+              "n": 619,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 68.294
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3165
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "snow",
+          "exposure": 0.95,
+          "target": 0.955,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.955,
+            "walker": {
+              "n": 688,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 78.134
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 1418
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "high",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 0.955,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 653,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 58.172
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3604
+          }
+        }
+      ]
+    },
+    {
+      "quality": "ultra",
+      "camera": "chase",
+      "visits": [
+        {
+          "clock": 15.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 1,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 250,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 51.512
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4574
+          }
+        },
+        {
+          "clock": 22.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "rain",
+          "exposure": 1,
+          "target": 1.3,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1.3,
+            "walker": {
+              "n": 218,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 36.069
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4738
+          }
+        },
+        {
+          "clock": 9,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "fog",
+          "exposure": 1.3,
+          "target": 0.95,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.95,
+            "walker": {
+              "n": 241,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 41
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4125
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "snow",
+          "exposure": 0.95,
+          "target": 0.955,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.955,
+            "walker": {
+              "n": 258,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 72.93
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 1959
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 0.955,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 58.78349433305624,
+          "mode": "chase",
+          "points": [
+            [
+              315,
+              255,
+              "view"
+            ],
+            [
+              314,
+              239,
+              "view"
+            ],
+            [
+              314,
+              224,
+              "view"
+            ],
+            [
+              501,
+              203,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 250,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 51.5
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 4580
+          }
+        }
+      ]
+    },
+    {
+      "quality": "ultra",
+      "camera": "hood",
+      "visits": [
+        {
+          "clock": 15.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 1,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 659,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 56.838
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3605
+          }
+        },
+        {
+          "clock": 22.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "rain",
+          "exposure": 1,
+          "target": 1.3,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1.3,
+            "walker": {
+              "n": 594,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 32.455
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3688
+          }
+        },
+        {
+          "clock": 9,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "fog",
+          "exposure": 1.3,
+          "target": 0.95,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.95,
+            "walker": {
+              "n": 637,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 70.058
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3162
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "snow",
+          "exposure": 0.95,
+          "target": 0.955,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 0.955,
+            "walker": {
+              "n": 694,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 77.431
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 1419
+          }
+        },
+        {
+          "clock": 15.5,
+          "quality": "ultra",
+          "multi": true,
+          "weather": "dry",
+          "exposure": 0.955,
+          "target": 1,
+          "world": [
+            -793.4874026065932,
+            3.3446871461546683,
+            10.500000000000101
+          ],
+          "person": [
+            -806.8567901785073,
+            -0.4867842469372836
+          ],
+          "lens": 64,
+          "mode": "hood",
+          "points": [
+            [
+              247,
+              280,
+              "view"
+            ],
+            [
+              246,
+              251,
+              "view"
+            ],
+            [
+              246,
+              226,
+              "view"
+            ],
+            [
+              580,
+              188,
+              "view"
+            ]
+          ],
+          "settled": {
+            "buffer": [
+              800,
+              500
+            ],
+            "exposure": 1,
+            "walker": {
+              "n": 659,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 56.765
+            },
+            "face": {
+              "n": 81,
+              "above12": 0,
+              "max": 0,
+              "mean": 0,
+              "contrast": 0
+            },
+            "overlayPixels": 3604
+          }
+        }
+      ]
+    }
+  ]
+}

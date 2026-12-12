@@ -28,6 +28,8 @@ from contextlib import contextmanager
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
+from browser_driving_view import check_bus_view, check_drive_replay
+from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 
 # Software WebGL (SwiftShader) is slow; the first simulator frame can take a while on CI runners.
@@ -919,8 +921,9 @@ def check_hud_viewports(page, report_check=report):
     page.set_viewport_size({"width": 844, "height": 390})
     results += page.evaluate("""() => {
       const $ = s => document.querySelector(s);
-      return [{ name: 'Landscape phones fold the trip card and shrink the map',
-        ok: getComputedStyle($('.street-line')).display === 'none' && $('#minimap').getBoundingClientRect().width === 120 }];
+      return [{ name: 'Landscape phones keep a turn cue and open the full map on demand',
+        ok: getComputedStyle($('.street-line')).display === 'none' && !$('#minimap').getClientRects().length
+          && $('#nav-card').getClientRects().length && $('#compact-map').getClientRects().length > 0 }];
     }""")
     page.set_viewport_size({"width": 390, "height": 844})
     results += page.evaluate("""() => [{ name: 'Sideways tab strips fade at their edge on phones',
@@ -1208,6 +1211,19 @@ def check_public_demo(browser):
 
             # Drive Lab's welcome, its challenge library and the challenge's card, as a visitor finds them.
             page.goto(base, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            crossing = page.locator(".lab-crossing")
+            crossing.wait_for(state="visible", timeout=TIMEOUT_MS)
+            photo = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
+            links = crossing.locator("a").evaluate_all("links => links.map(link => link.href)")
+            results.append(
+                {
+                    "name": "The West 8th preview and both drives stay inside the demo",
+                    "ok": photo.startswith(base)
+                    and len(links) == 2
+                    and all(link.startswith(base + "?") and "showcase=crossing" in link for link in links),
+                    "detail": json.dumps({"preview": photo, "drives": links}),
+                }
+            )
             page.get_by_role("button", name="Can you beat the AI?").click(timeout=TIMEOUT_MS)
             card = page.locator(f'[data-challenge="{DEMO_CHALLENGE}"]')
             # (the card stays inside the project path: it once linked to the origin's root, a 404 on Pages)
@@ -1244,7 +1260,7 @@ def check_public_demo(browser):
             verdicts = [cells[0] for cells in rows]
             print("same-drive comparison:", json.dumps(dict(zip(drivers, rows))), flush=True)
             leaderboard = comparison.get_by_role("link", name="Find this drive on the leaderboard")
-            links = leaderboard.get_attribute("href")
+            leaderboard_url = leaderboard.get_attribute("href")
             yours = "Pass" if drive["status"] == "arrived" and record.get("completed") else "Fail"
             results.append(
                 {
@@ -1252,8 +1268,8 @@ def check_public_demo(browser):
                     "ok": drivers == ["You", "Rules", "Jev", "Claude Haiku 5.5"]
                     and verdicts[0] == yours
                     and all(verdict in ("Pass", "Fail") for verdict in verdicts[1:])
-                    and links.startswith(base + "results.html?"),
-                    "detail": json.dumps({"drivers": drivers, "verdicts": verdicts, "leaderboard": links}),
+                    and leaderboard_url.startswith(base + "results.html?"),
+                    "detail": json.dumps({"drivers": drivers, "verdicts": verdicts, "leaderboard": leaderboard_url}),
                 }
             )
 
@@ -1310,6 +1326,42 @@ def check_public_demo(browser):
                     and {"Pass", "Fail"} <= outcomes
                     and len(apart) >= 2,
                     "detail": json.dumps({"apart": apart, "played": played}),
+                }
+            )
+            # The demo has its own map loader. Check the bookmark against the bundled
+            # lanes and crossings and keep tracking any requests outside the site.
+            page.goto(links[1], wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            page.wait_for_function("!!window.__jev?.advance && window.__testFrameRendered", timeout=TIMEOUT_MS)
+            drive = page.evaluate("""() => {
+              const { world, autopilot } = window.__jev;
+              return { weather: world.weather, driver: autopilot.brainName,
+                active: autopilot.enabled, route: !!world.route, open: !!document.querySelector("dialog[open]") };
+            }""")
+            results.append(
+                {
+                    "name": "Rules drives the West 8th crossing in rain on the public demo",
+                    "ok": drive == dict(weather="rain", driver="rules", active=True, route=True, open=False),
+                    "detail": json.dumps(drive),
+                }
+            )
+            shared = page.evaluate("""async () => {
+              const { readHistory } = await import("./js/sim/drive-score.js");
+              const { driveLink } = await import("./js/lab/share.js");
+              await window.__jev.finishDrive("finished");
+              const { title, config } = readHistory()[0];
+              return { title, config, link: driveLink(config) };
+            }""")
+            results.append(
+                {
+                    "name": "Copy setup link keeps the crossing, its seed and its weather",
+                    "ok": shared["title"] == "West 8th Avenue"
+                    and shared["config"].get("seed") == 116
+                    and shared["config"].get("traffic") == 0
+                    and shared["config"].get("time") == "22:30"
+                    and shared["link"].startswith(base + "?")
+                    and "showcase=crossing" in shared["link"]
+                    and "weather=rain" in shared["link"],
+                    "detail": json.dumps(shared),
                 }
             )
             results.append(
@@ -1969,6 +2021,20 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
 
         if "pages" in groups or "ui" in groups:
+            # Each check closes its own page. Report either failure and still exercise
+            # the remaining controls, including startup recovery.
+            for label, fixture in [
+                ("school bus visibility", check_bus_view),
+                ("crossing replay", check_drive_replay),
+                ("photo export", check_photos),
+            ]:
+                try:
+                    fixture(browser, url)
+                except (AssertionError, PlaywrightError):
+                    result = {"name": label, "ok": False, "detail": traceback.format_exc()}
+                else:
+                    result = {"name": label, "ok": True}
+                ok &= report("driving view", [result])
             page = open_page(None)
             page.emulate_media(reduced_motion="reduce")
             page.set_viewport_size({"width": 860, "height": 900})

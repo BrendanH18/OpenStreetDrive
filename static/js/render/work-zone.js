@@ -19,12 +19,13 @@ import { shareActorResources } from "./actor-resources.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { addLightBars, flashLights, shared, wheel } from "./emergency.js";
-import { createPersonMesh, syncPerson } from "./people.js";
+import { createPersonMesh, gripAt, syncPerson } from "./people.js";
 import { snowable } from "./weather.js";
 import { paddle } from "../sim/work-zone.js";
 
 const ORANGE = 0xff6a13;
 const CONE_EVERY_M = 3;
+const PADDLE_OFFSET_M = 0.3; // equally far forward and to the worker’s right
 const ENTRY_TAPER_M = 12; // the cones angle across the closed lane over this much, before the work
 const EXIT_TAPER_M = 6; // and back over this much after it
 const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
@@ -362,11 +363,10 @@ export function createWorkZoneMesh(zone, map) {
       psi = side === "closed" ? zone.heading + Math.PI : zone.heading;
     const mesh = createPersonMesh(`${zone.id}:flagger:${side}`, { worker: true, hardHat: true }),
       pole = paddleMesh();
-    // (the pole stands 0.3 m in front of them and 0.3 m to their right)
     pole.position.set(
-      x + Math.cos(psi) * 0.3 + Math.sin(psi) * 0.3,
+      x + (Math.cos(psi) + Math.sin(psi)) * PADDLE_OFFSET_M,
       0,
-      -(y + Math.sin(psi) * 0.3 - Math.cos(psi) * 0.3),
+      -(y + (Math.sin(psi) - Math.cos(psi)) * PADDLE_OFFSET_M),
     );
     g.add(mesh, pole);
     const arm = mesh.userData.arms?.find((a) => a.side > 0);
@@ -407,10 +407,10 @@ export function syncWorkZone(mesh, zone, t = 0, camera = null, dt = 0) {
     f.turn += Math.max(-maxTurn, Math.min(maxTurn, want - f.turn));
     f.pole.rotation.y = f.psi + f.turn;
     syncPerson(f.mesh, f.pose, view);
-    // (the arm that holds the pole, bent up to it)
+    // The pole is in world metres. The grip is local to the scaled worker.
     if (f.arm) {
-      f.arm.shoulder.rotation.z = 0.5;
-      f.arm.elbow.rotation.z = 1.1;
+      const reach = PADDLE_OFFSET_M / f.mesh.scale.x;
+      gripAt(f.mesh, f.arm, reach, 1.23, reach);
     }
   }
 }

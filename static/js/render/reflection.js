@@ -11,7 +11,8 @@
 import * as THREE from "three";
 import { lighting } from "./atmosphere.js";
 import { macroTexture } from "./textures.js";
-import { cullForPass } from "./pass-culling.js";
+import { SHADOW_ONLY_LAYER } from "./lod.js";
+import { cullForPass, restoreCulled } from "./pass-culling.js";
 
 export const reflection = {
   texture: { value: null },
@@ -64,6 +65,8 @@ export class GroundReflection {
     this._clip = new THREE.Vector4();
     this._q = new THREE.Vector4();
     this._culled = [];
+    this._layerMasks = [];
+    this._instanceCamera = new THREE.PerspectiveCamera();
     this.cullDistance = Infinity;
   }
 
@@ -144,23 +147,46 @@ export class GroundReflection {
     const prevTarget = r.getRenderTarget(),
       prevFace = r.getActiveCubeFace?.(),
       prevMip = r.getActiveMipmapLevel?.();
-    // A zero-strength shader branch still leaves its sampler bound. WebGL rejects drawing into
-    // an attached texture that is also bound as input, so unbind it for the entire mirror pass.
-    reflection.texture.value = null;
-    // The oblique near plane below rewrites the projection's depth row, so a nearer far plane
-    // could not cull anything: hide what lies wholly beyond the fog's reach for this pass instead.
     this.cullDistance = mirrorFar(this.scene.fog?.density, cam.far);
     // Half a texel of the mirror target, as an angle: anything narrower cannot show in it.
     const texel = THREE.MathUtils.degToRad(cam.fov) / Math.max(1, this.rt.height);
-    const culled = this.cullBeyond(m.position, this.cullDistance, texel * 0.5);
+    // Normally WebGLRenderer does this just inside render(). Move it ahead
+    // of the cull so the first frame after a seek sees this frame's actors.
+    const autoUpdate = this.scene.matrixWorldAutoUpdate;
+    if (autoUpdate) this.scene.updateMatrixWorld();
     try {
+      this.scene.matrixWorldAutoUpdate = false;
+      // WebGL rejects an attached texture that is also bound as a sampler.
+      reflection.texture.value = null;
+      // Keep the oblique clip for drawing, and a second frustum for culling
+      // individual instances inside a batch that straddles the fog limit.
+      // Copy projection inputs only. Camera.copy would also clone userData.
+      if (this.cullDistance < cam.far && !cam.reversedDepth) {
+        const bounds = this._instanceCamera;
+        bounds.fov = cam.fov;
+        bounds.aspect = cam.aspect;
+        bounds.zoom = cam.zoom;
+        bounds.view = cam.view;
+        bounds.filmGauge = cam.filmGauge;
+        bounds.filmOffset = cam.filmOffset;
+        bounds.coordinateSystem = cam.coordinateSystem;
+        bounds.matrixWorld.copy(m.matrixWorld);
+        bounds.matrixWorldInverse.copy(m.matrixWorldInverse);
+        bounds.near = Math.min(cam.near, 0.01);
+        bounds.far = this.cullDistance;
+        bounds.updateProjectionMatrix();
+        m.instanceCamera = bounds;
+      }
+      this.cullBeyond(m.position, this.cullDistance, texel * 0.5, m.getWorldDirection(this._v), this._layerMasks);
       r.setRenderTarget(this.rt);
       r.clear();
       r.render(this.scene, m);
     } finally {
+      m.instanceCamera = null;
+      this._instanceCamera.view = null;
+      restoreCulled(this._culled, this._layerMasks);
+      this.scene.matrixWorldAutoUpdate = autoUpdate;
       r.setRenderTarget(prevTarget, prevFace, prevMip);
-      for (const object of culled) object.visible = true;
-      culled.length = 0;
     }
     reflection.matrix.value.copy(this._textureMatrix);
     reflection.texture.value = this.rt.texture;
@@ -170,13 +196,25 @@ export class GroundReflection {
 
   // Meshes whose bounds lie entirely farther than `distance` from `position`, or that subtend less
   // than `minAngle` (radians of bounding radius per meter of distance: too small to cover a texel
-  // of the mirror), hidden until the caller shows them again. Bounds come from last frame's world
-  // matrices, which only matters for something moving at the edge. Objects that skip frustum
-  // culling (the sky) stay.
-  cullBeyond(position, distance, minAngle = 0) {
+  // of the mirror), hidden until the caller shows them again. A forward axis
+  // measures view depth instead of radial distance. The sky always stays.
+  cullBeyond(position, distance, minAngle = 0, forward = null, masks = null) {
     const culled = this._culled;
     if (!(distance < this.camera.far) && !(minAngle > 0)) return culled;
-    return cullForPass(this.scene, { position, distance, minAngle, layers: this.mirror.layers }, culled);
+    return cullForPass(
+      this.scene,
+      {
+        position,
+        forward,
+        distance,
+        minAngle,
+        layers: this.mirror.layers,
+        fogLimited: true,
+        masks,
+        shadowLayer: SHADOW_ONLY_LAYER,
+      },
+      culled,
+    );
   }
 
   // Rain rings the puddles; fog and melting snow leave the road wet but still.
@@ -220,7 +258,14 @@ export function wetReflective(material, gloss = 1) {
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
-        vec4 reflWorld = modelMatrix * vec4( transformed, 1.0 );
+        vec4 reflWorld = vec4( transformed, 1.0 );
+        #ifdef USE_BATCHING
+          reflWorld = batchingMatrix * reflWorld;
+        #endif
+        #ifdef USE_INSTANCING
+          reflWorld = instanceMatrix * reflWorld;
+        #endif
+        reflWorld = modelMatrix * reflWorld;
         vReflUv = reflMatrix * reflWorld;
         vGroundXZ = reflWorld.xz;`,
       );

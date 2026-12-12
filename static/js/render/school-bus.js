@@ -363,7 +363,7 @@ export function warningWash(lights, t) {
 }
 const WASH = { amber: 0xffa21a, red: 0xff2414 };
 
-export function syncSchoolBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncSchoolBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData,
@@ -393,7 +393,7 @@ export function syncSchoolBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
   const blink = flashPhase(t, 0.8) < 0.45 / 0.8;
   for (const m of u.blinkers.left) m.visible = blink && vehicle.signal === "left";
   for (const m of u.blinkers.right) m.visible = blink && vehicle.signal === "right";
-  syncBrakeMaterial(u, vehicle.v, dt, lightsOn);
+  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
 }
 
 export const view = {

@@ -1,0 +1,1076 @@
+{
+  "description": "High on the frozen dry crossing, 10.5 s, afternoon. World yaw from -5 to +5 degrees in 48 frames. Dither and exposure fixed. Checked alpha 255 at every pixel. Uncompressed luma delta after bilinear reprojection of each previous frame. over20 counts absolute differences above 20. outside20 counts pixels more than 20 beyond the four neighbouring values. Last row returns directly to the first heading.",
+  "rectangles": {
+    "leaves": [
+      672,
+      8,
+      846,
+      172
+    ],
+    "wires": [
+      590,
+      6,
+      702,
+      165
+    ],
+    "sky": [
+      384,
+      6,
+      530,
+      132
+    ]
+  },
+  "browser": "159.0.8154.6",
+  "size": [
+    1080,
+    675
+  ],
+  "state": {
+    "x": -793.4874026065932,
+    "y": 3.3446871461546683,
+    "psi": 3.1122558263242994,
+    "speed": 2.694046279328735,
+    "ax": -0.25710035399786363,
+    "t": 10.500000000000101,
+    "ped": [
+      -806.8567901785073,
+      -0.4867842469372836,
+      14.56797267360608
+    ],
+    "chosen": "keep_lane_hold",
+    "collisions": 0
+  },
+  "frames": [
+    {
+      "yaw": -5
+    },
+    {
+      "yaw": -4.787234042553192,
+      "leaves": {
+        "pixels": 26400,
+        "residual": 5.801,
+        "over20": 1949,
+        "outside20": 372
+      },
+      "wires": {
+        "pixels": 17258,
+        "residual": 2.84,
+        "over20": 786,
+        "outside20": 112
+      },
+      "sky": {
+        "pixels": 19212,
+        "residual": 0.332,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -4.574468085106383,
+      "leaves": {
+        "pixels": 26501,
+        "residual": 5.769,
+        "over20": 1934,
+        "outside20": 308
+      },
+      "wires": {
+        "pixels": 17251,
+        "residual": 2.768,
+        "over20": 718,
+        "outside20": 104
+      },
+      "sky": {
+        "pixels": 19173,
+        "residual": 0.332,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -4.361702127659575,
+      "leaves": {
+        "pixels": 26571,
+        "residual": 5.793,
+        "over20": 1931,
+        "outside20": 337
+      },
+      "wires": {
+        "pixels": 17288,
+        "residual": 2.858,
+        "over20": 795,
+        "outside20": 109
+      },
+      "sky": {
+        "pixels": 19136,
+        "residual": 0.325,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -4.148936170212766,
+      "leaves": {
+        "pixels": 26650,
+        "residual": 5.748,
+        "over20": 1917,
+        "outside20": 338
+      },
+      "wires": {
+        "pixels": 17290,
+        "residual": 2.631,
+        "over20": 691,
+        "outside20": 87
+      },
+      "sky": {
+        "pixels": 19099,
+        "residual": 0.322,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -3.9361702127659575,
+      "leaves": {
+        "pixels": 26722,
+        "residual": 5.76,
+        "over20": 1946,
+        "outside20": 328
+      },
+      "wires": {
+        "pixels": 17309,
+        "residual": 2.796,
+        "over20": 745,
+        "outside20": 112
+      },
+      "sky": {
+        "pixels": 19062,
+        "residual": 0.322,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -3.723404255319149,
+      "leaves": {
+        "pixels": 26814,
+        "residual": 5.723,
+        "over20": 1923,
+        "outside20": 350
+      },
+      "wires": {
+        "pixels": 17332,
+        "residual": 2.83,
+        "over20": 772,
+        "outside20": 104
+      },
+      "sky": {
+        "pixels": 19019,
+        "residual": 0.322,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -3.5106382978723403,
+      "leaves": {
+        "pixels": 26906,
+        "residual": 5.621,
+        "over20": 1911,
+        "outside20": 335
+      },
+      "wires": {
+        "pixels": 17367,
+        "residual": 2.724,
+        "over20": 743,
+        "outside20": 100
+      },
+      "sky": {
+        "pixels": 18970,
+        "residual": 0.32,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -3.297872340425532,
+      "leaves": {
+        "pixels": 26968,
+        "residual": 5.76,
+        "over20": 2012,
+        "outside20": 322
+      },
+      "wires": {
+        "pixels": 17376,
+        "residual": 2.755,
+        "over20": 725,
+        "outside20": 113
+      },
+      "sky": {
+        "pixels": 18926,
+        "residual": 0.32,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -3.085106382978723,
+      "leaves": {
+        "pixels": 27070,
+        "residual": 5.799,
+        "over20": 1987,
+        "outside20": 363
+      },
+      "wires": {
+        "pixels": 17399,
+        "residual": 2.814,
+        "over20": 776,
+        "outside20": 107
+      },
+      "sky": {
+        "pixels": 18891,
+        "residual": 0.322,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -2.872340425531915,
+      "leaves": {
+        "pixels": 27162,
+        "residual": 5.874,
+        "over20": 2048,
+        "outside20": 371
+      },
+      "wires": {
+        "pixels": 17424,
+        "residual": 2.727,
+        "over20": 767,
+        "outside20": 79
+      },
+      "sky": {
+        "pixels": 18851,
+        "residual": 0.322,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -2.6595744680851063,
+      "leaves": {
+        "pixels": 27261,
+        "residual": 5.967,
+        "over20": 2096,
+        "outside20": 387
+      },
+      "wires": {
+        "pixels": 17456,
+        "residual": 2.817,
+        "over20": 758,
+        "outside20": 118
+      },
+      "sky": {
+        "pixels": 18826,
+        "residual": 0.324,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -2.4468085106382977,
+      "leaves": {
+        "pixels": 27329,
+        "residual": 5.873,
+        "over20": 2042,
+        "outside20": 387
+      },
+      "wires": {
+        "pixels": 17462,
+        "residual": 2.873,
+        "over20": 796,
+        "outside20": 105
+      },
+      "sky": {
+        "pixels": 18787,
+        "residual": 0.321,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -2.234042553191489,
+      "leaves": {
+        "pixels": 27470,
+        "residual": 5.862,
+        "over20": 2048,
+        "outside20": 363
+      },
+      "wires": {
+        "pixels": 17533,
+        "residual": 2.792,
+        "over20": 770,
+        "outside20": 90
+      },
+      "sky": {
+        "pixels": 18746,
+        "residual": 0.323,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -2.021276595744681,
+      "leaves": {
+        "pixels": 27524,
+        "residual": 5.879,
+        "over20": 2057,
+        "outside20": 388
+      },
+      "wires": {
+        "pixels": 17503,
+        "residual": 2.826,
+        "over20": 766,
+        "outside20": 114
+      },
+      "sky": {
+        "pixels": 18680,
+        "residual": 0.32,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -1.8085106382978724,
+      "leaves": {
+        "pixels": 27670,
+        "residual": 5.823,
+        "over20": 2068,
+        "outside20": 397
+      },
+      "wires": {
+        "pixels": 17540,
+        "residual": 2.848,
+        "over20": 812,
+        "outside20": 102
+      },
+      "sky": {
+        "pixels": 18690,
+        "residual": 0.319,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -1.5957446808510638,
+      "leaves": {
+        "pixels": 27725,
+        "residual": 5.593,
+        "over20": 1937,
+        "outside20": 294
+      },
+      "wires": {
+        "pixels": 17560,
+        "residual": 2.829,
+        "over20": 801,
+        "outside20": 99
+      },
+      "sky": {
+        "pixels": 18601,
+        "residual": 0.321,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -1.3829787234042552,
+      "leaves": {
+        "pixels": 27837,
+        "residual": 5.883,
+        "over20": 2055,
+        "outside20": 424
+      },
+      "wires": {
+        "pixels": 17611,
+        "residual": 2.841,
+        "over20": 774,
+        "outside20": 109
+      },
+      "sky": {
+        "pixels": 18602,
+        "residual": 0.323,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -1.1702127659574466,
+      "leaves": {
+        "pixels": 27959,
+        "residual": 5.866,
+        "over20": 2104,
+        "outside20": 418
+      },
+      "wires": {
+        "pixels": 17553,
+        "residual": 2.911,
+        "over20": 811,
+        "outside20": 117
+      },
+      "sky": {
+        "pixels": 18580,
+        "residual": 0.321,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -0.957446808510638,
+      "leaves": {
+        "pixels": 28048,
+        "residual": 5.757,
+        "over20": 2044,
+        "outside20": 375
+      },
+      "wires": {
+        "pixels": 17724,
+        "residual": 2.895,
+        "over20": 795,
+        "outside20": 101
+      },
+      "sky": {
+        "pixels": 18466,
+        "residual": 0.318,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -0.7446808510638299,
+      "leaves": {
+        "pixels": 28192,
+        "residual": 5.884,
+        "over20": 2083,
+        "outside20": 395
+      },
+      "wires": {
+        "pixels": 17584,
+        "residual": 2.889,
+        "over20": 789,
+        "outside20": 101
+      },
+      "sky": {
+        "pixels": 18590,
+        "residual": 0.317,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -0.5319148936170217,
+      "leaves": {
+        "pixels": 28200,
+        "residual": 5.752,
+        "over20": 2038,
+        "outside20": 387
+      },
+      "wires": {
+        "pixels": 17778,
+        "residual": 2.82,
+        "over20": 777,
+        "outside20": 96
+      },
+      "sky": {
+        "pixels": 18426,
+        "residual": 0.314,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -0.31914893617021267,
+      "leaves": {
+        "pixels": 28450,
+        "residual": 5.814,
+        "over20": 2072,
+        "outside20": 420
+      },
+      "wires": {
+        "pixels": 17808,
+        "residual": 2.835,
+        "over20": 765,
+        "outside20": 114
+      },
+      "sky": {
+        "pixels": 18396,
+        "residual": 0.313,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -0.10638297872340452,
+      "leaves": {
+        "pixels": 28536,
+        "residual": 5.85,
+        "over20": 2077,
+        "outside20": 417
+      },
+      "wires": {
+        "pixels": 17808,
+        "residual": 3.023,
+        "over20": 829,
+        "outside20": 126
+      },
+      "sky": {
+        "pixels": 18396,
+        "residual": 0.313,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 0.10638297872340452,
+      "leaves": {
+        "pixels": 28536,
+        "residual": 5.763,
+        "over20": 2028,
+        "outside20": 402
+      },
+      "wires": {
+        "pixels": 17808,
+        "residual": 2.951,
+        "over20": 824,
+        "outside20": 114
+      },
+      "sky": {
+        "pixels": 18396,
+        "residual": 0.312,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 0.31914893617021267,
+      "leaves": {
+        "pixels": 28627,
+        "residual": 5.675,
+        "over20": 2031,
+        "outside20": 404
+      },
+      "wires": {
+        "pixels": 17808,
+        "residual": 3.001,
+        "over20": 833,
+        "outside20": 102
+      },
+      "sky": {
+        "pixels": 18396,
+        "residual": 0.314,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 0.5319148936170217,
+      "leaves": {
+        "pixels": 28875,
+        "residual": 5.844,
+        "over20": 2091,
+        "outside20": 424
+      },
+      "wires": {
+        "pixels": 17844,
+        "residual": 2.954,
+        "over20": 820,
+        "outside20": 114
+      },
+      "sky": {
+        "pixels": 18372,
+        "residual": 0.311,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 0.7446808510638299,
+      "leaves": {
+        "pixels": 28859,
+        "residual": 5.816,
+        "over20": 2082,
+        "outside20": 408
+      },
+      "wires": {
+        "pixels": 18041,
+        "residual": 2.955,
+        "over20": 848,
+        "outside20": 103
+      },
+      "sky": {
+        "pixels": 18211,
+        "residual": 0.311,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 0.957446808510638,
+      "leaves": {
+        "pixels": 29028,
+        "residual": 5.707,
+        "over20": 2061,
+        "outside20": 412
+      },
+      "wires": {
+        "pixels": 17928,
+        "residual": 2.987,
+        "over20": 832,
+        "outside20": 107
+      },
+      "sky": {
+        "pixels": 18326,
+        "residual": 0.311,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 1.170212765957447,
+      "leaves": {
+        "pixels": 29089,
+        "residual": 5.722,
+        "over20": 2049,
+        "outside20": 415
+      },
+      "wires": {
+        "pixels": 18064,
+        "residual": 2.903,
+        "over20": 785,
+        "outside20": 118
+      },
+      "sky": {
+        "pixels": 18212,
+        "residual": 0.308,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 1.3829787234042552,
+      "leaves": {
+        "pixels": 29263,
+        "residual": 5.813,
+        "over20": 2131,
+        "outside20": 452
+      },
+      "wires": {
+        "pixels": 18066,
+        "residual": 2.924,
+        "over20": 827,
+        "outside20": 124
+      },
+      "sky": {
+        "pixels": 18247,
+        "residual": 0.308,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 1.5957446808510642,
+      "leaves": {
+        "pixels": 29390,
+        "residual": 5.653,
+        "over20": 2080,
+        "outside20": 416
+      },
+      "wires": {
+        "pixels": 18065,
+        "residual": 2.894,
+        "over20": 815,
+        "outside20": 93
+      },
+      "sky": {
+        "pixels": 18211,
+        "residual": 0.307,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 1.8085106382978724,
+      "leaves": {
+        "pixels": 29575,
+        "residual": 5.643,
+        "over20": 2076,
+        "outside20": 422
+      },
+      "wires": {
+        "pixels": 18157,
+        "residual": 2.946,
+        "over20": 830,
+        "outside20": 130
+      },
+      "sky": {
+        "pixels": 18202,
+        "residual": 0.306,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 2.0212765957446805,
+      "leaves": {
+        "pixels": 29686,
+        "residual": 5.544,
+        "over20": 2084,
+        "outside20": 414
+      },
+      "wires": {
+        "pixels": 18124,
+        "residual": 2.975,
+        "over20": 864,
+        "outside20": 105
+      },
+      "sky": {
+        "pixels": 18152,
+        "residual": 0.305,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 2.2340425531914896,
+      "leaves": {
+        "pixels": 29845,
+        "residual": 5.536,
+        "over20": 2084,
+        "outside20": 429
+      },
+      "wires": {
+        "pixels": 18219,
+        "residual": 2.978,
+        "over20": 831,
+        "outside20": 111
+      },
+      "sky": {
+        "pixels": 18189,
+        "residual": 0.304,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 2.4468085106382977,
+      "leaves": {
+        "pixels": 29968,
+        "residual": 5.581,
+        "over20": 2130,
+        "outside20": 413
+      },
+      "wires": {
+        "pixels": 18248,
+        "residual": 2.991,
+        "over20": 869,
+        "outside20": 135
+      },
+      "sky": {
+        "pixels": 18112,
+        "residual": 0.301,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 2.659574468085107,
+      "leaves": {
+        "pixels": 30110,
+        "residual": 5.622,
+        "over20": 2138,
+        "outside20": 427
+      },
+      "wires": {
+        "pixels": 18293,
+        "residual": 2.934,
+        "over20": 862,
+        "outside20": 119
+      },
+      "sky": {
+        "pixels": 18126,
+        "residual": 0.302,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 2.872340425531915,
+      "leaves": {
+        "pixels": 30258,
+        "residual": 5.682,
+        "over20": 2145,
+        "outside20": 490
+      },
+      "wires": {
+        "pixels": 18351,
+        "residual": 2.987,
+        "over20": 879,
+        "outside20": 116
+      },
+      "sky": {
+        "pixels": 18091,
+        "residual": 0.303,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 3.085106382978724,
+      "leaves": {
+        "pixels": 30387,
+        "residual": 5.646,
+        "over20": 2151,
+        "outside20": 405
+      },
+      "wires": {
+        "pixels": 18411,
+        "residual": 3.052,
+        "over20": 876,
+        "outside20": 125
+      },
+      "sky": {
+        "pixels": 18070,
+        "residual": 0.305,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 3.2978723404255312,
+      "leaves": {
+        "pixels": 30533,
+        "residual": 5.592,
+        "over20": 2135,
+        "outside20": 452
+      },
+      "wires": {
+        "pixels": 18436,
+        "residual": 2.976,
+        "over20": 872,
+        "outside20": 108
+      },
+      "sky": {
+        "pixels": 18066,
+        "residual": 0.304,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 3.5106382978723403,
+      "leaves": {
+        "pixels": 30644,
+        "residual": 5.721,
+        "over20": 2213,
+        "outside20": 473
+      },
+      "wires": {
+        "pixels": 18496,
+        "residual": 2.966,
+        "over20": 865,
+        "outside20": 125
+      },
+      "sky": {
+        "pixels": 18048,
+        "residual": 0.3,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 3.7234042553191493,
+      "leaves": {
+        "pixels": 30809,
+        "residual": 5.56,
+        "over20": 2139,
+        "outside20": 446
+      },
+      "wires": {
+        "pixels": 18549,
+        "residual": 3.086,
+        "over20": 903,
+        "outside20": 155
+      },
+      "sky": {
+        "pixels": 18042,
+        "residual": 0.301,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 3.9361702127659566,
+      "leaves": {
+        "pixels": 30932,
+        "residual": 5.488,
+        "over20": 2133,
+        "outside20": 428
+      },
+      "wires": {
+        "pixels": 18578,
+        "residual": 2.955,
+        "over20": 884,
+        "outside20": 122
+      },
+      "sky": {
+        "pixels": 18023,
+        "residual": 0.303,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 4.148936170212766,
+      "leaves": {
+        "pixels": 31070,
+        "residual": 5.54,
+        "over20": 2163,
+        "outside20": 490
+      },
+      "wires": {
+        "pixels": 18666,
+        "residual": 2.943,
+        "over20": 844,
+        "outside20": 131
+      },
+      "sky": {
+        "pixels": 18014,
+        "residual": 0.298,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 4.361702127659575,
+      "leaves": {
+        "pixels": 31158,
+        "residual": 5.402,
+        "over20": 2131,
+        "outside20": 396
+      },
+      "wires": {
+        "pixels": 18692,
+        "residual": 3.016,
+        "over20": 887,
+        "outside20": 155
+      },
+      "sky": {
+        "pixels": 18002,
+        "residual": 0.3,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 4.574468085106384,
+      "leaves": {
+        "pixels": 31258,
+        "residual": 5.518,
+        "over20": 2134,
+        "outside20": 460
+      },
+      "wires": {
+        "pixels": 18767,
+        "residual": 2.992,
+        "over20": 891,
+        "outside20": 133
+      },
+      "sky": {
+        "pixels": 17981,
+        "residual": 0.299,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 4.787234042553191,
+      "leaves": {
+        "pixels": 31380,
+        "residual": 5.447,
+        "over20": 2175,
+        "outside20": 467
+      },
+      "wires": {
+        "pixels": 18816,
+        "residual": 2.955,
+        "over20": 883,
+        "outside20": 136
+      },
+      "sky": {
+        "pixels": 17989,
+        "residual": 0.299,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": 5,
+      "leaves": {
+        "pixels": 31477,
+        "residual": 5.479,
+        "over20": 2182,
+        "outside20": 437
+      },
+      "wires": {
+        "pixels": 18840,
+        "residual": 3.004,
+        "over20": 930,
+        "outside20": 144
+      },
+      "sky": {
+        "pixels": 17972,
+        "residual": 0.3,
+        "over20": 0,
+        "outside20": 0
+      }
+    },
+    {
+      "yaw": -5,
+      "leaves": {
+        "pixels": 26043,
+        "residual": 6.772,
+        "over20": 1827,
+        "outside20": 347
+      },
+      "wires": {
+        "pixels": 17199,
+        "residual": 4.513,
+        "over20": 721,
+        "outside20": 111
+      },
+      "sky": {
+        "pixels": 19296,
+        "residual": 2.782,
+        "over20": 0,
+        "outside20": 0
+      },
+      "returnToFirst": {
+        "changes": 0,
+        "maximum": 0,
+        "rows": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

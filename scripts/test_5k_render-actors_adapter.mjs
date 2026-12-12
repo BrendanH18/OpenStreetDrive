@@ -7,7 +7,9 @@ const THREE = await import("three");
 const { mountActorViews, mountFeatureScenery, mountFeatureViews, replayActorPose } = await import(
   "../static/js/render/feature-views.js"
 );
-const { createCarMesh, addHeadlights } = await import("../static/js/render/cars.js");
+const { createCarMesh, addHeadlights, createDoorMesh, parkedSteer } = await import("../static/js/render/cars.js");
+const { setMultiDraw } = await import("../static/js/render/batching.js");
+const { SOLE } = await import("../static/js/render/walk-cycle.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
 
 const pose = (id, values = {}) => ({ id, x: 22, y: -3, psi: 0, v: 4, delta: 0.1, spec: CAR, ...values });
@@ -255,6 +257,72 @@ test("mixed traffic, parked features, pedestrians and replay go through the brow
   if (process.argv.includes("--scene-digest")) console.log(frames.join("\n"));
 });
 
+test("paddles stay in the hand and the raised crossing sign faces traffic through a turn and seek", () => {
+  const { view, world, fleet } = sample();
+  const post = { id: "guard-1", heading: 1.27 };
+  world.crossingGuards = { posts: [post] };
+  const guard = world.crowd.list[2];
+  guard.crossingGuard = post.id;
+  const actors = mountActorViews(view, world, fleet);
+  const heading = new THREE.Vector3(Math.cos(post.heading), 0, -Math.sin(post.heading));
+  const held = (pole, arm) => {
+    const palm = arm.elbow.localToWorld(new THREE.Vector3(0, -0.28, 0));
+    const reach = pole.worldToLocal(palm);
+    assert.ok(Math.hypot(reach.x, reach.z) < 0.001 && reach.y > 0 && reach.y < 1.55, "hand on shaft");
+  };
+  actors.sync();
+  for (const [state, turn, seek] of [
+    ["down", 0, false],
+    ["up", 1.5, false],
+    ["up", -1.5, true],
+    ["down", 1.5, true],
+    ["down", -1.5, true],
+  ]) {
+    guard.paddle = state;
+    guard.psi = post.heading + Math.PI + turn;
+    world.t += 0.075;
+    if (seek) actors.restore();
+    actors.updatePeople(1, null, 0, "rain");
+    const mesh = actors.people.get(guard.id);
+    const { guardSign, guardArm, umbrellaStart } = mesh.userData;
+    assert.equal(mesh.geometry.drawRange.count, umbrellaStart, "the paddle takes the umbrella hand");
+    held(guardSign, guardArm);
+    const normal = new THREE.Vector3(1, 0, 0).applyQuaternion(guardSign.getWorldQuaternion(new THREE.Quaternion()));
+    const alignment = Math.abs(normal.dot(heading));
+    assert.ok(state === "up" ? alignment > 0.999 : alignment < 0.02, `${state} face alignment ${alignment}`);
+  }
+  // The face changes immediately. The arm takes 300 ms, even on a seek
+  // between checkpoints and when restoring a different post object.
+  const mesh = actors.people.get(guard.id);
+  const { guardSign, guardArm } = mesh.userData;
+  for (const [state, phase] of [
+    ["up", "out"],
+    ["down", "idle"],
+  ]) {
+    guard.paddle = state;
+    world.crossingGuards.posts = [{ ...post, phase, t: 0 }];
+    const next = { world: { t: world.t + 0.5, crowd: { list: [guard] } } };
+    for (const fraction of [0, 0.25, 0.5, 0.75, 1, 0.5, 0]) {
+      if (fraction === 0.5) actors.restore();
+      actors.updatePeople(1, next, 0.6 * fraction, "snow");
+      const s = THREE.MathUtils.smoothstep(fraction, 0, 1);
+      assert.ok(Math.abs(guardSign.position.y - (0.05 + 0.45 * (state === "up" ? s : 1 - s))) < 1e-6);
+      held(guardSign, guardArm);
+      const normal = new THREE.Vector3(1, 0, 0).applyQuaternion(guardSign.getWorldQuaternion(new THREE.Quaternion()));
+      assert.ok(state === "up" ? Math.abs(normal.dot(heading)) > 0.98 : Math.abs(normal.dot(heading)) < 0.02);
+    }
+  }
+  world.crossingGuards.posts = [];
+  guard.paddle = "up";
+  actors.updatePeople(1, null, 0);
+  assert.equal(guardSign.rotation.y, 0, "without an assigned post, face where the guard faces");
+  assert.equal(guardSign.position.y, 0.5);
+  held(guardSign, guardArm);
+  actors.updateVehicles(0.1, 1, 1, null, 0);
+  const { flaggers } = view.scene.getObjectByName("work-zone-work").userData.workZone;
+  for (const { pole, arm } of Object.values(flaggers)) held(pole, arm);
+});
+
 test("checkpoint motion preserves lights, door latches, and other discrete state", () => {
   const old = pose("bus", { kind: "bus", doors: false, signal: "left" });
   const next = pose("bus", { kind: "bus", doors: true, signal: "right", x: old.x + 6, psi: 0.4 });
@@ -264,9 +332,35 @@ test("checkpoint motion preserves lights, door latches, and other discrete state
   assert.equal(between.doors, false);
   assert.equal(between.signal, "left");
   assert.equal(next.doors, true);
+  const waiting = { ...old, pull: Object.freeze({ wait: 1 }) };
+  const ready = { ...next, pull: Object.freeze({ wait: 0.5 }) };
+  assert.equal(replayActorPose(waiting, ready, 0.5).pull.wait, 0.75);
+  assert.equal(waiting.pull.wait, 1);
   assert.equal(replayActorPose(old, { ...next, x: 113 }, 0.5) === old, true);
   assert.equal(replayActorPose(old, { ...next, kind: "bike" }, 0.5) === old, true);
   assert.equal(replayActorPose(old, null, 0.5) === old, true);
+});
+
+test("braking traffic keeps its lamps through a seek, playback and the last checkpoint", () => {
+  const { view, world } = sample();
+  const saved = pose("slowing", { x: 29, style: 0, ax: -2 });
+  const fleet = { vehicles: [saved] };
+  const actors = mountActorViews(view, world, fleet);
+  const next = { world: { t: world.t + 0.5 }, fleet: { vehicles: [{ ...saved, x: 31, v: 3, ax: 0 }] } };
+  actors.sync();
+  actors.restore();
+  actors.updateVehicles(0, 1, 1, next, 0);
+  const car = view.scene.children.find((node) => node.name === "car-sedan" && node.position.x === saved.x);
+  assert.equal(car.userData.brakeLevel, 1);
+  assert.ok(car.userData.pivot.rotation.z < 0);
+  actors.updateVehicles(0.1, 1, 1, next, 0.2);
+  assert.equal(car.userData.brakeLevel, 1);
+  actors.restore();
+  actors.updateVehicles(0, 1, 1, null, 0, null, true);
+  assert.equal(car.userData.brakeLevel, 1);
+  Object.assign(saved, next.fleet.vehicles[0]);
+  actors.updateVehicles(0.1, 1, 1, null, 0, null, true);
+  assert.equal(car.userData.brakeLevel, 0, "coasting with a lower saved speed does not count as braking");
 });
 
 test("moving car batches follow the animated parts and release draws as cars leave", () => {
@@ -346,16 +440,33 @@ test("moving car batches follow the animated parts and release draws as cars lea
   assert.equal(batchFor(wheel), undefined);
 });
 
+function parkedBody(view, original) {
+  const { lod, index } = view.scene.children.find((node) => node.userData.instances).userData.instances.get(original);
+  return () => {
+    const slot = lod.full.slots[index];
+    if (slot < 0) {
+      assert.ok(
+        lod.children.every((group) => group.slots[index] === -1),
+        "the bay has no remaining parts",
+      );
+      return null;
+    }
+    const mesh = lod.full.children[0],
+      matrix = new THREE.Matrix4();
+    assert.ok(slot < mesh.count);
+    mesh.getMatrixAt(slot, matrix);
+    return matrix.elements[12];
+  };
+}
+
 test("moving, parking again and reinstating an earlier bay preserve one drawing", () => {
   const { view, world, fleet } = sample();
   const original = world.parked.list[0];
   Object.freeze(original);
   const actors = mountActorViews(view, world, fleet);
   assert.equal(world.parked.added.length, world.parked.list.length);
-  const { mesh, i } = view.scene.children.find((node) => node.userData.instances).userData.instances.get(original)[0];
-  const m = new THREE.Matrix4();
-  mesh.getMatrixAt(i, m);
-  assert.equal(m.elements[12], original.x);
+  const body = parkedBody(view, original);
+  assert.equal(body(), original.x);
   world.parked.list.shift();
   world.parked.removed.push(original);
   const sameIdElsewhere = pose(original.id, { x: 65 });
@@ -363,8 +474,7 @@ test("moving, parking again and reinstating an earlier bay preserve one drawing"
   world.parked.added.push(sameIdElsewhere, sameIdElsewhere);
   world.parked.revision++;
   actors.sync();
-  mesh.getMatrixAt(i, m);
-  assert.equal(m.elements[0], 0);
+  assert.equal(body(), null);
   assert.equal(world.parked.added.at(-1) === sameIdElsewhere, true);
   assert.equal(world.parked.removed.length, 1);
   const at = () => view.scene.children.filter((node) => node.userData.style && node.position.x === 65);
@@ -379,32 +489,142 @@ test("moving, parking again and reinstating an earlier bay preserve one drawing"
   transient.addEventListener("dispose", () => retired++);
   actors.restore();
   actors.sync();
-  mesh.getMatrixAt(i, m);
-  assert.equal(m.elements[12], original.x);
+  assert.equal(body(), original.x);
   assert.equal(at().length, 0);
   assert.equal(retired, 1);
   assert.equal(world.parked.added.at(-1) === sameIdElsewhere, true);
   assert.equal(world.parked.removed.length, 2);
 });
 
+for (const multi of [false, true]) {
+  test(`a body stays with the car as it leaves the kerb, parks and rewinds (multi-draw ${multi})`, () => {
+    const { view, world, fleet } = sample();
+    const original = Object.freeze(pose("challenge_parked", { x: 12, v: 0, delta: 0, color: 0xd9b685, curb: "right" }));
+    const pull = Object.freeze(
+      pose("car_p1", { x: original.x, v: 0, delta: 0, color: original.color, pull: { wait: 2 } }),
+    );
+    const body = createCarMesh(original.color, original.id);
+    assert.notEqual(
+      body.userData.style,
+      createCarMesh(pull.color, pull.id).userData.style,
+      "the two IDs seed different bodies",
+    );
+    const { parked } = world;
+    parked.list = [original];
+    parked.activeDoors = [];
+    fleet.vehicles = [];
+    setMultiDraw(multi);
+    try {
+      const actors = mountActorViews(view, world, fleet);
+      const { lod, index } = view.scene.getObjectByName("Parked cars").userData.instances.get(original);
+      const bay = lod.objects[index];
+      const paint = multi ? bay.parts[0].levels[0] : lod.full.children[0].geometry;
+      assert.equal(paint === body.getObjectByName("bodywork").geometry, true);
+      const sync = (seek = false) => {
+        parked.revision++;
+        if (seek) actors.restore();
+        actors.sync();
+        actors.updateVehicles(0, 0, 1, null, 0, null, seek);
+      };
+      const at = (x) =>
+        view.scene.children.filter((m) => m.userData.style && m.position.x === x).map((m) => m.userData.style);
+      parked.list = [];
+      parked.removed.push(
+        { ...original, id: "old" },
+        original,
+        { ...original, id: "other", x: 20 },
+        { ...original, id: "wrong", color: 0xff0000 },
+      );
+      fleet.vehicles = [pull];
+      sync();
+      assert.ok(bay.hidden);
+      assert.deepEqual(at(12), [body.userData.style]);
+      const steeringAt = (x) =>
+        view.scene.children
+          .find((m) => m.userData.style && m.position.x === x)
+          .userData.wheels.filter((w) => w.steer)
+          .map((w) => w.pivot.rotation.y);
+      assert.deepEqual(steeringAt(12), [parkedSteer(original), parkedSteer(original)]);
+      const moving = pose(pull.id, { x: 15, color: original.color });
+      fleet.vehicles = [moving];
+      sync();
+      assert.deepEqual(at(15), [body.userData.style]);
+
+      fleet.vehicles = [];
+      const reparked = Object.freeze({ ...moving, x: 55, curb: "right", v: 0, delta: -0.24 });
+      parked.list = [reparked];
+      parked.activeDoors = [{ id: "door", owner: reparked, x: 56, y: -2, psi: -0.7 }];
+      const doorHeights = (root) =>
+        ["door-panel", "door-window"].map((name) => root.getObjectByName(name).geometry.parameters.height);
+      const expected = doorHeights(createDoorMesh(original));
+      assert.notDeepEqual(expected, doorHeights(createDoorMesh(reparked)), "the glass distinguishes these two bodies");
+      for (const seek of [false, true]) {
+        sync(seek);
+        assert.deepEqual(at(55), [body.userData.style]);
+        assert.deepEqual(steeringAt(55), [-0.24, -0.24]);
+        assert.deepEqual(doorHeights(view.scene), expected);
+      }
+      parked.activeDoors = [];
+      parked.list = [];
+      parked.removed.push(reparked);
+      for (const [wait, delta, angle] of [
+        [2, 0, -0.24],
+        [0.75, 0, -0.12],
+        [0.5, 0, 0],
+        [0.75, 0.14, 0.14],
+      ]) {
+        fleet.vehicles = [Object.freeze(pose("car_p2", { x: 55, color: original.color, pull: { wait }, v: 0, delta }))];
+        sync();
+        assert.deepEqual(at(55), [body.userData.style], "a second departure follows the first seed");
+        assert.deepEqual(steeringAt(55), [angle, angle]);
+      }
+      fleet.vehicles = [];
+      sync();
+      fleet.vehicles = [pose("car_p2", { x: 55, color: original.color, pull: { wait: 0.75 }, v: 0, delta: 0 })];
+      sync(true);
+      assert.deepEqual(steeringAt(55), [-0.12, -0.12]);
+      fleet.vehicles = [];
+      parked.list = [{ ...original }];
+      parked.removed = [];
+      sync(true);
+      assert.equal(bay.hidden, false);
+      assert.deepEqual(at(55), []);
+      parked.list = [];
+      fleet.vehicles = [{ ...moving }];
+      sync(true);
+      assert.ok(bay.hidden);
+      assert.deepEqual(at(15), [body.userData.style], "a jump past the merge still uses the original body");
+      fleet.vehicles = [{ ...moving, color: 0xff0000 }];
+      sync(true);
+      assert.deepEqual(
+        at(15),
+        [createCarMesh(0xff0000, moving.id).userData.style],
+        "the same ID with a different paint gets its own seed",
+      );
+      fleet.vehicles = [{ ...moving, style: 7 }];
+      sync(true);
+      assert.deepEqual(at(15), ["pickup"], "an explicit body takes precedence");
+    } finally {
+      setMultiDraw(false);
+    }
+  });
+}
+
 test("parked cars reconcile only when the parked revision changes", () => {
   const { view, world, fleet } = sample();
   const original = world.parked.list[0];
   const actors = mountActorViews(view, world, fleet);
-  const { mesh, i } = view.scene.children.find((node) => node.userData.instances).userData.instances.get(original)[0];
-  const matrix = new THREE.Matrix4();
+  const body = parkedBody(view, original);
   const at = () => view.scene.children.filter((node) => node.userData.style && node.position.x === 65);
 
   world.parked.list[0] = pose(original.id, { x: 65 });
   actors.sync();
-  mesh.getMatrixAt(i, matrix);
-  assert.equal(matrix.elements[12], original.x);
+  assert.equal(body(), original.x);
   assert.equal(at().length, 0);
 
   world.parked.revision++;
   actors.sync();
-  mesh.getMatrixAt(i, matrix);
-  assert.equal(matrix.elements[0], 0);
+  assert.equal(body(), null);
   assert.equal(at().length, 1);
 });
 
@@ -468,6 +688,67 @@ test("feature badges retain their references to mounted visual state", () => {
   assert.equal(features.roadClosures.meshes.size, 0);
   assert.equal(features.ice.group.visible, false);
   assert.equal(features.puddles, null);
+});
+
+test("a walker keeps phase with the displayed feet live and between replay checkpoints", () => {
+  const { view, world, fleet } = sample();
+  const walker = { id: "walker", look: "ped_7", x: 0, y: 0, psi: 0, v: 1.3, phase: 0 };
+  world.crowd.list = [walker];
+  const actors = mountActorViews(view, world, fleet);
+  actors.capture();
+  walker.x = walker.phase = 0.4;
+  actors.updatePeople(0.5, null, 0, "dry");
+  const mesh = actors.people.get("walker");
+  const contacts = view.scene.getObjectByName("Pedestrian contact");
+  assert.ok(contacts.isInstancedMesh && contacts.count > 0 && !contacts.castShadow);
+  assert.equal(contacts.layers.mask, 2);
+  const sole = () => mesh.userData.legs.map(({ ankle }) => ankle.getWorldPosition(new THREE.Vector3()).toArray());
+  const halfway = sole();
+  assert.equal(mesh.position.x, 0.2);
+  assert.equal(walker.phase, 0.4, "live interpolation leaves simulation phase alone");
+  const next = { ...walker };
+  walker.x = walker.phase = 0;
+  actors.updatePeople(1, { world: { crowd: { list: [next] } } }, 0.5, "dry");
+  assert.deepEqual(sole(), halfway);
+  assert.equal(walker.phase, 0);
+  assert.equal(next.phase, 0.4);
+  walker.x = walker.phase = 0.2;
+  actors.updatePeople(1, null, 0, "dry");
+  assert.deepEqual(sole(), halfway, "matches the exact step");
+  walker.frozen = 1;
+  actors.updatePeople(1, null, 0, "dry");
+  assert.equal(contacts.count, 0, "no floating contacts under a fallen person");
+  world.crowd.list = Array.from({ length: 25 }, (_, i) => ({ ...walker, id: `walker-${i}`, frozen: 0, x: i, v: 0 }));
+  actors.updatePeople(1, null, 0, "dry");
+  const grown = view.scene.getObjectsByProperty("name", "Pedestrian contact");
+  assert.equal(grown.length, 1);
+  assert.equal(grown[0].count, 50);
+  // Compare the uploaded points with the soles before rendering the first frame and after a jump.
+  const checkSoles = () => {
+    let index = 0;
+    for (const walker of world.crowd.list) {
+      const person = actors.people.get(walker.id);
+      person.updateMatrixWorld(true);
+      for (const { ankle } of person.userData.legs) {
+        const matrix = new THREE.Matrix4();
+        grown[0].getMatrixAt(index++, matrix);
+        const point = new THREE.Vector3(0.05, -SOLE, 0).applyMatrix4(ankle.matrixWorld);
+        assert.ok(Math.hypot(point.x - matrix.elements[12], point.z - matrix.elements[14]) < 1e-5);
+      }
+    }
+    assert.equal(index, grown[0].count);
+  };
+  checkSoles();
+  for (const walker of world.crowd.list) {
+    walker.y = -8;
+    walker.psi = 1.5;
+  }
+  world.t += 2;
+  actors.updatePeople(1, null, 0, "dry");
+  checkSoles();
+  view.camera.position.x = 150;
+  actors.updatePeople(1, null, 0, "dry");
+  assert.equal(grown[0].visible, false);
 });
 
 test("unbatched feature poses follow their own scenario records", () => {

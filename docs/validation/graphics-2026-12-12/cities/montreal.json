@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -73.59,
+      45.516,
+      -73.574,
+      45.528
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 21,
+        "stucco": 618,
+        "brick": 52,
+        "render": 54,
+        "siding": 1598,
+        "shakes": 660
+      },
+      "rooftop": 1674,
+      "awnings": 1357,
+      "signs": 1357,
+      "balconies": 841,
+      "beacons": 0,
+      "solar": 233,
+      "lobbies": 41,
+      "skylights": 389,
+      "pairedEntrances": 1356,
+      "masonryWindows": 0,
+      "streetHouses": 3,
+      "gardenWalks": 1769
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3041,
+    "draw_and_read_ms": 11739,
+    "initial_frame": 14781,
+    "errors": 0
+  },
+  "street": {
+    "file": "montreal-street.jpg",
+    "name": "Avenue Henri-Julien",
+    "street_class": "residential",
+    "edge": "e330",
+    "idx": 0,
+    "station": 78,
+    "x": 336.98302719520797,
+    "y": -209.7560696639532,
+    "psi": 2.573226826383252,
+    "eye": [
+      343.72528081621226,
+      3.1,
+      214.06211380098367
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.054494492265617075,
+      0.47956316526576304,
+      0.029856522836371673,
+      0.8753045806330024
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 509,
+      "triangles": 2669181,
+      "passes": {
+        "shadow": {
+          "draws": 119,
+          "triangles": 1006148
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 374,
+          "triangles": 1663017
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 174222894,
+      "textures": 58601214,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 374601116
+    },
+    "rendered": {
+      "geometries": 373,
+      "textures": 305,
+      "programs": 181
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "montreal-feature.jpg",
+    "name": "Boulevard Saint-Laurent",
+    "street_class": "secondary",
+    "edge": "e163",
+    "idx": 0,
+    "station": 86,
+    "x": -232.30122004795084,
+    "y": -278.7778317637579,
+    "psi": 2.5776055085488694,
+    "eye": [
+      -225.54017632256006,
+      3.1,
+      283.05431252991997
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.05442899560396067,
+      0.48147835468913885,
+      0.02997575821743617,
+      0.8742525563718265
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 313,
+      "triangles": 1923134,
+      "passes": {
+        "shadow": {
+          "draws": 145,
+          "triangles": 1064252
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 152,
+          "triangles": 858866
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 174222894,
+      "textures": 58601214,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 374601116
+    },
+    "rendered": {
+      "geometries": 373,
+      "textures": 305,
+      "programs": 181
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

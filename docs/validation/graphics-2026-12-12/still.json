@@ -1,0 +1,47 @@
+{
+  "x": -793.4874026065932,
+  "y": 3.3446871461546683,
+  "psi": 3.1122558263242994,
+  "speed": 2.694046279328735,
+  "ax": -0.25710035399786363,
+  "t": 10.500000000000101,
+  "ped": [
+    -806.8567901785073,
+    -0.4867842469372836,
+    14.56797267360608
+  ],
+  "chosen": "keep_lane_hold",
+  "collisions": 0,
+  "chase": {
+    "eye": [
+      -785.4908449574305,
+      3.1,
+      -3.110026191547103
+    ],
+    "rot": [
+      -0.04457755429888002,
+      0.695312726074484,
+      0.04328860468872371,
+      0.7160161669373836
+    ],
+    "fov": 58,
+    "gl": 0
+  },
+  "hood": {
+    "eye": [
+      -795.7914107792582,
+      1.19,
+      -3.412298833700973
+    ],
+    "rot": [
+      -0.005439304151248321,
+      0.6966389240617382,
+      0.0052820279373433044,
+      0.7173818534318547
+    ],
+    "fov": 64,
+    "gl": 0
+  },
+  "source": "source.json",
+  "method": "One Watch hand-off for both revisions. Seed 116, Kitsilano on High, 1080 \u00d7 675. Advance 126 five-tick frames to 10.5 s, omitting GPU submissions. Pause, reset each camera and render with overlays off, ten seconds of exposure settling and a fresh shadow update. Capture the canvas alone. All listed values matched on both revisions."
+}

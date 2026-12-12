@@ -620,7 +620,10 @@ The extra cases use Chromium 159.0.8154.6 on the same software backend. The meas
 file records the exact URLs under `supplementary`, including the map, time, weather and
 driver. Open a fresh page for each at 1080 × 675, device pixel ratio 1. Hold animation
 frames at page load, wait for `window.__jev.advance` and use the application's manual
-clock. The following is the essential single-frame measurement, run in the page.
+clock. The original single-frame probe below used the pre-overhaul readout. With the
+updated counters, omit the shadow counter reset and compare `frame.passes` with
+`v.lastFrame.passes`. The [profiling guide](render-performance.md#reproduce-and-test)
+covers full-cycle comparisons.
 
 ```js
 const a = window.__jev;

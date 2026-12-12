@@ -14,7 +14,8 @@ export const BEAM_SLOTS = 8;
 export const LAMP_COLOR = 0xffe4bf; // 4000 K LED, a touch warm
 // Low and high beam: intensity at full darkness and reach (m). A beam meets the road at a grazing
 // angle, so the road (any upward-facing surface) takes at least GRAZE of the light it would take
-// head-on, as the driver sees a lit road ahead rather than a faint wash.
+// head-on. Soften only the foreground pool. Beyond 22 m the driving surface
+// receives the full original beam.
 export const BEAM = { low: { intensity: 300, range: 70 }, high: { intensity: 700, range: 125 } };
 export const GRAZE = 0.5;
 // Rain, snow and spray in a beam glow less than they would at the road's floor.
@@ -48,6 +49,9 @@ uniform vec4 nightLamps[ ${LAMP_SLOTS} ];
 uniform vec4 nightLampAims[ ${LAMP_SLOTS} ];
 uniform vec3 nightLampColor;
 uniform int nightBeamCount;
+#ifdef EGO_SPOTLIGHTS
+  uniform int nightEgoBeam;
+#endif
 uniform vec4 nightBeams[ ${BEAM_SLOTS} ];
 uniform vec4 nightBeamAims[ ${BEAM_SLOTS} ];
 uniform vec3 nightBeamColor;
@@ -128,7 +132,7 @@ export const NIGHT_LIGHT_FRAGMENT = `
 		}
 		for ( int i = 0; i < ${BEAM_SLOTS}; i ++ ) {
 			if ( i >= nightBeamCount ) break;
-			#ifdef FACADE_SPOTLIGHTS
+			#ifdef EGO_SPOTLIGHTS
 				if ( i == nightEgoBeam ) continue;
 			#endif
 			vec4 beam = nightBeams[ i ];
@@ -141,7 +145,9 @@ export const NIGHT_LIGHT_FRAGMENT = `
 			directLight.direction = nightView * toLamp;
 			float graze = max( dot( geometryNormal, directLight.direction ), 1e-3 );
 			float lift = mix( 1.0, max( graze, ${GRAZE} ) / graze, nightUp );
-			directLight.color = nightBeamColor * ( beam.w * lift * nightFalloff( d, aim.z, 1.6 ) * nightBeamShape( - toLamp, aim ) );
+			float nearPool = 1.0 - smoothstep( 5.0, 22.0, d );
+			float pool = nightFalloff( sqrt( d2 + 16.0 * nearPool ), aim.z, 1.6 ) * ( 1.0 - 0.32 * nearPool );
+			directLight.color = nightBeamColor * ( beam.w * lift * pool * nightBeamShape( - toLamp, aim ) );
 			directLight.visible = true;
 			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 		}
@@ -157,7 +163,7 @@ export function withoutPointLights(chunk) {
 }
 
 // Fill the beam slots from the headlights of nearby road vehicles, nearest the camera first (the
-// driven car's own real spot lights still light walls and people). Call begin, add for each
+// driven car's own real spots light paint, walls and people). Call begin, add for each
 // vehicle (the driven car too), then end.
 export class HeadlightBeams {
   constructor(uniforms = nightLights) {

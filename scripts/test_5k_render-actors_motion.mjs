@@ -57,6 +57,33 @@ test("brakes distinguish slowing in reverse from starting to reverse", () => {
   assert.equal(readBrakeLevel(state, 2, 0), 1);
 });
 
+test("a seek restores the driven car's lamps and load, and holding a checkpoint never pulses them", () => {
+  const mesh = createCarMesh();
+  addHeadlights(mesh);
+  const u = mesh.userData;
+  for (const [v, ax, lit] of [
+    [6, -3, true],
+    [6, 0, false],
+    [6, 1, false],
+    [-3, 2, true],
+    [-3, -1, false],
+    [0, 0, true],
+  ]) {
+    const saved = Object.freeze({ ...pose, v, ax, latAccel: 1.5 });
+    resetActorMotion(mesh);
+    syncCar(mesh, saved, 0, 5, 1, true);
+    assert.equal(Math.sign(u.pivot.rotation.z), Math.sign(ax));
+    assert.ok(u.pivot.rotation.x > 0);
+    for (const dt of [0, 1 / 60, 0.1, 0.25, 0]) {
+      syncCar(mesh, saved, dt, 5, 1, true);
+      assert.equal(u.brakeLevel, Number(lit));
+      assert.equal(u.stop.material.emissiveIntensity > 0, lit);
+    }
+  }
+  syncCar(mesh, { ...pose, v: 8 }, 0.1);
+  assert.equal(u.brakeLevel, 0, "a live frame uses speed again");
+});
+
 const models = [
   ["bus", () => createBusMesh(pose.id, "15 Downtown"), syncBus],
   ["school bus", () => createSchoolBusMesh(pose.id), syncSchoolBus],
@@ -93,6 +120,13 @@ for (const [name, create, sync] of models) {
       assert.equal(rear.pivot.rotation.y, 0);
       assert.ok(front.wheel.rotation.z < 0);
     }
+    resetActorMotion(a);
+    sync(a, { ...pose, ax: -2 }, 0, 0.5, 1, true);
+    assert.equal(u.brakeLevel, 1, "seek into braking");
+    sync(a, { ...pose, ax: -2 }, 0.2, 0.7, 1, true);
+    assert.equal(u.brakeLevel, 1, "playback between checkpoints");
+    sync(a, { ...pose, v: 3, ax: 0 }, 0.1, 1, 1, true);
+    assert.equal(u.brakeLevel, 0, "lower saved speed, coasting");
   });
 }
 
@@ -513,8 +547,12 @@ test("pedestrian scale, stride and culling follow the person rather than the par
   const child = createPersonMesh("look", { child: true });
   assert.ok(child.scale.y < adult.scale.y);
   syncPerson(adult, { ...pose, v: 1.5, phase: 0.52 }, camera, false);
-  assert.ok(adult.userData.legs[0].hip.rotation.z * adult.userData.legs[1].hip.rotation.z < 0);
-  assert.ok(adult.userData.body.position.y > 0.92);
+  adult.updateMatrixWorld(true);
+  const [left, right] = adult.userData.legs.map(({ ankle }) =>
+    ankle.getWorldPosition(new THREE.Vector3()).sub(adult.position),
+  );
+  assert.ok(left.dot(right.clone().setY(0)) < 0, "one foot ahead, one behind");
+  assert.ok(adult.userData.body.position.y < 0.92, "hips lower so a spread leg still reaches the pavement");
   assert.equal(adult.geometry.drawRange.count, adult.userData.umbrellaStart);
   syncPerson(adult, { ...pose, x: 500 }, camera);
   assert.equal(adult.visible, false);

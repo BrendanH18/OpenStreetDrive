@@ -3,13 +3,23 @@
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 
-const { buildRoads, streetAge, CURB_RAMP_M, LETDOWN_M } = await import("../static/js/render/roads.js");
+const { buildRoads, streetAge, CURB_RAMP_M, LETDOWN_M, curbProfile, clearOpenings } = await import(
+  "../static/js/render/roads.js"
+);
 const B = await import("../static/js/render/buildings.js");
 const { buildBridges, bridgeSpans, PARAPET_H } = await import("../static/js/render/bridges.js");
 const { buildRail } = await import("../static/js/render/rail.js");
 const { LAYER } = await import("../static/js/render/scene.js");
-const { snowable } = await import("../static/js/render/weather.js");
+const { snowable, WeatherView } = await import("../static/js/render/weather.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
+const { gardenWalk, streetHouses, reservedSites, buildingSites, chaseIndex } = await import(
+  "../static/js/render/street-fronts.js"
+);
+const { outskirtsOf } = await import("../static/js/render/surroundings.js");
+const { PointGrid, fixedScenery } = await import("../static/js/render/street-space.js");
+const { broadleafForm } = await import("../static/js/render/trees.js");
+const { buildDriveways } = await import("../static/js/render/driveway-reversers.js");
+const { sidewalkOffset, streetOf } = await import("../static/js/map/streets.js");
 
 const kits = loadMap(KITSILANO);
 const saskatoon = loadMap(SASKATOON);
@@ -32,7 +42,18 @@ const arterials = edges.filter((e) => /^(primary|secondary|tertiary)/.test(e.cls
 assert.ok(mean(arterials) < mean(side), "arterials are resurfaced more often");
 assert.ok(edges.every((e) => streetAge(e) >= 0 && streetAge(e) <= 1));
 const road = patched(asphalt[0].material);
-for (const added of ["gutterPan", "oilDrip", "vAge", "ponding", "roadWet", "SNOW_TRACK", "roadSnowTrack"])
+for (const added of [
+  "gutterPan",
+  "oilDrip",
+  "vAge",
+  "vCrossing",
+  "ponding",
+  "roadWet",
+  "SNOW_TRACK",
+  "roadSnowTrack",
+  "shoulderSnow",
+  "snowColor = SNOW_TINT",
+])
   assert.ok(road.fragmentShader.includes(added), `asphalt shader has ${added}`);
 // the snow track hook sits in the snow cover, after the drifts are worked out
 const drift = road.fragmentShader.indexOf("snowCover = clamp(uSnow");
@@ -82,13 +103,71 @@ const kerbAt = (e, s, side) => {
   const lat = side > 0 ? e.asphalt[1] + 0.3 : e.asphalt[0] - 0.3;
   return [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
 };
-let ramps = 0;
-for (const c of kits.crosswalks) {
-  const e = kits.edges.get(c.edge);
-  if (e && !nearFace(...kerbAt(e, c.s, 1), CURB_RAMP_M - 1.2) && !nearFace(...kerbAt(e, c.s, -1), CURB_RAMP_M - 1.2))
-    ramps++;
+const { analyzeStreets } = await import("../static/js/map/scenery.js");
+// The worn band has to be visible above junction fills regardless of the
+// order in which their chunks are visited. The markings must stay above it.
+const treads = roads.group.children.filter((m) => m.userData.snowOnly);
+assert.equal(treads.length, 1);
+assert.ok(asphalt.every((m) => m.renderOrder < treads[0].renderOrder));
+assert.ok(treads[0].renderOrder < LAYER.patch && treads[0].renderOrder < LAYER.marking);
+assert.ok(asphalt.every((m) => !m.geometry.hasAttribute("aCrossing") && !m.material.defines.CROSSING_TREAD));
+assert.equal(treads[0].material.defines.CROSSING_TREAD, 1);
+assert.equal(treads[0].material.blending, THREE.CustomBlending);
+assert.equal(treads[0].material.blendEquation, THREE.MinEquation);
+const weather = new WeatherView({ scene: roads.group });
+weather.setParticles = () => {};
+for (const kind of ["snow", "rain", "dry", "fog", "snow"]) {
+  weather.apply(kind);
+  assert.equal(treads[0].visible, kind === "snow");
+  if (kind === "snow") {
+    const paint = roads.group.children.find(
+      (m) => m.material?.userData.surface === "paint" && m.material.roughness !== 0.5,
+    );
+    const cover = tactile[0].material.userData.snow.value;
+    assert.ok(
+      cover > 0 && cover < paint.material.userData.snow.value,
+      "tactile plate over the lowered curb stays legible",
+    );
+  }
 }
-assert.ok(ramps >= kits.crosswalks.length * 0.8, `ramps at ${ramps} of ${kits.crosswalks.length} crosswalks`);
+const roadRay = new THREE.Raycaster();
+roadRay.layers.enableAll();
+const crossingDistance = (e, s, lateral = 0) => {
+  const [cx, cy] = pointAt(e.pts, e.cum, s),
+    h = headingAt(e.pts, e.cum, s);
+  const x = cx + Math.sin(h) * lateral,
+    y = cy - Math.cos(h) * lateral;
+  roadRay.set(new THREE.Vector3(x, 2, -y), new THREE.Vector3(0, -1, 0));
+  const distances = roadRay.intersectObjects(treads, false).map(({ object, face, barycoord }) => {
+    const d = object.geometry.getAttribute("aCrossing");
+    return Math.abs(d.getX(face.a) * barycoord.x + d.getX(face.b) * barycoord.y + d.getX(face.c) * barycoord.z);
+  });
+  // Where two approaches meet, min blending keeps the darker track.
+  return Math.min(...distances);
+};
+const checkRamp = (e, s) => {
+  for (const lateral of [e.asphalt[0] * 0.75, 0, e.asphalt[1] * 0.75]) {
+    const distance = crossingDistance(e, s, lateral);
+    assert.ok(distance < 0.25, `snow wear on ${e.id} at lateral ${lateral} misses crossing at ${s} by ${distance} m`);
+  }
+  for (const side of [1, -1]) {
+    const point = kerbAt(e, s, side);
+    assert.ok(!nearFace(...point, CURB_RAMP_M - 1.2), `raised kerb at ${e.id} s=${s}, side ${side}`);
+  }
+};
+for (const c of kits.crosswalks) checkRamp(kits.edges.get(c.edge), c.s);
+let checkedSignals = 0,
+  mirrored = 0;
+for (const { edge, twin } of analyzeStreets(kits).streets) {
+  for (const e of [edge, twin]) {
+    if (e?.control?.type !== "signal" || e.control.s_line + 4.2 >= e.cum.at(-1)) continue;
+    checkRamp(e, e.control.s_line + 2.5);
+    checkedSignals++;
+    if (e === twin) mirrored++;
+  }
+}
+assert.equal(checkedSignals, signals);
+assert.ok(mirrored > 0, "check the opposite approach of two-way signal crossings too");
 let letdowns = 0;
 for (const d of kits.driveways) {
   const e = kits.edges.get(d.edge);
@@ -97,6 +176,145 @@ for (const d of kits.driveways) {
 }
 assert.ok(letdowns >= kits.driveways.length * 0.8, `letdowns at ${letdowns} of ${kits.driveways.length} driveways`);
 
+// Cuts start on exact stations, regardless of the tessellation phase. The
+// sloping shoulders end at normal kerb height. Overlapping cuts stay flush.
+{
+  const cuts = [
+    { s: 14.37, half: CURB_RAMP_M },
+    { s: 17, half: LETDOWN_M },
+  ];
+  const steps = curbProfile(1, 25, cuts);
+  assert.ok(steps.every(({ s, height }, j) => height >= 0 && height <= 0.15 && (j === 0 || s > steps[j - 1].s)));
+  assert.ok(steps.some(({ s, height }) => Math.abs(s - 12.37) < 1e-6 && height === 0));
+  assert.ok(steps.some(({ s, height }) => Math.abs(s - 11.57) < 1e-6 && Math.abs(height - 0.15) < 1e-6));
+  assert.ok(steps.filter(({ s }) => s > 12.37 && s <= 19.2).every(({ height }) => height === 0));
+  const curb = kits.crosswalks.find((c) => c.id === "x8523090445");
+  assert.ok(curb, "the West 8th reference crossing must stay in the bundled map");
+  const edge = kits.edges.get(curb.edge);
+  for (const offset of [-4, -1, 1, 4]) {
+    const distance = crossingDistance(edge, curb.s + offset);
+    assert.ok(Math.abs(distance - Math.abs(offset)) < 0.1, `West 8th snow wear at ${offset} m, got ${distance}`);
+  }
+  const [boulevard] = streetOf(edge);
+  // Trace the approach on both sides and the planting gap at each post.
+  const ray = new THREE.Raycaster();
+  ray.layers.enableAll(); // Ground is on the layer skipped by the wet-road mirror.
+  for (const sign of [1, -1]) {
+    const fixed = fixedScenery(kits);
+    const spans = clearOpenings(fixed, edge, curb.s, CURB_RAMP_M, sign);
+    assert.ok(spans.length && spans.every(([a, b]) => a > 0 || b < 0), "a gap for the crossing post");
+    const onWalk = (along, depth) => {
+      const [x, y] = kerbAt(edge, curb.s + along, sign);
+      const angle = headingAt(edge.pts, edge.cum, curb.s + along),
+        offset = sign * (0.22 + depth);
+      const px = x + Math.sin(angle) * offset,
+        py = y - Math.cos(angle) * offset;
+      ray.set(new THREE.Vector3(px, 2, -py), new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObjects(walks, false);
+      if (hits.length) assert.ok(!fixed.near(px, py, 1).some((o) => Math.hypot(px - o.x, py - o.y) < o.radius + 0.08));
+      return hits.length > 0;
+    };
+    assert.ok(!onWalk(0, 0.7), "the existing post is outside the paved path");
+    for (const [a, b] of spans) for (const f of [0.1, 0.5, 0.95]) assert.ok(onWalk((a + b) / 2, f * boulevard));
+  }
+  const apron = buildDriveways(kits).getObjectByName("driveway-aprons");
+  assert.ok(apron.receiveShadow && apron.material.map && !apron.material.depthWrite);
+  assert.ok(patched(apron.material).fragmentShader.includes("tReflect"));
+  const v = apron.geometry.getAttribute("position");
+  assert.ok(v.count === kits.driveways.length * 12 && v.array.every(Number.isFinite));
+  const d = kits.driveways[0],
+    e = kits.edges.get(d.edge),
+    sign = d.side === "left" ? -1 : 1;
+  const p = pointAt(e.pts, e.cum, (d.s * e.cum.at(-1)) / e.length);
+  const h = headingAt(e.pts, e.cum, (d.s * e.cum.at(-1)) / e.length);
+  const rear = Math.abs(sidewalkOffset(e, sign)) + streetOf(e)[1] / 2;
+  const offsets = Array.from(
+    { length: 12 },
+    (_, i) => sign * ((v.getX(i) - p[0]) * Math.sin(h) + (v.getZ(i) + p[1]) * Math.cos(h)),
+  );
+  assert.ok(Math.abs(Math.min(...offsets) - rear) < 0.001, "the private apron begins at the sidewalk edge");
+  assert.ok(Math.max(...offsets) - rear > 4.95, "there is pavement under a car parked nose-in");
+}
+
+// Cell boundaries in both travel directions and on both kerbs. Compare
+// every oriented triangle and its shading to the unsplit bank.
+{
+  const { buildSnowbanks } = await import("../static/js/render/snowbanks.js");
+  const { setMultiDraw } = await import("../static/js/render/batching.js");
+  const edges = new Map([
+    [
+      "east",
+      {
+        pts: [
+          [-134, 11],
+          [134, 11],
+        ],
+        cum: [0, 268],
+      },
+    ],
+    [
+      "west",
+      {
+        pts: [
+          [134, 46],
+          [-134, 46],
+        ],
+        cum: [0, 268],
+      },
+    ],
+  ]);
+  const runs = [...edges.keys()].flatMap((edge) =>
+    [-1, 1].map((side) => ({
+      edge,
+      side,
+      inner: side * 3.8,
+      outer: side * 6.5,
+      s0: 2,
+      s1: 266,
+      h: [0.33, 0.69, 0.36, 0.48],
+      dirt: 0.42,
+    })),
+  );
+  const world = { map: { edges }, snowbanks: { geo: { runs } } };
+  const [original] = buildSnowbanks(world, Infinity).children;
+  const { position, normal, color } = original.geometry.attributes;
+  const key = (p, i) => [p.getX(i), p.getY(i), p.getZ(i)].join(",");
+  const vertices = new Map(Array.from({ length: position.count }, (_, i) => [key(position, i), i]));
+  assert.equal(vertices.size, position.count);
+  const triangles = new Set();
+  const indices = original.geometry.index.array;
+  for (let i = 0; i < indices.length; i += 3) triangles.add(indices.subarray(i, i + 3).join(","));
+  assert.equal(triangles.size, 4 * 264 * 12);
+  for (const size of [50, 100, 200])
+    for (const multi of [false, true]) {
+      setMultiDraw(multi);
+      const { children } = buildSnowbanks(world, size);
+      setMultiDraw(false);
+      assert.equal(multi ? children.length === 1 && children[0].isBatchedMesh : children.length >= 2, true);
+      const remaining = new Set(triangles);
+      for (const mesh of children) {
+        assert.ok(mesh.receiveShadow && mesh.castShadow && mesh.renderOrder === original.renderOrder);
+        const g = mesh.geometry,
+          attrs = g.attributes;
+        const source = Array.from({ length: attrs.position.count }, (_, i) => {
+          const j = vertices.get(key(attrs.position, i));
+          assert.ok(Number.isInteger(j));
+          assert.equal(key(attrs.normal, i), key(normal, j));
+          assert.equal(key(attrs.color, i), key(color, j));
+          return j;
+        });
+        const ix = g.index.array;
+        for (let i = 0; i < ix.length; i += 3) {
+          assert.ok(
+            remaining.delete([source[ix[i]], source[ix[i + 1]], source[ix[i + 2]]].join(",")),
+            "unique, unchanged triangle",
+          );
+        }
+      }
+      assert.equal(remaining.size, 0, "no missing triangles at a seam");
+    }
+}
+
 // --- buildings ---
 const buildings = B.buildBuildings(kits);
 const counts = buildings.userData.counts;
@@ -104,6 +322,160 @@ assert.ok(counts.balconies > 50, `balconies: ${counts.balconies}`);
 assert.ok(counts.signs === counts.awnings && counts.signs > 0, `fascia signs: ${counts.signs}`);
 assert.ok(counts.solar > 10, `solar roofs: ${counts.solar}`);
 assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
+// New entrances and masonry stay in the opaque detail draw. Exercise a
+// rotated wall whose first bay begins before its first vertex.
+{
+  const { IndexedGeoBuilder } = await import("../static/js/render/geo.js");
+  const { pairedEntrance, masonryWindows } = await import("../static/js/render/frontage.js");
+  const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
+  assert.equal(CITY_STYLES.montreal.frontage, "paired");
+  assert.equal(CITY_STYLES.winnipeg.frontage, "masonry");
+  assert.equal(counts.pairedEntrances + counts.masonryWindows, 0);
+  const wall = { p: [0, -1], tx: 0, ty: 1, nx: 1, ny: 0, l: 8, u0: -1, streetDistance: 7 };
+  const clear = new B.FootprintIndex([]);
+  const blocked = new B.FootprintIndex([
+    [
+      [0.1, -1],
+      [2, -1],
+      [2, 7],
+      [0.1, 7],
+    ],
+  ]);
+  const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false });
+  const entry = solid();
+  const path = (point) => point;
+  assert.equal(pairedEntrance(entry, [wall], blocked, 42, 3, path), null);
+  assert.equal(pairedEntrance(entry, [{ ...wall, l: 2.4 }], clear, 42, 3, path), null);
+  assert.equal(
+    pairedEntrance(entry, [{ ...wall, l: 2.98, u0: 0 }], clear, 42, 3, path),
+    null,
+    "allow space for the downspout",
+  );
+  assert.equal(pairedEntrance(entry, [{ ...wall, streetDistance: 16.1 }], clear, 42, 3, path), null);
+  assert.equal(pairedEntrance(entry, [wall], clear, 42, B.roofSection(4, 2.8, 42).zE, path), null, "clear the soffit");
+  assert.equal(
+    pairedEntrance(entry, [wall], clear, 42, 3, () => null),
+    null,
+    "no door without a path",
+  );
+  assert.equal(entry.vertexCount, 0);
+  assert.deepEqual(pairedEntrance(entry, [{ ...wall, l: 2.4, streetDistance: 3 }, wall], clear, 42, 3, path), {
+    x: 0,
+    y: 1.5,
+    ux: 1,
+    uy: 0,
+  });
+  const blockedEnd = new B.FootprintIndex([
+    [
+      [0.08, 2.7],
+      [1.1, 2.7],
+      [1.1, 2.95],
+      [0.08, 2.95],
+    ],
+  ]);
+  assert.equal(pairedEntrance(solid(), [wall], blockedEnd, 42, 3, path).y, 4.5, "allow the full width of the lintel");
+  assert.equal(
+    pairedEntrance(solid(), [wall], clear, 42, 3, (p) => (p.y < 3 ? null : p)).y,
+    4.5,
+    "use another bay if its path is clear",
+  );
+  const fence = new B.FootprintIndex([
+    [
+      [1.9, -2],
+      [2.1, -2],
+      [2.1, 2],
+      [1.9, 2],
+    ],
+  ]);
+  const walk = { cx: 3, cy: 0, ux: 1, uy: 0, hl: 3, hw: 1.12 };
+  assert.ok(fence.overlaps(walk), "a thin obstacle cuts a long path between its ends");
+  assert.ok(!fence.overlaps({ ...walk, cy: 3.2 }));
+  // In Three coordinates x measures relief, y height and -z the facade's u.
+  const { position: doors, color: paints } = entry.toGeometry().attributes;
+  const pane = new Map();
+  for (let i = 0; i < doors.count; i++)
+    if (Math.abs(doors.getX(i) - 0.038) < 1e-5) pane.set(doors.getY(i), paints.getX(i));
+  assert.equal(pane.size, 2);
+  assert.ok(
+    pane.get(Math.max(...pane.keys())) > pane.get(Math.min(...pane.keys())) * 4,
+    "sky gradient on transom glass",
+  );
+  const knobs = new Set();
+  for (let i = 0; i < doors.count; i++) {
+    assert.ok(doors.getX(i) >= 0 && doors.getX(i) <= 0.121);
+    assert.ok(doors.getY(i) > 0 && doors.getY(i) <= 2.7);
+    assert.ok(Math.abs(-doors.getZ(i) - 1.5) <= 1.321);
+    if (Math.abs(doors.getX(i) - 0.062) < 1e-6) knobs.add(Math.sign(-doors.getZ(i) - 1.5));
+  }
+  assert.equal(knobs.size, 2, "one handle either side of the door pair");
+  const stone = solid();
+  assert.equal(masonryWindows(stone, [wall], blocked, 10, []), 0);
+  assert.equal(masonryWindows(stone, [wall], clear, 5, []), 0);
+  assert.equal(masonryWindows(stone, [wall], clear, 6.2, []), 0, "the first lintel would meet the brick cornice");
+  assert.equal(
+    masonryWindows(stone, [wall], clear, 10, [{ x: 0, y: 1.5, z: 3 }]),
+    3,
+    "one balcony among four upper windows",
+  );
+  const corners = stone.toGeometry().attributes.position;
+  let jambs = 0;
+  for (let i = 0; i < corners.count; i++) {
+    const x = corners.getX(i),
+      y = corners.getY(i),
+      u = -corners.getZ(i);
+    assert.ok(x >= 0 && x <= 0.141 && y > 3.62 && y < 8.9, "clear of shop and roof");
+    const off = Math.abs((u % 3) - 1.5);
+    assert.ok(off < 0.79 && (u > 3 || y > 6));
+    if (x === 0 && Math.abs(off - 0.6) < 1e-5) jambs++;
+  }
+  assert.ok(jambs >= 12, "both jambs meet each original pane at its edges");
+}
+// Run the same generator options as the real neighbourhoods.
+{
+  const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
+  const detail = (id, key) => B.buildBuildings(loadMap(key), { frontage: CITY_STYLES[id].frontage });
+  const street = detail("montreal", "bb9df59633e0");
+  const montreal = street.userData.counts;
+  const winnipeg = detail("winnipeg", "19bb885c9cae").userData.counts;
+  const paths = street.getObjectByName("Garden walks").geometry;
+  const point = (i) => new THREE.Vector3().fromBufferAttribute(paths.attributes.position, paths.index?.getX(i) ?? i);
+  let wide = 0;
+  for (let i = 0; i < (paths.index?.count ?? paths.attributes.position.count); i += 6) {
+    const width = point(i + 1).distanceTo(point(i + 2));
+    if (Math.abs(width - 2.24) < 0.001) wide++;
+    else assert.ok(Math.abs(width - 1.24) < 0.001, "a porch step has a narrower walk");
+  }
+  assert.ok(montreal.pairedEntrances > 0 && wide >= montreal.pairedEntrances, "a wide concrete walk serves the pair");
+  assert.ok(winnipeg.masonryWindows > 0);
+  assert.equal(montreal.masonryWindows + winnipeg.pairedEntrances, 0);
+}
+// A clipped hedge varies its upper edge without leaving the original
+// collision rectangle. The foot gets less skylight than its upper surface.
+{
+  const { IndexedGeoBuilder } = await import("../static/js/render/geo.js");
+  const b = new IndexedGeoBuilder({ colors: true });
+  B.clippedHedge(
+    b,
+    { cx: 3, cy: -2, ux: 0.6, uy: 0.8, hl: 6, hw: 0.45, z0: 0, z1: 1.25 },
+    42,
+    new THREE.Color(0xffffff),
+  );
+  const { position: p, color, normal } = b.toGeometry().attributes;
+  const tops = new Set();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) - 3,
+      y = -p.getZ(i) + 2,
+      h = p.getY(i);
+    assert.ok(Math.abs(x * 0.6 + y * 0.8) <= 6.00001 && Math.abs(-x * 0.8 + y * 0.6) <= 0.45001 && h >= 0 && h <= 1.25);
+    if (h === 0) assert.ok(color.getX(i) < 0.6);
+    if (h > 1.12) {
+      tops.add(h);
+      assert.ok(color.getX(i) > 0.9);
+    }
+  }
+  assert.ok(tops.size >= 3);
+  assert.ok(normal.array.every(Number.isFinite));
+}
 // a lobby door lines up with a bay of the facade texture
 for (const { pts, kind } of buildingShapes(kits).slice(0, 400)) {
   if (kind !== "block") continue;
@@ -130,13 +502,94 @@ const solar = buildings.children.find((m) => m.material.map?.image && m.material
 assert.ok(solar, "solar panels draw");
 // every panel lies on a south-facing slope: its normal points up and south (Three +z)
 const sn = solar.geometry.getAttribute("normal");
-for (let i = 0; i < sn.count; i += 6) assert.ok(sn.getY(i) > 0.3 && sn.getZ(i) > 0.1, "panels face the sun");
+for (let i = 0; i < sn.count; i++) assert.ok(sn.getY(i) > 0.3 && sn.getZ(i) > 0.1, "panels face the sun");
 assert.equal(B.solarSlope({ ux: 0, uy: 1, hl: 6 }, 0), 0, "a ridge running north-south has no sunny slope");
 let sunny = 0;
 for (let k = 0; k < 400; k++) if (B.solarSlope({ ux: 1, uy: 0, hl: 6 }, k)) sunny++;
 assert.ok(sunny > 30 && sunny < 100, `about one roof in seven: ${sunny}/400`);
 // balconies: on street walls, above the ground floor, aligned with the 3 m bays
 const shapes = buildingShapes(kits);
+{
+  const { lots, water, near: protectedStreet } = outskirtsOf(kits);
+  const index = new B.FootprintIndex(reservedSites(kits, shapes));
+  const homes = streetHouses(kits, lots, index, water);
+  assert.ok(protectedStreet(-806, 3, 3), "West 8th extends past the building extract");
+  assert.ok(homes.some((h) => Math.abs(h.cx + 806) < 18 && Math.abs(h.cy) < 35));
+  assert.equal(counts.streetHouses, homes.length);
+  const worldObstacles = { query: () => [] };
+  const cameraObstacles = chaseIndex(worldObstacles, buildings.userData.fringe);
+  const lot = homes[0];
+  const bounds = [lot.cx - 1, lot.cy - 1, lot.cx + 1, lot.cy + 1];
+  assert.ok(cameraObstacles.query(bounds).some((o) => o.kind === "building" && o.x === lot.cx && o.y === lot.cy));
+  assert.equal(worldObstacles.query(bounds).length, 0, "the visual extension does not change collision geometry");
+  for (const [map, lots] of [
+    [kits, homes],
+    [
+      saskatoon,
+      streetHouses(
+        saskatoon,
+        outskirtsOf(saskatoon).lots,
+        new B.FootprintIndex(reservedSites(saskatoon, buildingShapes(saskatoon))),
+        outskirtsOf(saskatoon).water,
+      ),
+    ],
+  ]) {
+    for (const house of lots)
+      for (const [x, y] of house.pts) {
+        const lane = map.nearestLane(x, y, null, 30);
+        if (!lane) continue;
+        const side = Math.sign(lane.lateral);
+        const margin =
+          Math.abs(sidewalkOffset(lane.lane.edgeRef, side) - lane.lane.offset) + streetOf(lane.lane.edgeRef)[1] / 2;
+        assert.ok(Math.abs(lane.lateral) > margin, "a house must not cover a sidewalk");
+      }
+  }
+  assert.ok(
+    homes.every(
+      (h) =>
+        !index.near(h.cx, h.cy, 9) && h.pts.every(([x, y]) => !water(x, y) && kits.roadDistance(x, y).distance >= 5),
+    ),
+  );
+  assert.equal(buildingShapes(kits).length, shapes.length, "the driving map has no generated housing");
+  index.add(buildingSites(homes));
+  const paths = shapes
+    .concat(homes)
+    .map((b) => gardenWalk(kits, b.boxes, index))
+    .filter(Boolean);
+  assert.ok(paths.length > 100);
+  assert.equal(paths.length, counts.gardenWalks);
+  for (const { x, y, ux, uy, length } of paths) {
+    for (let s = 0; s < length; s += 0.5) {
+      const near = fixedScenery(kits).near(x + ux * s, y + uy * s, 1);
+      assert.ok(near.every((p) => Math.hypot(p.x - x - ux * s, p.y - y - uy * s) >= p.radius + 0.619));
+    }
+    const end = kits.nearestLane(x + ux * length, y + uy * length, null, 30);
+    const e = end.lane.edgeRef;
+    const offset = sidewalkOffset(e, Math.sign(end.lateral)) - end.lane.offset;
+    assert.ok(Math.abs(end.lateral - offset) < streetOf(e)[1] / 2 + 0.03, "a path meets its sidewalk");
+  }
+  const pathsMesh = buildings.getObjectByName("Garden walks");
+  assert.ok(pathsMesh.renderOrder < LAYER.sidewalk && pathsMesh.receiveShadow && !pathsMesh.material.depthWrite);
+  assert.ok(pathsMesh.geometry.attributes.position.array.every(Number.isFinite));
+  assert.ok(patched(pathsMesh.material).fragmentShader.includes("tReflect"));
+  const t = { x: 1, y: -2, key: "test", size: 1 };
+  const open = new PointGrid(),
+    sign = new PointGrid([{ x: 1, y: 2 }]);
+  const tree = broadleafForm(t, open),
+    clipped = broadleafForm(t, sign);
+  assert.ok(clipped.trunkH > tree.trunkH && clipped.rx < tree.rx && clipped.rz < tree.rz);
+  assert.deepEqual(tree, broadleafForm(t, new PointGrid([{ x: 20, y: 20 }])));
+  for (let i = 0; i < 48; i++) {
+    const spot = { ...t, key: `form${i}`, size: i % 2 === 0 ? 0.8 : 1.4 };
+    for (const [grid, height] of [
+      [open, 2.4],
+      [sign, 3.4],
+    ]) {
+      const { cz, ry } = broadleafForm(spot, grid);
+      assert.ok(cz - 1.24 * ry >= height - 1e-6, "crown clears the sign or the pavement");
+    }
+  }
+}
 let checked = 0;
 for (const { pts, i, h, kind } of shapes) {
   if (kind !== "block") continue;
@@ -174,13 +627,16 @@ assert.ok(flat, "flat roofs take the ponding hook");
 assert.match(patched(flat.material).fragmentShader, /pond = pondWet/);
 const detail = buildings.children.filter((m) => m.material.userData.surface === "roof" && !m.material.map);
 const canvas = new THREE.Color(0xefe9dc);
-let creamQuads = 0;
+let creamTriangles = 0;
 for (const m of detail) {
   const c = m.geometry.getAttribute("color");
-  for (let i = 0; i < c.count; i += 6)
-    if (Math.abs(c.getX(i) - canvas.r) < 1e-6 && Math.abs(c.getZ(i) - canvas.b) < 1e-6) creamQuads++;
+  const index = m.geometry.index;
+  for (let corner = 0; corner < (index?.count ?? c.count); corner += 3) {
+    const i = index?.getX(corner) ?? corner;
+    if (Math.abs(c.getX(i) - canvas.r) < 1e-6 && Math.abs(c.getZ(i) - canvas.b) < 1e-6) creamTriangles++;
+  }
 }
-assert.ok(creamQuads > 20, `cream canvas stripes on awnings: ${creamQuads}`);
+assert.ok(creamTriangles > 40, `cream canvas stripe triangles on awnings: ${creamTriangles}`);
 assert.ok(B.STRIPED_SHARE > 0 && B.STRIPED_SHARE < 1);
 // older streets carry more crack sealing
 assert.match(road.fragmentShader, /\.r \* smoothstep\( 0\.1, 0\.7, vAge \)/);
@@ -222,6 +678,30 @@ for (let i = 0; i < pp.count; i += 7) {
   assert.ok(d.distance > 0.3, "parapets stand off the road");
 }
 assert.equal(buildBridges({ bridges: [], edges: new Map() }).children.length, 0);
+// Compare each material with the same triangles stored as separate corners.
+// Batching can widen the indices to 32 bits and add them to unindexed chunks.
+{
+  const { batchStaticMeshes, setMultiDraw } = await import("../static/js/render/batching.js");
+  for (const district of [buildings, sask]) {
+    for (const multi of [false, true]) {
+      setMultiDraw(multi);
+      const totals = new Map();
+      for (const { geometry: g, material } of batchStaticMeshes(district).children) {
+        const actual = Object.values(g.attributes).reduce((sum, a) => sum + a.array.byteLength, 0);
+        const vertices = g.attributes.position.count;
+        const corners = g.index?.count ?? vertices;
+        const bytes = totals.get(material) ?? { raw: 0, stored: 0 };
+        bytes.raw += (actual / vertices) * corners;
+        bytes.stored += actual + (g.index?.array.byteLength ?? 0);
+        totals.set(material, bytes);
+      }
+      for (const [material, { raw, stored }] of totals) {
+        assert.ok(stored <= raw, `${material.customProgramCacheKey()} multi=${multi}: ${stored} > ${raw}`);
+      }
+    }
+  }
+  setMultiDraw(false);
+}
 const sasBridges = bridgeSpans(saskatoon);
 assert.ok(sasBridges.some((s) => /Broadway Bridge/.test(s.name)));
 console.log(

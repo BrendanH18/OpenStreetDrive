@@ -42,9 +42,11 @@ RUN_PROFILE = """async ([source, pose, frames, warmup, extras]) => {
   const m = await import(url);
   URL.revokeObjectURL(url);
   const app = window.__jev;
+  // This page belongs to one case. Hold the original camera through the timed
+  // frames, the per-camera sweep and the optional resized screenshot.
+  app.view.chaseClearance = false;
   const where = m.setProfilePose(app, pose);
-  const profile = m.profileRendering(app, { frames, warmup });
-  const breakdown = m.profileDrawCalls(app, { top: 60 });
+  const { breakdown, ...profile } = m.profileRendering(app, { frames, warmup, top: 60, subtree: extras.subtree });
   const census = m.profileScene ? m.profileScene(app) : null;
   const memory_estimate = m.profileMemory ? await m.profileMemory(app) : null;
   const inspection = extras?.inspect && m.profileInspection ? await m.profileInspection(app) : null;
@@ -87,6 +89,18 @@ def parse_size(text):
     return width, height
 
 
+def hide_multi_draw(page):
+    """Exercise the shipping instanced renderer even on a multi-draw browser."""
+    page.add_init_script("""{
+      const proto = WebGL2RenderingContext.prototype;
+      const extension = proto.getExtension;
+      proto.getExtension = function(name) {
+        if (name.toLowerCase() === "webgl_multi_draw") return null;
+        return extension.call(this, name);
+      };
+    }""")
+
+
 def profile_case(browser, source, name, url, case, args, pose="spawn"):
     quality, weather = case
     gl_messages, page_errors = [], []
@@ -103,6 +117,8 @@ def profile_case(browser, source, name, url, case, args, pose="spawn"):
     # No automatic frames: the drive stays at simulation time zero until the pose draws one. Waits
     # therefore poll on a timer (Playwright's default polling uses requestAnimationFrame).
     page.add_init_script("window.requestAnimationFrame = () => 0;")
+    if getattr(args, "no_multi_draw", False):
+        hide_multi_draw(page)
     query = f"quality={quality}&weather={weather}&time={args.time}&drive=manual&seed={args.seed}"
     page.goto(f"{url}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
     try:
@@ -110,6 +126,7 @@ def profile_case(browser, source, name, url, case, args, pose="spawn"):
     except Exception as error:
         raise RuntimeError(f"{name} {quality}:{weather} never loaded: {page_errors or gl_messages}") from error
     extras = {"inspect": bool(getattr(args, "inspect", False)), "cameras": bool(getattr(args, "cameras", False))}
+    extras["subtree"] = getattr(args, "subtree", None)
     record = page.evaluate(RUN_PROFILE, [source, pose, args.frames, args.warmup, extras])
     record.update(server=name, quality=quality, weather=weather, pose=pose)
     if args.shots:
@@ -145,6 +162,12 @@ CSV_FIELDS = (
     "inspection_errors",
     "inspection_warnings",
     "errors",
+    "frame_id",
+    "cascade_mask",
+    "draw_calls_mean",
+    "draw_calls_max",
+    "triangles_mean",
+    "triangles_max",
 )
 
 
@@ -168,6 +191,12 @@ def csv_rows(records):
             inspection.get("errors", ""),
             inspection.get("warnings", ""),
             len(errors(record)),
+            profile.get("frame_id", ""),
+            profile.get("cascade_mask", ""),
+            mean_count(record, "draw_calls"),
+            peak_count(record, "draw_calls"),
+            mean_count(record, "triangles"),
+            peak_count(record, "triangles"),
         ]
         row += [record["breakdown"]["passes"].get(p, {}).get("draws", 0) for p in passes]
         lines.append(",".join(str(v) for v in row))
@@ -182,14 +211,40 @@ def parse_pass_budget(text):
     return name, int(draws)
 
 
+def mean_count(record, key):
+    profile = record["profile"]
+    return profile.get(f"{key}_mean", profile[key])
+
+
+def peak_count(record, key):
+    profile = record["profile"]
+    return (profile.get(f"{key}_range") or [profile[key]])[-1]
+
+
+def pass_counts(record):
+    """Include zeroes for a pass skipped on some frames. Also accept older single-frame records."""
+    frames = record["profile"].get("samples") or [record["breakdown"]]
+    names = {p for frame in frames for p in frame["passes"]}
+    return {p: [frame["passes"].get(p, {}).get("draws", 0) for frame in frames] for p in names}
+
+
+def pass_means(record):
+    return {name: sum(counts) / len(counts) for name, counts in pass_counts(record).items()}
+
+
+def number(value, *, signed=False):
+    return format(value, "+,.3f" if signed else ",.3f").rstrip("0").rstrip(".")
+
+
 def over_pass_budgets(records, server, budgets):
     """A line for each case on `server` whose pass draws more than its budget (an unknown pass draws 0)."""
     lines = []
     for record in records:
         if record["server"] != server:
             continue
+        counts = pass_counts(record)
         for name, budget in budgets:
-            draws = record["breakdown"]["passes"].get(name, {}).get("draws", 0)
+            draws = max(counts.get(name, [0]))
             if draws > budget:
                 lines.append(
                     f"{server} {record['quality']}:{record['weather']} {name} pass submits {draws} draw calls, "
@@ -198,15 +253,20 @@ def over_pass_budgets(records, server, budgets):
     return lines
 
 
+def same_camera(base, record):
+    """Older paired captures with no camera metadata remain comparable to one another."""
+    return base.get("where", {}).get("camera") == record.get("where", {}).get("camera")
+
+
 def regressions(records, percent):
     """A line for each case whose last server draws over `percent` percent more than its first server."""
     first, lines = {}, []
     for record in records:
         case = (record["quality"], record["weather"], record.get("pose"))
         base = first.setdefault(case, record)
-        if base is record or not base["profile"]["draw_calls"]:
+        if base is record or not same_camera(base, record) or not mean_count(base, "draw_calls"):
             continue
-        before, after = base["profile"]["draw_calls"], record["profile"]["draw_calls"]
+        before, after = mean_count(base, "draw_calls"), mean_count(record, "draw_calls")
         change = (after - before) / before * 100
         if change > percent + 1e-9:
             lines.append(
@@ -261,11 +321,26 @@ def summary(record):
     low, high = profile.get("draw_calls_range") or (profile["draw_calls"], profile["draw_calls"])
     # (frames of one frozen pose differ when the far shadow cascades take turns refreshing)
     spread = f" ({low}-{high})" if low != high else ""
+    cycle = ""
+    if "samples" in profile:
+        tmin, tmax = profile["triangles_range"]
+        cycle = (
+            f"  frame {profile['frame_id']} cascades {profile['cascade_mask']:03b}\n"
+            f"    {profile['frames']} frames, mean {number(profile['draw_calls_mean'])} draws, "
+            f"{number(profile['triangles_mean'])} triangles. Peak {high} draws on frame "
+            f"{profile['draw_calls_worst_frame']}, triangles {tmin:,}–{tmax:,} "
+            f"(peak on frame {profile['triangles_worst_frame']})"
+        )
+    if "subtree" in profile:
+        cycle += (
+            f"\n    {profile['subtree']}: mean {number(profile['subtree_draws_mean'])} draws, "
+            f"{number(profile['subtree_triangles_mean'])} triangles"
+        )
     return (
         f"{record['server']:>8} {record['quality']}:{record['weather']:<5} {profile['draw_calls']:>6} draws{spread} "
         f"{'multi-draw ' if record.get('multi_draw') else ''}"
         f"{profile['triangles']:>10,} triangles {profile['cpu_ms']['p50']:6.1f} ms"
-        f"{f'  {mb:.0f} MB' if mb is not None else ''}  {passes}"
+        f"{f'  {mb:.0f} MB' if mb is not None else ''}  {passes}{cycle}"
     )
 
 
@@ -281,22 +356,36 @@ def markdown_table(records):
     With several servers, the draw calls of every server after the first also give the change from the
     first server's same case and pose ("200 (-153)").
     """
-    passes = sorted({p for record in records for p in record["breakdown"]["passes"]})
+    passes = sorted({p for record in records for p in pass_counts(record)})
+    measured = any("samples" in record["profile"] for record in records)
     poses = len({record.get("pose") for record in records}) > 1  # (name the pose when there are several)
     head = ["Server", "Case", "Draw calls", *passes, "Triangles", "GPU MB", "WebGL errors"]
+    if measured:
+        head = [
+            "Server",
+            "Case",
+            "Mean draws",
+            "Peak draws",
+            *passes,
+            "Mean triangles",
+            "Peak triangles",
+            "GPU MB",
+            "WebGL errors",
+        ]
     rows = ["| " + " | ".join(head) + " |", "|" + "|".join(["---"] * 2 + ["---:"] * (len(head) - 3) + ["---"]) + "|"]
     first = records[0]["server"] if records else None
-    base = {
-        (r["quality"], r["weather"], r.get("pose")): r["profile"]["draw_calls"] for r in records if r["server"] == first
-    }
+    base = {(r["quality"], r["weather"], r.get("pose")): r for r in records if r["server"] == first}
 
     def draws(record):
-        n = record["profile"]["draw_calls"]
+        n = mean_count(record, "draw_calls")
         was = base.get((record["quality"], record["weather"], record.get("pose")))
-        return f"{n:,}" if record["server"] == first or was is None else f"{n:,} ({n - was:+,})"
+        if record["server"] == first or was is None or not same_camera(was, record):
+            return number(n)
+        change = n - mean_count(was, "draw_calls")
+        return f"{number(n)} ({number(change, signed=True)})"
 
     for record in records:
-        by_pass = record["breakdown"]["passes"]
+        by_pass = pass_means(record)
         mb = megabytes(record)
         rows.append(
             "| "
@@ -305,8 +394,10 @@ def markdown_table(records):
                     record["server"],
                     f"{record['quality'].capitalize()}, {record['weather']}" + (f", {record['pose']}" if poses else ""),
                     draws(record),
-                    *(f"{by_pass[p]['draws']:,}" if p in by_pass else "0" for p in passes),
-                    f"{record['profile']['triangles']:,}",
+                    *([number(peak_count(record, "draw_calls"))] if measured else []),
+                    *(number(by_pass.get(p, 0)) for p in passes),
+                    number(mean_count(record, "triangles")),
+                    *([number(peak_count(record, "triangles"))] if measured else []),
                     "?" if mb is None else f"{mb:.0f}",
                     str(len(errors(record))),
                 ]
@@ -334,8 +425,10 @@ def main():
     )
     parser.add_argument("--time", default="afternoon")
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--frames", type=int, default=2)
+    parser.add_argument("--frames", type=int, default=8, help="measured frames (default 8, two cascade cycles)")
     parser.add_argument("--warmup", type=int, default=1)
+    parser.add_argument("--no-multi-draw", action="store_true", help="hide WEBGL_multi_draw before startup")
+    parser.add_argument("--subtree", help="also measure draws and triangles under this scene name on each frame")
     parser.add_argument("--out", help="write the records here as JSON")
     parser.add_argument("--shots", help="directory for PNG screenshots")
     parser.add_argument("--shot-size", type=parse_size, default=(640, 400))
@@ -388,6 +481,8 @@ def main():
     args = parser.parse_args()
     if args.frames < 1 or args.warmup < 0:
         parser.error("--frames must be positive and --warmup nonnegative")
+    if args.frames < 8 or args.frames % 4 or not args.warmup:
+        print("For comparison use at least two complete four-frame cycles after warm-up.", file=sys.stderr)
     source = PROFILE_JS.read_text()
     records, ok = [], True
     cases = (args.case or []) + (matrix_cases() if args.matrix else [])
@@ -438,11 +533,11 @@ def main():
     if args.fail_above is not None:
         last = args.url[-1][0]  # the budget applies to the last server: the "after" of a comparison
         for record in records:
-            if record["server"] == last and record["profile"]["draw_calls"] > args.fail_above:
+            if record["server"] == last and peak_count(record, "draw_calls") > args.fail_above:
                 ok = False
                 print(
                     f"{record['server']} {record['quality']}:{record['weather']} submits "
-                    f"{record['profile']['draw_calls']} draw calls, over the budget of {args.fail_above}"
+                    f"{peak_count(record, 'draw_calls')} draw calls, over the budget of {args.fail_above}"
                 )
     if args.fail_memory_above is not None:
         ok &= within_memory(records, args.url[-1][0], args.fail_memory_above)
@@ -487,17 +582,19 @@ def delta_lines(base, record):
     """The change from `base` to `record` in draw calls, triangles, each pass's draws and GPU memory."""
     case = f"{record['quality']}:{record['weather']}"
     lines = []
+    if not same_camera(base, record):
+        return [f"{case} camera mismatch between {base['server']} and {record['server']}, skipping comparison"]
     for key in ("draw_calls", "triangles"):
-        before, after = base["profile"][key], record["profile"][key]
+        before, after = mean_count(base, key), mean_count(record, key)
         change = (after - before) / before * 100 if before else 0.0
         lines.append(
-            f"{case} {key.replace('_', ' ')} {base['server']} {before:,} -> {record['server']} {after:,} ({change:+.1f}%)"
+            f"{case} {key.replace('_', ' ')} {base['server']} {number(before)} -> {record['server']} {number(after)} ({change:+.1f}%)"
         )
-    before_passes, after_passes = base["breakdown"]["passes"], record["breakdown"]["passes"]
+    before_passes, after_passes = pass_means(base), pass_means(record)
     moved = [
-        f"{p} {before_passes.get(p, {}).get('draws', 0)} -> {after_passes.get(p, {}).get('draws', 0)}"
+        f"{p} {before_passes.get(p, 0):g} -> {after_passes.get(p, 0):g}"
         for p in sorted(set(before_passes) | set(after_passes))
-        if before_passes.get(p, {}).get("draws", 0) != after_passes.get(p, {}).get("draws", 0)
+        if before_passes.get(p, 0) != after_passes.get(p, 0)
     ]
     if moved:
         lines.append(f"{case} passes: " + ", ".join(moved))

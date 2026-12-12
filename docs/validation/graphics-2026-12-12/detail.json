@@ -1,0 +1,766 @@
+[
+  {
+    "path": "multi",
+    "weather": "rain",
+    "scale": 0.7500000000000001,
+    "size": [
+      1080,
+      675
+    ],
+    "camera": [
+      -82.38166429458765,
+      1.6,
+      14.90899680616154
+    ],
+    "heading": -0.025802224129304985,
+    "car": [
+      {
+        "x": -73.52797637464249,
+        "y": -15.137492355827643,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": -62.95388503711551,
+        "y": -15.410387993694533,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": 0.07536339886040366,
+        "y": -17.037043789182402,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      }
+    ],
+    "comparisons": [
+      {
+        "a": 0,
+        "b": 1,
+        "metres": 9.000000000000002,
+        "rect": [
+          371,
+          287,
+          384,
+          202
+        ],
+        "ground": 121,
+        "mirrorTriangles": [
+          724608,
+          721600
+        ],
+        "body": {
+          "a": 16719,
+          "b": 16639,
+          "switch": {
+            "pixels": 46464,
+            "changed": 321,
+            "mean": 0.465,
+            "peak": 166
+          },
+          "repeat": {
+            "pixels": 46464,
+            "changed": 0,
+            "mean": 0,
+            "peak": 1
+          }
+        },
+        "below": {
+          "a": 3257,
+          "b": 3268,
+          "switch": {
+            "pixels": 31104,
+            "changed": 10,
+            "mean": 0.129,
+            "peak": 30
+          },
+          "repeat": {
+            "pixels": 31104,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "metres": 19.500000000000004,
+        "rect": [
+          451,
+          285,
+          202,
+          106
+        ],
+        "ground": 64,
+        "mirrorTriangles": [
+          721600,
+          712218
+        ],
+        "body": {
+          "a": 4398,
+          "b": 4299,
+          "switch": {
+            "pixels": 12928,
+            "changed": 1063,
+            "mean": 3.625,
+            "peak": 153
+          },
+          "repeat": {
+            "pixels": 12928,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        },
+        "below": {
+          "a": 806,
+          "b": 809,
+          "switch": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0.582,
+            "peak": 4
+          },
+          "repeat": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "metres": 82.50000000000001,
+        "rect": [
+          511,
+          289,
+          66,
+          35
+        ],
+        "ground": 21,
+        "mirrorTriangles": [
+          712218,
+          711652
+        ],
+        "body": {
+          "a": 209,
+          "b": 192,
+          "switch": {
+            "pixels": 1386,
+            "changed": 8,
+            "mean": 0.46,
+            "peak": 27
+          },
+          "repeat": {
+            "pixels": 1386,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        },
+        "below": {
+          "a": 0,
+          "b": 0,
+          "switch": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0.049,
+            "peak": 1
+          },
+          "repeat": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      }
+    ],
+    "time": "night"
+  },
+  {
+    "path": "multi",
+    "weather": "dry",
+    "scale": 0.7500000000000001,
+    "size": [
+      1080,
+      675
+    ],
+    "camera": [
+      -82.38166429458765,
+      1.6,
+      14.90899680616154
+    ],
+    "heading": -0.025802224129304985,
+    "car": [
+      {
+        "x": -73.52797637464249,
+        "y": -15.137492355827643,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": -62.95388503711551,
+        "y": -15.410387993694533,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": 0.07536339886040366,
+        "y": -17.037043789182402,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      }
+    ],
+    "comparisons": [
+      {
+        "a": 0,
+        "b": 1,
+        "metres": 9.000000000000002,
+        "rect": [
+          371,
+          287,
+          384,
+          202
+        ],
+        "ground": 121,
+        "mirrorTriangles": [
+          0,
+          0
+        ],
+        "body": {
+          "a": 19720,
+          "b": 19808,
+          "switch": {
+            "pixels": 46464,
+            "changed": 413,
+            "mean": 0.478,
+            "peak": 176
+          },
+          "repeat": {
+            "pixels": 46464,
+            "changed": 0,
+            "mean": 0.002,
+            "peak": 7
+          }
+        },
+        "below": {
+          "a": 168,
+          "b": 169,
+          "switch": {
+            "pixels": 31104,
+            "changed": 1,
+            "mean": 0.01,
+            "peak": 18
+          },
+          "repeat": {
+            "pixels": 31104,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "metres": 19.500000000000004,
+        "rect": [
+          451,
+          285,
+          202,
+          106
+        ],
+        "ground": 64,
+        "mirrorTriangles": [
+          0,
+          0
+        ],
+        "body": {
+          "a": 4773,
+          "b": 4785,
+          "switch": {
+            "pixels": 12928,
+            "changed": 1559,
+            "mean": 6.355,
+            "peak": 196
+          },
+          "repeat": {
+            "pixels": 12928,
+            "changed": 4,
+            "mean": 0.072,
+            "peak": 16
+          }
+        },
+        "below": {
+          "a": 5,
+          "b": 6,
+          "switch": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0.198,
+            "peak": 5
+          },
+          "repeat": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "metres": 82.50000000000001,
+        "rect": [
+          511,
+          289,
+          66,
+          35
+        ],
+        "ground": 21,
+        "mirrorTriangles": [
+          0,
+          0
+        ],
+        "body": {
+          "a": 308,
+          "b": 308,
+          "switch": {
+            "pixels": 1386,
+            "changed": 110,
+            "mean": 3.602,
+            "peak": 135
+          },
+          "repeat": {
+            "pixels": 1386,
+            "changed": 2,
+            "mean": 0.167,
+            "peak": 16
+          }
+        },
+        "below": {
+          "a": 0,
+          "b": 0,
+          "switch": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          },
+          "repeat": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      }
+    ],
+    "time": "afternoon"
+  },
+  {
+    "path": "fallback",
+    "weather": "rain",
+    "scale": 0.7500000000000001,
+    "size": [
+      1080,
+      675
+    ],
+    "camera": [
+      -82.38166429458765,
+      1.6,
+      14.90899680616154
+    ],
+    "heading": -0.025802224129304985,
+    "car": [
+      {
+        "x": -73.52797637464249,
+        "y": -15.137492355827643,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": -62.95388503711551,
+        "y": -15.410387993694533,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": 0.07536339886040366,
+        "y": -17.037043789182402,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      }
+    ],
+    "comparisons": [
+      {
+        "a": 0,
+        "b": 1,
+        "metres": 9.000000000000002,
+        "rect": [
+          371,
+          287,
+          384,
+          202
+        ],
+        "ground": 121,
+        "mirrorTriangles": [
+          2202809,
+          2199801
+        ],
+        "body": {
+          "a": 16720,
+          "b": 16640,
+          "switch": {
+            "pixels": 46464,
+            "changed": 321,
+            "mean": 0.465,
+            "peak": 166
+          },
+          "repeat": {
+            "pixels": 46464,
+            "changed": 0,
+            "mean": 0,
+            "peak": 1
+          }
+        },
+        "below": {
+          "a": 3257,
+          "b": 3268,
+          "switch": {
+            "pixels": 31104,
+            "changed": 10,
+            "mean": 0.129,
+            "peak": 30
+          },
+          "repeat": {
+            "pixels": 31104,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "metres": 19.500000000000004,
+        "rect": [
+          451,
+          285,
+          202,
+          106
+        ],
+        "ground": 64,
+        "mirrorTriangles": [
+          2199801,
+          2190419
+        ],
+        "body": {
+          "a": 4397,
+          "b": 4298,
+          "switch": {
+            "pixels": 12928,
+            "changed": 1063,
+            "mean": 3.632,
+            "peak": 153
+          },
+          "repeat": {
+            "pixels": 12928,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        },
+        "below": {
+          "a": 806,
+          "b": 809,
+          "switch": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0.582,
+            "peak": 4
+          },
+          "repeat": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "metres": 82.50000000000001,
+        "rect": [
+          511,
+          289,
+          66,
+          35
+        ],
+        "ground": 21,
+        "mirrorTriangles": [
+          2190407,
+          2189853
+        ],
+        "body": {
+          "a": 209,
+          "b": 192,
+          "switch": {
+            "pixels": 1386,
+            "changed": 8,
+            "mean": 0.462,
+            "peak": 27
+          },
+          "repeat": {
+            "pixels": 1386,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        },
+        "below": {
+          "a": 0,
+          "b": 0,
+          "switch": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0.068,
+            "peak": 1
+          },
+          "repeat": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      }
+    ],
+    "time": "night"
+  },
+  {
+    "path": "fallback",
+    "weather": "dry",
+    "scale": 0.7500000000000001,
+    "size": [
+      1080,
+      675
+    ],
+    "camera": [
+      -82.38166429458765,
+      1.6,
+      14.90899680616154
+    ],
+    "heading": -0.025802224129304985,
+    "car": [
+      {
+        "x": -73.52797637464249,
+        "y": -15.137492355827643,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": -62.95388503711551,
+        "y": -15.410387993694533,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      },
+      {
+        "x": 0.07536339886040366,
+        "y": -17.037043789182402,
+        "psi": -0.555802224129305,
+        "color": 13226973,
+        "style": 7,
+        "curb": "right",
+        "id": "pickup"
+      }
+    ],
+    "comparisons": [
+      {
+        "a": 0,
+        "b": 1,
+        "metres": 9.000000000000002,
+        "rect": [
+          371,
+          287,
+          384,
+          202
+        ],
+        "ground": 121,
+        "mirrorTriangles": [
+          0,
+          0
+        ],
+        "body": {
+          "a": 19719,
+          "b": 19806,
+          "switch": {
+            "pixels": 46464,
+            "changed": 413,
+            "mean": 0.478,
+            "peak": 176
+          },
+          "repeat": {
+            "pixels": 46464,
+            "changed": 0,
+            "mean": 0.002,
+            "peak": 7
+          }
+        },
+        "below": {
+          "a": 168,
+          "b": 169,
+          "switch": {
+            "pixels": 31104,
+            "changed": 1,
+            "mean": 0.01,
+            "peak": 18
+          },
+          "repeat": {
+            "pixels": 31104,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "metres": 19.500000000000004,
+        "rect": [
+          451,
+          285,
+          202,
+          106
+        ],
+        "ground": 64,
+        "mirrorTriangles": [
+          0,
+          0
+        ],
+        "body": {
+          "a": 4775,
+          "b": 4781,
+          "switch": {
+            "pixels": 12928,
+            "changed": 1561,
+            "mean": 6.372,
+            "peak": 196
+          },
+          "repeat": {
+            "pixels": 12928,
+            "changed": 4,
+            "mean": 0.073,
+            "peak": 16
+          }
+        },
+        "below": {
+          "a": 5,
+          "b": 6,
+          "switch": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0.198,
+            "peak": 5
+          },
+          "repeat": {
+            "pixels": 8484,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "metres": 82.50000000000001,
+        "rect": [
+          511,
+          289,
+          66,
+          35
+        ],
+        "ground": 21,
+        "mirrorTriangles": [
+          0,
+          0
+        ],
+        "body": {
+          "a": 308,
+          "b": 313,
+          "switch": {
+            "pixels": 1386,
+            "changed": 110,
+            "mean": 3.626,
+            "peak": 135
+          },
+          "repeat": {
+            "pixels": 1386,
+            "changed": 2,
+            "mean": 0.198,
+            "peak": 16
+          }
+        },
+        "below": {
+          "a": 0,
+          "b": 0,
+          "switch": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          },
+          "repeat": {
+            "pixels": 924,
+            "changed": 0,
+            "mean": 0,
+            "peak": 0
+          }
+        }
+      }
+    ],
+    "time": "afternoon"
+  }
+]

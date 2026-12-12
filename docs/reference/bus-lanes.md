@@ -22,7 +22,15 @@ explicit taxi/bicycle permissions are kept in the layer. The audit measures
 `bus_lane_driving` in metres, in the lane the car is actually in, with or without a
 route (the route only grants the right-turn approach); more than 1 m fails the drive (tolerance for lane
 projection at joins). It is reported only after an active lane is encountered.
-Red surfaces and BUS ONLY/diamond paint follow fixed ground render ordering.
+The red surface and white **BUS ONLY** stencil draw with the ground layers.
+The letters stretch along the lane. At a shallow angle the smaller texture levels
+keep the fraction of the road covered by paint, including thin edges of the diamond.
+The tinted asphalt carries the street's surface wear, slush at the gutter and
+tracks through the snow. A worn pedestrian path crosses the red lane as well
+as the ordinary asphalt. The letters and diamond use the same paint as other
+markings. Both layers receive light and shadows. Each stencil uses its own
+position on the street for wear and reflections. Compare [Winnipeg at night](../validation/graphics-2026-12-12/cities/lane-night.jpg)
+with [the same lane in snow](../validation/graphics-2026-12-12/cities/lane-snow.jpg).
 No random stream is drawn with the option off. Focused check:
 `node --experimental-default-type=module scripts/test_bus_lanes.mjs`.
 

@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -79.412,
+      43.66,
+      -79.394,
+      43.671
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 43,
+        "render": 108,
+        "brick": 73,
+        "siding": 1013,
+        "stucco": 403,
+        "shakes": 471
+      },
+      "rooftop": 1706,
+      "awnings": 1701,
+      "signs": 1701,
+      "balconies": 4298,
+      "beacons": 29,
+      "solar": 124,
+      "lobbies": 69,
+      "skylights": 374,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 219,
+      "gardenWalks": 598
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3606,
+    "draw_and_read_ms": 14364,
+    "initial_frame": 17970,
+    "errors": 0
+  },
+  "street": {
+    "file": "toronto-street.jpg",
+    "name": "Lippincott Street",
+    "street_class": "residential",
+    "edge": "e58",
+    "idx": 0,
+    "station": 73,
+    "x": -409.92089314179185,
+    "y": -530.9931780850259,
+    "psi": 1.854745878194636,
+    "eye": [
+      -407.67969937282834,
+      2.2499999999999987,
+      538.6728298017354
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.0355072242178381,
+      0.14140724618261255,
+      0.005075276613791356,
+      0.9893015057719703
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 407,
+      "triangles": 2476704,
+      "passes": {
+        "shadow": {
+          "draws": 127,
+          "triangles": 827476
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 264,
+          "triangles": 1649212
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 190122644,
+      "textures": 55170712,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 387070364
+    },
+    "rendered": {
+      "geometries": 384,
+      "textures": 298,
+      "programs": 181
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "toronto-feature.jpg",
+    "name": "Spadina Avenue",
+    "street_class": "primary",
+    "edge": "e179",
+    "idx": 0,
+    "station": 88,
+    "x": 90.39748970773267,
+    "y": -354.84853612211566,
+    "psi": -1.2885703999880522,
+    "eye": [
+      88.16953609793879,
+      3.1,
+      347.16503283828695
+    ],
+    "fov": 58,
+    "orientation": [
+      0.008739326815454149,
+      0.9881468865656132,
+      0.06151980014579734,
+      -0.1403733198564419
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 236,
+      "triangles": 1410869,
+      "passes": {
+        "shadow": {
+          "draws": 110,
+          "triangles": 763976
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 110,
+          "triangles": 646877
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 190122644,
+      "textures": 55170712,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 387070364
+    },
+    "rendered": {
+      "geometries": 384,
+      "textures": 298,
+      "programs": 181
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

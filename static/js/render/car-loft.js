@@ -99,7 +99,13 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 // down the left. The top crowns (`crown` higher at the centre than at the shoulders; negative dishes
 // it), and above y = 0.55 the sides lean in by `tumble` at `top`. `pad` pushes the whole section out.
 // Every section has the same number of points, so neighbouring sections join quad to quad.
-export function sectionRing(yb, yt, hw, { rb = 0.07, rt = 0.13, crown = 0, tumble = 0, top = 1.5, k = 4 } = {}) {
+export function sectionRing(
+  yb,
+  yt,
+  hw,
+  { rb = 0.07, rt = 0.13, crown = 0, tumble = 0, top = 1.5, k = 4, pressing = null } = {},
+  rows = null,
+) {
   const h = Math.max(0.004, yt - yb);
   const rB = Math.min(rb, h * 0.45, hw * 0.45),
     rT = Math.min(rt, h * 0.45, hw * 0.45);
@@ -114,9 +120,22 @@ export function sectionRing(yb, yt, hw, { rb = 0.07, rt = 0.13, crown = 0, tumbl
     for (const f of [1 / 3, 2 / 3]) pts.push([z, from + (to - from) * f]);
   };
   arc(hw - rB, yb + rB, rB, -Math.PI / 2, 0);
+  // A reduced loft can retain the actual corners without assuming how
+  // many points the side, top curve or hood creases add to each section.
+  if (rows) rows.foot = pts.length - 1;
   side(hw, yb + rB, yt - rT);
+  if (rows) rows.eave = pts.length;
   arc(hw - rT, yt - rT, rT, 0, Math.PI / 2);
-  for (const f of [0.5, 0, -0.5]) pts.push([(hw - rT) * f, yt]);
+  const topStart = pts.length;
+  if (pressing == null) {
+    for (const f of [0.5, 0, -0.5]) pts.push([(hw - rT) * f, yt]);
+  } else {
+    for (const f of [0.57, 0.48, 0.42, 0, -0.42, -0.48, -0.57]) {
+      const lift = Math.abs(f) === 0.48 ? 0.013 : Math.abs(f) === 0.42 ? -0.005 : 0;
+      pts.push([(hw - rT) * f, yt + lift * pressing]);
+    }
+  }
+  if (rows) rows.crown = (topStart + pts.length - 1) / 2;
   arc(-(hw - rT), yt - rT, rT, Math.PI / 2, Math.PI);
   side(-hw, yt - rT, yb + rB);
   arc(-(hw - rB), yb + rB, rB, Math.PI, (3 * Math.PI) / 2);
@@ -157,7 +176,7 @@ export function loftSurface(poly, { half, ring = {}, step = 0.06, extra = [], ro
     const span = outlineSpan(poly, x);
     if (!span || (keep && !keep(x, span))) continue;
     const crown = typeof ring.crown === "function" ? ring.crown(x) : (ring.crown ?? 0);
-    let pts = sectionRing(span[0], span[1], half(x), { ...ring, crown });
+    let pts = sectionRing(span[0], span[1], half(x), { ...ring, crown, pressing: ring.pressing?.(x) });
     if (rows) pts = offsetRows(pts, rows, pad);
     sections.push({ x, pts });
   }
@@ -180,7 +199,7 @@ function offsetRows(pts, rows, pad) {
   });
 }
 
-function buildLoft(sections, closed, crease) {
+export function buildLoft(sections, closed, crease) {
   const positions = [],
     uvs = [],
     index = [];

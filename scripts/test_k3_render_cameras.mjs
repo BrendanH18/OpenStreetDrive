@@ -75,6 +75,25 @@ test("1: a portrait window widens the lens until the view across reaches the min
   assert.equal(camera.fov, 35);
 });
 
+test("the portrait hood frames both sides of a crossing from the same eye", () => {
+  const phone = 390 / 844;
+  const { view, camera } = fakeView(phone);
+  view.mode = "hood";
+  view.updateCamera(car, 0);
+  assert.ok(close(lens.horizontalFov(camera.fov, phone), 70, 1e-6));
+  const eye = camera.position.clone();
+  camera.aspect = 844 / 390;
+  view.updateCamera(car, 0);
+  assert.ok(camera.position.equals(eye));
+  assert.equal(camera.fov, 64);
+  assert.ok(close(lens.fovForAspect(64, 0.999999, "hood"), 64, 0.001));
+  assert.equal(lens.fovForAspect(64, 0.25, "hood"), 115);
+  view.photoFov = 38;
+  camera.aspect = phone;
+  view.updateCamera(car, 0);
+  assert.equal(camera.fov, 38);
+});
+
 test("2: the overhead view moves its near plane out, for a finer depth buffer on the ground", () => {
   assert.equal(lens.clipPlanes("chase").near, 0.3);
   assert.equal(lens.clipPlanes("hood").near, 0.3);
@@ -410,6 +429,155 @@ test("18: the chase camera can sit closer or further back", () => {
   view.chaseDistance = 1.5;
   view.updateCamera(ego, 0.016);
   assert.ok(close(camera.position.x, -CHASE.back * 1.5, 1e-6));
+});
+
+test("the chase eye ducks under a crown even when the trunk is beside the road", () => {
+  const { view, camera } = fakeView();
+  const ego = { ...car, v: 0 };
+  let crowns = [{ x: -8, y: 3, radius: 4, bottom: 2.6 }];
+  view.chaseObstacles = { query: () => [], canopy: { near: () => crowns, reach: 4 } };
+  view.updateCamera(ego, 0);
+  assert.equal(camera.position.x, -CHASE.back);
+  const low = camera.position.y;
+  assert.ok(low > 1.8 && low < crowns[0].bottom);
+  crowns = [];
+  view.updateCamera(ego, 1 / 60);
+  assert.ok(camera.position.y > low && camera.position.y < CHASE.up);
+  view.cameraMotion = false;
+  view.updateCamera(ego, 0);
+  assert.equal(camera.position.y, CHASE.up);
+  crowns = [{ x: -3, y: 3, radius: 4, bottom: 2.6 }];
+  view.chaseObstacles.query = () => [{ kind: "lamp_post", x: -4, y: 0, radius: 0.12 }];
+  view.updateCamera(ego, 0);
+  assert.ok(camera.position.x > -4 && camera.position.y < 2.6, "the post's lift stays below the leaves");
+  view.setCamera("hood");
+  view.chaseObstacles.canopy.near = () => {
+    throw new Error("hood must not move under a canopy");
+  };
+  view.updateCamera(ego, 0);
+});
+
+test("chase clearance tests the eased roof-to-eye path, independently of the hood view", () => {
+  const { view, camera } = fakeView(390 / 844);
+  const ego = { ...car, v: 0 };
+  const tree = { kind: "tree", x: -5, y: 0, radius: 0.27 };
+  const pole = { kind: "signal_post", x: -3, y: 0.8, radius: 0.17 };
+  const line = {
+    kind: "building",
+    pts: [
+      [-6, -8],
+      [-5, -8],
+      [-5, 8],
+      [-6, 8],
+    ],
+  };
+  let obstacles = [tree, pole];
+  view.chaseObstacles = { query: () => obstacles };
+  view.updateCamera(ego, 0);
+  assert.ok(camera.position.x > -2.2 && camera.position.x < -1.9);
+  assert.ok(camera.position.y > CHASE.up);
+  assert.equal(view.camPos.x, -CHASE.back, "the free eye is preserved");
+  const blocked = camera.position.x;
+  obstacles = [];
+  view.updateCamera(ego, 0.016);
+  assert.ok(camera.position.x < blocked && camera.position.x > blocked - 1);
+  for (let i = 0; i < 240; i++) view.updateCamera(ego, 0.016);
+  assert.equal(camera.position.x, -CHASE.back);
+  obstacles = [line];
+  view.updateCamera(ego, 0);
+  assert.ok(camera.position.x > -5 && camera.position.x < -4, "wall spans the entire corridor");
+  obstacles = [tree];
+  view.updateCamera(ego, 0.1);
+  assert.ok(camera.position.x > -5);
+  obstacles = [
+    { ...tree, x: 3 },
+    { ...line, kind: "hedge" },
+  ];
+  view.seekChase(ego);
+  view.updateCamera(ego, 0);
+  assert.equal(camera.position.x, -CHASE.back, "a seek clears the shortened arm, a genuine obstruction ahead stays");
+  view.cameraMotion = false;
+  obstacles = [tree];
+  view.updateCamera({ ...ego, x: 1 }, 0.1);
+  assert.ok(camera.position.x > -5 && camera.position.x < -4);
+  obstacles = [];
+  view.updateCamera({ ...ego, x: 1 }, 0);
+  assert.equal(camera.position.x, 1 - CHASE.back, "no easing when motion is disabled");
+  view.setCamera("hood");
+  view.updateCamera(ego, 0);
+  const hood = camera.position.clone();
+  view.chaseObstacles = {
+    query() {
+      throw new Error("the driver's view does not query chase obstacles");
+    },
+  };
+  view.updateCamera(ego, 0.01);
+  assert.ok(hood.equals(camera.position));
+});
+
+test("a single replay step preserves the cruising lens and clears the previous obstruction", () => {
+  const { view, camera } = fakeView();
+  const ego = { ...car, v: 25 };
+  view.updateCamera(ego, 0);
+  view.updateCamera(ego, 30);
+  const { x, y } = camera.position;
+  const fov = camera.fov;
+  assert.ok(fov > CHASE.fov + 5);
+  view.chase.extension = 0.43;
+  ego.x += ego.v / 60;
+  view.seekChase(ego);
+  view.updateCamera(ego, 0);
+  assert.ok(close(camera.position.x - x, ego.x));
+  assert.ok(close(camera.position.y, y) && close(camera.fov, fov));
+  assert.equal(view.chase.extension, 1);
+  ego.v = -3;
+  view.seekChase(ego);
+  view.updateCamera(ego, 0);
+  assert.equal(view.chase.reverse, 1);
+});
+
+test("a wall beside the car cannot pull the camera onto its roof", () => {
+  const { view, camera } = fakeView();
+  view.chaseObstacles = {
+    query: () => [
+      {
+        kind: "building",
+        pts: [
+          [-10, 1],
+          [5, 1],
+          [5, 3],
+          [-10, 3],
+        ],
+      },
+    ],
+  };
+  view.updateCamera(car, 0);
+  assert.ok(camera.position.x <= -car.spec.rearOverhang - 1.5);
+  assert.ok(view.cameraAim.x >= 4);
+  view.chaseClearance = false;
+  view.updateCamera(car, 0);
+  assert.equal(camera.position.x, -CHASE.back, "matched profiling holds the original camera");
+});
+
+test("an oblique approach starts closing in gradually and tests the camera after turn lag", () => {
+  const chase = new ChaseCamera();
+  const tree = { kind: "tree", x: 0, y: -4, radius: 0.2 };
+  const obstacles = { query: () => [tree] };
+  const clearance = (x) => {
+    tree.x = x;
+    return chase.clearance(car, 0, -8, obstacles, 1 / 60);
+  };
+  assert.equal(clearance(2), 1);
+  const entering = clearance(1.1),
+    close = clearance(0.78);
+  assert.ok(1 > entering && entering > close && close > clearance(0));
+  chase.reset();
+  assert.equal(chase.extension, 1);
+  const { view, camera } = fakeView();
+  view.updateCamera(car, 0);
+  view.chaseObstacles = { query: () => [{ ...tree, x: -5, y: 0 }] };
+  view.updateCamera({ ...car, psi: Math.PI / 2 }, 0.02);
+  assert.ok(camera.position.x > -5, "a post along the still trailing eye, outside the new heading");
 });
 
 test("19: the overhead view can turn with the car instead of keeping north up", () => {

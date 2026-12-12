@@ -1,0 +1,838 @@
+{
+  "browser": "159.0.8154.6",
+  "viewport": [
+    640,
+    400
+  ],
+  "scale": 1,
+  "seed": 1,
+  "drive": "manual",
+  "traffic": 0,
+  "notes": "SwiftShader, one fixed tick per sample. Application startup through the first manual frame. The log counts buffer reservations and writes and the calls to upload textures. read_ms waits on a single pixel. No steady-state hardware timing.",
+  "maps": {
+    "kitsilano": {
+      "initial": {
+        "current": {
+          "quality": "high",
+          "weather": "dry",
+          "camera": "chase",
+          "clock": 15.5
+        },
+        "tick": 1,
+        "draw_calls": null,
+        "gpu": {
+          "geometries": 268,
+          "textures": 291,
+          "programs": 182
+        },
+        "total_bytes": 379881521,
+        "geometry_bytes": 201972538,
+        "texture_bytes": 54450572,
+        "target_bytes": 22795115,
+        "shadow_bytes": 100663296,
+        "ready_ms": 3582,
+        "before_first_draw": {
+          "programs": 88,
+          "buffer_calls": 8,
+          "buffer_bytes": 24552,
+          "shaders": 176,
+          "texture_calls": 51,
+          "first_shader_ms": 601,
+          "latest_link_ms": 3517
+        },
+        "after_first_draw": {
+          "programs": 182,
+          "buffer_calls": 1270,
+          "buffer_bytes": 184384578,
+          "shaders": 364,
+          "texture_calls": 448,
+          "first_shader_ms": 601,
+          "latest_link_ms": 12579
+        },
+        "switch_ms": 0,
+        "submit_ms": 9012,
+        "read_ms": 7429,
+        "new_programs": 94,
+        "texture_calls": 397,
+        "buffer_bytes": 184360026
+      },
+      "rounds": [
+        [
+          {
+            "current": {
+              "quality": "high",
+              "weather": "rain",
+              "camera": "hood",
+              "clock": 22.5
+            },
+            "tick": 2,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 277,
+              "textures": 295,
+              "programs": 251
+            },
+            "total_bytes": 388352485,
+            "geometry_bytes": 202054894,
+            "texture_bytes": 54450572,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 18,
+            "submit_ms": 5919,
+            "read_ms": 11514,
+            "new_programs": 69,
+            "texture_calls": 290,
+            "buffer_bytes": 1140256
+          },
+          {
+            "current": {
+              "quality": "low",
+              "weather": "fog",
+              "camera": "orbit",
+              "clock": 7.25
+            },
+            "tick": 3,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 277,
+              "textures": 280,
+              "programs": 324
+            },
+            "total_bytes": 290744449,
+            "geometry_bytes": 201979402,
+            "texture_bytes": 54451660,
+            "target_bytes": 758955,
+            "shadow_bytes": 33554432,
+            "switch_ms": 17,
+            "submit_ms": 7272,
+            "read_ms": 8411,
+            "new_programs": 85,
+            "texture_calls": 323,
+            "buffer_bytes": 13172
+          },
+          {
+            "current": {
+              "quality": "ultra",
+              "weather": "snow",
+              "camera": "hood",
+              "clock": 15.5
+            },
+            "tick": 4,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 281,
+              "textures": 303,
+              "programs": 356
+            },
+            "total_bytes": 393946870,
+            "geometry_bytes": 202266730,
+            "texture_bytes": 54457121,
+            "target_bytes": 28171115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 11,
+            "submit_ms": 536,
+            "read_ms": 6128,
+            "new_programs": 32,
+            "texture_calls": 422,
+            "buffer_bytes": 847244
+          },
+          {
+            "current": {
+              "quality": "high",
+              "weather": "dry",
+              "camera": "chase",
+              "clock": 15.5
+            },
+            "tick": 5,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 279,
+              "textures": 298,
+              "programs": 351
+            },
+            "total_bytes": 388371049,
+            "geometry_bytes": 202072370,
+            "texture_bytes": 54451660,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 8,
+            "submit_ms": 25,
+            "read_ms": 4735,
+            "new_programs": 0,
+            "texture_calls": 243,
+            "buffer_bytes": 84
+          }
+        ],
+        [
+          {
+            "current": {
+              "quality": "high",
+              "weather": "rain",
+              "camera": "hood",
+              "clock": 22.5
+            },
+            "tick": 6,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 281,
+              "textures": 299,
+              "programs": 353
+            },
+            "total_bytes": 388453405,
+            "geometry_bytes": 202154726,
+            "texture_bytes": 54451660,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 14,
+            "submit_ms": 126,
+            "read_ms": 9011,
+            "new_programs": 2,
+            "texture_calls": 290,
+            "buffer_bytes": 80612
+          },
+          {
+            "current": {
+              "quality": "low",
+              "weather": "fog",
+              "camera": "orbit",
+              "clock": 7.25
+            },
+            "tick": 7,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 278,
+              "textures": 281,
+              "programs": 334
+            },
+            "total_bytes": 290837417,
+            "geometry_bytes": 202072370,
+            "texture_bytes": 54451660,
+            "target_bytes": 758955,
+            "shadow_bytes": 33554432,
+            "switch_ms": 13,
+            "submit_ms": 35,
+            "read_ms": 5742,
+            "new_programs": 0,
+            "texture_calls": 321,
+            "buffer_bytes": 6028
+          },
+          {
+            "current": {
+              "quality": "ultra",
+              "weather": "snow",
+              "camera": "hood",
+              "clock": 15.5
+            },
+            "tick": 8,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 281,
+              "textures": 303,
+              "programs": 356
+            },
+            "total_bytes": 393946870,
+            "geometry_bytes": 202266730,
+            "texture_bytes": 54457121,
+            "target_bytes": 28171115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 10,
+            "submit_ms": 248,
+            "read_ms": 6293,
+            "new_programs": 22,
+            "texture_calls": 421,
+            "buffer_bytes": 194444
+          },
+          {
+            "current": {
+              "quality": "high",
+              "weather": "dry",
+              "camera": "chase",
+              "clock": 15.5
+            },
+            "tick": 9,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 279,
+              "textures": 298,
+              "programs": 351
+            },
+            "total_bytes": 388371049,
+            "geometry_bytes": 202072370,
+            "texture_bytes": 54451660,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 5,
+            "submit_ms": 26,
+            "read_ms": 3420,
+            "new_programs": 0,
+            "texture_calls": 243,
+            "buffer_bytes": 84
+          }
+        ],
+        [
+          {
+            "current": {
+              "quality": "high",
+              "weather": "rain",
+              "camera": "hood",
+              "clock": 22.5
+            },
+            "tick": 10,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 281,
+              "textures": 299,
+              "programs": 353
+            },
+            "total_bytes": 388453405,
+            "geometry_bytes": 202154726,
+            "texture_bytes": 54451660,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 8,
+            "submit_ms": 58,
+            "read_ms": 6613,
+            "new_programs": 2,
+            "texture_calls": 290,
+            "buffer_bytes": 80612
+          },
+          {
+            "current": {
+              "quality": "low",
+              "weather": "fog",
+              "camera": "orbit",
+              "clock": 7.25
+            },
+            "tick": 11,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 278,
+              "textures": 281,
+              "programs": 334
+            },
+            "total_bytes": 290837417,
+            "geometry_bytes": 202072370,
+            "texture_bytes": 54451660,
+            "target_bytes": 758955,
+            "shadow_bytes": 33554432,
+            "switch_ms": 9,
+            "submit_ms": 28,
+            "read_ms": 5190,
+            "new_programs": 0,
+            "texture_calls": 321,
+            "buffer_bytes": 6028
+          },
+          {
+            "current": {
+              "quality": "ultra",
+              "weather": "snow",
+              "camera": "hood",
+              "clock": 15.5
+            },
+            "tick": 12,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 281,
+              "textures": 303,
+              "programs": 356
+            },
+            "total_bytes": 393946870,
+            "geometry_bytes": 202266730,
+            "texture_bytes": 54457121,
+            "target_bytes": 28171115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 8,
+            "submit_ms": 198,
+            "read_ms": 5118,
+            "new_programs": 22,
+            "texture_calls": 421,
+            "buffer_bytes": 194444
+          },
+          {
+            "current": {
+              "quality": "high",
+              "weather": "dry",
+              "camera": "chase",
+              "clock": 15.5
+            },
+            "tick": 13,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 279,
+              "textures": 298,
+              "programs": 351
+            },
+            "total_bytes": 388371049,
+            "geometry_bytes": 202072370,
+            "texture_bytes": 54451660,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 8,
+            "submit_ms": 18,
+            "read_ms": 3634,
+            "new_programs": 0,
+            "texture_calls": 243,
+            "buffer_bytes": 84
+          }
+        ]
+      ],
+      "restart": {
+        "current": {
+          "quality": "high",
+          "weather": "dry",
+          "camera": "chase",
+          "clock": 15.5
+        },
+        "tick": 1,
+        "draw_calls": null,
+        "gpu": {
+          "geometries": 268,
+          "textures": 291,
+          "programs": 182
+        },
+        "total_bytes": 379881521,
+        "geometry_bytes": 201972538,
+        "texture_bytes": 54450572,
+        "target_bytes": 22795115,
+        "shadow_bytes": 100663296,
+        "ready_ms": 4148,
+        "before_first_draw": {
+          "programs": 88,
+          "buffer_calls": 8,
+          "buffer_bytes": 24552,
+          "shaders": 176,
+          "texture_calls": 51,
+          "first_shader_ms": 821,
+          "latest_link_ms": 3910
+        },
+        "after_first_draw": {
+          "programs": 182,
+          "buffer_calls": 1270,
+          "buffer_bytes": 184384578,
+          "shaders": 364,
+          "texture_calls": 448,
+          "first_shader_ms": 821,
+          "latest_link_ms": 9792
+        },
+        "switch_ms": 0,
+        "submit_ms": 5659,
+        "read_ms": 5158,
+        "new_programs": 94,
+        "texture_calls": 397,
+        "buffer_bytes": 184360026
+      }
+    },
+    "ottawa": {
+      "initial": {
+        "current": {
+          "quality": "high",
+          "weather": "dry",
+          "camera": "chase",
+          "clock": 15.5
+        },
+        "tick": 1,
+        "draw_calls": null,
+        "gpu": {
+          "geometries": 234,
+          "textures": 252,
+          "programs": 176
+        },
+        "total_bytes": 501212212,
+        "geometry_bytes": 317266748,
+        "texture_bytes": 60487053,
+        "target_bytes": 22795115,
+        "shadow_bytes": 100663296,
+        "ready_ms": 3952,
+        "before_first_draw": {
+          "programs": 86,
+          "buffer_calls": 8,
+          "buffer_bytes": 24552,
+          "shaders": 172,
+          "texture_calls": 87,
+          "first_shader_ms": 682,
+          "latest_link_ms": 3884
+        },
+        "after_first_draw": {
+          "programs": 176,
+          "buffer_calls": 1208,
+          "buffer_bytes": 261482576,
+          "shaders": 352,
+          "texture_calls": 443,
+          "first_shader_ms": 682,
+          "latest_link_ms": 9024
+        },
+        "switch_ms": 0,
+        "submit_ms": 5092,
+        "read_ms": 8237,
+        "new_programs": 90,
+        "texture_calls": 356,
+        "buffer_bytes": 261458024
+      },
+      "rounds": [
+        [
+          {
+            "current": {
+              "quality": "high",
+              "weather": "rain",
+              "camera": "hood",
+              "clock": 22.5
+            },
+            "tick": 2,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 277,
+              "textures": 301,
+              "programs": 241
+            },
+            "total_bytes": 509556816,
+            "geometry_bytes": 317219480,
+            "texture_bytes": 60490317,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 12,
+            "submit_ms": 5539,
+            "read_ms": 10230,
+            "new_programs": 65,
+            "texture_calls": 312,
+            "buffer_bytes": 40217296
+          },
+          {
+            "current": {
+              "quality": "low",
+              "weather": "fog",
+              "camera": "orbit",
+              "clock": 7.25
+            },
+            "tick": 3,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 284,
+              "textures": 288,
+              "programs": 310
+            },
+            "total_bytes": 411948780,
+            "geometry_bytes": 317143988,
+            "texture_bytes": 60491405,
+            "target_bytes": 758955,
+            "shadow_bytes": 33554432,
+            "switch_ms": 24,
+            "submit_ms": 5148,
+            "read_ms": 7611,
+            "new_programs": 81,
+            "texture_calls": 320,
+            "buffer_bytes": 98612
+          },
+          {
+            "current": {
+              "quality": "ultra",
+              "weather": "snow",
+              "camera": "hood",
+              "clock": 15.5
+            },
+            "tick": 4,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 288,
+              "textures": 311,
+              "programs": 341
+            },
+            "total_bytes": 515271489,
+            "geometry_bytes": 317551604,
+            "texture_bytes": 60496866,
+            "target_bytes": 28171115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 11,
+            "submit_ms": 529,
+            "read_ms": 6088,
+            "new_programs": 31,
+            "texture_calls": 406,
+            "buffer_bytes": 970772
+          },
+          {
+            "current": {
+              "quality": "high",
+              "weather": "dry",
+              "camera": "chase",
+              "clock": 15.5
+            },
+            "tick": 5,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 286,
+              "textures": 306,
+              "programs": 336
+            },
+            "total_bytes": 509575380,
+            "geometry_bytes": 317236956,
+            "texture_bytes": 60491405,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 7,
+            "submit_ms": 18,
+            "read_ms": 4561,
+            "new_programs": 0,
+            "texture_calls": 229,
+            "buffer_bytes": 84
+          }
+        ],
+        [
+          {
+            "current": {
+              "quality": "high",
+              "weather": "rain",
+              "camera": "hood",
+              "clock": 22.5
+            },
+            "tick": 6,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 288,
+              "textures": 307,
+              "programs": 338
+            },
+            "total_bytes": 509657736,
+            "geometry_bytes": 317319312,
+            "texture_bytes": 60491405,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 6,
+            "submit_ms": 53,
+            "read_ms": 7858,
+            "new_programs": 2,
+            "texture_calls": 286,
+            "buffer_bytes": 80248
+          },
+          {
+            "current": {
+              "quality": "low",
+              "weather": "fog",
+              "camera": "orbit",
+              "clock": 7.25
+            },
+            "tick": 7,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 285,
+              "textures": 289,
+              "programs": 320
+            },
+            "total_bytes": 412041748,
+            "geometry_bytes": 317236956,
+            "texture_bytes": 60491405,
+            "target_bytes": 758955,
+            "shadow_bytes": 33554432,
+            "switch_ms": 8,
+            "submit_ms": 22,
+            "read_ms": 6208,
+            "new_programs": 0,
+            "texture_calls": 315,
+            "buffer_bytes": 5664
+          },
+          {
+            "current": {
+              "quality": "ultra",
+              "weather": "snow",
+              "camera": "hood",
+              "clock": 15.5
+            },
+            "tick": 8,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 288,
+              "textures": 311,
+              "programs": 341
+            },
+            "total_bytes": 515271489,
+            "geometry_bytes": 317551604,
+            "texture_bytes": 60496866,
+            "target_bytes": 28171115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 8,
+            "submit_ms": 163,
+            "read_ms": 5443,
+            "new_programs": 21,
+            "texture_calls": 403,
+            "buffer_bytes": 314708
+          },
+          {
+            "current": {
+              "quality": "high",
+              "weather": "dry",
+              "camera": "chase",
+              "clock": 15.5
+            },
+            "tick": 9,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 286,
+              "textures": 306,
+              "programs": 336
+            },
+            "total_bytes": 509575380,
+            "geometry_bytes": 317236956,
+            "texture_bytes": 60491405,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 7,
+            "submit_ms": 16,
+            "read_ms": 3792,
+            "new_programs": 0,
+            "texture_calls": 229,
+            "buffer_bytes": 84
+          }
+        ],
+        [
+          {
+            "current": {
+              "quality": "high",
+              "weather": "rain",
+              "camera": "hood",
+              "clock": 22.5
+            },
+            "tick": 10,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 288,
+              "textures": 307,
+              "programs": 338
+            },
+            "total_bytes": 509657736,
+            "geometry_bytes": 317319312,
+            "texture_bytes": 60491405,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 4,
+            "submit_ms": 38,
+            "read_ms": 6146,
+            "new_programs": 2,
+            "texture_calls": 286,
+            "buffer_bytes": 80248
+          },
+          {
+            "current": {
+              "quality": "low",
+              "weather": "fog",
+              "camera": "orbit",
+              "clock": 7.25
+            },
+            "tick": 11,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 285,
+              "textures": 289,
+              "programs": 320
+            },
+            "total_bytes": 412041748,
+            "geometry_bytes": 317236956,
+            "texture_bytes": 60491405,
+            "target_bytes": 758955,
+            "shadow_bytes": 33554432,
+            "switch_ms": 9,
+            "submit_ms": 17,
+            "read_ms": 5992,
+            "new_programs": 0,
+            "texture_calls": 315,
+            "buffer_bytes": 5664
+          },
+          {
+            "current": {
+              "quality": "ultra",
+              "weather": "snow",
+              "camera": "hood",
+              "clock": 15.5
+            },
+            "tick": 12,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 288,
+              "textures": 311,
+              "programs": 341
+            },
+            "total_bytes": 515271489,
+            "geometry_bytes": 317551604,
+            "texture_bytes": 60496866,
+            "target_bytes": 28171115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 8,
+            "submit_ms": 153,
+            "read_ms": 5384,
+            "new_programs": 21,
+            "texture_calls": 403,
+            "buffer_bytes": 314708
+          },
+          {
+            "current": {
+              "quality": "high",
+              "weather": "dry",
+              "camera": "chase",
+              "clock": 15.5
+            },
+            "tick": 13,
+            "draw_calls": null,
+            "gpu": {
+              "geometries": 286,
+              "textures": 306,
+              "programs": 336
+            },
+            "total_bytes": 509575380,
+            "geometry_bytes": 317236956,
+            "texture_bytes": 60491405,
+            "target_bytes": 22795115,
+            "shadow_bytes": 109051904,
+            "switch_ms": 5,
+            "submit_ms": 19,
+            "read_ms": 3689,
+            "new_programs": 0,
+            "texture_calls": 229,
+            "buffer_bytes": 84
+          }
+        ]
+      ],
+      "restart": {
+        "current": {
+          "quality": "high",
+          "weather": "dry",
+          "camera": "chase",
+          "clock": 15.5
+        },
+        "tick": 1,
+        "draw_calls": null,
+        "gpu": {
+          "geometries": 234,
+          "textures": 252,
+          "programs": 176
+        },
+        "total_bytes": 501212212,
+        "geometry_bytes": 317266748,
+        "texture_bytes": 60487053,
+        "target_bytes": 22795115,
+        "shadow_bytes": 100663296,
+        "ready_ms": 4311,
+        "before_first_draw": {
+          "programs": 86,
+          "buffer_calls": 8,
+          "buffer_bytes": 24552,
+          "shaders": 172,
+          "texture_calls": 87,
+          "first_shader_ms": 567,
+          "latest_link_ms": 3430
+        },
+        "after_first_draw": {
+          "programs": 176,
+          "buffer_calls": 1208,
+          "buffer_bytes": 261482576,
+          "shaders": 352,
+          "texture_calls": 443,
+          "first_shader_ms": 567,
+          "latest_link_ms": 10181
+        },
+        "switch_ms": 0,
+        "submit_ms": 5883,
+        "read_ms": 5717,
+        "new_programs": 90,
+        "texture_calls": 356,
+        "buffer_bytes": 261458024
+      }
+    }
+  }
+}

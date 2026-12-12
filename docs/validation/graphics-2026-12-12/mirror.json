@@ -1,0 +1,1122 @@
+[
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.1122558263242994
+    },
+    "camera": "chase",
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 102,
+        "triangles": 466663
+      },
+      "shadow": {
+        "draws": 165,
+        "triangles": 1098023
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 103,
+        "triangles": 687200
+      },
+      "shadow": {
+        "draws": 165,
+        "triangles": 1098023
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 981,
+      "over5": 2,
+      "peak": 13,
+      "mean": 0.0020851
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": -0.01877615272737444
+    },
+    "camera": "hood",
+    "eye": [
+      -1868.3778740297996,
+      1.19,
+      271.7461271822676
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 101,
+        "triangles": 741717
+      },
+      "shadow": {
+        "draws": 99,
+        "triangles": 577316
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 282,
+        "triangles": 4211494
+      },
+      "shadow": {
+        "draws": 99,
+        "triangles": 577316
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 633,
+      "over5": 1,
+      "peak": 9,
+      "mean": 0.0011198
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": 3.1228165008624185
+    },
+    "camera": "chase",
+    "eye": [
+      -1862.683877869095,
+      3.1,
+      271.8530510892296
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 58,
+        "triangles": 207772
+      },
+      "shadow": {
+        "draws": 91,
+        "triangles": 502131
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 58,
+        "triangles": 207772
+      },
+      "shadow": {
+        "draws": 91,
+        "triangles": 502131
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.5372558263242992
+    },
+    "camera": "hood",
+    "eye": [
+      -730.5691557723371,
+      1.19,
+      -0.5475271604385864
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 94,
+        "triangles": 535450
+      },
+      "shadow": {
+        "draws": 164,
+        "triangles": 1102308
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 95,
+        "triangles": 794591
+      },
+      "shadow": {
+        "draws": 164,
+        "triangles": 1102308
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 1467,
+      "over5": 6,
+      "peak": 20,
+      "mean": 0.0027396
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 2.6872558263242996
+    },
+    "camera": "chase",
+    "eye": [
+      -721.2538192216939,
+      3.1,
+      2.075011374738599
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 109,
+        "triangles": 468776
+      },
+      "shadow": {
+        "draws": 162,
+        "triangles": 1123957
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 110,
+        "triangles": 578443
+      },
+      "shadow": {
+        "draws": 162,
+        "triangles": 1123957
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 1039,
+      "over5": 0,
+      "peak": 3,
+      "mean": 0.0022483
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.1122558263242994
+    },
+    "camera": "chase",
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 92,
+        "triangles": 406104
+      },
+      "shadow": {
+        "draws": 165,
+        "triangles": 1097639
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 102,
+        "triangles": 674792
+      },
+      "shadow": {
+        "draws": 165,
+        "triangles": 1097639
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 502,
+      "over5": 0,
+      "peak": 1,
+      "mean": 0.0008715
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": -0.01877615272737444
+    },
+    "camera": "hood",
+    "eye": [
+      -1868.3778740297996,
+      1.19,
+      271.7461271822676
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 100,
+        "triangles": 677053
+      },
+      "shadow": {
+        "draws": 99,
+        "triangles": 577316
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 281,
+        "triangles": 4199214
+      },
+      "shadow": {
+        "draws": 99,
+        "triangles": 577316
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 1591,
+      "over5": 0,
+      "peak": 3,
+      "mean": 0.0032569
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": 3.1228165008624185
+    },
+    "camera": "chase",
+    "eye": [
+      -1862.683877869095,
+      3.1,
+      271.8530510892296
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 57,
+        "triangles": 195492
+      },
+      "shadow": {
+        "draws": 91,
+        "triangles": 502131
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 57,
+        "triangles": 195492
+      },
+      "shadow": {
+        "draws": 91,
+        "triangles": 502131
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.5372558263242992
+    },
+    "camera": "hood",
+    "eye": [
+      -730.5691557723371,
+      1.19,
+      -0.5475271604385864
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 85,
+        "triangles": 454027
+      },
+      "shadow": {
+        "draws": 164,
+        "triangles": 1101924
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 94,
+        "triangles": 782183
+      },
+      "shadow": {
+        "draws": 164,
+        "triangles": 1101924
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 1494,
+      "over5": 0,
+      "peak": 1,
+      "mean": 0.0025938
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": true,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 2.6872558263242996
+    },
+    "camera": "chase",
+    "eye": [
+      -721.2538192216939,
+      3.1,
+      2.075011374738599
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 100,
+        "triangles": 409089
+      },
+      "shadow": {
+        "draws": 162,
+        "triangles": 1123573
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 109,
+        "triangles": 566035
+      },
+      "shadow": {
+        "draws": 162,
+        "triangles": 1123573
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 363,
+      "over5": 0,
+      "peak": 1,
+      "mean": 0.0006302
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.1122558263242994
+    },
+    "camera": "chase",
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 302,
+        "triangles": 1175487
+      },
+      "shadow": {
+        "draws": 587,
+        "triangles": 2980225
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 459,
+        "triangles": 1311538
+      },
+      "shadow": {
+        "draws": 587,
+        "triangles": 2980225
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 739,
+      "over5": 3,
+      "peak": 12,
+      "mean": 0.0013472
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": -0.01877615272737444
+    },
+    "camera": "hood",
+    "eye": [
+      -1868.3778740297996,
+      1.19,
+      271.7461271822676
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 224,
+        "triangles": 996131
+      },
+      "shadow": {
+        "draws": 264,
+        "triangles": 1537006
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 1956,
+        "triangles": 4255622
+      },
+      "shadow": {
+        "draws": 264,
+        "triangles": 1537006
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 612,
+      "over5": 1,
+      "peak": 9,
+      "mean": 0.0010833
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": 3.1228165008624185
+    },
+    "camera": "chase",
+    "eye": [
+      -1862.683877869095,
+      3.1,
+      271.8530510892296
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 103,
+        "triangles": 467514
+      },
+      "shadow": {
+        "draws": 215,
+        "triangles": 1395325
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 103,
+        "triangles": 467514
+      },
+      "shadow": {
+        "draws": 215,
+        "triangles": 1395325
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.5372558263242992
+    },
+    "camera": "hood",
+    "eye": [
+      -730.5691557723371,
+      1.19,
+      -0.5475271604385864
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 328,
+        "triangles": 1469554
+      },
+      "shadow": {
+        "draws": 582,
+        "triangles": 2947818
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 473,
+        "triangles": 1596217
+      },
+      "shadow": {
+        "draws": 582,
+        "triangles": 2947818
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 1289,
+      "over5": 8,
+      "peak": 20,
+      "mean": 0.0024063
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "rain",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 2.6872558263242996
+    },
+    "camera": "chase",
+    "eye": [
+      -721.2538192216939,
+      3.1,
+      2.075011374738599
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 345,
+        "triangles": 1365824
+      },
+      "shadow": {
+        "draws": 570,
+        "triangles": 2869092
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 454,
+        "triangles": 1451613
+      },
+      "shadow": {
+        "draws": 570,
+        "triangles": 2869092
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 837,
+      "over5": 0,
+      "peak": 5,
+      "mean": 0.001467
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.1122558263242994
+    },
+    "camera": "chase",
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 259,
+        "triangles": 1129380
+      },
+      "shadow": {
+        "draws": 587,
+        "triangles": 2979841
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 458,
+        "triangles": 1299130
+      },
+      "shadow": {
+        "draws": 587,
+        "triangles": 2979841
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 72,
+      "over5": 0,
+      "peak": 1,
+      "mean": 0.000125
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": -0.01877615272737444
+    },
+    "camera": "hood",
+    "eye": [
+      -1868.3778740297996,
+      1.19,
+      271.7461271822676
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 195,
+        "triangles": 953647
+      },
+      "shadow": {
+        "draws": 264,
+        "triangles": 1537006
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 1955,
+        "triangles": 4243342
+      },
+      "shadow": {
+        "draws": 264,
+        "triangles": 1537006
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 391,
+      "over5": 0,
+      "peak": 2,
+      "mean": 0.0007083
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -1870.6824677348786,
+      "y": -271.7028506931461,
+      "psi": 3.1228165008624185
+    },
+    "camera": "chase",
+    "eye": [
+      -1862.683877869095,
+      3.1,
+      271.8530510892296
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 102,
+        "triangles": 455234
+      },
+      "shadow": {
+        "draws": 215,
+        "triangles": 1395325
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 102,
+        "triangles": 455234
+      },
+      "shadow": {
+        "draws": 215,
+        "triangles": 1395325
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 3.5372558263242992
+    },
+    "camera": "hood",
+    "eye": [
+      -730.5691557723371,
+      1.19,
+      -0.5475271604385864
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 270,
+        "triangles": 1384777
+      },
+      "shadow": {
+        "draws": 582,
+        "triangles": 2947434
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 472,
+        "triangles": 1583809
+      },
+      "shadow": {
+        "draws": 582,
+        "triangles": 2947434
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 618,
+      "over5": 0,
+      "peak": 1,
+      "mean": 0.0010729
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  },
+  {
+    "weather": "fog",
+    "clock": 18.299999999999997,
+    "lowSunDeg": 7.713562687061089,
+    "multi": false,
+    "edgeLane": "e295:0",
+    "pose": {
+      "x": -728.4422373821326,
+      "y": 1.4359207451799916,
+      "psi": 2.6872558263242996
+    },
+    "camera": "chase",
+    "eye": [
+      -721.2538192216939,
+      3.1,
+      2.075011374738599
+    ],
+    "view": [
+      960,
+      600
+    ],
+    "captured": {
+      "mirror": {
+        "draws": 311,
+        "triangles": 1330835
+      },
+      "shadow": {
+        "draws": 570,
+        "triangles": 2868708
+      },
+      "mask": 7
+    },
+    "reference": {
+      "mirror": {
+        "draws": 453,
+        "triangles": 1439205
+      },
+      "shadow": {
+        "draws": 570,
+        "triangles": 2868708
+      },
+      "mask": 7
+    },
+    "delta": {
+      "changed": 80,
+      "over5": 0,
+      "peak": 1,
+      "mean": 0.0001389
+    },
+    "repeat": {
+      "changed": 0,
+      "over5": 0,
+      "peak": 0,
+      "mean": 0
+    }
+  }
+]

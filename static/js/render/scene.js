@@ -15,10 +15,12 @@ import { GroundReflection, MIRROR_SKIP_LAYER } from "./reflection.js";
 import { buildBackdrop, tintBackdrop } from "./backdrop.js";
 import { OrbitCamera } from "./orbit-camera.js";
 import { setMultiDraw } from "./batching.js";
+import { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } from "./lod.js";
+import { FramePasses } from "./frame-passes.js";
 import { CinematicCamera } from "./cinematic-camera.js";
 import { ChaseCamera } from "./chase-camera.js";
 import { ViewRigs } from "./view-rigs.js";
-import { clipPlanes, describeCamera, finitePose, fovForAspect } from "./camera-lens.js";
+import { clipPlanes, describeCamera, finitePose, fovForAspect, HOOD_FOV } from "./camera-lens.js";
 import { groundFootprint, screenToGround, worldToScreen } from "./screen-space.js";
 import { inspectScene } from "./scene-inspection.js";
 import { sceneCensus } from "./scene-census.js";
@@ -209,6 +211,8 @@ export function grassGeometry(size) {
 
 // Only the base plane writes depth. Color layers use a small raster depth bias to pass the test
 // against that plane, retaining depth tests against other geometry without stacking depth errors.
+// With a low hood camera, a long asphalt triangle and the grass beneath it can round their
+// interpolated depths in opposite directions. West 8th needs three slope units at 800 × 500.
 export function groundLayer(mesh, order) {
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const m of mats) {
@@ -216,7 +220,7 @@ export function groundLayer(mesh, order) {
     m.depthFunc = THREE.LessEqualDepth;
     m.depthWrite = order === LAYER.grass;
     m.polygonOffset = order !== LAYER.grass;
-    m.polygonOffsetFactor = -1;
+    m.polygonOffsetFactor = -3;
     m.polygonOffsetUnits = -1;
   }
   mesh.renderOrder = order;
@@ -592,6 +596,7 @@ export class SceneView {
       // Shadows follow the shadow camera's own layers, so wet frames (whose shadows render during
       // the mirror pass) still cast from objects the mirror skips.
       light.shadow.camera.layers.enable(MIRROR_SKIP_LAYER);
+      light.shadow.camera.layers.enable(SHADOW_ONLY_LAYER);
       light.shadow.bias = -0.0004;
       light.shadow.autoUpdate = false;
       light.shadow.needsUpdate = true;
@@ -600,6 +605,7 @@ export class SceneView {
     });
     this.sun = this.cascades[0];
     this.shadowFrame = 0;
+    this.frameId = 0;
     this.shadowLook = new THREE.Vector3();
     this.keyDir = new THREE.Vector3(-0.52, 0.6, 0.6).normalize();
 
@@ -882,6 +888,13 @@ export class SceneView {
     return this.mode;
   }
 
+  seekChase(ego) {
+    if (this.mode !== "chase") return;
+    this.chase ??= new ChaseCamera();
+    this.chase.seek(ego);
+    this.snapCamera = true;
+  }
+
   updateCamera(ego, dt) {
     // A car whose position or heading is not a finite number (a failed step) has nowhere to put a
     // camera: keep the last good view. One such frame used to turn the eased camera position into
@@ -896,7 +909,7 @@ export class SceneView {
     const look = (this.cameraAim ??= new THREE.Vector3());
     const up = (this.cameraUp ??= new THREE.Vector3()).set(0, 1, 0);
     let lerp = 1 - 0.002 ** dt;
-    let fov = this.mode === "hood" ? 64 : 58,
+    let fov = this.mode === "hood" ? HOOD_FOV : 58,
       roof = 0; // the tallest tower under the overhead camera
     const rigs = (this.rigs ??= new ViewRigs()),
       motion = this.cameraMotion !== false;
@@ -965,6 +978,7 @@ export class SceneView {
       lerp = 1;
     } else {
       this.chase ??= new ChaseCamera();
+      if (!motion) lerp = 1;
       // (`chaseDistance`: a closer or further chase camera, 1 when unset: chase-camera.js chaseScale)
       const pose = this.chase.pose(
         ego,
@@ -986,11 +1000,36 @@ export class SceneView {
     this.camLook.lerp(look, lerp);
     this.camera.position.copy(this.camPos);
     this.camera.up.copy(up);
-    this.camera.lookAt(this.camLook);
+    look.copy(this.camLook);
+    if (this.mode === "chase" && this.chaseObstacles && this.chaseClearance !== false) {
+      const eye = this.camera.position;
+      const k = this.chase.clearance(ego, eye.x, -eye.z, this.chaseObstacles, dt, motion);
+      if (k < 1) {
+        // Keep the unimpeded pose in camPos, so the camera can ease back to it.
+        // Lift the lens and bring the aim in with it to keep the roof in frame.
+        eye.x = ego.x + (eye.x - ego.x) * k;
+        eye.z = -ego.y + (eye.z + ego.y) * k;
+        eye.y += 0.85 * (1 - k);
+        const ahead = ego.v < -0.5 ? 1 : 4;
+        target.set(ego.x + ahead * Math.cos(ego.psi), this.camLook.y, -ego.y - ahead * Math.sin(ego.psi));
+        look.lerp(target, 1 - k);
+      }
+      eye.y = this.chase.underCanopy(
+        ego,
+        eye.x,
+        -eye.z,
+        eye.y,
+        this.vehicleHeight || 1.45,
+        this.chaseObstacles.canopy,
+        dt,
+        motion,
+      );
+    }
+    this.camera.lookAt(look);
     // photo mode's field of view (ui/photo-mode.js) is taken as chosen; any other lens widens in a
     // portrait window so the view across stays wide enough to drive by (camera-lens.js)
     if (this.photoFov > 0) fov = this.photoFov;
-    else fov = fovForAspect(fov, this.camera.aspect);
+    else fov = fovForAspect(fov, this.camera.aspect, this.mode);
     const clip = clipPlanes(this.mode, this.camPos.y - roof - 2);
     if (this.camera.fov !== fov || this.camera.near !== clip.near || this.camera.far !== clip.far) {
       this.camera.fov = fov;
@@ -1070,26 +1109,28 @@ export class SceneView {
   // for a still or a film, less on a slow machine. Scenery added later takes the same scale.
   setDetailScale(scale = 1) {
     this.detailScale = Number.isFinite(scale) ? THREE.MathUtils.clamp(scale, 0.25, 4) : 1;
-    for (const lod of this.sceneryLODs) this.applyDetailScale(lod);
+    for (const lod of this.sceneryLODs) setLodScale(lod, this.detailScale);
     return this.detailScale;
   }
 
-  applyDetailScale(lod) {
-    const far = lod.levels?.[1];
-    if (!far) return;
-    lod.userData.farDistance ??= far.distance;
-    far.distance = lod.userData.farDistance * (this.detailScale ?? 1);
-  }
-
-  // How many scenery chunks show their detailed mesh and how many their distant one this frame.
+  // Align both layouts to full detail, simple wheels, shell and silhouette.
+  // Trees go straight to a silhouette. They never count as simplified cars.
   lodReport() {
-    let near = 0,
-      far = 0;
+    const levels = [0, 0, 0, 0];
     for (const lod of this.sceneryLODs) {
-      if (lod.levels?.[0]?.object.visible) near++;
-      else far++;
+      const counts = levelCounts(lod);
+      if (!counts.length) continue;
+      levels[0] += counts[0];
+      for (let i = 1; i < counts.length - 1; i++) levels[i] += counts[i];
+      if (counts.length > 1) levels[3] += counts.at(-1);
     }
-    return { chunks: this.sceneryLODs.size, near, far, detail_scale: this.detailScale ?? 1 };
+    return {
+      chunks: this.sceneryLODs.size,
+      levels,
+      near: levels[0] + levels[1] + levels[2],
+      far: levels[3],
+      detail_scale: this.detailScale ?? 1,
+    };
   }
 
   // Everything the view can say about itself in one record of plain data: the camera, the preset,
@@ -1121,7 +1162,9 @@ export class SceneView {
     return inspectScene(this.scene, { view: this, ...options });
   }
 
-  render(dt = 0, photoMode = false) {
+  // The reference recorder can skip GPU work on its way to a still. Wind,
+  // clouds, exposure and detail hysteresis keep the same state as a live drive.
+  prepareFrame(dt, photoMode = false) {
     if (Number.isFinite(dt) && dt > 0) {
       lighting.time.value += dt;
       this.adaptExposure(dt);
@@ -1130,29 +1173,37 @@ export class SceneView {
     this.camera.updateMatrixWorld();
     // Select detail once from the viewing camera. A mirrored camera must not change the meshes
     // between the reflection, shadow and main passes within the same frame.
+    const projection = projectionScale(this.camera, this.drawingBufferSize?.y);
     for (const lod of this.sceneryLODs) {
       let root = lod;
       while (root.parent) root = root.parent;
-      if (root === this.scene) lod.update(this.camera, photoMode);
+      if (root === this.scene) lod.update(this.camera, photoMode, projection);
       else this.sceneryLODs.delete(lod);
     }
+  }
+
+  render(dt = 0, photoMode = false) {
+    this.prepareFrame(dt, photoMode);
     const shadows = this.renderer.shadowMap.autoUpdate;
     if (this.shadowLights) this.scheduleShadows();
-    // (with the counters left to add up across the frame, as `?stats=1` does, the mirror's share)
-    const info = this.renderer.info,
-      counting = this.passDraws && info.autoReset === false,
-      start = counting ? info.render.calls : 0;
+    this.frameId++;
+    this.lastFrame = null;
+    const frame =
+      this.renderer.info?.autoReset === false ? new FramePasses(this.renderer, this.frameId, this.cascades) : null;
     try {
       // Wet frames update shadows in the first scene pass (the reflection), then reuse those same
       // fresh maps in the main pass. Dry frames update them in the main pass as usual.
       if (this.reflection.render()) this.renderer.shadowMap.autoUpdate = false;
-      if (counting) this.passDraws.mirror = info.render.calls - start;
-      if (this.post) this.post.render();
+      frame?.end("reflection");
+      if (this.post) this.post.render(frame);
       else {
         this.renderer.setRenderTarget(null);
         this.renderer.render(this.scene, this.camera);
+        frame?.end("main");
       }
+      if (frame) this.lastFrame = frame.result();
     } finally {
+      frame?.restore();
       this.renderer.shadowMap.autoUpdate = shadows;
     }
   }
@@ -1189,7 +1240,7 @@ export class SceneView {
       if (child.isLOD) {
         child.autoUpdate = false;
         this.sceneryLODs.add(child);
-        if ((this.detailScale ?? 1) !== 1) this.applyDetailScale(child);
+        setLodScale(child, this.detailScale ?? 1);
       }
     });
     this.scene.add(object);

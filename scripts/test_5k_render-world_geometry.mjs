@@ -19,7 +19,7 @@ const { buildBuildings, FootprintIndex } = await import("../static/js/render/bui
 const { buildBusLanes } = await import("../static/js/render/bus-lanes.js");
 const { buildCityIdentity } = await import("../static/js/render/city-identity.js");
 const { buildStreetLights } = await import("../static/js/render/citylights.js");
-const { GeoBuilder, RibbonPath } = await import("../static/js/render/geo.js");
+const { GeoBuilder, IndexedGeoBuilder, RibbonPath } = await import("../static/js/render/geo.js");
 const { chunkLOD } = await import("../static/js/render/lod.js");
 const { buildRoads } = await import("../static/js/render/roads.js");
 const { buildScrambleMarkings } = await import("../static/js/render/scrambles.js");
@@ -92,6 +92,21 @@ const draw = (points, from, to, uv = "along") => {
   b.ribbon(points, -1.5, 2, 0, { from, to, uv });
   return b;
 };
+// Station attributes follow both clipped ends, each intermediate join and
+// the side of the road, even when both ends fall in one segment.
+for (const [from, to] of [
+  [5, 14],
+  [7, 9],
+]) {
+  const b = new GeoBuilder({ attributes: { dist: 2, sim: 3 } });
+  b.ribbon(prepared, -1.5, 2, 0, { from, to, uv: "along", attrs: (lat, s, p) => ({ dist: [s, lat], sim: p }) });
+  assert.equal(attrs(b, "dist"), attrs(b, "uv"));
+  const sim = b.extra.sim.data;
+  for (let i = 0; i < sim.length; i += 3) assert.deepEqual(b.pos.slice(i, i + 3), [sim[i], sim[i + 2], -sim[i + 1]]);
+  const stations = b.extra.dist.data.filter((_, i) => i % 2 === 0);
+  assert.equal(Math.min(...stations), from);
+  assert.equal(Math.max(...stations), to);
+}
 const options = [5, 14];
 const reused = draw(prepared, ...options);
 const raw = draw(route, ...options);
@@ -124,6 +139,59 @@ assert.equal(
   ).empty,
   true,
 );
+// A building chunk can mix flat walls with gables, non-planar and damaged faces.
+// Expand the indices and compare every attribute bit in the original winding.
+function buildingFaces(Builder) {
+  const g = new Builder({ colors: true, attributes: { aFacade: 1, pane: 2 } });
+  const color = new THREE.Color(0x778899);
+  const extras = [0, 1, 2, 3].map((i) => ({ pane: [i, i / 4] }));
+  const a = [0, 0, 0],
+    b = [4, 0, 0],
+    c = [4, 3, 0],
+    d = [0, 3, 0];
+  g.uvScale = 0.73;
+  g.use("aFacade", 1);
+  g.quad(a, b, c, d, null, color, null, extras);
+  assert.equal(g.vertexCount, Builder === IndexedGeoBuilder ? 4 : 6);
+  g.use("aFacade", 2);
+  g.quad(
+    a,
+    b,
+    c,
+    d,
+    [
+      [0, 1],
+      [1, 0],
+      [2, 1],
+      [3, 0],
+    ],
+    color,
+    [0, 0, -1],
+    extras,
+  );
+  g.quad(a, b, c, [0, 3, 2], null, color);
+  g.quad(a, a, c, d, null, color);
+  g.tri(c, d, b, null, color, [0, 0, -1]);
+  g.box(1, 2, 0.8, 0.6, 2, 3, 0.4, 3, color, { bottom: true });
+  return g.toGeometry();
+}
+const rawFaces = buildingFaces(GeoBuilder);
+const indexedFaces = buildingFaces(IndexedGeoBuilder);
+assert.ok(indexedFaces.index.array instanceof Uint16Array);
+assert.equal(indexedFaces.index.count, rawFaces.attributes.position.count);
+const expanded = indexedFaces.toNonIndexed();
+for (const [name, attribute] of Object.entries(rawFaces.attributes)) {
+  assert.deepEqual(
+    new Uint32Array(expanded.attributes[name].array.buffer),
+    new Uint32Array(attribute.array.buffer),
+    name,
+  );
+}
+const wideFaces = new IndexedGeoBuilder();
+for (let i = 0; i < 16385; i++) wideFaces.quad([i, 0, 0], [i + 1, 0, 0], [i + 1, 1, 0], [i, 1, 0]);
+const wide = wideFaces.toGeometry();
+assert.ok(wide.index.array instanceof Uint32Array);
+assert.equal(wide.index.array.at(-1), wide.attributes.position.count - 1);
 const triangle = new GeoBuilder({ colors: true });
 triangle.polygon(
   [
@@ -283,7 +351,8 @@ const lane = {
   ],
   cum: [0, 30, 75],
   length: 75,
-  edgeRef: { lane_width: 3.6 },
+  edgeRef: { lane_width: 3.6, asphalt: [-3.6, 7.2] },
+  offset: 5.4,
 };
 const bus = buildBusLanes({
   buslanes: [
@@ -294,6 +363,18 @@ const bus = buildBusLanes({
 });
 assert.equal(bus.children.length, 2);
 const [tint, paint] = bus.children;
+for (const part of [tint, paint]) {
+  assert.equal(part.material.isMeshStandardMaterial, true);
+  assert.equal(part.material.userData.surface, part === tint ? "asphalt" : "paint");
+  assert.equal(part.material.blendSrcAlpha, THREE.OneFactor);
+  assert.equal(part.receiveShadow, true);
+}
+const { aLane, aCurb } = tint.geometry.attributes;
+for (let i = 0; i < aLane.count; i++) {
+  assert.ok(Math.abs(Math.abs(aLane.getX(i) - 0.5) - 0.46) < 1e-6);
+  const lat = (aLane.getX(i) - 0.5) * 3.6;
+  assert.ok(Math.abs(aCurb.getY(i) - (7.2 + 0.3 - 5.4 - lat)) < 1e-6);
+}
 assert.equal(tint.renderOrder, LAYER.asphalt + 1);
 assert.equal(tint.material.transparent, false, "blend the tint within opaque ground ordering");
 assert.equal(tint.material.blending, THREE.CustomBlending);
@@ -301,7 +382,13 @@ assert.equal(tint.geometry.getAttribute("position").count, 12, "surface follows 
 assert.equal(paint.renderOrder, LAYER.marking);
 assert.equal(paint.isInstancedMesh, true);
 assert.equal(paint.count, 1);
-assert.equal(paint.material.alphaTest > 0, true);
+assert.equal(paint.material.alphaTest, 0, "keep partial coverage at a grazing angle");
+assert.equal(paint.material.alphaMap.colorSpace, THREE.NoColorSpace);
+assert.equal(paint.material.alphaMap.anisotropy, 4);
+assert.equal(paint.material.transparent, false, "draw the stencil in the fixed ground order");
+assert.equal(paint.material.blending, THREE.CustomBlending);
+assert.equal(paint.material.blendSrc, THREE.SrcAlphaFactor);
+assert.equal(paint.material.blendDst, THREE.OneMinusSrcAlphaFactor);
 assert.equal(
   bus.children.every((mesh) => mesh.material.depthTest && !mesh.material.depthWrite),
   true,
@@ -345,6 +432,11 @@ assert.equal(typeof packName, "string", "Kitsilano pack present");
 const map = new MapData(JSON.parse(readFileSync(new URL(packName, file), "utf8")));
 map.crosswalks.push({ edge: "removed", markings: "lines" });
 const roads = buildRoads(map);
+const treads = roads.group.children.find((mesh) => mesh.userData.snowOnly);
+assert.ok(
+  treads && tint.renderOrder < treads.renderOrder && treads.renderOrder < paint.renderOrder,
+  "foot traffic wears through a tinted surface without losing the lettering",
+);
 const asphalt = roads.group.children.filter((mesh) => mesh.renderOrder === LAYER.asphalt);
 assert.equal(asphalt.length > 1, true, "real streets cull in independent chunks");
 assert.equal(new Set(asphalt.map((mesh) => mesh.material)).size, 1);

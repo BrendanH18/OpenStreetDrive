@@ -1,0 +1,12 @@
+{
+  "desktop": {
+    "url": "?drive=manual&quality=high",
+    "road": 83.8,
+    "panels": 4
+  },
+  "challenge": {
+    "url": "?challenge=school-bus&drive=rules&seed=1&quality=high",
+    "road": 78.8,
+    "panels": 5
+  }
+}

@@ -1,0 +1,5104 @@
+{
+  "method": {
+    "date_utc": "2026-12-12",
+    "original": "720bc6d42f407ced61ef894bddba878de9eea2b2",
+    "current": "JavaScript tree 976526360d1706a114c5fe0ecbeda278453a459d, see source.json for the matching page, tests and tools",
+    "pilot": "Street and car pilot before the geometry experiments",
+    "browser": "159.0.8154.6",
+    "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "map": "Kitsilano",
+    "seed": 1,
+    "viewport": [
+      1440,
+      900
+    ],
+    "driver": "manual",
+    "pose": "stationary, chase camera fixed at the reference eye",
+    "warmup": 1,
+    "frames": 8,
+    "cascade_mask_bits": [
+      "near",
+      "middle",
+      "far"
+    ],
+    "cpu": "Median of the first seven traced submissions. Frame eight resolves labels and is excluded. Software WebGL, no GPU timing.",
+    "counting": "The same per-draw profiler ran on both revisions. Original frame IDs are sample numbers and the trace counts cascades with draws. Current IDs and completed cascade masks come from the renderer. Frame IDs are local to each server. Compare the means and peaks, not the IDs. Memory is estimated buffer storage in bytes."
+  },
+  "cases": {
+    "High-dry": {
+      "hour": 15.5,
+      "original": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "dry",
+        "multi_draw": true,
+        "draw_calls_mean": 206.25,
+        "triangles_mean": 3686226.5,
+        "peak_draws": 223,
+        "peak_triangles": 4502527,
+        "traced_cpu_ms_p50": 19.6,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 18,
+        "subtree_triangles_mean": 1617773,
+        "buffers": {
+          "geometry_bytes": 204412116,
+          "texture_bytes": 53136674,
+          "target_bytes": 113272688,
+          "shadow_bytes": 100663296,
+          "total_bytes": 471484774
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 131,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 24,
+            "batch_full": 92,
+            "empty_draw": 6,
+            "below_ground": 33
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 1,
+            "cascade_mask": 5,
+            "draw_calls": 223,
+            "triangles": 4502527,
+            "passes": {
+              "shadow": {
+                "draws": 93,
+                "instances": 64369,
+                "triangles": 2030993
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 20,
+              "triangles": 2139790,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 862882
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 2,
+            "cascade_mask": 3,
+            "draw_calls": 215,
+            "triangles": 3641313,
+            "passes": {
+              "shadow": {
+                "draws": 85,
+                "instances": 63330,
+                "triangles": 1169779
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1503670,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 3,
+            "cascade_mask": 1,
+            "draw_calls": 172,
+            "triangles": 2959753,
+            "passes": {
+              "shadow": {
+                "draws": 42,
+                "instances": 31600,
+                "triangles": 488219
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 1323962,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 215,
+            "triangles": 3641313,
+            "passes": {
+              "shadow": {
+                "draws": 85,
+                "instances": 63330,
+                "triangles": 1169779
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1503670,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 5,
+            "draw_calls": 223,
+            "triangles": 4502527,
+            "passes": {
+              "shadow": {
+                "draws": 93,
+                "instances": 64369,
+                "triangles": 2030993
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 20,
+              "triangles": 2139790,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 862882
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 215,
+            "triangles": 3641313,
+            "passes": {
+              "shadow": {
+                "draws": 85,
+                "instances": 63330,
+                "triangles": 1169779
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1503670,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 1,
+            "draw_calls": 172,
+            "triangles": 2959753,
+            "passes": {
+              "shadow": {
+                "draws": 42,
+                "instances": 31600,
+                "triangles": 488219
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 1323962,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 215,
+            "triangles": 3641313,
+            "passes": {
+              "shadow": {
+                "draws": 85,
+                "instances": 63330,
+                "triangles": 1169779
+              },
+              "main": {
+                "draws": 114,
+                "instances": 29637,
+                "triangles": 2471518
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1503670,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          }
+        ]
+      },
+      "current": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "dry",
+        "multi_draw": true,
+        "draw_calls_mean": 231.75,
+        "triangles_mean": 1508891,
+        "peak_draws": 249,
+        "peak_triangles": 1787225,
+        "traced_cpu_ms_p50": 13.6,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 17,
+        "subtree_triangles_mean": 184142.5,
+        "buffers": {
+          "geometry_bytes": 219437878,
+          "texture_bytes": 54289240,
+          "target_bytes": 113272688,
+          "shadow_bytes": 100663296,
+          "total_bytes": 487663102
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 129,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 27,
+            "batch_full": 99,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 3,
+            "cascade_mask": 5,
+            "draw_calls": 249,
+            "triangles": 1787225,
+            "passes": {
+              "shadow": {
+                "draws": 92,
+                "triangles": 730757
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 203922,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36896
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 240,
+            "triangles": 1501767,
+            "passes": {
+              "shadow": {
+                "draws": 83,
+                "triangles": 445299
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181310,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 1,
+            "draw_calls": 198,
+            "triangles": 1244805,
+            "passes": {
+              "shadow": {
+                "draws": 41,
+                "triangles": 188337
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 170028,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 240,
+            "triangles": 1501767,
+            "passes": {
+              "shadow": {
+                "draws": 83,
+                "triangles": 445299
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181310,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 5,
+            "draw_calls": 249,
+            "triangles": 1787225,
+            "passes": {
+              "shadow": {
+                "draws": 92,
+                "triangles": 730757
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 203922,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36896
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 240,
+            "triangles": 1501767,
+            "passes": {
+              "shadow": {
+                "draws": 83,
+                "triangles": 445299
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181310,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 9,
+            "cascade_mask": 1,
+            "draw_calls": 198,
+            "triangles": 1244805,
+            "passes": {
+              "shadow": {
+                "draws": 41,
+                "triangles": 188337
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 170028,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 10,
+            "cascade_mask": 3,
+            "draw_calls": 240,
+            "triangles": 1501767,
+            "passes": {
+              "shadow": {
+                "draws": 83,
+                "triangles": 445299
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 141,
+                "triangles": 1056452
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181310,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          }
+        ]
+      },
+      "pilot": {
+        "quality": "high",
+        "weather": "dry",
+        "multi_draw": true,
+        "draw_calls_mean": 210.25,
+        "triangles_mean": 3687563.5,
+        "peak_draws": 227,
+        "peak_triangles": 4503467,
+        "traced_cpu_ms_p50": 10.1,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 19,
+        "subtree_triangles_mean": 1624135,
+        "buffers": {
+          "geometry_bytes": 227717540,
+          "texture_bytes": 53527517,
+          "target_bytes": 113272688,
+          "shadow_bytes": 100663296,
+          "total_bytes": 495181041
+        }
+      },
+      "delta_percent": {
+        "draw_calls_mean": 12.36,
+        "triangles_mean": -59.07,
+        "subtree_triangles_mean": -88.62
+      }
+    },
+    "High-rain": {
+      "hour": 15.5,
+      "original": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 331.75,
+        "triangles_mean": 6125606,
+        "peak_draws": 348,
+        "peak_triangles": 6910080,
+        "traced_cpu_ms_p50": 21.8,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 32,
+        "subtree_triangles_mean": 2894681,
+        "buffers": {
+          "geometry_bytes": 204494472,
+          "texture_bytes": 53136674,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 479955738
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 131,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 26,
+            "batch_full": 92,
+            "empty_draw": 6,
+            "below_ground": 33
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 1,
+            "cascade_mask": 5,
+            "draw_calls": 348,
+            "triangles": 6910080,
+            "passes": {
+              "shadow": {
+                "draws": 113,
+                "instances": 57996,
+                "triangles": 2047826
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 34,
+              "triangles": 3416698,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 862882
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 2,
+            "cascade_mask": 3,
+            "draw_calls": 340,
+            "triangles": 6048866,
+            "passes": {
+              "shadow": {
+                "draws": 105,
+                "instances": 56957,
+                "triangles": 1186612
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 32,
+              "triangles": 2780578,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 3,
+            "cascade_mask": 1,
+            "draw_calls": 299,
+            "triangles": 5494612,
+            "passes": {
+              "shadow": {
+                "draws": 64,
+                "instances": 37866,
+                "triangles": 632358
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 30,
+              "triangles": 2600870,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 340,
+            "triangles": 6048866,
+            "passes": {
+              "shadow": {
+                "draws": 105,
+                "instances": 56957,
+                "triangles": 1186612
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 32,
+              "triangles": 2780578,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 5,
+            "draw_calls": 348,
+            "triangles": 6910080,
+            "passes": {
+              "shadow": {
+                "draws": 113,
+                "instances": 57996,
+                "triangles": 2047826
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 34,
+              "triangles": 3416698,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 862882
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 340,
+            "triangles": 6048866,
+            "passes": {
+              "shadow": {
+                "draws": 105,
+                "instances": 56957,
+                "triangles": 1186612
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 32,
+              "triangles": 2780578,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 1,
+            "draw_calls": 299,
+            "triangles": 5494612,
+            "passes": {
+              "shadow": {
+                "draws": 64,
+                "instances": 37866,
+                "triangles": 632358
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 30,
+              "triangles": 2600870,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 340,
+            "triangles": 6048866,
+            "passes": {
+              "shadow": {
+                "draws": 105,
+                "instances": 56957,
+                "triangles": 1186612
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2357610
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2504628
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 32,
+              "triangles": 2780578,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          }
+        ]
+      },
+      "current": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 382.5,
+        "triangles_mean": 2316201.5,
+        "peak_draws": 400,
+        "peak_triangles": 2594536,
+        "traced_cpu_ms_p50": 26,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 31,
+        "subtree_triangles_mean": 233088.5,
+        "buffers": {
+          "geometry_bytes": 219520234,
+          "texture_bytes": 54289240,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 496134066
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 129,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 29,
+            "batch_full": 99,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 3,
+            "cascade_mask": 5,
+            "draw_calls": 400,
+            "triangles": 2594536,
+            "passes": {
+              "shadow": {
+                "draws": 118,
+                "triangles": 852732
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 32,
+              "triangles": 252868,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36896
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 391,
+            "triangles": 2309078,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 31,
+              "triangles": 230256,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 1,
+            "draw_calls": 348,
+            "triangles": 2052114,
+            "passes": {
+              "shadow": {
+                "draws": 66,
+                "triangles": 310310
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 30,
+              "triangles": 218974,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 391,
+            "triangles": 2309078,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 31,
+              "triangles": 230256,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 5,
+            "draw_calls": 400,
+            "triangles": 2594536,
+            "passes": {
+              "shadow": {
+                "draws": 118,
+                "triangles": 852732
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 32,
+              "triangles": 252868,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36896
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 391,
+            "triangles": 2309078,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 31,
+              "triangles": 230256,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 9,
+            "cascade_mask": 1,
+            "draw_calls": 348,
+            "triangles": 2052114,
+            "passes": {
+              "shadow": {
+                "draws": 66,
+                "triangles": 310310
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 30,
+              "triangles": 218974,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 10,
+            "cascade_mask": 3,
+            "draw_calls": 391,
+            "triangles": 2309078,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 652226
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1089562
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 31,
+              "triangles": 230256,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          }
+        ]
+      },
+      "pilot": {
+        "quality": "high",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 337.75,
+        "triangles_mean": 6153633,
+        "peak_draws": 354,
+        "peak_triangles": 6940230,
+        "traced_cpu_ms_p50": 15.9,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 33,
+        "subtree_triangles_mean": 2901043,
+        "buffers": {
+          "geometry_bytes": 227799896,
+          "texture_bytes": 53527517,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 503652005
+        }
+      },
+      "delta_percent": {
+        "draw_calls_mean": 15.3,
+        "triangles_mean": -62.19,
+        "subtree_triangles_mean": -91.95
+      }
+    },
+    "High-snow": {
+      "hour": 15.5,
+      "original": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "snow",
+        "multi_draw": true,
+        "draw_calls_mean": 245.75,
+        "triangles_mean": 7003057,
+        "peak_draws": 263,
+        "peak_triangles": 8019860,
+        "traced_cpu_ms_p50": 8.8,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 18,
+        "subtree_triangles_mean": 1614539,
+        "buffers": {
+          "geometry_bytes": 231769812,
+          "texture_bytes": 53142135,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 507236539
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 131,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 24,
+            "batch_full": 92,
+            "empty_draw": 6,
+            "below_ground": 33
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 1,
+            "cascade_mask": 5,
+            "draw_calls": 263,
+            "triangles": 8019860,
+            "passes": {
+              "shadow": {
+                "draws": 122,
+                "instances": 83278,
+                "triangles": 4729586
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 20,
+              "triangles": 2134576,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 860242
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 2,
+            "cascade_mask": 3,
+            "draw_calls": 255,
+            "triangles": 7161286,
+            "passes": {
+              "shadow": {
+                "draws": 114,
+                "instances": 82240,
+                "triangles": 3871012
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1501096,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 3,
+            "cascade_mask": 1,
+            "draw_calls": 210,
+            "triangles": 5669796,
+            "passes": {
+              "shadow": {
+                "draws": 69,
+                "instances": 50508,
+                "triangles": 2379522
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 1321388,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 255,
+            "triangles": 7161286,
+            "passes": {
+              "shadow": {
+                "draws": 114,
+                "instances": 82240,
+                "triangles": 3871012
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1501096,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 5,
+            "draw_calls": 263,
+            "triangles": 8019860,
+            "passes": {
+              "shadow": {
+                "draws": 122,
+                "instances": 83278,
+                "triangles": 4729586
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 20,
+              "triangles": 2134576,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 860242
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 255,
+            "triangles": 7161286,
+            "passes": {
+              "shadow": {
+                "draws": 114,
+                "instances": 82240,
+                "triangles": 3871012
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1501096,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 1,
+            "draw_calls": 210,
+            "triangles": 5669796,
+            "passes": {
+              "shadow": {
+                "draws": 69,
+                "instances": 50508,
+                "triangles": 2379522
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 1321388,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 255,
+            "triangles": 7161286,
+            "passes": {
+              "shadow": {
+                "draws": 114,
+                "instances": 82240,
+                "triangles": 3871012
+              },
+              "main": {
+                "draws": 125,
+                "instances": 29646,
+                "triangles": 3290258
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 1501096,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1274334
+                }
+              }
+            }
+          }
+        ]
+      },
+      "current": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "snow",
+        "multi_draw": true,
+        "draw_calls_mean": 272.25,
+        "triangles_mean": 1776142,
+        "peak_draws": 290,
+        "peak_triangles": 2094348,
+        "traced_cpu_ms_p50": 17.1,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 17,
+        "subtree_triangles_mean": 184000,
+        "buffers": {
+          "geometry_bytes": 247142830,
+          "texture_bytes": 54355665,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 523823087
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 130,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 27,
+            "batch_full": 100,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 3,
+            "cascade_mask": 5,
+            "draw_calls": 290,
+            "triangles": 2094348,
+            "passes": {
+              "shadow": {
+                "draws": 121,
+                "triangles": 926362
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 203652,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36726
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 281,
+            "triangles": 1761432,
+            "passes": {
+              "shadow": {
+                "draws": 112,
+                "triangles": 593446
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181210,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 1,
+            "draw_calls": 237,
+            "triangles": 1487356,
+            "passes": {
+              "shadow": {
+                "draws": 68,
+                "triangles": 319370
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 169928,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 281,
+            "triangles": 1761432,
+            "passes": {
+              "shadow": {
+                "draws": 112,
+                "triangles": 593446
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181210,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 5,
+            "draw_calls": 290,
+            "triangles": 2094348,
+            "passes": {
+              "shadow": {
+                "draws": 121,
+                "triangles": 926362
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 18,
+              "triangles": 203652,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36726
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 281,
+            "triangles": 1761432,
+            "passes": {
+              "shadow": {
+                "draws": 112,
+                "triangles": 593446
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181210,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 9,
+            "cascade_mask": 1,
+            "draw_calls": 237,
+            "triangles": 1487356,
+            "passes": {
+              "shadow": {
+                "draws": 68,
+                "triangles": 319370
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 16,
+              "triangles": 169928,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 10,
+            "cascade_mask": 3,
+            "draw_calls": 281,
+            "triangles": 1761432,
+            "passes": {
+              "shadow": {
+                "draws": 112,
+                "triangles": 593446
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 153,
+                "triangles": 1167970
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 17,
+              "triangles": 181210,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 166926
+                }
+              }
+            }
+          }
+        ]
+      },
+      "pilot": {
+        "quality": "high",
+        "weather": "snow",
+        "multi_draw": true,
+        "draw_calls_mean": 249.75,
+        "triangles_mean": 7001274,
+        "peak_draws": 267,
+        "peak_triangles": 8017680,
+        "traced_cpu_ms_p50": 10.6,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 19,
+        "subtree_triangles_mean": 1620901,
+        "buffers": {
+          "geometry_bytes": 255075236,
+          "texture_bytes": 53532978,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 530932806
+        }
+      },
+      "delta_percent": {
+        "draw_calls_mean": 10.78,
+        "triangles_mean": -74.64,
+        "subtree_triangles_mean": -88.6
+      }
+    },
+    "Fallback-dry": {
+      "hour": 15.5,
+      "original": {
+        "where": {
+          "pose": "spawn",
+          "t": 0,
+          "ego": {
+            "x": -87.38000000000001,
+            "y": -14.780000000000001,
+            "psi": -0.025802224129304985
+          },
+          "camera": {
+            "eye": [
+              -95.37733712865979,
+              3.1,
+              14.573605110141541
+            ],
+            "rotation": [
+              -0.04336731902650848,
+              -0.7147862221199669,
+              -0.044500980704016126,
+              0.6965770560564705
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "dry",
+        "multi_draw": false,
+        "draw_calls_mean": 1623,
+        "triangles_mean": 23353848.25,
+        "peak_draws": 1718,
+        "peak_triangles": 25078171,
+        "traced_cpu_ms_p50": 21.5,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 528.5,
+        "subtree_triangles_mean": 19609532,
+        "buffers": {
+          "geometry_bytes": 147471088,
+          "texture_bytes": 49396386,
+          "target_bytes": 113272688,
+          "shadow_bytes": 100663296,
+          "total_bytes": 410803458
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 39,
+          "counts": {
+            "unnamed_root": 67,
+            "duplicate_root": 8,
+            "never_culled": 7,
+            "empty_draw": 6,
+            "below_ground": 33
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 1,
+            "cascade_mask": 5,
+            "draw_calls": 1718,
+            "triangles": 25078171,
+            "passes": {
+              "shadow": {
+                "draws": 356,
+                "instances": 83940,
+                "triangles": 12108555
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 539,
+              "triangles": 21037840,
+              "passes": {
+                "shadow": {
+                  "draws": 74,
+                  "triangles": 10308820
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 2,
+            "cascade_mask": 3,
+            "draw_calls": 1644,
+            "triangles": 24975203,
+            "passes": {
+              "shadow": {
+                "draws": 282,
+                "instances": 83850,
+                "triangles": 12005587
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 539,
+              "triangles": 21037840,
+              "passes": {
+                "shadow": {
+                  "draws": 74,
+                  "triangles": 10308820
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 3,
+            "cascade_mask": 1,
+            "draw_calls": 1486,
+            "triangles": 18386816,
+            "passes": {
+              "shadow": {
+                "draws": 124,
+                "instances": 41701,
+                "triangles": 5417200
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 497,
+              "triangles": 15324608,
+              "passes": {
+                "shadow": {
+                  "draws": 32,
+                  "triangles": 4595588
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 1644,
+            "triangles": 24975203,
+            "passes": {
+              "shadow": {
+                "draws": 282,
+                "instances": 83850,
+                "triangles": 12005587
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 539,
+              "triangles": 21037840,
+              "passes": {
+                "shadow": {
+                  "draws": 74,
+                  "triangles": 10308820
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 5,
+            "draw_calls": 1718,
+            "triangles": 25078171,
+            "passes": {
+              "shadow": {
+                "draws": 356,
+                "instances": 83940,
+                "triangles": 12108555
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 539,
+              "triangles": 21037840,
+              "passes": {
+                "shadow": {
+                  "draws": 74,
+                  "triangles": 10308820
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 1644,
+            "triangles": 24975203,
+            "passes": {
+              "shadow": {
+                "draws": 282,
+                "instances": 83850,
+                "triangles": 12005587
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 539,
+              "triangles": 21037840,
+              "passes": {
+                "shadow": {
+                  "draws": 74,
+                  "triangles": 10308820
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 1,
+            "draw_calls": 1486,
+            "triangles": 18386816,
+            "passes": {
+              "shadow": {
+                "draws": 124,
+                "instances": 41701,
+                "triangles": 5417200
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 497,
+              "triangles": 15324608,
+              "passes": {
+                "shadow": {
+                  "draws": 32,
+                  "triangles": 4595588
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 1644,
+            "triangles": 24975203,
+            "passes": {
+              "shadow": {
+                "draws": 282,
+                "instances": 83850,
+                "triangles": 12005587
+              },
+              "main": {
+                "draws": 1346,
+                "instances": 63747,
+                "triangles": 12969600
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 539,
+              "triangles": 21037840,
+              "passes": {
+                "shadow": {
+                  "draws": 74,
+                  "triangles": 10308820
+                },
+                "main": {
+                  "draws": 465,
+                  "triangles": 10729020
+                }
+              }
+            }
+          }
+        ]
+      },
+      "current": {
+        "where": {
+          "pose": "spawn",
+          "t": 0,
+          "ego": {
+            "x": -87.38000000000001,
+            "y": -14.780000000000001,
+            "psi": -0.025802224129304985
+          },
+          "camera": {
+            "eye": [
+              -95.37733712865979,
+              3.1,
+              14.573605110141541
+            ],
+            "rotation": [
+              -0.04336731902650848,
+              -0.7147862221199669,
+              -0.044500980704016126,
+              0.6965770560564705
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "dry",
+        "multi_draw": false,
+        "draw_calls_mean": 1582.25,
+        "triangles_mean": 4944047.75,
+        "peak_draws": 1681,
+        "peak_triangles": 5299049,
+        "traced_cpu_ms_p50": 30,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 399.75,
+        "subtree_triangles_mean": 2107110,
+        "buffers": {
+          "geometry_bytes": 150551238,
+          "texture_bytes": 50292044,
+          "target_bytes": 113272688,
+          "shadow_bytes": 100663296,
+          "total_bytes": 414779266
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 30,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 7,
+            "empty_draw": 6,
+            "below_ground": 24,
+            "instances_spare": 5
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 3,
+            "cascade_mask": 5,
+            "draw_calls": 1681,
+            "triangles": 5299049,
+            "passes": {
+              "shadow": {
+                "draws": 364,
+                "triangles": 2061825
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 414,
+              "triangles": 2238312,
+              "passes": {
+                "shadow": {
+                  "draws": 84,
+                  "triangles": 869198
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 1604,
+            "triangles": 5175341,
+            "passes": {
+              "shadow": {
+                "draws": 287,
+                "triangles": 1938117
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 411,
+              "triangles": 2218972,
+              "passes": {
+                "shadow": {
+                  "draws": 81,
+                  "triangles": 849858
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 1,
+            "draw_calls": 1440,
+            "triangles": 4126460,
+            "passes": {
+              "shadow": {
+                "draws": 123,
+                "triangles": 889236
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 363,
+              "triangles": 1752184,
+              "passes": {
+                "shadow": {
+                  "draws": 33,
+                  "triangles": 383070
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 1604,
+            "triangles": 5175341,
+            "passes": {
+              "shadow": {
+                "draws": 287,
+                "triangles": 1938117
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 411,
+              "triangles": 2218972,
+              "passes": {
+                "shadow": {
+                  "draws": 81,
+                  "triangles": 849858
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 5,
+            "draw_calls": 1681,
+            "triangles": 5299049,
+            "passes": {
+              "shadow": {
+                "draws": 364,
+                "triangles": 2061825
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 414,
+              "triangles": 2238312,
+              "passes": {
+                "shadow": {
+                  "draws": 84,
+                  "triangles": 869198
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 1604,
+            "triangles": 5175341,
+            "passes": {
+              "shadow": {
+                "draws": 287,
+                "triangles": 1938117
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 411,
+              "triangles": 2218972,
+              "passes": {
+                "shadow": {
+                  "draws": 81,
+                  "triangles": 849858
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 9,
+            "cascade_mask": 1,
+            "draw_calls": 1440,
+            "triangles": 4126460,
+            "passes": {
+              "shadow": {
+                "draws": 123,
+                "triangles": 889236
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 363,
+              "triangles": 1752184,
+              "passes": {
+                "shadow": {
+                  "draws": 33,
+                  "triangles": 383070
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 10,
+            "cascade_mask": 3,
+            "draw_calls": 1604,
+            "triangles": 5175341,
+            "passes": {
+              "shadow": {
+                "draws": 287,
+                "triangles": 1938117
+              },
+              "reflection": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 1301,
+                "triangles": 3237208
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 411,
+              "triangles": 2218972,
+              "passes": {
+                "shadow": {
+                  "draws": 81,
+                  "triangles": 849858
+                },
+                "main": {
+                  "draws": 330,
+                  "triangles": 1369114
+                }
+              }
+            }
+          }
+        ]
+      },
+      "pilot": {
+        "quality": "high",
+        "weather": "dry",
+        "multi_draw": false,
+        "draw_calls_mean": 1667,
+        "triangles_mean": 23332522.25,
+        "peak_draws": 1762,
+        "peak_triangles": 25051785,
+        "traced_cpu_ms_p50": 19.9,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 529.5,
+        "subtree_triangles_mean": 19615894,
+        "buffers": {
+          "geometry_bytes": 170530036,
+          "texture_bytes": 49767757,
+          "target_bytes": 113272688,
+          "shadow_bytes": 100663296,
+          "total_bytes": 434233777
+        }
+      },
+      "delta_percent": {
+        "draw_calls_mean": -2.51,
+        "triangles_mean": -78.83,
+        "subtree_triangles_mean": -89.25
+      }
+    },
+    "Night-rain": {
+      "hour": 22.5,
+      "original": {
+        "where": {
+          "pose": "spawn",
+          "t": 0,
+          "ego": {
+            "x": -87.38000000000001,
+            "y": -14.780000000000001,
+            "psi": -0.025802224129304985
+          },
+          "camera": {
+            "eye": [
+              -95.37733712865979,
+              3.1,
+              14.573605110141541
+            ],
+            "rotation": [
+              -0.04336731902650848,
+              -0.7147862221199669,
+              -0.044500980704016126,
+              0.6965770560564705
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 404,
+        "triangles_mean": 12104152,
+        "peak_draws": 404,
+        "peak_triangles": 12104152,
+        "traced_cpu_ms_p50": 15.2,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 74,
+        "subtree_triangles_mean": 7909722,
+        "buffers": {
+          "geometry_bytes": 198710752,
+          "texture_bytes": 52960888,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 473996232
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 131,
+          "counts": {
+            "unnamed_root": 24,
+            "duplicate_root": 8,
+            "never_culled": 26,
+            "batch_full": 92,
+            "empty_draw": 6,
+            "below_ground": 33
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 1,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 2,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 3,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 0,
+            "draw_calls": 404,
+            "triangles": 12104152,
+            "passes": {
+              "shadow": {
+                "draws": 30,
+                "instances": 36765,
+                "triangles": 569632
+              },
+              "reflection": {
+                "draws": 142,
+                "instances": 44419,
+                "triangles": 5677435
+              },
+              "main": {
+                "draws": 216,
+                "instances": 46682,
+                "triangles": 5857069
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 74,
+              "triangles": 7909722,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 111310
+                },
+                "reflection": {
+                  "draws": 36,
+                  "triangles": 3895570
+                },
+                "main": {
+                  "draws": 36,
+                  "triangles": 3902842
+                }
+              }
+            }
+          }
+        ]
+      },
+      "current": {
+        "where": {
+          "pose": "spawn",
+          "t": 0,
+          "ego": {
+            "x": -87.38000000000001,
+            "y": -14.780000000000001,
+            "psi": -0.025802224129304985
+          },
+          "camera": {
+            "eye": [
+              -95.37733712865979,
+              3.1,
+              14.573605110141541
+            ],
+            "rotation": [
+              -0.04336731902650848,
+              -0.7147862221199669,
+              -0.044500980704016126,
+              0.6965770560564705
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "high",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 452,
+        "triangles_mean": 3060679,
+        "peak_draws": 452,
+        "peak_triangles": 3060679,
+        "traced_cpu_ms_p50": 37.7,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 68,
+        "subtree_triangles_mean": 660394,
+        "buffers": {
+          "geometry_bytes": 210573546,
+          "texture_bytes": 54114542,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 487012680
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 130,
+          "counts": {
+            "unnamed_root": 24,
+            "duplicate_root": 9,
+            "never_culled": 30,
+            "batch_full": 100,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 3,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 9,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 10,
+            "cascade_mask": 0,
+            "draw_calls": 452,
+            "triangles": 3060679,
+            "passes": {
+              "shadow": {
+                "draws": 28,
+                "triangles": 152572
+              },
+              "reflection": {
+                "draws": 164,
+                "triangles": 807234
+              },
+              "prepass": {
+                "draws": 0,
+                "triangles": 0
+              },
+              "main": {
+                "draws": 244,
+                "triangles": 2100857
+              },
+              "post": {
+                "draws": 16,
+                "triangles": 16
+              }
+            },
+            "subtree": {
+              "draws": 68,
+              "triangles": 660394,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 7096
+                },
+                "reflection": {
+                  "draws": 33,
+                  "triangles": 133142
+                },
+                "main": {
+                  "draws": 34,
+                  "triangles": 520156
+                }
+              }
+            }
+          }
+        ]
+      },
+      "pilot": {
+        "quality": "high",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 409,
+        "triangles_mean": 11983576,
+        "peak_draws": 409,
+        "peak_triangles": 11983576,
+        "traced_cpu_ms_p50": 15.3,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 75,
+        "subtree_triangles_mean": 7916084,
+        "buffers": {
+          "geometry_bytes": 222020516,
+          "texture_bytes": 53352819,
+          "target_bytes": 113272688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 497697927
+        }
+      },
+      "delta_percent": {
+        "draw_calls_mean": 11.88,
+        "triangles_mean": -74.71,
+        "subtree_triangles_mean": -91.65
+      }
+    },
+    "Ultra-rain": {
+      "hour": 15.5,
+      "original": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "ultra",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 412.5,
+        "triangles_mean": 8463507,
+        "peak_draws": 429,
+        "peak_triangles": 9248001,
+        "traced_cpu_ms_p50": 14.2,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 46,
+        "subtree_triangles_mean": 4171589,
+        "buffers": {
+          "geometry_bytes": 204525672,
+          "texture_bytes": 53136674,
+          "target_bytes": 140488688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 507202938
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 131,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 26,
+            "batch_full": 92,
+            "empty_draw": 6,
+            "below_ground": 33
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 1,
+            "cascade_mask": 5,
+            "draw_calls": 429,
+            "triangles": 9248001,
+            "passes": {
+              "shadow": {
+                "draws": 115,
+                "instances": 57998,
+                "triangles": 2047986
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 48,
+              "triangles": 4693606,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 862882
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 2,
+            "cascade_mask": 3,
+            "draw_calls": 421,
+            "triangles": 8386787,
+            "passes": {
+              "shadow": {
+                "draws": 107,
+                "instances": 56959,
+                "triangles": 1186772
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 46,
+              "triangles": 4057486,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 3,
+            "cascade_mask": 1,
+            "draw_calls": 379,
+            "triangles": 7832453,
+            "passes": {
+              "shadow": {
+                "draws": 65,
+                "instances": 37867,
+                "triangles": 632438
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 44,
+              "triangles": 3877778,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 421,
+            "triangles": 8386787,
+            "passes": {
+              "shadow": {
+                "draws": 107,
+                "instances": 56959,
+                "triangles": 1186772
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 46,
+              "triangles": 4057486,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 5,
+            "draw_calls": 429,
+            "triangles": 9248001,
+            "passes": {
+              "shadow": {
+                "draws": 115,
+                "instances": 57998,
+                "triangles": 2047986
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 48,
+              "triangles": 4693606,
+              "passes": {
+                "shadow": {
+                  "draws": 6,
+                  "triangles": 862882
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 421,
+            "triangles": 8386787,
+            "passes": {
+              "shadow": {
+                "draws": 107,
+                "instances": 56959,
+                "triangles": 1186772
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 46,
+              "triangles": 4057486,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 1,
+            "draw_calls": 379,
+            "triangles": 7832453,
+            "passes": {
+              "shadow": {
+                "draws": 65,
+                "instances": 37867,
+                "triangles": 632438
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 44,
+              "triangles": 3877778,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 47054
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 421,
+            "triangles": 8386787,
+            "passes": {
+              "shadow": {
+                "draws": 107,
+                "instances": 56959,
+                "triangles": 1186772
+              },
+              "reflection": {
+                "draws": 96,
+                "instances": 29211,
+                "triangles": 2362810
+              },
+              "prepass": {
+                "draws": 75,
+                "instances": 29053,
+                "triangles": 2327357
+              },
+              "main": {
+                "draws": 123,
+                "instances": 29646,
+                "triangles": 2509828
+              },
+              "post": {
+                "draws": 20,
+                "instances": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 46,
+              "triangles": 4057486,
+              "passes": {
+                "shadow": {
+                  "draws": 4,
+                  "triangles": 226762
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 1276908
+                },
+                "main": {
+                  "draws": 14,
+                  "triangles": 1276908
+                }
+              }
+            }
+          }
+        ]
+      },
+      "current": {
+        "where": {
+          "pose": "pedestrian",
+          "t": 0,
+          "ego": {
+            "x": 336.81373566424173,
+            "y": -115.13526760227685,
+            "psi": 0
+          },
+          "camera": {
+            "eye": [
+              328.81373566424173,
+              3.1,
+              115.13526760227685
+            ],
+            "rotation": [
+              -0.043937806290062865,
+              -0.705740369525803,
+              -0.043937806290062865,
+              0.705740369525803
+            ],
+            "fov": 58
+          }
+        },
+        "quality": "ultra",
+        "weather": "rain",
+        "multi_draw": true,
+        "draw_calls_mean": 466.5,
+        "triangles_mean": 3075114.5,
+        "peak_draws": 484,
+        "peak_triangles": 3353449,
+        "traced_cpu_ms_p50": 30.5,
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 45,
+        "subtree_triangles_mean": 393752.5,
+        "buffers": {
+          "geometry_bytes": 219551434,
+          "texture_bytes": 54289240,
+          "target_bytes": 140488688,
+          "shadow_bytes": 109051904,
+          "total_bytes": 523381266
+        },
+        "inspection": {
+          "errors": 0,
+          "warnings": 129,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 29,
+            "batch_full": 99,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": [],
+        "frames": [
+          {
+            "frame_id": 3,
+            "cascade_mask": 5,
+            "draw_calls": 484,
+            "triangles": 3353449,
+            "passes": {
+              "shadow": {
+                "draws": 118,
+                "triangles": 852732
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 46,
+              "triangles": 413532,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36896
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 4,
+            "cascade_mask": 3,
+            "draw_calls": 475,
+            "triangles": 3067991,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 45,
+              "triangles": 390920,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 5,
+            "cascade_mask": 1,
+            "draw_calls": 432,
+            "triangles": 2811027,
+            "passes": {
+              "shadow": {
+                "draws": 66,
+                "triangles": 310310
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 44,
+              "triangles": 379638,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 6,
+            "cascade_mask": 3,
+            "draw_calls": 475,
+            "triangles": 3067991,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 45,
+              "triangles": 390920,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 7,
+            "cascade_mask": 5,
+            "draw_calls": 484,
+            "triangles": 3353449,
+            "passes": {
+              "shadow": {
+                "draws": 118,
+                "triangles": 852732
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 46,
+              "triangles": 413532,
+              "passes": {
+                "shadow": {
+                  "draws": 3,
+                  "triangles": 36896
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 8,
+            "cascade_mask": 3,
+            "draw_calls": 475,
+            "triangles": 3067991,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 45,
+              "triangles": 390920,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 9,
+            "cascade_mask": 1,
+            "draw_calls": 432,
+            "triangles": 2811027,
+            "passes": {
+              "shadow": {
+                "draws": 66,
+                "triangles": 310310
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 44,
+              "triangles": 379638,
+              "passes": {
+                "shadow": {
+                  "draws": 1,
+                  "triangles": 3002
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          },
+          {
+            "frame_id": 10,
+            "cascade_mask": 3,
+            "draw_calls": 475,
+            "triangles": 3067991,
+            "passes": {
+              "shadow": {
+                "draws": 109,
+                "triangles": 567274
+              },
+              "reflection": {
+                "draws": 116,
+                "triangles": 657426
+              },
+              "prepass": {
+                "draws": 80,
+                "triangles": 748509
+              },
+              "main": {
+                "draws": 150,
+                "triangles": 1094762
+              },
+              "post": {
+                "draws": 20,
+                "triangles": 20
+              }
+            },
+            "subtree": {
+              "draws": 45,
+              "triangles": 390920,
+              "passes": {
+                "shadow": {
+                  "draws": 2,
+                  "triangles": 14284
+                },
+                "reflection": {
+                  "draws": 14,
+                  "triangles": 48946
+                },
+                "prepass": {
+                  "draws": 14,
+                  "triangles": 160664
+                },
+                "main": {
+                  "draws": 15,
+                  "triangles": 167026
+                }
+              }
+            }
+          }
+        ]
+      },
+      "delta_percent": {
+        "draw_calls_mean": 13.09,
+        "triangles_mean": -63.67,
+        "subtree_triangles_mean": -90.56
+      }
+    }
+  }
+}

@@ -7,15 +7,14 @@ import * as THREE from "three";
 import { LAYER, groundLayer, toThree } from "./scene.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { hash01 } from "./geo.js";
+import { streetFringe } from "./street-fronts.js";
 import { inWater, waterBodies, waterMaterial } from "./water.js";
 
 const CITY_RADIUS = 2600;
-// Out here a chunk is only a culling unit: each holds cheap boxes, prisms and blobs, so a wide one
-// costs little extra vertex work off screen and saves a draw per kind for every chunk in view (the
-// 500 m chunks were about one draw call in nine of the dry High frame).
-// At 3 km a chunk is a quarter of the outskirts: three or four in view instead of about eight, for a
-// few thousand more box triangles off screen.
-export const CHUNK = 3000;
+// The building and its roof stay in the same cell. Split distant sprawl
+// finely enough that the mirror and the short shadow frusta can skip it.
+export const CHUNK = 1200;
+const TREE_DETAIL_M = 140;
 const SEA_SHALLOWS_M = 60;
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -183,7 +182,10 @@ function instanced(group, geo, mat, items, { shadow = false, name = "" } = {}) {
     mesh.name = name;
     mesh.castShadow = shadow;
     mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
+    // Unioning thousands of spheres in traversal order can greatly inflate
+    // a cell. The enclosing box also bounds every transformed vertex.
+    mesh.computeBoundingBox();
+    mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new THREE.Sphere());
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }
@@ -226,6 +228,20 @@ export function anchoredShips(fromK) {
   return { ships, boxes, lights };
 }
 
+// The rendered land and the gap around streets continuing outside the building
+// extract are shared with the generator for houses on those streets.
+const outskirts = new WeakMap();
+export function outskirtsOf(map) {
+  if (!outskirts.has(map)) {
+    const vancouver = inVancouver(map.pack?.origin);
+    const { toK } = frames(map.pack?.origin);
+    const mapped = waterBodies(map);
+    const water = (x, y) => (vancouver && isWater(...toK(x, y))) || (mapped.length > 0 && inWater(mapped, x, y));
+    outskirts.set(map, { ...streetFringe(map), water });
+  }
+  return outskirts.get(map);
+}
+
 export function buildSurroundings(map) {
   const group = new THREE.Group();
   group.name = "Surroundings";
@@ -235,8 +251,7 @@ export function buildSurroundings(map) {
   const vancouver = inVancouver(map.pack.origin);
   const { toK, fromK } = frames(map.pack.origin);
   // (and outside Vancouver, the lakes and rivers the map's parks layer outlines: water.js)
-  const mapped = waterBodies(map);
-  const water = (x, y) => (vancouver && isWater(...toK(x, y))) || (mapped.length > 0 && inWater(mapped, x, y));
+  const { near, water } = outskirtsOf(map);
   const downtown = (x, y) => vancouver && isDowntown(...toK(x, y));
   const park = (x, y) => vancouver && isPark(...toK(x, y));
 
@@ -301,6 +316,7 @@ export function buildSurroundings(map) {
   const houses = [],
     roofs = [],
     trees = [],
+    remoteTrees = [],
     blocks = [],
     streets = [];
   const AVE = 100,
@@ -317,14 +333,23 @@ export function buildSurroundings(map) {
         park(cx, cy)
       )
         continue;
-      streets.push([bx, by]);
+      // Check both strips right up to their ends. Testing only the block
+      // centre can put a disconnected road across a garden on a diagonal.
+      if (!near(cx, cy, 77)) {
+        let clear = true;
+        for (let s = 0; s <= AVE && clear; s += 10)
+          clear = !near(bx + Math.min(ST, s), by, 39) && !near(bx, by + s, 39);
+        if (clear) streets.push([bx, by]);
+      }
       const key = `${bx},${by}`;
       const arterial = Math.abs(by % (AVE * 4)) < 1; // every fourth avenue is a busy street with apartments
       for (const row of [-1, 1]) {
         const yRow = cy + row * 24;
         for (let lx = bx + 12; lx < bx + ST - 12; lx += 11) {
           const k = `${key}:${row}:${lx}`;
-          if (insideMap(lx, yRow, 8) || water(lx, yRow)) continue;
+          // The backdrop must never fill a driveable road or the new gardens with
+          // oversized tree crowns, blank walls or a second, unrelated street grid.
+          if (insideMap(lx, yRow, 8) || water(lx, yRow) || near(lx, yRow, 37)) continue;
           if (arterial && row < 0 && hash01(k, 1) < 0.8) {
             blocks.push({
               x: lx + 5,
@@ -354,10 +379,15 @@ export function buildSurroundings(map) {
             sz: d + 0.8,
             color: [0x585b60, 0x6d7075, 0x80695a, 0x4c4e53][Math.floor(hash01(k, 10) * 4)],
           });
-          if (hash01(k, 11) < 0.55)
-            trees.push({
-              x: lx + (hash01(k, 12) - 0.5) * 6,
-              y: cy + row * 44,
+          if (hash01(k, 11) < 0.55 && !near(lx, cy + row * 44, 29)) {
+            const x = lx + (hash01(k, 12) - 0.5) * 6,
+              y = cy + row * 44;
+            // Decide once at build time. No detail swap as the car passes
+            // the edge of the extract or as the mirror turns.
+            const crowns = insideMap(x, y, TREE_DETAIL_M) || near(x, y, TREE_DETAIL_M) ? trees : remoteTrees;
+            crowns.push({
+              x,
+              y,
               z: 4.5,
               sx: 3.2,
               sy: 3.4,
@@ -365,6 +395,7 @@ export function buildSurroundings(map) {
               rot: hash01(k, 13) * 6,
               color: [0x3f6b2a, 0x4b7a31, 0x58883a, 0x355d29][Math.floor(hash01(k, 14) * 4)],
             });
+          }
         }
       }
     }
@@ -422,6 +453,12 @@ export function buildSurroundings(map) {
     return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5); // ridge north-south, gables to the street
   })();
   const blob = new THREE.IcosahedronGeometry(1, 1);
+  // Keep the same crown height and smooth lighting at one quarter the faces.
+  const distant = new THREE.IcosahedronGeometry(1, 0);
+  distant.setAttribute("normal", distant.getAttribute("position").clone());
+  distant.computeBoundingBox();
+  const radius = 1 / distant.boundingBox.max.y;
+  distant.scale(radius, radius, radius);
   const cone = new THREE.ConeGeometry(1, 1, 7).translate(0, 0, 0);
   // Houses, apartment blocks and downtown towers: one facade material, the pattern per instance.
   const buildings = [
@@ -434,7 +471,9 @@ export function buildSurroundings(map) {
     name: "Surrounding buildings",
   });
   instanced(group, prism, sceneryMaterial(), roofs, { shadow: true, name: "Surrounding roofs" });
-  instanced(group, blob, sceneryMaterial({ roughness: 0.9 }), trees, { name: "Surrounding trees" });
+  const leaves = sceneryMaterial({ roughness: 0.9 });
+  instanced(group, blob, leaves, trees, { name: "Surrounding trees" });
+  instanced(group, distant, leaves, remoteTrees, { name: "Distant trees" });
   instanced(group, cone, sceneryMaterial({ roughness: 0.95 }), forest, { name: "Stanley Park forest" });
 
   const bay = vancouver ? anchoredShips(fromK) : { ships: 0, boxes: [], lights: [] };

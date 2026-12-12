@@ -15,6 +15,7 @@ import { analyzeStreets, sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, streetOf } from "../map/streets.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
+import { streetOpenings } from "./street-space.js";
 
 const CHUNK = 260;
 const ARTERIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"]);
@@ -253,6 +254,19 @@ export function streetFurniture(map) {
     const reach = GUTTER + CURB + (blvd >= 1 ? blvd / 2 : inset);
     return side > 0 ? e.asphalt[1] + reach : e.asphalt[0] - reach;
   };
+  // A mapped driveway point can be on the centreline. Reserve both real
+  // pavement edges of crossings and the correct edge of each driveway.
+  const openings = streetOpenings(map, streets);
+  for (const { edge } of streets) {
+    const [blvd] = streetOf(edge);
+    for (const side of [-1, 1]) {
+      const lat = side > 0 ? edge.asphalt[1] : edge.asphalt[0];
+      for (const { s, half } of openings.get(edge.id)[side]) {
+        const p = at(edge, s, lat + side * (GUTTER + (CURB + blvd) / 2));
+        if (p) put(p.x, p.y, Math.hypot(half, (CURB + blvd) / 2) + 0.1);
+      }
+    }
+  }
   const place = (kind, e, s, side, r, extra = {}) => {
     const p = at(e, s, curbside(e, side, 0.45));
     if (!p || !clear(p.x, p.y, r) || (map.roadDistance?.(p.x, p.y)?.distance ?? 9) < 0.6) return null;

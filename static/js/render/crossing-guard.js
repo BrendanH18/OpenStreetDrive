@@ -4,8 +4,10 @@
 // while it is up, and carried low at the guard's side while it is down.
 
 import * as THREE from "three";
+import { gripAt } from "./people.js";
 import { postMaterial, texture } from "./work-zone.js";
 
+const LIFT_SECONDS = 0.3;
 const POLE_M = 1.55;
 const DISC_R = 0.23;
 
@@ -32,6 +34,12 @@ export function addGuardSign(mesh) {
   sign.name = "crossing-guard-sign";
   sign.add(
     new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, POLE_M, 6).translate(0, POLE_M / 2, 0), postMaterial),
+    new THREE.Mesh(
+      new THREE.CylinderGeometry(DISC_R, DISC_R, 0.022, 24, 1, true)
+        .rotateZ(Math.PI / 2)
+        .translate(0, POLE_M + DISC_R * 0.8, 0),
+      postMaterial,
+    ),
   );
   const material = new THREE.MeshStandardMaterial({ map: face(), transparent: true, alphaTest: 0.5, roughness: 0.5 });
   for (const side of [1, -1]) {
@@ -40,25 +48,35 @@ export function addGuardSign(mesh) {
     disc.position.set(side * 0.012, POLE_M + DISC_R * 0.8, 0);
     sign.add(disc);
   }
-  sign.position.set(0.18, 0, 0.3);
   mesh.add(sign);
+  mesh.userData.carries = false; // the hand carrying the paddle cannot also hold an umbrella
   mesh.userData.guardSign = sign;
   mesh.userData.guardArm = mesh.userData.arms?.find((a) => a.side > 0) || null;
   return mesh;
 }
 
-// Raise or lower the sign as the guard holds it (`ped.paddle` "up" or "down"). Call after syncPerson.
-export function syncGuardSign(mesh, ped) {
+const grip = new THREE.Vector3();
+// Keep both faces aimed along the road even when the guard walks across it.
+// While waiting, turn the sign edge-on so it doesn't give a false STOP.
+export function syncGuardSign(mesh, ped, post, elapsed = 0) {
   const sign = mesh?.userData.guardSign;
   if (!sign) return;
   const up = ped.paddle === "up";
-  sign.position.y = up ? 0.5 : 0.05;
-  sign.rotation.z = up ? 0 : -0.25; // (carried low, tipped forward)
+  // Turn the face on the exact signal tick. Lift and lower the pole with the
+  // post's clock so a seek or pause preserves the hand's place in the gesture.
+  const moving = post?.phase === (up ? "out" : "idle") && Number.isFinite(post.t);
+  const progress = moving ? THREE.MathUtils.smoothstep(post.t + elapsed, 0, LIFT_SECONDS) : 1;
+  const lift = up ? progress : 1 - progress;
+  const yaw = (post?.heading ?? mesh.rotation.y) - mesh.rotation.y;
+  sign.position.set(0.04 + 0.3 * lift, 0.05 + 0.45 * lift, 0.3);
+  sign.rotation.set(0, up ? yaw : yaw + Math.PI / 2, -0.15 * (1 - lift), "ZXY");
   const arm = mesh.userData.guardArm;
-  if (arm && up) {
-    arm.shoulder.rotation.z = 0.5;
-    arm.shoulder.rotation.x = -0.2;
-    arm.elbow.rotation.z = 1.1;
+  if (arm && !(ped.frozen > 0)) {
+    grip
+      .set(0, 0.96 - 0.16 * lift, 0)
+      .applyQuaternion(sign.quaternion)
+      .add(sign.position);
+    gripAt(mesh, arm, grip.x, grip.y, grip.z);
   }
 }
 
@@ -68,8 +86,11 @@ export const view = {
     mount(mesh, person) {
       if (person.crossingGuard) addGuardSign(mesh);
     },
-    sync(mesh, person) {
-      if (person.crossingGuard && mesh.visible) syncGuardSign(mesh, person);
+    sync(mesh, person, world, t) {
+      if (!person.crossingGuard || !mesh.visible) return;
+      // Restoring a recording replaces the post object.
+      const post = world?.crossingGuards?.posts.find((p) => p.id === person.crossingGuard);
+      syncGuardSign(mesh, person, post, t - world.t);
     },
   },
   // (the children a guard walks across)

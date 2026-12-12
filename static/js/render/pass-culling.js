@@ -22,27 +22,47 @@ export function worldBounds(object, target = sphere) {
   return Number.isFinite(s.radius) && s.radius >= 0 ? s : null;
 }
 
-function shouldCull(object, { position, forward, distance, minAngle, layers }) {
+// The skyline uses its own much lighter haze. Cutting a whole skyline cell
+// at the street fog distance would leave a moving gap in the reflection.
+export function usesSceneFog(material) {
+  return Array.isArray(material) ? material.every(usesSceneFog) : material?.fog !== false;
+}
+
+function shouldCull(object, { position, forward, distance, minAngle, layers, fogLimited }) {
   if (!object.isMesh || !object.frustumCulled) return false;
   if (layers && !object.layers.test(layers)) return false;
   const s = worldBounds(object);
   if (!s) return false;
   toCenter.subVectors(s.center, position);
   const along = forward ? toCenter.dot(forward) : toCenter.length();
-  const near = forward ? Math.max(toCenter.length() - s.radius, 0) : along - s.radius;
-  return along - s.radius > distance || s.radius < minAngle * near;
+  // Perspective size and fog both use view depth. At a wide camera's edge,
+  // radial distance would understate the number of pixels an object covers.
+  const near = along - s.radius;
+  return (near > distance && (!fogLimited || usesSceneFog(object.material))) || s.radius < minAngle * near;
+}
+
+// Three skips every descendant of an invisible object. When there are children,
+// mask just this mesh. The first wet pass also builds the frame's shadow maps,
+// so its culled casters must still be visible to the shadow cameras.
+export function hideForPass(object, masks, shadowLayer = null) {
+  const cast = shadowLayer !== null && object.castShadow;
+  if (masks && (object.children.length || cast)) {
+    masks.push(object, object.layers.mask);
+    if (cast) object.layers.set(shadowLayer);
+    else object.layers.disableAll();
+  } else object.visible = false;
 }
 
 function walkVisible(object, state, underCulledAncestor = false) {
   if (object.visible === false) return;
   const culled = state.limited && shouldCull(object, state);
   if (culled) {
-    object.visible = false;
+    hideForPass(object, state.masks, state.shadowLayer);
     state.out.push(object);
   } else if (!underCulledAncestor) {
     state.visit?.(object);
   }
-  const descendantsUnderCulledAncestor = underCulledAncestor || culled;
+  const descendantsUnderCulledAncestor = underCulledAncestor || !object.visible;
   for (const child of object.children) {
     walkVisible(child, state, descendantsUnderCulledAncestor);
   }
@@ -54,21 +74,47 @@ function walkVisible(object, state, underCulledAncestor = false) {
 // straight from `position` otherwise, or when it subtends less than `minAngle` (radians of bounding
 // radius per meter: too small to cover a texel of the pass's target). `layers` limits it to the meshes
 // the pass's camera would draw; `visit` sees visible objects not under a cull in traversal order.
-// Meshes that skip frustum culling (the sky) always stay.
+// Meshes that skip frustum culling (the sky) always stay. Supply a reusable
+// masks array to preserve children, then pass it back to restoreCulled.
 export function cullForPass(
   scene,
-  { position, forward = null, distance = Infinity, minAngle = 0, layers = null },
+  {
+    position,
+    forward = null,
+    distance = Infinity,
+    minAngle = 0,
+    layers = null,
+    fogLimited = false,
+    masks = null,
+    shadowLayer = null,
+  },
   out,
   visit = null,
 ) {
   const limited = distance < Infinity || minAngle > 0;
   if (!limited && !visit) return out;
-  walkVisible(scene, { position, forward, distance, minAngle, layers, out, visit, limited });
+  walkVisible(scene, {
+    position,
+    forward,
+    distance,
+    minAngle,
+    layers,
+    fogLimited,
+    masks,
+    shadowLayer,
+    out,
+    visit,
+    limited,
+  });
   return out;
 }
 
 // Show what cullForPass hid, and empty the list.
-export function restoreCulled(out) {
+export function restoreCulled(out, masks = null) {
+  if (masks) {
+    for (let i = 0; i < masks.length; i += 2) masks[i].layers.mask = masks[i + 1];
+    masks.length = 0;
+  }
   for (const object of out) object.visible = true;
   out.length = 0;
 }

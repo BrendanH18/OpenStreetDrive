@@ -5,7 +5,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cumulative } from "../static/js/map/mapdata.js";
-import { MAP_PALETTE, nearestStreet, readPalette, routeAhead, spotLine } from "../static/js/render/minimap.js";
+import {
+  driveExtent,
+  MAP_PALETTE,
+  nearestStreet,
+  readPalette,
+  routeAhead,
+  spotLine,
+} from "../static/js/render/minimap.js";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -13,6 +20,48 @@ const test = (name, fn) => {
   passed++;
   console.log(`ok - ${name}`);
 };
+
+test("a street can continue outside the destination rectangle without moving its edges", () => {
+  const extent = Object.freeze([-726.43, -552.87, 726.43, 552.87]);
+  const route = {
+    pts: [
+      [-728, 1],
+      [-806, 4],
+      [-864, 6],
+    ],
+  };
+  const west = driveExtent(extent, route, { x: -793, y: 3 });
+  assert.ok(west[0] < -864);
+  const detour = driveExtent(extent, null, { x: -727, y: 0 });
+  assert.ok(detour[0] > -810, "a short detour keeps most of the original scale");
+  assert.deepEqual(driveExtent(extent, null, { x: -731, y: 0 }), detour);
+  assert.deepEqual(west.slice(1), extent.slice(1));
+  const far = driveExtent(
+    extent,
+    {
+      pts: [
+        [732, 560],
+        [0, 0],
+      ],
+    },
+    { x: 0, y: -620 },
+  );
+  assert.ok(far[2] > 732 && far[3] > 560 && far[1] < -620);
+  assert.equal(
+    driveExtent(
+      extent,
+      {
+        pts: [
+          [10, 5],
+          [20, 10],
+        ],
+      },
+      { x: 3, y: 4 },
+    ),
+    extent,
+  );
+  assert.equal(driveExtent(extent, null, { x: -Infinity, y: 0 }), extent);
+});
 
 test("the dark palette keeps the minimap's established colours", () => {
   // (the renderer regressions check these exact pixels)

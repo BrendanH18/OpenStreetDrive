@@ -82,15 +82,32 @@ export class Panel {
       }
     });
     this.candidateToggle = $("#show-candidates");
-    const candidatePreference = preference("candidate-overlay", this.candidateToggle.checked);
-    this.candidateToggle.checked = candidatePreference.read();
+    // Keep a driver's explicit preference for live paths. A new drive
+    // shows route guidance alone, while replay starts with the alternatives.
+    const choice = (name, fallback) => {
+      const store = preference(name, fallback);
+      return { store, show: store.read() };
+    };
+    this.livePaths = choice("candidate-overlay", false);
+    this.reviewPaths = choice("candidate-overlay-review", true);
+    this.pathMode = this.livePaths;
+    this.candidateToggle.checked = this.pathMode.show;
     this.candidateToggle.addEventListener("change", () => {
-      candidatePreference.write(this.candidateToggle.checked);
+      this.pathMode.show = this.candidateToggle.checked;
+      this.pathMode.store.write(this.pathMode.show);
       this.onShowCandidates?.(this.candidateToggle.checked);
     });
     this.inlineError = h("p", { class: "muted", role: "status", hidden: true });
     this.inlineForm?.append(this.inlineError);
     this.lastRender = 0;
+  }
+
+  setReviewing(reviewing) {
+    const next = reviewing ? this.reviewPaths : this.livePaths;
+    if (next === this.pathMode) return;
+    this.pathMode = next;
+    this.candidateToggle.checked = next.show;
+    this.onShowCandidates?.(this.candidateToggle.checked);
   }
 
   selectTab(name, focus = false) {

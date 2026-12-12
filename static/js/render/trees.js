@@ -5,10 +5,11 @@
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { sceneryFor } from "../map/scenery.js";
+import { PointGrid } from "./street-space.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { lighting } from "./atmosphere.js";
-import { leafTexture, needleTexture, barkTexture, concreteTexture, LEAF_CUTOFF } from "./textures.js";
+import { leafTexture, needleTexture, barkTexture, mulchTexture, LEAF_CUTOFF } from "./textures.js";
 import { chunkLOD } from "./lod.js";
 import { BatchCells, BatchLOD, multiDrawAvailable } from "./batching.js";
 import { LAYER, groundLayer } from "./scene.js";
@@ -171,7 +172,7 @@ export const LEAF_GLOW = 0.32;
 // as its crown, where the shader keeps only scattered leaf shapes, thickest near the trunk. It lies
 // over the grass, sidewalks and gutters, under the lane markings, as one mesh for the whole map.
 export const LITTER_LAYER = -21; // (scene.js LAYER: above asphalt -30, below markings -20)
-export function leafLitter(spots) {
+export function leafLitter(spots, forms) {
   const pos = [],
     col = [],
     centre = [];
@@ -180,7 +181,8 @@ export function leafLitter(spots) {
     if (t.kind === "conifer") continue;
     const { color, turned } = crownTint(t);
     if (!turned) continue;
-    const r = (2.3 + hash01(t.key, 24) * 1.5) * t.size * 0.9;
+    const { rx, rz } = forms?.get(t) ?? broadleafForm(t);
+    const r = Math.sqrt(rx * rz) * 0.9;
     for (let i = 0; i < SEG; i++) {
       const a0 = (i / SEG) * Math.PI * 2,
         a1 = ((i + 1) / SEG) * Math.PI * 2;
@@ -264,18 +266,17 @@ export const TREE_BASE_LAYER = LAYER.water + 3;
 export const isStreetTree = (t) => typeof t.key === "string" && t.key.split(":").length === 3;
 export function treeBases(spots) {
   const b = new GeoBuilder({ colors: true });
-  const MULCH = new THREE.Color(0x6a4a34);
   for (const t of spots) {
     if (!isStreetTree(t) || t.kind === "conifer") continue;
     b.disc(t.x, t.y, 0.55 + 0.15 * t.size, 0, {
       segments: 12,
-      color: MULCH.clone().multiplyScalar(0.85 + 0.3 * hash01(t.key, 31)),
+      color: new THREE.Color().setScalar(0.86 + 0.26 * hash01(t.key, 31)),
     });
   }
   if (b.empty) return null;
   const mesh = new THREE.Mesh(
     b.toGeometry(),
-    snowable(new THREE.MeshStandardMaterial({ map: concreteTexture(), vertexColors: true, roughness: 1 }), "grass"),
+    snowable(new THREE.MeshStandardMaterial({ map: mulchTexture(), vertexColors: true, roughness: 1 }), "grass"),
   );
   mesh.name = "Tree bases";
   groundLayer(mesh, TREE_BASE_LAYER);
@@ -289,9 +290,14 @@ export function buildTreeGround(map) {
   const group = new THREE.Group();
   group.name = "Under the trees";
   const spots = drawnTrees(map);
-  for (const mesh of [leafLitter(spots), treeBases(spots)]) if (mesh) group.add(mesh);
+  for (const mesh of [leafLitter(spots, broadleaves(map, spots)), treeBases(spots)]) if (mesh) group.add(mesh);
   return group;
 }
+
+// Lean in local space, before each tree's own yaw, so neighbouring trunks
+// incline in different directions. Keep the root at the mapped obstacle and
+// the fork at the same height and offset in both detail levels.
+const trunkLean = new THREE.Matrix4().makeShear(0, 0, 0.145, 0, 0, 0);
 
 // Trunk with three or four limbs forking into the crown; unit height of trunk to the fork.
 function trunkGeometry(seed) {
@@ -309,7 +315,7 @@ function trunkGeometry(seed) {
   return mergeGeometries(
     parts.map((p) => (p.index ? p.toNonIndexed() : p)),
     false,
-  );
+  ).applyMatrix4(trunkLean);
 }
 
 // Conifer: tiers of ragged, drooping cones, each a little narrower than the one below.
@@ -391,10 +397,55 @@ export function drawnTrees(map) {
   return bodies.length ? spots.filter((t) => !inWater(bodies, t.x, t.y)) : spots;
 }
 
+// Tall, spreading and columnar crowns share the same leaf and core geometry.
+// Raise the lower canopy around crossing, stop, yield and zone signs.
+export function broadleafForm(t, signs) {
+  const shape = hash01(t.key, 33);
+  const spread = shape < 0.33 ? 1.12 : shape < 0.7 ? 0.92 : 0.74;
+  const reach = shape < 0.33 ? 0.74 : shape < 0.7 ? 0.98 : 1.14;
+  const trimmed = signs?.near(t.x, t.y, 8).length > 0;
+  const radius = (2.3 + hash01(t.key, 24) * 1.5) * t.size * (trimmed ? 0.8 : 1);
+  const rx = radius * spread,
+    rz = rx * (0.8 + 0.24 * hash01(t.key, 34)),
+    ry = radius * reach;
+  // Allow for the lowest leaf corners of both near and distant cards.
+  const clearance = trimmed ? 3.4 : 2.4;
+  const trunkH = Math.max(clearance + (1.24 - 0.64) * ry, (2.6 + hash01(t.key, 23) * 1.2) * t.size);
+  const cz = trunkH + ry * 0.64;
+  return { trunkH, rx, ry, rz, cz };
+}
+
+// Share the actual crown dimensions across both render paths, the camera
+// and the litter on the ground. The map placements stay untouched.
+const formsByMap = new WeakMap();
+function broadleaves(map, spots) {
+  if (formsByMap.has(map)) return formsByMap.get(map);
+  const scenery = sceneryFor(map);
+  const signs = new PointGrid([
+    ...scenery.crosswalkSigns,
+    ...scenery.stopSigns,
+    ...scenery.yieldSigns,
+    ...scenery.zoneSigns,
+  ]);
+  const forms = new Map();
+  for (const t of spots) if (t.kind !== "conifer") forms.set(t, broadleafForm(t, signs));
+  formsByMap.set(map, forms);
+  return forms;
+}
+
 export function buildTrees(map) {
   const spots = drawnTrees(map);
+  const forms = broadleaves(map, spots);
   const group = new THREE.Group();
   group.name = "Street trees";
+  const canopy = new PointGrid();
+  canopy.reach = 0;
+  for (const [t, { rx, ry, rz, cz }] of forms) {
+    const radius = Math.max(rx, rz) * 1.1;
+    canopy.add({ x: t.x, y: t.y, radius, bottom: cz - 1.24 * ry });
+    canopy.reach = Math.max(canopy.reach, radius);
+  }
+  group.userData.canopy = canopy;
   group.userData.count = spots.length;
   if (!spots.length) return group;
   const hasBroadleaf = spots.some((t) => t.kind !== "conifer");
@@ -405,7 +456,7 @@ export function buildTrees(map) {
     conifers = [];
   const distantCrown = hasBroadleaf ? crownGeometry(1, 40, 1.6) : null;
   const distantCore = hasBroadleaf ? coreGeometry(1, 1) : null;
-  const distantTrunk = new THREE.CylinderGeometry(0.1, 0.17, 1, 5).translate(0, 0.5, 0);
+  const distantTrunk = new THREE.CylinderGeometry(0.1, 0.17, 1, 5).translate(0, 0.5, 0).applyMatrix4(trunkLean);
   const distantConifer = hasConifer ? coniferGeometry(1, false) : null;
   const leafMap = hasBroadleaf ? leafTexture() : null;
   // Alpha to coverage turns the cutout edge into a partial-coverage edge wherever the target is
@@ -418,6 +469,14 @@ export function buildTrees(map) {
           map: leafMap,
           alphaTest: LEAF_CUTOFF,
           alphaToCoverage: true,
+          // Alpha chooses the covered MSAA samples. Each covered sample
+          // replaces the colour but keeps the sky or street's opaque alpha.
+          // Otherwise a PNG still shows through to the page along every leaf.
+          blending: THREE.CustomBlending,
+          blendSrc: THREE.OneFactor,
+          blendDst: THREE.ZeroFactor,
+          blendSrcAlpha: THREE.ZeroFactor,
+          blendDstAlpha: THREE.OneFactor,
           side: THREE.DoubleSide,
           roughness: 0.78,
           metalness: 0,
@@ -455,7 +514,7 @@ export function buildTrees(map) {
     new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }),
     0.02,
   );
-  const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), color: 0x8a7462, roughness: 0.95 });
+  const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), color: 0xab9380, roughness: 0.95 });
   barkMat.userData.surface = "bark"; // (rain darkens the trunks: weather.js)
 
   if (multiDrawAvailable()) {
@@ -468,7 +527,7 @@ export function buildTrees(map) {
     const materials = { trunk: barkMat, core: coreMat, crown: leafMat, conifer: needleMat };
     const distant = { trunk: distantTrunk, core: distantCore, crown: distantCrown, conifer: distantConifer };
     const depth = { crown: leafDepth, conifer: needleDepth };
-    buildBatchedTrees(group, spots, { geometry, materials, distant, depth });
+    buildBatchedTrees(group, spots, { geometry, materials, distant, depth, forms });
     return group;
   }
 
@@ -499,13 +558,11 @@ export function buildTrees(map) {
       b.conifer[v].push(inst(t.x, t.y, 0, r, hgt, r, rot, c));
       continue;
     }
-    const trunkH = (2.6 + hash01(t.key, 23) * 1.2) * t.size;
-    const r = (2.3 + hash01(t.key, 24) * 1.5) * t.size;
+    const { trunkH, rx, ry, rz, cz } = forms.get(t);
     const base = crownTint(t).color;
     b.trunk[v].push(inst(t.x, t.y, 0, 1.5 * t.size, trunkH, 1.5 * t.size, rot));
-    const cz = trunkH + r * 0.72;
-    b.crown[v].push(inst(t.x, t.y, cz, r, r * 0.95, r, rot, base));
-    b.core[v].push(inst(t.x, t.y, cz, r, r * 0.95, r, rot, base.clone().multiplyScalar(0.8)));
+    b.crown[v].push(inst(t.x, t.y, cz, rx, ry, rz, rot, base));
+    b.core[v].push(inst(t.x, t.y, cz, rx, ry, rz, rot, base.clone().multiplyScalar(0.8)));
   }
 
   const emit = (level, geo, mat, list, depthMat = null) => {
@@ -539,7 +596,9 @@ export function buildTrees(map) {
     emit(far, distantCore, coreMat, c.core.flat());
     emit(far, distantCrown, leafMat, c.crown.flat(), leafDepth);
     emit(far, distantConifer, needleMat, c.conifer.flat());
-    group.add(chunkLOD(near, far));
+    const lod = chunkLOD(near, far);
+    lod.sceneryCount = c.trunk.reduce((n, list) => n + list.length, 0);
+    group.add(lod);
   }
   return group;
 }
@@ -548,7 +607,7 @@ export function buildTrees(map) {
 // switches between its detailed and distant shapes on its own (BatchLOD) instead of a whole 180 m
 // chunk at once. Placement, colour, scale and the switch's 10% hysteresis match the chunked trees.
 export const TREE_DETAIL_M = [180, 200];
-function buildBatchedTrees(group, spots, { geometry, materials, distant, depth }) {
+function buildBatchedTrees(group, spots, { geometry, materials, distant, depth, forms }) {
   const cells = new BatchCells();
   const lod = new BatchLOD([TREE_DETAIL_M]);
   lod.name = "Street tree detail";
@@ -581,16 +640,14 @@ function buildBatchedTrees(group, spots, { geometry, materials, distant, depth }
       ]);
       continue;
     }
-    const trunkH = (2.6 + hash01(t.key, 23) * 1.2) * t.size;
-    const r = (2.3 + hash01(t.key, 24) * 1.5) * t.size;
+    const { trunkH, rx, ry, rz, cz } = forms.get(t);
     const base = crownTint(t).color;
-    const cz = trunkH + r * 0.72;
     objects.push([
       t,
       [
         part("trunk", t.x, t.y, 0, 1.5 * t.size, trunkH, 1.5 * t.size, rot, v),
-        part("core", t.x, t.y, cz, r, r * 0.95, r, rot, v, base.clone().multiplyScalar(0.8)),
-        part("crown", t.x, t.y, cz, r, r * 0.95, r, rot, v, base),
+        part("core", t.x, t.y, cz, rx, ry, rz, rot, v, base.clone().multiplyScalar(0.8)),
+        part("crown", t.x, t.y, cz, rx, ry, rz, rot, v, base),
       ],
     ]);
   }

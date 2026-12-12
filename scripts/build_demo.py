@@ -67,6 +67,7 @@ EXTRA_ASSETS = {
     "favicon.svg": "static/favicon.svg",
     "data/recorded-decisions.json": "static/data/recorded-decisions.json",
     "assets/social.jpg": "docs/readme/social.jpg",
+    "assets/west-8th.jpg": "static/assets/west-8th.jpg",
     "LICENSE": "LICENSE",
 }
 ATTRIBUTION = (

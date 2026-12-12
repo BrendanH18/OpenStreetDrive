@@ -301,10 +301,14 @@ test("weather surfaces swap point lights for analytic lamps and beams, keeping t
   const carShader = {
     uniforms: {},
     vertexShader: "#include <common>\n#include <defaultnormal_vertex>",
-    fragmentShader: "#include <common>\n#include <map_fragment>",
+    fragmentShader: "#include <common>\n#include <map_fragment>\n#include <lights_fragment_begin>",
   };
   paint.onBeforeCompile(carShader, null);
   assert.equal(carShader.fragmentShader.includes("snowAt"), false, "a moving car keeps even snow");
+  assert.equal(carShader.uniforms.nightEgoBeam, nightLights.nightEgoBeam);
+  assert.match(carShader.fragmentShader, /#define EGO_SPOTLIGHTS/);
+  assert.match(carShader.fragmentShader, /if \( i == nightEgoBeam \) continue/);
+  assert.doesNotMatch(shader.fragmentShader, /#define EGO_SPOTLIGHTS/, "asphalt still takes the driver's grazing beam");
   assert.notEqual(material.customProgramCacheKey(), paint.customProgramCacheKey());
 });
 

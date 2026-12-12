@@ -1,0 +1,131 @@
+{
+  "19bb885c9cae": {
+    "mid": 2,
+    "signals": 52,
+    "count": 162,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 120
+  },
+  "3e794edbefcb": {
+    "mid": 0,
+    "signals": 39,
+    "count": 117,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 88
+  },
+  "49db0d437c8c": {
+    "mid": 11,
+    "signals": 90,
+    "count": 303,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 258,
+    "overlap": 2
+  },
+  "4a96d42cb3f2": {
+    "mid": 3,
+    "signals": 74,
+    "count": 231,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 180
+  },
+  "623b012bc8b5": {
+    "mid": 10,
+    "signals": 94,
+    "count": 312,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 224,
+    "overlap": 5
+  },
+  "7165f1c807a8": {
+    "mid": 0,
+    "signals": 85,
+    "count": 255,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 200,
+    "overlap": 12
+  },
+  "8e99888cb743": {
+    "mid": 0,
+    "signals": 83,
+    "count": 249,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 196,
+    "overlap": 4
+  },
+  "a53c5bcf6438": {
+    "mid": 6,
+    "signals": 135,
+    "count": 423,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 310,
+    "overlap": 1
+  },
+  "bb9df59633e0": {
+    "mid": 6,
+    "signals": 75,
+    "count": 243,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 186,
+    "overlap": 3
+  },
+  "ca5573a8d934": {
+    "mid": 19,
+    "signals": 96,
+    "count": 345,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 280,
+    "overlap": 3
+  },
+  "d25b07def0d2": {
+    "mid": 15,
+    "signals": 155,
+    "count": 510,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 376,
+    "overlap": 2
+  },
+  "d7454a9751b7": {
+    "mid": 30,
+    "signals": 146,
+    "count": 528,
+    "misses": 0,
+    "off": 0,
+    "masked": 0,
+    "examples": [],
+    "triangles": 422,
+    "overlap": 5
+  }
+}

@@ -199,6 +199,8 @@ Where features reach into shared code:
 
 ## Gotchas
 
+- The graphics references run real seeded drives. If a map or driving change moves the crossings, actor entry or braking ticks in `scripts/test_graphics_drives.mjs`, check the trajectory and refresh affected captures with `scripts/graphics_drive.py`. The [reference notes](docs/validation/graphics-2026-12-12/README.md) list the original moments.
+
 - NPC colors and car body styles are render-only. Preserve them when moving a car between traffic and parking. Driving decisions must ignore them.
 - In Node tests, never pass sim objects (World, Route, MapData, vehicles) to `assert`; assert on primitives such as ids, counts and booleans. A failing assert on one makes Node print the whole object graph, which has used 70–200 GB of memory on a 16 GB Mac, and `--max-old-space-size` does not stop it. `scripts/safe_assert.mjs` is `node:assert/strict` whose comparisons refuse such a value before Node prints it (`import assert, { same } from "./safe_assert.mjs"`). Run heavy checks in Boat, never on the Pi or the Mac: `scripts/boat-check.sh -- CMD` for one file, and when the whole set has to run outside CI, `scripts/boat-check.sh --full` runs them in parallel on a 32 GB `xlarge` sandbox (at least 23 GB stayed free) and fails a file the kernel kills for memory. The full Playwright suites run in CI.
 - `scripts/build_demo.py` checks the target of every `import("…")` it finds in a JavaScript file, comments included: a made-up path in a comment (`import("../render/<feature>.js")`) fails the demo build.
@@ -212,6 +214,7 @@ Where features reach into shared code:
 
 ## Decisions
 
+- Have Opus review graphics overhaul changes (owner, 2026-12-11).
 - Ask before adding any dependency, tool or service.
 - Live model test runs (recordings, published results, the arena and benchmark runs that call a model) use Jev and Claude Haiku 5.5 (`claude-haiku-5-5`, through the Claude Platform, `ANTHROPIC_API_KEY`) only. Don't use Claude Sonnet.
 - New maps are Canadian cities. LLM drivers use a generic OpenAI-compatible endpoint, or Anthropic's Messages API for Claude models (`"api": "anthropic"`, the Claude Platform preset in `jev/llm_setup.py`).

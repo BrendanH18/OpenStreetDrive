@@ -1,0 +1,959 @@
+{
+  "source": "../source.json",
+  "engine": "159.0.8154.6",
+  "renderer": "ANGLE SwiftShader on Boat, High, WEBGL_multi_draw, 800 \u00d7 500, dry afternoon and Rules driver. Chase camera except for the fixed rear three-quarter view at departure. Canvas only. No HUD, route or decision overlays.",
+  "method": "Full drive rendering from zero, five simulation ticks per frame. Independent pages for each revision. The crossing uses one Watch link with seed 116. Each challenge uses its authored start. The signal and departure clips share a run of Joining the flow. At 8.5 s the camera cuts to 7 m behind the bay, 4.5 m left of its rear axle and 1.85 m high. This view uses a 31 degree vertical lens. For all 42 departure frames, the sampled simulation fields also matched the unmodified chase runs. Shuffled labels use seed 116, with adjacent repeats rejected. Each sample contains the same simulation fields on both sides. The SHA-256 digest covers all captured state arrays in order per drive. Headings and angles in radians. The brake value is the displayed lamp level on the driven car.",
+  "comparisons": {
+    "crossing": {
+      "first_tick": 460,
+      "matched_frames": 42,
+      "state_sha256": "6c2b882f7f78402c32a04a7e40cd623014a046fc6465f453ae5966bbae5c3375",
+      "compared": [
+        "tick",
+        "ego x, y, heading, v, ax, steering and indicator",
+        "driver choice",
+        "collision count",
+        "fleet IDs, positions, headings, speeds, accelerations, signals and steering",
+        "pedestrian IDs, positions, headings and gait phases",
+        "door owners, poses and opening angles"
+      ],
+      "fov_deg": [
+        58.643886219571634,
+        59.825981935143396
+      ],
+      "max_eye_difference_m": 0.06585484200577163,
+      "max_rotation_component_difference": 0.0013995832375097994,
+      "samples": [
+        {
+          "tick": 460,
+          "seconds": 7.6667,
+          "ego_speed": 8.299906011169663,
+          "ego_ax": 0.00018803764755175826,
+          "choice": "stop_for_pedestrian",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "pedestrian_xy": [
+            -806.9798166602848,
+            -4.679166211398601
+          ]
+        },
+        {
+          "tick": 490,
+          "seconds": 8.1667,
+          "ego_speed": 8.299973013539704,
+          "ego_ax": 8.47842428018859e-05,
+          "choice": "stop_for_pedestrian",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "pedestrian_xy": [
+            -806.958106104677,
+            -3.9393341000230735
+          ]
+        },
+        {
+          "tick": 520,
+          "seconds": 8.6667,
+          "ego_speed": 8.050239964056336,
+          "ego_ax": -2.2660059268569688,
+          "choice": "keep_lane_slow",
+          "lamp_before": 1,
+          "lamp_after": 1,
+          "pedestrian_xy": [
+            -806.9363955490692,
+            -3.1995019886475573
+          ]
+        },
+        {
+          "tick": 550,
+          "seconds": 9.1667,
+          "ego_speed": 6.400473276544208,
+          "ego_ax": -3.696265298841307,
+          "choice": "keep_lane_slow",
+          "lamp_before": 1,
+          "lamp_after": 1,
+          "pedestrian_xy": [
+            -806.9146849934614,
+            -2.4596698772720287
+          ]
+        },
+        {
+          "tick": 580,
+          "seconds": 9.6667,
+          "ego_speed": 4.529983170128926,
+          "ego_ax": -3.7502725256068903,
+          "choice": "keep_lane_slow",
+          "lamp_before": 1,
+          "lamp_after": 1,
+          "pedestrian_xy": [
+            -806.8929744378536,
+            -1.7198377658964996
+          ]
+        },
+        {
+          "tick": 610,
+          "seconds": 10.1667,
+          "ego_speed": 2.9079536256171608,
+          "ego_ax": -1.4666196567269005,
+          "choice": "keep_lane_hold",
+          "lamp_before": 1,
+          "lamp_after": 1,
+          "pedestrian_xy": [
+            -806.8712638822458,
+            -0.9800056545209705
+          ]
+        },
+        {
+          "tick": 640,
+          "seconds": 10.6667,
+          "ego_speed": 2.6654284425594623,
+          "ego_ax": -0.11219709137723238,
+          "choice": "keep_lane_hold",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "pedestrian_xy": [
+            -806.849553326638,
+            -0.24017354314543948
+          ]
+        },
+        {
+          "tick": 665,
+          "seconds": 11.0833,
+          "ego_speed": 2.5753542968034533,
+          "ego_ax": -1.3139216771734712,
+          "choice": "keep_lane_stop",
+          "lamp_before": 1,
+          "lamp_after": 1,
+          "pedestrian_xy": [
+            -806.8314611969653,
+            0.37635321633417207
+          ]
+        }
+      ],
+      "frame_ranges": {
+        "brake_lit_original": [
+          [
+            11,
+            32
+          ],
+          [
+            41,
+            41
+          ]
+        ],
+        "brake_lit_current": [
+          [
+            11,
+            32
+          ],
+          [
+            41,
+            41
+          ]
+        ],
+        "deceleration_below_minus_0_6": [
+          [
+            11,
+            32
+          ],
+          [
+            41,
+            41
+          ]
+        ]
+      }
+    },
+    "door-zone": {
+      "first_tick": 255,
+      "matched_frames": 42,
+      "state_sha256": "3c6742ab93f385e450d39a8f010899ab4f4c754c8bd04ac3bb5fcfc6dfe0f0ea",
+      "compared": [
+        "tick",
+        "ego x, y, heading, v, ax, steering and indicator",
+        "driver choice",
+        "collision count",
+        "fleet IDs, positions, headings, speeds, accelerations, signals and steering",
+        "pedestrian IDs, positions, headings and gait phases",
+        "door owners, poses and opening angles"
+      ],
+      "fov_deg": [
+        59.14965174773194,
+        59.29647382335915
+      ],
+      "max_eye_difference_m": 0.009608042641057413,
+      "max_rotation_component_difference": 0.00020608800044669834,
+      "samples": [
+        {
+          "tick": 255,
+          "seconds": 4.25,
+          "ego_speed": 5.8812718629630325,
+          "ego_ax": 0.029480719238437935,
+          "choice": "keep_lane_hold",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 0,
+          "bike_xy": [
+            625.857213510385,
+            -28.7492271368456
+          ],
+          "bike_speed": 3.4683486812433215
+        },
+        {
+          "tick": 285,
+          "seconds": 4.75,
+          "ego_speed": 5.893359254967828,
+          "ego_ax": 0.017352331472492457,
+          "choice": "keep_lane_hold",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 0,
+          "bike_xy": [
+            624.1234896739612,
+            -28.71725267911066
+          ],
+          "bike_speed": 3.4675447017807377
+        },
+        {
+          "tick": 315,
+          "seconds": 5.25,
+          "ego_speed": 5.898736527604028,
+          "ego_ax": 0.005757072104091913,
+          "choice": "keep_lane_hold",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 0.08726646259971646,
+          "bike_xy": [
+            622.3903541351735,
+            -28.6850827798456
+          ],
+          "bike_speed": 3.4660631765873338
+        },
+        {
+          "tick": 345,
+          "seconds": 5.75,
+          "ego_speed": 5.871766006422881,
+          "ego_ax": -0.3077328159877635,
+          "choice": "stop_at_line",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 0.74176493209759,
+          "bike_xy": [
+            620.6654076269184,
+            -28.650545615666566
+          ],
+          "bike_speed": 3.40451266890972
+        },
+        {
+          "tick": 375,
+          "seconds": 6.25,
+          "ego_speed": 5.631093072507339,
+          "ego_ax": -0.5364234413109065,
+          "choice": "stop_at_line",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 1.0471975511965976,
+          "bike_xy": [
+            619.0009658863236,
+            -28.61449669993518
+          ],
+          "bike_speed": 3.2467316577153627
+        },
+        {
+          "tick": 405,
+          "seconds": 6.75,
+          "ego_speed": 5.388467639493536,
+          "ego_ax": -0.43745300086042493,
+          "choice": "stop_at_line",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 1.0471975511965976,
+          "bike_xy": [
+            617.4153386580963,
+            -28.578118306769127
+          ],
+          "bike_speed": 3.0952457533091815
+        },
+        {
+          "tick": 435,
+          "seconds": 7.25,
+          "ego_speed": 5.197895659019633,
+          "ego_ax": -0.3397457408709021,
+          "choice": "stop_at_line",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 1.0471975511965976,
+          "bike_xy": [
+            615.9021686271784,
+            -28.542132725402567
+          ],
+          "bike_speed": 2.9550046001671686
+        },
+        {
+          "tick": 460,
+          "seconds": 7.6667,
+          "ego_speed": 5.065993513767598,
+          "ego_ax": -0.2988602778268615,
+          "choice": "stop_at_line",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "door_angle": 1.0471975511965976,
+          "bike_xy": [
+            614.69514472526,
+            -28.51288432893362
+          ],
+          "bike_speed": 2.833843715159266
+        }
+      ],
+      "frame_ranges": {
+        "brake_lit_original": [],
+        "brake_lit_current": [],
+        "deceleration_below_minus_0_6": [],
+        "door_open": [
+          [
+            12,
+            41
+          ]
+        ],
+        "door_at_60_degrees": [
+          [
+            21,
+            41
+          ]
+        ],
+        "peak_angle_degrees": 60.0
+      }
+    },
+    "signal": {
+      "first_tick": 300,
+      "matched_frames": 42,
+      "state_sha256": "4b8e90786c174ed9476f6f4a6d45ce702d3353c9d766c171849593d10f3b4842",
+      "compared": [
+        "tick",
+        "ego x, y, heading, v, ax, steering and indicator",
+        "driver choice",
+        "collision count",
+        "fleet IDs, positions, headings, speeds, accelerations, signals and steering",
+        "pedestrian IDs, positions, headings and gait phases",
+        "door owners, poses and opening angles"
+      ],
+      "fov_deg": [
+        60.27895171036018,
+        60.46390256533221
+      ],
+      "max_eye_difference_m": 0.30949471529673245,
+      "max_rotation_component_difference": 0.006488856297435376,
+      "samples": [
+        {
+          "tick": 300,
+          "seconds": 5.0,
+          "ego_speed": 11.041016843388965,
+          "ego_ax": 0.6262807227459642,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 37.019184885213846,
+          "projected_before": [
+            424.12820092939796,
+            217.1950075449811,
+            true
+          ],
+          "projected_after": [
+            424.1162187586708,
+            222.18921469448546,
+            true
+          ]
+        },
+        {
+          "tick": 330,
+          "seconds": 5.5,
+          "ego_speed": 11.203104497264144,
+          "ego_ax": 0.12572940139040956,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 31.448704417028647,
+          "projected_before": [
+            427.2468724655489,
+            220.04526292207458,
+            true
+          ],
+          "projected_after": [
+            427.2419154147781,
+            222.90711864805178,
+            true
+          ]
+        },
+        {
+          "tick": 360,
+          "seconds": 6.0,
+          "ego_speed": 11.221761393863291,
+          "ego_ax": -0.01037070492205726,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 25.83989348337699,
+          "projected_before": [
+            431.405172499739,
+            223.9130933610763,
+            true
+          ],
+          "projected_after": [
+            431.4051672796058,
+            224.33522288480867,
+            true
+          ]
+        },
+        {
+          "tick": 390,
+          "seconds": 6.5,
+          "ego_speed": 11.211494336289546,
+          "ego_ax": -0.021533178028454312,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 20.23135517302897,
+          "projected_before": [
+            437.09704375032993,
+            229.26412564132403,
+            true
+          ],
+          "projected_after": [
+            437.0973083768388,
+            229.322618110269,
+            true
+          ]
+        },
+        {
+          "tick": 420,
+          "seconds": 7.0,
+          "ego_speed": 11.20353168830347,
+          "ego_ax": -0.010452595658397306,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 14.627803564884669,
+          "projected_before": [
+            445.3124656703352,
+            237.01091160048355,
+            true
+          ],
+          "projected_after": [
+            445.31259677730003,
+            237.01791674730848,
+            true
+          ]
+        },
+        {
+          "tick": 450,
+          "seconds": 7.5,
+          "ego_speed": 11.200478290760126,
+          "ego_ax": -0.0029914890073362713,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 9.026941305602305,
+          "projected_before": [
+            458.19733346524174,
+            249.16494460102516,
+            true
+          ],
+          "projected_after": [
+            458.1973871523988,
+            249.16542129754237,
+            true
+          ]
+        },
+        {
+          "tick": 480,
+          "seconds": 8.0,
+          "ego_speed": 11.199815500230903,
+          "ego_ax": -0.0003147126372281967,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": 3.42691859431205,
+          "projected_before": [
+            481.3183134779932,
+            270.9724437004285,
+            true
+          ],
+          "projected_after": [
+            481.35885325061514,
+            270.7621868111193,
+            true
+          ]
+        },
+        {
+          "tick": 505,
+          "seconds": 8.4167,
+          "ego_speed": 11.19982230873884,
+          "ego_ax": 0.00018488304625542868,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": -1.2396658468339596,
+          "projected_before": [
+            521.5654445815551,
+            308.93115999252564,
+            true
+          ],
+          "projected_after": [
+            521.7878690027803,
+            307.29980685661013,
+            true
+          ]
+        }
+      ],
+      "before_projected_bounds_xy": [
+        [
+          424.12820092939796,
+          521.5654445815551
+        ],
+        [
+          217.1950075449811,
+          308.93115999252564
+        ]
+      ],
+      "after_projected_bounds_xy": [
+        [
+          424.1162187586708,
+          521.7878690027803
+        ],
+        [
+          222.18921469448546,
+          307.29980685661013
+        ]
+      ],
+      "frame_ranges": {
+        "brake_lit_original": [],
+        "brake_lit_current": [],
+        "deceleration_below_minus_0_6": [],
+        "other_car_signalling_left": [
+          [
+            0,
+            41
+          ]
+        ],
+        "other_car_faster_than_0_1": []
+      }
+    },
+    "departure": {
+      "first_tick": 590,
+      "matched_frames": 42,
+      "state_sha256": "c6da55c164c8be1e4f7c2e550e599c7d8b5e6850347be924959734a3d94b87ed",
+      "compared": [
+        "tick",
+        "ego x, y, heading, v, ax, steering and indicator",
+        "driver choice",
+        "collision count",
+        "fleet IDs, positions, headings, speeds, accelerations, signals and steering",
+        "pedestrian IDs, positions, headings and gait phases",
+        "door owners, poses and opening angles"
+      ],
+      "fov_deg": [
+        31,
+        31
+      ],
+      "max_eye_difference_m": 0.0,
+      "max_rotation_component_difference": 0.0,
+      "samples": [
+        {
+          "tick": 590,
+          "seconds": 9.8333,
+          "ego_speed": 11.199997267325324,
+          "ego_ax": 2.208418085663571e-05,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": -17.106241927704872,
+          "projected_before": [
+            561.7786518615178,
+            280.6379487130284,
+            true
+          ],
+          "projected_after": [
+            561.7786518615178,
+            280.6379487130284,
+            true
+          ]
+        },
+        {
+          "tick": 620,
+          "seconds": 10.3333,
+          "ego_speed": 11.200001843834896,
+          "ego_ax": 1.5116306313251407e-06,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.70406466761901,
+            462.92904291009506
+          ],
+          "car_speed": 0,
+          "car_indicator": "left",
+          "ahead_m": -22.70624209594167,
+          "projected_before": [
+            561.7786518615178,
+            280.6379487130284,
+            true
+          ],
+          "projected_after": [
+            561.7786518615178,
+            280.6379487130284,
+            true
+          ]
+        },
+        {
+          "tick": 650,
+          "seconds": 10.8333,
+          "ego_speed": 11.200001352008707,
+          "ego_ax": -1.9616467330409557e-06,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -74.7707880290354,
+            462.93066664381774
+          ],
+          "car_speed": 0.37289546302128984,
+          "car_indicator": "left",
+          "ahead_m": -28.239499905060335,
+          "projected_before": [
+            557.8055221324245,
+            279.80307991942976,
+            true
+          ],
+          "projected_after": [
+            557.8055221324245,
+            279.80307991942976,
+            true
+          ]
+        },
+        {
+          "tick": 680,
+          "seconds": 11.3333,
+          "ego_speed": 11.200000505757243,
+          "ego_ax": -1.2622466625418637e-06,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -75.10605044549014,
+            462.93388257224893
+          ],
+          "car_speed": 1.0014528899420923,
+          "car_indicator": "left",
+          "ahead_m": -33.504265768792045,
+          "projected_before": [
+            538.2580441798997,
+            275.8132280994675,
+            true
+          ],
+          "projected_after": [
+            538.2580441798997,
+            275.8132280994675,
+            true
+          ]
+        },
+        {
+          "tick": 710,
+          "seconds": 11.8333,
+          "ego_speed": 11.200000105605936,
+          "ego_ax": -4.418594835565835e-07,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -75.76554012152339,
+            462.9057677300171
+          ],
+          "car_speed": 1.6627537303282802,
+          "car_indicator": "left",
+          "ahead_m": -38.44571444526558,
+          "projected_before": [
+            500.67285621828245,
+            268.891815579001,
+            true
+          ],
+          "projected_after": [
+            500.67285621828245,
+            268.891815579001,
+            true
+          ]
+        },
+        {
+          "tick": 740,
+          "seconds": 12.3333,
+          "ego_speed": 11.199999993849387,
+          "ego_ax": -8.203384257963358e-08,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -76.74657058724063,
+            462.7695119979931
+          ],
+          "car_speed": 2.3209148296703535,
+          "car_indicator": "left",
+          "ahead_m": -43.0685020433578,
+          "projected_before": [
+            445.34066914744665,
+            260.4433648554745,
+            true
+          ],
+          "projected_after": [
+            445.34066914744665,
+            260.4433648554745,
+            true
+          ]
+        },
+        {
+          "tick": 770,
+          "seconds": 12.8333,
+          "ego_speed": 11.199999983311683,
+          "ego_ax": 1.0961084163415418e-08,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -78.02064197361521,
+            462.44535248733285
+          ],
+          "car_speed": 2.955274996970035,
+          "car_indicator": "left",
+          "ahead_m": -47.40316521996882,
+          "projected_before": [
+            374.88296346774825,
+            251.81980102406243,
+            true
+          ],
+          "projected_after": [
+            374.88296346774825,
+            251.81980102406243,
+            true
+          ]
+        },
+        {
+          "tick": 795,
+          "seconds": 13.25,
+          "ego_speed": 11.199999990260702,
+          "ego_ax": 1.7428848094634605e-08,
+          "choice": "keep_lane_target",
+          "lamp_before": 0,
+          "lamp_after": 0,
+          "car_xy": [
+            -79.28653544006974,
+            462.01889270014567
+          ],
+          "car_speed": 3.4601244498141726,
+          "car_indicator": "left",
+          "ahead_m": -50.81529449385724,
+          "projected_before": [
+            309.3184907248906,
+            244.97422384292773,
+            true
+          ],
+          "projected_after": [
+            309.3184907248906,
+            244.97422384292773,
+            true
+          ]
+        }
+      ],
+      "before_projected_bounds_xy": [
+        [
+          309.3184907248906,
+          561.7786518615178
+        ],
+        [
+          244.97422384292773,
+          280.6379487130284
+        ]
+      ],
+      "after_projected_bounds_xy": [
+        [
+          309.3184907248906,
+          561.7786518615178
+        ],
+        [
+          244.97422384292773,
+          280.6379487130284
+        ]
+      ],
+      "eye": [
+        -67.82180182294252,
+        1.85,
+        -458.25096016854536
+      ],
+      "rotation": [
+        -0.038199696219418676,
+        0.5443775404127879,
+        0.024826887786540998,
+        0.8376022339665183
+      ],
+      "frame_ranges": {
+        "brake_lit_original": [],
+        "brake_lit_current": [],
+        "deceleration_below_minus_0_6": [],
+        "other_car_signalling_left": [
+          [
+            0,
+            41
+          ]
+        ],
+        "other_car_faster_than_0_1": [
+          [
+            9,
+            41
+          ]
+        ]
+      }
+    }
+  },
+  "clips": {
+    "A.mp4": {
+      "drive": "door-zone",
+      "revision": "original",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "6ca2489fe068c8f387d1f1085f7834e4f588a92ed05d09b3fa3b4bb5dfeffda6"
+    },
+    "B.mp4": {
+      "drive": "departure",
+      "revision": "current",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "dcdb04376e4053f18c2b8c8c4afff28c0b76faa79c73cfd9fffe0c2ae768859d"
+    },
+    "C.mp4": {
+      "drive": "crossing",
+      "revision": "original",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "829770feb4127322d8f527e054a81f1bd2d9821366df8eb6db76cd65639d2284"
+    },
+    "D.mp4": {
+      "drive": "signal",
+      "revision": "current",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "afd2728006ede434e90535b7cb3e42183ca755b6dea85267000b4aaa9364ec5e"
+    },
+    "E.mp4": {
+      "drive": "departure",
+      "revision": "original",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "fef73734ed16468074dbe597087ba4cd475238c14530246abb2381c9c0623618"
+    },
+    "F.mp4": {
+      "drive": "signal",
+      "revision": "original",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "70a7ea3d744976b4ce73c0b8a2ea732fd80f6822b4778473b76eff0b8818f68d"
+    },
+    "G.mp4": {
+      "drive": "door-zone",
+      "revision": "current",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "38df3c04cbf647974ec4be4679fb1c71081ce67373cfe0806b2073f83d3d862e"
+    },
+    "H.mp4": {
+      "drive": "crossing",
+      "revision": "current",
+      "fps": 12,
+      "frames": 42,
+      "sha256": "67e222ba01d85f4b1d638d9dfeb49840976b0184b50fbb53fc97f5e5c1785ee2"
+    }
+  },
+  "timing": "Frame numbers start at 0 within each clip. Divide by 12 for seconds from the first image. Inclusive lamp ranges use the driven car\u2019s displayed brake level above 0.1. Vehicle speed thresholds use m/s.",
+  "side_by_side": {
+    "file": "compare.mp4",
+    "sha256": "953558b796e71989309587020897ee63e572c72fa54efbe3b28c08913c04fa5e",
+    "frames": 168,
+    "fps": 12,
+    "dimensions": [
+      1600,
+      612
+    ],
+    "layout": "Original left, updated right. Same canvas frames as in the unlabelled clips, joined in order and encoded once from the captured JPEG frames.",
+    "chapters": [
+      {
+        "drive": "crossing",
+        "first_frame": 0,
+        "seconds": 0.0
+      },
+      {
+        "drive": "door-zone",
+        "first_frame": 42,
+        "seconds": 3.5
+      },
+      {
+        "drive": "signal",
+        "first_frame": 84,
+        "seconds": 7.0
+      },
+      {
+        "drive": "departure",
+        "first_frame": 126,
+        "seconds": 10.5
+      }
+    ]
+  },
+  "encoding": "H.264, CRF 24, slow preset, 4:2:0. Each file uses the same 12 frames per simulated second as the captured JPEG sequence. The side-by-side video is also encoded from the source frames."
+}

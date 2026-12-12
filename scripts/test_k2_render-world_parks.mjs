@@ -19,6 +19,8 @@ const { waterBodies, joinBanks, inWater, waterGeometry, waterMaterial } = await 
 const { buildStreetFurniture, streetFurniture, wireSpans, POLE_H } = await import("../static/js/render/furniture.js");
 const { buildSurroundings } = await import("../static/js/render/surroundings.js");
 const { LAYER } = await import("../static/js/render/scene.js");
+const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+const { GUTTER, CURB, streetOf } = await import("../static/js/map/streets.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { waterRippleHeight } = await import("../static/js/render/textures.js");
 
@@ -258,6 +260,36 @@ for (let i = 0; i < items.length; i++)
   for (let j = i + 1; j < items.length; j++)
     if (Math.abs(items[i].x - items[j].x) < 1)
       assert.ok(Math.hypot(items[i].x - items[j].x, items[i].y - items[j].y) > 0.5);
+// The real driveway station can be on the centreline, well outside the
+// reach of a small point exclusion. Test against the actual boulevard.
+for (const map of [kits, saskatoon]) {
+  const pieces = map === kits ? items : streetFurniture(map);
+  function clearLanding(e, s, side, half) {
+    const [x, y] = pointAt(e.pts, e.cum, s);
+    const h = headingAt(e.pts, e.cum, s);
+    const ux = Math.cos(h),
+      uy = Math.sin(h);
+    const curb = (side > 0 ? e.asphalt[1] : -e.asphalt[0]) + GUTTER;
+    const width = CURB + streetOf(e)[0];
+    for (const piece of pieces) {
+      const dx = piece.x - x,
+        dy = piece.y - y;
+      if (Math.abs(dx * ux + dy * uy) > half) continue;
+      const offset = side * (dx * uy - dy * ux) - curb;
+      assert.ok(offset < 0 || offset > width, `${piece.kind} overlaps the landing at ${e.id} station ${s}`);
+    }
+  }
+  for (const d of map.driveways) {
+    const e = map.edges.get(d.edge);
+    clearLanding(e, (Math.min(e.length, Math.max(0, d.s)) * e.cum.at(-1)) / e.length, d.side === "left" ? -1 : 1, 2.2);
+  }
+  for (const side of [-1, 1]) {
+    for (const c of map.crosswalks) clearLanding(map.edges.get(c.edge), c.s, side, 2);
+    for (const e of map.edges.values())
+      if (e.control?.type === "signal" && e.control.s_line + 4.2 < e.cum.at(-1))
+        clearLanding(e, e.control.s_line + 2.5, side, 2);
+  }
+}
 const spans = wireSpans(items);
 assert.ok(spans.length > count("pole") * 0.5, `wire spans ${spans.length}`);
 assert.ok(spans.every((s) => s.len <= 60 && s.a.run === s.b.run));

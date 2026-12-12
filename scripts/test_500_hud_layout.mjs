@@ -2,11 +2,15 @@
 // minimap's zoom and HiDPI helpers (render/minimap.js), without a browser.
 // node --experimental-default-type=module scripts/test_500_hud_layout.mjs
 import assert from "node:assert/strict";
+import { CHALLENGES, COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
+import { CHALLENGE_CUES } from "../static/js/ui/challenge-cues.js";
 import {
   HUD_DEFAULTS,
   INSIGHTS_TABS,
   SETTINGS_TABS,
+  bindCompactHud,
   bindLayout,
+  bindNoticePosition,
   createStore,
   insightsSummary,
   layoutAttributes,
@@ -59,6 +63,12 @@ await test("store states are frozen and subscribers can leave", () => {
   assert.throws(() => store.subscribe(null), TypeError);
 });
 
+await test("every challenge and compound drive has a short action in the driving view", () => {
+  const ids = [...CHALLENGES, ...COMPOUND_DRIVES].map((c) => c.id);
+  assert.deepEqual(Object.keys(CHALLENGE_CUES).sort(), ids.sort());
+  for (const cue of Object.values(CHALLENGE_CUES)) assert.ok(cue.length > 0 && cue.length <= 40, cue);
+});
+
 await test("layout attributes name every docked region and reject unknown replay states", () => {
   const closed = layoutAttributes(HUD_DEFAULTS);
   assert.deepEqual(Object.keys(closed).sort(), [
@@ -66,6 +76,7 @@ await test("layout attributes name every docked region and reject unknown replay
     "data-map",
     "data-replay",
     "data-settings",
+    "data-tools",
     "data-touch",
     "data-trip",
   ]);
@@ -91,10 +102,93 @@ await test("bindLayout writes only attributes that changed", () => {
   const store = createStore(HUD_DEFAULTS);
   bindLayout(root, store);
   const initial = writes;
-  assert.equal(initial, 6);
+  assert.equal(initial, 7);
   store.set({ mapOverview: true });
   assert.equal(writes, initial + 1);
   assert.equal(attrs.get("data-map"), "overview");
+});
+
+await test("compact controls toggle, restore focus and leave the saved desktop layout alone", () => {
+  const store = createStore({ ...HUD_DEFAULTS, tripMore: true });
+  const compact = Object.assign(new EventTarget(), { matches: true });
+  let focus;
+  const elements = {};
+  for (const id of [
+    "compact-menu",
+    "compact-map",
+    "hud-left",
+    "minimap",
+    "map-view-toggle",
+    "skip-drive-map",
+    "skip-drive-settings",
+  ]) {
+    elements[`#${id}`] = Object.assign(new EventTarget(), {
+      click() {
+        this.dispatchEvent(new Event("click", { cancelable: true }));
+      },
+      setAttribute(key, value) {
+        this[key] = value;
+      },
+      focus() {
+        focus = id;
+      },
+    });
+  }
+  const find = (selector) => elements[selector];
+  find("#map-view-toggle").addEventListener("click", () =>
+    store.set(({ mapOverview }) => ({ mapOverview: !mapOverview })),
+  );
+  bindCompactHud({ querySelector: find }, store, compact);
+  find("#compact-menu").click();
+  assert.equal(find("#compact-menu")["aria-expanded"], "true");
+  assert.equal(focus, "compact-menu");
+  find("#compact-map").click();
+  find("#skip-drive-map").click();
+  assert.equal(focus, "minimap");
+  assert.equal(find("#compact-map")["aria-label"], "Close map");
+  find("#compact-map").click();
+  assert.equal(store.get().mapOverview, false);
+  assert.equal(focus, "compact-map");
+  compact.matches = false;
+  compact.dispatchEvent(new Event("change"));
+  find("#skip-drive-settings").click();
+  assert.equal(store.get().tools, false);
+  assert.equal(store.get().tripMore, true);
+  compact.matches = true;
+  find("#skip-drive-settings").click();
+  assert.equal(store.get().tools, true);
+});
+
+await test("short phones keep the live notice below the trip unless the driver chooses the instruments", () => {
+  const compact = Object.assign(new EventTarget(), { matches: true });
+  const short = Object.assign(new EventTarget(), { matches: true });
+  const bottom = {};
+  const badge = { parentNode: bottom };
+  const trip = {
+    append(node) {
+      node.parentNode = this;
+    },
+  };
+  const cluster = {
+    before(node) {
+      node.parentNode = bottom;
+    },
+  };
+  const elements = { "#badge": badge, "#hud-left": trip, "#instrument-group": cluster };
+  const place = bindNoticePosition({ dataset: {}, querySelector: (key) => elements[key] }, compact, short);
+  place("auto");
+  assert.equal(badge.parentNode, trip);
+  place("bottom");
+  assert.equal(badge.parentNode, bottom);
+  place("auto");
+  short.matches = false;
+  short.dispatchEvent(new Event("change"));
+  assert.equal(badge.parentNode, bottom);
+  place("top");
+  assert.equal(badge.parentNode, trip);
+  compact.matches = false;
+  compact.dispatchEvent(new Event("change"));
+  assert.equal(badge.parentNode, bottom);
 });
 
 await test("the replay deck's state follows its hidden flags, observed without polling", () => {

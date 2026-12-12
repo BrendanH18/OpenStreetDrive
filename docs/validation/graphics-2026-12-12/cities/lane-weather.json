@@ -1,0 +1,368 @@
+{
+  "feature": {
+    "file": "winnipeg-feature.jpg",
+    "name": "Main Street",
+    "street_class": "primary",
+    "edge": "e406",
+    "idx": 0,
+    "station": 104,
+    "x": 112.65007295607688,
+    "y": 148.17732795882935,
+    "psi": 1.0795612374808818,
+    "eye": [
+      108.87635064549994,
+      3.1,
+      -141.12332059261163
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.060272532310354836,
+      -0.24268550867188024,
+      -0.015109053314599408,
+      0.9681129491115715
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 247,
+      "triangles": 2318275,
+      "passes": {
+        "shadow": {
+          "draws": 111,
+          "triangles": 1397468
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 120,
+          "triangles": 920791
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216101350,
+      "textures": 56863559,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 414741917
+    },
+    "rendered": {
+      "geometries": 229,
+      "textures": 283,
+      "programs": 178
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0,
+    "conditions": [
+      15.5,
+      "dry",
+      0,
+      0
+    ]
+  },
+  "night": {
+    "file": "lane-night.jpg",
+    "name": "Main Street",
+    "street_class": "primary",
+    "edge": "e406",
+    "idx": 0,
+    "station": 104,
+    "x": 112.65007295607688,
+    "y": 148.17732795882935,
+    "psi": 1.0795612374808818,
+    "eye": [
+      108.87635064549994,
+      3.1,
+      -141.12332059261163
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.060272532310354836,
+      -0.24268550867188024,
+      -0.015109053314599408,
+      0.9681129491115715
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 4,
+      "cascade_mask": 7,
+      "draw_calls": 265,
+      "triangles": 2037605,
+      "passes": {
+        "shadow": {
+          "draws": 120,
+          "triangles": 1111798
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 129,
+          "triangles": 925791
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216101350,
+      "textures": 56863559,
+      "targets": 41113712,
+      "shadows": 109051904,
+      "total": 423130525
+    },
+    "rendered": {
+      "geometries": 235,
+      "textures": 287,
+      "programs": 235
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0,
+    "conditions": [
+      22.5,
+      "dry",
+      0,
+      0
+    ]
+  },
+  "rain": {
+    "file": "lane-rain.jpg",
+    "name": "Main Street",
+    "street_class": "primary",
+    "edge": "e406",
+    "idx": 0,
+    "station": 104,
+    "x": 112.65007295607688,
+    "y": 148.17732795882935,
+    "psi": 1.0795612374808818,
+    "eye": [
+      108.87635064549994,
+      3.1,
+      -141.12332059261163
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.060272532310354836,
+      -0.24268550867188024,
+      -0.015109053314599408,
+      0.9681129491115715
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 5,
+      "cascade_mask": 0,
+      "draw_calls": 266,
+      "triangles": 1760666,
+      "passes": {
+        "shadow": {
+          "draws": 24,
+          "triangles": 146009
+        },
+        "reflection": {
+          "draws": 94,
+          "triangles": 661282
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 132,
+          "triangles": 953359
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216183706,
+      "textures": 56863559,
+      "targets": 41113712,
+      "shadows": 109051904,
+      "total": 423212881
+    },
+    "rendered": {
+      "geometries": 238,
+      "textures": 288,
+      "programs": 248
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0,
+    "conditions": [
+      22.5,
+      "rain",
+      0,
+      0
+    ]
+  },
+  "snow": {
+    "file": "lane-snow.jpg",
+    "name": "Main Street",
+    "street_class": "primary",
+    "edge": "e406",
+    "idx": 0,
+    "station": 104,
+    "x": 112.65007295607688,
+    "y": 148.17732795882935,
+    "psi": 1.0795612374808818,
+    "eye": [
+      108.87635064549994,
+      3.1,
+      -141.12332059261163
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.060272532310354836,
+      -0.24268550867188024,
+      -0.015109053314599408,
+      0.9681129491115715
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 6,
+      "cascade_mask": 7,
+      "draw_calls": 282,
+      "triangles": 2467238,
+      "passes": {
+        "shadow": {
+          "draws": 136,
+          "triangles": 1543351
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 130,
+          "triangles": 923871
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216197350,
+      "textures": 56869020,
+      "targets": 41113712,
+      "shadows": 109051904,
+      "total": 423231986
+    },
+    "rendered": {
+      "geometries": 239,
+      "textures": 289,
+      "programs": 249
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0,
+    "conditions": [
+      15.5,
+      "snow",
+      0.42,
+      0.35
+    ]
+  },
+  "restored": {
+    "file": "lane-restored.jpg",
+    "name": "Main Street",
+    "street_class": "primary",
+    "edge": "e406",
+    "idx": 0,
+    "station": 104,
+    "x": 112.65007295607688,
+    "y": 148.17732795882935,
+    "psi": 1.0795612374808818,
+    "eye": [
+      108.87635064549994,
+      3.1,
+      -141.12332059261163
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.060272532310354836,
+      -0.24268550867188024,
+      -0.015109053314599408,
+      0.9681129491115715
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 7,
+      "cascade_mask": 7,
+      "draw_calls": 250,
+      "triangles": 2318701,
+      "passes": {
+        "shadow": {
+          "draws": 111,
+          "triangles": 1397468
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 123,
+          "triangles": 921217
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 216101350,
+      "textures": 56863559,
+      "targets": 41113712,
+      "shadows": 109051904,
+      "total": 423130525
+    },
+    "rendered": {
+      "geometries": 238,
+      "textures": 289,
+      "programs": 248
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0,
+    "conditions": [
+      15.5,
+      "dry",
+      0,
+      0
+    ]
+  },
+  "method": "Main Street, Winnipeg. Same pose in High. Conditions give local hour, weather, and the snow setting on the red lane and the white lettering."
+}

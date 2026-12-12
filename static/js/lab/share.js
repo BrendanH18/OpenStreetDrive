@@ -23,7 +23,19 @@ export function driveLink(config, base = appUrl()) {
   const url = new URL(base);
   url.search = "";
   url.hash = "";
-  for (const key of ["challenge", "map", "seed", "weather", "time", "traffic", "car", "clock", "quality", "drive"]) {
+  for (const key of [
+    "challenge",
+    "showcase",
+    "map",
+    "seed",
+    "weather",
+    "time",
+    "traffic",
+    "car",
+    "clock",
+    "quality",
+    "drive",
+  ]) {
     if (config?.[key] != null) url.searchParams.set(key, String(config[key]));
   }
   return url.href;

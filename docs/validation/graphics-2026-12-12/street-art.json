@@ -1,0 +1,283 @@
+{
+  "reference": "buildings.json",
+  "node": "v22.23.5",
+  "method": "Same geometry byte count as buildings.json at the end of the street work. Apply the city-specific house colours and frontage as in main.js. Compare with original_bytes from the start of the overhaul, including the new housing and detail in the result.",
+  "maps": [
+    {
+      "id": "kitsilano",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 924,
+      "gardenWalks": 903,
+      "raw": {
+        "original_bytes": 77588148,
+        "first_pass_bytes": 69283766,
+        "bytes": 72087218,
+        "meshes": 691,
+        "triangles": 780505,
+        "relative_to_original_percent": -7.09
+      },
+      "batch": {
+        "original_bytes": 77588148,
+        "first_pass_bytes": 73511330,
+        "bytes": 76522514,
+        "meshes": 9,
+        "triangles": 780505,
+        "relative_to_original_percent": -1.37
+      }
+    },
+    {
+      "id": "mount_pleasant",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 209,
+      "gardenWalks": 378,
+      "raw": {
+        "original_bytes": 92568468,
+        "first_pass_bytes": 67831426,
+        "bytes": 68803838,
+        "meshes": 490,
+        "triangles": 747425,
+        "relative_to_original_percent": -25.67
+      },
+      "batch": {
+        "original_bytes": 92568468,
+        "first_pass_bytes": 71240926,
+        "bytes": 72213338,
+        "meshes": 9,
+        "triangles": 747425,
+        "relative_to_original_percent": -21.99
+      }
+    },
+    {
+      "id": "victoria",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 238,
+      "gardenWalks": 189,
+      "raw": {
+        "original_bytes": 84909240,
+        "first_pass_bytes": 62590176,
+        "bytes": 63257132,
+        "meshes": 481,
+        "triangles": 691652,
+        "relative_to_original_percent": -25.5
+      },
+      "batch": {
+        "original_bytes": 84909240,
+        "first_pass_bytes": 65465616,
+        "bytes": 66132572,
+        "meshes": 10,
+        "triangles": 691652,
+        "relative_to_original_percent": -22.11
+      }
+    },
+    {
+      "id": "toronto",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 219,
+      "gardenWalks": 598,
+      "raw": {
+        "original_bytes": 103007280,
+        "first_pass_bytes": 76153872,
+        "bytes": 77758132,
+        "meshes": 583,
+        "triangles": 833662,
+        "relative_to_original_percent": -24.51
+      },
+      "batch": {
+        "original_bytes": 103007280,
+        "first_pass_bytes": 79685376,
+        "bytes": 81289636,
+        "meshes": 10,
+        "triangles": 833662,
+        "relative_to_original_percent": -21.08
+      }
+    },
+    {
+      "id": "montreal",
+      "pairedEntrances": 1356,
+      "masonryWindows": 0,
+      "streetHouses": 3,
+      "gardenWalks": 1769,
+      "raw": {
+        "original_bytes": 70679988,
+        "first_pass_bytes": 49633678,
+        "bytes": 56827966,
+        "meshes": 393,
+        "triangles": 610215,
+        "relative_to_original_percent": -19.6
+      },
+      "batch": {
+        "original_bytes": 70679988,
+        "first_pass_bytes": 52362346,
+        "bytes": 59926198,
+        "meshes": 9,
+        "triangles": 610215,
+        "relative_to_original_percent": -15.21
+      }
+    },
+    {
+      "id": "calgary",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 256,
+      "gardenWalks": 312,
+      "raw": {
+        "original_bytes": 137209920,
+        "first_pass_bytes": 100091204,
+        "bytes": 101031244,
+        "meshes": 556,
+        "triangles": 1092898,
+        "relative_to_original_percent": -26.37
+      },
+      "batch": {
+        "original_bytes": 137209920,
+        "first_pass_bytes": 104253740,
+        "bytes": 105193780,
+        "meshes": 10,
+        "triangles": 1092898,
+        "relative_to_original_percent": -23.33
+      }
+    },
+    {
+      "id": "ottawa",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 315,
+      "gardenWalks": 781,
+      "raw": {
+        "original_bytes": 224321664,
+        "first_pass_bytes": 163964388,
+        "bytes": 165650976,
+        "meshes": 776,
+        "triangles": 1769118,
+        "relative_to_original_percent": -26.15
+      },
+      "batch": {
+        "original_bytes": 224321664,
+        "first_pass_bytes": 169311432,
+        "bytes": 170998020,
+        "meshes": 10,
+        "triangles": 1769118,
+        "relative_to_original_percent": -23.77
+      }
+    },
+    {
+      "id": "quebec_city",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 206,
+      "gardenWalks": 174,
+      "raw": {
+        "original_bytes": 83584692,
+        "first_pass_bytes": 61369838,
+        "bytes": 61815922,
+        "meshes": 499,
+        "triangles": 672661,
+        "relative_to_original_percent": -26.04
+      },
+      "batch": {
+        "original_bytes": 83584692,
+        "first_pass_bytes": 64125314,
+        "bytes": 64571398,
+        "meshes": 10,
+        "triangles": 672661,
+        "relative_to_original_percent": -22.75
+      }
+    },
+    {
+      "id": "halifax",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 123,
+      "gardenWalks": 168,
+      "raw": {
+        "original_bytes": 127419156,
+        "first_pass_bytes": 92297022,
+        "bytes": 92747706,
+        "meshes": 491,
+        "triangles": 990463,
+        "relative_to_original_percent": -27.21
+      },
+      "batch": {
+        "original_bytes": 127419156,
+        "first_pass_bytes": 94713366,
+        "bytes": 95164050,
+        "meshes": 10,
+        "triangles": 990463,
+        "relative_to_original_percent": -25.31
+      }
+    },
+    {
+      "id": "winnipeg",
+      "pairedEntrances": 0,
+      "masonryWindows": 1880,
+      "streetHouses": 233,
+      "gardenWalks": 241,
+      "raw": {
+        "original_bytes": 126247692,
+        "first_pass_bytes": 92600118,
+        "bytes": 99409946,
+        "meshes": 459,
+        "triangles": 1069515,
+        "relative_to_original_percent": -21.26
+      },
+      "batch": {
+        "original_bytes": 126247692,
+        "first_pass_bytes": 95437854,
+        "bytes": 102365138,
+        "meshes": 10,
+        "triangles": 1069515,
+        "relative_to_original_percent": -18.92
+      }
+    },
+    {
+      "id": "edmonton",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 539,
+      "gardenWalks": 569,
+      "raw": {
+        "original_bytes": 60035004,
+        "first_pass_bytes": 51128298,
+        "bytes": 52879562,
+        "meshes": 614,
+        "triangles": 567829,
+        "relative_to_original_percent": -11.92
+      },
+      "batch": {
+        "original_bytes": 60035004,
+        "first_pass_bytes": 53825358,
+        "bytes": 55576622,
+        "meshes": 10,
+        "triangles": 567829,
+        "relative_to_original_percent": -7.43
+      }
+    },
+    {
+      "id": "saskatoon",
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 697,
+      "gardenWalks": 640,
+      "raw": {
+        "original_bytes": 77256108,
+        "first_pass_bytes": 64997262,
+        "bytes": 66799306,
+        "meshes": 672,
+        "triangles": 726751,
+        "relative_to_original_percent": -13.54
+      },
+      "batch": {
+        "original_bytes": 77256108,
+        "first_pass_bytes": 68331726,
+        "bytes": 70133770,
+        "meshes": 10,
+        "triangles": 726751,
+        "relative_to_original_percent": -9.22
+      }
+    }
+  ]
+}

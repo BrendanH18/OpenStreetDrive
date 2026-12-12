@@ -1,18 +1,17 @@
 // Parked cars through BatchedMesh (see batching.js): one multi-draw per material for every parked
-// car in a 1 km cell, whatever its body style. Each car keeps the detail levels the instanced
-// chunks had, now chosen per car (BatchLOD):
-//   level 0, within 12 m (out again past 16 m): full body, trim, lamps and plates, spoked wheels
-//   level 1, out to PARKED_DETAIL_M: the same body with plain wheels
-//   level 2, beyond: the distant silhouette (paint, glass, trim and plain wheels only)
-// Photo mode keeps spoked wheels on every car at level 0 or 1, as before. A car's four wheels never
+// car in a 2 km cell, whatever its body style. Detail uses the car's projected size.
+// At a 900 px chase view the ranges below are in metres. Photo mode keeps the
+// nearest level until the silhouette switch. A car's four wheels never
 // move once parked, so they are one instance per car (a wheel set per style) rather than four.
 // cars.js supplies the shapes and materials, so the batched cars look exactly like the chunked ones.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BatchCells, BatchLOD, splitGroups } from "./batching.js";
+import { SHADOW_ONLY_LAYER } from "./lod.js";
 
-export const PARKED_DETAIL_M = [180, 200];
+export const PARKED_DETAIL_M = [110, 130];
 export const PARKED_WHEEL_M = [12, 16];
+export const PARKED_LIMITS = [PARKED_WHEEL_M, [26, 34], PARKED_DETAIL_M];
 
 // Four copies of a wheel part at the axle positions, in the car's frame, the front pair turned by
 // `steer` radians (a car left with its wheels toward the kerb: cars.js parkedSteer).
@@ -27,10 +26,7 @@ function wheelSet(part, offsets, tire, steer = 0) {
   );
 }
 
-// Parked steer is drawn in steps of this many radians, so cars share a few wheel sets per style.
-const STEER_STEP = 0.04;
-
-// `kit`: { styleOf(car), steerOf(car)?, style(name) -> { near, distant, wheels, tire }, wheelOffsets,
+// `kit`: { styleOf(car), steerOf(car)?, style(name) -> { near, shell, distant, wheels, tire }, wheelOffsets,
 //   materials }
 //   near: { paint, glass, trim, chrome, plate, head, tail }, distant: { paint, glass, trim, wheels }
 //   wheels: the detailed wheel (tire and rim groups); materials: { paint, glass, trim, chrome, plate,
@@ -43,37 +39,32 @@ export function buildBatchedParkedCars(cars, kit) {
   group.userData.batched = true;
   if (!cars.length) return group;
   const cells = new BatchCells();
-  const lod = new BatchLOD([PARKED_WHEEL_M, PARKED_DETAIL_M]);
+  const lod = new BatchLOD(PARKED_LIMITS, { projected: true });
   lod.name = "Parked car detail";
   const styles = new Map();
-  const styleParts = (name, steerStep = 0) => {
-    const key = `${name}|${steerStep}`;
+  const styleParts = (name, steer = 0) => {
+    const key = `${name}|${steer}`;
     if (styles.has(key)) return styles.get(key);
-    const { near, distant, wheels, tire } = kit.style(name);
-    const steer = steerStep * STEER_STEP;
+    const { near, shell, distant, wheels, tire } = kit.style(name);
     const [detailedTire, detailedRim] = splitGroups(wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
-    const [plainTire, plainRim] = splitGroups(distant.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
-    // Each part's shape at levels 0, 1 and 2 (null: not drawn at that level).
-    const parts = {
-      paint: [near.paint, near.paint, distant.paint],
-      glass: [near.glass, near.glass, distant.glass],
-      trim: [near.trim, near.trim, distant.trim],
-      chrome: [near.chrome, near.chrome, null],
-      plate: [near.plate, near.plate, null],
-      head: [near.head, near.head, null],
-      tail: [near.tail, near.tail, null],
-      tire: [detailedTire, plainTire, plainTire],
-      rim: [detailedRim, plainRim, plainRim],
-    };
+    const [plainTire, plainRim] = splitGroups(shell.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
+    const [farTire, farRim] = splitGroups(distant.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
+    // Full, simple wheels, simplified shell and silhouette. Absent parts
+    // disappear at that level without changing the car's instance handle.
+    const parts = {};
+    for (const name of ["paint", "glass", "trim", "chrome", "plate", "head", "tail"])
+      parts[name] = [near[name], near[name], shell[name] ?? null, distant[name] ?? null];
+    parts.tire = [detailedTire, plainTire, farTire, farTire];
+    parts.rim = [detailedRim, plainRim, farRim, farRim];
+    parts.shadow = [shell.shadow, shell.shadow, shell.shadow, distant.shadow];
     styles.set(key, parts);
     return parts;
   };
-  const shadows = new Set(["paint", "glass"]);
   const Y = new THREE.Vector3(0, 1, 0),
     one = new THREE.Vector3(1, 1, 1);
   const pending = [];
   for (const car of cars) {
-    const parts = styleParts(kit.styleOf(car), Math.round((kit.steerOf?.(car) ?? 0) / STEER_STEP));
+    const parts = styleParts(kit.styleOf(car), kit.steerOf?.(car));
     const matrix = new THREE.Matrix4().compose(
       new THREE.Vector3(car.x, 0, -car.y),
       new THREE.Quaternion().setFromAxisAngle(Y, car.psi),
@@ -82,9 +73,11 @@ export function buildBatchedParkedCars(cars, kit) {
     const color = new THREE.Color(car.color);
     const handles = [];
     for (const [part, levels] of Object.entries(parts)) {
-      const builder = cells.at(part, kit.materials[part], car.x, -car.y, {
+      const shadow = part === "shadow";
+      const builder = cells.at(part, shadow ? kit.materials.trim : kit.materials[part], car.x, -car.y, {
         name: `Parked cars ${part}`,
-        castShadow: shadows.has(part),
+        castShadow: shadow,
+        receiveShadow: !shadow,
       });
       for (const shape of levels) builder.shape(shape);
       const id = builder.add(levels[0], matrix, part === "paint" ? color : null);
@@ -92,7 +85,7 @@ export function buildBatchedParkedCars(cars, kit) {
     }
     pending.push([car, handles]);
   }
-  cells.build(group);
+  for (const batch of cells.build(group)) if (batch.castShadow) batch.layers.set(SHADOW_ONLY_LAYER);
   for (const [car, parts] of pending) {
     const index = lod.addObject(car.x, -car.y, parts);
     instances.set(car, { lod, index });

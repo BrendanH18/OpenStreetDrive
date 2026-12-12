@@ -1,4 +1,5 @@
 import { showDrive } from "./published-replay.js";
+import { DOUBLE_TAP_MS, TAP_SLOP_PX } from "./orbit-controls.js";
 import { describe } from "./hud.js";
 import { $, api, copyText, h, appUrl } from "../common.js";
 import { downloadCsv, downloadJson } from "./export.js";
@@ -78,6 +79,24 @@ const FILTER_NAMES = {
   ai: "Published models",
 };
 const ROAD_TEST_LABELS = { untried: "Untried", attempted: "Not yet passed", passed: "Passed" };
+
+// Opening or closing the replay deck moves the target under the pointer.
+// The second tap may reach the canvas, and some touch browsers start a
+// new click count there. Only guard the spot that just moved.
+function guardReplayTap(first) {
+  if (!first.detail) return; // keyboard or assistive activation
+  const guard = new AbortController();
+  const repeat = (event) => {
+    if (event.type !== "pointerdown" && !event.detail) return;
+    if (Math.hypot(event.clientX - first.clientX, event.clientY - first.clientY) > TAP_SLOP_PX * 3) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  for (const type of ["pointerdown", "mousedown", "click", "dblclick"])
+    window.addEventListener(type, repeat, { capture: true, signal: guard.signal });
+  setTimeout(() => guard.abort(), first.pointerType === "touch" ? DOUBLE_TAP_MS : 500);
+}
+
 // Challenges a published model failed (data/results.json through /api/results, lab/results.js
 // modelFailures), fetched once when the library first opens; no badges until it arrives or if it fails.
 // (and each challenge's published guarded verdicts, lab/versus-set.js, from the same one request)
@@ -126,6 +145,7 @@ export class DriveLab {
     onScenic,
     onPause,
     onSeek,
+    onReview,
     onBranch,
     onLive,
     onAgent,
@@ -133,7 +153,7 @@ export class DriveLab {
     onConnectModel,
     navigate,
   }) {
-    Object.assign(this, { onSeek, onBranch, onLive, onAgent });
+    Object.assign(this, { onSeek, onReview, onBranch, onLive, onAgent });
     this.navigate = navigate || ((url) => location.assign(url));
     this.dialog = h("dialog", { class: "lab-dialog", "aria-label": "Drive lab" });
     this.dialog.addEventListener("click", (ev) => {
@@ -205,7 +225,21 @@ export class DriveLab {
         { class: "replay-heading" },
         h("span", { class: "label" }, "DRIVE REPLAY"),
         (this.replayStatus = h("span", { class: "muted" }, "Recording · last 120 seconds")),
-        h("button", { class: "chip-button", onclick: () => this.openReplay() }, "Rewind"),
+        (this.rewind = h(
+          "button",
+          {
+            class: "chip-button",
+            onclick: (event) => {
+              guardReplayTap(event);
+              if (this.reviewing) this.live();
+              else {
+                this.openReplay();
+                if (this.reviewing) this.play.focus();
+              }
+            },
+          },
+          "Rewind",
+        )),
       ),
       (this.controls = h(
         "div",
@@ -265,10 +299,15 @@ export class DriveLab {
             },
             "Try manoeuvre",
           )),
-          h("button", { class: "chip-button", onclick: () => this.live() }, "Return to drive"),
         ),
       )),
     );
+    // Focus moves to Play on entry. Holding Enter should never start
+    // playback, while the step buttons can still repeat.
+    this.replay.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && event.repeat && (event.target === this.rewind || event.target === this.play))
+        event.preventDefault();
+    });
     document.body.append(this.replay);
     const settings = $("#settings");
     settings.append(
@@ -368,16 +407,48 @@ export class DriveLab {
     }
   }
   home() {
+    const crossing = (label, weather, time) => {
+      const params = new URLSearchParams({ showcase: "crossing", weather, time });
+      const current = new URLSearchParams(location.search);
+      for (const key of ["quality", "touch"]) if (current.has(key)) params.set(key, current.get(key));
+      return h("a", { href: appUrl("", params), "aria-label": `${label} on West 8th, watch the crossing` }, label);
+    };
     this.open(
       h(
         "div",
         {},
-        h("div", { class: "lab-eyebrow" }, `${this.city.city || "Canada"} · REAL STREETS / OPEN SOURCE`),
-        h("h1", { class: "lab-hero-title" }, "Your city.", h("br"), h("span", {}, "A different driver.")),
         h(
-          "p",
-          { class: "lab-hero-copy" },
-          "Take the wheel, challenge an AI, or look inside its next decision. Every drive has something to teach you.",
+          "div",
+          { class: "lab-hero" },
+          h(
+            "div",
+            {},
+            h("div", { class: "lab-eyebrow" }, `${this.city.city || "Canada"} · REAL STREETS / OPEN SOURCE`),
+            h("h1", { class: "lab-hero-title" }, "Your city.", h("br"), h("span", {}, "A different driver.")),
+            h("p", { class: "lab-hero-copy" }, "Take the wheel, challenge an AI, or look inside its next decision."),
+          ),
+          h(
+            "div",
+            { class: "lab-crossing", role: "group", "aria-labelledby": "crossing-title" },
+            h("img", {
+              src: appUrl("assets/west-8th.jpg"),
+              width: 640,
+              height: 400,
+              alt: "A person in a yellow coat steps out in front of a blue sedan at a marked crosswalk.",
+            }),
+            h(
+              "div",
+              { class: "lab-crossing-name" },
+              h("strong", { id: "crossing-title" }, "Watch the crossing on West 8th"),
+              h("span", {}, "Kitsilano, Vancouver · Rules driver"),
+            ),
+            h(
+              "div",
+              { class: "lab-crossing-options" },
+              crossing("Afternoon", "dry", "afternoon"),
+              crossing("Rain at night", "rain", "night"),
+            ),
+          ),
         ),
         h(
           "div",
@@ -416,6 +487,11 @@ export class DriveLab {
           h(
             "span",
             { class: "lab-footer-links" },
+            h(
+              "a",
+              { href: "https://www.openstreetmap.org/copyright", target: "_blank", rel: "noopener" },
+              "© OpenStreetMap contributors",
+            ),
             this.resultsLink(),
             h(
               "a",
@@ -1302,7 +1378,7 @@ export class DriveLab {
         Number(this.slider.value),
         this.replayElapsed + (Math.max(0, now - this.lastTick) / 1000) * rate,
       );
-      if (position.index !== Number(this.slider.value)) this.seek(position.index);
+      if (position.index !== Number(this.slider.value)) this.seek(position.index, true);
       this.replayElapsed = position.elapsed;
       this.replayAlpha = position.alpha;
       if (position.ended) {
@@ -1368,19 +1444,22 @@ export class DriveLab {
     this.modelPlayer = modelPlayer;
     this.modelTime = modelTime;
     this.reviewing = true;
+    this.onReview?.(true);
     this.controls.hidden = false;
+    this.rewind.textContent = "Return to drive";
+    this.replay.scrollTop = 0;
     this.playing = false;
     this.play.textContent = "Play replay";
     this.slider.max = this.recorder.frames.length - 1;
     this.renderIncidentTicks();
     this.seek(index === undefined ? Math.max(0, this.recorder.frames.length - 11) : index);
   }
-  seek(index) {
+  seek(index, continuous = false) {
     this.replayElapsed = 0;
     this.replayAlpha = 0;
     this.lastTick = performance.now();
     this.slider.value = index;
-    this.onSeek(index);
+    this.onSeek(index, continuous);
     const frame = this.recorder.frames[index];
     const alternatives = (frame?.state.pilot?.lastDecision?.candidates || [])
       // (only those that passed the safety checks: not the open track's flagged ones, brain/tracks.js)
@@ -1464,10 +1543,12 @@ export class DriveLab {
     this.modelView?.remove();
     this.modelView = null;
     this.reviewing = false;
+    this.onReview?.(false);
     this.playing = false;
     this.replayElapsed = 0;
     this.replayAlpha = 0;
     this.controls.hidden = true;
+    this.rewind.textContent = "Rewind";
     this.play.textContent = "Play replay";
     this.replayStatus.textContent = "Recording · last 120 seconds";
   }

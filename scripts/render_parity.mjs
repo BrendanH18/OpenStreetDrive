@@ -215,7 +215,7 @@ function stage(ctx, { lightsOn, weather }) {
         ? interpolatePose(e, previousEgo, alpha)
         : e;
     actors.sync();
-    actors.updateEgo(ego, renderEgo, dt, lightsOn, actorTime(world.t, replayNext?.world.t, replayAlpha));
+    actors.updateEgo(ego, renderEgo, dt, lightsOn, actorTime(world.t, replayNext?.world.t, replayAlpha), !!replayNext);
     features.updateSignals();
     actors.updateVehicles(dt, lightsOn, alpha, replayNext, replayAlpha);
     actors.updatePeople(alpha, replayNext, replayAlpha, weather);

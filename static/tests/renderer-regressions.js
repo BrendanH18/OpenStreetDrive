@@ -525,6 +525,61 @@ function minimapChecks(check) {
   modeButton.click();
   canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   check("Escape closes the overview without rerouting", !drive.expanded && clicks.length === previousPicks + 1);
+  // West 8th in Kitsilano continues beyond the rectangle of the map extract.
+  const fringe = {
+    ego: { x: -60, y: 100, psi: Math.PI },
+    route: {
+      pts: [
+        [-5, 100],
+        [-100, 100],
+      ],
+      cum: [0, 95],
+    },
+    destination: [-100, 100],
+    progress: 55,
+  };
+  drive.draw(fringe);
+  check(
+    "On an extended street both the car and the destination stay on the driving map",
+    pixel(87, 112) === "76,194,255,255" && pixel(87, 72) === "87,210,127,255",
+  );
+  const ahead = drive.ahead;
+  drive.setExpanded(true);
+  drive.draw(fringe);
+  const [fx, fy] = drive.toPx(-60, 100);
+  const marker = drive.toPx(100, 100);
+  const margin = drive.toPx(100, 380).map(Math.floor);
+  const blank = pixel(...margin);
+  drive.draw({
+    ...frame,
+    route: {
+      pts: [
+        [100, 100],
+        [100, 392],
+      ],
+    },
+  });
+  check("A new route stays out of the held map's top margin", margin[1] > 0 && pixel(...margin) === blank);
+  check(
+    "A new route keeps the same street under the keyboard cursor while picking",
+    key(drive.toPx(100, 100)) === key(marker),
+  );
+  drive.draw(fringe);
+  check(
+    "The full map redraws the route and keeps the arrow outside the pickable area",
+    ahead &&
+      drive.ahead !== ahead &&
+      fx > 0 &&
+      fx < drive.pxBounds()[0] &&
+      pixel(Math.floor(fx), Math.floor(fy)) === "76,194,255,255" &&
+      !drive.pickKeyboard(fx, fy),
+  );
+  check(
+    "The original map is still selectable after following a street past the edge",
+    drive.pickKeyboard(...drive.toPx(100, 100)) && clicks.at(-1).every((v) => close(v, 100)),
+  );
+  drive.draw(frame);
+  check("Normal map framing returns with the next route", drive.pxBounds()[0] === 0);
   drive.dispose();
 }
 

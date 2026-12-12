@@ -73,8 +73,9 @@ const snowUniforms = new WeakMap();
 // on fixed surfaces lies in drifts and bare patches (world-space noise), thinnest where the cover
 // is lightest (plowed roads), rather than as an even whitewash. The same materials are lit at night
 // by the nearest street lamps and headlights (night-lights.js), in place of real point lights.
-export function snowable(material, surface) {
+export function snowable(material, surface, retention = 1) {
   material.userData.surface = surface;
+  material.userData.snowRetention = retention;
   if (snowUniforms.has(material)) return material;
   const uniform = { value: 0 };
   snowUniforms.set(material, uniform);
@@ -106,6 +107,9 @@ export function snowable(material, surface) {
           #ifdef SNOW_TRACK
           snowCover = clamp(snowCover * SNOW_TRACK, 0.0, 1.0);
           #endif
+          #ifdef SNOW_TINT
+          snowColor = SNOW_TINT;
+          #endif
         }`;
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -120,14 +124,19 @@ export function snowable(material, surface) {
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(snowHash(i), snowHash(i + vec2(1.0, 0.0)), f.x), mix(snowHash(i + vec2(0.0, 1.0)), snowHash(i + vec2(1.0, 1.0)), f.x), f.y);
         }
+        // Paint already receives the driven car's shadowed spotlights.
+        // Traffic still contributes analytic beams. Keep the grazing-angle
+        // compensation for the road and its markings.
+        ${surface === "car" ? "#define EGO_SPOTLIGHTS" : ""}
         ${NIGHT_LIGHT_PARS}
         ${CLOUD_SHADOW}`,
       )
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
+        vec3 snowColor = vec3(0.93, 0.95, 0.98);
         ${drifts}
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), snowCover * smoothstep(0.35, 0.85, vUp));`,
+        diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * smoothstep(0.35, 0.85, vUp));`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -175,6 +184,7 @@ export class WeatherView {
     const v = this.view;
     const updated = new Set();
     v.scene.traverse((o) => {
+      if (o.userData?.snowOnly) o.visible = !!P.snow;
       const mats = !o.material ? [] : Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         const surface = m?.userData.surface;
@@ -190,7 +200,9 @@ export class WeatherView {
           m.roughness = wet ? base.roughness + (w.roughness - base.roughness) * wet : base.roughness;
         if (base.env !== undefined) m.envMapIntensity = wet ? base.env + (w.env - base.env) * wet : base.env;
         if (m.userData.snow)
-          m.userData.snow.value = Object.hasOwn(SNOW_COVER, surface) ? (P.snow ?? 0) * SNOW_COVER[surface] : 0;
+          m.userData.snow.value = Object.hasOwn(SNOW_COVER, surface)
+            ? (P.snow ?? 0) * SNOW_COVER[surface] * (m.userData.snowRetention ?? 1)
+            : 0;
       }
     });
     this.setParticles(P.particles || null);

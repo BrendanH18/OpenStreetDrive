@@ -175,13 +175,13 @@ test("5: scenery can stay detailed further out, or less far", () => {
   const built = lod.levels[1].distance;
   assert.ok(built > 100, "the chunk's own radius pads the switch distance");
   assert.equal(view.setDetailScale(2), 2);
-  assert.equal(lod.userData.farDistance, built, "the distance as built is remembered");
+  assert.equal(lod.levels[1].baseDistance, built, "the distance as built is remembered");
   assert.ok(close(lod.levels[1].distance, built * 2));
   assert.equal(view.setDetailScale(0.5), 0.5);
   assert.ok(close(lod.levels[1].distance, built / 2), "scaled from the distance as built, not compounded");
   // scenery added later takes the scale in use
   const later = chunk(view, 500);
-  assert.ok(close(later.levels[1].distance, later.userData.farDistance / 2));
+  assert.ok(close(later.levels[1].distance, later.levels[1].baseDistance / 2));
   assert.equal(view.setDetailScale(100), 4);
   assert.equal(view.setDetailScale(0), 0.25);
   assert.equal(view.setDetailScale("far"), 1);
@@ -190,7 +190,7 @@ test("5: scenery can stay detailed further out, or less far", () => {
   assert.equal(view.qualityReport().detail_scale, 1);
 });
 
-test("6: lodReport counts the chunks showing their near and far meshes", () => {
+test("6: lodReport separates logical instances by level from their controllers", () => {
   const { view, camera } = fakeView();
   view.applyCoverage = () => {};
   const here = chunk(view, 0),
@@ -198,13 +198,42 @@ test("6: lodReport counts the chunks showing their near and far meshes", () => {
   camera.position.set(0, 5, 20);
   camera.updateMatrixWorld();
   for (const lod of [here, there]) lod.update(camera);
-  assert.deepEqual(view.lodReport(), { chunks: 2, near: 1, far: 1, detail_scale: 1 });
+  here.sceneryCount = 3;
+  assert.deepEqual(view.lodReport(), { chunks: 2, levels: [3, 0, 0, 1], near: 3, far: 1, detail_scale: 1 });
   view.setDetailScale(4);
   camera.position.set(600, 5, 0);
   camera.updateMatrixWorld();
   for (const lod of [here, there]) lod.update(camera);
   assert.equal(view.lodReport().near, 1, "the one within four times its usual distance");
   assert.equal(view.lodReport().detail_scale, 4);
+});
+
+test("6b: a stationary camera picks up both limits on old and newly registered batches", async () => {
+  const { BatchLOD } = await import("../static/js/render/batching.js");
+  const { view, camera } = fakeView();
+  view.applyCoverage = () => {};
+  const lod = new BatchLOD([[180, 200]]);
+  lod.addObject(10, 0, []);
+  lod.addObject(250, 0, []);
+  view.addScenery(lod);
+  camera.position.set(0, 0, 0);
+  lod.update(camera);
+  assert.deepEqual(view.lodReport(), { chunks: 1, levels: [1, 0, 0, 1], near: 1, far: 1, detail_scale: 1 });
+  view.setDetailScale(2);
+  lod.update(camera);
+  assert.deepEqual(lod.limits, [[360, 400]]);
+  assert.deepEqual(view.lodReport().levels, [2, 0, 0, 0]);
+  view.setDetailScale(0.5);
+  lod.update(camera);
+  assert.deepEqual(lod.limits, [[90, 100]]);
+  assert.deepEqual(view.lodReport().levels, [1, 0, 0, 1]);
+  const second = new BatchLOD([[180, 200]]);
+  second.addObject(120, 0, []);
+  view.addScenery(second);
+  second.update(camera);
+  assert.deepEqual(view.lodReport().levels, [1, 0, 0, 2]);
+  view.setDetailScale();
+  assert.deepEqual(lod.limits, [[180, 200]]);
 });
 
 test("7: a car placed somewhere else is cut to, not flown to", () => {

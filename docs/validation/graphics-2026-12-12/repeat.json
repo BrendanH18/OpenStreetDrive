@@ -1,0 +1,532 @@
+{
+  "original": "720bc6d42f407ced61ef894bddba878de9eea2b2",
+  "browser": "159.0.8154.6",
+  "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "method": "Read in order from two servers on the same Boat sandbox. Each row is a fresh page. One warm-up draw and eight measured draws with the same trace as profiles.json. CPU covers the first seven submissions. The last draw resolves object names. Each record was matched to the corresponding pose, path, viewport, eight frame totals and complete parked-car totals from profiles.json. Times include the draw hook and software WebGL scheduling. The separate dry spawn series compares Low and High in the same 1440 \u00d7 900 view with multi-draw, with no prior reference in profiles.json. The second capture of each revision must reproduce its first eight geometry counts.",
+  "cases": {
+    "High-dry": [
+      {
+        "revision": "original",
+        "median_ms": 12.1,
+        "mean_ms": 12.3,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 6.3,
+        "mean_ms": 6.7,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 12,
+        "mean_ms": 11.7,
+        "frames_matched": 8
+      },
+      {
+        "revision": "original",
+        "median_ms": 8.2,
+        "mean_ms": 7.7,
+        "frames_matched": 8
+      }
+    ],
+    "High-rain": [
+      {
+        "revision": "original",
+        "median_ms": 12.3,
+        "mean_ms": 11.8,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 12.4,
+        "mean_ms": 12.5,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 12.8,
+        "mean_ms": 13.6,
+        "frames_matched": 8
+      },
+      {
+        "revision": "original",
+        "median_ms": 12.2,
+        "mean_ms": 12.3,
+        "frames_matched": 8
+      }
+    ],
+    "High-snow": [
+      {
+        "revision": "original",
+        "median_ms": 22.6,
+        "mean_ms": 22.2,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 10.2,
+        "mean_ms": 10.3,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 19.2,
+        "mean_ms": 19.0,
+        "frames_matched": 8
+      },
+      {
+        "revision": "original",
+        "median_ms": 10.3,
+        "mean_ms": 10.5,
+        "frames_matched": 8
+      }
+    ],
+    "Fallback-dry": [
+      {
+        "revision": "original",
+        "median_ms": 29.6,
+        "mean_ms": 29.4,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 23.7,
+        "mean_ms": 24.8,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 78.5,
+        "mean_ms": 82.6,
+        "frames_matched": 8
+      },
+      {
+        "revision": "original",
+        "median_ms": 13.2,
+        "mean_ms": 14.5,
+        "frames_matched": 8
+      }
+    ],
+    "Night-rain": [
+      {
+        "revision": "original",
+        "median_ms": 15.6,
+        "mean_ms": 17.0,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 13.2,
+        "mean_ms": 13.2,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 14.4,
+        "mean_ms": 15.5,
+        "frames_matched": 8
+      },
+      {
+        "revision": "original",
+        "median_ms": 12.7,
+        "mean_ms": 15.3,
+        "frames_matched": 8
+      }
+    ],
+    "Ultra-rain": [
+      {
+        "revision": "original",
+        "median_ms": 13.6,
+        "mean_ms": 18.1,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 16,
+        "mean_ms": 15.0,
+        "frames_matched": 8
+      },
+      {
+        "revision": "current",
+        "median_ms": 16.6,
+        "mean_ms": 16.1,
+        "frames_matched": 8
+      },
+      {
+        "revision": "original",
+        "median_ms": 15.9,
+        "mean_ms": 16.4,
+        "frames_matched": 8
+      }
+    ]
+  },
+  "spawn": {
+    "low": {
+      "where": {
+        "pose": "spawn",
+        "t": 0,
+        "ego": {
+          "x": -87.38000000000001,
+          "y": -14.780000000000001,
+          "psi": -0.025802224129304985
+        },
+        "camera": {
+          "eye": [
+            -95.37733712865979,
+            3.1,
+            14.573605110141541
+          ],
+          "rotation": [
+            -0.04336731902650848,
+            -0.7147862221199669,
+            -0.044500980704016126,
+            0.6965770560564705
+          ],
+          "fov": 58
+        }
+      },
+      "runs": [
+        {
+          "revision": "original",
+          "draw_calls_mean": 289,
+          "triangles_mean": 7243119.5,
+          "peak_draws": 318,
+          "peak_triangles": 8333919,
+          "cpu_ms_p50": 9.7,
+          "total_bytes": 284398662,
+          "draws": [
+            318,
+            298,
+            242,
+            298,
+            318,
+            298,
+            242,
+            298
+          ],
+          "triangles": [
+            8333919,
+            7141950,
+            6354659,
+            7141950,
+            8333919,
+            7141950,
+            6354659,
+            7141950
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        },
+        {
+          "revision": "current",
+          "draw_calls_mean": 311,
+          "triangles_mean": 2463435,
+          "peak_draws": 339,
+          "peak_triangles": 2699673,
+          "cpu_ms_p50": 9.9,
+          "total_bytes": 300575190,
+          "draws": [
+            339,
+            319,
+            267,
+            319,
+            339,
+            319,
+            267,
+            319
+          ],
+          "triangles": [
+            2699673,
+            2465260,
+            2223547,
+            2465260,
+            2699673,
+            2465260,
+            2223547,
+            2465260
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        },
+        {
+          "revision": "current",
+          "draw_calls_mean": 311,
+          "triangles_mean": 2463435,
+          "peak_draws": 339,
+          "peak_triangles": 2699673,
+          "cpu_ms_p50": 15.8,
+          "total_bytes": 300575190,
+          "draws": [
+            339,
+            319,
+            267,
+            319,
+            339,
+            319,
+            267,
+            319
+          ],
+          "triangles": [
+            2699673,
+            2465260,
+            2223547,
+            2465260,
+            2699673,
+            2465260,
+            2223547,
+            2465260
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        },
+        {
+          "revision": "original",
+          "draw_calls_mean": 289,
+          "triangles_mean": 7243119.5,
+          "peak_draws": 318,
+          "peak_triangles": 8333919,
+          "cpu_ms_p50": 11.3,
+          "total_bytes": 284398662,
+          "draws": [
+            318,
+            298,
+            242,
+            298,
+            318,
+            298,
+            242,
+            298
+          ],
+          "triangles": [
+            8333919,
+            7141950,
+            6354659,
+            7141950,
+            8333919,
+            7141950,
+            6354659,
+            7141950
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        }
+      ]
+    },
+    "high": {
+      "where": {
+        "pose": "spawn",
+        "t": 0,
+        "ego": {
+          "x": -87.38000000000001,
+          "y": -14.780000000000001,
+          "psi": -0.025802224129304985
+        },
+        "camera": {
+          "eye": [
+            -95.37733712865979,
+            3.1,
+            14.573605110141541
+          ],
+          "rotation": [
+            -0.04336731902650848,
+            -0.7147862221199669,
+            -0.044500980704016126,
+            0.6965770560564705
+          ],
+          "fov": 58
+        }
+      },
+      "runs": [
+        {
+          "revision": "original",
+          "draw_calls_mean": 305,
+          "triangles_mean": 7243305.5,
+          "peak_draws": 334,
+          "peak_triangles": 8334615,
+          "cpu_ms_p50": 9.4,
+          "total_bytes": 471456534,
+          "draws": [
+            334,
+            314,
+            258,
+            314,
+            334,
+            314,
+            258,
+            314
+          ],
+          "triangles": [
+            8334615,
+            7141966,
+            6354675,
+            7141966,
+            8334615,
+            7141966,
+            6354675,
+            7141966
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        },
+        {
+          "revision": "current",
+          "draw_calls_mean": 327,
+          "triangles_mean": 2463411,
+          "peak_draws": 355,
+          "peak_triangles": 2699529,
+          "cpu_ms_p50": 8,
+          "total_bytes": 487633062,
+          "draws": [
+            355,
+            335,
+            283,
+            335,
+            355,
+            335,
+            283,
+            335
+          ],
+          "triangles": [
+            2699529,
+            2465276,
+            2223563,
+            2465276,
+            2699529,
+            2465276,
+            2223563,
+            2465276
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        },
+        {
+          "revision": "current",
+          "draw_calls_mean": 327,
+          "triangles_mean": 2463411,
+          "peak_draws": 355,
+          "peak_triangles": 2699529,
+          "cpu_ms_p50": 7.8,
+          "total_bytes": 487633062,
+          "draws": [
+            355,
+            335,
+            283,
+            335,
+            355,
+            335,
+            283,
+            335
+          ],
+          "triangles": [
+            2699529,
+            2465276,
+            2223563,
+            2465276,
+            2699529,
+            2465276,
+            2223563,
+            2465276
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        },
+        {
+          "revision": "original",
+          "draw_calls_mean": 305,
+          "triangles_mean": 7243305.5,
+          "peak_draws": 334,
+          "peak_triangles": 8334615,
+          "cpu_ms_p50": 7.3,
+          "total_bytes": 471456534,
+          "draws": [
+            334,
+            314,
+            258,
+            314,
+            334,
+            314,
+            258,
+            314
+          ],
+          "triangles": [
+            8334615,
+            7141966,
+            6354675,
+            7141966,
+            8334615,
+            7141966,
+            6354675,
+            7141966
+          ],
+          "mask": [
+            5,
+            3,
+            1,
+            3,
+            5,
+            3,
+            1,
+            3
+          ]
+        }
+      ]
+    }
+  }
+}

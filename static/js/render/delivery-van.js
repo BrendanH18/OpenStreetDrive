@@ -237,13 +237,13 @@ export function createVanMesh(vehicle) {
   return g;
 }
 
-export function syncVan(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncVan(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   if (!mesh) return;
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
   syncHeadMaterial(u.head, lightsOn);
-  syncBrakeMaterial(u, vehicle.v, dt, lightsOn);
+  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
   rollWheels(u, vehicle, dt, TIRE);
   syncBodySway(u, u.body, vehicle, dt, { pitchPer: 0.0035, rollPer: 0.0075, pivot: [u.wheelbase / 2, 0.9] });
   syncAmberLenses(u.lenses, vehicle, flashPhase(t, BLINK_S, u.phase) < 0.5);
@@ -260,8 +260,8 @@ export const view = {
       return mesh;
     },
     // (a garbage truck at a stop is in traffic, and drawn there: sim/collection-truck.js)
-    sync(world, meshOf, { dt, t, lightsOn }) {
-      for (const d of world.doubleParked.vans) if (!d.truck) syncVan(meshOf(d.van), d.van, dt, t, lightsOn);
+    sync(world, meshOf, { dt, t, lightsOn, replay }) {
+      for (const d of world.doubleParked.vans) if (!d.truck) syncVan(meshOf(d.van), d.van, dt, t, lightsOn, replay);
     },
   },
 };

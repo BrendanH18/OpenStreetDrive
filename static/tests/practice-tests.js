@@ -52,6 +52,18 @@ export async function runPracticeTests() {
       available: false,
     };
     lab.home();
+    const crossing = [...lab.dialog.querySelectorAll(".lab-crossing a")].map((link) => new URL(link.href).searchParams);
+    check(
+      "The two West 8th links open matching drives in daylight and wet night",
+      crossing.length === 2 &&
+        crossing.every(
+          (params) => params.get("showcase") === "crossing" && !params.has("challenge") && !params.has("watch"),
+        ) &&
+        crossing[0].get("time") === "afternoon" &&
+        crossing[0].get("weather") === "dry" &&
+        crossing[1].get("time") === "night" &&
+        crossing[1].get("weather") === "rain",
+    );
     check(
       "Practice library welcome count follows the authored catalog",
       lab.dialog.textContent.includes(`${CHALLENGES.length} authored challenges`) &&

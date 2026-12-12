@@ -1,7 +1,9 @@
 // Live WebGL checks for the render pipeline: multi-draw batches, the wet-road mirror's skipped
 // layers, Ultra's depth prepass and the daytime headlights. Run through runRenderTests (render-tests.js)
 // from the simulator page, after a frame has been drawn.
+import * as THREE from "three";
 import { LAYER } from "../js/render/scene.js";
+import { SHADOW_ONLY_LAYER } from "../js/render/lod.js";
 import { MIRROR_SKIP_LAYER } from "../js/render/reflection.js";
 import { lighting } from "../js/render/atmosphere.js";
 import { profileDrawCalls } from "./render-profile.js";
@@ -30,6 +32,53 @@ function drawsIn(view, pass) {
   return draws;
 }
 
+// Exercise the road, a lamp, the reflection measured on the West 8th hood
+// at night and a highlight that overflowed a half-float render target.
+export function checkBloomHighlights(check, view) {
+  const { renderer, post } = view;
+  const bloom = post.bloom;
+  const source = new THREE.DataTexture(
+    new Float32Array([0.5, 0.5, 0.5, 1, 6, 4, 2, 1, 640, 320, 160, 1, Infinity, 320, 160, 1]),
+    4,
+    1,
+    THREE.RGBAFormat,
+    THREE.FloatType,
+  );
+  source.needsUpdate = true;
+  const target = new THREE.WebGLRenderTarget(4, 1, { type: THREE.FloatType, depthBuffer: false });
+  const quad = bloom._fsQuad,
+    tex = bloom.highPassUniforms.tDiffuse;
+  const previous = renderer.getRenderTarget(),
+    material = quad.material,
+    input = tex.value;
+  try {
+    tex.value = source;
+    quad.material = bloom.materialHighPassFilter;
+    renderer.setRenderTarget(target);
+    quad.render(renderer);
+    const light = new Float32Array(16);
+    renderer.readRenderTargetPixels(target, 0, 0, 4, 1, light);
+    check(
+      "overflowed highlights cannot poison the blur",
+      light.every(Number.isFinite) && light[12] > 15 && light[12] <= 16,
+    );
+    check(
+      "bloom skips the road and preserves an ordinary lamp",
+      light[0] === 0 && light[4] === 6 && light[5] === 4 && light[6] === 2,
+    );
+    check(
+      "a bright paint reflection has limited glow in its original colour",
+      light[8] > 15 && light[8] <= 16 && Math.abs(light[8] - 4 * light[10]) < 0.05,
+    );
+  } finally {
+    renderer.setRenderTarget(previous);
+    quad.material = material;
+    tex.value = input;
+    source.dispose();
+    target.dispose();
+  }
+}
+
 export function runRenderPipelineTests(check, app = window.__jev) {
   const view = app?.view;
   if (!view) return;
@@ -41,20 +90,19 @@ export function runRenderPipelineTests(check, app = window.__jev) {
   try {
     drainErrors(gl);
     // The breakdown accounts for every draw the renderer counts.
-    const info = view.renderer.info,
-      autoReset = info.autoReset;
-    info.autoReset = false;
-    info.reset();
-    let breakdown;
-    try {
-      // (every row: finer labels can push the trees' rows out of a short top list)
-      breakdown = profileDrawCalls(app, { top: 100000 });
-    } finally {
-      info.autoReset = autoReset;
-    }
+    const info = view.renderer.info;
+    // Every row: finer labels can push the trees out of a short top list.
+    const breakdown = profileDrawCalls(app, { top: 100000 });
+    const frame = view.lastFrame;
     check(
-      "the draw-call breakdown accounts for every draw call in the frame",
-      breakdown.draw_calls === info.render.calls && breakdown.draw_calls > 0 && breakdown.passes.main?.draws > 0,
+      "the frame's calls and triangles agree by camera, render target and pass boundary",
+      frame.frame_id === breakdown.frame_id &&
+        frame.cascade_mask === breakdown.cascade_mask &&
+        breakdown.draw_calls === info.render.calls &&
+        breakdown.triangles === info.render.triangles &&
+        breakdown.passes.main?.draws > 0 &&
+        Object.values(frame.passes).reduce((n, pass) => n + pass.draws, 0) === info.render.calls &&
+        Object.values(frame.passes).reduce((n, pass) => n + pass.triangles, 0) === info.render.triangles,
     );
 
     // Multi-draw batches replace the instanced chunks wherever the extension exists.
@@ -92,6 +140,22 @@ export function runRenderPipelineTests(check, app = window.__jev) {
 
     // Daylight: the driven car's unlit headlamps neither light nor shadow the scene.
     const lamps = app.egoMesh.userData.headlights ?? [];
+    const casters = [];
+    view.scene.traverse((o) => {
+      if (o.isMesh && o.layers.isEnabled(SHADOW_ONLY_LAYER)) casters.push(o);
+    });
+    const lights = [...view.cascades, ...lamps.filter((lamp) => lamp.castShadow)];
+    check(
+      "parked silhouettes are visible to every shadow camera and neither colour camera",
+      (!app.world.parked.list.length || casters.length > 0) &&
+        casters.every(
+          (o) =>
+            o.castShadow &&
+            !view.camera.layers.test(o.layers) &&
+            !view.reflection.mirror.layers.test(o.layers) &&
+            lights.every((light) => light.shadow.camera.layers.test(o.layers)),
+        ),
+    );
     check(
       "unlit headlamps are left out of the frame",
       lamps.length > 0 && lamps.every((l) => l.visible === l.intensity > 0),
@@ -124,6 +188,7 @@ export function runRenderPipelineTests(check, app = window.__jev) {
 
     // Ultra: multisampled colour beside a half-size depth prepass, with no shadow pass of its own.
     view.setQuality("ultra");
+    checkBloomHighlights(check, view);
     const prepass = drawsIn(view, (_camera, target) => target === view.post.depthRT);
     check(
       "Ultra keeps MSAA beside the occlusion's depth prepass",

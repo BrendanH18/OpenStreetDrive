@@ -43,6 +43,8 @@ test("every var() in hud.css resolves to a declared token or one a script sets",
   );
   // (set from scripts: guidance's approach bar, the loading meter, route progress)
   for (const name of ["--approach", "--loading", "--progress", "--hud-zoom"]) declared.add(name);
+  for (const match of read("static/js/ui/a11y-settings.js").matchAll(/\.setProperty\(\s*["'](--[a-z0-9-]+)["']/g))
+    declared.add(match[1]);
   const used = new Set([...hud.matchAll(/var\((--[a-z0-9-]+)/gi)].map((m) => m[1]));
   assert.deepEqual(
     [...used].filter((name) => !declared.has(name)),

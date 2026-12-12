@@ -10,6 +10,29 @@ export const FOLLOW_SPANS_M = Object.freeze([90, 175, 350]);
 const FOLLOW_SPAN_M = 175;
 const SCALE_STEPS_M = [10, 20, 25, 50, 100, 200, 250, 500];
 
+// An OSM way can continue past the rectangle used to select destinations.
+// Keep the whole drive in the image, with space for the arrow and the road
+// ahead. Leave the original rectangle in place for pointer and keyboard picks.
+export function driveExtent(extent, route, ego) {
+  const [west, south, east, north] = extent;
+  if (!(east > west && north > south)) return extent;
+  const frame = [...extent];
+  // Reserve at least a marker's width in the overview. Round out in
+  // steps so small changes of route don't regenerate the street image.
+  const step = Math.max(20, Math.max(east - west, north - south) / 40);
+  const margin = (distance) => (1 + Math.ceil(distance / step)) * step;
+  const include = (x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < west) frame[0] = Math.min(frame[0], west - margin(west - x));
+    if (y < south) frame[1] = Math.min(frame[1], south - margin(south - y));
+    if (x > east) frame[2] = Math.max(frame[2], east + margin(x - east));
+    if (y > north) frame[3] = Math.max(frame[3], north + margin(y - north));
+  };
+  if (ego) include(ego.x, ego.y);
+  for (const [x, y] of route?.pts ?? []) include(x, y);
+  return frame.every((value, i) => value === extent[i]) ? extent : frame;
+}
+
 // The map's colours. Each follows a CSS token (hud.css's --map-* and the accent and status tokens), so
 // the light HUD theme recolours the map; these are the dark values, used where styles cannot be read.
 export const MAP_PALETTE = Object.freeze({
@@ -181,6 +204,7 @@ export class Minimap {
     this.x0 = x0;
     this.y1 = y1;
     this.extent = map.extent;
+    this.frame = this.extent;
     this.roads = document.createElement("canvas");
     this._onPick = onClick;
     this.refreshPalette();
@@ -380,12 +404,13 @@ export class Minimap {
     this.canvas.height = Math.round(h * ratio);
     this.routePoints = null;
     this.routePath = null;
-    const [x0, y0, x1, y1] = this.extent;
+    this.aheadRoute = null;
+    const [x0, y0, x1, y1] = this.frame;
     const dx = x1 - x0,
       dy = y1 - y0;
     this.scale = dx > 0 && dy > 0 ? Math.min(w / dx, h / dy) : 0;
-    this.ox = this.scale > 0 ? (w - dx * this.scale) / 2 : 0;
-    this.oy = this.scale > 0 ? (h - dy * this.scale) / 2 : 0;
+    this.ox = this.scale > 0 ? (w - dx * this.scale) / 2 + (this.x0 - x0) * this.scale : 0;
+    this.oy = this.scale > 0 ? (h - dy * this.scale) / 2 + (y1 - this.y1) * this.scale : 0;
     // Keep the static base sharp at street scale without allocating a city-sized texture.
     this.zoom = this.scale ? Math.max(1, Math.min(w, h) / this.followSpan / this.scale) : 1;
     const detail = Math.min((this.expanded ? 1 : this.zoom) * ratio, 2048 / Math.max(w, h));
@@ -401,6 +426,7 @@ export class Minimap {
     this.scale = 0;
     if (this.clearButton) this.clearButton.hidden = true;
     this.roads.width = this.roads.height = 0;
+    this.framePoints = null;
     this.routePoints = null;
     this.routePath = null;
   }
@@ -427,8 +453,11 @@ export class Minimap {
   pxBounds() {
     this.syncSize();
     if (!this.scale) return [0, 0, 0, 0];
-    const [x0, y0, x1, y1] = this.extent;
-    return [this.ox, this.oy, this.ox + (x1 - x0) * this.scale, this.oy + (y1 - y0) * this.scale];
+    return this.projectedBounds(this.extent);
+  }
+
+  projectedBounds([x0, y0, x1, y1]) {
+    return [...this.toPx(x0, y1), ...this.toPx(x1, y0)];
   }
 
   onClearRoute(fn) {
@@ -459,12 +488,15 @@ export class Minimap {
     const colour = this.palette;
     c.fillStyle = colour.ground;
     c.fillRect(0, 0, this.width, this.height);
-    const [x0, y0, x1, y1] = this.extent;
+    // Even when the western edge expands, keep unrelated streets out
+    // of the letterbox above and below the map.
+    const [left, top, right, bottom] = this.projectedBounds(this.frame);
     c.beginPath();
-    c.rect(this.ox, this.oy, (x1 - x0) * this.scale, (y1 - y0) * this.scale);
+    c.rect(left, top, right - left, bottom - top);
     c.clip();
+    const [x0, y0, x1, y1] = this.extent;
     c.fillStyle = colour.land;
-    c.fillRect(0, 0, this.width, this.height);
+    c.fillRect(this.ox, this.oy, (x1 - x0) * this.scale, (y1 - y0) * this.scale);
 
     for (const area of this.map.parks ?? []) {
       if (area.closed) {
@@ -544,6 +576,23 @@ export class Minimap {
     c.restore();
   }
 
+  fitDrive(ego, route) {
+    // Keep the projection fixed while a player picks a destination. A
+    // reroute must not move a new street under the keyboard cursor.
+    if (this.modeButton && this.expanded && this.framed) return;
+    const [west, south, east, north] = this.frame;
+    const outside = ego && (ego.x < west || ego.x > east || ego.y < south || ego.y > north);
+    if (this.framed && route?.pts === this.framePoints && !outside) return;
+    this.framed = true;
+    this.framePoints = route?.pts;
+    const frame = driveExtent(this.extent, route, ego);
+    if (frame.some((value, i) => value !== this.frame[i])) {
+      this.frame = frame;
+      this.width = null;
+      this.lastView = null;
+    }
+  }
+
   // `progress` is how far along the route the car is (m), `turnAt` where the next turn is and `remaining`
   // the metres left; each is optional.
   draw({
@@ -557,6 +606,9 @@ export class Minimap {
     remaining = null,
   }) {
     if (this._events.signal.aborted) return;
+    // A compact screen can open the picker without ever showing the
+    // small map. Remember the bounds even if we can skip drawing it.
+    this.fitDrive(ego, route);
     // (nothing to see: a hidden tab, or a minimap on the page that is not displayed, such as Photo mode)
     if (globalThis.document?.hidden || (this.canvas.isConnected && !this.canvas.getClientRects().length)) return;
     // (the light or dark HUD theme recolours the map and its street base)
@@ -605,6 +657,12 @@ export class Minimap {
       c.translate(-px, -py);
     }
     c.drawImage(this.roads, 0, 0, this.width, this.height);
+    // A replacement route can extend beyond the overview being picked.
+    const [left, top, right, bottom] = this.projectedBounds(this.frame);
+    c.save();
+    c.beginPath();
+    c.rect(left, top, right - left, bottom - top);
+    c.clip();
     if (route) {
       if (this.routePoints !== route.pts) {
         this.routePoints = route.pts;
@@ -645,11 +703,6 @@ export class Minimap {
       this.routePath = null;
       this.aheadKey = null;
     }
-    const [left, top, right, bottom] = this.pxBounds();
-    c.save();
-    c.beginPath();
-    c.rect(left, top, right - left, bottom - top);
-    c.clip();
     // (a faint cone ahead of the car while driving, so its heading reads at a glance)
     if (follow) {
       const [px, py] = this.toPx(ego.x, ego.y);

@@ -1,0 +1,966 @@
+{
+  "dry": [
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "compact",
+      "paint": "f2f4f5",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "f2f4f5",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sport",
+      "paint": "f2f4f5",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "wagon",
+      "paint": "f2f4f5",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "suv",
+      "paint": "f2f4f5",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "pickup",
+      "paint": "f2f4f5",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "compact",
+      "paint": "292d34",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "292d34",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sport",
+      "paint": "292d34",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "wagon",
+      "paint": "292d34",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "suv",
+      "paint": "292d34",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "pickup",
+      "paint": "292d34",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.645,
+        "submitted": 1.6449999809265137,
+        "braking": true,
+        "centre": 1.7
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 1.7,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "indicate",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": true,
+      "right": false,
+      "reverse": false,
+      "weather": "dry",
+      "steering": 0.28,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.095,
+        "submitted": 0.0949999988079071,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "reverse",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": true,
+      "weather": "dry",
+      "steering": 0,
+      "error": 0
+    }
+  ],
+  "rain": [
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "compact",
+      "paint": "f2f4f5",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "sedan",
+      "paint": "f2f4f5",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "sport",
+      "paint": "f2f4f5",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "wagon",
+      "paint": "f2f4f5",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "suv",
+      "paint": "f2f4f5",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "pickup",
+      "paint": "f2f4f5",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "compact",
+      "paint": "292d34",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "sedan",
+      "paint": "292d34",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "sport",
+      "paint": "292d34",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "wagon",
+      "paint": "292d34",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "suv",
+      "paint": "292d34",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "pickup",
+      "paint": "292d34",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -92.81083759167085,
+        1.42,
+        15.130004361251306
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.325,
+        "submitted": 0.32499998807907104,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "coast",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 1.155,
+        "submitted": 1.1549999713897705,
+        "braking": true,
+        "centre": 1.14
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "brake",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 1.14,
+      "left": false,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.325,
+        "submitted": 0.32499998807907104,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "indicate",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": true,
+      "right": false,
+      "reverse": false,
+      "weather": "rain",
+      "steering": 0.28,
+      "error": 0
+    },
+    {
+      "lamp": {
+        "instance": 0,
+        "emissive": 0.325,
+        "submitted": 0.32499998807907104,
+        "braking": false,
+        "centre": 0
+      },
+      "model": "sedan",
+      "paint": "1f5fd6",
+      "mode": "reverse",
+      "driver": [
+        -87.38000000000001,
+        -14.780000000000001,
+        -0.025802224129304985
+      ],
+      "camera": [
+        -93.04650429732747,
+        1.63,
+        17.284641500967634
+      ],
+      "fov": 27,
+      "lens": 0,
+      "left": false,
+      "right": false,
+      "reverse": true,
+      "weather": "rain",
+      "steering": 0,
+      "error": 0
+    }
+  ]
+}

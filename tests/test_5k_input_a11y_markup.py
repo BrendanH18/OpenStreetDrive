@@ -321,8 +321,11 @@ class AccessibleMarkupTests(unittest.TestCase):
             r"\.import-button:focus-within\s*\{[^}]*outline:",
             r"\.touch-controls\.autopilot :is\([^\n]+\s*\{[^}]*opacity: 1",
             r"\.touch-pedal\.active\s*\{[^}]*box-shadow:",
-            r"max-height: 460px\)\s*\{\s*body.touch-driving\s*\{[^}]*166px",
-            r"max-width: 340px\)\s*\{\s*body.touch-driving\s*\{[^}]*216px",
+            # Reserve space for both touch rows and the device inset.
+            r"--touch-h:\s*calc\(var\(--pedal-row\)\s*\+\s*var\(--actions-h\)[^}]*env\(safe-area-inset-bottom",
+            r"max-height: 460px\)\s*\{\s*body\.touch-driving\s*\{[^}]*--pedal-row:\s*80px",
+            r"max-width: 540px\)\s*\{\s*body\.touch-driving\s*\{[^}]*--actions-h:\s*78px",
+            r"\.touch-buttons\s*\{[^}]*grid-template-columns:\s*repeat\(4,",
             r"prefers-contrast: more\)\s*\{\s*:root\s*\{[^}]*--muted:",
             r"forced-colors: active\)\s*\{[^\n]*\s*\.touch-steer-knob[^}]*ButtonText",
             r"\.paint-option\[aria-pressed=\"true\"\]\s*\{[^}]*Highlight",

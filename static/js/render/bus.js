@@ -298,7 +298,7 @@ export function createBusMesh(id = "bus", text = "") {
   return g;
 }
 
-export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
+export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = false) {
   mesh.position.set(vehicle.x, 0, -vehicle.y);
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
@@ -327,7 +327,7 @@ export function syncBus(mesh, vehicle, dt = 0, t = 0, lightsOn = 0) {
   for (const m of u.blinkers.right) m.visible = on && (vehicle.signal === "right" || !!vehicle.hazards);
   // (the LED destination signs read brighter after dark)
   for (const sign of u.signs ?? []) sign.emissiveIntensity = 1.4 + 1.2 * Math.max(0, Math.min(1, lightsOn));
-  syncBrakeMaterial(u, vehicle.v, dt, lightsOn);
+  syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
 }
 
 // A kneeling bus at its stop, `open` (0 to 1) as far as the doors are open: 9 cm lower, leaning

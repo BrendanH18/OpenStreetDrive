@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -106.672,
+      52.117,
+      -106.65,
+      52.131
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 43,
+        "render": 103,
+        "brick": 82,
+        "siding": 1098,
+        "stucco": 433,
+        "shakes": 490
+      },
+      "rooftop": 1466,
+      "awnings": 2351,
+      "signs": 2351,
+      "balconies": 3560,
+      "beacons": 19,
+      "solar": 82,
+      "lobbies": 63,
+      "skylights": 321,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 697,
+      "gardenWalks": 640
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 3416,
+    "draw_and_read_ms": 12019,
+    "initial_frame": 15435,
+    "errors": 0
+  },
+  "street": {
+    "file": "saskatoon-street.jpg",
+    "name": "11th Street East",
+    "street_class": "residential",
+    "edge": "e347",
+    "idx": 0,
+    "station": 65,
+    "x": 548.6398128435895,
+    "y": -575.6740182756582,
+    "psi": 0.0023997211392249277,
+    "eye": [
+      540.6398358782246,
+      3.1,
+      575.6932160263465
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.04399049389083011,
+      -0.7048930716722768,
+      -0.04388505543356391,
+      0.7065866513494692
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 218,
+      "triangles": 1927322,
+      "passes": {
+        "shadow": {
+          "draws": 107,
+          "triangles": 910442
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 95,
+          "triangles": 1016864
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 207046398,
+      "textures": 56444142,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 405267548
+    },
+    "rendered": {
+      "geometries": 380,
+      "textures": 290,
+      "programs": 178
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "saskatoon-feature.jpg",
+    "name": "Broadway Avenue",
+    "street_class": "secondary",
+    "edge": "e12",
+    "idx": 0,
+    "station": 178,
+    "x": 91.13912756399233,
+    "y": -204.39492607568988,
+    "psi": 2.210306714850754,
+    "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.05898784361279345,
+      0.31372675399724104,
+      0.019531921284881237,
+      0.947477948125015
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 508,
+      "triangles": 2339335,
+      "passes": {
+        "shadow": {
+          "draws": 116,
+          "triangles": 602891
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 376,
+          "triangles": 1736428
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 207046398,
+      "textures": 56444142,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 405267548
+    },
+    "rendered": {
+      "geometries": 380,
+      "textures": 290,
+      "programs": 178
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}

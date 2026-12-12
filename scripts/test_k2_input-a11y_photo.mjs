@@ -8,8 +8,19 @@ globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
 document.querySelector = () => null;
 
-const { CROPS, GALLERY_SIZE, GUIDES, MAX_SAVE_PX, PHOTO_KEYS, TIMERS, TIME_JUMPS, cropRect, saveScale, stampText } =
-  await import("../static/js/ui/photo-mode.js");
+const {
+  PhotoMode,
+  CROPS,
+  GALLERY_SIZE,
+  GUIDES,
+  MAX_SAVE_PX,
+  PHOTO_KEYS,
+  TIMERS,
+  TIME_JUMPS,
+  cropRect,
+  saveScale,
+  stampText,
+} = await import("../static/js/ui/photo-mode.js");
 const { TIME_PRESETS } = await import("../static/js/sim/world-clock.js");
 const { SHORTCUT_KEYS } = await import("../static/js/ui/input.js");
 const { MOTION_CHOICES, STEER_RAMPS, TEXT_SIZES, displayState } = await import("../static/js/ui/a11y-settings.js");
@@ -32,6 +43,29 @@ assert.equal(saveScale(2, 1920, 1080), 2);
 assert.equal(saveScale(2, MAX_SAVE_PX / 2 + 1, 1080), 1);
 assert.equal(saveScale(1, 1920, 1080), 1);
 assert.equal(saveScale(3, 1920, 1080), 1, "only the offered sizes");
+
+// A failed render or target resize must still return the live view to its original scale.
+for (const failAt of ["resize", "render"]) {
+  const ratios = [];
+  let resizes = 0;
+  const view = {
+    renderer: {
+      domElement: { width: 480, height: 300 },
+      getPixelRatio: () => 1.25,
+      setPixelRatio: (ratio) => ratios.push(ratio),
+    },
+    resize() {
+      if (++resizes === 1 && failAt === "resize") throw new Error("resize");
+    },
+    render() {
+      throw new Error("render");
+    },
+  };
+  const photo = { view, scaleSelect: { value: "2" }, cropCheck: {}, stampCheck: {}, frameSelect: {} };
+  assert.throws(() => PhotoMode.prototype.compose.call(photo), new RegExp(failAt));
+  assert.deepEqual(ratios, [2.5, 1.25]);
+  assert.equal(resizes, 2);
+}
 // The stamp, timers, jumps and keys.
 assert.equal(stampText("Kitsilano, Vancouver", 19.5), "Kitsilano, Vancouver · 19:30");
 assert.equal(stampText("", 7), "07:00");

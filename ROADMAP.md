@@ -12,11 +12,35 @@ on desktop and on a phone. We'll put more detail into the car and the street clo
 reduce the work spent drawing distant vehicles, shadows and reflections.
 
 **[Read the proposal and follow the implementation guide](graphicsoverhaul.md).**
-The [11 December 2026 graphics audit](docs/graphics-audit.md) is complete. Implementation starts with the
-portrait HUD that hides the school bus, then the rendering counters, detail controls and
-photo export. The first playable milestone is one Kitsilano block, one car and one crossing
-in chase and hood views. Target the first two weeks for that milestone and 6–10 weeks for
-the full overhaul across all 12 neighbourhoods.
+The [11 December 2026 audit](docs/graphics-audit.md) led to the first
+[playable Kitsilano block](docs/reference/graphics.md#drive-the-reference-block).
+Press `L` and choose **Afternoon** or **Rain at night** to watch West 8th.
+Switch between chase and hood view or rewind to the first brake lights.
+The compact controls leave the road clear on a phone. Live guidance shows the route
+and the reason for braking. Rewind to compare the alternatives the driver considered.
+Photo mode holds the selected moment and restores playback when it closes.
+
+The [12 December review](docs/validation/graphics-2026-12-12/README.md) pairs the two
+cameras and records the school bus, six garage models, moving road users, photo exports,
+loading and the cost of drawing the scene. The [street review](docs/validation/graphics-2026-12-12/cities/README.md)
+covers two views in each of the 12 neighbourhoods, including new entrances in Montréal
+and masonry window surrounds in Winnipeg. The [renderer, interface and accessibility checks](docs/validation/graphics-2026-12-12/README.md#browser-and-device-checks)
+passed all twelve weather and quality combinations in Chromium.
+The independent [viewer check](docs/validation/graphics-2026-12-12/recognition/README.md)
+is still open. New viewers need to identify the crossing, the braking car and the
+other road users without driving prompts.
+
+In the [matched profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
+submitted 62% fewer triangles in rain and 75% fewer in snow. The dry pedestrian view
+peaked at 249 draw calls. At the driving start, Low and High both exceeded 300 calls
+and submitted about the same geometry. CPU time varied widely between software runs,
+and the extra draws in rain could cost time on a phone.
+
+The next decision is how to tune Low and High on real devices. Use the
+[visible-drive readout](docs/render-performance.md#timing-a-visible-drive) to measure WebKit on the Mac
+and a sustained drive on a physical phone before revising the quality defaults or the
+6–10 week estimate. The software renderer can count triangles and draws but cannot
+establish a hardware frame rate.
 
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
 documents visual quality, performance, accessibility, replay and public demo results.

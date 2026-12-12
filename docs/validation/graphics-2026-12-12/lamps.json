@@ -1,0 +1,312 @@
+{
+  "method": "Drive West 8th in rain at 22:30 with Rules, High, 800 x 500. Advance five physics ticks per frame and draw at 9 s and 10.5 s, then revisit both checkpoints. Read outer lamp intensity from the matching car geometry and transform in the multi-draw instance colour, or from the individual mesh on the fallback. Compare with the source material and the centre stop lamp. Project every outer-lens vertex, split by side and read each bounding rectangle in the WebGL output (bottom left origin). Red is R minus max(G, B) in 8-bit channels. The mean of the four highest values in each lens must rise when braking. Unused lead-in draws omitted.",
+  "source": "source.json",
+  "runs": [
+    {
+      "multi": true,
+      "rows": [
+        {
+          "kind": "live",
+          "t": 9.000000000000027,
+          "ax": -0.1562224928443233,
+          "velocity": 7.281553206067477,
+          "cue": false,
+          "instance": 0,
+          "emissive": 0.325,
+          "submitted": 0.32499998807907104,
+          "braking": false,
+          "centre": 0,
+          "faces": [
+            {
+              "bounds": [
+                353,
+                171,
+                39,
+                19
+              ],
+              "red_peak": 157,
+              "strong_red": 89,
+              "brightest_four": 156.75
+            },
+            {
+              "bounds": [
+                408,
+                171,
+                39,
+                19
+              ],
+              "red_peak": 158,
+              "strong_red": 89,
+              "brightest_four": 157
+            }
+          ],
+          "gl": 0
+        },
+        {
+          "kind": "live",
+          "t": 10.500000000000101,
+          "ax": -2.559780050209052,
+          "velocity": 3.5733244817823113,
+          "cue": true,
+          "instance": 0,
+          "emissive": 1.155,
+          "submitted": 1.1549999713897705,
+          "braking": true,
+          "centre": 1.14,
+          "faces": [
+            {
+              "bounds": [
+                348,
+                161,
+                43,
+                22
+              ],
+              "red_peak": 175,
+              "strong_red": 172,
+              "brightest_four": 174.25
+            },
+            {
+              "bounds": [
+                409,
+                161,
+                43,
+                22
+              ],
+              "red_peak": 174,
+              "strong_red": 168,
+              "brightest_four": 174
+            }
+          ],
+          "gl": 0
+        },
+        {
+          "kind": "seek",
+          "t": 9.000000000000027,
+          "ax": -0.1562224928443233,
+          "velocity": 7.281553206067477,
+          "cue": false,
+          "instance": 0,
+          "emissive": 0.325,
+          "submitted": 0.32499998807907104,
+          "braking": false,
+          "centre": 0,
+          "faces": [
+            {
+              "bounds": [
+                347,
+                156,
+                44,
+                21
+              ],
+              "red_peak": 157,
+              "strong_red": 140,
+              "brightest_four": 157
+            },
+            {
+              "bounds": [
+                409,
+                156,
+                44,
+                21
+              ],
+              "red_peak": 158,
+              "strong_red": 141,
+              "brightest_four": 157.25
+            }
+          ],
+          "gl": 0
+        },
+        {
+          "kind": "seek",
+          "t": 10.500000000000101,
+          "ax": -2.559780050209052,
+          "velocity": 3.5733244817823113,
+          "cue": true,
+          "instance": 0,
+          "emissive": 1.155,
+          "submitted": 1.1549999713897705,
+          "braking": true,
+          "centre": 1.14,
+          "faces": [
+            {
+              "bounds": [
+                343,
+                150,
+                47,
+                23
+              ],
+              "red_peak": 174,
+              "strong_red": 200,
+              "brightest_four": 173.75
+            },
+            {
+              "bounds": [
+                410,
+                150,
+                47,
+                23
+              ],
+              "red_peak": 175,
+              "strong_red": 202,
+              "brightest_four": 174.5
+            }
+          ],
+          "gl": 0
+        }
+      ]
+    },
+    {
+      "multi": false,
+      "rows": [
+        {
+          "kind": "live",
+          "t": 9.000000000000027,
+          "ax": -0.1562224928443233,
+          "velocity": 7.281553206067477,
+          "cue": false,
+          "instance": null,
+          "emissive": 0.325,
+          "submitted": 0.325,
+          "braking": false,
+          "centre": 0,
+          "faces": [
+            {
+              "bounds": [
+                353,
+                171,
+                39,
+                19
+              ],
+              "red_peak": 157,
+              "strong_red": 89,
+              "brightest_four": 156.75
+            },
+            {
+              "bounds": [
+                408,
+                171,
+                39,
+                19
+              ],
+              "red_peak": 158,
+              "strong_red": 89,
+              "brightest_four": 157
+            }
+          ],
+          "gl": 0
+        },
+        {
+          "kind": "live",
+          "t": 10.500000000000101,
+          "ax": -2.559780050209052,
+          "velocity": 3.5733244817823113,
+          "cue": true,
+          "instance": null,
+          "emissive": 1.155,
+          "submitted": 1.155,
+          "braking": true,
+          "centre": 1.14,
+          "faces": [
+            {
+              "bounds": [
+                348,
+                161,
+                43,
+                22
+              ],
+              "red_peak": 175,
+              "strong_red": 172,
+              "brightest_four": 174.25
+            },
+            {
+              "bounds": [
+                409,
+                161,
+                43,
+                22
+              ],
+              "red_peak": 174,
+              "strong_red": 168,
+              "brightest_four": 174
+            }
+          ],
+          "gl": 0
+        },
+        {
+          "kind": "seek",
+          "t": 9.000000000000027,
+          "ax": -0.1562224928443233,
+          "velocity": 7.281553206067477,
+          "cue": false,
+          "instance": null,
+          "emissive": 0.325,
+          "submitted": 0.325,
+          "braking": false,
+          "centre": 0,
+          "faces": [
+            {
+              "bounds": [
+                347,
+                156,
+                44,
+                21
+              ],
+              "red_peak": 157,
+              "strong_red": 140,
+              "brightest_four": 157
+            },
+            {
+              "bounds": [
+                409,
+                156,
+                44,
+                21
+              ],
+              "red_peak": 158,
+              "strong_red": 141,
+              "brightest_four": 157.25
+            }
+          ],
+          "gl": 0
+        },
+        {
+          "kind": "seek",
+          "t": 10.500000000000101,
+          "ax": -2.559780050209052,
+          "velocity": 3.5733244817823113,
+          "cue": true,
+          "instance": null,
+          "emissive": 1.155,
+          "submitted": 1.155,
+          "braking": true,
+          "centre": 1.14,
+          "faces": [
+            {
+              "bounds": [
+                343,
+                150,
+                47,
+                23
+              ],
+              "red_peak": 174,
+              "strong_red": 200,
+              "brightest_four": 173.75
+            },
+            {
+              "bounds": [
+                410,
+                150,
+                47,
+                23
+              ],
+              "red_peak": 175,
+              "strong_red": 201,
+              "brightest_four": 174.5
+            }
+          ],
+          "gl": 0
+        }
+      ]
+    }
+  ]
+}

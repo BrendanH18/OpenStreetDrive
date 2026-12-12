@@ -1,0 +1,1742 @@
+{
+  "method": "Chromium on SwiftShader in Boat, High at 640 \u00d7 400 per view. Each clip pairs independently rendered chase and hood views of the same drive. 5 simulation ticks per frame, 12 images/s, no skipped lead-in draws. H.264 via ffmpeg, CRF 21. The luma check decodes each side to 80 \u00d7 50 greyscale and compares consecutive complete frames.",
+  "switch": "The repeat uses the same drive and camera with WEBGL_multi_draw masked before startup. At every shared timestamp compare FOV, arm extension, car, controls and pedestrian state exactly. Report camera coordinate round-off separately, requiring the centres to agree to within 1e-12 m.",
+  "clips": {
+    "crossing-dry.mp4": {
+      "drive": "crossing",
+      "weather": "dry",
+      "time": "afternoon",
+      "multi_draw": true,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        6.5,
+        14.0
+      ],
+      "sha256": "aa96e19053544ed6e3ca011db5f128b46e12233ecf94af2fb3b10720d5424a33",
+      "pairs": 90,
+      "chase": {
+        "min_greyscale_range": 224,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 5.871,
+        "mean_abs_difference_max": 14.928,
+        "largest_change_at_s": 7.666666666666667,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood": {
+        "min_greyscale_range": 239,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 5.614,
+        "mean_abs_difference_max": 17.521,
+        "largest_change_at_s": 12.083333333333334
+      },
+      "speed_mps": [
+        8.3,
+        0.897
+      ],
+      "first_sample_with_braking_cue_s": 8.583333333333334,
+      "first_sample_with_pedestrian_cue_s": 6.666666666666667,
+      "collisions": 0,
+      "samples": [
+        {
+          "t": 6.5,
+          "x": -766.3960866384921,
+          "y": 2.5496858036313226,
+          "psi": 3.1122558263242994,
+          "v": 8.300115689476849,
+          "ax": -0.0017458105971142942,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.1554132095077,
+            "y": -6.228998634650597,
+            "range": 41.69398041671767,
+            "crossing": null
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7,
+          "x": -770.5442454216297,
+          "y": 2.6714145452501272,
+          "psi": 3.1122558263242994,
+          "v": 8.299793679691836,
+          "ax": -1.7471562657198864e-05,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.0087640677618,
+            "y": -5.665609026565973,
+            "range": 37.40544187857073,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7.5,
+          "x": -774.6923718763442,
+          "y": 2.793142338183395,
+          "psi": 3.1122558263242994,
+          "v": 8.299872705503516,
+          "ax": 0.0002108005516313307,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.987053512154,
+            "y": -4.925776915190444,
+            "range": 33.20433972236792,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8,
+          "x": -778.8405451905143,
+          "y": 2.914871506218924,
+          "psi": 3.1122558263242994,
+          "v": 8.29995651147624,
+          "ax": 0.00011734526900495867,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9653429565462,
+            "y": -4.185944803814915,
+            "range": 29.00734116821188,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8.5,
+          "x": -782.9887308262558,
+          "y": 3.03660103583401,
+          "psi": 3.1122558263242994,
+          "v": 8.295825675698689,
+          "ax": -0.24996072407798547,
+          "choice": "keep_lane_slow",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9436324009384,
+            "y": -3.4461126924393963,
+            "range": 24.816584912825434,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9,
+          "x": -786.879628777463,
+          "y": 3.1507803949494306,
+          "psi": 3.1122558263242994,
+          "v": 7.011470178015127,
+          "ax": -3.487589868098414,
+          "choice": "keep_lane_slow",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9219218453306,
+            "y": -2.7062805810638717,
+            "range": 20.880581282498618,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9.5,
+          "x": -789.9313325758429,
+          "y": 3.2403333948683892,
+          "psi": 3.1122558263242994,
+          "v": 5.159950354328723,
+          "ax": -3.689354502869662,
+          "choice": "keep_lane_slow",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9002112897228,
+            "y": -1.9664484696883426,
+            "range": 17.74974428524095,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10,
+          "x": -792.0481844144986,
+          "y": 3.3024529336768937,
+          "psi": 3.1122558263242994,
+          "v": 3.285912371341677,
+          "ax": -3.418906615491171,
+          "choice": "keep_lane_hold",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.878500734115,
+            "y": -1.2266163583128136,
+            "range": 15.506474479762549,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10.5,
+          "x": -793.4874026065932,
+          "y": 3.3446871461546683,
+          "psi": 3.1122558263242994,
+          "v": 2.694046279328735,
+          "ax": -0.25710035399786363,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8567901785073,
+            "y": -0.4867842469372836,
+            "range": 13.907576966680187,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11,
+          "x": -794.8193117015213,
+          "y": 3.3712427501367697,
+          "psi": -3.12075671010015,
+          "v": 2.651517368254354,
+          "ax": -0.232487778203287,
+          "choice": "keep_lane_stop",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8350796228997,
+            "y": 0.2530478644382497,
+            "range": 12.413775335715638,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11.5,
+          "x": -795.9592863030954,
+          "y": 3.3340357814975334,
+          "psi": -3.0911514303120247,
+          "v": 1.931633193462267,
+          "ax": -0.5689852887107367,
+          "choice": "left_1_hold",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8133690672936,
+            "y": 0.9928799758137848,
+            "range": 11.103698625167713,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12,
+          "x": -796.8924546699886,
+          "y": 3.261955223605689,
+          "psi": -3.0419953395413346,
+          "v": 1.849545817765179,
+          "ax": -0.18104706100463272,
+          "choice": "keep_lane_stop",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7916585116875,
+            "y": 1.7327120871893205,
+            "range": 10.016627240233216,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.5,
+          "x": -797.6839176363945,
+          "y": 3.1938481810076773,
+          "psi": -3.0715464579441125,
+          "v": 1.3437290377809212,
+          "ax": -0.3989344639131563,
+          "choice": "left_0.5_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7699479560814,
+            "y": 2.4725441985648517,
+            "range": 9.114616086558827,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13,
+          "x": -798.3339269560855,
+          "y": 3.1550141420835995,
+          "psi": -3.1023305336563283,
+          "v": 1.2869115370482478,
+          "ax": -0.013103669178767671,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7482374004753,
+            "y": 3.212376309940381,
+            "range": 8.414505967248967,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13.5,
+          "x": -798.9581608520479,
+          "y": 3.1436305440529804,
+          "psi": 3.139175564603389,
+          "v": 1.0835759560063403,
+          "ax": -1.0877015805242125,
+          "choice": "keep_lane_hold",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7265268448692,
+            "y": 3.95220842131591,
+            "range": 7.810333436033485,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        }
+      ]
+    },
+    "crossing-rain.mp4": {
+      "drive": "crossing",
+      "weather": "rain",
+      "time": "night",
+      "multi_draw": true,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        6.5,
+        14.0
+      ],
+      "sha256": "f227bdb757b4e5e60c7fdf5672d696480c2157cd47e4417b39a8ee3e21d52dde",
+      "pairs": 90,
+      "chase": {
+        "min_greyscale_range": 188,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 3.946,
+        "mean_abs_difference_max": 11.316,
+        "largest_change_at_s": 7.333333333333333,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood": {
+        "min_greyscale_range": 163,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 4.402,
+        "mean_abs_difference_max": 15.482,
+        "largest_change_at_s": 11.916666666666666
+      },
+      "speed_mps": [
+        8.301,
+        0.33
+      ],
+      "first_sample_with_braking_cue_s": 6.833333333333333,
+      "first_sample_with_pedestrian_cue_s": 6.666666666666667,
+      "collisions": 0,
+      "samples": [
+        {
+          "t": 6.5,
+          "x": -766.2192980852915,
+          "y": 2.5444978999760575,
+          "psi": 3.1122558263242994,
+          "v": 8.300713553502549,
+          "ax": -0.003015395261871324,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.1554132095077,
+            "y": -6.228998634650597,
+            "range": 41.86573495003035,
+            "crossing": null
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7,
+          "x": -770.335857526096,
+          "y": 2.6652993511078713,
+          "psi": 3.1122558263242994,
+          "v": 8.05854099633836,
+          "ax": -1.0090367737654582,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.0087640677618,
+            "y": -5.665609026565973,
+            "range": 37.607261381426774,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7.5,
+          "x": -774.2434630566652,
+          "y": 2.779968998256492,
+          "psi": 3.1122558263242994,
+          "v": 7.599819068334893,
+          "ax": -0.709365032018896,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.987053512154,
+            "y": -4.925776915190444,
+            "range": 33.638092038630624,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8,
+          "x": -777.975997994574,
+          "y": 2.889501155725211,
+          "psi": 3.1122558263242994,
+          "v": 7.370344891447466,
+          "ax": -0.2601047931500575,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9653429565462,
+            "y": -4.185944803814915,
+            "range": 29.840309261979847,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8.5,
+          "x": -781.6388143844749,
+          "y": 2.9969874052236283,
+          "psi": 3.1122558263242994,
+          "v": 7.302901710522894,
+          "ax": -0.05253938997033541,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9436324009384,
+            "y": -3.4461126924393963,
+            "range": 26.11220698667276,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9,
+          "x": -785.2849286623616,
+          "y": 3.1039835271295075,
+          "psi": 3.1122558263242994,
+          "v": 7.281553206067477,
+          "ax": -0.1562224928443233,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9219218453306,
+            "y": -2.7062805810638717,
+            "range": 22.403540858685904,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9.5,
+          "x": -788.8724021686586,
+          "y": 3.2092588211436976,
+          "psi": 3.1122558263242994,
+          "v": 7.00230299185638,
+          "ax": -0.9472689075745043,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9002112897228,
+            "y": -1.9664484696883426,
+            "range": 18.75606162460284,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10,
+          "x": -792.1820183543296,
+          "y": 3.306380323618642,
+          "psi": 3.1122558263242994,
+          "v": 5.859604042067023,
+          "ax": -4.846246053503913,
+          "choice": "keep_lane_stop",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.878500734115,
+            "y": -1.2266163583128136,
+            "range": 15.379683132553383,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10.5,
+          "x": -794.4908963557774,
+          "y": 3.3741349174905286,
+          "psi": 3.1122558263242994,
+          "v": 3.5733244817823113,
+          "ax": -2.559780050209052,
+          "choice": "keep_lane_slow",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8567901785073,
+            "y": -0.4867842469372836,
+            "range": 12.954614113483819,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11,
+          "x": -795.8900983599215,
+          "y": 3.4151948450726994,
+          "psi": 3.1122558263243,
+          "v": 1.92084102213213,
+          "ax": -3.210649832539512,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8350796228997,
+            "y": 0.2530478644382497,
+            "range": 11.3926199082599,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11.5,
+          "x": -796.715833786247,
+          "y": 3.4347938791775587,
+          "psi": -3.139323272143036,
+          "v": 1.6062215865727403,
+          "ax": 0.011711833123956983,
+          "choice": "left_1_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8133690672936,
+            "y": 0.9928799758137848,
+            "range": 10.388607330312468,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12,
+          "x": -797.543963981336,
+          "y": 3.4080744848639974,
+          "psi": -3.1028266364180626,
+          "v": 1.8764761631902331,
+          "ax": 1.3252445333311942,
+          "choice": "keep_lane_stop",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7916585116875,
+            "y": 1.7327120871893205,
+            "range": 9.398228199519071,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.5,
+          "x": -798.4622588024768,
+          "y": 3.387801839013337,
+          "psi": -3.1356973731973237,
+          "v": 1.832480440975877,
+          "ax": 0.7764204741108538,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7699479560814,
+            "y": 2.4725441985648517,
+            "range": 8.357954033214096,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13,
+          "x": -799.4931303191381,
+          "y": 3.395642580276711,
+          "psi": 3.1213764919704374,
+          "v": 2.2768605635087034,
+          "ax": 0.556477986576875,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.739245008752,
+            "y": 3.5188106672729864,
+            "range": 7.24716140793712,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13.5,
+          "x": -800.6107481764011,
+          "y": 3.4286660799274995,
+          "psi": 3.103789882730608,
+          "v": 1.853796327525366,
+          "ax": -2.8845050353272175,
+          "choice": "hard_brake",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7058443439059,
+            "y": 4.657007443180903,
+            "range": 6.217637798699065,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        }
+      ]
+    },
+    "crossing-fog.mp4": {
+      "drive": "crossing",
+      "weather": "fog",
+      "time": "afternoon",
+      "multi_draw": true,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        6.5,
+        14.0
+      ],
+      "sha256": "397be5870e45773b6af2a11237c4f133f65ae11f7331f9c9ea9caccbcca8c82c",
+      "pairs": 90,
+      "chase": {
+        "min_greyscale_range": 167,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 5.983,
+        "mean_abs_difference_max": 10.728,
+        "largest_change_at_s": 8.666666666666666,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood": {
+        "min_greyscale_range": 199,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 4.947,
+        "mean_abs_difference_max": 10.583,
+        "largest_change_at_s": 11.75
+      },
+      "speed_mps": [
+        6.6,
+        1.391
+      ],
+      "first_sample_with_braking_cue_s": 10.416666666666666,
+      "first_sample_with_pedestrian_cue_s": 9.333333333333334,
+      "collisions": 0,
+      "samples": [
+        {
+          "t": 6.5,
+          "x": -760.8464252416503,
+          "y": 2.386829622475912,
+          "psi": 3.1122558263242994,
+          "v": 6.59980909706489,
+          "ax": 0.00014986437878501137,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.1554132095077,
+            "y": -6.228998634650597,
+            "range": 47.10366082549703,
+            "crossing": null
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7,
+          "x": -764.1449339147268,
+          "y": 2.4836251722568248,
+          "psi": 3.1122558263242994,
+          "v": 6.599908479931798,
+          "ax": 0.00018552219585967042,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.0087640677618,
+            "y": -5.665609026565973,
+            "range": 43.63161644284447,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7.5,
+          "x": -767.4434865181105,
+          "y": 2.5804220111834235,
+          "psi": 3.1122558263242994,
+          "v": 6.59997410574783,
+          "ax": 8.241819363648469e-05,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.987053512154,
+            "y": -4.925776915190444,
+            "range": 40.24967966251043,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8,
+          "x": -770.7420605738963,
+          "y": 2.677219479636044,
+          "psi": 3.1122558263242994,
+          "v": 6.599997407453509,
+          "ax": 2.160188857846005e-05,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9653429565462,
+            "y": -4.185944803814915,
+            "range": 36.867725866329664,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8.5,
+          "x": -774.0406408025073,
+          "y": 2.7740171292317415,
+          "psi": 3.1122558263242994,
+          "v": 6.600001852125658,
+          "ax": 1.3968125183405932e-06,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9436324009384,
+            "y": -3.4461126924393963,
+            "range": 33.48577117411029,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9,
+          "x": -777.3392216951734,
+          "y": 2.870814798314313,
+          "psi": 3.1122558263242994,
+          "v": 6.600001338851184,
+          "ax": -1.9634894130483613e-06,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9219218453306,
+            "y": -2.7062805810638717,
+            "range": 30.103822698202247,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9.5,
+          "x": -780.6378021714602,
+          "y": 2.9676124551781267,
+          "psi": 3.1122558263242994,
+          "v": 6.600000497524153,
+          "ax": -1.2487616331076018e-06,
+          "choice": "keep_lane_target",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9002112897228,
+            "y": -1.9664484696883426,
+            "range": 26.72188410096302,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10,
+          "x": -783.9388157505839,
+          "y": 3.064481512044212,
+          "psi": 3.1122558263242994,
+          "v": 6.6138118060443,
+          "ax": 0.04124068340020091,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.878500734115,
+            "y": -1.2266163583128136,
+            "range": 23.33758059603924,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10.5,
+          "x": -787.2287807929497,
+          "y": 3.1610263468767394,
+          "psi": 3.1122558263242994,
+          "v": 6.3391831948698005,
+          "ax": -2.3906033485244764,
+          "choice": "keep_lane_slow",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8567901785073,
+            "y": -0.4867842469372836,
+            "range": 19.964099643306668,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11,
+          "x": -790.013608519473,
+          "y": 3.2427478027074224,
+          "psi": 3.1122558263242994,
+          "v": 4.690938237015148,
+          "ax": -3.606016397366917,
+          "choice": "keep_lane_slow",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8350796228997,
+            "y": 0.2530478644382497,
+            "range": 17.085086941666574,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11.5,
+          "x": -791.9244271595959,
+          "y": 3.2960914696108525,
+          "psi": 3.139484022574436,
+          "v": 3.0743155192938842,
+          "ax": -1.7542832257804306,
+          "choice": "left_1_hold",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8133690672936,
+            "y": 0.9928799758137848,
+            "range": 15.066033795128554,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12,
+          "x": -793.4037065082921,
+          "y": 3.2606546889086183,
+          "psi": -3.129514269641753,
+          "v": 2.895723073487589,
+          "ax": -0.12263548094316001,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7916585116875,
+            "y": 1.7327120871893205,
+            "range": 13.474860572168009,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.5,
+          "x": -794.8259066400592,
+          "y": 3.2414427575786737,
+          "psi": -3.134325714421991,
+          "v": 2.593361730866371,
+          "ax": -2.3152839563483707,
+          "choice": "keep_lane_stop",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7699479560814,
+            "y": 2.4725441985648517,
+            "range": 11.968764679485474,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13,
+          "x": -795.9306030403944,
+          "y": 3.252070761301967,
+          "psi": 3.1164822483032557,
+          "v": 2.0219819213761427,
+          "ax": -0.250922143268021,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7482374004753,
+            "y": 3.212376309940381,
+            "range": 10.817707187656335,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13.5,
+          "x": -796.9129157949329,
+          "y": 3.2858448684970383,
+          "psi": 3.098921700071856,
+          "v": 1.7770623737588613,
+          "ax": -1.6306631045756292,
+          "choice": "keep_lane_stop",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7265268448692,
+            "y": 3.95220842131591,
+            "range": 9.836208732227941,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        }
+      ]
+    },
+    "crossing-snow.mp4": {
+      "drive": "crossing",
+      "weather": "snow",
+      "time": "afternoon",
+      "multi_draw": true,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        6.5,
+        14.0
+      ],
+      "sha256": "e9c9d8cffa4243a28e1b0607cfc513e1923de38dc1d535a4129c26b88adda41e",
+      "pairs": 90,
+      "chase": {
+        "min_greyscale_range": 195,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 8.698,
+        "mean_abs_difference_max": 13.507,
+        "largest_change_at_s": 9.916666666666666,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood": {
+        "min_greyscale_range": 218,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 6.083,
+        "mean_abs_difference_max": 8.404,
+        "largest_change_at_s": 8
+      },
+      "speed_mps": [
+        5.601,
+        2.994
+      ],
+      "first_sample_with_braking_cue_s": 12.166666666666666,
+      "first_sample_with_pedestrian_cue_s": 8.583333333333334,
+      "collisions": 0,
+      "samples": [
+        {
+          "t": 6.5,
+          "x": -756.0351281781863,
+          "y": 2.2456409246202753,
+          "psi": 3.112255826324302,
+          "v": 5.600531539405938,
+          "ax": -0.0051430652902759375,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.1554132095077,
+            "y": -6.228998634650597,
+            "range": 51.81798005850007,
+            "crossing": null
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7,
+          "x": -758.8338400864528,
+          "y": 2.327769815185343,
+          "psi": 3.112255826324302,
+          "v": 5.599507308803928,
+          "ax": -0.0002454095491940844,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -807.0087640677618,
+            "y": -5.665609026565973,
+            "range": 48.833568433124555,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 7.5,
+          "x": -761.6324133839144,
+          "y": 2.4098946381821817,
+          "psi": 3.112255826324302,
+          "v": 5.59966380296657,
+          "ax": 0.0005150768045532746,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.987053512154,
+            "y": -4.925776915190444,
+            "range": 45.94404703877412,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8,
+          "x": -764.4310978790887,
+          "y": 2.4920227243033035,
+          "psi": 3.112255826324302,
+          "v": 5.599878551708085,
+          "ax": 0.00031231090369992126,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9653429565462,
+            "y": -4.185944803814915,
+            "range": 43.05528137889497,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8.5,
+          "x": -767.2298606053685,
+          "y": 2.5741531061354785,
+          "psi": 3.112255826324302,
+          "v": 5.599976096798664,
+          "ax": 0.00010557623923744708,
+          "choice": "keep_lane_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": false,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9436324009384,
+            "y": -3.4461126924393963,
+            "range": 40.16749021928181,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9,
+          "x": -770.0010327774556,
+          "y": 2.655473836356419,
+          "psi": 3.112255826324302,
+          "v": 5.4432394401302995,
+          "ax": -0.4680684369034248,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9219218453306,
+            "y": -2.7062805810638717,
+            "range": 37.30818221241901,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9.5,
+          "x": -772.670025773284,
+          "y": 2.733796093472577,
+          "psi": 3.112255826324302,
+          "v": 5.251369926491058,
+          "ax": -0.27539379290129323,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9002112897228,
+            "y": -1.9664484696883426,
+            "range": 34.55138057217602,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10,
+          "x": -775.2698091613626,
+          "y": 2.8100873775957025,
+          "psi": 3.1122558263242963,
+          "v": 5.166038077291723,
+          "ax": -0.09134501666454345,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.878500734115,
+            "y": -1.2266163583128136,
+            "range": 31.865410086689486,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10.5,
+          "x": -777.8446806627029,
+          "y": 2.8856476162640994,
+          "psi": 3.1122558263242945,
+          "v": 5.143645850529944,
+          "ax": -0.01513481308847291,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8567901785073,
+            "y": -0.4867842469372836,
+            "range": 29.207461293802332,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11,
+          "x": -780.4146803246042,
+          "y": 2.961064889603728,
+          "psi": 3.1122558263242945,
+          "v": 5.142185092563367,
+          "ax": 0.0032622099732579524,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8350796228997,
+            "y": 0.2530478644382497,
+            "range": 26.55881878566813,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11.5,
+          "x": -782.9851631658535,
+          "y": 3.036496341960368,
+          "psi": 3.1122558263242945,
+          "v": 5.144213405478188,
+          "ax": 0.0036920392880973414,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8133690672936,
+            "y": 0.9928799758137848,
+            "range": 23.91568030254227,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12,
+          "x": -785.5565248100149,
+          "y": 3.11195358300502,
+          "psi": 3.1122558263242945,
+          "v": 5.1455056447052945,
+          "ax": 0.001604874598491359,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7916585116875,
+            "y": 1.7327120871893205,
+            "range": 21.27987806430502,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.5,
+          "x": -787.9977695645459,
+          "y": 3.1835925118619985,
+          "psi": 3.1122558263242945,
+          "v": 4.405505007902983,
+          "ax": -2.205307800468475,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7699479560814,
+            "y": 2.4725441985648517,
+            "range": 18.785640028156454,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13,
+          "x": -789.9563427666876,
+          "y": 3.2410673250813544,
+          "psi": 3.1122558263242945,
+          "v": 3.4984312787495693,
+          "ax": -1.3023081722895578,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7482374004753,
+            "y": 3.212376309940381,
+            "range": 16.791919144832082,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 13.5,
+          "x": -791.5876509786011,
+          "y": 3.2889384665226875,
+          "psi": 3.1122558263242945,
+          "v": 3.0948472943855485,
+          "ax": -0.43211145591821376,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7265268448692,
+            "y": 3.95220842131591,
+            "range": 15.153398613090278,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        }
+      ]
+    },
+    "turn-dry.mp4": {
+      "drive": "turn",
+      "weather": "dry",
+      "time": "afternoon",
+      "multi_draw": true,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        7.0,
+        13.0
+      ],
+      "sha256": "cf4ae9241e138d0f3dfcdee843da0bca271628ed10cadb064e3ed43236d92380",
+      "pairs": 72,
+      "chase": {
+        "min_greyscale_range": 226,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 12.412,
+        "mean_abs_difference_max": 23.088,
+        "largest_change_at_s": 10,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood": {
+        "min_greyscale_range": 228,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 9.666,
+        "mean_abs_difference_max": 15.657,
+        "largest_change_at_s": 9.333333333333334
+      },
+      "speed_mps": [
+        1.64,
+        9.294
+      ],
+      "first_sample_with_braking_cue_s": 8.75,
+      "first_sample_with_pedestrian_cue_s": null,
+      "collisions": 0
+    },
+    "fallback-rain.mp4": {
+      "drive": "crossing",
+      "weather": "rain",
+      "time": "night",
+      "multi_draw": false,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        8.0,
+        13.0
+      ],
+      "sha256": "9c792cea8326abe17bccda97a624168c80f4dab2f95dcf787b154e07e001ec40",
+      "pairs": 60,
+      "chase_camera_comparison": {
+        "exact_positions": 56,
+        "max_separation_m": 3.1086244689504383e-15
+      },
+      "chase": {
+        "min_greyscale_range": 191,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 3.809,
+        "mean_abs_difference_max": 6.524,
+        "largest_change_at_s": 11.583333333333334,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood_camera_comparison": {
+        "exact_positions": 60,
+        "max_separation_m": 0.0
+      },
+      "hood": {
+        "min_greyscale_range": 209,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 4.777,
+        "mean_abs_difference_max": 15.464,
+        "largest_change_at_s": 11.916666666666666
+      },
+      "speed_mps": [
+        7.37,
+        2.224
+      ],
+      "first_sample_with_braking_cue_s": 9.333333333333334,
+      "first_sample_with_pedestrian_cue_s": 8,
+      "collisions": 0,
+      "exact_driving_state_matches": 60,
+      "samples": [
+        {
+          "t": 8,
+          "x": -777.975997994574,
+          "y": 2.889501155725211,
+          "psi": 3.1122558263242994,
+          "v": 7.370344891447466,
+          "ax": -0.2601047931500575,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9653429565462,
+            "y": -4.185944803814915,
+            "range": 29.840309261979847,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 8.5,
+          "x": -781.6388143844749,
+          "y": 2.9969874052236283,
+          "psi": 3.1122558263242994,
+          "v": 7.302901710522894,
+          "ax": -0.05253938997033541,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9436324009384,
+            "y": -3.4461126924393963,
+            "range": 26.11220698667276,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9,
+          "x": -785.2849286623616,
+          "y": 3.1039835271295075,
+          "psi": 3.1122558263242994,
+          "v": 7.281553206067477,
+          "ax": -0.1562224928443233,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9219218453306,
+            "y": -2.7062805810638717,
+            "range": 22.403540858685904,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 9.5,
+          "x": -788.8724021686586,
+          "y": 3.2092588211436976,
+          "psi": 3.1122558263242994,
+          "v": 7.00230299185638,
+          "ax": -0.9472689075745043,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.9002112897228,
+            "y": -1.9664484696883426,
+            "range": 18.75606162460284,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10,
+          "x": -792.1820183543296,
+          "y": 3.306380323618642,
+          "psi": 3.1122558263242994,
+          "v": 5.859604042067023,
+          "ax": -4.846246053503913,
+          "choice": "keep_lane_stop",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.878500734115,
+            "y": -1.2266163583128136,
+            "range": 15.379683132553383,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 10.5,
+          "x": -794.4908963557774,
+          "y": 3.3741349174905286,
+          "psi": 3.1122558263242994,
+          "v": 3.5733244817823113,
+          "ax": -2.559780050209052,
+          "choice": "keep_lane_slow",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8567901785073,
+            "y": -0.4867842469372836,
+            "range": 12.954614113483819,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11,
+          "x": -795.8900983599215,
+          "y": 3.4151948450726994,
+          "psi": 3.1122558263243,
+          "v": 1.92084102213213,
+          "ax": -3.210649832539512,
+          "choice": "stop_for_pedestrian",
+          "brake": 1,
+          "braking": true,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8350796228997,
+            "y": 0.2530478644382497,
+            "range": 11.3926199082599,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 11.5,
+          "x": -796.715833786247,
+          "y": 3.4347938791775587,
+          "psi": -3.139323272143036,
+          "v": 1.6062215865727403,
+          "ax": 0.011711833123956983,
+          "choice": "left_1_hold",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.8133690672936,
+            "y": 0.9928799758137848,
+            "range": 10.388607330312468,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12,
+          "x": -797.543963981336,
+          "y": 3.4080744848639974,
+          "psi": -3.1028266364180626,
+          "v": 1.8764761631902331,
+          "ax": 1.3252445333311942,
+          "choice": "keep_lane_stop",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7916585116875,
+            "y": 1.7327120871893205,
+            "range": 9.398228199519071,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        },
+        {
+          "t": 12.5,
+          "x": -798.4622588024768,
+          "y": 3.387801839013337,
+          "psi": -3.1356973731973237,
+          "v": 1.832480440975877,
+          "ax": 0.7764204741108538,
+          "choice": "stop_for_pedestrian",
+          "brake": 0,
+          "braking": false,
+          "pedestrianAhead": true,
+          "pedestrian": {
+            "id": "ped_7",
+            "x": -806.7699479560814,
+            "y": 2.4725441985648517,
+            "range": 8.357954033214096,
+            "crossing": "x8523090445"
+          },
+          "collisions": 0
+        }
+      ]
+    },
+    "fallback-turn.mp4": {
+      "drive": "turn",
+      "weather": "dry",
+      "time": "afternoon",
+      "multi_draw": false,
+      "quality": "high",
+      "viewport": [
+        640,
+        400
+      ],
+      "touch": false,
+      "browser": "159.0.8154.6",
+      "continuous": true,
+      "fps": 12,
+      "clip": [
+        8.0,
+        12.0
+      ],
+      "sha256": "99c9df081e14a18900a0cf80481ecb34ea7152d8ed5589f6477b8278a538d4f7",
+      "pairs": 48,
+      "chase_camera_comparison": {
+        "exact_positions": 48,
+        "max_separation_m": 0.0
+      },
+      "chase": {
+        "min_greyscale_range": 230,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 15.57,
+        "mean_abs_difference_max": 23.102,
+        "largest_change_at_s": 10,
+        "min_arm": 1,
+        "max_arm_step": 0
+      },
+      "hood_camera_comparison": {
+        "exact_positions": 48,
+        "max_separation_m": 0.0
+      },
+      "hood": {
+        "min_greyscale_range": 227,
+        "frames_equal_to_previous": 0,
+        "mean_abs_difference_p50": 12.022,
+        "mean_abs_difference_max": 15.649,
+        "largest_change_at_s": 9.333333333333334
+      },
+      "speed_mps": [
+        4.144,
+        6.802
+      ],
+      "first_sample_with_braking_cue_s": 8.75,
+      "first_sample_with_pedestrian_cue_s": null,
+      "collisions": 0,
+      "exact_driving_state_matches": 48
+    }
+  }
+}

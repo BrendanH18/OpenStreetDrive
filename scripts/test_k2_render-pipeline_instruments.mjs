@@ -97,12 +97,19 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
   const view = { scene };
-  const stats = new FrameStats({ info }, { view, every: 500, memoryEvery: 2000 });
-  assert.deepEqual(view.passDraws, {}, "the view starts counting its passes");
+  const { FramePasses } = await import("../static/js/render/frame-passes.js");
+  const renderer = { info, shadowMap: { render() {} } };
+  const stats = new FrameStats(renderer, { view, every: 500, memoryEvery: 2000 });
+  let frameId = 0;
   const frame = (now, calls, mirror = 0) => {
     stats.begin();
-    info.render.calls += calls;
-    view.passDraws.mirror = mirror;
+    const passes = new FramePasses(renderer, ++frameId);
+    info.render.calls += mirror;
+    passes.end("reflection");
+    info.render.calls += calls - mirror;
+    passes.end("main");
+    view.lastFrame = passes.result();
+    passes.restore();
     return stats.end(now);
   };
   frame(0, 100);
@@ -119,7 +126,7 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.equal(lines[1], "300 draws  0.00 M tris", "at the budget, not over it");
   assert.match(lines[2], /^p95 80\.0 ms {2}worst 400\.0 ms {2}2 hitches$/);
   assert.match(lines[3], /^render CPU \d+\.\d ms$/, "no GPU timer or long-task support here");
-  assert.equal(lines[4], "mirror 80  view 220 draws");
+  assert.equal(lines[4], `#${frameId}  mirror 80  main 220 draws`);
   assert.match(lines[5], /^GPU 0 MB {2}12 geo {2}7 tex {2}3 prog$/);
   assert.equal(stats.memory.geometries, 1, "the estimate counts the scene's geometries");
   const snap = stats.snapshot();
@@ -144,7 +151,7 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.ok(stats.memoryAt === sampled || stats.memoryAt - sampled >= 2000);
   assert.ok(!stats.el.textContent.includes("mirror"), "no mirror line in a dry frame");
   stats.dispose();
-  assert.equal("passDraws" in view, false);
+  assert.equal("frameStats" in view, false);
   // The GPU timer: one query at a time, results as they arrive, disjoint samples dropped.
   const queries = [];
   let available = false,
@@ -165,51 +172,84 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   timer.begin();
   timer.end();
   assert.equal(timer.take(), null, "the result is not back yet");
+  const run = [];
   timer.begin();
-  timer.end();
+  timer.end(run);
   assert.equal(queries.length, 2, "a new query while the last waits");
   available = true;
-  timer.end();
+  timer.end(run);
+  assert.deepEqual(run, [4], "ignore a query issued before the timed drive");
   assert.equal(timer.take(), 4, "4 ms, each query read once");
   assert.equal(
     queries.every((q) => q.deleted),
     true,
   );
-  disjoint = true;
+  available = false;
   timer.begin();
-  timer.end();
+  timer.end(run);
+  timer.begin();
+  timer.end(run);
+  available = true;
+  disjoint = true;
+  gl.getParameter = () => {
+    const value = disjoint;
+    disjoint = false;
+    return value;
+  };
+  timer.begin();
+  timer.end(run);
+  assert.ok(
+    queries.every((q) => q.deleted),
+    "a clock change drops every outstanding query",
+  );
+  assert.deepEqual(run, [4], "a disjoint sample stays out of the timed drive");
   assert.equal(timer.take(), null, "a disjoint clock's sample is dropped");
   assert.equal(new GPUTimer(null).ext, null);
   assert.equal(info.autoReset, true);
-  // With a renderer's shadow maps and Ultra's prepass: each pass's share, the rest as the view's.
-  const shadowInfo = {
-    autoReset: true,
-    render: { calls: 0, triangles: 0 },
-    reset() {
-      this.render.calls = 0;
-    },
+  // Ultra on wet roads: the shadow pass nests inside the mirror, with draws on both sides.
+  const add = (calls) => {
+    info.render.calls += calls;
+    info.render.triangles += 100 * calls;
   };
-  const shadowMap = {
-    render() {
-      shadowInfo.render.calls += 40;
-    },
+  const cascades = [{ shadow: {} }, { shadow: {} }, { shadow: {} }];
+  const renderShadows = () => {
+    add(40);
+    cascades[0].shadow.needsUpdate = false;
+    cascades[2].shadow.needsUpdate = false;
   };
-  const ultraView = { scene: new THREE.Scene(), post: { prepassDraws: 70 } };
-  const shadowed = new FrameStats({ info: shadowInfo, shadowMap }, { view: ultraView });
+  renderer.shadowMap.render = renderShadows;
+  const shadowed = new FrameStats(renderer, { view });
   const ultraFrame = (now) => {
     shadowed.begin();
-    shadowInfo.render.calls += 10;
-    shadowMap.render();
-    shadowInfo.render.calls += 200;
+    for (const light of cascades) light.shadow.needsUpdate = true;
+    const counts = new FramePasses(renderer, ++frameId, cascades);
+    add(10);
+    renderer.shadowMap.render();
+    add(20);
+    counts.end("reflection");
+    add(70);
+    counts.end("prepass");
+    add(132);
+    counts.end("main");
+    add(8);
+    counts.end("post");
+    view.lastFrame = counts.result();
+    counts.restore();
+    assert.equal(renderer.shadowMap.render, renderShadows);
     return shadowed.end(now);
   };
   ultraFrame(0);
   const ultra = ultraFrame(600).split("\n");
-  assert.equal(ultra[4], "shadow 40  prepass 70  view 140 draws");
-  assert.equal(shadowed.snapshot().shadow_draws, 40);
-  const wrapped = shadowMap.render;
+  assert.equal(ultra[4], `#${frameId}  shadow 40  mirror 30  prepass 70  main 132  post 8 draws`);
+  const record = shadowed.snapshot();
+  assert.equal(record.frame_id, frameId);
+  assert.equal(record.cascade_mask, 5, "an update left pending never ran");
+  assert.equal(record.mirror_triangles, 3000);
+  assert.equal(record.shadow_draws, 40);
+  assert.equal(record.draw_calls, 280);
+  assert.equal(record.triangles, 28000);
+  assert.match(shadowed.toCSV(), /frame_id,cascade_mask,main_draws,main_triangles/);
   shadowed.dispose();
-  assert.notEqual(shadowMap.render, wrapped, "the shadow map's own render comes back");
   globalThis.document.createElement = realCreate;
 }
 
@@ -217,7 +257,7 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
 // and unnamed objects are labelled by shape, material and the names around them.
 {
   globalThis.window = globalThis;
-  const { profileDrawCalls } = await import("../static/tests/render-profile.js");
+  const { profileDrawCalls, profileRendering } = await import("../static/tests/render-profile.js");
   const scene = new THREE.Scene();
   const cascades = [0, 1, 2].map(() => {
     const light = new THREE.DirectionalLight();
@@ -294,6 +334,73 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
     labels.join(" | "),
   );
   assert.ok(breakdown.roots.some((r) => r.root.endsWith("Group: Sign posts") && r.draws === 8));
+
+  // Eight frames of the cascade schedule. A ninth draw for labels would
+  // incorrectly report a different shadow count than the measured frame.
+  const { FramePasses } = await import("../static/js/render/frame-passes.js");
+  const world = { paused: false };
+  const original = renderer.renderBufferDirect;
+  info.autoReset = true;
+  info.reset = () => {
+    info.render.calls = info.render.triangles = 0;
+  };
+  view.canvas = { width: 480, height: 300 };
+  view.frameId = 0;
+  view.cascades = cascades;
+  const renderShadows = () => {
+    for (const light of cascades) {
+      if (light.shadow.needsUpdate) draw(light.shadow.camera, shadowRT, posts);
+      light.shadow.needsUpdate = false;
+    }
+  };
+  renderer.shadowMap = { render: renderShadows };
+  view.render = () => {
+    const id = ++view.frameId;
+    cascades.forEach((light, i) => {
+      light.shadow.needsUpdate = id % 2 ** i === 0;
+    });
+    const counts = new FramePasses(renderer, id, cascades);
+    try {
+      renderer.shadowMap.render();
+      draw(camera, mirrorRT, posts);
+      counts.end("reflection");
+      draw(camera, sceneRT, posts);
+      counts.end("main");
+      view.lastFrame = counts.result();
+    } finally {
+      counts.restore();
+    }
+  };
+  const profile = profileRendering({ world, view }, { frames: 8, warmup: 4, top: 10, subtree: "Sign posts" });
+  assert.equal(view.frameId, 12);
+  assert.deepEqual(
+    profile.samples.map((s) => s.cascade_mask),
+    [1, 3, 1, 7, 1, 3, 1, 7],
+  );
+  assert.deepEqual(profile.draw_calls_range, [3, 5]);
+  assert.equal(profile.draw_calls_mean, 3.75);
+  assert.deepEqual(profile.triangles_range, [36, 60]);
+  assert.equal(profile.triangles_mean, 45);
+  assert.equal(profile.subtree_triangles_mean, 45);
+  assert.equal(profile.samples[3].subtree.passes.shadow.triangles, 36);
+  assert.equal(profile.subtree_draws_mean, 3.75);
+  assert.equal(view.lastFrame.subtree, undefined);
+  assert.throws(
+    () => profileRendering({ world, view }, { frames: 1, warmup: 0, subtree: "absent" }),
+    /No scene object/,
+  );
+  assert.equal(profile.frame_id, profile.breakdown.frame_id);
+  assert.equal(profile.draw_calls, profile.breakdown.draw_calls);
+  assert.equal(profile.triangles, profile.breakdown.triangles);
+  assert.equal(profile.breakdown.passes.shadow.draws, 3);
+  assert.equal(profile.cpu_ms.frames, 7);
+  renderer.shadowMap.render = () => {
+    throw new Error("render aborted");
+  };
+  assert.throws(() => profileRendering({ world, view }, { frames: 1, warmup: 0, top: 1 }), /render aborted/);
+  assert.equal(renderer.renderBufferDirect, original);
+  assert.equal(info.autoReset, true);
+  assert.equal(world.paused, false);
 }
 
 // 4. The startup precompile: resolves true once compiled, false on a timeout or without compileAsync.

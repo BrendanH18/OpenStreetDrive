@@ -939,13 +939,13 @@ traffic, parked cars and people itself; `main.js` calls it and neither names a f
 |---|---|
 | `scenery: { order, build(map) }` | Scenery of the map alone, added before the World exists (bus stops, tracks). |
 | `mount: { order, run({ view, scene, world, map }), frame?, signals? }` | Its scene objects for this World. `run` returns null while the feature is off, or what it mounted, which is kept under the record's key for its notices to read. `frame(mounted, { view, world, fleet, people, camera, dt, lightsOn })` runs once a frame and `signals(mounted)` as the signal lamps change. |
-| `vehicles: { [kind]: { create, sync, roadEffects?, onRails?, minimap? } }` | The mesh and animator of a kind of traffic, and how the minimap marks it (`"emergency"` or `"transit"`). |
+| `vehicles: { [kind]: { create, sync, roadEffects?, onRails?, minimap? } }` | The mesh and animator of a kind of traffic. `sync(mesh, pose, dt, t, lightsOn, replay)` gets the recorded pose and replay time during review, including at the final checkpoint. The minimap can mark the kind (`"emergency"` or `"transit"`). |
 | `traffic: { order, list(world), after?, minimap? }` | Road users it keeps outside the fleet, drawn and interpolated as traffic, in replays too. |
 | `parked: { order, flag?, create?, sync? }` | A parked car with `car[flag]` set gets a mesh of its own instead of a place in the batch; `sync` animates the feature's own each frame. |
 | `car: { order, pose?, effect? }` | Ordinary cars in traffic: fields added to the pose they are drawn from, and an effect after they are drawn (a tailgater's flash). |
 | `ego: { order, pose }` | Fields added to the pose the driven car is drawn from. |
 | `roadEffect: { order, run(world, mesh, pose, dt, { onRails }) }` | What the road does to a vehicle's mesh (a hump's lift, a pothole's jolt). |
-| `person: { order, mount, sync }` | Something a person carries (a crossing guard's sign). |
+| `person: { order, mount(mesh, person), sync(mesh, person, world, t) }` | Something a person carries. The crossing guard's sign uses the current post's road heading and phase time. The interpolated clock `t` lets the hand follow the sign between replay checkpoints. |
 | `transientPeople: [prefix]` | Ids of people who come and go, whose meshes are retired once they leave. |
 
 `order` places a declaration among the other features' and is unique within a field, as a notice's is.

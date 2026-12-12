@@ -23,6 +23,7 @@ export const CITY_STYLES = {
     accent: "#c29be2",
     houses: [0xb7aea7, 0xb99583, 0xd7cbbd, 0x9b9390],
     skyline: "terraces",
+    frontage: "paired",
     stopText: "ARRÊT", // Québec's stop signs
   },
   calgary: { city: "Calgary", accent: "#dc927d", houses: [0xc6b89e, 0xd5cbbb, 0xb6aca3, 0xc9a18a], skyline: "towers" },
@@ -46,6 +47,7 @@ export const CITY_STYLES = {
     accent: "#d6c26f",
     houses: [0xa8775f, 0xc8b79a, 0x9a6a58, 0xd7cdb8],
     skyline: "prairie",
+    frontage: "masonry",
   },
   edmonton: {
     city: "Edmonton",

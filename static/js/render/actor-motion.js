@@ -9,11 +9,11 @@ export function advanceRotation(angle, speed, dt, radius) {
   return (angle + (speed * dt) / radius) % TAU;
 }
 
-export function rollWheels(actor, vehicle, dt, radius) {
+export function rollWheels(actor, vehicle, dt, radius, angle = vehicle.delta) {
   actor.spin = advanceRotation(actor.spin, vehicle.v, dt, radius);
   for (const { wheel, pivot, steer } of actor.wheels) {
     wheel.rotation.z = -actor.spin;
-    pivot.rotation.y = steer && Number.isFinite(vehicle.delta) ? vehicle.delta : 0;
+    pivot.rotation.y = steer && Number.isFinite(angle) ? angle : 0;
   }
 }
 
@@ -75,22 +75,34 @@ export function followAnimation(current, target, dt, rate) {
   return current + (target - current) * Math.min(1, animationTime(dt) * rate);
 }
 
-export function readBrakeLevel(actor, speed, dt, threshold = 0.6) {
+const BRAKE_THRESHOLD = 0.6;
+const stopped = (speed) => Math.abs(speed) < 0.15;
+
+// Speed is held between replay checkpoints. Differencing it at display
+// rate gives a flash at each checkpoint, and no light at all after a seek.
+// Use the saved longitudinal acceleration, including when reversing.
+export function vehicleBrakeLevel(actor, { v, ax }, dt, replay, threshold = BRAKE_THRESHOLD) {
+  if (!replay || !Number.isFinite(v)) return readBrakeLevel(actor, v, dt, threshold);
+  actor.prevV = v;
+  actor.brakeLevel = Number(stopped(v) || -Math.sign(v) * ax > threshold);
+  return actor.brakeLevel;
+}
+
+export function readBrakeLevel(actor, speed, dt, threshold = BRAKE_THRESHOLD) {
   if (!Number.isFinite(speed)) return actor.brakeLevel;
-  const stopped = Math.abs(speed) < 0.15;
   if (actor.prevV == null) {
     actor.prevV = speed;
-    actor.brakeLevel = Number(stopped);
+    actor.brakeLevel = Number(stopped(speed));
   } else if (animationTime(dt)) {
     const slowing = (Math.abs(actor.prevV) - Math.abs(speed)) / dt > threshold;
-    actor.brakeLevel = followAnimation(actor.brakeLevel, Number(stopped || slowing), dt, 12);
+    actor.brakeLevel = followAnimation(actor.brakeLevel, Number(stopped(speed) || slowing), dt, 12);
     actor.prevV = speed;
   }
   return actor.brakeLevel;
 }
 
-export function syncBrakeMaterial(actor, speed, dt, lightsOn, threshold) {
-  const level = readBrakeLevel(actor, speed, dt, threshold);
+export function syncBrakeMaterial(actor, vehicle, dt, lightsOn, replay, threshold) {
+  const level = vehicleBrakeLevel(actor, vehicle, dt, replay, threshold);
   actor.brake.emissiveIntensity = 0.3 + lightsOn * 1.5 + level * (2.2 + lightsOn * 2);
 }
 

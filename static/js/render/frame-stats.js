@@ -4,7 +4,7 @@
 // where the browser offers timer queries, long main-thread tasks where reported, and the whole frame's
 // draw calls and triangles (flagged over DRAW_BUDGET), shadows, the wet-road mirror and post-processing
 // included. Given the view, it also shows the draws
-// of the mirror pass apart from the rest, and every few seconds the GPU memory the scene holds
+// of each pass separately and every few seconds the GPU memory the scene holds
 // (gpu-memory.js), the renderer's geometry, texture and shader-program counts, and the page's
 // JavaScript heap where the browser reports it. Three resets its counters at every render call
 // (post-processing makes several a frame), so the readout takes over the reset: begin() before the
@@ -49,9 +49,9 @@ const CSV_FIELDS = [
   "cpu_ms",
   "gpu_ms",
   "resolution_scale",
-  "mirror_draws",
-  "shadow_draws",
-  "prepass_draws",
+  "frame_id",
+  "cascade_mask",
+  ...["main", "mirror", "shadow", "prepass", "post"].flatMap((pass) => [`${pass}_draws`, `${pass}_triangles`]),
   "gpu_memory_bytes",
   "heap_bytes",
 ];
@@ -94,23 +94,34 @@ export class GPUTimer {
     this.samples = [];
   }
 
-  begin() {
-    if (!this.ext || this.active || this.pending.length > 2) return;
+  begin(limit = 3) {
+    if (!this.ext || this.active || this.pending.length >= limit) return;
     this.active = this.gl.createQuery();
     this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, this.active);
   }
 
-  end() {
+  end(runSamples = null, closing = false) {
     const { gl, ext } = this;
     if (!ext) return;
     if (this.active) {
       gl.endQuery(ext.TIME_ELAPSED_EXT);
-      this.pending.push(this.active);
+      this.pending.push({ query: this.active, runSamples: closing ? null : runSamples });
       this.active = null;
     }
-    while (this.pending.length && gl.getQueryParameter(this.pending[0], gl.QUERY_RESULT_AVAILABLE)) {
-      const query = this.pending.shift();
-      if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) this.samples.push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
+    while (this.pending.length && gl.getQueryParameter(this.pending[0].query, gl.QUERY_RESULT_AVAILABLE)) {
+      // Reading the disjoint flag clears it. A clock change can affect *all*
+      // the outstanding queries, including ones that haven't returned yet.
+      if (gl.getParameter(ext.GPU_DISJOINT_EXT)) {
+        for (const { query } of this.pending) gl.deleteQuery(query);
+        this.pending.length = 0;
+        break;
+      }
+      const entry = this.pending.shift();
+      const { query } = entry;
+      const ms = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6;
+      this.samples.push(ms);
+      // A result issued before the measured drive can arrive several frames into it.
+      if (runSamples && entry.runSamples === runSamples) runSamples.push(ms);
       gl.deleteQuery(query);
     }
   }
@@ -123,18 +134,63 @@ export class GPUTimer {
     return mean;
   }
 
-  dispose() {
-    for (const query of [...this.pending, this.active].filter(Boolean)) this.gl.deleteQuery(query);
-    this.pending.length = 0;
+  discardActive() {
+    if (!this.active) return;
+    this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+    this.gl.deleteQuery(this.active);
     this.active = null;
+  }
+
+  dispose() {
+    this.discardActive();
+    for (const { query } of this.pending) this.gl.deleteQuery(query);
+    this.pending.length = 0;
   }
 }
 
 // The p-th percentile (0 to 1) of a list of frame times.
 export function percentile(times, p) {
   if (!times.length) return 0;
-  const sorted = [...times].sort((a, b) => a - b);
+  return ranked(
+    [...times].sort((a, b) => a - b),
+    p,
+  );
+}
+
+function ranked(sorted, p) {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+}
+
+// The rolling readout has only a minute of half-second windows. For a timed drive
+// keep the actual intervals, including visible stalls longer than PAUSE_MS. Sort
+// once, after the last frame, so the measurement doesn't time its own analysis.
+function driveSummary(times, elapsed, simulated, cpu, gpu) {
+  const mean = (list) => list.reduce((sum, ms) => sum + ms, 0) / list.length;
+  const median = (list) => {
+    const middle = Math.floor(list.length / 2);
+    return list.length % 2 ? list[middle] : (list[middle - 1] + list[middle]) / 2;
+  };
+  for (const list of [times, cpu, gpu]) list.sort((a, b) => a - b);
+  return {
+    intervals: times.length,
+    elapsed_s: elapsed,
+    simulated_s: simulated,
+    sim_per_wall: simulated / elapsed,
+    fps: times.length / elapsed,
+    median_ms: median(times),
+    p95_ms: ranked(times, 0.95),
+    p99_ms: ranked(times, 0.99),
+    worst_ms: times.at(-1),
+    stalls_over_50_ms: times.filter((ms) => ms > HITCH_MS).length,
+    gaps_at_least_1s: times.filter((ms) => ms >= PAUSE_MS).length,
+    render_cpu_ms: mean(cpu),
+    render_cpu_p95_ms: ranked(cpu, 0.95),
+    gpu_samples: gpu.length,
+    gpu_coverage: gpu.length / times.length,
+    gpu_ms: gpu.length ? mean(gpu) : null,
+    gpu_median_ms: gpu.length ? median(gpu) : null,
+    gpu_p95_ms: gpu.length ? ranked(gpu, 0.95) : null,
+  };
 }
 
 export class FrameStats {
@@ -204,41 +260,26 @@ export class FrameStats {
     parent.append(this.el);
     this.autoReset = this.info.autoReset;
     this.info.autoReset = false;
-    if (view) {
-      view.passDraws = {};
-      // (the readout is reachable from the view: `__jev.view.frameStats.toCSV()` in the console)
-      view.frameStats = this;
-    }
-    // The shadow maps' share: Three renders them inside the frame's scene passes, so count around them.
-    this.shadowDraws = null;
-    const shadowMap = renderer.shadowMap;
-    if (view && typeof shadowMap?.render === "function") {
-      const original = shadowMap.render;
-      this.shadowDraws = 0;
-      shadowMap.render = (...args) => {
-        const before = this.info.render.calls;
-        try {
-          return original.apply(shadowMap, args);
-        } finally {
-          this.shadowDraws += this.info.render.calls - before;
-        }
-      };
-      this.unwrapShadows = () => {
-        shadowMap.render = original;
-      };
-    }
+    // The readout is reachable from the view: __jev.view.frameStats.toCSV().
+    if (view) view.frameStats = this;
   }
 
   begin() {
     this.info.reset();
-    if (this.shadowDraws !== null) this.shadowDraws = 0;
-    this.gpu.begin();
+    if (this.view) this.view.lastFrame = null;
+    this.gpu.begin(this.measurement ? 8 : 3);
     this.renderStart = performance.now();
   }
 
+  discardFrame() {
+    this.measurement?.interrupt("render failed");
+    this.gpu.discardActive();
+  }
+
   // The scene's GPU memory and the renderer's resource counts, refreshed every `memoryEvery` ms.
-  sampleMemory(now) {
-    if (!this.view || now - this.memoryAt < this.memoryEvery) return this.memory;
+  sampleMemory(now, force = false) {
+    // Avoid adding a periodic scene traversal to the intervals we're measuring.
+    if (!this.view || (!force && (this.measurement || now - this.memoryAt < this.memoryEvery))) return this.memory;
     this.memoryAt = now;
     const estimate = estimateGPUMemory(this.view.scene, { targets: viewTargets(this.view) });
     const heap = globalThis.performance?.memory?.usedJSHeapSize;
@@ -251,9 +292,15 @@ export class FrameStats {
   }
 
   // `now` in milliseconds (the frame loop's timestamp). Returns the text shown, when it changes.
-  end(now) {
-    this.renderTimes.push(performance.now() - this.renderStart);
-    this.gpu.end();
+  end(now, simSeconds, weather, hour) {
+    const cpuMs = performance.now() - this.renderStart;
+    this.renderTimes.push(cpuMs);
+    // Each interval starts with the work of the frame at its left endpoint.
+    // The last frame may deliver pending queries but its own draw is outside.
+    const run = this.measurement;
+    const closing = run && now >= run.until;
+    this.gpu.end(run?.gpu, closing);
+    run?.frame(now, simSeconds, weather, hour, cpuMs, closing);
     this.calls = this.info.render.calls;
     this.triangles = this.info.render.triangles;
     if (this.since === null) {
@@ -294,24 +341,25 @@ export class FrameStats {
       `p95 ${percentile(this.times, 0.95).toFixed(1)} ms  worst ${Math.max(...this.times).toFixed(1)} ms  ${this.hitches} hitches`,
       `render ${timing.join("  ")}`,
     ];
-    const passes = this.view?.passDraws;
-    const mirror = passes && Number.isFinite(passes.mirror) ? passes.mirror : 0,
-      prepass = this.view?.post?.prepassDraws ?? 0;
-    if (mirror > 0 || this.shadowDraws !== null || prepass > 0) {
+    const frame = this.view?.lastFrame;
+    const breakdown = {};
+    if (frame) {
       const parts = [];
-      if (mirror > 0) parts.push(`mirror ${mirror}`);
-      if (this.shadowDraws !== null) parts.push(`shadow ${this.shadowDraws}`);
-      if (prepass > 0) parts.push(`prepass ${prepass}`);
-      const rest = this.calls - mirror - (this.shadowDraws ?? 0) - prepass;
-      lines.push(`${parts.join("  ")}  view ${rest} draws`);
+      for (const [pass, counts] of Object.entries(frame.passes)) {
+        const name = pass === "reflection" ? "mirror" : pass;
+        breakdown[`${name}_draws`] = counts.draws;
+        breakdown[`${name}_triangles`] = counts.triangles;
+        if (counts.draws) parts.push(`${name} ${counts.draws}`);
+      }
+      lines.push(`#${frame.frame_id}  ${parts.join("  ")} draws`);
     }
     const memory = this.sampleMemory(now);
     const overMemory = !!memory && this.memoryBudgetMB !== null && megabytes(memory.total_bytes) > this.memoryBudgetMB;
-    // how many scenery chunks show their detailed mesh and how many their distant one
+    // Logical instances at their selected detail before camera culling.
     const detail = this.view?.lodReport?.() ?? null;
     if (detail?.chunks > 0)
       lines.push(
-        `scenery ${detail.near} near  ${detail.far} far${detail.detail_scale !== 1 ? `  detail x${detail.detail_scale}` : ""}`,
+        `scenery ${detail.near} near  ${detail.far} far${detail.levels ? `  levels ${detail.levels.join("/")}` : ""}${detail.detail_scale !== 1 ? `  detail x${detail.detail_scale}` : ""}`,
       );
     if (memory) {
       const { renderer } = memory;
@@ -339,11 +387,12 @@ export class FrameStats {
       gpu_ms: gpu,
       long_tasks: this.longTasks,
       resolution_scale: this.view?.resolutionScale ?? 1,
-      mirror_draws: passes?.mirror ?? null,
-      shadow_draws: this.shadowDraws,
-      prepass_draws: prepass,
+      frame_id: frame?.frame_id ?? null,
+      cascade_mask: frame?.cascade_mask ?? null,
+      ...breakdown,
       gpu_memory_bytes: memory?.total_bytes ?? null,
       over_memory_budget: overMemory,
+      lod_levels: detail?.levels ? Object.freeze([...detail.levels]) : null,
       lod_near: detail?.near ?? null,
       lod_far: detail?.far ?? null,
       heap_bytes: memory?.heap_bytes ?? null,
@@ -361,6 +410,83 @@ export class FrameStats {
   // The last refreshed window's numbers (null before the first refresh), as plain data.
   snapshot() {
     return this.last ? { ...this.last } : null;
+  }
+
+  // Visible, live driving only. Don't join timing samples across a pause, a tab
+  // switch or a resize. Hidden pages may stop sending animation frames altogether.
+  async measureDrive(seconds = 60) {
+    if (!(seconds > 0 && Number.isFinite(seconds))) throw new RangeError("Expected a positive duration in seconds");
+    if (this.measurement) throw new Error("A drive measurement is already running");
+    const canvas = this.renderer.domElement;
+    const page = canvas?.ownerDocument;
+    if (page?.hidden || this.gpu.gl?.isContextLost?.()) throw new Error("The driving view is unavailable");
+    const controller = new AbortController();
+    const { signal } = controller;
+    const quality = this.view?.qualityReport?.();
+    const width = canvas?.width,
+      height = canvas?.height;
+    const camera = this.view?.mode;
+    const memory = () => this.sampleMemory(performance.now(), true)?.total_bytes ?? null;
+    const startBytes = memory();
+    const longTasks = this.longTasks;
+    const times = [],
+      gpu = [],
+      cpu = [];
+    let start, startSim, previous, previousSim, startWeather, startHour, deadline;
+    try {
+      const result = await new Promise((resolve, reject) => {
+        const interrupt = (reason) => reject(new Error(`Drive measurement interrupted: ${reason}`));
+        // An occluded window can stop delivering frames without becoming hidden.
+        deadline = setTimeout(() => interrupt("no closing frame"), seconds * 1000 + 30_000);
+        page?.addEventListener("visibilitychange", () => interrupt("visibility changed"), { signal });
+        canvas?.addEventListener("webglcontextlost", () => interrupt("graphics lost"), { signal });
+        this.measurement = {
+          interrupt,
+          gpu,
+          until: Infinity,
+          frame: (now, t, weather, hour, cpuMs, closing) => {
+            if (!Number.isFinite(t)) return interrupt("simulation paused or not live");
+            if (!Number.isFinite(now) || now < previous || t < previousSim)
+              return interrupt("clock changed or went backwards");
+            if (canvas?.width !== width || canvas?.height !== height || this.view?.quality !== quality?.quality)
+              return interrupt("resolution or quality changed");
+            if (start == null) {
+              start = now;
+              startSim = t;
+              startWeather = weather;
+              startHour = hour;
+              this.measurement.until = now + seconds * 1000;
+            } else times.push(now - previous);
+            if (
+              camera !== this.view?.mode ||
+              startWeather !== weather ||
+              (this.view?.detailScale ?? 1) !== (quality?.detail_scale ?? 1)
+            )
+              return interrupt("camera, weather or detail changed");
+            previous = now;
+            previousSim = t;
+            if (closing) {
+              resolve({
+                width,
+                height,
+                quality,
+                camera,
+                weather,
+                start_hour: startHour,
+                end_hour: hour,
+                long_tasks: longTasks == null ? null : this.longTasks - longTasks,
+                ...driveSummary(times, (now - start) / 1000, t - startSim, cpu, gpu),
+              });
+            } else cpu.push(cpuMs);
+          },
+        };
+      });
+      return { ...result, start_gpu_memory_bytes: startBytes, end_gpu_memory_bytes: memory() };
+    } finally {
+      clearTimeout(deadline);
+      controller.abort();
+      this.measurement = null;
+    }
   }
 
   // The refreshed windows so far (the latest HISTORY of them), oldest first, as plain data.
@@ -391,14 +517,11 @@ export class FrameStats {
   }
 
   dispose() {
+    this.measurement?.interrupt("readout closed");
     this.info.autoReset = this.autoReset;
     this.gpu.dispose();
     this.observer?.disconnect();
-    this.unwrapShadows?.();
-    if (this.view) {
-      delete this.view.passDraws;
-      if (this.view.frameStats === this) delete this.view.frameStats;
-    }
+    if (this.view?.frameStats === this) delete this.view.frameStats;
     this.el.remove();
   }
 }

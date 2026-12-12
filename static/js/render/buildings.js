@@ -10,8 +10,10 @@
 // see; the styles share one atlas, so they add no draws.
 
 import * as THREE from "three";
+import { segmentHitsBox } from "../sim/crosswalk.js";
 import { snowable } from "./weather.js";
-import { GeoBuilder, hash01, planarUV } from "./geo.js";
+import { wetReflective } from "./reflection.js";
+import { IndexedGeoBuilder, hash01, planarUV } from "./geo.js";
 import {
   DETAIL_TILE,
   FACADE_STYLES,
@@ -19,12 +21,24 @@ import {
   facadeTextures,
   flatRoofSurface,
   flatRoofTexture,
+  concreteTexture,
   shingleSurface,
   shingleTexture,
-  grassTexture,
+  hedgeTexture,
   solarTexture,
 } from "./textures.js";
+import { masonryWindows, pairedEntrance } from "./frontage.js";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
+import { outskirtsOf } from "./surroundings.js";
+import {
+  streetHouses,
+  gardenWalk,
+  walkToSidewalk,
+  buildingSites,
+  reservedSites,
+  fringeObstacles,
+} from "./street-fronts.js";
+import { groundLayer, LAYER } from "./scene.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 
@@ -94,10 +108,7 @@ function wallMaterial(kind) {
       .replace("#include <uv_vertex>", "#include <uv_vertex>\nvFacade = aFacade;");
     // The driven car's real spots cast shadows on walls. Only traffic needs analytic beams here.
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        `#include <common>\n#define FACADE_SPOTLIGHTS\nuniform int nightEgoBeam;\n${NIGHT_LIGHT_PARS}`,
-      )
+      .replace("#include <common>", `#include <common>\n#define EGO_SPOTLIGHTS\n${NIGHT_LIGHT_PARS}`)
       .replace(
         "#include <lights_fragment_begin>",
         `${withoutPointLights(THREE.ShaderChunk.lights_fragment_begin)}\n${NIGHT_LIGHT_FRAGMENT}`,
@@ -361,21 +372,23 @@ function beaconMaterial() {
 class Chunk {
   constructor() {
     const facade = () => {
-      const b = new GeoBuilder({ colors: true, attributes: { aFacade: 1 } });
+      const b = new IndexedGeoBuilder({ colors: true, attributes: { aFacade: 1 } });
       b.uvScale = 1 / FACADE_TILE;
       return b;
     };
     this.house = facade();
     this.block = facade();
-    this.roof = new GeoBuilder({ colors: true });
+    this.roof = new IndexedGeoBuilder({ colors: true });
     this.roof.uvScale = 1 / SHINGLE_TILE;
-    this.flat = new GeoBuilder({ colors: true });
-    this.detail = new GeoBuilder({ colors: true });
-    this.hedge = new GeoBuilder({ colors: true });
+    this.flat = new IndexedGeoBuilder({ colors: true });
+    // Untextured trim, porch lights and beacons use vertex colour and world position.
+    const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false });
+    this.detail = solid();
+    this.hedge = new IndexedGeoBuilder({ colors: true });
     this.hedge.uvScale = 1 / 3;
-    this.glow = new GeoBuilder({ colors: true }); // porch lamps and shop signs, lit after dark
-    this.solar = new GeoBuilder();
-    this.beacon = new GeoBuilder({ colors: true });
+    this.glow = solid(); // porch lamps and shop signs, lit after dark
+    this.solar = new IndexedGeoBuilder();
+    this.beacon = solid();
   }
 }
 
@@ -394,6 +407,53 @@ const ANTENNA = new THREE.Color(0x8a8f94),
   LOBBY = new THREE.Color(0xf6ead2),
   SKYLIGHT = new THREE.Color(0xb9c9cf);
 export const BEACON_MIN_H = 45; // flat roofs this tall carry red aircraft-warning lamps at their corners
+
+// Follow the existing solid hedge footprint. A shaded foot, sloping
+// shoulders and gently uneven clipped top keep long hedges from reading
+// as straight walls. The texture runs continuously over both shoulders.
+export function clippedHedge(b, { cx, cy, ux, uy, hl, hw, z0, z1 }, key, color) {
+  const start = b.pos.length;
+  const n = Math.ceil((2 * hl) / 3.6);
+  const row = (u, i) => {
+    const top = z1 - 0.12 * hash01(key, 220 + i);
+    const shoulder = top - 0.175;
+    return [
+      [-hw, z0],
+      [-hw, shoulder],
+      [-hw + 0.14, top],
+      [hw - 0.14, top],
+      [hw, shoulder],
+      [hw, z0],
+    ].map(([v, z]) => [cx + u * ux - v * uy, cy + u * uy + v * ux, z]);
+  };
+  const cap = (pts, dir) => {
+    const out = [dir * ux, dir * uy, 0];
+    for (let j = 1; j < pts.length - 1; j++) b.tri(pts[0], pts[j], pts[j + 1], null, color, out);
+  };
+  let left = row(-hl, 0);
+  cap(left, -1);
+  const v = [0, z1 - 0.175, z1 + 0.05, z1 + 0.05 + 2 * (hw - 0.14), z1 + 2 * hw, 2 * z1 + 2 * hw - 0.175];
+  const du = (2 * hl) / n;
+  const uv = (i, j) => [du * i * b.uvScale, v[j] * b.uvScale];
+  for (let i = 0; i < n; i++) {
+    const right = row(-hl + (i + 1) * du, i + 1);
+    for (let j = 0; j < left.length - 1; j++)
+      b.quad(
+        left[j],
+        right[j],
+        right[j + 1],
+        left[j + 1],
+        [uv(i, j), uv(i + 1, j), uv(i + 1, j + 1), uv(i, j + 1)],
+        color,
+      );
+    left = right;
+  }
+  cap(left, 1);
+  for (let i = start; i < b.pos.length; i += 3) {
+    const shade = Math.min(1, 0.49 + (0.56 * (b.pos[i + 1] - z0)) / (z1 - z0));
+    for (let j = 0; j < 3; j++) b.col[i + j] *= shade;
+  }
+}
 
 // The details of a house with a street in front: porch, chimney, hedge.
 function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys) {
@@ -436,6 +496,10 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys) {
   }
   for (const box of boxes) {
     const { part, cx, cy, ux, uy, hl, hw, z0, z1 } = box;
+    if (part === "hedge") {
+      clippedHedge(chunk.hedge, box, key, new THREE.Color(HEDGE[Math.floor(hash01(key, 48) * HEDGE.length)]));
+      continue;
+    }
     const materialColor =
       part === "porch"
         ? DECK
@@ -445,10 +509,8 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys) {
             ? roofCol
             : part === "door"
               ? new THREE.Color([0x5a2e22, 0x2b3a4a, 0x1f1f1f, 0x7a1f1f, 0x2f4a3a][Math.floor(hash01(key, 46) * 5)])
-              : part === "hedge"
-                ? new THREE.Color(HEDGE[Math.floor(hash01(key, 48) * HEDGE.length)])
-                : WHITE;
-    (part === "hedge" ? chunk.hedge : chunk.detail).box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
+              : WHITE;
+    chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
     if (part === "door" && chunk.glow) {
       // a porch lamp beside the door, on at night at about two houses in three
       const tx = -uy,
@@ -507,13 +569,16 @@ function eaves(detail, r, zE, hip, key, trim) {
   detail.box(foot[0], foot[1], r.ux, r.uy, 0.045, 0.045, 0, zE - 0.1, trim);
 }
 
-function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol) {
+// The entry and the roof must agree on the height of the soffit.
+export function roofSection(hw, wallH, key) {
   const hip = hash01(key, 5) < 0.4;
-  const hw = r.hw,
-    hl = r.hl;
   const rise = hip ? Math.min(3.4, Math.max(1.3, hw * 0.62)) : Math.min(4.2, Math.max(1.5, hw * 0.78));
-  const top = wallH + rise,
-    zE = wallH - EAVE * (rise / hw);
+  return { hip, top: wallH + rise, zE: wallH - EAVE * (rise / hw) };
+}
+
+function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section) {
+  const { hw, hl } = r;
+  const { hip, top, zE } = section;
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
   const up = [0, 0, 1];
   const A = P(-hl - EAVE, -hw - EAVE, zE),
@@ -753,7 +818,7 @@ export function streetWalls(map, pts) {
       fy = near.point[1] - my;
     if (fx * nx + fy * ny < 4 || Math.hypot(fx, fy) > 24) continue; // the street is not in front of this wall
     const [u0] = planarUV([p[0], p[1], 0], [nx, ny, 0]);
-    out.push({ p, q, tx, ty, nx, ny, l, u0 });
+    out.push({ p, q, tx, ty, nx, ny, l, u0, streetDistance: Math.hypot(fx, fy) });
   }
   return out;
 }
@@ -878,11 +943,10 @@ function awning(detail, a, col, striped = false) {
     ]);
 }
 
-export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = BLOCK_COLORS } = {}) {
+export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = BLOCK_COLORS, frontage = null } = {}) {
   const group = new THREE.Group();
   const chunks = new Map();
-  const footprints = [],
-    chimneys = []; // the top of each flue, for the smoke (chimney-smoke.js)
+  const chimneys = []; // the top of each flue, for the smoke (chimney-smoke.js)
   const wallColors = houseColors?.length ? houseColors : HOUSE_COLORS;
   const towerColors = blockColors?.length ? blockColors : BLOCK_COLORS;
   const counts = {
@@ -895,9 +959,20 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     solar: 0,
     lobbies: 0,
     skylights: 0,
+    pairedEntrances: 0,
+    masonryWindows: 0,
   };
-  buildingShapes(map).forEach(({ pts, i, h, kind, r, pitched, cx, cy, boxes }) => {
-    footprints.push(pts);
+  const mapped = buildingShapes(map);
+  const { lots, water } = outskirtsOf(map);
+  const sites = new FootprintIndex(reservedSites(map, mapped));
+  const fringe = lots.length ? streetHouses(map, lots, sites, water) : [];
+  if (fringe.length) sites.add(buildingSites(fringe));
+  const paths = new IndexedGeoBuilder({ colors: true });
+  counts.streetHouses = fringe.length;
+  counts.gardenWalks = 0;
+  const shapes = mapped.concat(fringe);
+  const index = new FootprintIndex(shapes.map((b) => b.pts));
+  shapes.forEach(({ pts, i, h, kind, r, pitched, cx, cy, boxes }) => {
     const key = `${Math.floor(cx / CHUNK)},${Math.floor(cy / CHUNK)}`;
     if (!chunks.has(key)) chunks.set(key, new Chunk());
     const chunk = chunks.get(key);
@@ -916,13 +991,33 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     const wallCol = color(palette, i, 11);
     const builder = kind === "house" ? chunk.house : chunk.block;
     builder.use("aFacade", FACADE_STYLES[kind].indexOf(style));
+    const wallH = pitched ? Math.max(2.8, h - Math.min(4.2, r.hw * 0.7)) : h;
+    const section = pitched ? roofSection(r.hw, wallH, i) : null;
+    let path = kind === "house" ? gardenWalk(map, boxes, sites) : null;
+    if (frontage === "paired" && kind === "house" && !boxes.length) {
+      path = pairedEntrance(chunk.detail, streetWalls(map, pts), sites, i, section?.zE ?? wallH, ({ x, y, ux, uy }) =>
+        walkToSidewalk(map, x, y, ux, uy, 1.12, sites),
+      );
+      if (path) counts.pairedEntrances++;
+    }
+    if (path) {
+      counts.gardenWalks++;
+      const { x, y, ux, uy, length, width } = path;
+      const n = Math.ceil(length / 1.6);
+      for (let p = 0; p < n; p++) {
+        const mid = ((p + 0.5) * length) / n;
+        const stone = new THREE.Color(0xc6bfb2).multiplyScalar(0.92 + hash01(i, p + 182) * 0.14);
+        paths.rect(x + ux * mid, y + uy * mid, Math.atan2(uy, ux), length / n - 0.018, width, 0, stone, 1.5);
+      }
+    }
     if (pitched) {
-      const wallH = Math.max(2.8, h - Math.min(4.2, r.hw * 0.7));
       walls(builder, pts, wallH, wallCol);
       const roofCol = color(ROOF_COLORS, i, 21, 0.12);
-      const top = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol);
-      if (!(hash01(i, 5) < 0.4) && solarSlope(r, i)) counts.solar++;
-      if (kind === "house") houseDetails(chunk, r, wallH, top, i, roofCol, boxes, chimneys);
+      const top = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section);
+      if (!section.hip && solarSlope(r, i)) counts.solar++;
+      if (kind === "house") {
+        houseDetails(chunk, r, wallH, top, i, roofCol, boxes, chimneys);
+      }
     } else {
       walls(builder, pts, h, wallCol);
       const roofZ = flatRoof(chunk, pts, h, i, wallCol);
@@ -969,7 +1064,11 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
           chunk.detail.box(x + nx * 0.8, y + ny * 0.8, ux, uy, 1.4, 0.8, 2.75, 2.9, DARK_METAL, { bottom: true });
           counts.lobbies++;
         }
-        for (const b of balconies(map, pts, i, h, style)) {
+        const ledges = balconies(map, pts, i, h, style);
+        if (frontage === "masonry" && style === "brick") {
+          counts.masonryWindows += masonryWindows(chunk.detail, streetWalls(map, pts), index, h, ledges);
+        }
+        for (const b of ledges) {
           balcony(chunk.detail, b, style);
           counts.balconies++;
         }
@@ -1043,7 +1142,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
       ),
     beacon: () => beaconMaterial(),
     hedge: () =>
-      snowable(new THREE.MeshStandardMaterial({ map: grassTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
+      snowable(new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
   };
   const mats = {};
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);
@@ -1060,7 +1159,19 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
       group.add(mesh);
     }
   }
-  group.userData.index = new FootprintIndex(footprints);
+  if (!paths.empty) {
+    const material = snowable(
+      new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.92, vertexColors: true }),
+      "concrete",
+    );
+    const mesh = new THREE.Mesh(paths.toGeometry(), wetReflective(material, 0.35));
+    mesh.name = "Garden walks";
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    group.add(groundLayer(mesh, LAYER.sidewalk - 1));
+  }
+  group.userData.index = index;
+  group.userData.fringe = fringeObstacles(fringe);
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;
   return group;
@@ -1069,11 +1180,16 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
 // "Is this point inside or near a building?" for placing trees.
 export class FootprintIndex {
   constructor(polys, cell = 25) {
-    this.polys = polys;
+    this.polys = [];
     this.cell = Number.isFinite(cell) && cell > 0 ? cell : 25;
     this.grid = new Map();
-    polys.forEach((pts, i) => {
-      if (pts.length < 3 || pts.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) return;
+    this.add(polys);
+  }
+
+  add(polys) {
+    for (const pts of polys) {
+      const i = this.polys.push(pts) - 1;
+      if (pts.length < 3 || pts.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) continue;
       let x0 = Infinity,
         y0 = Infinity,
         x1 = -Infinity,
@@ -1090,10 +1206,26 @@ export class FootprintIndex {
           if (!this.grid.has(k)) this.grid.set(k, []);
           this.grid.get(k).push(i);
         }
-    });
+    }
   }
 
   near(x, y, margin) {
+    return this.some(x, y, margin, (pts) => insideOrNear(pts, x, y, margin));
+  }
+
+  // An edge can cross a long walk without covering a single corner.
+  // If there is no edge crossing, test for a walk wholly inside the footprint.
+  overlaps({ cx, cy, ux, uy, hl, hw }) {
+    const box = { center: [cx, cy], heading: Math.atan2(uy, ux), halfLength: hl, halfWidth: hw };
+    return this.some(
+      cx,
+      cy,
+      Math.hypot(hl, hw),
+      (pts) => insideOrNear(pts, cx, cy, 0) || pts.some((p, i) => segmentHitsBox(p, pts[(i + 1) % pts.length], box)),
+    );
+  }
+
+  some(x, y, margin, matches) {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(margin) || margin < 0) return false;
     const ix = Math.floor((x - margin) / this.cell),
       iy = Math.floor((y - margin) / this.cell),
@@ -1106,14 +1238,14 @@ export class FootprintIndex {
         const [gx, gy] = key.split(",").map(Number);
         if (ix <= gx && gx <= ax && iy <= gy && gy <= ay) for (const idx of indices) candidates.add(idx);
       }
-      return [...candidates].some((idx) => insideOrNear(this.polys[idx], x, y, margin));
+      return [...candidates].some((idx) => matches(this.polys[idx]));
     }
     for (let i = ix; i <= ax; i++)
       for (let j = iy; j <= ay; j++) {
         for (const idx of this.grid.get(`${i},${j}`) ?? []) {
           if (candidates.has(idx)) continue;
           candidates.add(idx);
-          if (insideOrNear(this.polys[idx], x, y, margin)) return true;
+          if (matches(this.polys[idx])) return true;
         }
       }
     return false;

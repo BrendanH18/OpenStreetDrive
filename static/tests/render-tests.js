@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { checkWeatherDraws, runRendererRegressions } from "./renderer-regressions.js";
 import { runRenderLightTests } from "./render-light-tests.js";
 import { chunkLOD } from "../js/render/lod.js";
-import { createCarMesh, addHeadlights, buildParkedCars, hideParkedCar } from "../js/render/cars.js";
+import { createCarMesh, addHeadlights, buildParkedCars, hideParkedCar, restoreParkedCar } from "../js/render/cars.js";
 import { CAR } from "../js/sim/vehicle.js";
 import { VEHICLE_MODELS } from "../js/sim/vehicle-models.js";
 import { buildTrees } from "../js/render/trees.js";
@@ -104,8 +104,11 @@ export function runRenderTests() {
     const blob = mesh.children.find((o) => o.isMesh && o.geometry.type === "PlaneGeometry");
     check(
       `${model.id} contact shadow follows its footprint`,
-      blob.geometry.parameters.width === model.spec.length + 0.5 &&
-        blob.geometry.parameters.height === model.spec.width + 0.5,
+      blob.geometry.parameters.width === model.spec.length + 1.5 &&
+        blob.geometry.parameters.height === model.spec.width + 1.5 &&
+        blob.position.x === model.spec.length / 2 - model.spec.rearOverhang &&
+        blob.material.polygonOffset &&
+        !blob.material.depthWrite,
     );
     check(
       `${model.id} hood camera stays forward of its windscreen`,
@@ -134,88 +137,88 @@ export function runRenderTests() {
   const matrix = new THREE.Matrix4(),
     worldMatrix = new THREE.Matrix4();
   const expected = new THREE.Matrix4().makeRotationY(car.psi).setPosition(car.x, 0, -car.y);
-  for (const [level, object] of lod.levels.entries()) {
-    const body = object.object.children[0];
-    body.getMatrixAt(0, matrix);
+  for (const [level, group] of [lod.full, lod.shell, lod.distant].entries()) {
+    at(car.x - [0, 60, 180][level], 3, -car.y);
+    lod.update(camera);
+    const body = group.children[0],
+      slot = group.slots[0];
+    check(`parked level ${level} submits an instance`, group.visible && slot >= 0 && slot < body.count);
+    body.getMatrixAt(slot, matrix);
     worldMatrix.multiplyMatrices(body.matrixWorld, matrix);
     check(
       `parked level ${level} preserves world pose`,
       worldMatrix.elements.every((v, i) => Math.abs(v - expected.elements[i]) < 1e-5),
     );
     const color = new THREE.Color();
-    body.getColorAt(0, color);
+    body.getColorAt(slot, color);
     check(`parked level ${level} preserves paint`, Math.abs(color.r - new THREE.Color(car.color).r) < 1e-6);
   }
   at(car.x, 3, -car.y);
   lod.update(camera);
-  check(
-    "near parked car uses detailed wheels and trim",
-    lod.getCurrentLevel() === 0 && lod.levels[0].object.visible && !lod.levels[1].object.visible,
-  );
-  const nearWheels = lod.wheels;
-  const detailed = nearWheels.geometry;
+  check("near parked car uses detailed wheels and trim", lod.full.visible && lod.spokes.visible && !lod.shell.visible);
+  const detailed = () => lod.spokes.slots[0] >= 0;
+  const plain = () => lod.plain.slots[0] >= 0;
   at(car.x - 25, 2, -car.y);
   lod.update(camera);
-  check("parked wheels simplify before the body", lod.getCurrentLevel() === 0 && nearWheels.geometry === lod.simple);
+  check("parked wheels simplify before the body", lod.full.visible && plain() && !detailed());
   at(car.x - 14, 2, -car.y);
   lod.update(camera);
-  check("approaching wheels stay simple in the hysteresis band", nearWheels.geometry === lod.simple);
+  check("approaching wheels stay simple in the hysteresis band", plain() && !detailed());
   at(neighbor.x, 2, -neighbor.y);
   lod.update(camera);
-  check("a neighboring curbside car restores the spokes", nearWheels.geometry === detailed);
+  check("a neighboring curbside car restores the spokes", detailed() && !plain());
   at(car.x - 14, 2, -car.y);
   lod.update(camera);
-  check("receding wheels retain spokes in the hysteresis band", nearWheels.geometry === detailed);
+  check("receding wheels retain spokes in the hysteresis band", detailed() && !plain());
   at(car.x, 17, -car.y);
   lod.update(camera);
-  check("wheel detail accounts for camera height", nearWheels.geometry === lod.simple);
+  check("wheel detail accounts for camera height", plain() && !detailed());
   lod.update(camera, true);
-  check("photo mode preserves detailed near wheels", nearWheels.geometry === detailed);
+  check("photo mode preserves detailed near wheels", detailed() && !plain());
   at(car.x + 1000, 3, -car.y);
   lod.update(camera);
-  check(
-    "distant parked car uses cheaper geometry",
-    lod.getCurrentLevel() === 1 && !lod.levels[0].object.visible && lod.levels[1].object.visible,
-  );
+  check("distant parked car uses cheaper geometry", lod.distant.visible && !lod.full.visible && !lod.shell.visible);
   const triangles = (level) => {
     let total = 0;
     level.traverse((o) => {
-      if (o.isMesh) total += ((o.geometry.index?.count || o.geometry.attributes.position.count) / 3) * o.count;
+      if (o.isMesh)
+        total +=
+          ((o.geometry.index?.count || o.geometry.attributes.position.count) / 3) * (o.instanceMatrix?.count ?? 1);
     });
     return total;
   };
   check(
     "distant parked geometry removes at least half the triangles",
-    triangles(lod.levels[1].object) < triangles(lod.levels[0].object) / 2,
+    triangles(lod.distant) < triangles(lod.full) / 2,
   );
   const parkedVariants = buildParkedCars(
     Array.from({ length: 8 }, (_, style) => ({ x: style * 5, y: 0, psi: 0, color: 0x3377aa, style })),
   );
+  const styles = parkedVariants.children.filter((chunk) => chunk.isLOD);
   check(
     "all six parked silhouettes retain instancing and cheaper distant detail",
-    parkedVariants.children.length === 6 &&
-      parkedVariants.children.every(
+    styles.length === 6 &&
+      styles.every(
         (chunk) =>
-          chunk.levels.every((level) => level.object.children.every((o) => o.isInstancedMesh)) &&
-          triangles(chunk.levels[1].object) < triangles(chunk.levels[0].object) / 2,
+          chunk.children.every((level) => level.children.every((o) => o.isInstancedMesh)) &&
+          triangles(chunk.distant) < triangles(chunk.full) / 2,
       ),
   );
-  const { instances } = parked.userData;
-  hideParkedCar(instances.get(car));
+  const handle = parked.userData.instances.get(car);
+  hideParkedCar(handle);
   check(
     "pull-out removes every near and far instance",
-    instances.get(car).every(({ mesh, i }) => {
-      mesh.getMatrixAt(i, matrix);
-      return matrix.elements[0] === 0 && matrix.elements[5] === 0 && matrix.elements[10] === 0;
-    }),
+    lod.children.every((level) => level.slots[handle.index] === -1),
   );
+  const distant = lod.distant.children[0];
+  distant.getMatrixAt(0, matrix);
   check(
     "pull-out leaves neighboring parked instances intact",
-    instances.get(neighbor).every(({ mesh, i }) => {
-      mesh.getMatrixAt(i, matrix);
-      return Math.abs(matrix.determinant() - 1) < 1e-5;
-    }),
+    distant.count === 1 && matrix.elements[12] === neighbor.x && Math.abs(matrix.determinant() - 1) < 1e-5,
   );
+  restoreParkedCar(handle);
+  distant.getMatrixAt(lod.distant.slots[handle.index], matrix);
+  check("a replay restores the car at the same pose", distant.count === 2 && matrix.elements[12] === car.x);
 
   // A wide batch keeps an object at its closest edge detailed. Hysteresis avoids flicker when
   // the camera oscillates around the switch distance, including in top-down views.
@@ -254,12 +257,28 @@ export function runRenderTests() {
     ),
   );
   check(
-    "only detailed scenery casts shadows",
-    [...parked.children, ...trees.children].every(
+    "only detailed trees cast shadows",
+    trees.children.every(
       (tree) =>
         tree.levels[0].object.children.some((o) => o.castShadow) &&
         tree.levels[1].object.children.every((o) => !o.castShadow),
     ),
+  );
+
+  const proxy = parked.getObjectByName("Parked car shadow");
+  const farProxy = parked.getObjectByName("Distant parked car shadow");
+  const distantCaster =
+    proxy.castShadow &&
+    !proxy.visible &&
+    proxy.count === 0 &&
+    farProxy.castShadow &&
+    farProxy.visible &&
+    farProxy.count === 2;
+  at(car.x, 3, -car.y);
+  lod.update(camera);
+  check(
+    "near parked cars cast through a single shadow-only mesh",
+    distantCaster && !farProxy.visible && proxy.visible && proxy.count === 2 && !camera.layers.test(proxy.layers),
   );
 
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshBasicMaterial());
@@ -341,6 +360,8 @@ export function runRenderTests() {
   SceneView.prototype.addScenery.call(registration, parked);
   const view = {
     ...registration,
+    prepareFrame: SceneView.prototype.prepareFrame,
+    frameId: 0,
     renderer,
     camera,
     sky: { material: { uniforms: { cloudTime: { value: 0 } } } },

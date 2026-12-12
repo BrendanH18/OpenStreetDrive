@@ -1,31 +1,56 @@
 import * as THREE from "three";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { GeoBuilder } from "./geo.js";
+import { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, paintMaterial, streetAge } from "./roads.js";
+import { GUTTER } from "../map/streets.js";
 import { groundLayer, LAYER } from "./scene.js";
+
+// Blend the paint with the asphalt in ground order. Use source-over
+// alpha as well so lettering and the red lane stay opaque in photos.
+const paintBlend = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+};
+
 // Fixed ground ordering: surface over asphalt, paint with other road markings.
 export function buildBusLanes(map) {
   const group = new THREE.Group();
   group.name = "bus-lanes";
-  const surface = new GeoBuilder();
+  const surface = new GeoBuilder({ attributes: ROAD_ATTRIBUTES });
   const stencils = [];
   for (const { edge, lane: index } of map.buslanes ?? []) {
     const lane = map.lane(edge, index);
     if (!lane) continue;
-    const width = lane.edgeRef.lane_width * 0.92;
-    if (lane.length > 8) surface.ribbon(lane.pts, -width / 2, width / 2, 0, { from: 4, to: lane.length - 4 });
+    const road = lane.edgeRef;
+    const width = road.lane_width * 0.92;
+    // The tint follows a single lane's centreline. Give it the road's
+    // wheel paths and gutter distances, so that the same snow settles
+    // on both layers and the tint never fills in a worn track.
+    const age = streetAge(road);
+    const attrs = (lat) => {
+      const across = (lane.offset ?? 0) + lat;
+      return {
+        aLane: [0.5 + lat / road.lane_width, 0, 1],
+        aCurb: road.asphalt ? [across - road.asphalt[0] + GUTTER, road.asphalt[1] - across + GUTTER] : [99, 99],
+        aAge: age,
+      };
+    };
+    if (lane.length > 8)
+      surface.ribbon(lane.pts, -width / 2, width / 2, 0, { from: 4, to: lane.length - 4, scale: ASPHALT_TILE, attrs });
     for (let s = 20; s < lane.length - 10; s += 45) {
       const [x, y] = pointAt(lane.pts, lane.cum, s);
       stencils.push({ x, y, heading: headingAt(lane.pts, lane.cum, s), width });
     }
   }
   if (!surface.empty) {
-    const material = new THREE.MeshBasicMaterial({
-      color: 0x994137,
-      opacity: 0.55,
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.SrcAlphaFactor,
-      blendDst: THREE.OneMinusSrcAlphaFactor,
-    });
+    const material = asphaltMaterial();
+    // The aggregate texture multiplies this tint. Compensate for
+    // its middle grey to keep the lane brick red in daylight.
+    material.color.set(0x994137).multiplyScalar(1 / new THREE.Color(0x565656).r);
+    material.setValues({ opacity: 0.55, ...paintBlend });
     group.add(groundLayer(new THREE.Mesh(surface.toGeometry(), material), LAYER.asphalt + 1));
   }
   if (!stencils.length) return group;
@@ -33,23 +58,30 @@ export function buildBusLanes(map) {
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#fff5e6";
+  // Stretch the letters along the direction of travel. At the driver's
+  // eye height a normal line of text disappears into a few rows of pixels.
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#fff";
   ctx.textAlign = "center";
-  ctx.font = "bold 64px sans-serif";
-  ctx.fillText("BUS", 128, 330);
-  ctx.fillText("ONLY", 128, 410);
+  ctx.font = "bold 132px sans-serif";
+  ctx.fillText("BUS", 128, 345, 210);
+  ctx.fillText("ONLY", 128, 470, 232);
   ctx.beginPath();
   ctx.moveTo(128, 30);
   ctx.lineTo(200, 130);
   ctx.lineTo(128, 230);
   ctx.lineTo(56, 130);
   ctx.closePath();
-  ctx.lineWidth = 12;
-  ctx.strokeStyle = "#fff5e6";
+  ctx.lineWidth = 15;
+  ctx.strokeStyle = "#fff";
   ctx.stroke();
   const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.42 });
+  // Keep fractional paint coverage in the smaller mip levels. A hard
+  // alpha cut reduced the stencil to dots along Main Street. Blend here
+  // with the other ground layers, before cars and transparent effects.
+  texture.anisotropy = 4;
+  const material = paintMaterial(0xfff5e6, { alphaMap: texture, ...paintBlend });
   const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
   const mesh = new THREE.InstancedMesh(geometry, material, stencils.length);
   const transform = new THREE.Object3D();

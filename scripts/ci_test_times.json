@@ -1,5 +1,5 @@
 {
-  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
+  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
   "seconds": {
     "test_500_hud_layout.mjs": 0.04,
     "test_500_hud_tokens.mjs": 0.03,
@@ -189,6 +189,7 @@
     "test_gamepad_touch.mjs": 0.29,
     "test_geese.mjs": 4.85,
     "test_give_way.mjs": 1.72,
+    "test_graphics_drives.mjs": 6.5,
     "test_hard_brake_line.mjs": 0.12,
     "test_heldout_study.mjs": 6.32,
     "test_hidden_hazards.mjs": 3.11,
@@ -237,7 +238,7 @@
     "test_k2_render-pipeline_signs.mjs": 0.13,
     "test_k2_render-world_parks.mjs": 1.49,
     "test_k2_render-world_sky.mjs": 0.74,
-    "test_k2_render-world_surfaces.mjs": 3.07,
+    "test_k2_render-world_surfaces.mjs": 5.8,
     "test_k2_sim-brain_determinism.mjs": 12.78,
     "test_k2_sim-brain_errors.mjs": 0.49,
     "test_k2_sim-brain_inspect.mjs": 11.95,

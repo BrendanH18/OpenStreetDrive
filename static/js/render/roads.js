@@ -17,6 +17,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { GeoBuilder, RibbonPath } from "./geo.js";
+import { fixedScenery, streetOpenings } from "./street-space.js";
+export { CURB_RAMP_M, LETDOWN_M } from "./street-space.js";
 import { LAYER, groundLayer, toThree } from "./scene.js";
 import {
   CRACK_TILE,
@@ -56,18 +58,95 @@ const ARTERIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "s
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const SIGNAL_MASKS = { dark: 0, red: 1, yellow: 2, green: 4, arrow_yellow: 9, arrow_green: 16, arrow: 17 };
 const FLASH_MASKS = { flashing_red: 1, flashing_amber: 2, advance: 4 };
-const ASPHALT_TILE = 7; // meters per asphalt texture tile
+export const ASPHALT_TILE = 7; // meters per asphalt texture tile
 const APPROACH_SOLID = 30; // meters of solid lane line before a signal's stop line
 // Asphalt vertex attributes: aLane = (position in lane widths from the first lane's edge, lanes to
 // its left, lanes to its right); aCurb = (meters from the left and right curbs). Junction fills and
 // roundabouts keep the defaults: outside every lane and far from a curb.
-// aAge (0 new to 1 old) is the street's surface age: junction fills are a middling 0.5.
-const ROAD_ATTRIBUTES = { aLane: [0, -1, -1], aCurb: [99, 99], aAge: [0.5] };
+// aAge (0 new to 1 old) is the street's surface age. Only crossing treads
+// add aCrossing, the signed distance in metres along the road from the stripe centre.
+export const ROAD_ATTRIBUTES = { aLane: [0, -1, -1], aCurb: [99, 99], aAge: [0.5] };
 // aWalk: position across a sidewalk, 0 at its street side to 1 at its far side.
 const WALK_ATTRIBUTES = { aWalk: [0.5] };
 const TACTILE_DEPTH_M = 0.6; // a kerb's tactile plate, from the gutter line into the kerb ramp
-export const CURB_RAMP_M = 2; // half the length of the flush kerb at a mid-block crosswalk
-export const LETDOWN_M = 2.2; // half a driveway's dropped kerb
+const CURB_TAPER_M = 0.8;
+
+// Include both ends of every slope even on a long straight. Sampling just once
+// every two metres can put a raised face across the edge of the tactile paving.
+export function curbProfile(from, to, cuts) {
+  const stations = new Set([from, to]);
+  for (let s = from + 2; s < to; s += 2) stations.add(s);
+  for (const { s, half } of cuts)
+    for (const side of [-1, 1]) {
+      for (const offset of [half, half + CURB_TAPER_M]) {
+        const end = s + side * offset;
+        if (end > from && end < to) stations.add(end);
+      }
+    }
+  return [...stations]
+    .sort((a, b) => a - b)
+    .map((s) => {
+      let height = 0.15;
+      for (const cut of cuts)
+        height = Math.min(height, (0.15 * Math.max(0, Math.abs(s - cut.s) - cut.half)) / CURB_TAPER_M);
+      return { s, height: height < 1e-6 ? 0 : height };
+    });
+}
+
+// Split the landing around existing trunks and poles. A sign in the middle
+// of a wide crossing leaves two paths to the same flush kerb. Neither its
+// visible post nor the driver's collision circle moves.
+export function clearOpenings(index, e, s, half, sign) {
+  const [blvd] = streetOf(e);
+  const h = headingAt(e.pts, e.cum, s),
+    ux = Math.cos(h),
+    uy = Math.sin(h);
+  const [cx, cy] = pointAt(e.pts, e.cum, s);
+  const lat = (sign > 0 ? e.asphalt[1] : e.asphalt[0]) + sign * (GUTTER + CURB + blvd / 2);
+  const x = cx + uy * lat,
+    y = cy - ux * lat;
+  let spans = [[Math.max(-half, -s), Math.min(half, e.cum.at(-1) - s)]];
+  for (const item of index.near(x, y, half + blvd + 1)) {
+    const dx = item.x - x,
+      dy = item.y - y;
+    const pad = item.radius + 0.14;
+    if (Math.abs(dx * uy - dy * ux) > blvd / 2 + pad) continue;
+    const along = dx * ux + dy * uy;
+    const next = [];
+    for (const [a, b] of spans) {
+      if (a < along - pad) next.push([a, Math.min(b, along - pad)]);
+      if (b > along + pad) next.push([Math.max(a, along + pad), b]);
+    }
+    spans = next;
+  }
+  return spans.filter(([a, b]) => b - a >= 0.65);
+}
+
+// Keep concrete joints in the same station and lateral coordinates as
+// the sidewalk. The worn path in snow runs from the gutter to the walk.
+function curbLanding(walk, index, e, lat, sign, { s, half }) {
+  const [blvd] = streetOf(e);
+  if (!blvd || s < 0 || s > e.cum.at(-1)) return;
+  for (const [a, b] of clearOpenings(index, e, s, half, sign)) {
+    const inset = Math.min(0.4, (b - a) * 0.14);
+    const points = [],
+      uvs = [];
+    for (const [along, depth] of [
+      [a, 0],
+      [b, 0],
+      [b - inset, blvd],
+      [a + inset, blvd],
+    ]) {
+      const station = s + along;
+      const [x, y] = pointAt(e.pts, e.cum, station);
+      const h = headingAt(e.pts, e.cum, station),
+        offset = lat + sign * (CURB + depth);
+      points.push([x + Math.sin(h) * offset, y - Math.cos(h) * offset, 0]);
+      uvs.push([station / 1.5, offset / 1.5]);
+    }
+    walk.quad(...points, uvs, null, [0, 0, 1], [{ aWalk: [0] }, { aWalk: [1] }, { aWalk: [1] }, { aWalk: [0] }]);
+  }
+}
 
 // How old a street's asphalt looks, by hash: arterials are resurfaced more often, so they are
 // darker and newer on the whole than side streets.
@@ -84,6 +163,30 @@ export function laneFrame(e, twin = null) {
   const right = Number.isInteger(e.lanes) && e.lanes > 0 ? e.lanes : 1;
   if (e.oneway) return { base: first - w / 2, width: w, left: 0, right };
   return { base: 0, width: w, left: Number.isInteger(twin?.lanes) && twin.lanes > 0 ? twin.lanes : 0, right };
+}
+
+// The paint follows the heading at the crossing. Project the actual mitred
+// corners onto that axis so the worn snow lines up on bends too. Cut a short
+// piece of the same asphalt ribbon, including the gutter. Its extra row at
+// each end stays outside the track even on a bend like West 11th Avenue.
+function crossingTreads(builder, e, path, lo, hi, attrs, stations) {
+  const centres = [...new Set(stations)].sort((a, b) => a - b);
+  for (const [i, s] of centres.entries()) {
+    const [x, y] = pointAt(e.pts, e.cum, s);
+    const h = headingAt(e.pts, e.cum, s),
+      dx = Math.cos(h),
+      dy = Math.sin(h);
+    // Don't paint one track over the next where a mapped crossing and
+    // a signal's crossing are close together.
+    const from = i ? Math.max(s - 6, (s + centres[i - 1]) / 2) : s - 6;
+    const to = i + 1 < centres.length ? Math.min(s + 6, (s + centres[i + 1]) / 2) : s + 6;
+    builder.ribbon(path, lo, hi, 0, {
+      from,
+      to,
+      scale: ASPHALT_TILE,
+      attrs: (lat, _station, p) => ({ ...attrs(lat), aCrossing: (p[0] - x) * dx + (p[1] - y) * dy }),
+    });
+  }
 }
 
 export function buildRoads(map, { stopText = "STOP" } = {}) {
@@ -108,21 +211,9 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
       });
     return chunks.get(key);
   }
-  // driveways by edge, with their station in the edge's own length (map/mapdata.js keeps `s` in
-  // the edge's nominal length, as the driveway aprons read it)
-  const driveways = new Map();
-  for (const d of map.driveways || []) {
-    const e = map.edges.get(d.edge);
-    if (!e || !Number.isFinite(d.s)) continue;
-    const s = (Math.max(0, Math.min(e.length, d.s)) * e.cum.at(-1)) / Math.max(1e-6, e.length);
-    if (!driveways.has(d.edge)) driveways.set(d.edge, []);
-    driveways.get(d.edge).push({ s, side: d.side });
-  }
-  const crossingsOn = new Map(); // edge id -> stations of its mid-block crosswalks
-  for (const c of map.crosswalks || []) {
-    if (!crossingsOn.has(c.edge)) crossingsOn.set(c.edge, []);
-    crossingsOn.get(c.edge).push(c.s);
-  }
+  const openings = streetOpenings(map, streets);
+  const fixed = fixedScenery(map);
+  const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
   for (const st of streets) {
@@ -134,14 +225,13 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
       hi = e.asphalt[1] + GUTTER;
     const frame = laneFrame(e, st.twin);
     const age = streetAge(e);
-    asphalt.ribbon(path, lo, hi, 0, {
-      scale: ASPHALT_TILE,
-      attrs: (lat) => ({
-        aLane: [(lat - frame.base) / frame.width, frame.left, frame.right],
-        aCurb: [lat - lo, hi - lat],
-        aAge: age,
-      }),
+    const attrs = (lat) => ({
+      aLane: [(lat - frame.base) / frame.width, frame.left, frame.right],
+      aCurb: [lat - lo, hi - lat],
+      aAge: age,
     });
+    asphalt.ribbon(path, lo, hi, 0, { scale: ASPHALT_TILE, attrs });
+    crossingTreads(treads, e, path, lo, hi, attrs, openings.get(e.id).crossings);
     const [blvd, side] = streetOf(e);
     for (const sign of [1, -1]) {
       const edge = sign > 0 ? hi : lo;
@@ -167,7 +257,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
         yellow.ribbon(path, 0.08, 0.2, 0, { from, to });
       }
       laneDashes(white, e, from, to, path);
-      utilityCuts(edgeChunk(e), e, from, to, crossingsOn.get(e.id));
+      utilityCuts(edgeChunk(e), e, from, to, openings.get(e.id).crossings);
       if (st.twin)
         laneDashes(
           white,
@@ -185,8 +275,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
     const L = e.cum[e.cum.length - 1];
     const from = trimAt(nodeR, legs, e.from) + 1.5,
       to = L - trimAt(nodeR, legs, e.to) - 1.5;
-    if (to - from < 3) continue;
-    const { curbFace, cover } = edgeChunk(e);
+    const { curbFace, cover, walk } = edgeChunk(e);
     const lo = e.asphalt[0] - GUTTER,
       hi = e.asphalt[1] + GUTTER;
     // storm drains in the gutter where the water runs off before each corner, clear of the stop line
@@ -201,49 +290,43 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
     }
     // the curb drops flush to a ramp at a mid-block crosswalk, and to a letdown where a driveway
     // crosses it, on that side only
-    const ramps = crossingsOn.get(e.id) ?? [];
-    const letdowns = { 1: [], [-1]: [] };
-    for (const d of driveways.get(e.id) ?? []) letdowns[d.side === "left" ? -1 : 1].push(d.s);
-    for (const d of driveways.get(st.twin?.id) ?? []) letdowns[d.side === "left" ? 1 : -1].push(L - d.s);
     for (const [lat, sign] of [
       [hi, 1],
       [lo, -1],
     ]) {
-      const dropped = (s) =>
-        ramps.some((r) => Math.abs(r - s) < CURB_RAMP_M) || letdowns[sign].some((d) => Math.abs(d - s) < LETDOWN_M);
-      let prev = null,
-        prevS = from;
-      for (let s0 = from; s0 <= to + 1e-6; s0 = Math.min(to, s0 + 2) + (s0 >= to ? 1 : 0)) {
+      const cuts = openings.get(e.id)[sign];
+      for (const cut of cuts) curbLanding(walk, fixed, e, lat, sign, cut);
+      if (to - from < 3) continue;
+      let prev = null;
+      for (const { s: s0, height } of curbProfile(from, to, cuts)) {
         const p = pointAt(e.pts, e.cum, s0),
           h = headingAt(e.pts, e.cum, s0);
         const nx = Math.sin(h),
           ny = -Math.cos(h);
         const a = [p[0] + nx * lat, p[1] + ny * lat],
           b = [p[0] + nx * (lat + sign * CURB), p[1] + ny * (lat + sign * CURB)];
-        if (prev && !dropped((s0 + prevS) / 2)) {
+        if (prev && (prev.height || height)) {
           const face = [-nx * sign, -ny * sign, 0]; // faces the road
           curbFace.quad(
             [prev.a[0], prev.a[1], 0],
             [a[0], a[1], 0],
-            [a[0], a[1], 0.15],
-            [prev.a[0], prev.a[1], 0.15],
+            [a[0], a[1], height],
+            [prev.a[0], prev.a[1], prev.height],
             null,
             null,
             face,
           );
           curbFace.quad(
-            [prev.a[0], prev.a[1], 0.15],
-            [a[0], a[1], 0.15],
-            [b[0], b[1], 0.15],
-            [prev.b[0], prev.b[1], 0.15],
+            [prev.a[0], prev.a[1], prev.height],
+            [a[0], a[1], height],
+            [b[0], b[1], height],
+            [prev.b[0], prev.b[1], prev.height],
             null,
             null,
             [0, 0, 1],
           );
         }
-        prev = { a, b };
-        prevS = s0;
-        if (s0 >= to) break;
+        prev = { a, b, height };
       }
     }
   }
@@ -300,7 +383,8 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
       LAYER.marking,
       () =>
         wetReflective(
-          snowable(new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.5 }), "paint"),
+          // Traffic on foot also clears the tactile strip over the lowered kerb.
+          snowable(new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.5 }), "paint", 0.28),
           0.5,
         ),
     ],
@@ -344,6 +428,22 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
     }
   }
 
+  if (!treads.empty) {
+    // Junction fills can extend under the entire crossing. Draw its tread
+    // once above every fill, then the paint. Other weather needs no draw.
+    // At an intersection the two approaches can overlap. The darker of
+    // the two worn tracks wins regardless of draw order. Draw above
+    // coloured asphalt too so its snow cannot cover the worn path.
+    const material = asphaltMaterial();
+    material.defines.CROSSING_TREAD = 1;
+    material.blending = THREE.CustomBlending;
+    material.blendEquation = THREE.MinEquation;
+    material.blendSrc = material.blendDst = THREE.OneFactor;
+    const mesh = add(group, treads, material, LAYER.asphalt + 1.5);
+    mesh.name = "Crossing treads";
+    mesh.userData.snowOnly = true;
+    mesh.visible = false;
+  }
   const signals = buildSignals(map, group);
   // Every regulatory sign's post is the same galvanised steel and every back the same grey, so all
   // of them merge into one post mesh and one back mesh for the map (a draw each, not one per kind).
@@ -377,7 +477,7 @@ function curbMaterial(color = 0xb4b4b0) {
 }
 
 // The road surface. `patch` is the darker, newer asphalt of a utility cut.
-function asphaltMaterial({ patch = false } = {}) {
+export function asphaltMaterial({ patch = false } = {}) {
   const { normalMap, roughnessMap } = asphaltSurface();
   const material = new THREE.MeshStandardMaterial({
     map: asphaltTexture(),
@@ -390,8 +490,11 @@ function asphaltMaterial({ patch = false } = {}) {
     metalness: 0,
     color: patch ? 0x9a9a9a : 0xffffff,
   });
+  // Each patch inserts immediately after map_fragment. Install snow
+  // first so the gutter, sealant and aggregate stay underneath it.
+  snowable(material, "asphalt");
   if (!patch) roadWear(material);
-  return wetReflective(snowable(withMacroVariation(material, 0.05, 0.22), "asphalt"), 1);
+  return wetReflective(withMacroVariation(material, 0.05, 0.22), 1);
 }
 
 // Wheel paths, crack sealing and gutter grime on the asphalt (see ROAD_ATTRIBUTES); the concrete
@@ -402,16 +505,38 @@ function asphaltMaterial({ patch = false } = {}) {
 function roadWear(material) {
   const cracks = crackSealTexture();
   const macro = macroTexture();
-  material.onBeforeCompile = (shader) => {
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
     shader.uniforms.crackMap = { value: cracks };
     shader.uniforms.wearMacro = { value: macro };
     shader.uniforms.roadWet = lighting.wet;
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec3 aLane;\nattribute vec2 aCurb;\nattribute float aAge;\nvarying vec3 vLane;\nvarying vec2 vCurb;\nvarying float vAge;",
+        `#include <common>
+        attribute vec3 aLane;
+        attribute vec2 aCurb;
+        attribute float aAge;
+        varying vec3 vLane;
+        varying vec2 vCurb;
+        varying float vAge;
+        #ifdef CROSSING_TREAD
+          attribute float aCrossing;
+          varying float vCrossing;
+        #endif`,
       )
-      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvLane = aLane;\nvCurb = aCurb;\nvAge = aAge;");
+      .replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>
+        vLane = aLane;
+        vCurb = aCurb;
+        vAge = aAge;
+        #ifdef CROSSING_TREAD
+          vCrossing = aCrossing;
+        #endif`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <map_pars_fragment>",
@@ -421,6 +546,9 @@ function roadWear(material) {
         varying vec3 vLane;
         varying vec2 vCurb;
         varying float vAge;
+        #ifdef CROSSING_TREAD
+          varying float vCrossing;
+        #endif
         // the two polished bands tyres wear in every lane, about 1.8 m apart (0 outside the lanes)
         float roadWheelPath() {
           float laneIn = step( - vLane.y - 0.001, vLane.x ) * step( vLane.x, vLane.z + 0.001 );
@@ -429,11 +557,30 @@ function roadWear(material) {
           return laneIn * ( exp( - wheelLeft * wheelLeft ) + exp( - wheelRight * wheelRight ) );
         }
         // the share of the snow left in place: worn through in the wheel paths, banked in the gutters
-        float roadSnowTrack() {
-          float gutter = 1.0 - smoothstep( 0.2, 0.9, min( vCurb.x, vCurb.y ) );
-          return ( 1.0 - 0.8 * min( roadWheelPath(), 1.0 ) ) * ( 1.0 + 0.7 * gutter );
+        float roadSnowTrack( float drift ) {
+          #ifdef CROSSING_TREAD
+            // Wear away the snow from ramp to ramp. Outside the track
+            // keep the underlying junction surface exactly as it was.
+            float walk = 1.0 - smoothstep( 1.0, 2.4, abs( vCrossing ) + ( drift - 0.5 ) * 1.2 );
+            if ( walk <= 0.0 ) discard;
+            // The underlying road already has wheel tracks. Repeating them
+            // here would cut them off abruptly over a junction fill.
+            return 1.0 - 0.91 * walk;
+          #else
+            float gutter = 1.0 - smoothstep( 0.2, 0.9, min( vCurb.x, vCurb.y ) );
+            float tires = 1.0 - 0.8 * min( roadWheelPath(), 1.0 );
+            return tires * ( 1.0 + 0.7 * gutter );
+          #endif
         }
-        #define SNOW_TRACK roadSnowTrack()`,
+        // Road grit stains the drifts unevenly at the gutter. Keep clean
+        // snow along the lane and above the junction fills.
+        vec3 shoulderSnow( float drift ) {
+          float edge = 1.0 - smoothstep( 0.1, 1.15, min( vCurb.x, vCurb.y ) );
+          float grit = edge * smoothstep( 0.12, 0.75, drift );
+          return mix( vec3(0.93,0.95,0.98), vec3(0.42,0.39,0.34), grit );
+        }
+        #define SNOW_TINT shoulderSnow( snowN )
+        #define SNOW_TRACK roadSnowTrack( snowN )`,
       )
       .replace(
         "#include <map_fragment>",
@@ -470,7 +617,7 @@ function roadWear(material) {
         roughnessFactor = mix( roughnessFactor, 0.04, ponding );`,
       );
   };
-  material.customProgramCacheKey = () => "road-wear-v2";
+  material.customProgramCacheKey = () => `road-wear-v5-${prevKey}`;
   return material;
 }
 
@@ -555,25 +702,20 @@ function tactilePads(builder, e, s0, s1) {
     builder.rect(p[0] + rx * lat, p[1] + ry * lat, h, len, TACTILE_DEPTH_M);
 }
 
-// Lane paint wears through in patches where traffic crosses it, showing the asphalt beneath.
+// Lane paint wears through in patches where traffic crosses it. Use wetReflective's
+// world coordinates for both effects, including on repeated stencil instances.
 function wornPaint(material) {
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
     shader.uniforms.paintWearMap = { value: macroTexture() };
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec2 vPaintXZ;")
-      .replace(
-        "#include <project_vertex>",
-        "#include <project_vertex>\nvPaintXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;",
-      );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D paintWearMap;\nvarying vec2 vPaintXZ;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D paintWearMap;")
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-        float paintWear = smoothstep( 0.5, 0.78, texture2D( paintWearMap, vPaintXZ * 0.31 ).r * 0.65 + texture2D( paintWearMap, vPaintXZ * 1.9 + 0.17 ).r * 0.35 );
+        float paintWear = smoothstep( 0.5, 0.78, texture2D( paintWearMap, vGroundXZ * 0.31 ).r * 0.65 + texture2D( paintWearMap, vGroundXZ * 1.9 + 0.17 ).r * 0.35 );
         diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1 ), paintWear * 0.6 );`,
       )
       .replace(
@@ -585,8 +727,11 @@ function wornPaint(material) {
   return material;
 }
 
-export function paintMaterial(color) {
-  return wetReflective(snowable(wornPaint(new THREE.MeshStandardMaterial({ color, roughness: 0.6 })), "paint"), 0.7);
+export function paintMaterial(color, options = {}) {
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...options });
+  // Both shader patches insert after map_fragment. Apply wear last so
+  // it shades the paint before snow settles over it.
+  return wornPaint(wetReflective(snowable(material, "paint"), 0.7));
 }
 
 // A storm-drain grate in the gutter: 0.9 m along the curb, 0.5 m across, on the left half of the
@@ -670,6 +815,7 @@ function add(group, builder, material, order) {
   groundLayer(mesh, order);
   mesh.matrixAutoUpdate = false;
   group.add(mesh);
+  return mesh;
 }
 
 // White dashes between same-direction lanes (3 m paint, 6 m gap), turning into a solid line for the
@@ -1069,9 +1215,10 @@ function addHardware(group, hardware, posts, backs) {
 function buildCrosswalkSigns(map, group, hardware = null) {
   const signs = sceneryFor(map).crosswalkSigns;
   if (!signs.length) return;
-  const pole = new THREE.CylinderGeometry(0.035, 0.035, 2.5, 8).translate(0, 1.25, 0);
-  const face = new THREE.PlaneGeometry(0.6, 0.6).rotateY(-Math.PI / 2).translate(-0.07, 2.25, 0);
-  const back = new THREE.PlaneGeometry(0.6, 0.6).rotateY(Math.PI / 2).translate(-0.06, 2.25, 0);
+  // Keep the full walking figure legible above a parked truck from the hood camera.
+  const pole = new THREE.CylinderGeometry(0.035, 0.035, 2.98, 8).translate(0, 1.49, 0);
+  const face = new THREE.PlaneGeometry(0.78, 0.78).rotateY(-Math.PI / 2).translate(-0.07, 2.67, 0);
+  const back = new THREE.PlaneGeometry(0.78, 0.78).rotateY(Math.PI / 2).translate(-0.06, 2.67, 0);
   const poles = [],
     faces = [],
     backs = [];

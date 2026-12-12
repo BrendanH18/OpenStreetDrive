@@ -3,6 +3,11 @@
 // chunks and the analytic night lights are compiled and shown to do what they claim.
 import * as THREE from "three";
 import { snowable } from "../js/render/weather.js";
+import { addEgoEffects } from "../js/render/ego-effects.js";
+import { buildBusLanes } from "../js/render/bus-lanes.js";
+import { asphaltMaterial } from "../js/render/roads.js";
+import { reflection } from "../js/render/reflection.js";
+import { retireActor } from "../js/render/actor-resources.js";
 import { BEAM, nightLights } from "../js/render/night-lights.js";
 import { LAYER, grassGeometry, groundLayer, setSkyUniforms, skyMaterial } from "../js/render/scene.js";
 import { atmosphereFor } from "../js/render/atmosphere.js";
@@ -10,22 +15,22 @@ import { atmosphereFor } from "../js/render/atmosphere.js";
 const SIZE = 64;
 
 // Draw a scene and return a reader of linear 8-bit pixels at normalized (0..1) screen positions.
-function shoot(renderer, scene, camera) {
-  const target = new THREE.WebGLRenderTarget(SIZE, SIZE);
+function shoot(renderer, scene, camera, width = SIZE, height = SIZE) {
+  const target = new THREE.WebGLRenderTarget(width, height);
   const previous = renderer.getRenderTarget();
-  const pixels = new Uint8Array(SIZE * SIZE * 4);
+  const pixels = new Uint8Array(width * height * 4);
   try {
     renderer.setRenderTarget(target);
     renderer.clear();
     renderer.render(scene, camera);
-    renderer.readRenderTargetPixels(target, 0, 0, SIZE, SIZE, pixels);
+    renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels);
   } finally {
     renderer.setRenderTarget(previous);
     target.dispose();
   }
   return (u, v) => {
-    const i = (Math.min(SIZE - 1, Math.floor(v * SIZE)) * SIZE + Math.min(SIZE - 1, Math.floor(u * SIZE))) * 4;
-    return [pixels[i], pixels[i + 1], pixels[i + 2]];
+    const i = (Math.min(height - 1, Math.floor(v * height)) * width + Math.min(width - 1, Math.floor(u * width))) * 4;
+    return [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]];
   };
 }
 const level = ([r, g, b]) => (r + g + b) / 3;
@@ -291,6 +296,209 @@ export function hiddenStreet(renderer, geometry) {
   return hidden;
 }
 
+// West 8th at 10.5 s in the crossing drive. This long strip and low camera exposed a green band
+// directly above the dash. Keep the mesh, base grid, projection and raster size of that frame.
+function checkHoodPavement(check, renderer) {
+  const scene = new THREE.Scene();
+  const grass = new THREE.Mesh(grassGeometry(7452.86), new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
+  grass.rotation.x = -Math.PI / 2;
+  const road = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(-617.365723, 0, -2.17759),
+    new THREE.Vector3(-975.795471, 0, -1.490978),
+    new THREE.Vector3(-617.694275, 0, 9.017591),
+    new THREE.Vector3(-975.564514, 0, -12.689022),
+  ]);
+  road.setIndex([0, 1, 2, 0, 3, 1]);
+  const street = new THREE.Mesh(road, new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+  scene.add(groundLayer(grass, LAYER.grass), groundLayer(street, LAYER.asphalt));
+  const camera = new THREE.PerspectiveCamera(64, 800 / 500, 0.3, 6000);
+  camera.layers.enableAll();
+  camera.position.set(-796.734842, 1.19, -3.439984);
+  camera.quaternion.set(-0.013333, 0.696539, 0.012948, 0.717279);
+  try {
+    const read = shoot(renderer, scene, camera, 800, 500);
+    let gaps = 0;
+    for (const u of [0.4, 0.5, 0.6]) {
+      for (let row = 5; row <= 38; row++) {
+        const [r, g] = read(u, row / 100);
+        if (r < 160 || g > 60) gaps++;
+      }
+    }
+    check("unbroken asphalt ahead of the hood on West 8th", gaps === 0);
+  } finally {
+    for (const mesh of [street, grass]) {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+  }
+}
+
+// A populated draw range can still be completely invisible when the
+// winding faces underground. Read both kinds of mark in opposite directions.
+function checkTireMarks(check, renderer) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xffffff);
+  const camera = topDown(1);
+  camera.layers.enableAll();
+  const car = new THREE.Group();
+  car.userData.body = new THREE.Group();
+  scene.add(car);
+  addEgoEffects(car);
+  const { tracks, skids } = car.userData.egoEffects;
+  try {
+    tracks.lay([[0, -0.8, 0.5]], 1);
+    tracks.lay([[0, 0.8, 0.5]], 1);
+    skids.lay([[0, 0.8, -0.5]], 1);
+    skids.lay([[0, -0.8, -0.5]], 1);
+    const read = shoot(renderer, scene, camera);
+    const bare = level(read(0.5, 0.5));
+    check(
+      "snow and braking tracks face the camera above the road",
+      bare > 230 && level(read(0.5, 0.75)) < bare - 40 && level(read(0.5, 0.25)) < bare - 40,
+    );
+    // Write a second quad after the initial buffer upload. On clearing,
+    // reuse the first slot and check the second no longer draws.
+    tracks.lay([[0, 0.8, -0.5]], 1);
+    const turn = shoot(renderer, scene, camera);
+    check("a partial upload extends the tyre trail", level(turn(0.9, 0.5)) < bare - 40);
+    tracks.clear();
+    skids.clear();
+    tracks.lay([[0, -0.6, 0]], 1);
+    tracks.lay([[0, 0.6, 0]], 1);
+    const clean = shoot(renderer, scene, camera);
+    check(
+      "a new trail covers only its own strips",
+      tracks.mesh.geometry.drawRange.count === 6 &&
+        level(clean(0.5, 0.5)) < bare - 40 &&
+        level(clean(0.5, 0.75)) === bare &&
+        level(clean(0.5, 0.25)) === bare &&
+        level(clean(0.9, 0.5)) === bare,
+    );
+  } finally {
+    retireActor(car);
+  }
+}
+
+// Foreshortened lettering at the Winnipeg review distance. Measure
+// separate regions of the eight-metre stencil over the red lane.
+function checkLanePaint(check, renderer) {
+  const lane = {
+    pts: [
+      [0, 0],
+      [40, 0],
+    ],
+    cum: [0, 40],
+    length: 40,
+    edgeRef: { lane_width: 3.5 },
+  };
+  const group = buildBusLanes({ buslanes: [{ edge: "one", lane: 0 }], lane: () => lane });
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000000);
+  const daylight = new THREE.AmbientLight(0xffffff, Math.PI);
+  const [red, letters] = group.children;
+  const street = groundLayer(new THREE.Mesh(red.geometry, asphaltMaterial()), LAYER.asphalt);
+  scene.add(group, daylight, street);
+  const camera = new THREE.PerspectiveCamera(58, 1.6, 0.3, 100);
+  camera.layers.enableAll();
+  const restore = saveNightLights();
+  const wet = reflection.strength.value;
+  try {
+    reflection.strength.value = 0;
+    nightLights.nightLampCount.value = 0;
+    nightLights.nightBeamCount.value = 0;
+    for (const [mode, height, fov] of [
+      ["chase", 3.1, 58],
+      ["hood", 1.19, 64],
+    ]) {
+      camera.position.set(0, height, 0);
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      camera.lookAt(14, 0, 0);
+      camera.updateMatrixWorld();
+      const read = shoot(renderer, scene, camera, 800, 500);
+      const samples = (from, to) => {
+        let ink = 0,
+          edge = 0;
+        const p = new THREE.Vector3();
+        for (let i = 0; i < 24; i++)
+          for (let j = 0; j < 64; j++) {
+            const row = from + ((to - from) * (i + 0.5)) / 24;
+            p.set(24 - (8 * row) / 512, 0, ((j + 0.5) / 64 - 0.5) * 2.7).project(camera);
+            const [, green, , alpha] = read((1 + p.x) / 2, (1 + p.y) / 2);
+            if (alpha !== 255) return false;
+            if (green > 64) ink++;
+            if (green > 25 && green < 180) edge++;
+          }
+        return ink > 85 && ink < 1100 && edge > 30;
+      };
+      check(
+        `the reserved-lane diamond and both words blend over opaque pavement at 20 m in ${mode} view`,
+        samples(20, 238) && samples(243, 350) && samples(368, 480),
+      );
+    }
+    // Look straight down on the red lane and its stencil. Both should lose
+    // the same light as the lane lines, and the red surface should take snow.
+    const above = topDown(8);
+    above.layers.enableAll();
+    above.position.x = 20;
+    const lit = shoot(renderer, scene, above, 256, 256);
+    daylight.intensity = 0;
+    const dark = shoot(renderer, scene, above, 256, 256);
+    daylight.intensity = Math.PI;
+    street.material.userData.snow.value = red.material.userData.snow.value = 0.42;
+    letters.material.userData.snow.value = 0.35;
+    const snow = shoot(renderer, scene, above, 256, 256);
+    let bright = 0,
+      unlit = 0,
+      covered = 0;
+    for (let i = 0; i < 256; i++)
+      for (let j = 120; j < 136; j++) {
+        const u = (i + 0.5) / 256,
+          v = (j + 0.5) / 256;
+        if (lit(u, v)[1] > 96) bright++;
+        if (dark(u, v)[0] > 3) unlit++;
+        if (i < 60 && snow(u, v)[1] > lit(u, v)[1] + 12) covered++;
+      }
+    check("both the red lane and white letters dim when the light goes out", bright > 100 && unlit === 0);
+    check("snow lightens the reserved lane", covered > 250);
+    let track = 0,
+      outside = 0;
+    for (let i = 0; i < 56; i++) {
+      const u = (i + 0.5) / 256;
+      // Two strips at +/-0.23 of the 3.5 m lane width, outside the letters.
+      for (const sign of [-1, 1]) {
+        track += level(snow(u, 0.5 + (sign * 0.23 * 3.5) / 16));
+        outside += level(snow(u, 0.5 + (sign * 1.25) / 16));
+      }
+    }
+    check("the street's two tyre paths continue through the red surface", outside > track * 1.5);
+
+    // Force even the barest patch to full cover. Without the alpha
+    // mask every sample inside the stencil should have the snow colour,
+    // including spots where paint has worn through to asphalt.
+    const mask = letters.material.alphaMap;
+    letters.material.alphaMap = null;
+    letters.material.needsUpdate = true;
+    letters.material.userData.snow.value = 1.4;
+    const drift = shoot(renderer, scene, above, 256, 256);
+    letters.material.alphaMap = mask;
+    let white = 255;
+    for (let i = 70; i < 186; i++)
+      for (let j = 112; j < 144; j++) white = Math.min(white, drift((i + 0.5) / 256, (j + 0.5) / 256)[0]);
+    check("paint wear stays beneath a full cover of snow", white > 225);
+  } finally {
+    restore();
+    reflection.strength.value = wet;
+    street.material.dispose();
+    for (const mesh of group.children) {
+      mesh.geometry.dispose();
+      mesh.material.alphaMap?.dispose();
+      mesh.material.dispose();
+      mesh.dispose?.();
+    }
+  }
+}
+
 function checkFog(check, renderer) {
   const scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xffffff, 0.02);
@@ -351,6 +559,9 @@ export function runRenderLightTests(check, renderer) {
   checkNightLights(check, renderer);
   checkCascades(check, renderer);
   checkSky(check, renderer);
+  checkHoodPavement(check, renderer);
+  checkTireMarks(check, renderer);
+  checkLanePaint(check, renderer);
   check("the grass base hides none of a street near the camera", hiddenStreet(renderer, grassGeometry(7452)) === 0);
   checkFog(check, renderer);
   check("lighting, shadow, sky and fog fixtures draw without WebGL errors", gl.getError() === gl.NO_ERROR);

@@ -1,0 +1,233 @@
+{
+ "cases": [
+  {
+   "quality": "low",
+   "weather": "dry",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "low",
+     "dry"
+    ],
+    [
+     "low",
+     "dry"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "low",
+   "weather": "rain",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "low",
+     "rain"
+    ],
+    [
+     "low",
+     "rain"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "low",
+   "weather": "fog",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "low",
+     "fog"
+    ],
+    [
+     "low",
+     "fog"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "low",
+   "weather": "snow",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "low",
+     "snow"
+    ],
+    [
+     "low",
+     "snow"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "high",
+   "weather": "dry",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "high",
+     "dry"
+    ],
+    [
+     "high",
+     "dry"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "high",
+   "weather": "rain",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "high",
+     "rain"
+    ],
+    [
+     "high",
+     "rain"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "high",
+   "weather": "fog",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "high",
+     "fog"
+    ],
+    [
+     "high",
+     "fog"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "high",
+   "weather": "snow",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "high",
+     "snow"
+    ],
+    [
+     "high",
+     "snow"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "ultra",
+   "weather": "dry",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "ultra",
+     "dry"
+    ],
+    [
+     "ultra",
+     "dry"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "ultra",
+   "weather": "rain",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "ultra",
+     "rain"
+    ],
+    [
+     "ultra",
+     "rain"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "ultra",
+   "weather": "fog",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "ultra",
+     "fog"
+    ],
+    [
+     "ultra",
+     "fog"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  },
+  {
+   "quality": "ultra",
+   "weather": "snow",
+   "ok": true,
+   "failed": [],
+   "effective_settings": [
+    [
+     "ultra",
+     "snow"
+    ],
+    [
+     "ultra",
+     "snow"
+    ]
+   ],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": []
+  }
+ ],
+ "ok": true
+}

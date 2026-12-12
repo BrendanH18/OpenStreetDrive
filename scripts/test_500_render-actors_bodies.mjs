@@ -141,11 +141,73 @@ test("trim follows the leaning panel instead of floating off it", () => {
   }
 });
 
+test("the seated driver clears each cabin, holds the rim and rests both heels in the footwell", () => {
+  for (const { id } of VEHICLE_MODELS) {
+    const car = createCarMesh(0x3366aa, "ego", id);
+    addHeadlights(car);
+    const driver = car.userData.egoEffects.driver;
+    const { seat } = car.userData;
+    const cabinParts = vertices(part(car, "trim-and-interior").geometry, "cabin");
+    assert.ok(cabinParts.length && extent(cabinParts, 1)[0] >= seat.floor - 1e-5, `${id}: cabin above floor`);
+    car.updateMatrixWorld(true);
+    for (const { shoulder, elbow, side } of driver.userData.arms) {
+      const palm = elbow.localToWorld(new THREE.Vector3(0, -0.28, 0));
+      const grip = new THREE.Vector3(...seat.wheel, seat.z + 0.15 * side);
+      assert.ok(palm.distanceTo(grip) < 0.001, `${id}: hand on wheel`);
+      for (const joint of [shoulder, elbow]) {
+        const p = joint.getWorldPosition(new THREE.Vector3());
+        assert.ok(Math.abs(p.z) + 0.06 < car.userData.spec.width / 2 - 0.08, `${id}: elbow room`);
+      }
+    }
+    for (const { hip, knee, ankle } of driver.userData.legs) {
+      const heel = ankle.localToWorld(new THREE.Vector3(-0.07, -0.06, 0));
+      assert.ok(Math.abs(heel.y - seat.floor) < 0.001, `${id}: heel on floor`);
+      // Check the thigh along its length against the torus of the wheel.
+      const a = hip.getWorldPosition(new THREE.Vector3());
+      const b = knee.getWorldPosition(new THREE.Vector3());
+      for (let step = 0; step <= 20; step++) {
+        const p = a.clone().lerp(b, step / 20);
+        const radial = Math.hypot(p.y - seat.wheel[1], p.z - seat.z);
+        const distance = Math.hypot(p.x - seat.wheel[0], radial - 0.15);
+        assert.ok(distance > 0.021 + 0.056 * driver.scale.x, `${id}: thigh to rim centreline ${distance}`);
+      }
+    }
+    // Test the posed head against the local roof slope and windshield.
+    const cabin = [part(car, "bodywork"), part(car, "windows")];
+    const ray = new THREE.Raycaster();
+    ray.ray.direction.set(0, -1, 0);
+    const point = new THREE.Vector3();
+    for (const turn of [0, -0.48, 0.48]) {
+      driver.userData.neck.rotation.y = turn;
+      car.updateMatrixWorld(true);
+      const neck = driver.userData.neck.getWorldPosition(new THREE.Vector3());
+      let high = -Infinity;
+      const crown = [];
+      for (let index = 0; index < driver.geometry.drawRange.count; index++) {
+        driver.getVertexPosition(index, point).applyMatrix4(driver.matrixWorld);
+        if (point.y < neck.y + 0.14) continue;
+        high = Math.max(high, point.y);
+        crown.push(point.clone());
+      }
+      assert.ok(crown.length > 0, id);
+      for (const p of crown) {
+        if (p.y < high - 0.09) continue;
+        ray.ray.origin.set(p.x, 3, p.z);
+        const [hit] = ray.intersectObjects(cabin, false);
+        assert.ok(hit && hit.point.y - p.y > 0.02, `${id}: head at ${p.y} under ${hit?.point.y}`);
+      }
+    }
+  }
+});
+
 test("lamps: a high-mounted stop lamp, side repeaters, brake glows on the rear lamps, exhausts", () => {
   for (const model of VEHICLE_MODELS) {
     const car = createCarMesh(0x3366aa, "ego", model.id);
     const u = car.userData;
-    const chmsl = vertices(part(car, "rear-lamps").geometry, "high-mount-stop-lamp");
+    addHeadlights(car);
+    assert.equal(vertices(part(car, "rear-lamps").geometry, "high-mount-stop-lamp").length, 0);
+    const chmsl = vertices(u.stop.geometry);
+    assert.ok(chmsl.length > 0);
     assert.ok(extent(chmsl, 1)[0] > u.windshield.base[1] - 0.05, `${model.id}: high-mounted`);
     const repeater = vertices(u.blinkers.left.geometry, "side-repeater");
     assert.ok(extent(repeater, 2)[1] < -u.spec.width / 2, `${model.id}: repeater outboard on the left mirror`);
@@ -160,6 +222,159 @@ test("lamps: a high-mounted stop lamp, side repeaters, brake glows on the rear l
   const tips = (style) =>
     part(createCarMesh(0x3366aa, "ego", style), "brightwork").geometry.userData.parts.exhaust.length;
   assert.deepEqual(["sedan", "sport", "wagon", "suv", "pickup", "compact"].map(tips), [1, 2, 2, 2, 1, 1]);
+});
+
+// Test the actual loft triangles in body space. A whole-car bounding box
+// would also contain the air between a rounded panel and loose trim.
+function bodyContact(paint) {
+  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(paint, material);
+  const { body, "load-bed": bed = [] } = paint.userData.parts;
+  const surfaces = [...body, ...bed];
+  return (origin, direction) => {
+    const hits = new THREE.Raycaster(new THREE.Vector3(...origin), new THREE.Vector3(...direction)).intersectObject(
+      mesh,
+    );
+    return hits.find((h) => surfaces.some(({ start, count }) => h.face.a >= start && h.face.a < start + count))?.point;
+  };
+}
+
+function checkPocketDepth(paint, trim, style) {
+  const contact = bodyContact(paint);
+  for (const label of ["lamp-panel", "plate-pocket", "valance"]) {
+    const points = vertices(trim, label);
+    const [back, front] = extent(points, 0);
+    // The lower lip projects below the body. Test its attachment above
+    // the sill at the same lateral station as each point on that lip.
+    const low = extent(points, 1)[0];
+    const corners = new Map(points.filter(([x, , z]) => x === back && z > 0).map((p) => [p.join(","), p]));
+    assert.ok(corners.size >= 2, label);
+    for (const [, height, z] of corners.values()) {
+      const y = label === "valance" ? Math.max(height, low + 0.04) : height;
+      const hit = contact([back - 0.01, y, z], [1, 0, 0]);
+      assert.ok(
+        hit && hit.x > back + 0.001 && hit.x <= front,
+        `${style} ${label} y=${y.toFixed(3)} z=${z.toFixed(3)} ends at x=${front.toFixed(3)}, body at ${hit?.x.toFixed(3)}`,
+      );
+    }
+  }
+}
+
+test("mirrors join the shoulder and running boards stay between the arches", () => {
+  const cars = [
+    ...VEHICLE_MODELS.map((m) => createCarMesh(0x3366aa, "ego", m.id)),
+    ...[0, 2, 3, 5, 6, 7].map((style) => createCarMesh(0x3366aa, "traffic", style)),
+  ];
+  for (const car of cars) {
+    const { spec, tire, style } = car.userData;
+    const paint = part(car, "bodywork").geometry;
+    const trim = part(car, "trim-and-interior").geometry;
+    checkPocketDepth(paint, trim, style);
+    const contact = bodyContact(paint);
+    assert.equal(trim.userData.parts["mirror-stem"].length, 2);
+    for (const sign of [-1, 1]) {
+      const bounds = (g, name) =>
+        new THREE.Box3().setFromPoints(
+          vertices(g, name)
+            .filter((p) => Math.sign(p[2]) === sign)
+            .map((p) => new THREE.Vector3(...p)),
+        );
+      const arm = bounds(trim, "mirror-stem");
+      assert.ok(arm.intersectsBox(bounds(paint, "mirror-cap")), style);
+      const midway = (arm.min.z + arm.max.z) / 2;
+      const inner = vertices(trim, "mirror-stem").filter((p) => Math.sign(p[2]) === sign && sign * (p[2] - midway) < 0);
+      // Average the four corners at the inner end of the sloping arm.
+      const center = inner
+        .reduce((p, v) => p.add(new THREE.Vector3(...v)), new THREE.Vector3())
+        .divideScalar(inner.length);
+      const hit = contact([center.x, center.y, sign * 2], [0, 0, -sign]);
+      assert.ok(hit && sign * (hit.z - center.z) > 0, style);
+    }
+    if (style === "suv" || style === "pickup") {
+      const [back, front] = extent(vertices(trim, "running-board"), 0);
+      assert.ok(back > tire + 0.07 && front < spec.wheelbase - tire - 0.07, style);
+    }
+  }
+});
+
+test("six different rear lights leave room for the plate, signals and reversing lenses", () => {
+  const contours = new Set();
+  for (const { id } of VEHICLE_MODELS) {
+    const car = createCarMesh(0x3366aa, "ego", id);
+    addHeadlights(car);
+    const u = car.userData;
+    const z = u.spec.width / 2;
+    const lamps = part(car, "rear-lamps").geometry;
+    const blade = vertices(lamps, "light-blade"),
+      detail = vertices(lamps, "light-return");
+    assert.equal(lamps.userData.parts["light-blade"].length, 2);
+    assert.equal(lamps.userData.parts["light-return"].length, 2);
+    contours.add(
+      JSON.stringify(
+        blade.map(([, y, w]) => [Math.round((y - u.windshield.base[1]) * 1000), Math.round((w / z) * 1000)]),
+      ),
+    );
+    const plate = part(car, "touring-plate");
+    const [lo, hi] = extent(vertices(part(car, "trim-and-interior").geometry, "plate-pocket"), 1);
+    assert.ok(plate.position.y - 0.083 >= lo && plate.position.y + 0.083 <= hi, id);
+    const lampBottom = extent([...blade, ...detail], 1)[0];
+    const reverseTop = extent(vertices(u.reverse.geometry), 1)[1];
+    for (const signal of Object.values(u.blinkers)) {
+      const rear = vertices(signal.geometry).filter((p) => p[0] < 0);
+      const [bottom, top] = extent(rear, 1);
+      assert.ok(bottom > reverseTop && top < lampBottom, id);
+    }
+  }
+  assert.equal(contours.size, 6);
+});
+
+test("the driven sedan has distinct running and stop lamps, without a second plate on traffic", () => {
+  const car = createCarMesh(0x3366aa, "ego", "sedan");
+  addHeadlights(car);
+  addHeadlights(car);
+  const u = car.userData;
+  assert.equal(u.body.children.filter((o) => o.name === "touring-plate").length, 1);
+  const traffic = createCarMesh(0x3366aa, "other", 0);
+  assert.equal(part(traffic, "touring-plate"), undefined);
+  assert.ok(vertices(part(traffic, "trim-and-interior").geometry, "stop-housing").length > 0);
+  const lamps = part(car, "rear-lamps").geometry.userData.parts;
+  assert.equal(lamps["light-blade"].length, 2);
+  assert.equal(lamps["light-return"].length, 2);
+  const pose = { x: 0, y: 0, psi: 0, v: 5 };
+  syncCarLights(1, true, "rain");
+  syncCar(traffic, pose, 0.1, 0, 1);
+  assert.ok(traffic.userData.tail.emissiveIntensity > 0);
+  assert.equal(traffic.userData.stop.visible, false, "night running lights leave the centre lamp off");
+  syncCar(traffic, { ...pose, v: 4 }, 0.1, 0.1, 1);
+  assert.equal(traffic.userData.stop.visible, true);
+  syncCar(traffic, { ...pose, ax: 0 }, 0, 0.2, 1, true);
+  assert.equal(traffic.userData.stop.visible, false, "seeking back to coasting clears the traffic lamp");
+  syncCar(car, pose, 0.1, 0, 1);
+  assert.equal(u.stop.material.emissiveIntensity, 0);
+  const running = u.tail.emissiveIntensity;
+  syncCar(car, { ...pose, v: 4 }, 0.1, 0.1, 1);
+  assert.ok(u.stop.material.emissiveIntensity > 1 && u.tail.emissiveIntensity > 2 * running);
+  syncCarLights(0, false, "dry");
+});
+
+test("tire contact falls under each axle, softens away from it and fades out before the edge", () => {
+  for (const model of VEHICLE_MODELS) {
+    const { spec, blob } = createCarMesh(0x3366aa, "ego", model.id).userData;
+    const { width, height, data } = blob.material.map.image;
+    const bounds = new THREE.Box3().setFromBufferAttribute(blob.geometry.attributes.position).translate(blob.position);
+    const alpha = (x, z) => {
+      const col = Math.floor(((x - bounds.min.x) / (bounds.max.x - bounds.min.x)) * width);
+      const row = Math.floor(((z - bounds.min.z) / (bounds.max.z - bounds.min.z)) * height);
+      return data[(row * width + col) * 4 + 3];
+    };
+    for (const axle of [0, spec.wheelbase])
+      for (const side of [-1, 1]) {
+        const tire = (side * spec.track) / 2;
+        assert.ok(alpha(axle, tire) >= 240, model.id);
+        assert.ok(alpha(axle, tire) > alpha(axle + 0.6, tire) + 50);
+        assert.ok(alpha(axle, side * (bounds.max.z - 0.01)) < 5);
+      }
+  }
 });
 
 test("from the hood camera the hood hides the car's own headlamps", () => {
@@ -191,16 +406,95 @@ test("from the hood camera the hood hides the car's own headlamps", () => {
   }
 });
 
-test("distant parked cars keep the near body's silhouette with fewer vertices", () => {
-  const near = buildParkedCars([{ id: "p", x: 0, y: 0, psi: 0, color: 0x777777, style: 1 }]).children[0];
-  const [detailed, far] = near.levels.map((l) => l.object);
-  const paint = (group) => group.children[0].geometry;
-  const a = vertices(paint(detailed), "body"),
-    b = vertices(paint(far), "body");
-  assert.ok(paint(far).index.count < paint(detailed).index.count / 2, "fewer than half the triangles");
-  for (const axis of [0, 1, 2]) {
-    assert.ok(Math.abs(extent(a, axis)[1] - extent(b, axis)[1]) < 0.05, `axis ${axis} max`);
-    assert.ok(Math.abs(extent(a, axis)[0] - extent(b, axis)[0]) < 0.05, `axis ${axis} min`);
+test("every parked style keeps its outline through the shell and silhouette switches", () => {
+  for (let style = 0; style < 8; style++) {
+    const lod = buildParkedCars([{ id: "p", x: 0, y: 0, psi: 0, color: 0x777777, style }]).children[0];
+    const [full, shell, far] = [lod.full, lod.shell, lod.distant].map((group) => group.children);
+    assert.equal(full[2].geometry.userData.parts.cabin, undefined, "no seats behind opaque windows");
+    checkPocketDepth(shell[0].geometry, shell[2].geometry, `parked ${style}`);
+    assert.deepEqual(vertices(shell[0].geometry, "mirror-cap"), vertices(full[0].geometry, "mirror-cap"));
+    assert.ok(vertices(shell[0].geometry, "window-frame").length);
+    assert.deepEqual(vertices(shell[0].geometry, "window-frame"), vertices(full[0].geometry, "window-frame"));
+    for (const name of ["body-edge", "mirror-stem", "b-pillar"])
+      assert.deepEqual(vertices(shell[2].geometry, name), vertices(full[2].geometry, name));
+    assert.deepEqual(extent(vertices(shell[0].geometry), 2), extent(vertices(full[0].geometry), 2));
+    for (const [name, near, other] of [
+      ["light-blade", full[6], shell[5]],
+      ["light-return", full[6], shell[5]],
+      ...["lamp-panel", "plate-pocket", "valance"].map((name) => [name, full[2], shell[2]]),
+    ]) {
+      // Dropping the side walls must leave the complete outward face at the same depth.
+      const face = (mesh) => {
+        const points = vertices(mesh.geometry, name);
+        assert.ok(points.length, name);
+        const [back] = extent(points, 0);
+        return new Set(points.filter(([x]) => x === back).map((p) => p.join(",")));
+      };
+      assert.deepEqual(face(near), face(other), `${style}: ${name}`);
+      if (near === full[2]) {
+        const minimum = extent(vertices(near.geometry, name), 0)[0];
+        const points = vertices(far[2].geometry, name);
+        assert.ok(points.length > 0 && points.every(([x]) => Math.abs(x - minimum) < 1e-5), `distant ${name} moved`);
+        for (const axis of [1, 2]) assert.deepEqual(extent(points, axis), extent(vertices(near.geometry, name), axis));
+      }
+    }
+    const wheel = lod.plain.children[0].geometry;
+    const disc = lod.discs.children[0].geometry;
+    for (const g of [wheel, disc]) {
+      const [tire, rim] = g.groups;
+      const p = g.attributes.position;
+      const radii = ({ start, count }) =>
+        Array.from({ length: count }, (_, i) => Math.hypot(p.getX(i + start), p.getY(i + start)));
+      const isBacking = (i) => Math.abs(p.getZ(i)) < 0.08;
+      const opening = Math.min(...radii(tire).filter((_, i) => !isBacking(tire.start + i)));
+      if (g === wheel) {
+        const backing = radii(tire).filter((_, i) => isBacking(tire.start + i));
+        const brake = radii(rim).filter((_, i) => isBacking(rim.start + i));
+        assert.ok(
+          Math.abs(Math.max(...backing) - opening) < 1e-6 && Math.abs(Math.min(...backing) - Math.max(...brake)) < 1e-6,
+          "no see-through gap around the disc",
+        );
+      }
+      assert.ok(opening > 0.12, "open tyre centre");
+      assert.ok(Math.abs(Math.max(...radii(rim)) - opening) < 1e-6, "the tyre and rim meet without overlapping caps");
+    }
+    const depths = (g) =>
+      new Set(
+        Array.from({ length: g.groups[1].count }, (_, i) =>
+          Math.round(1000 * g.attributes.position.getZ(g.groups[1].start + i)),
+        ),
+      );
+    assert.deepEqual(depths(disc), new Set([120, -120]));
+    for (const z of [50, 97, 115, 120, 121]) for (const side of [-1, 1]) assert.ok(depths(wheel).has(side * z));
+    assert.ok(disc.attributes.position.count < wheel.attributes.position.count / 2);
+    for (const meshes of [shell, far]) {
+      for (const mesh of meshes) {
+        const { position, normal } = mesh.geometry.attributes;
+        assert.ok(position.count > 0 && position.array.every(Number.isFinite));
+        if (mesh.castShadow) assert.equal(normal, undefined, "the depth-only proxy has no normals");
+        else assert.ok(normal.array.every(Number.isFinite));
+      }
+      for (const [part, shape] of [
+        [0, "body"],
+        [0, "roof"],
+        [1, null],
+      ]) {
+        const a = vertices(full[part].geometry, shape),
+          b = vertices(meshes[part].geometry, shape);
+        for (const axis of [0, 1, 2])
+          for (const end of [0, 1]) {
+            const delta = Math.abs(extent(a, axis)[end] - extent(b, axis)[end]);
+            assert.ok(
+              delta < (shape === "roof" ? 0.12 : 0.05),
+              `${style} ${shape ?? "glass"} axis ${axis} end ${end} changed by ${delta} m`,
+            );
+          }
+      }
+      const wheels = meshes === shell ? lod.plain : lod.discs;
+      assert.equal(wheels.children.at(-1).instanceMatrix.count, 4);
+      assert.ok(meshes[0].geometry.index.count < full[0].geometry.index.count / 5);
+    }
+    assert.ok(far[0].geometry.index.count < shell[0].geometry.index.count * 0.6);
   }
 });
 
@@ -219,7 +513,7 @@ test("about a third of parked cars rest with their front wheels turned to the ke
   // the instanced front wheels carry the turn; the rear ones do not
   const id = Array.from({ length: 50 }, (_, i) => `car_${i}`).find((n) => parkedSteer({ id: n, curb: "right" }));
   const parked = buildParkedCars([{ id, x: 0, y: 0, psi: 0, color: 0x777777, style: 1, curb: "right" }]);
-  const wheels = parked.children[0].levels[0].object.children.find((m) => Array.isArray(m.material));
+  const wheels = parked.children[0].spokes.children[0];
   const m = new THREE.Matrix4(),
     q = new THREE.Quaternion();
   const yaw = (i) => {
@@ -240,20 +534,113 @@ test("an open door is as tall as its own car's door", () => {
   assert.ok(suv.getObjectByName("door-window").position.y > coupe.getObjectByName("door-window").position.y + 0.2);
 });
 
+test("the door glass, trim and reflector stay on the moving panel on both kerbs", () => {
+  for (const style of [0, 2, 3, 5, 6, 7])
+    for (const side of [-1, 1]) {
+      const car = {
+        id: "door-car",
+        style,
+        color: 0x8899aa,
+        curb: side === -1 ? "right" : "left",
+        x: 11,
+        y: 6,
+        psi: 1.23,
+        spec: CAR,
+      };
+      const door = createDoorMesh(car);
+      const { swing, opening } = door.userData;
+      const parts = new THREE.Box3().setFromObject(swing);
+      for (const axis of ["x", "z"]) {
+        const radius = axis === "x" ? 0.55 : 0.06;
+        assert.ok(
+          Math.abs(parts.min[axis] + radius) < 1e-6 && Math.abs(parts.max[axis] - radius) < 1e-6,
+          `style ${style} changes door ${axis} span`,
+        );
+      }
+      const glass = swing.getObjectByName("door-window");
+      const pane = vertices(glass.geometry);
+      assert.ok(glass.material.transparent);
+      assert.ok(
+        extent(
+          pane.filter((p) => p[1] > 0),
+          0,
+        )[1] <
+          extent(
+            pane.filter((p) => p[1] < 0),
+            0,
+          )[1] -
+            0.07,
+      );
+      assert.ok(
+        pane.every(([, y, z]) => y * z * side < 0),
+        "the moving glass leans into the cabin",
+      );
+      const fixed = vertices(opening.geometry);
+      const top = extent(fixed, 1)[1],
+        header = fixed.filter((p) => p[1] === top);
+      assert.ok(
+        header.every((p) => side * p[2] < -0.16),
+        "the fixed opening follows the roof taper",
+      );
+      const windows = part(createCarMesh(car.color, car.id, style), "windows");
+      const windshield = new THREE.Mesh(windows.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      const y = opening.position.y + top,
+        x = opening.position.x + extent(header, 0)[1];
+      const frontRay = new THREE.Raycaster(new THREE.Vector3(4, y, side * 0.5), new THREE.Vector3(-1, 0, 0));
+      const front = frontRay.intersectObject(windshield)[0]?.point;
+      assert.ok(
+        front && x <= front.x + 0.015 && x >= front.x - 0.13,
+        `style ${style} header at ${x} misses the glass at ${front?.x}`,
+      );
+      const sideRay = new THREE.Raycaster(
+        new THREE.Vector3(opening.position.x + extent(header, 0)[0] + 0.07, y, side * 1.5),
+        new THREE.Vector3(0, 0, -side),
+      );
+      const edge = sideRay.intersectObject(windshield)[0]?.point;
+      assert.ok(
+        edge && header.every((p) => Math.abs(opening.position.z + p[2] - edge.z) < 0.065),
+        "opening meets the side glass",
+      );
+      const lining = swing.getObjectByName("door-lining").geometry;
+      const c = lining.attributes.color;
+      const cardColor = new THREE.Color(0x222831);
+      const inside = vertices(lining).filter((_, i) => Math.abs(c.getX(i) - cardColor.r) < 1e-6);
+      assert.ok(inside.length && inside.every((p) => side * p[2] < -0.027), "the top of the door card stays inboard");
+      const reflector = vertices(lining).filter((_, i) => c.getX(i) > 3 * c.getY(i));
+      assert.ok(reflector.length && reflector.every(([x, _y, z]) => x < -0.3 && side * z < 0));
+      const chrome = vertices(lining).filter((_, i) => c.getX(i) > 0.5 && c.getZ(i) > 0.5);
+      const handle = chrome.filter(([x]) => x < 0),
+        latch = chrome.filter(([x]) => x > 0);
+      assert.ok(handle.length && handle.every((p) => side * p[2] > 0), "handle on the outside");
+      assert.ok(latch.length && latch.every((p) => side * p[2] < 0), "latch on the inside");
+      assert.ok(opening.getObjectByName("door-reveal"));
+      const hinge = new THREE.Vector3(2.1, 0, (side * CAR.width) / 2)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), car.psi)
+        .add(new THREE.Vector3(car.x, 0, -car.y));
+      for (const a of [0, 0.12, Math.PI / 3, 0.4, 0]) {
+        const psi = car.psi + side * a;
+        cars.syncDoor(door, { owner: car, psi, x: hinge.x - 0.55 * Math.cos(psi), y: -hinge.z - 0.55 * Math.sin(psi) });
+        assert.equal(door.visible, a > 0);
+        assert.ok(swing.localToWorld(new THREE.Vector3(0.55, 0, 0)).distanceTo(hinge) < 1e-6);
+      }
+    }
+});
+
 test("the driven car's wipers rest in dry weather and sweep in rain and snow", () => {
   const ego = createCarMesh(0x3366aa, "ego", "suv");
   addHeadlights(ego);
   addHeadlights(ego);
   assert.equal(ego.userData.wipers.length, 2, "added once");
   const pose = { x: 0, y: 0, psi: 0, v: 5 };
-  const angleAt = (weather, t) => {
-    syncCarLights(0, weather !== "dry", weather);
+  const angleAt = (weather, t, wipers = true) => {
+    syncCarLights(0, weather !== "dry", weather, wipers);
     syncCar(ego, pose, 1 / 60, t, 0);
     return ego.userData.wipers[0].rotation.y;
   };
   assert.equal(angleAt("dry", 0.4), 0);
   assert.equal(angleAt("fog", 0.4), 0);
   assert.ok(angleAt("rain", 0.65) < -1.4, "the top of the stroke");
+  assert.equal(angleAt("rain", 0.65, false), 0, "the cockpit setting parks the exterior blades too");
   assert.ok(Math.abs(angleAt("rain", 1.3)) < 1e-9, "parked again a period later");
   assert.ok(angleAt("snow", 0.95) < -1.4, "snow sweeps more slowly");
   syncCarLights(0, false, "dry");

@@ -157,7 +157,19 @@ assert.equal(trees.buildTrees(saskatoon).userData.count, drawnSask.length, "the 
 assert.equal(sceneryFor(saskatoon).trees.length, planted.length, "the simulation's trees are untouched");
 let bark = null;
 group.traverse((o) => {
-  if (o.material?.userData?.surface === "bark") bark = o.material;
+  if (o.material?.userData?.surface !== "bark") return;
+  bark = o.material;
+  if (!o.isInstancedMesh) return;
+  // The centres of the upper and lower cylinder caps are explicit
+  // vertices. Check the same lean on the limb and distant geometries.
+  const p = o.geometry.attributes.position;
+  const cap = (height, offset) => {
+    for (let i = 0; i < p.count; i++)
+      if (Math.abs(p.getY(i) - height) < 1e-5 && Math.abs(p.getX(i) - offset) < 1e-5 && Math.abs(p.getZ(i)) < 1e-5)
+        return true;
+    return false;
+  };
+  assert.ok(cap(0, 0) && cap(1, 0.145), "tree roots stay fixed while the fork leans");
 });
 assert.ok(bark, "trunks are tagged for the weather");
 let crown = null;

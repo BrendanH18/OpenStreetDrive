@@ -1,0 +1,401 @@
+{
+ "cases": [
+  {
+   "quality": "low",
+   "weather": "dry",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "low",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "low",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "low",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "low",
+   "weather": "rain",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "low",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "low",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "low",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "low",
+   "weather": "fog",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "low",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "low",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "low",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "low",
+   "weather": "snow",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "low",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "low",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "low",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "high",
+   "weather": "dry",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "high",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "high",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "high",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "high",
+   "weather": "rain",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "high",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "high",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "high",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "high",
+   "weather": "fog",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "high",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "high",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "high",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "high",
+   "weather": "snow",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "high",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "high",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "high",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "ultra",
+   "weather": "dry",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "ultra",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "ultra",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "ultra",
+     "weather": "dry",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "ultra",
+   "weather": "rain",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "ultra",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "ultra",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "ultra",
+     "weather": "rain",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "ultra",
+   "weather": "fog",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "ultra",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "ultra",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "ultra",
+     "weather": "fog",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  },
+  {
+   "quality": "ultra",
+   "weather": "snow",
+   "assertions": 106,
+   "failed": [],
+   "webgl_messages": [],
+   "gl_errors": [],
+   "page_errors": [],
+   "pages": [
+    {
+     "name": "500/07",
+     "quality": "ultra",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "second thousand",
+     "quality": "ultra",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    },
+    {
+     "name": "pseudo-localisation",
+     "quality": "ultra",
+     "weather": "snow",
+     "lost": false,
+     "errors": []
+    }
+   ],
+   "ok": true
+  }
+ ],
+ "ok": true
+}

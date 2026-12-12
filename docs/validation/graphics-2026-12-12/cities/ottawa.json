@@ -1,0 +1,172 @@
+{
+  "start": {
+    "bbox": [
+      -75.708,
+      45.407,
+      -75.687,
+      45.421
+    ],
+    "buildings": {
+      "styles": {
+        "curtain": 114,
+        "render": 158,
+        "shakes": 692,
+        "brick": 126,
+        "siding": 1617,
+        "stucco": 608
+      },
+      "rooftop": 3122,
+      "awnings": 4044,
+      "signs": 4044,
+      "balconies": 13578,
+      "beacons": 112,
+      "solar": 243,
+      "lobbies": 111,
+      "skylights": 531,
+      "pairedEntrances": 0,
+      "masonryWindows": 0,
+      "streetHouses": 315,
+      "gardenWalks": 781
+    },
+    "preset": "high",
+    "multidraw": true,
+    "start_ms": 4902,
+    "draw_and_read_ms": 15807,
+    "initial_frame": 20710,
+    "errors": 0
+  },
+  "street": {
+    "file": "ottawa-street.jpg",
+    "name": "Bay Street",
+    "street_class": "residential",
+    "edge": "e641",
+    "idx": 0,
+    "station": 32,
+    "x": -424.7449210160084,
+    "y": -10.553060840378972,
+    "psi": 2.1003564711466667,
+    "eye": [
+      -420.7036907620063,
+      2.5120317159804775,
+      17.45729563028423
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.0424644403798922,
+      0.26144359152049723,
+      0.011514081977473912,
+      0.9642154560430474
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 2,
+      "cascade_mask": 7,
+      "draw_calls": 339,
+      "triangles": 2308821,
+      "passes": {
+        "shadow": {
+          "draws": 122,
+          "triangles": 1060620
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 201,
+          "triangles": 1248185
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 329667064,
+      "textures": 60926547,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 532370619
+    },
+    "rendered": {
+      "geometries": 307,
+      "textures": 300,
+      "programs": 177
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  },
+  "feature": {
+    "file": "ottawa-feature.jpg",
+    "name": "Slater Street",
+    "street_class": "secondary",
+    "edge": "e508",
+    "idx": 0,
+    "station": 70,
+    "x": -780.2308758531419,
+    "y": 227.61187612379604,
+    "psi": 0.5515720594916806,
+    "eye": [
+      -787.0444900413543,
+      3.1,
+      -223.41966170964793
+    ],
+    "fov": 58,
+    "orientation": [
+      -0.0542418723287907,
+      -0.48689600346101536,
+      -0.030313048831045724,
+      0.8712469340953373
+    ],
+    "extension": 1,
+    "frame": {
+      "frame_id": 3,
+      "cascade_mask": 7,
+      "draw_calls": 437,
+      "triangles": 3930261,
+      "passes": {
+        "shadow": {
+          "draws": 110,
+          "triangles": 1087463
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 311,
+          "triangles": 2842782
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
+    },
+    "memory": {
+      "geometry": 329667064,
+      "textures": 60926547,
+      "targets": 41113712,
+      "shadows": 100663296,
+      "total": 532370619
+    },
+    "rendered": {
+      "geometries": 332,
+      "textures": 300,
+      "programs": 177
+    },
+    "gl": 0,
+    "simulationError": false,
+    "t": 0
+  }
+}
