@@ -12,7 +12,7 @@ const { buildRail } = await import("../static/js/render/rail.js");
 const { LAYER } = await import("../static/js/render/scene.js");
 const { snowable, WeatherView } = await import("../static/js/render/weather.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
-const { gardenWalk, streetHouses, reservedSites, buildingSites, chaseIndex } = await import(
+const { commercialFronts, gardenWalk, streetHouses, reservedSites, buildingSites, chaseIndex } = await import(
   "../static/js/render/street-fronts.js"
 );
 const { outskirtsOf } = await import("../static/js/render/surroundings.js");
@@ -449,6 +449,77 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
   assert.ok(winnipeg.masonryWindows > 0);
   assert.equal(montreal.masonryWindows + winnipeg.pairedEntrances, 0);
 }
+// A shop needs a whole wall bay and space out to the tip of its hanging
+// sign. Check the three actual streets, including side roads and party walls.
+{
+  const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
+  const { shopTexture } = await import("../static/js/render/storefronts.js");
+  assert.equal(counts.shopfronts + counts.markets + counts.streetShops, 0, "no commercial profile by default");
+  for (const [city, map] of [
+    ["kitsilano", kits],
+    ["calgary", loadMap("a53c5bcf6438")],
+    ["toronto", loadMap("4a96d42cb3f2")],
+  ]) {
+    const { frontage } = CITY_STYLES[city];
+    const mapped = buildingShapes(map);
+    const originalCount = mapped.length;
+    const { lots, water } = outskirtsOf(map);
+    const sites = new B.FootprintIndex(reservedSites(map, mapped));
+    sites.add(buildingSites(streetHouses(map, lots, sites, water)));
+    const occupied = new B.FootprintIndex(sites.polys);
+    const { shops, markets } = commercialFronts(map, frontage, sites, water);
+    assert.equal(shops.length > 0, city === "kitsilano");
+    assert.equal(markets.length > 0, city === "calgary");
+    if (shops.length)
+      assert.ok(
+        shops.some((s) => s.i.startsWith("retail:e72:")),
+        "West Broadway",
+      );
+    if (markets.length)
+      assert.ok(
+        markets.some((s) => s.i.startsWith("retail:e478:")),
+        "11 Avenue SW",
+      );
+    for (const { i, r, pts } of shops.concat(markets)) {
+      assert.ok(!occupied.overlaps(r), `${i} clear of mapped land and neighbouring lots`);
+      assert.ok(Math.hypot(r.hl, r.hw) < 9, "within the chase camera search margin");
+      assert.ok(
+        pts.every(([x, y]) => !water(x, y) && map.roadDistance(x, y).distance > 5),
+        i,
+      );
+      occupied.add([pts]);
+    }
+    const signs = new Set();
+    for (const b of mapped.concat(shops)) {
+      if (b.kind !== "block" || b.h < 3.5) continue;
+      const displays = B.shopAwnings(map, b.pts, b.i, { sites, water }, b.shopRow ? b.r : null);
+      for (const { x, y, ux, uy, nx, ny, half, sign } of displays) {
+        if (sign === undefined) continue;
+        const u = x * ux + y * uy - half + 1.35;
+        assert.ok(Math.abs(Math.abs(u % 3) - 1.5) < 1e-6, "door on a whole window bay");
+        assert.ok(!sites.overlaps({ cx: x + 0.95 * nx, cy: y + 0.95 * ny, ux: nx, uy: ny, hl: 0.94, hw: half + 0.05 }));
+        for (const s of [-half, 0, half]) {
+          const d = map.roadDistance(x + ux * s + nx * 1.88, y + uy * s + ny * 1.88);
+          assert.ok(d.distance > 0.5, `${city} sign ${b.i} clears the kerb`);
+        }
+        if (city === "toronto" && b.i === 69) signs.add(sign);
+      }
+    }
+    assert.equal(buildingShapes(map).length, originalCount, "display lots stay out of driving geometry");
+    if (city !== "toronto") continue;
+    assert.ok(signs.size >= 3, "different businesses along the Spadina block");
+    const street = B.buildBuildings(map, { frontage });
+    const lights = street.children.filter((m) => m.material.map === shopTexture());
+    assert.ok(street.userData.counts.shopfronts > 0 && lights.length > 0);
+    assert.equal(new Set(lights.map((m) => m.material)).size, 1, "one shared print and porch-light material");
+    assert.ok(lights.every((m) => !m.castShadow && m.material.customProgramCacheKey() === "building-glow-v1"));
+    assert.ok(lights.some((m) => m.geometry.attributes.uv.array.some((v) => v > 0)));
+    assert.ok(
+      lights.some((m) => m.geometry.attributes.uv.array.every((v) => v === 0)),
+      "unprinted trim uses white",
+    );
+  }
+}
 // A clipped hedge varies its upper edge without leaving the original
 // collision rectangle. The foot gets less skylight than its upper surface.
 {
@@ -496,7 +567,11 @@ assert.ok(antennas > 80 && antennas < 170);
 assert.ok(new Set(buildings.children.map((m) => m.material)).size <= 9, "the new details add three materials");
 const glow = buildings.children.find((m) => m.material.customProgramCacheKey() === "building-glow-v1");
 assert.ok(glow, "porch lamps and signs share the glow material");
-assert.match(patched(glow.material).fragmentShader, /vColor\.rgb \* glowNight/);
+assert.match(
+  patched(glow.material).fragmentShader,
+  /diffuseColor\.rgb \* glowNight/,
+  "glow retains the shop lettering",
+);
 assert.ok(!glow.castShadow, "lamps and signs add no shadow draws");
 const solar = buildings.children.find((m) => m.material.map?.image && m.material.metalness === 0.35);
 assert.ok(solar, "solar panels draw");

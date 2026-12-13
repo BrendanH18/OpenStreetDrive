@@ -3,7 +3,13 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { glowsAtNight } from "./atmosphere.js";
 
 export const CITY_STYLES = {
-  kitsilano: { city: "Vancouver", coast: true, accent: "#6ec7a1", houses: [0xc6d3c0, 0xddd2b7, 0xa6bdbe, 0xe5e1d1] },
+  kitsilano: {
+    city: "Vancouver",
+    coast: true,
+    accent: "#6ec7a1",
+    houses: [0xc6d3c0, 0xddd2b7, 0xa6bdbe, 0xe5e1d1],
+    frontage: "shop-row",
+  },
   mount_pleasant: {
     city: "Vancouver",
     coast: true,
@@ -17,7 +23,13 @@ export const CITY_STYLES = {
     houses: [0xd9c9a9, 0xb7c1ad, 0xc6a591, 0xe0d8c7],
     skyline: "dome",
   },
-  toronto: { city: "Toronto", accent: "#8cadde", houses: [0xad8270, 0xc3b1a1, 0xa69384, 0xd9c9b5], skyline: "needle" },
+  toronto: {
+    city: "Toronto",
+    accent: "#8cadde",
+    houses: [0xad8270, 0xc3b1a1, 0xa69384, 0xd9c9b5],
+    skyline: "needle",
+    frontage: "arcade",
+  },
   montreal: {
     city: "Montréal",
     accent: "#c29be2",
@@ -26,7 +38,13 @@ export const CITY_STYLES = {
     frontage: "paired",
     stopText: "ARRÊT", // Québec's stop signs
   },
-  calgary: { city: "Calgary", accent: "#dc927d", houses: [0xc6b89e, 0xd5cbbb, 0xb6aca3, 0xc9a18a], skyline: "towers" },
+  calgary: {
+    city: "Calgary",
+    accent: "#dc927d",
+    houses: [0xc6b89e, 0xd5cbbb, 0xb6aca3, 0xc9a18a],
+    skyline: "towers",
+    frontage: "market",
+  },
   ottawa: { city: "Ottawa", accent: "#8ebbc0", houses: [0xb69f86, 0xb1b8a4, 0xd2c4af, 0xc1a089], skyline: "spire" },
   quebec_city: {
     city: "Québec City",

@@ -28,10 +28,13 @@ import {
   solarTexture,
 } from "./textures.js";
 import { masonryWindows, pairedEntrance } from "./frontage.js";
+import { dressShop, drawMarket, shopSign, shopTexture } from "./storefronts.js";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
 import { outskirtsOf } from "./surroundings.js";
 import {
   streetHouses,
+  clearShop,
+  commercialFronts,
   gardenWalk,
   walkToSidewalk,
   buildingSites,
@@ -319,10 +322,14 @@ function roofPonding(material) {
   return material;
 }
 
-// Porch lamps and shop signs: their vertex colour by day, and that colour as light after dark.
+// Light the printed faces and the plain porch lights in the same draw.
 export const GLOW_NIGHT = 1.6;
-function glowMaterial() {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
+function glowMaterial(retail) {
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.45,
+    map: retail ? shopTexture() : null,
+  });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.glowNight = lighting.night;
     shader.fragmentShader = shader.fragmentShader
@@ -331,7 +338,7 @@ function glowMaterial() {
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         #if defined( USE_COLOR )
-          totalEmissiveRadiance += vColor.rgb * glowNight * ${GLOW_NIGHT.toFixed(2)};
+          totalEmissiveRadiance += diffuseColor.rgb * glowNight * ${GLOW_NIGHT.toFixed(2)};
         #endif`,
       );
   };
@@ -370,7 +377,7 @@ function beaconMaterial() {
 }
 
 class Chunk {
-  constructor() {
+  constructor(retail) {
     const facade = () => {
       const b = new IndexedGeoBuilder({ colors: true, attributes: { aFacade: 1 } });
       b.uvScale = 1 / FACADE_TILE;
@@ -386,7 +393,8 @@ class Chunk {
     this.detail = solid();
     this.hedge = new IndexedGeoBuilder({ colors: true });
     this.hedge.uvScale = 1 / 3;
-    this.glow = solid(); // porch lamps and shop signs, lit after dark
+    this.glow = new IndexedGeoBuilder({ colors: true, uvs: retail });
+    this.glow.uvScale = 0; // white corner of the shop atlas for all unlettered lights
     this.solar = new IndexedGeoBuilder();
     this.beacon = solid();
   }
@@ -779,17 +787,28 @@ function cornice(detail, pts, h, style, trim) {
   }
 }
 
-// Shop awnings on the walls of a block that face a street: one over each ground-floor shop window,
-// lined up with the facade texture's bays (their centres fall every 3 m in the wall's own texture
-// coordinate). Returns the awnings as { x, y, ux, uy, half } for tests and placement checks.
-export function shopAwnings(map, pts, key) {
-  if (typeof map?.nearestLane !== "function" || hash01(key, 81) > 0.65) return [];
+// Awnings line up with the facade texture's three-metre bays. Shops on the
+// commercial streets can share two or three bays under a single canopy.
+export function shopAwnings(map, pts, key, retail = null, row = null) {
+  if (typeof map?.nearestLane !== "function" || (!row && hash01(key, 81) > 0.65)) return [];
   const out = [];
-  for (const { p, tx, ty, nx, ny, l, u0 } of streetWalls(map, pts))
-    for (let c = Math.ceil((u0 + 1.4 - 1.5) / 3) * 3 + 1.5; c + 1.4 <= u0 + l; c += 3) {
-      const s = c - u0;
-      out.push({ x: p[0] + tx * s, y: p[1] + ty * s, ux: tx, uy: ty, nx, ny, half: 1.35 });
+  for (const { p, tx, ty, nx, ny, l, u0, streetClass } of streetWalls(map, pts)) {
+    if (row && nx * row.ux + ny * row.uy < 0.99) continue;
+    const named = retail && (streetClass === "primary" || streetClass === "secondary");
+    for (let c = Math.ceil((u0 + 1.4 - 1.5) / 3) * 3 + 1.5; c + 1.4 <= u0 + l; ) {
+      const last = Math.floor((u0 + l - (c + 1.4)) / 3);
+      const extra = named ? Math.min(last, hash01(key, 300 + out.length) < 0.5 ? 1 : 2) : 0;
+      const s = c - u0 + extra * 1.5;
+      const a = { x: p[0] + tx * s, y: p[1] + ty * s, ux: tx, uy: ty, nx, ny, half: 1.35 + extra * 1.5 };
+      c += 3 * (extra + 1);
+      if (named) {
+        if (!clearShop(map, a, retail)) continue;
+        a.sign = shopSign(key, out.length);
+        a.canopy = (Math.floor(hash01(key, 211) * 3) + out.length) % 3;
+      }
+      out.push(a);
     }
+  }
   return out;
 }
 
@@ -818,7 +837,7 @@ export function streetWalls(map, pts) {
       fy = near.point[1] - my;
     if (fx * nx + fy * ny < 4 || Math.hypot(fx, fy) > 24) continue; // the street is not in front of this wall
     const [u0] = planarUV([p[0], p[1], 0], [nx, ny, 0]);
-    out.push({ p, q, tx, ty, nx, ny, l, u0, streetDistance: Math.hypot(fx, fy) });
+    out.push({ p, q, tx, ty, nx, ny, l, u0, streetDistance: Math.hypot(fx, fy), streetClass: near.lane?.edgeRef?.cls });
   }
   return out;
 }
@@ -904,13 +923,13 @@ const CANVAS = new THREE.Color(0xefe9dc);
 function awning(detail, a, col, striped = false) {
   const { x, y, ux, uy, nx, ny, half } = a;
   const depth = 1.1,
-    top = 3.05,
+    top = a.sign === undefined ? 3.05 : 2.8,
     low = 2.6,
-    valance = 0.22;
+    valance = a.sign === undefined ? 0.22 : 0.42;
   const P = (s, d, z) => [x + ux * s + nx * d, y + uy * s + ny * d, z];
   const slope = [nx * (top - low), ny * (top - low), depth];
-  // a striped awning alternates its colour with cream canvas in 30 cm stripes running down it
-  const strips = striped ? Math.max(3, Math.round((half * 2) / 0.3)) : 1;
+  // Wider stripes on the long, shared awnings.
+  const strips = striped ? Math.max(3, Math.round((half * 2) / (a.sign === undefined ? 0.3 : 0.5))) : 1;
   for (let k = 0; k < strips; k++) {
     const s0 = -half + (2 * half * k) / strips,
       s1 = -half + (2 * half * (k + 1)) / strips;
@@ -946,6 +965,12 @@ function awning(detail, a, col, striped = false) {
 export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = BLOCK_COLORS, frontage = null } = {}) {
   const group = new THREE.Group();
   const chunks = new Map();
+  const retail = ["arcade", "shop-row", "market"].includes(frontage);
+  const chunkAt = (cx, cy) => {
+    const key = `${Math.floor(cx / CHUNK)},${Math.floor(cy / CHUNK)}`;
+    if (!chunks.has(key)) chunks.set(key, new Chunk(retail));
+    return chunks.get(key);
+  };
   const chimneys = []; // the top of each flue, for the smoke (chimney-smoke.js)
   const wallColors = houseColors?.length ? houseColors : HOUSE_COLORS;
   const towerColors = blockColors?.length ? blockColors : BLOCK_COLORS;
@@ -961,21 +986,24 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     skylights: 0,
     pairedEntrances: 0,
     masonryWindows: 0,
+    shopfronts: 0,
   };
   const mapped = buildingShapes(map);
   const { lots, water } = outskirtsOf(map);
   const sites = new FootprintIndex(reservedSites(map, mapped));
+  const commercial = retail && map.lanesNear ? { sites, water } : null;
   const fringe = lots.length ? streetHouses(map, lots, sites, water) : [];
   if (fringe.length) sites.add(buildingSites(fringe));
+  const { shops: row, markets } = commercialFronts(map, frontage, sites, water);
+  counts.streetShops = row.length;
+  counts.markets = markets.length;
   const paths = new IndexedGeoBuilder({ colors: true });
   counts.streetHouses = fringe.length;
   counts.gardenWalks = 0;
-  const shapes = mapped.concat(fringe);
+  const shapes = mapped.concat(fringe, row);
   const index = new FootprintIndex(shapes.map((b) => b.pts));
-  shapes.forEach(({ pts, i, h, kind, r, pitched, cx, cy, boxes }) => {
-    const key = `${Math.floor(cx / CHUNK)},${Math.floor(cy / CHUNK)}`;
-    if (!chunks.has(key)) chunks.set(key, new Chunk());
-    const chunk = chunks.get(key);
+  shapes.forEach(({ pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow }) => {
+    const chunk = chunkAt(cx, cy);
     const style = facadeStyle(kind, i, h);
     counts.styles[style] = (counts.styles[style] ?? 0) + 1;
     const palette =
@@ -1021,7 +1049,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     } else {
       walls(builder, pts, h, wallCol);
       const roofZ = flatRoof(chunk, pts, h, i, wallCol);
-      for (const u of rooftopUnits(pts, i, h)) {
+      for (const u of shopRow ? [] : rooftopUnits(pts, i, h)) {
         if (u.part === "skylight") {
           // a curb with a pane on it, lit from below after dark in some
           chunk.detail.box(u.x, u.y, u.ux, u.uy, u.hl, u.hw, roofZ, roofZ + u.tall, METAL);
@@ -1048,23 +1076,28 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
       if (kind === "block") {
         cornice(chunk.detail, pts, h, style, wallCol.clone().lerp(WHITE, 0.35));
         const fabric = new THREE.Color(AWNING_COLORS[Math.floor(hash01(i, 82) * AWNING_COLORS.length)]);
-        const shops = shopAwnings(map, pts, i);
+        const shops = shopAwnings(map, pts, i, h >= 3.5 ? commercial : null, shopRow ? r : null);
         const striped = hash01(i, 83) < STRIPED_SHARE;
         shops.forEach((a, n) => {
-          awning(chunk.detail, a, fabric, striped);
-          fasciaSign(chunk.glow, a, i, n);
+          if (a.sign !== undefined) {
+            dressShop(chunk, paths, a, map, sites, awning);
+            counts.shopfronts++;
+          } else {
+            awning(chunk.detail, a, fabric, striped);
+            fasciaSign(chunk.glow, a, i, n);
+          }
           counts.awnings++;
           counts.signs++;
         });
         const lobby = shops.length ? null : lobbyDoor(map, pts);
-        if (lobby) {
+        if (lobby && (!commercial || clearShop(map, lobby, commercial))) {
           // the lit glass doors of the lobby, under a canopy
           const { x, y, ux, uy, nx, ny } = lobby;
           chunk.glow.box(x + nx * 0.04, y + ny * 0.04, ux, uy, 0.9, 0.04, 0.05, 2.5, LOBBY);
           chunk.detail.box(x + nx * 0.8, y + ny * 0.8, ux, uy, 1.4, 0.8, 2.75, 2.9, DARK_METAL, { bottom: true });
           counts.lobbies++;
         }
-        const ledges = balconies(map, pts, i, h, style);
+        const ledges = shopRow ? [] : balconies(map, pts, i, h, style);
         if (frontage === "masonry" && style === "brick") {
           counts.masonryWindows += masonryWindows(chunk.detail, streetWalls(map, pts), index, h, ledges);
         }
@@ -1093,6 +1126,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
       }
     }
   });
+  for (const market of markets) drawMarket(chunkAt(market.cx, market.cy), paths, market);
 
   const makeMaterial = {
     house: () => wallMaterial("house"),
@@ -1133,7 +1167,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
       );
     },
     detail: () => snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof"),
-    glow: () => glowMaterial(),
+    glow: () => glowMaterial(retail),
     // (glass: tilted and smooth, the panels shed the snow the shingles keep)
     solar: () =>
       snowable(
@@ -1171,7 +1205,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     group.add(groundLayer(mesh, LAYER.sidewalk - 1));
   }
   group.userData.index = index;
-  group.userData.fringe = fringeObstacles(fringe);
+  group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;
   return group;
