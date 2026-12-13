@@ -174,7 +174,8 @@ group.traverse((o) => {
 assert.ok(bark, "trunks are tagged for the weather");
 let crown = null;
 group.traverse((o) => {
-  if (o.material?.alphaTest && o.material.isMeshStandardMaterial) crown = o.material;
+  // (the conifer needles cut out too, shaded by their vertex colours)
+  if (o.material?.alphaTest && o.material.isMeshStandardMaterial && !o.material.vertexColors) crown = o.material;
 });
 const crownShader = patched(crown).fragmentShader;
 assert.match(crownShader, /directionalLights\[0\]\.direction/, "backlit leaves let the sun through");
