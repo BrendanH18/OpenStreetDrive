@@ -448,6 +448,12 @@ def main(argv: list[str]) -> int:
         )
         return fetch.read_xml(path)
 
+    if args.coast and (args.offline or args.osm_file is not None):
+        # (checked before the pack is written, so a missing coast leaves no unfinished import)
+        if not fetch.coast_cache_path(maps_dir, bbox).is_file():
+            print("error: --coast with --offline or --osm-file needs the saved coast download")
+            return 1
+
     print("bbox W,S,E,N = %s" % ",".join("%.5f" % v for v in bbox))
     try:
         if refresh:

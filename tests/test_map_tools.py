@@ -453,7 +453,15 @@ class FetchMapCliTests(unittest.TestCase):
         build_pack(BBOX, self.maps)
         extract = self.maps / "explicit.osm"
         extract.write_bytes(OSM)
-        # (a local import never downloads the coast: without a saved one, --coast fails)
+        # (a local import never downloads the coast: without a saved one, --coast fails before writing)
+        fresh = self.maps / "fresh"
+        fresh.mkdir()
+        with redirect_stdout(io.StringIO()):
+            code = fetch_map.main(
+                ["fetch_map.py", "--maps-dir", str(fresh), "kitsilano", "--coast", "--osm-file", str(extract)]
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(list(fresh.iterdir()), [])
         self.assertEqual(self.command("kitsilano", "--coast", "--osm-file", str(extract)), 1)
         self.assertFalse(list(self.maps.glob("*.coast.*")))
         fetch.coast_cache_path(self.maps, BBOX).write_bytes(b'<?xml version="1.0"?><osm version="0.6"></osm>')
