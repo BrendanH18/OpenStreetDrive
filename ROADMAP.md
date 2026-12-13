@@ -45,8 +45,9 @@ In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#fram
 submitted 62% fewer triangles in rain and 75% fewer in snow. The
 [Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) now groups parked
 cars and trees across the map centre. Each camera can skip empty areas in the distant
-scenery. In the dry multi-draw test, Low peaked at 271 calls and High at 287.
-The first 40 metres retain the same detail.
+scenery. Signals, sign hardware and street lamps share a shadow draw. Even with all
+three shadow maps empty, the first dry frame took 283 calls on Low and 299 on High
+with multi-draw. The first 40 metres retain the same detail.
 
 The next decision is how to tune Low and High on real devices. With `?stats=1`,
 [Settings → World → Drive timing](docs/render-performance.md#timing-on-the-device)

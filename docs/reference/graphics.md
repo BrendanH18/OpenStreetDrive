@@ -263,8 +263,10 @@ inward and outward limits so small camera movements do not repeatedly switch the
 
 With multi-draw, [parked cars and trees](../render-performance.md#the-first-view-of-kitsilano)
 share material batches across the map centre. The renderer still tests each car and tree
-against each camera. On both rendering paths, a shadow camera can skip an entire block
-of distant scenery when it sees only the gaps between buildings.
+against each camera. Signals, sign posts and backs, and street lamps share a shadow
+draw. The printed sign faces cast their own shadows through the outlines of the signs.
+On both rendering paths, a shadow camera can skip an entire block of distant scenery
+when it sees only the gaps between buildings.
 
 `__jev.view.setDetailScale(2)` doubles every transition distance on either rendering
 path. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`

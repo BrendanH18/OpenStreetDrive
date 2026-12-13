@@ -18,8 +18,7 @@ longer. The estimated time in buffer calls is part of **Submit scene**.
 ## Chromium checks
 
 These examples use the [packaged demo](../../../scripts/build_demo.py) from
-`4c1b968f` with the updated [frame handling](../../../static/js/main.js)
-and [timing panel](../../../static/js/ui/drive-timing.js).
+`19143f93`, where the shadow cameras cull each lamp, sign or mast as a unit.
 Each ran in a fresh Chromium 159.0.8154.6 context with SwiftShader
 on Boat at device scale 1. The drive used Kitsilano, seed 1, 16 traffic cars,
 manual controls, chase view and a dry afternoon. Only the first animation
@@ -44,11 +43,11 @@ retry still produced no startup record. With the browser clock held still,
 the panel reported that it could not time the buffer calls and the export
 kept the byte count.
 
-We repeated the immediate export on the packaged demo with all three changes.
-In Calgary on Low, the browser test hid multi-draw and prevented the page
+We checked the same packaged demo in two other cities. In Calgary on Low,
+the browser test hid multi-draw and prevented the page
 from wrapping `bufferSubData`. The app restored `bufferData`, omitted the
 upload line and exported `buffers: null`. In Toronto on High in rain,
-1,113 buffer calls uploaded 131,792,668 bytes. Both reports had all 13 phases.
+1,115 buffer calls uploaded 132,568,036 bytes. Both reports had all 13 phases.
 Neither page made a request outside the demo or sent a POST.
 
 ## Mac WebKit

@@ -194,6 +194,45 @@
           "triangles": 16
         }
       }
+    },
+    {
+      "name": "hardware",
+      "draws": [
+        275,
+        256,
+        232,
+        256,
+        275,
+        256,
+        232,
+        256
+      ],
+      "mean_draws": 254.75,
+      "mean_triangles": 2225007.5,
+      "estimated_gpu_bytes": 436002582,
+      "median_cpu_ms": 8.9,
+      "means_by_pass": {
+        "shadow": {
+          "draws": 44.75,
+          "triangles": 229544.5
+        },
+        "reflection": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "prepass": {
+          "draws": 0,
+          "triangles": 0
+        },
+        "main": {
+          "draws": 194,
+          "triangles": 1995447
+        },
+        "post": {
+          "draws": 16,
+          "triangles": 16
+        }
+      }
     }
   ],
   "centred_cell_widths_m": [

@@ -31,10 +31,11 @@ Trees retain two levels. The multi-draw version switches to the distant crown be
 
 ## The first view of Kitsilano
 
-At the dry start on West 8th, peak draw calls fell from 355 to 287 on High
-and from 339 to 271 on Low with multi-draw. In rain the High peak fell
-from 555 to 441. Drivers without multi-draw saw a smaller change, from
-1,681 calls to 1,662 on High in dry weather.
+The first dry frame on West 8th fills three shadow maps. With multi-draw,
+it took 299 draw calls on High, down from 407, and 283 on Low, down from
+391. Over eight frames after warm-up, the dry peak fell from 355 to
+275 on High and from 339 to 259 on Low. In rain the High peak fell from
+555 to 423. Without multi-draw, the High dry peak fell from 1,681 to 1,662.
 
 The map origin used to be a corner shared by four batches. Even a short street
 crossing the origin could require four draws for each material on every pass.
@@ -48,6 +49,11 @@ the edges. After testing the whole cell, each camera tests the occupied 300 m
 patches inside it. A patch includes the full extent of every object assigned to
 it, including overhanging roofs. The sun can still see a caster behind the
 driver, and a wet road can still reflect something outside the main view.
+
+On the multi-draw path, the sun and headlamps can each draw the visible
+[street hardware](../static/js/render/roads.js) in one call. Each camera tests whole
+signal masts, street lamps and signs. The printed sign faces use a separate
+draw so that the shape of each sign still determines its shadow.
 
 The [matched profiles and camera cuts](validation/driving-cost-2026-12-13/README.md)
 compare both paths. The closest detail levels, shadow maps and quality defaults

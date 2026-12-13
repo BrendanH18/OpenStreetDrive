@@ -1,0 +1,220 @@
+{
+  "browser": "Chromium 159.0.8154.6",
+  "width": 1440,
+  "height": 900,
+  "seed": 1,
+  "traffic": 40,
+  "map": "kitsilano",
+  "time": "afternoon",
+  "drive": "manual",
+  "camera": "chase",
+  "step_seconds": 0,
+  "base": "5cea8b9b3ce1cb2515966787e0e98a1a5330bcd1",
+  "after": "19143f93fcdbedd8fce494ab12409f62b2258a3c",
+  "cases": [
+    {
+      "quality": "low",
+      "weather": "dry",
+      "before": {
+        "frame_id": 1,
+        "cascade_mask": 7,
+        "draw_calls": 391,
+        "triangles": 2941386,
+        "passes": {
+          "shadow": {
+            "draws": 158,
+            "triangles": 879643
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 233,
+            "triangles": 2061743
+          },
+          "post": {
+            "draws": 0,
+            "triangles": 0
+          }
+        },
+        "t": 0,
+        "multi_draw": true,
+        "gl_error": 0,
+        "lost": false
+      },
+      "after": {
+        "frame_id": 1,
+        "cascade_mask": 7,
+        "draw_calls": 283,
+        "triangles": 2564084,
+        "passes": {
+          "shadow": {
+            "draws": 89,
+            "triangles": 568907
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 194,
+            "triangles": 1995177
+          },
+          "post": {
+            "draws": 0,
+            "triangles": 0
+          }
+        },
+        "t": 0,
+        "multi_draw": true,
+        "gl_error": 0,
+        "lost": false
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "dry",
+      "before": {
+        "frame_id": 1,
+        "cascade_mask": 7,
+        "draw_calls": 407,
+        "triangles": 2941242,
+        "passes": {
+          "shadow": {
+            "draws": 158,
+            "triangles": 879483
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 233,
+            "triangles": 2061743
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "t": 0,
+        "multi_draw": true,
+        "gl_error": 0,
+        "lost": false
+      },
+      "after": {
+        "frame_id": 1,
+        "cascade_mask": 7,
+        "draw_calls": 299,
+        "triangles": 2563940,
+        "passes": {
+          "shadow": {
+            "draws": 89,
+            "triangles": 568747
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 194,
+            "triangles": 1995177
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "t": 0,
+        "multi_draw": true,
+        "gl_error": 0,
+        "lost": false
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "rain",
+      "before": {
+        "frame_id": 1,
+        "cascade_mask": 7,
+        "draw_calls": 607,
+        "triangles": 3931156,
+        "passes": {
+          "shadow": {
+            "draws": 186,
+            "triangles": 1032055
+          },
+          "reflection": {
+            "draws": 163,
+            "triangles": 804232
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 242,
+            "triangles": 2094853
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "t": 0,
+        "multi_draw": true,
+        "gl_error": 0,
+        "lost": false
+      },
+      "after": {
+        "frame_id": 1,
+        "cascade_mask": 7,
+        "draw_calls": 447,
+        "triangles": 3394924,
+        "passes": {
+          "shadow": {
+            "draws": 104,
+            "triangles": 628591
+          },
+          "reflection": {
+            "draws": 124,
+            "triangles": 738030
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 203,
+            "triangles": 2028287
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "t": 0,
+        "multi_draw": true,
+        "gl_error": 0,
+        "lost": false
+      }
+    }
+  ]
+}

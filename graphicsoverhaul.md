@@ -120,6 +120,7 @@ per-car detail, snowbank sections and backdrop cells. Rain uses more calls, incl
 the cost of keeping shadow casters in the scene during reflections. The
 [Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) now shares tree and
 car batches across the map centre and skips empty areas around the neighbourhood.
+The first dry High frame took 299 calls with multi-draw, including all three shadow maps.
 The traced CPU times vary between runs with identical geometry. Check those costs in Step 7.
 The [parked pickup](docs/validation/graphics-2026-12-12/README.md#changing-parked-detail)
 shows all three distance changes on a dry afternoon and in wet night reflections.

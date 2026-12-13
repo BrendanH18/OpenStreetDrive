@@ -1,0 +1,246 @@
+[
+  {
+    "revision": "before",
+    "facing": "west",
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "multi_draw": true,
+    "samples": [
+      {
+        "mask": 5,
+        "draws": 350,
+        "triangles": 2098769,
+        "submit_ms": 23.2
+      },
+      {
+        "mask": 3,
+        "draws": 338,
+        "triangles": 2028473,
+        "submit_ms": 23
+      },
+      {
+        "mask": 1,
+        "draws": 296,
+        "triangles": 1679676,
+        "submit_ms": 23.3
+      },
+      {
+        "mask": 3,
+        "draws": 338,
+        "triangles": 2028473,
+        "submit_ms": 21.5
+      },
+      {
+        "mask": 5,
+        "draws": 350,
+        "triangles": 2098769,
+        "submit_ms": 24.4
+      },
+      {
+        "mask": 3,
+        "draws": 338,
+        "triangles": 2028473,
+        "submit_ms": 22.1
+      },
+      {
+        "mask": 1,
+        "draws": 296,
+        "triangles": 1679676,
+        "submit_ms": 19.9
+      },
+      {
+        "mask": 3,
+        "draws": 338,
+        "triangles": 2028473,
+        "submit_ms": 16.6
+      }
+    ],
+    "gl_error": 0
+  },
+  {
+    "revision": "before",
+    "facing": "east",
+    "eye": [
+      -736.4387950312953,
+      3.1,
+      -1.6705816997875553
+    ],
+    "multi_draw": true,
+    "samples": [
+      {
+        "mask": 1,
+        "draws": 642,
+        "triangles": 4715478,
+        "submit_ms": 26
+      },
+      {
+        "mask": 3,
+        "draws": 694,
+        "triangles": 5065215,
+        "submit_ms": 23.1
+      },
+      {
+        "mask": 5,
+        "draws": 708,
+        "triangles": 5169152,
+        "submit_ms": 23.5
+      },
+      {
+        "mask": 3,
+        "draws": 694,
+        "triangles": 5065215,
+        "submit_ms": 34.6
+      },
+      {
+        "mask": 1,
+        "draws": 642,
+        "triangles": 4715478,
+        "submit_ms": 19.8
+      },
+      {
+        "mask": 3,
+        "draws": 694,
+        "triangles": 5065215,
+        "submit_ms": 23.8
+      },
+      {
+        "mask": 5,
+        "draws": 708,
+        "triangles": 5169152,
+        "submit_ms": 19.5
+      },
+      {
+        "mask": 3,
+        "draws": 694,
+        "triangles": 5065215,
+        "submit_ms": 21.8
+      }
+    ],
+    "gl_error": 0
+  },
+  {
+    "revision": "after",
+    "facing": "west",
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "multi_draw": true,
+    "samples": [
+      {
+        "mask": 5,
+        "draws": 303,
+        "triangles": 1983493,
+        "submit_ms": 18.6
+      },
+      {
+        "mask": 3,
+        "draws": 282,
+        "triangles": 1794197,
+        "submit_ms": 26.4
+      },
+      {
+        "mask": 1,
+        "draws": 254,
+        "triangles": 1564400,
+        "submit_ms": 18.4
+      },
+      {
+        "mask": 3,
+        "draws": 282,
+        "triangles": 1794197,
+        "submit_ms": 21.8
+      },
+      {
+        "mask": 5,
+        "draws": 303,
+        "triangles": 1983493,
+        "submit_ms": 15.4
+      },
+      {
+        "mask": 3,
+        "draws": 282,
+        "triangles": 1794197,
+        "submit_ms": 18.4
+      },
+      {
+        "mask": 1,
+        "draws": 254,
+        "triangles": 1564400,
+        "submit_ms": 19.3
+      },
+      {
+        "mask": 3,
+        "draws": 282,
+        "triangles": 1794197,
+        "submit_ms": 19.2
+      }
+    ],
+    "gl_error": 0
+  },
+  {
+    "revision": "after",
+    "facing": "east",
+    "eye": [
+      -736.4387950312953,
+      3.1,
+      -1.6705816997875553
+    ],
+    "multi_draw": true,
+    "samples": [
+      {
+        "mask": 1,
+        "draws": 568,
+        "triangles": 4515558,
+        "submit_ms": 23.8
+      },
+      {
+        "mask": 3,
+        "draws": 606,
+        "triangles": 4746295,
+        "submit_ms": 24
+      },
+      {
+        "mask": 5,
+        "draws": 625,
+        "triangles": 4917604,
+        "submit_ms": 21.1
+      },
+      {
+        "mask": 3,
+        "draws": 606,
+        "triangles": 4746295,
+        "submit_ms": 20.3
+      },
+      {
+        "mask": 1,
+        "draws": 568,
+        "triangles": 4515558,
+        "submit_ms": 20.9
+      },
+      {
+        "mask": 3,
+        "draws": 606,
+        "triangles": 4746295,
+        "submit_ms": 27.8
+      },
+      {
+        "mask": 5,
+        "draws": 625,
+        "triangles": 4917604,
+        "submit_ms": 21.5
+      },
+      {
+        "mask": 3,
+        "draws": 606,
+        "triangles": 4746295,
+        "submit_ms": 48.2
+      }
+    ],
+    "gl_error": 0
+  }
+]
