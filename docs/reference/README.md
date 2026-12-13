@@ -26,6 +26,7 @@ six-car garage, connecting models, replaying recorded drives, and changing looks
 How the car, traffic, regional road rules and the decision pipeline work.
 
 - [Simulation: car, traffic, buses and emergency vehicles](simulation.md)
+- [Architecture and simulation invariants](agent-architecture.md)
 - [The decision pipeline](decision-pipeline.md)
 - [Scenery, collisions and sight](scenery-and-sight.md)
 - [Lane changes and turn lanes](lane-changes.md)
@@ -54,7 +55,7 @@ around the code. Contributors start at [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Features
 
-One page per situation the world can produce. Opt-in features end with their "Agent rules", the detailed project rule from `AGENTS.md`; the [opt-in feature pattern](../../AGENTS.md#opt-in-features) states what they all share.
+One page per situation the world can produce. Opt-in features end with their "Agent rules", the detailed project rule from `AGENTS.md`; the [opt-in feature pattern](../../AGENTS.md#opt-in-features) states what they all share, and [opt-in features table](opt-in-features.md) lists every registered feature's option, flag, module, shared test, metric and seen flag.
 
 - [Advance greens and left-turn arrows](advance-greens.md)
 - [Amber-light decisions](amber-lights.md)
