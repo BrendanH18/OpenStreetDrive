@@ -81,9 +81,10 @@ export function requestKey({ driver, model }, path, body) {
   return hashText(canonicalJson({ driver, model: model ?? null, path, body: seen }));
 }
 
-// The map data a drive ran on (the pack with its layers, as /api/map serves it). A recording keeps it
-// in its header, and a replay on other map data stops before driving rather than drifting.
-export const mapFingerprint = (map) => hashText(canonicalJson(map.pack));
+// The map data a drive ran on (the pack with its layers, as /api/map serves it, before MapData keeps
+// its buildings off the streets: map/building-clearance.js). A recording keeps it in its header, and a
+// replay on other map data stops before driving rather than drifting.
+export const mapFingerprint = (map) => hashText(canonicalJson(map.servedPack ?? map.pack));
 export function checkMap(recording, map) {
   const want = recording.header.map_sha;
   if (!want) return;

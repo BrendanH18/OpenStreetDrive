@@ -213,7 +213,7 @@ export async function boot() {
   );
   document.body.append(graphicsNotice);
   hud.setQuality(view.quality);
-  view.roofAt = tallRoofs(pack.buildings); // (the overhead view climbs over towers)
+  view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
   const roads = buildRoads(map, { stopText: cityStyle?.stopText });
   // (one multi-draw per road surface and building material where the browser has multi-draw)

@@ -1,0 +1,2381 @@
+{
+ "rule": "cleared",
+ "min_area_m2": 0.01,
+ "maps": [
+  {
+   "map": "kitsilano",
+   "pack": "623b012bc8b5.v6.pack.json",
+   "buildings": 2062,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 5,
+    "cut_back": 4,
+    "split": 1,
+    "left_out": [],
+    "area_before_m2": 4963.7,
+    "area_after_m2": 4454.2,
+    "buildings": [
+     {
+      "index": 160,
+      "area": 1253.39,
+      "parts": [
+       1251.93
+      ]
+     },
+     {
+      "index": 164,
+      "area": 1134.87,
+      "parts": [
+       1091.55
+      ]
+     },
+     {
+      "index": 165,
+      "area": 328.62,
+      "parts": [
+       328.42
+      ]
+     },
+     {
+      "index": 168,
+      "area": 379.98,
+      "parts": [
+       356.42
+      ]
+     },
+     {
+      "index": 186,
+      "area": 1866.82,
+      "parts": [
+       727.21,
+       698.66
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "mount_pleasant",
+   "pack": "7165f1c807a8.v6.pack.json",
+   "buildings": 1427,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 0,
+    "cut_back": 0,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 0,
+    "area_after_m2": 0,
+    "buildings": []
+   }
+  },
+  {
+   "map": "victoria",
+   "pack": "d7454a9751b7.v6.pack.json",
+   "buildings": 836,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 12,
+    "cut_back": 11,
+    "split": 0,
+    "left_out": [
+     680
+    ],
+    "area_before_m2": 15830.6,
+    "area_after_m2": 15532.7,
+    "buildings": [
+     {
+      "index": 320,
+      "area": 2586.7,
+      "parts": [
+       2574.69
+      ]
+     },
+     {
+      "index": 406,
+      "area": 2927.21,
+      "parts": [
+       2927.15
+      ]
+     },
+     {
+      "index": 450,
+      "area": 4357.68,
+      "parts": [
+       4159.68
+      ]
+     },
+     {
+      "index": 543,
+      "area": 660.64,
+      "parts": [
+       660.44
+      ]
+     },
+     {
+      "index": 559,
+      "area": 87.48,
+      "parts": [
+       77.49
+      ]
+     },
+     {
+      "index": 564,
+      "area": 1471.04,
+      "parts": [
+       1467.74
+      ]
+     },
+     {
+      "index": 589,
+      "area": 1157.61,
+      "parts": [
+       1148.08
+      ]
+     },
+     {
+      "index": 656,
+      "area": 2082.44,
+      "parts": [
+       2070.19
+      ]
+     },
+     {
+      "index": 680,
+      "area": 24.55,
+      "parts": []
+     },
+     {
+      "index": 749,
+      "area": 112.82,
+      "parts": [
+       112.72
+      ]
+     },
+     {
+      "index": 784,
+      "area": 157.53,
+      "parts": [
+       149.03
+      ]
+     },
+     {
+      "index": 786,
+      "area": 204.86,
+      "parts": [
+       185.46
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "toronto",
+   "pack": "4a96d42cb3f2.v6.pack.json",
+   "buildings": 1892,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 4,
+    "cut_back": 4,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 21100.2,
+    "area_after_m2": 20865.4,
+    "buildings": [
+     {
+      "index": 0,
+      "area": 14352.64,
+      "parts": [
+       14344.59
+      ]
+     },
+     {
+      "index": 99,
+      "area": 3060.05,
+      "parts": [
+       3051.71
+      ]
+     },
+     {
+      "index": 1626,
+      "area": 2229.91,
+      "parts": [
+       2040.25
+      ]
+     },
+     {
+      "index": 1807,
+      "area": 1457.63,
+      "parts": [
+       1428.89
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "montreal",
+   "pack": "bb9df59633e0.v6.pack.json",
+   "buildings": 3000,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 3,
+    "cut_back": 3,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 358.9,
+    "area_after_m2": 341.7,
+    "buildings": [
+     {
+      "index": 812,
+      "area": 125.51,
+      "parts": [
+       125.45
+      ]
+     },
+     {
+      "index": 1689,
+      "area": 122.14,
+      "parts": [
+       108.2
+      ]
+     },
+     {
+      "index": 1711,
+      "area": 111.3,
+      "parts": [
+       108.04
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "calgary",
+   "pack": "a53c5bcf6438.v6.pack.json",
+   "buildings": 1183,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 4,
+    "cut_back": 3,
+    "split": 1,
+    "left_out": [],
+    "area_before_m2": 9375.6,
+    "area_after_m2": 9210.4,
+    "buildings": [
+     {
+      "index": 45,
+      "area": 1343.03,
+      "parts": [
+       1341.57
+      ]
+     },
+     {
+      "index": 147,
+      "area": 281.64,
+      "parts": [
+       274.08
+      ]
+     },
+     {
+      "index": 1101,
+      "area": 2817.21,
+      "parts": [
+       2522.96,
+       148.04
+      ]
+     },
+     {
+      "index": 1105,
+      "area": 4933.75,
+      "parts": [
+       4923.7
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "ottawa",
+   "pack": "d25b07def0d2.v6.pack.json",
+   "buildings": 3000,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 57,
+    "cut_back": 57,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 6969.9,
+    "area_after_m2": 6372.6,
+    "buildings": [
+     {
+      "index": 266,
+      "area": 75.97,
+      "parts": [
+       50.31
+      ]
+     },
+     {
+      "index": 269,
+      "area": 60.06,
+      "parts": [
+       57.24
+      ]
+     },
+     {
+      "index": 290,
+      "area": 936.35,
+      "parts": [
+       852.51
+      ]
+     },
+     {
+      "index": 291,
+      "area": 937.94,
+      "parts": [
+       926.82
+      ]
+     },
+     {
+      "index": 337,
+      "area": 65.25,
+      "parts": [
+       54.11
+      ]
+     },
+     {
+      "index": 338,
+      "area": 57.38,
+      "parts": [
+       44.68
+      ]
+     },
+     {
+      "index": 528,
+      "area": 56.42,
+      "parts": [
+       48.4
+      ]
+     },
+     {
+      "index": 626,
+      "area": 79.63,
+      "parts": [
+       74.1
+      ]
+     },
+     {
+      "index": 697,
+      "area": 1027.62,
+      "parts": [
+       976.61
+      ]
+     },
+     {
+      "index": 729,
+      "area": 230.97,
+      "parts": [
+       225.69
+      ]
+     },
+     {
+      "index": 744,
+      "area": 252.73,
+      "parts": [
+       250.03
+      ]
+     },
+     {
+      "index": 794,
+      "area": 157.86,
+      "parts": [
+       157.74
+      ]
+     },
+     {
+      "index": 1573,
+      "area": 122.91,
+      "parts": [
+       116.45
+      ]
+     },
+     {
+      "index": 1595,
+      "area": 316.5,
+      "parts": [
+       308.63
+      ]
+     },
+     {
+      "index": 1648,
+      "area": 195.48,
+      "parts": [
+       178.91
+      ]
+     },
+     {
+      "index": 2703,
+      "area": 51.47,
+      "parts": [
+       44.87
+      ]
+     },
+     {
+      "index": 2704,
+      "area": 56.78,
+      "parts": [
+       50.4
+      ]
+     },
+     {
+      "index": 2705,
+      "area": 52.56,
+      "parts": [
+       47.15
+      ]
+     },
+     {
+      "index": 2706,
+      "area": 58.11,
+      "parts": [
+       52.86
+      ]
+     },
+     {
+      "index": 2707,
+      "area": 59.12,
+      "parts": [
+       54.45
+      ]
+     },
+     {
+      "index": 2708,
+      "area": 54.83,
+      "parts": [
+       51.11
+      ]
+     },
+     {
+      "index": 2709,
+      "area": 57.39,
+      "parts": [
+       54.28
+      ]
+     },
+     {
+      "index": 2710,
+      "area": 58.96,
+      "parts": [
+       56.48
+      ]
+     },
+     {
+      "index": 2711,
+      "area": 55.35,
+      "parts": [
+       53.56
+      ]
+     },
+     {
+      "index": 2712,
+      "area": 55.88,
+      "parts": [
+       54.81
+      ]
+     },
+     {
+      "index": 2713,
+      "area": 58.46,
+      "parts": [
+       58
+      ]
+     },
+     {
+      "index": 2714,
+      "area": 49.96,
+      "parts": [
+       37.06
+      ]
+     },
+     {
+      "index": 2715,
+      "area": 57.86,
+      "parts": [
+       43.58
+      ]
+     },
+     {
+      "index": 2716,
+      "area": 61.98,
+      "parts": [
+       47.38
+      ]
+     },
+     {
+      "index": 2717,
+      "area": 61.9,
+      "parts": [
+       47.94
+      ]
+     },
+     {
+      "index": 2718,
+      "area": 62.07,
+      "parts": [
+       48.74
+      ]
+     },
+     {
+      "index": 2719,
+      "area": 62.89,
+      "parts": [
+       49.95
+      ]
+     },
+     {
+      "index": 2720,
+      "area": 62.01,
+      "parts": [
+       50.02
+      ]
+     },
+     {
+      "index": 2721,
+      "area": 62.84,
+      "parts": [
+       51.08
+      ]
+     },
+     {
+      "index": 2882,
+      "area": 61.71,
+      "parts": [
+       57.95
+      ]
+     },
+     {
+      "index": 2883,
+      "area": 69.93,
+      "parts": [
+       53.58
+      ]
+     },
+     {
+      "index": 2887,
+      "area": 66.04,
+      "parts": [
+       56.4
+      ]
+     },
+     {
+      "index": 2890,
+      "area": 70.69,
+      "parts": [
+       66.37
+      ]
+     },
+     {
+      "index": 2899,
+      "area": 61.72,
+      "parts": [
+       61.53
+      ]
+     },
+     {
+      "index": 2908,
+      "area": 41.18,
+      "parts": [
+       34.69
+      ]
+     },
+     {
+      "index": 2910,
+      "area": 45,
+      "parts": [
+       32.6
+      ]
+     },
+     {
+      "index": 2911,
+      "area": 57.03,
+      "parts": [
+       53.97
+      ]
+     },
+     {
+      "index": 2918,
+      "area": 51.12,
+      "parts": [
+       49.98
+      ]
+     },
+     {
+      "index": 2919,
+      "area": 44.17,
+      "parts": [
+       36.55
+      ]
+     },
+     {
+      "index": 2920,
+      "area": 46.18,
+      "parts": [
+       42.17
+      ]
+     },
+     {
+      "index": 2921,
+      "area": 54.43,
+      "parts": [
+       52.27
+      ]
+     },
+     {
+      "index": 2924,
+      "area": 58.22,
+      "parts": [
+       53.02
+      ]
+     },
+     {
+      "index": 2925,
+      "area": 48.2,
+      "parts": [
+       41.22
+      ]
+     },
+     {
+      "index": 2926,
+      "area": 47.84,
+      "parts": [
+       36.83
+      ]
+     },
+     {
+      "index": 2927,
+      "area": 58.59,
+      "parts": [
+       55.37
+      ]
+     },
+     {
+      "index": 2934,
+      "area": 55.55,
+      "parts": [
+       54.42
+      ]
+     },
+     {
+      "index": 2935,
+      "area": 44.17,
+      "parts": [
+       35.28
+      ]
+     },
+     {
+      "index": 2936,
+      "area": 58.09,
+      "parts": [
+       45.27
+      ]
+     },
+     {
+      "index": 2937,
+      "area": 66.32,
+      "parts": [
+       56.32
+      ]
+     },
+     {
+      "index": 2944,
+      "area": 57.82,
+      "parts": [
+       30.76
+      ]
+     },
+     {
+      "index": 2955,
+      "area": 70.9,
+      "parts": [
+       58.22
+      ]
+     },
+     {
+      "index": 2956,
+      "area": 61.46,
+      "parts": [
+       31.85
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "quebec_city",
+   "pack": "8e99888cb743.v6.pack.json",
+   "buildings": 1647,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 169,
+    "cut_back": 167,
+    "split": 1,
+    "left_out": [
+     268
+    ],
+    "area_before_m2": 44784.7,
+    "area_after_m2": 41891.6,
+    "buildings": [
+     {
+      "index": 0,
+      "area": 2274.11,
+      "parts": [
+       2095.26
+      ]
+     },
+     {
+      "index": 13,
+      "area": 1693.91,
+      "parts": [
+       1670.66
+      ]
+     },
+     {
+      "index": 15,
+      "area": 1271.4,
+      "parts": [
+       1237.92
+      ]
+     },
+     {
+      "index": 16,
+      "area": 688.66,
+      "parts": [
+       670.03
+      ]
+     },
+     {
+      "index": 32,
+      "area": 178.14,
+      "parts": [
+       152.84
+      ]
+     },
+     {
+      "index": 42,
+      "area": 1333.89,
+      "parts": [
+       1327.42
+      ]
+     },
+     {
+      "index": 46,
+      "area": 272.41,
+      "parts": [
+       229.38
+      ]
+     },
+     {
+      "index": 47,
+      "area": 209.11,
+      "parts": [
+       202.8
+      ]
+     },
+     {
+      "index": 48,
+      "area": 132.45,
+      "parts": [
+       79.82
+      ]
+     },
+     {
+      "index": 55,
+      "area": 130.95,
+      "parts": [
+       86.85
+      ]
+     },
+     {
+      "index": 58,
+      "area": 81.1,
+      "parts": [
+       54.98
+      ]
+     },
+     {
+      "index": 70,
+      "area": 986.37,
+      "parts": [
+       983.81
+      ]
+     },
+     {
+      "index": 71,
+      "area": 289.51,
+      "parts": [
+       254.05
+      ]
+     },
+     {
+      "index": 133,
+      "area": 941.97,
+      "parts": [
+       894.85
+      ]
+     },
+     {
+      "index": 136,
+      "area": 2056.64,
+      "parts": [
+       2054.8
+      ]
+     },
+     {
+      "index": 174,
+      "area": 3047.68,
+      "parts": [
+       2522.57,
+       406.93
+      ]
+     },
+     {
+      "index": 184,
+      "area": 646.69,
+      "parts": [
+       643.56
+      ]
+     },
+     {
+      "index": 185,
+      "area": 1702.15,
+      "parts": [
+       1701.85
+      ]
+     },
+     {
+      "index": 204,
+      "area": 57.36,
+      "parts": [
+       42.94
+      ]
+     },
+     {
+      "index": 224,
+      "area": 80.03,
+      "parts": [
+       75.8
+      ]
+     },
+     {
+      "index": 265,
+      "area": 133.11,
+      "parts": [
+       128.18
+      ]
+     },
+     {
+      "index": 266,
+      "area": 64.61,
+      "parts": [
+       48.12
+      ]
+     },
+     {
+      "index": 267,
+      "area": 63.23,
+      "parts": [
+       38.09
+      ]
+     },
+     {
+      "index": 268,
+      "area": 17.7,
+      "parts": []
+     },
+     {
+      "index": 269,
+      "area": 82.18,
+      "parts": [
+       71.36
+      ]
+     },
+     {
+      "index": 270,
+      "area": 52.94,
+      "parts": [
+       49.27
+      ]
+     },
+     {
+      "index": 271,
+      "area": 141.76,
+      "parts": [
+       131.74
+      ]
+     },
+     {
+      "index": 272,
+      "area": 137.73,
+      "parts": [
+       125.03
+      ]
+     },
+     {
+      "index": 284,
+      "area": 65.54,
+      "parts": [
+       65.48
+      ]
+     },
+     {
+      "index": 285,
+      "area": 63.25,
+      "parts": [
+       63.1
+      ]
+     },
+     {
+      "index": 286,
+      "area": 121.24,
+      "parts": [
+       119.81
+      ]
+     },
+     {
+      "index": 287,
+      "area": 141.81,
+      "parts": [
+       133.96
+      ]
+     },
+     {
+      "index": 288,
+      "area": 93.77,
+      "parts": [
+       88.45
+      ]
+     },
+     {
+      "index": 296,
+      "area": 960.47,
+      "parts": [
+       952.89
+      ]
+     },
+     {
+      "index": 316,
+      "area": 444.57,
+      "parts": [
+       404.02
+      ]
+     },
+     {
+      "index": 322,
+      "area": 545.36,
+      "parts": [
+       513.83
+      ]
+     },
+     {
+      "index": 325,
+      "area": 177.87,
+      "parts": [
+       147.47
+      ]
+     },
+     {
+      "index": 326,
+      "area": 72.07,
+      "parts": [
+       54.08
+      ]
+     },
+     {
+      "index": 333,
+      "area": 129.03,
+      "parts": [
+       119.62
+      ]
+     },
+     {
+      "index": 334,
+      "area": 182.87,
+      "parts": [
+       174.3
+      ]
+     },
+     {
+      "index": 335,
+      "area": 148.24,
+      "parts": [
+       143.05
+      ]
+     },
+     {
+      "index": 368,
+      "area": 492.21,
+      "parts": [
+       428
+      ]
+     },
+     {
+      "index": 369,
+      "area": 236.52,
+      "parts": [
+       148.72
+      ]
+     },
+     {
+      "index": 370,
+      "area": 229.4,
+      "parts": [
+       188.43
+      ]
+     },
+     {
+      "index": 371,
+      "area": 446.65,
+      "parts": [
+       416.84
+      ]
+     },
+     {
+      "index": 373,
+      "area": 182.7,
+      "parts": [
+       128.78
+      ]
+     },
+     {
+      "index": 378,
+      "area": 249.73,
+      "parts": [
+       247.62
+      ]
+     },
+     {
+      "index": 379,
+      "area": 211.57,
+      "parts": [
+       203.16
+      ]
+     },
+     {
+      "index": 381,
+      "area": 65.14,
+      "parts": [
+       47.33
+      ]
+     },
+     {
+      "index": 382,
+      "area": 203.18,
+      "parts": [
+       186.44
+      ]
+     },
+     {
+      "index": 383,
+      "area": 68.2,
+      "parts": [
+       52.77
+      ]
+     },
+     {
+      "index": 384,
+      "area": 72.93,
+      "parts": [
+       60.01
+      ]
+     },
+     {
+      "index": 385,
+      "area": 134.36,
+      "parts": [
+       120.73
+      ]
+     },
+     {
+      "index": 386,
+      "area": 95.49,
+      "parts": [
+       82.52
+      ]
+     },
+     {
+      "index": 387,
+      "area": 62.86,
+      "parts": [
+       52.26
+      ]
+     },
+     {
+      "index": 388,
+      "area": 112.6,
+      "parts": [
+       96.05
+      ]
+     },
+     {
+      "index": 389,
+      "area": 165.56,
+      "parts": [
+       150.88
+      ]
+     },
+     {
+      "index": 441,
+      "area": 132.76,
+      "parts": [
+       115.27
+      ]
+     },
+     {
+      "index": 442,
+      "area": 136.71,
+      "parts": [
+       130.69
+      ]
+     },
+     {
+      "index": 443,
+      "area": 114.27,
+      "parts": [
+       108.62
+      ]
+     },
+     {
+      "index": 444,
+      "area": 165.14,
+      "parts": [
+       163.47
+      ]
+     },
+     {
+      "index": 477,
+      "area": 56.74,
+      "parts": [
+       56.73
+      ]
+     },
+     {
+      "index": 489,
+      "area": 147.22,
+      "parts": [
+       141.54
+      ]
+     },
+     {
+      "index": 538,
+      "area": 155.31,
+      "parts": [
+       152.04
+      ]
+     },
+     {
+      "index": 539,
+      "area": 108.33,
+      "parts": [
+       91.22
+      ]
+     },
+     {
+      "index": 540,
+      "area": 1507.96,
+      "parts": [
+       1491.64
+      ]
+     },
+     {
+      "index": 541,
+      "area": 129.98,
+      "parts": [
+       126.2
+      ]
+     },
+     {
+      "index": 542,
+      "area": 109.67,
+      "parts": [
+       95.32
+      ]
+     },
+     {
+      "index": 544,
+      "area": 128.84,
+      "parts": [
+       117.56
+      ]
+     },
+     {
+      "index": 545,
+      "area": 66.99,
+      "parts": [
+       56.91
+      ]
+     },
+     {
+      "index": 554,
+      "area": 247.65,
+      "parts": [
+       246.71
+      ]
+     },
+     {
+      "index": 722,
+      "area": 426.21,
+      "parts": [
+       421.88
+      ]
+     },
+     {
+      "index": 725,
+      "area": 521.34,
+      "parts": [
+       503.96
+      ]
+     },
+     {
+      "index": 731,
+      "area": 438.71,
+      "parts": [
+       438.42
+      ]
+     },
+     {
+      "index": 746,
+      "area": 143.77,
+      "parts": [
+       134.25
+      ]
+     },
+     {
+      "index": 780,
+      "area": 462.6,
+      "parts": [
+       445.75
+      ]
+     },
+     {
+      "index": 781,
+      "area": 822.42,
+      "parts": [
+       797.21
+      ]
+     },
+     {
+      "index": 802,
+      "area": 143.31,
+      "parts": [
+       127.12
+      ]
+     },
+     {
+      "index": 803,
+      "area": 99.18,
+      "parts": [
+       86.17
+      ]
+     },
+     {
+      "index": 804,
+      "area": 74.96,
+      "parts": [
+       68.66
+      ]
+     },
+     {
+      "index": 807,
+      "area": 78.53,
+      "parts": [
+       64.51
+      ]
+     },
+     {
+      "index": 808,
+      "area": 68.42,
+      "parts": [
+       58.42
+      ]
+     },
+     {
+      "index": 809,
+      "area": 55.65,
+      "parts": [
+       45.21
+      ]
+     },
+     {
+      "index": 849,
+      "area": 168.85,
+      "parts": [
+       168.32
+      ]
+     },
+     {
+      "index": 864,
+      "area": 951.95,
+      "parts": [
+       948.05
+      ]
+     },
+     {
+      "index": 866,
+      "area": 92.29,
+      "parts": [
+       89.58
+      ]
+     },
+     {
+      "index": 867,
+      "area": 513.73,
+      "parts": [
+       508.8
+      ]
+     },
+     {
+      "index": 872,
+      "area": 261.32,
+      "parts": [
+       259.81
+      ]
+     },
+     {
+      "index": 874,
+      "area": 42.74,
+      "parts": [
+       35.21
+      ]
+     },
+     {
+      "index": 939,
+      "area": 65.82,
+      "parts": [
+       57.63
+      ]
+     },
+     {
+      "index": 956,
+      "area": 219.39,
+      "parts": [
+       195.57
+      ]
+     },
+     {
+      "index": 957,
+      "area": 75.37,
+      "parts": [
+       69.71
+      ]
+     },
+     {
+      "index": 958,
+      "area": 114.24,
+      "parts": [
+       104.55
+      ]
+     },
+     {
+      "index": 970,
+      "area": 118.12,
+      "parts": [
+       102.17
+      ]
+     },
+     {
+      "index": 977,
+      "area": 127.45,
+      "parts": [
+       113.47
+      ]
+     },
+     {
+      "index": 978,
+      "area": 146.02,
+      "parts": [
+       130.02
+      ]
+     },
+     {
+      "index": 979,
+      "area": 92.11,
+      "parts": [
+       77.61
+      ]
+     },
+     {
+      "index": 1059,
+      "area": 543.67,
+      "parts": [
+       536.05
+      ]
+     },
+     {
+      "index": 1060,
+      "area": 631.66,
+      "parts": [
+       564.02
+      ]
+     },
+     {
+      "index": 1073,
+      "area": 168.14,
+      "parts": [
+       149.46
+      ]
+     },
+     {
+      "index": 1074,
+      "area": 162.38,
+      "parts": [
+       144.31
+      ]
+     },
+     {
+      "index": 1075,
+      "area": 141.49,
+      "parts": [
+       138.94
+      ]
+     },
+     {
+      "index": 1089,
+      "area": 94.86,
+      "parts": [
+       93.79
+      ]
+     },
+     {
+      "index": 1109,
+      "area": 117.14,
+      "parts": [
+       97.64
+      ]
+     },
+     {
+      "index": 1112,
+      "area": 171.15,
+      "parts": [
+       145.25
+      ]
+     },
+     {
+      "index": 1124,
+      "area": 753.78,
+      "parts": [
+       743.41
+      ]
+     },
+     {
+      "index": 1125,
+      "area": 643.77,
+      "parts": [
+       601.59
+      ]
+     },
+     {
+      "index": 1280,
+      "area": 81.01,
+      "parts": [
+       65
+      ]
+     },
+     {
+      "index": 1281,
+      "area": 77.12,
+      "parts": [
+       64.25
+      ]
+     },
+     {
+      "index": 1282,
+      "area": 152.88,
+      "parts": [
+       127.34
+      ]
+     },
+     {
+      "index": 1283,
+      "area": 87.31,
+      "parts": [
+       74.25
+      ]
+     },
+     {
+      "index": 1284,
+      "area": 64,
+      "parts": [
+       53.46
+      ]
+     },
+     {
+      "index": 1285,
+      "area": 78.91,
+      "parts": [
+       68.13
+      ]
+     },
+     {
+      "index": 1286,
+      "area": 70.73,
+      "parts": [
+       59.5
+      ]
+     },
+     {
+      "index": 1287,
+      "area": 83.18,
+      "parts": [
+       56.36
+      ]
+     },
+     {
+      "index": 1288,
+      "area": 48.33,
+      "parts": [
+       43.27
+      ]
+     },
+     {
+      "index": 1289,
+      "area": 143.34,
+      "parts": [
+       132.86
+      ]
+     },
+     {
+      "index": 1290,
+      "area": 140.68,
+      "parts": [
+       131.49
+      ]
+     },
+     {
+      "index": 1300,
+      "area": 111.26,
+      "parts": [
+       104.37
+      ]
+     },
+     {
+      "index": 1301,
+      "area": 118.52,
+      "parts": [
+       112.07
+      ]
+     },
+     {
+      "index": 1302,
+      "area": 104.36,
+      "parts": [
+       97.44
+      ]
+     },
+     {
+      "index": 1303,
+      "area": 121.43,
+      "parts": [
+       111.3
+      ]
+     },
+     {
+      "index": 1304,
+      "area": 62.8,
+      "parts": [
+       56.68
+      ]
+     },
+     {
+      "index": 1305,
+      "area": 128.44,
+      "parts": [
+       94.52
+      ]
+     },
+     {
+      "index": 1306,
+      "area": 109.83,
+      "parts": [
+       98.65
+      ]
+     },
+     {
+      "index": 1307,
+      "area": 104.56,
+      "parts": [
+       94.32
+      ]
+     },
+     {
+      "index": 1308,
+      "area": 208.56,
+      "parts": [
+       192.05
+      ]
+     },
+     {
+      "index": 1309,
+      "area": 90.31,
+      "parts": [
+       86.41
+      ]
+     },
+     {
+      "index": 1310,
+      "area": 163.72,
+      "parts": [
+       157.11
+      ]
+     },
+     {
+      "index": 1311,
+      "area": 148.11,
+      "parts": [
+       143.59
+      ]
+     },
+     {
+      "index": 1312,
+      "area": 131.3,
+      "parts": [
+       129.13
+      ]
+     },
+     {
+      "index": 1315,
+      "area": 111,
+      "parts": [
+       90.26
+      ]
+     },
+     {
+      "index": 1316,
+      "area": 124.12,
+      "parts": [
+       107.99
+      ]
+     },
+     {
+      "index": 1317,
+      "area": 142.01,
+      "parts": [
+       95.99
+      ]
+     },
+     {
+      "index": 1318,
+      "area": 111.3,
+      "parts": [
+       91.17
+      ]
+     },
+     {
+      "index": 1319,
+      "area": 105.43,
+      "parts": [
+       84.94
+      ]
+     },
+     {
+      "index": 1320,
+      "area": 84.71,
+      "parts": [
+       66.63
+      ]
+     },
+     {
+      "index": 1321,
+      "area": 71.77,
+      "parts": [
+       55.61
+      ]
+     },
+     {
+      "index": 1322,
+      "area": 76.81,
+      "parts": [
+       59.4
+      ]
+     },
+     {
+      "index": 1323,
+      "area": 124.64,
+      "parts": [
+       92.3
+      ]
+     },
+     {
+      "index": 1324,
+      "area": 125.31,
+      "parts": [
+       77.93
+      ]
+     },
+     {
+      "index": 1325,
+      "area": 281.87,
+      "parts": [
+       266.29
+      ]
+     },
+     {
+      "index": 1326,
+      "area": 123.23,
+      "parts": [
+       111.01
+      ]
+     },
+     {
+      "index": 1327,
+      "area": 101.52,
+      "parts": [
+       92.2
+      ]
+     },
+     {
+      "index": 1328,
+      "area": 67.98,
+      "parts": [
+       63.04
+      ]
+     },
+     {
+      "index": 1329,
+      "area": 108.66,
+      "parts": [
+       101.64
+      ]
+     },
+     {
+      "index": 1330,
+      "area": 55.61,
+      "parts": [
+       51.77
+      ]
+     },
+     {
+      "index": 1331,
+      "area": 67.12,
+      "parts": [
+       63.55
+      ]
+     },
+     {
+      "index": 1332,
+      "area": 41.79,
+      "parts": [
+       38.7
+      ]
+     },
+     {
+      "index": 1333,
+      "area": 121.06,
+      "parts": [
+       113.21
+      ]
+     },
+     {
+      "index": 1334,
+      "area": 101.34,
+      "parts": [
+       93.48
+      ]
+     },
+     {
+      "index": 1335,
+      "area": 70.48,
+      "parts": [
+       67.54
+      ]
+     },
+     {
+      "index": 1336,
+      "area": 73.78,
+      "parts": [
+       72.26
+      ]
+     },
+     {
+      "index": 1337,
+      "area": 123.24,
+      "parts": [
+       122.96
+      ]
+     },
+     {
+      "index": 1341,
+      "area": 164.17,
+      "parts": [
+       162.93
+      ]
+     },
+     {
+      "index": 1342,
+      "area": 61.12,
+      "parts": [
+       57.99
+      ]
+     },
+     {
+      "index": 1343,
+      "area": 69.77,
+      "parts": [
+       65.11
+      ]
+     },
+     {
+      "index": 1352,
+      "area": 129.98,
+      "parts": [
+       88
+      ]
+     },
+     {
+      "index": 1353,
+      "area": 167.68,
+      "parts": [
+       105.59
+      ]
+     },
+     {
+      "index": 1354,
+      "area": 120.58,
+      "parts": [
+       112.82
+      ]
+     },
+     {
+      "index": 1355,
+      "area": 116.83,
+      "parts": [
+       104.88
+      ]
+     },
+     {
+      "index": 1396,
+      "area": 222.62,
+      "parts": [
+       176.28
+      ]
+     },
+     {
+      "index": 1397,
+      "area": 90.88,
+      "parts": [
+       69.67
+      ]
+     },
+     {
+      "index": 1406,
+      "area": 126.11,
+      "parts": [
+       96.96
+      ]
+     },
+     {
+      "index": 1407,
+      "area": 70.45,
+      "parts": [
+       37.73
+      ]
+     },
+     {
+      "index": 1414,
+      "area": 61.01,
+      "parts": [
+       37.44
+      ]
+     },
+     {
+      "index": 1544,
+      "area": 136.66,
+      "parts": [
+       129.9
+      ]
+     },
+     {
+      "index": 1545,
+      "area": 164.35,
+      "parts": [
+       159.59
+      ]
+     },
+     {
+      "index": 1643,
+      "area": 133.9,
+      "parts": [
+       121.32
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "halifax",
+   "pack": "49db0d437c8c.v6.pack.json",
+   "buildings": 1020,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 21,
+    "cut_back": 21,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 15112.8,
+    "area_after_m2": 14474.2,
+    "buildings": [
+     {
+      "index": 8,
+      "area": 989.28,
+      "parts": [
+       977.78
+      ]
+     },
+     {
+      "index": 12,
+      "area": 251.01,
+      "parts": [
+       218.63
+      ]
+     },
+     {
+      "index": 111,
+      "area": 424.52,
+      "parts": [
+       424.35
+      ]
+     },
+     {
+      "index": 168,
+      "area": 141.37,
+      "parts": [
+       141.09
+      ]
+     },
+     {
+      "index": 222,
+      "area": 116.98,
+      "parts": [
+       108.79
+      ]
+     },
+     {
+      "index": 225,
+      "area": 164.68,
+      "parts": [
+       161.48
+      ]
+     },
+     {
+      "index": 278,
+      "area": 110.59,
+      "parts": [
+       96.06
+      ]
+     },
+     {
+      "index": 354,
+      "area": 120.31,
+      "parts": [
+       106.28
+      ]
+     },
+     {
+      "index": 379,
+      "area": 50.6,
+      "parts": [
+       48.7
+      ]
+     },
+     {
+      "index": 380,
+      "area": 119.01,
+      "parts": [
+       111.27
+      ]
+     },
+     {
+      "index": 382,
+      "area": 85.19,
+      "parts": [
+       74.41
+      ]
+     },
+     {
+      "index": 405,
+      "area": 86.07,
+      "parts": [
+       83.4
+      ]
+     },
+     {
+      "index": 406,
+      "area": 43.82,
+      "parts": [
+       41.73
+      ]
+     },
+     {
+      "index": 429,
+      "area": 95.43,
+      "parts": [
+       88.95
+      ]
+     },
+     {
+      "index": 442,
+      "area": 35.96,
+      "parts": [
+       35.86
+      ]
+     },
+     {
+      "index": 460,
+      "area": 74.17,
+      "parts": [
+       73.22
+      ]
+     },
+     {
+      "index": 738,
+      "area": 4633.72,
+      "parts": [
+       4489.12
+      ]
+     },
+     {
+      "index": 767,
+      "area": 4558.63,
+      "parts": [
+       4482.33
+      ]
+     },
+     {
+      "index": 881,
+      "area": 576.43,
+      "parts": [
+       576.32
+      ]
+     },
+     {
+      "index": 911,
+      "area": 95.02,
+      "parts": [
+       61.63
+      ]
+     },
+     {
+      "index": 976,
+      "area": 2340.04,
+      "parts": [
+       2072.78
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "winnipeg",
+   "pack": "19bb885c9cae.v6.pack.json",
+   "buildings": 783,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 17,
+    "cut_back": 15,
+    "split": 0,
+    "left_out": [
+     723,
+     767
+    ],
+    "area_before_m2": 10360.1,
+    "area_after_m2": 9858.7,
+    "buildings": [
+     {
+      "index": 79,
+      "area": 330.83,
+      "parts": [
+       320
+      ]
+     },
+     {
+      "index": 134,
+      "area": 458.69,
+      "parts": [
+       401.87
+      ]
+     },
+     {
+      "index": 135,
+      "area": 459.77,
+      "parts": [
+       427.25
+      ]
+     },
+     {
+      "index": 136,
+      "area": 704.42,
+      "parts": [
+       662.58
+      ]
+     },
+     {
+      "index": 137,
+      "area": 676.45,
+      "parts": [
+       672.93
+      ]
+     },
+     {
+      "index": 138,
+      "area": 463.42,
+      "parts": [
+       398.36
+      ]
+     },
+     {
+      "index": 273,
+      "area": 68.61,
+      "parts": [
+       67.99
+      ]
+     },
+     {
+      "index": 283,
+      "area": 901.08,
+      "parts": [
+       886.62
+      ]
+     },
+     {
+      "index": 324,
+      "area": 1007.2,
+      "parts": [
+       1006.44
+      ]
+     },
+     {
+      "index": 332,
+      "area": 1303.73,
+      "parts": [
+       1256.25
+      ]
+     },
+     {
+      "index": 358,
+      "area": 305.37,
+      "parts": [
+       285.22
+      ]
+     },
+     {
+      "index": 444,
+      "area": 1283.39,
+      "parts": [
+       1259.18
+      ]
+     },
+     {
+      "index": 723,
+      "area": 23.43,
+      "parts": []
+     },
+     {
+      "index": 762,
+      "area": 194.64,
+      "parts": [
+       193.7
+      ]
+     },
+     {
+      "index": 767,
+      "area": 22.4,
+      "parts": []
+     },
+     {
+      "index": 777,
+      "area": 1220.88,
+      "parts": [
+       1154.54
+      ]
+     },
+     {
+      "index": 778,
+      "area": 935.81,
+      "parts": [
+       865.79
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "map": "edmonton",
+   "pack": "3e794edbefcb.v6.pack.json",
+   "buildings": 1614,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 0,
+    "cut_back": 0,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 0,
+    "area_after_m2": 0,
+    "buildings": []
+   }
+  },
+  {
+   "map": "saskatoon",
+   "pack": "ca5573a8d934.v6.pack.json",
+   "buildings": 1552,
+   "intruding": 0,
+   "into_travel_lane": 0,
+   "on_bridge": 0,
+   "deeper_than": {
+    "0.25": 0,
+    "0.5": 0,
+    "1.0": 0,
+    "2.0": 0
+   },
+   "worst": null,
+   "ids": [],
+   "rows": [],
+   "rule": {
+    "changed": 1,
+    "cut_back": 1,
+    "split": 0,
+    "left_out": [],
+    "area_before_m2": 123.3,
+    "area_after_m2": 102.7,
+    "buildings": [
+     {
+      "index": 218,
+      "area": 123.32,
+      "parts": [
+       102.65
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,156 @@
+{
+  "map": "kitsilano",
+  "seed": 1,
+  "brain": "rules",
+  "mode": "lockstep",
+  "weather": "dry",
+  "command": "node --experimental-default-type=module scripts/bench_node.mjs --map kitsilano --features <bare|city> --weather dry --jobs 4 --require-count --check 1 --baseline newest",
+  "legs": [
+    {
+      "tree": "before",
+      "commit": "b3546c24",
+      "features": "bare",
+      "config": {
+        "brain": "rules",
+        "count": 12,
+        "seed": 1,
+        "npcs": 40,
+        "mode": "lockstep",
+        "weather": "dry",
+        "map": "kitsilano",
+        "bbox": [
+          -123.17,
+          49.26,
+          -123.15,
+          49.27
+        ],
+        "pack": "6",
+        "engine": "node v22.23.2"
+      },
+      "passed": 12,
+      "routes": 12,
+      "baseline": "Baseline 20261207-104613-rules.json: 12 of 12 routes identical; baseline engine node v22.23.5, this run node v22.23.2",
+      "summary": {
+        "km": 10.53,
+        "collisions": 0,
+        "safety_brakes": 8,
+        "avg_kmh": 22.81,
+        "min_gap_m": 2.2,
+        "min_ttc_s": 1.1,
+        "rms_jerk": 3.1,
+        "lane_rms_m": 0.18,
+        "decisions": 5372
+      }
+    },
+    {
+      "tree": "before",
+      "commit": "b3546c24",
+      "features": "city",
+      "config": {
+        "brain": "rules",
+        "count": 12,
+        "seed": 1,
+        "npcs": 40,
+        "mode": "lockstep",
+        "weather": "dry",
+        "features": "city",
+        "map": "kitsilano",
+        "bbox": [
+          -123.17,
+          49.26,
+          -123.15,
+          49.27
+        ],
+        "pack": "6",
+        "engine": "node v22.23.2"
+      },
+      "passed": 12,
+      "routes": 12,
+      "baseline": "Baseline 20261207-105434-rules.json: 12 of 12 routes identical; baseline engine node v22.23.5, this run node v22.23.2",
+      "summary": {
+        "km": 12.8,
+        "collisions": 0,
+        "safety_brakes": 14,
+        "avg_kmh": 17.48,
+        "min_gap_m": 2,
+        "min_ttc_s": 1.1,
+        "rms_jerk": 3.29,
+        "lane_rms_m": 0.28,
+        "decisions": 10403
+      }
+    },
+    {
+      "tree": "after",
+      "commit": "this branch",
+      "features": "bare",
+      "config": {
+        "brain": "rules",
+        "count": 12,
+        "seed": 1,
+        "npcs": 40,
+        "mode": "lockstep",
+        "weather": "dry",
+        "map": "kitsilano",
+        "bbox": [
+          -123.17,
+          49.26,
+          -123.15,
+          49.27
+        ],
+        "pack": "6",
+        "engine": "node v22.23.2"
+      },
+      "passed": 12,
+      "routes": 12,
+      "baseline": "Baseline 20261207-104613-rules.json: 12 of 12 routes identical; baseline engine node v22.23.5, this run node v22.23.2",
+      "summary": {
+        "km": 10.53,
+        "collisions": 0,
+        "safety_brakes": 8,
+        "avg_kmh": 22.81,
+        "min_gap_m": 2.2,
+        "min_ttc_s": 1.1,
+        "rms_jerk": 3.1,
+        "lane_rms_m": 0.18,
+        "decisions": 5372
+      }
+    },
+    {
+      "tree": "after",
+      "commit": "this branch",
+      "features": "city",
+      "config": {
+        "brain": "rules",
+        "count": 12,
+        "seed": 1,
+        "npcs": 40,
+        "mode": "lockstep",
+        "weather": "dry",
+        "features": "city",
+        "map": "kitsilano",
+        "bbox": [
+          -123.17,
+          49.26,
+          -123.15,
+          49.27
+        ],
+        "pack": "6",
+        "engine": "node v22.23.2"
+      },
+      "passed": 12,
+      "routes": 12,
+      "baseline": "Baseline 20261207-105434-rules.json: 12 of 12 routes identical; baseline engine node v22.23.5, this run node v22.23.2",
+      "summary": {
+        "km": 12.8,
+        "collisions": 0,
+        "safety_brakes": 14,
+        "avg_kmh": 17.48,
+        "min_gap_m": 2,
+        "min_ttc_s": 1.1,
+        "rms_jerk": 3.29,
+        "lane_rms_m": 0.28,
+        "decisions": 10403
+      }
+    }
+  ]
+}

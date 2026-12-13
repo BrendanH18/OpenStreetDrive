@@ -5,6 +5,7 @@
 import { advanceStyle, timingPlan } from "../sim/signals.js";
 import { zoneAt, zoneSpans } from "../sim/speed-zones.js";
 import { calmingSpans } from "../sim/traffic-calming.js";
+import { withClearBuildings } from "./building-clearance.js";
 import { requireMapGraph } from "./pack-issues.js";
 
 export { inspectMapPack } from "./pack-issues.js";
@@ -237,9 +238,15 @@ export function joinLanes(before, after, { radius = 6, blend = 4, turn = null } 
 }
 
 export class MapData {
-  constructor(pack) {
-    requireMapGraph(pack);
+  constructor(source) {
+    requireMapGraph(source);
+    // mapped buildings cut back to the curb where they reach onto a street (map/building-clearance.js):
+    // everything that reads `map.pack.buildings` sees the same footprints
+    const { pack, cleared } = withClearBuildings(source);
     this.pack = pack;
+    this.clearedBuildings = cleared;
+    // the pack as it was served, which recordings fingerprint (brain/recording.js mapFingerprint)
+    this.servedPack = source;
     this.restrictions = pack.restrictions?.restrictions || [];
     this.redTurns = pack.restrictions?.red_turns || [];
     this.bbox = pack.bbox;
