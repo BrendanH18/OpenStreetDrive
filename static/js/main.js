@@ -25,6 +25,7 @@ import { buildBuildings } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
+import { buildHarbour } from "./render/harbour.js";
 import { buildStreetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
@@ -232,6 +233,7 @@ export async function boot() {
   view.scene.add(buildParks(map));
   view.scene.add(batchStaticMeshes(buildStreetFurniture(map)), buildBridges(map));
   view.scene.add(buildSurroundings(map));
+  view.scene.add(buildHarbour(map, { sea: !inVancouver(pack.origin) }));
   view.scene.add(buildCityIdentity(map, status.map.id));
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);

@@ -676,8 +676,16 @@ def check_zones(checks, layer, refs):
             checks.span(refs, span, f"$.zones[{i}].spans[{j}]")
 
 
+def check_coast(checks, layer, refs):
+    # (render-only: a quay names the street it runs beside, and has a boardwalk width for each point)
+    for i, quay in enumerate(layer["quays"]):
+        checks.reference(refs.edges, quay["edge"], f"$.quays[{i}].edge", "edge")
+        checks.require(len(quay["widths"]) == len(quay["pts"]), f"$.quays[{i}].widths", "one width per point")
+
+
 LAYER_LINKS = {
     "bridges": check_bridges,
+    "coast": check_coast,
     "buslanes": check_buslanes,
     "calming": check_calming,
     "contraflow": check_contraflow,

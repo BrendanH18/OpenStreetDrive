@@ -118,6 +118,93 @@ def read_cached_osm(bbox: Bbox, maps_dir: Path, log: Callable[[str], None]) -> O
     return None
 
 
+def coast_cache_path(cache_dir: Path, bbox: Bbox) -> Path:
+    """The saved coast download for a map's bbox (jev/osm/coast.py), beside its street download."""
+    return cache_dir / ("%s.coast.osm.xml" % cache_key(bbox))
+
+
+def coast_query(bbox: Bbox) -> str:
+    """The coastline, harbour works and beaches in a (wider) box: render-only scenery for jev/osm/coast.py."""
+    w, s, e, n = bbox
+    return (
+        "[out:xml][timeout:90][bbox:%f,%f,%f,%f];"
+        '(way["natural"="coastline"];way["man_made"~"^(pier|quay|breakwater)$"];way["natural"="beach"];);'
+        "out body;>;out skel qt;" % (s, w, n, e)
+    )
+
+
+def read_cached_coast(bbox: Bbox, maps_dir: Path, log: Callable[[str], None]) -> OsmData | None:
+    """The saved coast download for a map, if there is one. Never requested from the network here."""
+    path = coast_cache_path(maps_dir, bbox)
+    if path.is_file():
+        try:
+            return read_xml(path)
+        except FetchError as err:
+            log(f"map: cannot build the coast ({err})")
+    return None
+
+
+def fetch_coast_xml(
+    bbox: Bbox,
+    cache_dir: Path,
+    query_bbox: Bbox,
+    timeout: float = 90.0,
+    force: bool = False,
+    log: Callable[[str], None] = lambda _msg: None,
+    http: Callable[[str, Optional[bytes], float], bytes] = _http,
+    sleep: Callable[[float], None] = time.sleep,
+    *,
+    offline: bool = False,
+) -> Path:
+    """The path of the saved coast download for a map's `bbox`, asking Overpass for `query_bbox` (wider
+    than the map) first when needed. An inland map's reply holds nothing, and is saved all the same."""
+    path = coast_cache_path(cache_dir, bbox)
+    if path.is_file() and not force:
+        try:
+            read_xml(path)
+        except FetchError as err:
+            if offline:
+                raise
+            log("map: replacing invalid cache %s (%s)" % (path.name, err))
+        else:
+            return path
+    if offline:
+        raise FetchError(f"No saved coast download at {path}")
+    w, s, e, n = query_bbox
+    if not (-180 <= w < e <= 180 and -90 <= s < n <= 90) or (e - w) * (n - s) > MAX_AREA_DEG2:
+        raise FetchError("The coast box must be W,S,E,N within 0.25 square degrees.")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    body = urllib.parse.urlencode({"data": coast_query(query_bbox)}).encode()
+    errors = []
+    for url in OVERPASS_URLS:
+        name = "overpass %s" % urllib.parse.urlparse(url).netloc
+        for attempt, delay in enumerate(BACKOFF_S):
+            try:
+                log("map: fetching the coast from %s (attempt %d)" % (name, attempt + 1))
+                raw = http(url, body, timeout)
+                read_xml(raw)
+                # (a query that ran out of time or memory answers with an empty extract and a remark)
+                if b"<remark>" in raw:
+                    raise FetchError("the query did not finish")
+            except urllib.error.HTTPError as err:
+                errors.append("%s: HTTP %s" % (name, err.code))
+                if err.code in (400, 401, 403, 404, 405, 410, 413, 414, 422):
+                    break
+                wait = retry_after(err)
+                if wait is not None and attempt < len(BACKOFF_S) - 1:
+                    sleep(wait)
+                    continue
+            except (OSError, HTTPException, FetchError) as err:
+                errors.append("%s: %s" % (name, err))
+            else:
+                write_bytes(path, raw)
+                log("map: saved %s (%d KB from %s)" % (path.name, len(raw) // 1024, name))
+                return path
+            if attempt < len(BACKOFF_S) - 1:
+                sleep(delay + random.random() * 0.5)
+    raise FetchError("Could not download the coast. " + "; ".join(dict.fromkeys(errors)))
+
+
 def fetch_osm_xml(
     bbox: Bbox,
     cache_dir: Path,

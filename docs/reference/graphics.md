@@ -385,6 +385,30 @@ paths, buildings and water (`parkGrounds`). Ponds have patches of reeds and catt
 (`reedBeds`) and ducks paddling on them, and by day gulls wheel over the coastal cities (`birds.js`).
 Everything here is render-only.
 
+### Harbour edges
+
+The coast layer (`map.coast`, `jev/osm/coast.py`) adds the sea outside Vancouver and dresses the
+waterfront where a street runs along a harbour (`static/js/render/harbour.js`). The sea is the water
+to the right of OSM's coastline, clipped 1.5 km past the map, so Halifax looks across the harbour to
+Dartmouth's shore and Victoria's Inner Harbour lies under the Johnson Street Bridge. A `quay` is
+coastline within 120 m of a pack street and 150 m of a pier, quay or breakwater, at least 3 m from
+the asphalt and out of buildings. It gets a granite coping 0.28 m above the water, a timber
+boardwalk behind it as wide as the ground allows (up to 6 m, clear of the footway and buildings), an
+iron railing that opens every 30 m at a berth with a bollard, and lamp standards every 24 m that glow
+after dark. Mapped piers become timber decks with bollards along the edges that face open water.
+Small sailboats, work boats and the occasional two-masted schooner lie alongside berths where the
+water beside them is open. Beyond the surveyed map, where the filler city would lay lawn between
+a street a quay lines and the harbour, the waterfront is a paved apron of granite setts with a stone
+edge to the water: land within 150 m of a quay or wharf, where the distances to that street and to the
+shore add up to at most 160 m, and 5 m clear of every street's asphalt. Inside the map the parks,
+buildings and ground stay as mapped. All of this is stylised, placed from hashes of the positions and the
+same in every harbour town. A park or beach shore with no harbour works, coastline under a bridge
+and a causeway's kerb are left as they were. Vancouver keeps its hand-drawn English Bay. The filler
+city keeps off the sea, the quays, their aprons and the wharves. The harbour costs at most four draws (water,
+decks, iron and boats, lanterns) and one shadow caster. Like parks, it is render-only. The layer
+is outside the map's fingerprint (`simulatedPack` in `brain/recording.js`), so recordings,
+benchmarks and replays are unchanged.
+
 Street furniture (`furniture.js`) stands in the boulevard, or at the curb edge of the sidewalk on
 streets without one, off the walking line and clear of the trees, posts, porches, driveways and
 crosswalks the simulation knows about: fire hydrants near most corners; wooden utility poles every

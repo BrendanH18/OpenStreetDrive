@@ -76,6 +76,7 @@ from jev.osm.contraflow import build_contraflow
 from jev.osm.crossings import build_crossings
 from jev.osm.driveways import build_driveways
 from jev.osm.parks import build_parks
+from jev.osm.coast import build_coast
 from jev.osm.bridges import build_bridges
 from jev.osm.rail import build_rail
 from jev.osm.scrambles import build_scrambles
@@ -402,6 +403,7 @@ def map_layers() -> tuple:
         ("driveways", build_driveways),
         ("parks", build_parks),
         ("bridges", build_bridges),
+        ("coast", build_coast),
     )
 
 

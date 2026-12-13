@@ -1,0 +1,1380 @@
+{
+  "browser": "Chromium 151.0.7922.108 with SwiftShader and WEBGL_multi_draw, 864 x 540, device scale 1",
+  "before": "b3546c24",
+  "url": "?map=<map>&drive=manual&seed=1&traffic=0&quality=<quality>&weather=<weather>&time=afternoon",
+  "frame": "first frame with every requested cascade, after the pose, chase reset and exposure settle",
+  "views": {
+    "halifax-lower-water": {
+      "pose": {
+        "map": "halifax",
+        "edge": "e235",
+        "idx": 0,
+        "station": 112,
+        "x": 790.6168270933575,
+        "y": -159.30272739726047,
+        "psi": 1.9440759742054243
+      },
+      "cases": {
+        "low-dry": {
+          "before": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 315,
+            "triangles": 2549095,
+            "passes": {
+              "shadow": {
+                "draws": 89,
+                "instances": 8959,
+                "triangles": 747632
+              },
+              "main": {
+                "draws": 226,
+                "instances": 39597,
+                "triangles": 1801463
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 311,
+            "triangles": 2575539,
+            "passes": {
+              "shadow": {
+                "draws": 84,
+                "instances": 1218,
+                "triangles": 866489
+              },
+              "main": {
+                "draws": 227,
+                "instances": 25670,
+                "triangles": 1709050
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "low-rain": {
+          "before": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 345,
+            "triangles": 2678439,
+            "passes": {
+              "shadow": {
+                "draws": 107,
+                "instances": 9102,
+                "triangles": 855420
+              },
+              "main": {
+                "draws": 238,
+                "instances": 39609,
+                "triangles": 1823019
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 342,
+            "triangles": 2770544,
+            "passes": {
+              "shadow": {
+                "draws": 103,
+                "instances": 1362,
+                "triangles": 1039938
+              },
+              "main": {
+                "draws": 239,
+                "instances": 25682,
+                "triangles": 1730606
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "high-dry": {
+          "before": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 331,
+            "triangles": 2548811,
+            "passes": {
+              "shadow": {
+                "draws": 89,
+                "instances": 8958,
+                "triangles": 747332
+              },
+              "main": {
+                "draws": 226,
+                "instances": 39597,
+                "triangles": 1801463
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": "halifax-lower-water-dry-before.jpg",
+            "errors": 0
+          },
+          "after": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 327,
+            "triangles": 2575255,
+            "passes": {
+              "shadow": {
+                "draws": 84,
+                "instances": 1217,
+                "triangles": 866189
+              },
+              "main": {
+                "draws": 227,
+                "instances": 25670,
+                "triangles": 1709050
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": "halifax-lower-water-dry-after.jpg",
+            "errors": 0
+          }
+        },
+        "high-rain": {
+          "before": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 466,
+            "triangles": 3597154,
+            "passes": {
+              "shadow": {
+                "draws": 107,
+                "instances": 9101,
+                "triangles": 855120
+              },
+              "reflection": {
+                "draws": 105,
+                "instances": 32128,
+                "triangles": 912799
+              },
+              "main": {
+                "draws": 238,
+                "instances": 39609,
+                "triangles": 1829219
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": "halifax-lower-water-rain-before.jpg",
+            "errors": 0
+          },
+          "after": {
+            "x": 790.617,
+            "y": -159.303,
+            "psi": 1.944076,
+            "eye": [
+              793.534,
+              3.1,
+              166.752
+            ],
+            "orientation": [
+              -0.061058,
+              0.1852,
+              0.01153,
+              0.980734
+            ],
+            "fov": 58,
+            "draw_calls": 463,
+            "triangles": 3596623,
+            "passes": {
+              "shadow": {
+                "draws": 103,
+                "instances": 1361,
+                "triangles": 1039638
+              },
+              "reflection": {
+                "draws": 105,
+                "instances": 18200,
+                "triangles": 820163
+              },
+              "main": {
+                "draws": 239,
+                "instances": 25682,
+                "triangles": 1736806
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": "halifax-lower-water-rain-after.jpg",
+            "errors": 0
+          }
+        }
+      }
+    },
+    "halifax-salter": {
+      "pose": {
+        "map": "halifax",
+        "edge": "e497",
+        "idx": 0,
+        "station": 60
+      },
+      "cases": {
+        "low-dry": {
+          "before": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 167,
+            "triangles": 1000630,
+            "passes": {
+              "shadow": {
+                "draws": 79,
+                "instances": 9576,
+                "triangles": 541530
+              },
+              "main": {
+                "draws": 88,
+                "instances": 20291,
+                "triangles": 459100
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 159,
+            "triangles": 992276,
+            "passes": {
+              "shadow": {
+                "draws": 75,
+                "instances": 759,
+                "triangles": 643937
+              },
+              "main": {
+                "draws": 84,
+                "instances": 5631,
+                "triangles": 348339
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "low-rain": {
+          "before": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 190,
+            "triangles": 1071484,
+            "passes": {
+              "shadow": {
+                "draws": 96,
+                "instances": 11543,
+                "triangles": 590840
+              },
+              "main": {
+                "draws": 94,
+                "instances": 20297,
+                "triangles": 480644
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 181,
+            "triangles": 1109719,
+            "passes": {
+              "shadow": {
+                "draws": 91,
+                "instances": 832,
+                "triangles": 739836
+              },
+              "main": {
+                "draws": 90,
+                "instances": 5637,
+                "triangles": 369883
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "high-dry": {
+          "before": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 183,
+            "triangles": 1000646,
+            "passes": {
+              "shadow": {
+                "draws": 79,
+                "instances": 9576,
+                "triangles": 541530
+              },
+              "main": {
+                "draws": 88,
+                "instances": 20291,
+                "triangles": 459100
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": "halifax-salter-dry-before.jpg",
+            "errors": 0
+          },
+          "after": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 175,
+            "triangles": 992292,
+            "passes": {
+              "shadow": {
+                "draws": 75,
+                "instances": 759,
+                "triangles": 643937
+              },
+              "main": {
+                "draws": 84,
+                "instances": 5631,
+                "triangles": 348339
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": "halifax-salter-dry-after.jpg",
+            "errors": 0
+          }
+        },
+        "high-rain": {
+          "before": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 285,
+            "triangles": 1468920,
+            "passes": {
+              "shadow": {
+                "draws": 96,
+                "instances": 11543,
+                "triangles": 590840
+              },
+              "reflection": {
+                "draws": 79,
+                "instances": 19464,
+                "triangles": 391220
+              },
+              "main": {
+                "draws": 94,
+                "instances": 20297,
+                "triangles": 486844
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": 805.08,
+            "y": -62.301,
+            "psi": 0.359431,
+            "eye": [
+              797.591,
+              3.1,
+              65.115
+            ],
+            "orientation": [
+              -0.051084,
+              -0.568223,
+              -0.035376,
+              0.820525
+            ],
+            "fov": 58,
+            "draw_calls": 271,
+            "triangles": 1396171,
+            "passes": {
+              "shadow": {
+                "draws": 91,
+                "instances": 832,
+                "triangles": 739836
+              },
+              "reflection": {
+                "draws": 74,
+                "instances": 4803,
+                "triangles": 280236
+              },
+              "main": {
+                "draws": 90,
+                "instances": 5637,
+                "triangles": 376083
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 22,
+              "piers": 38,
+              "bollards": 302,
+              "lamps": 166,
+              "boats": 5
+            },
+            "image": null,
+            "errors": 0
+          }
+        }
+      }
+    },
+    "victoria-johnson": {
+      "pose": {
+        "map": "victoria",
+        "edge": "e430",
+        "idx": 0,
+        "station": 10,
+        "x": -434.745679680821,
+        "y": 323.1064870874599,
+        "psi": -2.9775060300923397
+      },
+      "cases": {
+        "low-dry": {
+          "before": {
+            "x": -434.746,
+            "y": 323.106,
+            "psi": -2.977506,
+            "eye": [
+              -426.853,
+              3.1,
+              -324.413
+            ],
+            "orientation": [
+              -0.040189,
+              0.761203,
+              0.047391,
+              0.64553
+            ],
+            "fov": 58,
+            "draw_calls": 155,
+            "triangles": 818165,
+            "passes": {
+              "shadow": {
+                "draws": 63,
+                "instances": 3460,
+                "triangles": 329034
+              },
+              "main": {
+                "draws": 92,
+                "instances": 24460,
+                "triangles": 489131
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": -434.746,
+            "y": 323.106,
+            "psi": -2.977506,
+            "eye": [
+              -426.853,
+              3.1,
+              -324.413
+            ],
+            "orientation": [
+              -0.040189,
+              0.761203,
+              0.047391,
+              0.64553
+            ],
+            "fov": 58,
+            "draw_calls": 162,
+            "triangles": 994233,
+            "passes": {
+              "shadow": {
+                "draws": 66,
+                "instances": 2880,
+                "triangles": 520136
+              },
+              "main": {
+                "draws": 96,
+                "instances": 16869,
+                "triangles": 474097
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 11,
+              "piers": 68,
+              "bollards": 465,
+              "lamps": 155,
+              "boats": 42
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "high-dry": {
+          "before": {
+            "x": -434.746,
+            "y": 323.106,
+            "psi": -2.977506,
+            "eye": [
+              -426.853,
+              3.1,
+              -324.413
+            ],
+            "orientation": [
+              -0.040189,
+              0.761203,
+              0.047391,
+              0.64553
+            ],
+            "fov": 58,
+            "draw_calls": 171,
+            "triangles": 818181,
+            "passes": {
+              "shadow": {
+                "draws": 63,
+                "instances": 3460,
+                "triangles": 329034
+              },
+              "main": {
+                "draws": 92,
+                "instances": 24460,
+                "triangles": 489131
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": "victoria-johnson-dry-before.jpg",
+            "errors": 0
+          },
+          "after": {
+            "x": -434.746,
+            "y": 323.106,
+            "psi": -2.977506,
+            "eye": [
+              -426.853,
+              3.1,
+              -324.413
+            ],
+            "orientation": [
+              -0.040189,
+              0.761203,
+              0.047391,
+              0.64553
+            ],
+            "fov": 58,
+            "draw_calls": 178,
+            "triangles": 994249,
+            "passes": {
+              "shadow": {
+                "draws": 66,
+                "instances": 2880,
+                "triangles": 520136
+              },
+              "main": {
+                "draws": 96,
+                "instances": 16869,
+                "triangles": 474097
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 11,
+              "piers": 68,
+              "bollards": 465,
+              "lamps": 155,
+              "boats": 42
+            },
+            "image": "victoria-johnson-dry-after.jpg",
+            "errors": 0
+          }
+        },
+        "high-rain": {
+          "before": {
+            "x": -434.746,
+            "y": 323.106,
+            "psi": -2.977506,
+            "eye": [
+              -426.853,
+              3.1,
+              -324.413
+            ],
+            "orientation": [
+              -0.040189,
+              0.761203,
+              0.047391,
+              0.64553
+            ],
+            "fov": 58,
+            "draw_calls": 269,
+            "triangles": 1298421,
+            "passes": {
+              "shadow": {
+                "draws": 76,
+                "instances": 3571,
+                "triangles": 347146
+              },
+              "reflection": {
+                "draws": 79,
+                "instances": 23461,
+                "triangles": 435404
+              },
+              "main": {
+                "draws": 98,
+                "instances": 24466,
+                "triangles": 515855
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": -434.746,
+            "y": 323.106,
+            "psi": -2.977506,
+            "eye": [
+              -426.853,
+              3.1,
+              -324.413
+            ],
+            "orientation": [
+              -0.040189,
+              0.761203,
+              0.047391,
+              0.64553
+            ],
+            "fov": 58,
+            "draw_calls": 280,
+            "triangles": 1522743,
+            "passes": {
+              "shadow": {
+                "draws": 80,
+                "instances": 2992,
+                "triangles": 603914
+              },
+              "reflection": {
+                "draws": 82,
+                "instances": 15869,
+                "triangles": 417992
+              },
+              "main": {
+                "draws": 102,
+                "instances": 16875,
+                "triangles": 500821
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 2,
+              "quays": 11,
+              "piers": 68,
+              "bollards": 465,
+              "lamps": 155,
+              "boats": 42
+            },
+            "image": null,
+            "errors": 0
+          }
+        }
+      }
+    },
+    "saskatoon-broadway": {
+      "pose": {
+        "map": "saskatoon",
+        "edge": "e12",
+        "idx": 0,
+        "station": 178,
+        "x": 91.13912756399233,
+        "y": -204.39492607568988,
+        "psi": 2.210306714850754
+      },
+      "cases": {
+        "high-dry": {
+          "before": {
+            "x": 91.139,
+            "y": -204.395,
+            "psi": 2.210307,
+            "eye": [
+              95.914,
+              3.1,
+              210.814
+            ],
+            "orientation": [
+              -0.058988,
+              0.313727,
+              0.019532,
+              0.947478
+            ],
+            "fov": 58,
+            "draw_calls": 422,
+            "triangles": 1968836,
+            "passes": {
+              "shadow": {
+                "draws": 67,
+                "instances": 925,
+                "triangles": 354121
+              },
+              "main": {
+                "draws": 339,
+                "instances": 36040,
+                "triangles": 1614699
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": "saskatoon-broadway-dry-before.jpg",
+            "errors": 0
+          },
+          "after": {
+            "x": 91.139,
+            "y": -204.395,
+            "psi": 2.210307,
+            "eye": [
+              95.914,
+              3.1,
+              210.814
+            ],
+            "orientation": [
+              -0.058988,
+              0.313727,
+              0.019532,
+              0.947478
+            ],
+            "fov": 58,
+            "draw_calls": 422,
+            "triangles": 1968836,
+            "passes": {
+              "shadow": {
+                "draws": 67,
+                "instances": 925,
+                "triangles": 354121
+              },
+              "main": {
+                "draws": 339,
+                "instances": 36040,
+                "triangles": 1614699
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 0,
+              "quays": 0,
+              "piers": 0,
+              "bollards": 0,
+              "lamps": 0,
+              "boats": 0
+            },
+            "image": "saskatoon-broadway-dry-after.jpg",
+            "errors": 0
+          }
+        }
+      }
+    },
+    "kitsilano-start": {
+      "pose": {
+        "map": "kitsilano",
+        "spawn": true
+      },
+      "cases": {
+        "low-dry": {
+          "before": {
+            "x": -87.38,
+            "y": -14.78,
+            "psi": -0.025802,
+            "eye": [
+              -95.377,
+              3.1,
+              14.574
+            ],
+            "orientation": [
+              -0.043367,
+              -0.714786,
+              -0.044501,
+              0.696577
+            ],
+            "fov": 58,
+            "draw_calls": 276,
+            "triangles": 2255020,
+            "passes": {
+              "shadow": {
+                "draws": 88,
+                "instances": 1792,
+                "triangles": 523085
+              },
+              "main": {
+                "draws": 188,
+                "instances": 34727,
+                "triangles": 1731935
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": -87.38,
+            "y": -14.78,
+            "psi": -0.025802,
+            "eye": [
+              -95.377,
+              3.1,
+              14.574
+            ],
+            "orientation": [
+              -0.043367,
+              -0.714786,
+              -0.044501,
+              0.696577
+            ],
+            "fov": 58,
+            "draw_calls": 276,
+            "triangles": 2255020,
+            "passes": {
+              "shadow": {
+                "draws": 88,
+                "instances": 1792,
+                "triangles": 523085
+              },
+              "main": {
+                "draws": 188,
+                "instances": 34727,
+                "triangles": 1731935
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 0,
+              "quays": 0,
+              "piers": 0,
+              "bollards": 0,
+              "lamps": 0,
+              "boats": 0
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "high-dry": {
+          "before": {
+            "x": -87.38,
+            "y": -14.78,
+            "psi": -0.025802,
+            "eye": [
+              -95.377,
+              3.1,
+              14.574
+            ],
+            "orientation": [
+              -0.043367,
+              -0.714786,
+              -0.044501,
+              0.696577
+            ],
+            "fov": 58,
+            "draw_calls": 292,
+            "triangles": 2254876,
+            "passes": {
+              "shadow": {
+                "draws": 88,
+                "instances": 1792,
+                "triangles": 522925
+              },
+              "main": {
+                "draws": 188,
+                "instances": 34727,
+                "triangles": 1731935
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": -87.38,
+            "y": -14.78,
+            "psi": -0.025802,
+            "eye": [
+              -95.377,
+              3.1,
+              14.574
+            ],
+            "orientation": [
+              -0.043367,
+              -0.714786,
+              -0.044501,
+              0.696577
+            ],
+            "fov": 58,
+            "draw_calls": 292,
+            "triangles": 2254876,
+            "passes": {
+              "shadow": {
+                "draws": 88,
+                "instances": 1792,
+                "triangles": 522925
+              },
+              "main": {
+                "draws": 188,
+                "instances": 34727,
+                "triangles": 1731935
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 0,
+              "quays": 0,
+              "piers": 0,
+              "bollards": 0,
+              "lamps": 0,
+              "boats": 0
+            },
+            "image": null,
+            "errors": 0
+          }
+        },
+        "high-rain": {
+          "before": {
+            "x": -87.38,
+            "y": -14.78,
+            "psi": -0.025802,
+            "eye": [
+              -95.377,
+              3.1,
+              14.574
+            ],
+            "orientation": [
+              -0.043367,
+              -0.714786,
+              -0.044501,
+              0.696577
+            ],
+            "fov": 58,
+            "draw_calls": 436,
+            "triangles": 3038992,
+            "passes": {
+              "shadow": {
+                "draws": 103,
+                "instances": 1930,
+                "triangles": 582449
+              },
+              "reflection": {
+                "draws": 122,
+                "instances": 22469,
+                "triangles": 691486
+              },
+              "main": {
+                "draws": 195,
+                "instances": 34734,
+                "triangles": 1765041
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": null,
+            "image": null,
+            "errors": 0
+          },
+          "after": {
+            "x": -87.38,
+            "y": -14.78,
+            "psi": -0.025802,
+            "eye": [
+              -95.377,
+              3.1,
+              14.574
+            ],
+            "orientation": [
+              -0.043367,
+              -0.714786,
+              -0.044501,
+              0.696577
+            ],
+            "fov": 58,
+            "draw_calls": 436,
+            "triangles": 3038992,
+            "passes": {
+              "shadow": {
+                "draws": 103,
+                "instances": 1930,
+                "triangles": 582449
+              },
+              "reflection": {
+                "draws": 122,
+                "instances": 22469,
+                "triangles": 691486
+              },
+              "main": {
+                "draws": 195,
+                "instances": 34734,
+                "triangles": 1765041
+              },
+              "post": {
+                "draws": 16,
+                "instances": 16,
+                "triangles": 16
+              }
+            },
+            "cascade_mask": 7,
+            "harbour": {
+              "sea": 0,
+              "quays": 0,
+              "piers": 0,
+              "bollards": 0,
+              "lamps": 0,
+              "boats": 0
+            },
+            "image": null,
+            "errors": 0
+          }
+        }
+      }
+    }
+  }
+}
