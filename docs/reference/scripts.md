@@ -18,6 +18,7 @@ fails the Lint job when it is out of date.
 | `scripts/arena_node.mjs` | Run the drive lab's challenges and road tests under Node against a running local server, with any driver, as the arena does (lab/evaluation.js evaluateChallenge), and record or replay a model run. |
 | `scripts/arena_reports.mjs` | Selection, report and summary helpers for scripts/arena_node.mjs: everything here is a pure function of drive definitions or finished results, so it is checked without a server (scripts/test_k3_arena-replay_cli.mjs). |
 | `scripts/arena_tape.mjs` | Arena replay can use historical partial recordings. |
+| `scripts/audit_building_clearance.py` | Find mapped buildings whose footprint reaches onto a street's asphalt, in every bundled map pack. |
 | `scripts/audit_jev_tokens.mjs` | Summarise provider-reported tokens from saved model tapes without replaying the drives. |
 | `scripts/audit_map_evidence.py` | Review turn connectivity and co-located driving features in prepared map bundles. |
 | `scripts/audit_transit_layers.mjs` | Inspect transit and rail data offline, using the same street packs as the arena. |
@@ -39,6 +40,7 @@ fails the Lint job when it is out of date.
 | `scripts/build_judgment_set.mjs` | The judgment set (ROADMAP Phase 9): a frozen list of drives built to separate drivers, as against the numbered suites (data/suites/), which pin the whole test. |
 | `scripts/build_recorded_decisions.py` | Build the public decision summaries from the four published Arena recordings. |
 | `scripts/build_results.py` | Build data/results.json and the README's results table from the committed records (ROADMAP 2.7). |
+| `scripts/building_clearance_node.mjs` | The bundled maps' buildings as MapData keeps them: after the load-time clearance rule (static/js/map/building-clearance.js). |
 | `scripts/canonical_suite.mjs` | The frozen input definition used by the Node writers and the publication builder. |
 | `scripts/changelog.mjs` | Reads CHANGELOG.md and helps keep it current (ROADMAP 5.7: each pull request adds its line, and a release is cut each month). |
 | `scripts/check_driver.mjs` | Compare a trusted local driver with the built-in drivers and published model results. |

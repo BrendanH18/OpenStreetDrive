@@ -70,6 +70,17 @@ split across several OSM ways is joined into one ring with a fitted centre, and 
 radius or more keep their single circulating lane on the mapped carriageway. The eight earlier
 packs were not rebuilt; refreshing one may drop a raised footprint (Kitsilano: one).
 
+Buildings are kept off the street when the app reads a pack (`static/js/map/building-clearance.js`).
+Where a footprint reaches past the back of a curb (the asphalt edge plus the painted gutter and
+the curb), it is cut back along that line, and a building a street runs under is split in two.
+Parts under 15 m² or under 1.5 m thick are left out. Collision, sight, black-ice shade, the 3D
+view and the minimap use the cut footprints. The pack files and recording fingerprints keep the
+mapped ones. Before the cut, 232 buildings in the twelve packs reached the asphalt. Most were on
+narrow streets whose width was estimated from default lanes and parking. Others were on two-way
+streets with more lanes one way, roads in tunnels and a shelter on the Johnson Street bridge. The
+[clearance audit](validation/street-follow-ups-2026-12-13/victoria-clearance/README.md) lists
+them, and `uv run scripts/audit_building_clearance.py [--cleared]` repeats it.
+
 Pack version 6 fixes two-way streets with more lanes one way than the other, such as Belleville
 Street in Victoria (three lanes one way, one the other). Their lanes already sat on either side of
 the mapped centreline, but the asphalt was centred on it, so the outer lane on the wider side ran
