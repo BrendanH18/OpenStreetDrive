@@ -57,9 +57,9 @@ test("a graphics failure offers Low graphics, keeping the rest of the drive's ad
 
 test("a lost server and an unknown challenge get their own hints; other errors none", () => {
   assert.match(startupHint(new TypeError("Failed to fetch"), where).text, /server/);
-  const lab = startupHint(new Error("Unknown challenge. Open the drive lab to choose an available challenge."), where);
+  const lab = startupHint(new Error("Unknown challenge."), where);
   assert.equal(lab.href, "/");
-  assert.equal(lab.label, "Open the drive lab");
+  assert.equal(lab.label, "Open Drive Lab");
   assert.equal(startupHint(new Error("The map contains no drivable streets."), where), null);
   assert.equal(startupHint(null, where), null);
 });

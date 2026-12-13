@@ -26,7 +26,7 @@ node --experimental-default-type=module scripts/check_driver.mjs --agent /tmp/my
 
 The scaffold prefers clear candidates with forward progress and can fall back to the harness when
 no choice is available. For in-browser loading, copy the module to `static/js/agents/my-agent.js`,
-then open **Settings → Local agent module** and load
+then open **Settings → Agents → Local agent module** and load
 `/js/agents/my-agent.js`. On a project-hosted Pages site use `./js/agents/my-agent.js` instead.
 The arena has the same loader. A loaded definition is scoped to that page; load it again in
 another tab. Modules are trusted JavaScript, not sandboxed plugins.
@@ -348,7 +348,7 @@ shapes. The model picker lists the models available through OpenRouter's Decisio
 (`https://api.subq.ai/v1/systemone`). A local llama.cpp server (0.6.0 or later) serves open models such
 as Kev 4B at `/v1/systemone`. Jev is the built-in decision
 driver, `jev`; every other decision model you connect becomes its own driver, `decision:<name>`,
-in the HUD's **Decision ▾** menu, **Settings → Active agent**, the challenge picker, replay
+in the HUD's **Decision ▾** menu, **Settings → Agents → Active agent**, the challenge picker, replay
 branches, the arena and the `/bench` brain list.
 
 Every decision model receives exactly the state and questions Jev does (built by
@@ -461,14 +461,14 @@ Ollama (`granite4.2:3b`); other providers may still need `response_format`, `max
 `extra_body` adjusted. For reasoning models, turn the reasoning down: it adds latency and output
 tokens to every decision (on OpenRouter, `"extra_body": {"reasoning": {"effort": "minimal"}}` for
 OpenAI models or `{"reasoning": {"enabled": false}}`). Each configured endpoint becomes its own driver,
-`llm:<name>`, in **Settings → Active agent**, the challenge picker, replay branches, the
+`llm:<name>`, in **Settings → Agents → Active agent**, the challenge picker, replay branches, the
 [arena](http://localhost:8322/arena) and the [`/bench`](http://localhost:8322/bench) brain list,
 so several models can be compared side by side under identical conditions.
 
 ### Connect a model in the app
 
 Click **LLM** to connect your first LLM. To add another, choose **LLM ▾ → Connect or manage
-models…**. You can also open **Settings → Connect a model** and select the **LLMs** tab.
+models…**. You can also open **Settings → Agents → Connect a model** and select the **LLMs** tab.
 
 1. Pick a provider: OpenRouter, Claude Platform, OpenAI, Google Gemini, xAI, Mistral, Groq, SubQ,
    Ollama, LM Studio, or **Other** for any OpenAI-compatible URL. Gemini, xAI, Mistral and SubQ go

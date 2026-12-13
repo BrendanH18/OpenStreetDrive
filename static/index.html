@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0b0e13">
-  <title>Jev FSD · Drive Lab</title>
+  <title>OpenStreetDrive</title>
   <noscript><style>.loading-mark { display: none; }</style></noscript>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/app.css">
@@ -27,8 +27,8 @@
 
   <div id="loading" class="overlay">
     <div class="card">
-      <div class="loading-mark" aria-hidden="true"></div>
-      <h1>JEV <small>DRIVE LAB</small></h1>
+      <div class="loading-mark" aria-hidden="true"><img src="/favicon.svg" width="48" height="48" alt=""></div>
+      <h1>OpenStreetDrive</h1>
       <p id="loading-text" role="status">Loading map…</p>
       <div id="loading-meter" class="loading-meter" aria-hidden="true"><i></i></div>
       <p id="loading-step" class="loading-step" aria-hidden="true"></p>
@@ -36,9 +36,11 @@
       <noscript><p class="noscript-note">The driving simulator runs in JavaScript. Turn JavaScript on for this site, then reload the page.</p></noscript>
       <details id="loading-details" class="loading-details" hidden><summary>Technical details</summary><pre id="loading-details-text"></pre></details>
       <p id="loading-hint" class="loading-hint" hidden><span id="loading-hint-text"></span> <a id="loading-hint-link" class="chip-button" hidden></a></p>
-      <button id="retry-start" class="toggle" hidden aria-label="Retry loading the driving simulator">Retry loading</button>
-      <button id="copy-startup-details" class="chip-button" hidden>Copy details</button>
-      <a id="start-free-drive" class="chip-button" href="?drive=manual" hidden aria-description="Starts without a challenge or a stored replay.">Open free drive</a>
+      <div class="loading-actions">
+        <button id="retry-start" class="toggle" hidden aria-label="Retry loading the driving simulator">Retry loading</button>
+        <button id="copy-startup-details" class="chip-button" hidden>Copy details</button>
+        <a id="start-free-drive" class="chip-button" href="?drive=manual" hidden aria-description="Starts without a challenge or a stored replay.">Open free drive</a>
+      </div>
     </div>
   </div>
 
@@ -48,17 +50,21 @@
     <div id="hud-left" class="hud-column hud-left">
       <section id="trip-panel" class="hud-top-left panel" aria-label="Trip">
         <button id="compact-map" class="tool" type="button" aria-controls="minimap" aria-expanded="false" aria-label="Open full map">Map</button>
-        <button id="compact-menu" class="tool" type="button" aria-expanded="false" aria-controls="current-city pilot-row drive-tools orbit-toolbar">Menu</button>
-        <button id="compact-finish" class="tool" type="button" hidden>Finish &amp; review</button>
-        <div class="world-heading"><span class="brand">JEV <small>DRIVE LAB</small></span><span class="world-actions"><button id="explore-world" class="chip-button" aria-haspopup="dialog" data-drive-shortcut="X">Explore cities ↗</button><button id="keys-toggle" class="chip-button keys-toggle" aria-expanded="false" aria-controls="keys-help" aria-label="Keyboard shortcuts" data-drive-shortcut="? /" aria-haspopup="dialog">?</button></span></div>
-        <div id="current-city" class="current-city">Vancouver · Kitsilano</div>
+        <button id="compact-menu" class="tool" type="button" aria-expanded="false" aria-controls="drive-place pilot-row drive-tools orbit-toolbar compact-finish">Menu</button>
+        <div class="world-heading" id="drive-place">
+          <button id="explore-world" class="chip-button" type="button" aria-haspopup="dialog" data-drive-shortcut="X" data-drive-icon="pin" title="Explore cities">
+            <span class="sr-only">Explore cities, currently </span><span id="current-city" class="current-city">Kitsilano, Vancouver</span>
+          </button>
+          <button id="drive-lab" type="button" class="chip-button" aria-haspopup="dialog" data-drive-shortcut="L">Drive Lab</button>
+          <button id="keys-toggle" class="chip-button keys-toggle" aria-expanded="false" aria-controls="keys-help" aria-label="Keyboard shortcuts" data-drive-shortcut="? /" aria-haspopup="dialog">?</button>
+        </div>
         <div id="nav-card" class="nav-card idle" role="group" aria-label="Route guidance">
-          <span id="nav-arrow" class="nav-arrow" aria-hidden="true">◎</span>
+          <span id="nav-arrow" class="nav-arrow" aria-hidden="true"></span>
           <div class="nav-text">
-            <strong><span id="nav-distance">No destination</span><small id="nav-remaining"></small></strong>
-            <span id="nav">Open the map or explore drives</span>
+            <strong><span id="nav-distance">Free drive</span><small id="nav-remaining"></small></strong>
+            <span id="nav"><span id="nav-action">Pick on the map</span><span id="nav-street"></span></span>
             <small id="nav-then" class="nav-then" hidden></small>
-            <button id="nav-pick" type="button" class="chip-button nav-pick" hidden>Pick on the map</button>
+            <button id="nav-pick" type="button" class="chip-button nav-pick" aria-controls="minimap" hidden>Choose destination</button>
             <button id="nav-resume" type="button" class="chip-button nav-pick" hidden>Resume</button>
           </div>
           <span id="nav-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
@@ -73,24 +79,23 @@
             <button id="brain-llm" role="radio" data-brain="llm" title="3 · your own model: connect one with ▾" aria-checked="false" data-drive-shortcut="3" tabindex="-1">LLM</button>
             <button id="llm-menu-toggle" class="menu-toggle" aria-haspopup="menu" aria-expanded="false" aria-label="Choose or connect an LLM" aria-keyshortcuts="ArrowDown ArrowUp" data-local-keys="">▾</button>
           </div>
+        </div>
+        <div class="orbit-toolbar" id="orbit-toolbar" role="group" aria-label="Drive controls">
           <button id="autopilot" class="switch" role="switch" aria-checked="false" data-drive-shortcut="J"><i aria-hidden="true"></i><span>Autopilot</span></button>
-        </div>
-        <div class="toolbar" id="drive-tools">
-          <button id="settings-toggle" class="tool" aria-expanded="false" aria-controls="settings" aria-haspopup="dialog">Settings</button>
-          <button id="camera-view" class="tool" data-drive-shortcut="C" aria-label="Camera view: chase">Chase</button>
-          <button id="drive-sound" class="tool" aria-pressed="false" data-drive-shortcut="M">Sound off</button>
-          <button id="insights-toggle" class="tool" aria-expanded="false" aria-controls="insights-body" data-drive-shortcut="T">Insights</button>
-        </div>
-        <div class="orbit-toolbar" id="orbit-toolbar" role="group" aria-label="Camera and drive controls">
-          <button id="camera-orbit" aria-controls="orbit-actions camera-help" class="chip-button" aria-pressed="false" title="Rotate freely around the car">360° view</button>
-          <button id="photo-mode" aria-controls="photo-panel" class="chip-button" title="O · freeze the world and take a photo" data-drive-shortcut="O">Photo mode</button>
-          <div id="orbit-actions" class="orbit-actions" hidden>
-            <button id="camera-zoom-out" class="chip-button" aria-label="Zoom camera out">−</button>
-            <button id="camera-zoom-in" class="chip-button" aria-label="Zoom camera in">+</button>
-            <button id="camera-recenter" class="chip-button">Recenter</button>
-          </div>
           <button id="pause-world" class="chip-button" aria-pressed="false" data-drive-shortcut="P">Pause</button>
           <button id="trip-more-toggle" class="chip-button trip-more-toggle" aria-expanded="false" aria-controls="trip-more">More</button>
+        </div>
+        <div class="toolbar" id="drive-tools">
+          <button id="settings-toggle" class="tool" data-drive-icon="settings" aria-expanded="false" aria-controls="settings" aria-haspopup="dialog">Settings</button>
+          <button id="camera-view" class="tool" data-drive-icon="view" data-drive-shortcut="C" aria-label="Camera view: chase"><span>Chase</span></button>
+          <button id="drive-sound" class="tool" data-drive-icon="sound" aria-pressed="false" data-drive-shortcut="M"><span>Sound off</span></button>
+          <button id="photo-mode" aria-controls="photo-panel" class="tool" data-drive-icon="photo" aria-label="Photo mode" title="Freeze the world and take a photo" data-drive-shortcut="O">Photo</button>
+          <button id="insights-toggle" class="tool" data-drive-icon="insights" aria-expanded="false" aria-controls="insights-body" data-drive-shortcut="T">Insights</button>
+        </div>
+        <div id="orbit-actions" class="orbit-actions" role="group" aria-label="360° camera" hidden>
+          <button id="camera-zoom-out" class="chip-button" aria-label="Zoom camera out">−</button>
+          <button id="camera-zoom-in" class="chip-button" aria-label="Zoom camera in">+</button>
+          <button id="camera-recenter" class="chip-button">Recenter</button>
         </div>
         <p id="camera-help" class="camera-help" hidden>Drag to orbit · Scroll or pinch to zoom<br>Shift + arrows to rotate the focused view</p>
         <div id="trip-more" class="trip-more" hidden>
@@ -99,12 +104,14 @@
           </div>
           <p id="trip-arrival" class="trip-arrival" hidden></p>
           <div class="trip-tools" role="group" aria-label="Display tools">
+            <button id="camera-orbit" aria-controls="orbit-actions camera-help" class="chip-button" aria-pressed="false" title="Rotate freely around the car">360° view</button>
             <button id="focus-mode" type="button" class="chip-button" aria-pressed="false" title="F · hide everything but guidance and the instruments" data-drive-shortcut="F">Focus mode</button>
             <button id="fullscreen-toggle" type="button" class="chip-button" aria-pressed="false" hidden>Full screen</button>
             <button id="copy-report" type="button" class="chip-button" title="Copies the world, the car's position and the browser, for a bug report">Copy report</button>
             <span id="last-device" class="muted last-device" role="status"></span>
           </div>
         </div>
+        <button id="compact-finish" class="tool" type="button" hidden>Finish &amp; review</button>
       </section>
     </div>
 
@@ -135,8 +142,8 @@
           <span class="map-zoom" role="group" aria-label="Driving map zoom"><button id="map-zoom-out" type="button" class="chip-button" aria-controls="minimap" aria-label="Zoom the driving map out" title="Show more of the map">−</button><button id="map-zoom-in" type="button" class="chip-button" aria-controls="minimap" aria-label="Zoom the driving map in" title="Show less of the map, closer">+</button></span>
           <button id="map-north-up" type="button" class="chip-button map-north" aria-pressed="false" aria-label="Keep north up on the driving map" title="The driving map turns with the car; select to keep north up">N↑</button>
           <button id="map-collapse" type="button" class="chip-button" aria-controls="minimap" aria-expanded="true" aria-label="Hide the driving map">Hide</button>
-          <div id="map-note" class="note"></div>
           <button id="clear-route" type="button" class="chip-button" hidden aria-description="Removes the current destination and route guidance.">Clear route</button>
+          <div class="note"><a id="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a><span id="map-note"></span></div>
         </div>
       </section>
 
@@ -468,7 +475,7 @@
         <p id="feature-switches-locked" class="muted wide" hidden>Challenges and benchmark replays set their own features.</p>
       </div>
       <footer class="world-settings-footer" data-settings-part="">
-        <span id="world-settings-note">Traffic and the world seed apply when you start a new world. The vehicle and paint change straight away.</span>
+        <span id="world-settings-note">Start a new world to change traffic or the seed.</span>
         <button id="restart-world" class="toggle" aria-describedby="restart-world-help">Start new world</button>
       </footer>
     </section>

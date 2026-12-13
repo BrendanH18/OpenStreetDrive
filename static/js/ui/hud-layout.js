@@ -63,9 +63,10 @@ export function bindLayout(root, store) {
   });
 }
 
-// Small screens keep the turn cue and move the full trip controls behind Menu. The
-// existing map button owns the overview and its keyboard controls on every screen.
-export const COMPACT_HUD = "(max-width: 760px), (max-width: 1100px) and (max-height: 800px)";
+// Keep this in sync with hud.css. A tall tablet has room for the pedals,
+// but the scaled trip panel can still cover the middle of the road.
+export const COMPACT_HUD =
+  "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (max-width: 1100px) and (pointer: coarse)";
 export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_HUD)) {
   const find = (selector) => root.querySelector(selector);
   const menu = find("#compact-menu");
@@ -79,7 +80,12 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
   });
   map.addEventListener("click", toggleMap);
   find("#skip-drive-map").addEventListener("click", (event) => {
-    if (!compact.matches) return;
+    if (
+      !compact.matches &&
+      root.dataset.focus !== "true" &&
+      find("#map-collapse")?.getAttribute("aria-expanded") !== "false"
+    )
+      return;
     event.preventDefault();
     if (!store.get().mapOverview) toggleMap();
     find("#minimap").focus({ preventScroll: true });
@@ -91,7 +97,15 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
     menu.setAttribute("aria-expanded", String(state.tools));
     map.setAttribute("aria-label", state.mapOverview ? "Close map" : "Open full map");
     map.setAttribute("aria-expanded", String(state.mapOverview));
-    if (previous?.mapOverview && !state.mapOverview && compact.matches) map.focus({ preventScroll: true });
+    if (previous?.mapOverview && !state.mapOverview) {
+      const active = root.ownerDocument?.activeElement;
+      if (active && active !== root.ownerDocument.body && !find(".hud-top-right").contains(active)) return;
+      if (compact.matches) map.focus({ preventScroll: true });
+      else if (root.dataset.focus === "true") {
+        const pick = find("#nav-pick");
+        (pick.hidden ? find("#focus-mode") : pick).focus({ preventScroll: true });
+      }
+    }
   });
 }
 

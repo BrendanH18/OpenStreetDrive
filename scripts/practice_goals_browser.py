@@ -10,7 +10,8 @@ def open_challenges(page):
     more = page.locator("#trip-more-toggle")
     if more.get_attribute("aria-expanded") == "false":
         more.press("Enter")
-    page.get_by_role("button", name="Challenges", exact=True).press("Enter")
+    page.get_by_role("button", name="Drive library", exact=True).press("Enter")
+    page.get_by_role("tab", name="Practice").press("Enter")
     return page.get_by_role("region", name="Your practice goal")
 
 

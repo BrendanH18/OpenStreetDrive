@@ -230,7 +230,7 @@ test("a backup file restores on another browser, and a wrong file is refused wit
   assert.equal(parseBackup("{oops").error, "The file is not JSON.");
   assert.equal(
     parseBackup('{"kind":"something-else","preferences":{}}').error,
-    "The file is not a Jev FSD settings backup.",
+    "Choose an OpenStreetDrive settings backup.",
   );
   assert.equal(parseBackup(`{"kind":"${BACKUP_KIND}","version":1,"preferences":null}`).error !== "", true);
   assert.equal(

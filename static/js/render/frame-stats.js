@@ -414,8 +414,9 @@ export class FrameStats {
 
   // Visible, live driving only. Don't join timing samples across a pause, a tab
   // switch or a resize. Hidden pages may stop sending animation frames altogether.
-  async measureDrive(seconds = 60) {
+  async measureDrive(seconds = 60, { signal: cancel } = {}) {
     if (!(seconds > 0 && Number.isFinite(seconds))) throw new RangeError("Expected a positive duration in seconds");
+    if (cancel?.aborted) throw new Error("Drive measurement cancelled");
     if (this.measurement) throw new Error("A drive measurement is already running");
     const canvas = this.renderer.domElement;
     const page = canvas?.ownerDocument;
@@ -438,6 +439,7 @@ export class FrameStats {
         const interrupt = (reason) => reject(new Error(`Drive measurement interrupted: ${reason}`));
         // An occluded window can stop delivering frames without becoming hidden.
         deadline = setTimeout(() => interrupt("no closing frame"), seconds * 1000 + 30_000);
+        cancel?.addEventListener("abort", () => interrupt("cancelled"), { signal });
         page?.addEventListener("visibilitychange", () => interrupt("visibility changed"), { signal });
         canvas?.addEventListener("webglcontextlost", () => interrupt("graphics lost"), { signal });
         this.measurement = {

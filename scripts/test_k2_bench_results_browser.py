@@ -52,6 +52,15 @@ def check_bench(page, url):
     expect(page.locator("#bench-conditions")).to_contain_text("cautious · city · dry · seed 1 · 12 routes")
     expect(page.locator("#bench-heldout")).to_be_hidden()
     expect(page.locator("#bench-count")).to_have_text("Showing 12 of 12 routes")
+    # The saved run names can be much wider than a phone. Keep scrolling
+    # local to the table, with room to read the columns after the route ID.
+    original = page.viewport_size
+    page.set_viewport_size({"width": 320, "height": 568})
+    assert page.evaluate("""() => document.body.scrollWidth <= innerWidth
+        && document.scrollingElement.scrollHeight > innerHeight
+        && getComputedStyle(document.querySelector('#results th:nth-child(2)')).left === 'auto'
+        && document.querySelector('#results').scrollWidth > innerWidth""")
+    page.set_viewport_size(original)
     # Score distribution sparkbar, habits and Wilson confidence interval tooltip on the pass-rate card.
     expect(page.locator("#bench-score-dist")).to_be_visible()
     expect(page.locator("#bench-score-dist")).to_contain_text("Scores 0 to 100:")

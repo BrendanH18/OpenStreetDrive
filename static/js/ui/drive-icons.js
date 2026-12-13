@@ -1,0 +1,42 @@
+// These are decorative. Every action and instruction also has a text label.
+const paths = {
+  wheel:
+    "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0Z M2 11q10-5 20 0 M3 14q7 0 7 7 M21 14q-7 0-7 7 M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z",
+  flag: "M5 22V4c6-5 8 4 15-1v11c-7 5-9-4-15 1",
+  watch: "M2 12Q12-4 22 12 12 28 2 12Z M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+  arrow: "M4 12h16m-7-7 7 7-7 7",
+  sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0Z M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5",
+  rain: "M6 15a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.3 1A4 4 0 0 1 18 15 M10 13l-2 5m7-5-3 8m6-3-1 3",
+  settings: "M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
+  view: "M5 6h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm11 4 6-3v10l-6-3",
+  sound: "M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6m3-9q6 6 0 12",
+  photo:
+    "M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  insights: "M4 20V10m5 10V4m6 16v-7m5 7V7",
+  straight: "M12 21V3m-7 7 7-7 7 7",
+  left: "M18 21v-8a5 5 0 0 0-5-5H4m5-5L4 8l5 5",
+  right: "M6 21v-8a5 5 0 0 1 5-5h9m-5-5 5 5-5 5",
+  "slight left": "M17 21v-6L6 4m0 9V4h9",
+  "slight right": "M7 21v-6L18 4m0 9V4H9",
+  sharp_left: "M18 21V5a2 2 0 0 0-3.4-1.4L4 14m0-8v8h8",
+  sharp_right: "M6 21V5a2 2 0 0 1 3.4-1.4L20 14m0-8v8h-8",
+  uturn: "M19 21V9A7 7 0 0 0 5 9v8m-4-4 4 4 4-4",
+  roundabout: "M12 22v-6a7 7 0 1 0-6-3M2 10l4 3 3-4",
+  arrived: "M4 12l5 5L20 6",
+  paused: "M8 5v14M16 5v14",
+  return: "M5 9h10a5 5 0 0 1 0 10h-4M10 4 5 9l5 5",
+};
+
+export function driveIcon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("class", "drive-icon");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", Object.hasOwn(paths, name) ? paths[name] : paths.straight);
+  svg.append(path);
+  return svg;
+}

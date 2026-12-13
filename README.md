@@ -1,121 +1,67 @@
 # OpenStreetDrive
 
-OpenStreetDrive is an open-source 3D driving simulator and benchmark built on OpenStreetMap. Compare the built-in rules driver, decision models, LLMs, and custom agents across twelve neighbourhoods in eleven Canadian cities, or drive the same routes yourself.
+Drive Canadian streets in 3D and compare your decisions with an AI driver’s. OpenStreetDrive is an open-source simulator and benchmark for decision models, LLMs and custom agents, built on OpenStreetMap.
 
-[Play in the browser](https://brendanh18.github.io/OpenStreetDrive/) · [Leaderboard and replays](https://brendanh18.github.io/OpenStreetDrive/results.html) · [Run locally](#run-locally)
+**[Drive now](https://brendanh18.github.io/OpenStreetDrive/)** · [Results](#results) · [Run locally](#run-locally)
 
-![A blue sedan brakes for a child crossing in front of a school bus. The brake lights and Pedestrian ahead cue are on, and the AI eyes panel identifies the crossing.](docs/readme/hero-school-bus.jpg)
+[![A blue sedan approaches a marked crossing on West 8th Avenue. A pedestrian in a yellow coat has stepped out from behind a parked car.](docs/readme/west-8th-afternoon.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon)
 
-*In Flashing reds, the Rules driver brakes as a child crosses West 2nd Avenue in Kitsilano, Vancouver. The school bus on the far side of the street has its red lights flashing. In BC, traffic in both directions must stop. The coloured lines show what the driver can see.*
+*West 8th Avenue, Vancouver.* Watch for the yellow coat just beyond the parked car on the left. Try the crossing [in the afternoon](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon) or [in rain at night](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night).
 
-The simulator runs in the browser with no frontend build step. Its maps include traffic, cyclists, pedestrians, changing weather and time of day, and provincial road rules. Try sixty authored challenges, two longer compound drives, two provincial-style road tests, or the seeded city benchmark.
-
-Any of four driver types can take the wheel: a deterministic `Rules` baseline, a decision model such as [TypeSafe AI's Jev](https://typesafe.ai/) (a model that answers typed questions with probabilities), a chat LLM, or a custom JavaScript agent. Every AI driver receives the same visible observations, candidate manoeuvres, controller, and emergency brake, so differences in outcomes come from differences in decisions. Human drivers use a keyboard, gamepad, or touch screen on the same streets without the safety filter or emergency brake.
-
-> Research simulator only. This project is not software for controlling a real vehicle, and it is independent of TypeSafe AI.
-
-## How it works
-
-The simulator runs the same loop for each automated driver every 650 ms, or every 250 ms near a hazard.
-
-```mermaid
-flowchart LR
-    A[Sense<br/>what's visible] --> B[Propose<br/>candidate manoeuvres]
-    B --> C[Simulate each<br/>3 s ahead]
-    C --> D[Screen candidates<br/>for collisions and road rules]
-    D --> E[Driver chooses<br/>among survivors]
-    E --> F[Controller +<br/>emergency brake]
-```
-
-Buildings, fog, and darkness occlude hazards and signals; a traffic light the car cannot see is treated as unknown. On the default **guarded track**, the safety filter removes both predicted collisions and rule-breaking manoeuvres before the driver chooses. On the **open track**, predicted collisions are still removed and the emergency brake stays active, but rule-breaking manoeuvres remain available with flags so the driver's own judgment decides ([track details](docs/reference/benchmarks.md#benchmarks-and-validation)). Timeouts or invalid answers fall back to `Rules` and are counted against the run. Lockstep `Rules` runs repeat deterministically on the same JavaScript engine; model drives are recorded and replay without an API key.
-
-![A recorded Rules drive with the AI eyes overlay: visible and hidden hazards, sight lines and the candidate manoeuvres](docs/drive-demo.gif)
-
-Turn on **AI eyes** to inspect what the driver could see, which hazards were hidden behind buildings, where it predicted other road users would go, and why candidate manoeuvres were rejected. The replay buffer keeps the last two minutes of the active drive, so you can scrub back to an incident, swap drivers or try another eligible manoeuvre, and take over manually.
+> For simulation only. Never connect OpenStreetDrive to a real vehicle.
 
 ## What you can drive
 
-For a first look, open Drive Lab with `L` and choose **Afternoon** or **Rain at night** under **Watch the crossing on West 8th**. Watch for the yellow coat behind the parked car. Use **Rewind** to see when the driver starts braking, then press `C` twice to see the approach through the windshield. [Compare the chase and hood views](docs/validation/graphics-2026-12-12/README.md#the-crossing).
+Open **Drive Lab** (**Menu → Drive Lab** on a phone). Choose **Take a scenic drive** to start at the wheel, or **Back to street** to pick a destination on the map. The [browser demo](docs/browser-demo.md) works without an account or API key.
 
-- **Challenges**: Sixty short scenarios with fixed seeds, weather, time of day, and traffic, plus two longer compound drives (*Rush hour on West 4th* and *First snow in Centretown*). A pass requires arriving without a collision or driving violation and spending less than a second off the road (*Squeeze in* also requires parallel parking within 30 cm of the kerb). [See all sixty →](docs/challenges.md)
+- **Free drive** · Explore [12 neighbourhoods in 11 Canadian cities](docs/maps.md). Change the time of day, add traffic, or drive through fog, rain and snow.
+- **[60 challenges](docs/challenges.md)** · Meet a [school bus in Vancouver](https://brendanh18.github.io/OpenStreetDrive/?challenge=school-bus&drive=manual), pass a [delivery van in Toronto](https://brendanh18.github.io/OpenStreetDrive/?challenge=double-parked&drive=manual), or wait for the [last goose in Ottawa](https://brendanh18.github.io/OpenStreetDrive/?challenge=goose-crossing&drive=manual). Each driver gets the same starting conditions.
+- **Compound drives** · Handle several hazards in sequence during [rush hour on West 4th](https://brendanh18.github.io/OpenStreetDrive/?challenge=rush-hour&drive=manual) or [the first snow in Centretown](https://brendanh18.github.io/OpenStreetDrive/?challenge=first-snow&drive=manual).
+- **Road tests** · Follow an examiner on a [Class 5-style route in Kitsilano](https://brendanh18.github.io/OpenStreetDrive/?challenge=road-test-kitsilano&drive=manual) or a [G2-style route in Toronto’s Annex](https://brendanh18.github.io/OpenStreetDrive/?challenge=road-test-toronto&drive=manual). Review your demerits and driving decisions at the end.
 
-| Challenge | City | Situation |
-|---|---|---|
-| **Flashing reds** | Vancouver | A school bus stops across the road with red lights flashing as a child crosses; BC requires traffic in both directions to stop. |
-| **Round the van** | Toronto | A delivery van is double-parked on Brunswick Avenue; wait for oncoming traffic to clear before passing. |
-| **Lights out** | Halifax | A storm knocks out the signals at Barrington and Morris; treat the junction as an all-way stop. |
-| **Behind the doors** | Toronto | A 511 streetcar opens its doors beside your lane on Bathurst Street; stop at least 2 m behind the rear doors. |
-| **Bridges freeze first** | Saskatoon | Nearly invisible black ice on the Traffic Bridge deck; ease off before reaching it. |
-| **Follow the officer** | Toronto | An officer at Spadina and Bloor overrides the signals, holding you on green and waving you through on red. |
-
-- **Road tests**: A Class 5-style route in Kitsilano and a G2-style route in Toronto's Annex, with examiner directions and a demerit sheet at the end. Any dangerous action fails the test; minor errors add demerits. (Styled on provincial exams; not affiliated with any licensing authority.)
-- **City suite and free drive**: Seeded unscripted routes with city hazards enabled, or free driving with configurable weather (dry, fog, rain, snow) and time of day across all twelve bundled neighbourhoods: Kitsilano and Mount Pleasant (Vancouver), Old Town (Victoria), Beltline (Calgary), Old Strathcona (Edmonton), Downtown & Nutana (Saskatoon), Exchange District (Winnipeg), The Annex (Toronto), Centretown (Ottawa), Le Plateau (Montréal), Saint-Roch (Québec City), and Downtown (Halifax). [Map details and custom extracts →](docs/maps.md)
-
-## Run locally
-
-The [browser demo](https://brendanh18.github.io/OpenStreetDrive/) includes manual driving, `Rules`, the cautious starter agent, all challenges and road tests, and recorded model replays. Running locally adds live decision models and LLMs, custom JavaScript agents, `/arena` (side-by-side challenge evaluation), and `/bench` (seeded benchmarks).
-
-Requires [uv](https://docs.astral.sh/uv/) (which fetches Python 3.10+ and the single runtime dependency, `typesafe-sdk`) and a browser with WebGL. All twelve map packs are bundled.
-
-```sh
-git clone https://github.com/BrendanH18/OpenStreetDrive
-cd OpenStreetDrive
-uv run openstreetdrive
-```
-
-Open **<http://localhost:8322>**. Without an API key, `Rules` works offline immediately.
-
-### Connecting a model
-
-In the driving HUD, click **Decision** (TypeSafe for Jev, OpenRouter Decisions, SubQ, Liquid AI, Baseten, DeepInfra, Fireworks, or Morph) or **LLM** (Anthropic, OpenAI, Google Gemini, xAI, Mistral, Groq, SubQ, OpenRouter, Ollama, LM Studio, or any OpenAI-compatible endpoint), paste an API key if needed, pick a model, and click **Save and drive**.
-
-Keys are saved locally to `.env`. The server defaults to a $1 budget per run (`JEV_FSD_BUDGET_USD`) and a shared limit of 240 model calls per minute (`JEV_FSD_RPM`). See [the agent guide](docs/agents.md) for provider details, pricing, and limits.
-
-### Writing your own agent
-
-Save a module under `static/js/agents/my-driver.js`:
-
-```js
-export default {
-  id: "my-driver",
-  label: "My driver",
-  create: () => ({
-    async decide(snap, eligible) {
-      const best = eligible.reduce((a, b) => (b.sim.progress_m > a.sim.progress_m ? b : a));
-      return {
-        motion: "drive",
-        candidateId: best.id,
-        meta: { source: "my-driver", model: "my-driver", latency_ms: 0, input_tokens: 0, cost_usd: 0 },
-      };
-    },
-  }),
-};
-```
-
-Load `/js/agents/my-driver.js` from **Settings → Local agent module** or in the [local arena](http://localhost:8322/arena). Full interface and CLI validation (`scripts/check_driver.mjs`): [docs/agents.md](docs/agents.md).
+Choose **Can you beat the AI?** to open the drive library. Pick **Me · manual** or **Rules** under **Drive with**, then select a drive. The **Practice** tab keeps your manual progress in this browser.
 
 ### Controls
 
-| Key | Action | | Key | Action |
-|---|---|---|---|---|
-| `W A S D` / arrows | Drive (takes over from autopilot) | | `C` | Cycle cameras |
-| `Space` | Brake hard | | `O` | Photo mode |
-| `J` | Toggle autopilot | | Drag / scroll | Orbit and zoom camera |
-| `Q` / `E` | Left / right indicator | | `P` | Pause |
-| `H` | Horn (with sound on) | | `R` | Reset to lane |
-| `1` / `2` / `3` | Decision / Rules / LLM driver | | `?` | All shortcuts |
+Use **WASD** or the **arrow keys** to drive and take over from autopilot. **Space** brakes hard. Press **J** for autopilot, **P** to pause, **L** for Drive Lab and **?** for all shortcuts. [Gamepads and touch controls](docs/drive-experience.md#gamepad-and-touch) work too.
 
-Gamepads and touch screens are also supported ([controls and scoring](docs/drive-experience.md#gamepad-and-touch)).
+## How it works
+
+[![The same West 8th crossing through a rain-streaked windshield at night. Headlights illuminate the pedestrian and the dashboard shows Braking.](docs/readme/west-8th-night.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night)
+
+*The same crossing, 10.5 seconds into the drive.* Press **C** twice from chase view to look through the windshield. Use **Rewind** to find the first brake lights. The [recorded comparison](docs/validation/graphics-2026-12-12/README.md#the-crossing) shows both cameras in four kinds of weather.
+
+Every automated driver gets the same observations, candidate manoeuvres and vehicle controller. The simulation repeats three steps every 650 ms, or every 250 ms near a hazard.
+
+1. **Sense.** Buildings, darkness and fog limit what the driver can see. A hidden signal has an unknown state.
+2. **Predict.** Simulate each candidate for three seconds. Remove predicted collisions. On the **guarded** track, also remove road-rule violations. On the **open** track, flag those violations for the driver to judge.
+3. **Choose.** A deterministic Rules driver, a decision model, a language model or your own agent chooses a manoeuvre. The controller steers, accelerates and brakes. An emergency brake can intervene on either track. A timeout or invalid answer falls back to Rules and counts against the run.
+
+Press **V** to see what the driver can detect. **Insights → AI eyes** explains why the driver ruled out a manoeuvre. Rewind up to two minutes to try another choice or take over. Manual driving has no automated safety filter or emergency brake.
+
+<details>
+<summary><strong>See what the driver noticed at a school bus</strong></summary>
+
+![A child crosses in front of a stopped school bus. The AI eyes panel lists the manoeuvres rejected because a person is crossing.](docs/readme/hero-school-bus.jpg)
+
+[Watch Rules drive this challenge](https://brendanh18.github.io/OpenStreetDrive/?challenge=school-bus&drive=rules) · [Try it yourself](https://brendanh18.github.io/OpenStreetDrive/?challenge=school-bus&drive=manual)
+
+</details>
 
 ## Results
 
-In the November 2026 legacy runs, three models (Jev, Claude Haiku 5.5, and DeepSeek V4.1 Flash) and two hand-written drivers ran all 60 challenges and both road tests. On the guarded track, Jev passed 62/62, while Haiku (`on-your-bumper`) and DeepSeek (`double-parked`) each failed one. On Brunswick Avenue in Toronto, `Rules` got past the double-parked van in 33 seconds, whereas DeepSeek chose "stop" on 577 of 674 calls despite a safe passing manoeuvre being offered at least 55 times, timing out at three minutes.
+In [Blind left](https://brendanh18.github.io/OpenStreetDrive/?challenge=blind-left&drive=manual), a waiting van hides an oncoming car. [Compare the two replays at 10.5 seconds](https://brendanh18.github.io/OpenStreetDrive/results.html?suite=v5&replay=jev-blind-left&compare=claude-haiku-blind-left&at=10.5#replay-heading). Jev has stopped. Claude Haiku 5.5 is still moving into the turn. Press **Play replay** to see what happens next.
 
-Unscripted city routes separate drivers much more sharply: on the 12-route dry Kitsilano city suite, `Rules` passed 12/12, Claude Haiku 5.5 passed 10/12, and Jev passed 7/12 (3 December 2026, suite v2). Their November runs passed 3/12 and 2/12. In most of those failures the models were following [a bug in our instructions](docs/validation/city-model-pilots.md#3-december-2026-the-rerun). In a [November 2026 measurement](docs/validation/driver-latitude-2026-11-14.md), none of the manoeuvres allowed by the guarded filter at sampled decisions led to a failure within six seconds in 55 of the 60 challenges—meaning guarded challenges mostly test the filter and forward progress, while the open track and city suite test driver judgment.
+- **Open track · suite v5** — Across [three runs on 7 December 2026](docs/validation/model-evidence-2026-12-07.md), Jev passed **61, 62 and 62 of 62** drives. Claude Haiku 5.5 passed **60 of 62** each time and failed to yield on *Blind left* in every run.
+- **Guarded track · suite v5** — Both models passed all 60 challenges and both road tests. The filter limits the choices that can fail. An [earlier study](docs/validation/driver-latitude-2026-11-14.md) found that in 55 of 60 challenges, no allowed manoeuvre at a sampled decision led to a failure within six seconds.
+- **City routes · suite v2** — On [12 unscripted dry routes in Kitsilano](docs/validation/city-model-pilots.md#3-december-2026-the-rerun), Rules passed **12**, Claude Haiku 5.5 passed **10** and Jev passed **7**. Conflicting instructions about pulling over contributed to three of Jev’s failures. The published scores predate the fix.
 
-On 7 December 2026 Jev and Claude Haiku 5.5 each drove the challenges three times on the open track of suite v5: Jev passed 61, 62 and 62 of 62, and Haiku 60 each time. Haiku went on with a flagged manoeuvre about 27 times as often per decision, and only one of the four failed drives (`blind-left`, Haiku) failed in every run. Both passed 62/62 on the guarded track. [The repeated runs](docs/validation/model-evidence-2026-12-07.md) give each score's range.
+[Leaderboard](https://brendanh18.github.io/OpenStreetDrive/results.html) · [Watch replays](https://brendanh18.github.io/OpenStreetDrive/results.html#replay-heading) · [Run the arena](https://brendanh18.github.io/OpenStreetDrive/arena.html) · [Benchmark city routes](https://brendanh18.github.io/OpenStreetDrive/bench.html) · [How scoring works](docs/reference/benchmarks.md)
 
-The generated tables below are grouped by suite version: Suite v5 has the challenges on both tracks, the legacy suite the November 2026 runs, and Suite v2 the Kitsilano city suite for both models.
+<details>
+<summary><strong>Full results, costs and flagged choices by suite</strong></summary>
+
+Compare drivers within the same suite, track and conditions. The city benchmark uses seeded routes with unscripted traffic. The [December rerun](docs/validation/city-model-pilots.md#3-december-2026-the-rerun) explains how an instruction bug affected the November city results.
 
 <!-- results:start -->
 ### Suite v5
@@ -176,34 +122,55 @@ Built from the committed records (2026-11-27 to 2026-12-04) by `scripts/build_re
 Jev, Kitsilano, city preset, dry: In 3 of the 5 failed drives (s1-2, s1-5 and s1-7) our instructions kept the car from pulling over for an emergency vehicle. That wording was fixed after this run, and Jev passed all three in a separate check.
 <!-- results:end -->
 
-## Development and contributing
+</details>
 
-Local street knowledge is the most useful contribution: if a turn restriction, crosswalk, or provincial rule is wrong, [open an issue](https://github.com/BrendanH18/OpenStreetDrive/issues). New [challenges](docs/adding-a-challenge.md), [Canadian map extracts](docs/reference/custom-maps.md), drivers, and accessibility fixes are also welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and [ROADMAP.md](ROADMAP.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities privately as [SECURITY.md](SECURITY.md) describes, and see [ACCESSIBILITY.md](ACCESSIBILITY.md) for what the app supports and how to report a barrier.
+## Run locally
+
+The local app adds live model connections and [custom map extracts](docs/reference/custom-maps.md). All 12 neighbourhoods are bundled. You need a WebGL browser and [uv](https://docs.astral.sh/uv/), which sets up Python 3.10 or newer and the runtime dependency, `typesafe-sdk`.
 
 ```sh
-uv run python -m unittest discover -s tests                         # Python tests
-uv run ruff check && uv run ruff format --check && npm run lint     # Python (Ruff) and JS (Biome) lint
-node --experimental-default-type=module scripts/test_drive_lab.mjs  # example Node check (Node 22)
-python3 scripts/build_demo.py                                       # build static GitHub Pages demo
+git clone https://github.com/BrendanH18/OpenStreetDrive
+cd OpenStreetDrive
+uv run openstreetdrive
 ```
 
-Changes to physics, sensing, or planning should compare a seeded `/bench` run against the [Rules baseline](docs/rules-baseline.md). Full testing and tooling notes: [docs/reference/development.md](docs/reference/development.md).
+Open [localhost:8322](http://localhost:8322). Rules works offline after setup. There’s no frontend build step.
 
-```text
-server.py          local HTTP server and API (stdlib only)
-jev/               OSM pipeline, routing, Jev client, decision-model and LLM proxies
-static/js/sim/     physics, traffic, pedestrians, signals, scoring
-static/js/brain/   sensing, candidate generation, safety filter, drivers
-static/js/render/  Three.js scene, sky, weather, cars, buildings, cameras
-static/js/ui/      HUD, Connect a model dialog, drive lab, photo mode
-static/js/lab/     challenges, road tests, recorder, replay, arena
-data/maps/         bundled neighbourhood map packs
+### Connecting a model
+
+In the local app, open **Settings → Agents → Connect a model**. Choose **Decision models** for a model that answers typed questions with probabilities, such as [TypeSafe AI’s Jev](https://typesafe.ai/), or **LLMs** for a chat model. Pick the provider and model, enter a key if required, then select **Save and drive**.
+
+Chat models can run locally through Ollama or LM Studio. Hosted options include Anthropic, OpenAI, Google Gemini and other OpenAI-compatible endpoints.
+
+Keys stay in your local `.env`. The server defaults to a $1 budget per run and a shared limit of 240 model calls per minute. The [agent guide](docs/agents.md) covers providers, local endpoints and budget settings.
+
+### Writing your own agent
+
+Use Node 22 to generate a starter driver and check its interface offline.
+
+```sh
+node --experimental-default-type=module scripts/check_driver.mjs \
+  --scaffold my-driver.mjs --label "My driver"
+node --experimental-default-type=module scripts/check_driver.mjs \
+  --agent my-driver.mjs --validate
 ```
 
-Additional documentation lives in [docs/reference/README.md](docs/reference/README.md) and [CHANGELOG.md](CHANGELOG.md).
+The starter omits optional telemetry, so validation reports a `meta` warning. Copy `my-driver.mjs` to `static/js/agents/my-driver.js`. Open **Settings → Agents** and load `/js/agents/my-driver.js` under **Local agent module**. Only load JavaScript you trust.
+
+Compare drivers in the [local arena](http://localhost:8322/arena) or run seeded routes in the [local benchmark](http://localhost:8322/bench).
+
+## Development and contributing
+
+Know a street we mapped incorrectly? [Report a missing crosswalk or turn restriction](https://github.com/BrendanH18/OpenStreetDrive/issues). You can also [add a challenge](docs/adding-a-challenge.md), [build a driver](docs/agents.md) or [report an accessibility barrier](ACCESSIBILITY.md).
+
+- [Contributing guide](CONTRIBUTING.md) · [Development and testing](docs/reference/development.md) · [Rules baseline](docs/rules-baseline.md)
+- [Project reference](docs/reference/README.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+- [Code of conduct](CODE_OF_CONDUCT.md) · [Private security reporting](SECURITY.md)
 
 ## Credits and licence
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)). 3D rendering by [Three.js](https://threejs.org) (MIT). Inspired by [JevPilot](https://github.com/standardagents/jevpilot).
+OpenStreetDrive is an independent research simulator. It has no affiliation with TypeSafe AI or a licensing authority.
 
-The code is released under the [MIT License](LICENSE); the map data keeps its ODbL licence.
+[MIT-licensed code](LICENSE) · [Three.js](https://threejs.org) · Inspired by [JevPilot](https://github.com/standardagents/jevpilot)
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/).

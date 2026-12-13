@@ -123,8 +123,7 @@ export async function boot() {
   let graphicsLost = false;
   const params = new URLSearchParams(location.search);
   const challenge = challengeById(params.get("challenge"));
-  if (params.has("challenge") && !challenge)
-    throw new Error("Unknown challenge. Open the drive lab to choose an available challenge.");
+  if (params.has("challenge") && !challenge) throw new Error("Unknown challenge.");
   if (challenge) for (const [key, value] of Object.entries(challengeConfig(challenge))) params.set(key, String(value));
   const watch = challenge ? null : readWatchReplay(params);
   const showcase = challenge || watch ? null : graphicsDrive(params);
@@ -168,7 +167,7 @@ export async function boot() {
   const insights = new Insights(document, layout);
   $("#current-city").textContent = pack.synthetic ? "Practice grid" : status.map.label;
   // (a tab says which drive it holds: the challenge, or the city)
-  document.title = `Jev FSD · ${challenge?.title || (pack.synthetic ? "Practice grid" : status.map.label)}`;
+  document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
   const qualitySetting = preference("quality", "high", undefined, {
     legacy: true,
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
@@ -614,14 +613,12 @@ export async function boot() {
   });
   $("#feature-switches").hidden = Boolean(challenge || replay);
   $("#feature-switches-locked").hidden = !(challenge || replay);
-  const showMapNote = () =>
-    hud.setMapNote(
-      pack.synthetic
-        ? `Synthetic grid (map fetch failed: ${status.map.error})`
-        : `© OpenStreetMap contributors (ODbL) · ${pack.edges.length} roads · ${pack.intersections.length} signals · ${pack.stops.length} stops`,
-      agentAvailable("jev") ? "" : "no TypeSafe key, Jev unavailable",
-    );
-  showMapNote();
+  // Model availability belongs with the agents in Settings. Keep the map
+  // attribution in view, with the dataset counts on the full map.
+  $("#map-credit").hidden = !!pack.synthetic;
+  $("#map-note").textContent = pack.synthetic
+    ? `Synthetic grid (map fetch failed: ${status.map.error})`
+    : `ODbL · ${pack.edges.length} roads · ${pack.intersections.length} signals · ${pack.stops.length} stops`;
 
   function toggleAutopilot() {
     if (simulationError || graphicsLost || photo?.active) return;
@@ -666,7 +663,6 @@ export async function boot() {
   function agentsChanged() {
     lab?.refreshAgents(agentNote());
     showPillars();
-    showMapNote();
   }
   // Models added, changed or removed in the setup dialog get fresh brains; removing the active one hands back to Rules.
   function syncBrains(changed) {
@@ -786,7 +782,7 @@ export async function boot() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
     const camera = orbit ? "360°" : view.mode[0].toUpperCase() + view.mode.slice(1);
-    $("#camera-view").textContent = camera;
+    $("#camera-view span").textContent = camera;
     $("#camera-view").setAttribute("aria-label", `Camera view: ${orbit ? "360°" : view.mode}`);
     if (photo?.active) photo.setCamera(view.mode);
     $("#camera-orbit").setAttribute("aria-pressed", String(orbit));
@@ -998,7 +994,7 @@ export async function boot() {
         heading: world.ego.psi,
         violations: world.violations,
         navDistance: $("#nav-distance")?.textContent,
-        navText: $("#nav")?.textContent,
+        navText: hud.navInstruction || $("#nav")?.textContent,
         conditions: conditionsReadout.textContent,
       }),
     inspector: () => panel.toggle(),
@@ -1477,7 +1473,8 @@ export async function boot() {
   }
   lab = new DriveLab({
     navigate: navigateAfterFinish,
-    city: { ...status.map, ...cityStyle },
+    city: { ...status.map, ...cityStyle, label: $("#current-city").textContent },
+    onExplore: () => explorer.open(),
     demo: !!status.demo,
     agentNote: agentNote(),
     onConnectModel: () => setup.open(),
@@ -1587,8 +1584,9 @@ export async function boot() {
       overlays.setCandidates(autopilot.lastDecision?.candidates, autopilot.lastDecision?.chosenId);
     },
   });
+  $("#drive-lab").addEventListener("click", () => lab.home());
   // The drive lab builds its own parts of the HUD (ui/lab.js); each goes to its docked region: agent
-  // controls to the Agents settings tab, AI eyes to its insights tab, the lab shortcuts behind More and
+  // controls to the Agents settings tab, AI eyes to its insights tab, drive tools behind More and
   // the replay deck to the bottom dock under the instrument cluster.
   hud.adoptSettings("agents");
   insights.adopt("eyes", lab.perception);
@@ -1676,6 +1674,31 @@ export async function boot() {
   showPillars();
   checkEndpoints();
   hud.noticeTime = () => world.t; // (the insights log stamps notices in drive time)
+  if (frameStats) {
+    const { driveTiming } = await import("./ui/drive-timing.js");
+    $("#settings-panel-world").append(
+      driveTiming({
+        readout: frameStats,
+        context: () =>
+          world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive)
+            ? null
+            : {
+                neighbourhood: $("#current-city").textContent,
+                challenge: challenge?.id ?? null,
+                seed: Number(runningWorld.seed),
+                traffic: trafficCount,
+                driver: autopilot.enabled ? autopilot.brainName : "manual",
+                adaptive: !!adaptive,
+              },
+        start() {
+          hud.toggleSettings(false);
+          layout.set({ tools: false });
+          canvas.focus({ preventScroll: true });
+        },
+        notify: (text) => hud.badge(text, "", 4000),
+      }),
+    );
+  }
   window.__jev = {
     world,
     hud,

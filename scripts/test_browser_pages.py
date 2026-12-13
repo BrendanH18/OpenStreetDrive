@@ -28,7 +28,7 @@ from contextlib import contextmanager
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
-from browser_driving_view import check_bus_view, check_drive_replay
+from browser_driving_view import check_bus_view, check_drive_picker, check_drive_replay, check_drive_timing
 from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 
@@ -202,7 +202,7 @@ LIVE_GARAGE = """() => {
     { name: 'Reset HUD layout returns every remembered region to its first view', ok: reset },
     { name: 'Slider values read at control size', ok: output },
     { name: 'The collapsed drawer offers Finish once a drive is under way', ok: finish },
-    { name: 'The page title names the drive', ok: document.title.startsWith('Jev FSD · ') && !document.title.endsWith('Drive Lab') },
+    { name: 'The page title names the drive', ok: document.title.startsWith($('#current-city').textContent + ' · OpenStreetDrive') },
     { name: 'A paint choice repaints the car in the live scene and the URL', ok: painted },
     { name: 'A vehicle choice swaps the body and its physics spec without a reload', ok: swapped },
     { name: 'The vehicle does not swap while the car is moving', ok: refused },
@@ -845,6 +845,10 @@ def check_paired_replay(page, url):
     assert haiku.get_by_role("status").inner_text() == "Collision"
     assert jev.get_by_role("status").inner_text() == "Hard braking"
     assert "Shared footage: 51.417 s" in comparison.inner_text()
+    # The README links to the different decisions just before the collision.
+    seek(10.5)
+    assert "Chosen: hold · stop" in jev.inner_text() and " · 0 km/h · " in readouts[0].inner_text()
+    assert "Chosen: keep_lane_target · drive" in haiku.inner_text() and " · 0 km/h · " not in readouts[1].inner_text()
     moment.select_option(label="4.75 s · Claude Haiku · Oncoming car released in the hidden lane")
     jump.press("Enter")
     assert float(clock.input_value()) == 4.75
@@ -925,9 +929,30 @@ def check_hud_viewports(page, report_check=report):
         ok: getComputedStyle($('.street-line')).display === 'none' && !$('#minimap').getClientRects().length
           && $('#nav-card').getClientRects().length && $('#compact-map').getClientRects().length > 0 }];
     }""")
-    page.set_viewport_size({"width": 390, "height": 844})
-    results += page.evaluate("""() => [{ name: 'Sideways tab strips fade at their edge on phones',
-      ok: getComputedStyle(document.querySelector('.insights-tabs')).maskImage.includes('gradient') }]""")
+    for width, height in ((1024, 900), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        results += page.evaluate("""() => {
+          const { insights } = window.__jev, state = insights.layout.get();
+          insights.open();
+          const tabs = document.querySelector('.insights-tabs');
+          const count = document.querySelector('#insights-incidents-count');
+          const saved = [count.textContent, count.hidden];
+          count.hidden = false;
+          count.textContent = '12';
+          const bounds = tabs.getBoundingClientRect();
+          const items = [...tabs.querySelectorAll('[role=tab]')];
+          const fit = items.length === 6 && items.every(button => {
+            const b = button.getBoundingClientRect(), text = document.createRange();
+            text.selectNodeContents(button.firstChild);
+            return b.width > 0 && b.left >= bounds.left && b.right <= bounds.right
+              && button.scrollWidth <= button.clientWidth + 1 && text.getClientRects().length === 1;
+          });
+          [count.textContent, count.hidden] = saved;
+          if (!state.insights) insights.close();
+          return [{ name: `All six Insights tabs and the count fit at ${innerWidth}px`, ok: fit }];
+        }""")
+    results += page.evaluate("""() => [{ name: 'The scrolling Settings tabs fade at their edge on phones',
+      ok: getComputedStyle(document.querySelector('.settings-tabs')).maskImage.includes('gradient') }]""")
     page.set_viewport_size({"width": 1920, "height": 1080})
     results += page.evaluate("""() => [{ name: 'Big monitors grow the standard HUD a tenth',
       ok: Math.abs(parseFloat(getComputedStyle(document.querySelector('#hud-left')).zoom) - 1.1) < 0.01 }]""")
@@ -1118,8 +1143,6 @@ def check_library_progress(page):
     }""")
     # Lab item: See the best clean coaching score on a completed challenge card.
     assert "Best: 92/100" in page.locator('[data-challenge="door-zone"]').inner_text()
-    # Lab item: See the pass count and attempt count together on each road-test card.
-    assert "2/3 attempts passed" in page.locator('[data-road-test="road-test-kitsilano"]').inner_text()
     # Lab item: Sort challenges by best clean score with unscored attempts last.
     page.get_by_role("combobox", name="Sort challenges").select_option("score")
     cards = page.locator(".challenge-grid [data-challenge]")
@@ -1127,6 +1150,10 @@ def check_library_progress(page):
     assert cards.nth(1).get_attribute("data-challenge") == "pothole-season"
     assert cards.count() == 60
 
+    # Lab item: See the pass count and attempt count together on each road-test card.
+    page.get_by_role("tab", name="Road tests").click()
+    assert "2/3 attempts passed" in page.locator('[data-road-test="road-test-kitsilano"]').inner_text()
+    page.get_by_role("tab", name="Compound drives").click()
     compound = page.get_by_role("region", name="Compound drives")
     rush_hour = compound.get_by_role("link", name="Rush hour on West 4th", exact=False)
     assert rush_hour.is_visible()
@@ -1214,14 +1241,18 @@ def check_public_demo(browser):
             crossing = page.locator(".lab-crossing")
             crossing.wait_for(state="visible", timeout=TIMEOUT_MS)
             photo = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
+            crossing.locator("a").last.focus()
+            rain = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
             links = crossing.locator("a").evaluate_all("links => links.map(link => link.href)")
             results.append(
                 {
                     "name": "The West 8th preview and both drives stay inside the demo",
                     "ok": photo.startswith(base)
+                    and rain.startswith(base)
+                    and rain != photo
                     and len(links) == 2
                     and all(link.startswith(base + "?") and "showcase=crossing" in link for link in links),
-                    "detail": json.dumps({"preview": photo, "drives": links}),
+                    "detail": json.dumps({"preview": photo, "rain": rain, "drives": links}),
                 }
             )
             page.get_by_role("button", name="Can you beat the AI?").click(timeout=TIMEOUT_MS)
@@ -1242,6 +1273,7 @@ def check_public_demo(browser):
                 {
                     "name": f"A visitor drives {DEMO_CHALLENGE} by hand on the demo to the drive report",
                     "ok": demo == "rules-only"
+                    and page.title().startswith(f"{drive['title']} · OpenStreetDrive")
                     and drive["finished"]
                     and drive["rendered"]
                     and drive["driver"] == "manual"
@@ -1736,6 +1768,7 @@ def check_driving_ui(page, report_check=report):
 
 
 def check_startup_recovery(page, url):
+    page.set_viewport_size({"width": 320, "height": 568})
     page.goto(url.rstrip("/") + "/?challenge=missing-challenge", wait_until="domcontentloaded")
     retry = page.locator("#retry-start")
     retry.wait_for()
@@ -1743,14 +1776,18 @@ def check_startup_recovery(page, url):
         "startup recovery",
         page.evaluate("""() => {
           const retry = document.querySelector('#retry-start'), free = document.querySelector('#start-free-drive');
+          const loading = document.querySelector('#loading');
           return [
+            {name: 'The startup help fits a narrow phone', ok: loading.scrollWidth <= loading.clientWidth
+              && loading.querySelector('h1').textContent === 'OpenStreetDrive'
+              && free.getBoundingClientRect().bottom <= innerHeight},
             {name: 'Startup failures focus the retry action while the road canvas stays inert', ok: document.activeElement === retry
               && document.querySelector('#view').inert},
             {name: 'A broken deep link offers a URL without the failing parameters', ok: !free.hidden && new URL(free.href).search === '?drive=manual'},
             {name: 'Startup errors stop the loading animation and are announced', ok: document.querySelector('.loading-mark').hidden
               && document.querySelector('#loading-text').getAttribute('role') === 'alert'},
             {name: 'An unknown challenge points to the drive lab, and the report can be copied', ok: !document.querySelector('#loading-hint').hidden
-              && document.querySelector('#loading-hint-link').textContent === 'Open the drive lab' && !document.querySelector('#copy-startup-details').hidden
+              && document.querySelector('#loading-hint-link').textContent === 'Open Drive Lab' && !document.querySelector('#copy-startup-details').hidden
               && document.querySelector('#loading-meter').hidden}
           ];
         }"""),
@@ -2024,6 +2061,8 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             # Each check closes its own page. Report either failure and still exercise
             # the remaining controls, including startup recovery.
             for label, fixture in [
+                ("Drive Lab and keyboard navigation", check_drive_picker),
+                ("Drive timing and export", check_drive_timing),
                 ("school bus visibility", check_bus_view),
                 ("crossing replay", check_drive_replay),
                 ("photo export", check_photos),

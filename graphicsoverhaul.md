@@ -261,6 +261,11 @@ match the standard path at every shared time in the recorded driving state. The
 [static demo check](docs/validation/graphics-2026-12-12/checks.json) loaded the wet night
 drive and played all seven recordings without requesting any external assets.
 
+The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
+covers Drive Lab, turn cues, the library and Settings at phone and desktop sizes.
+Use [Drive timing](docs/render-performance.md#timing-on-the-device) on a phone
+to collect the warm and sustained samples without a remote console.
+
 - [x] **Exercise the browser matrix.** Run Low, High and Ultra in dry weather, rain, fog
   and snow. Use the [renderer and UI matrices](scripts/test_browser_pages.py) and
   [accessibility matrix](scripts/test_500_input-a11y_browser.py). Repeat representative

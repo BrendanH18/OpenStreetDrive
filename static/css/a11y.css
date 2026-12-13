@@ -141,6 +141,14 @@ body.photo-mode .sound-captions { display: none; }
 /* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. */
 body.ui-scaled :is(.hud-column, .keys-help, .settings-sheet, .drawer, .photo-panel, .sound-captions, .badge, .cluster) { zoom: var(--ui-scale, 1); }
 
+/* Enlarging the sheet also enlarges the desktop offset beside the trip card.
+   Centre it and keep the bottom inside the physical viewport. */
+body.ui-scaled .settings-sheet {
+  left: var(--gap); right: var(--gap); width: auto; margin-inline: auto;
+  max-height: calc(100dvh / var(--ui-scale, 1) - 2 * var(--gap));
+}
+@media (min-width: 761px) { body.ui-scaled .settings-sheet { max-width: 560px; } }
+
 /* Notices docked under guidance inherit the column's scale. */
 body.ui-scaled .hud-column .badge { zoom: 1; }
 

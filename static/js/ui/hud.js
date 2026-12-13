@@ -19,6 +19,7 @@ import {
   tabAfter,
 } from "./hud-layout.js";
 import { bindHudLook } from "./hud-look.js";
+import { driveIcon } from "./drive-icons.js";
 import { SWITCH_LABELS, groupCount, groupSwitches, switchMatches, switchTip } from "./feature-groups.js";
 import { NOTICE_LEVELS, NoticeLog, enqueue, formatStamp, logRows, noticeShown, takeNext } from "./notices.js";
 import { HOLD_FOREVER_MS, NOTICE_TIMES, holdFor, isShouting, sentenceCase, waitingLabel } from "./notice-tools.js";
@@ -58,17 +59,13 @@ const LIMIT_WAS_MS = 4000;
 // With no turn left, the guidance card says the destination is ahead inside this distance.
 const DESTINATION_AHEAD_M = 150;
 
-const TURN_ARROWS = {
-  left: "↰",
-  right: "↱",
-  "slight left": "↖",
-  "slight right": "↗",
-  sharp_left: "↰",
-  sharp_right: "↱",
-  uturn: "↶",
-  roundabout: "↻",
-  none: "↑",
-};
+// Keep the same SVG while a distance counts down. Replacing it on every
+// navigation update would invalidate the whole card even when nothing moved.
+function showDirection(element, direction) {
+  if (element.dataset.direction === direction) return;
+  element.dataset.direction = direction;
+  element.replaceChildren(driveIcon(direction));
+}
 const TURN_ACTIONS = {
   left: "Turn left",
   right: "Turn right",
@@ -78,6 +75,14 @@ const TURN_ACTIONS = {
   sharp_right: "Turn sharply right",
   uturn: "Make a U-turn",
 };
+
+// Name the movement first, even where the street has to be shortened.
+// Opening Menu reveals the full instruction and the turn after it.
+function compactInstruction(nav, action) {
+  if (!nav.next_turn || nav.next_turn === "none") return nav.remaining_m <= DESTINATION_AHEAD_M ? "Ahead" : "Continue";
+  if (nav.next_turn === "roundabout") return nav.exit > 0 ? `Exit ${nav.exit}` : "Roundabout";
+  return action.replace("Turn sharply ", "Sharp ").replace("Make a U-turn", "U-turn");
+}
 
 const CORE_FEATURE_SWITCHES = [
   ["hazards", "Hidden hazards"],
@@ -135,6 +140,8 @@ export class Hud {
     const find = (selector) => $(selector, root);
     this.layout = layout;
     this.compact = globalThis.matchMedia?.(COMPACT_HUD);
+    for (const button of root.querySelectorAll("[data-drive-icon]"))
+      button.prepend(driveIcon(button.dataset.driveIcon));
     this.navigate = navigate;
     this.el = {
       cluster: find(".cluster"),
@@ -162,7 +169,8 @@ export class Hud {
       mapToggle: find("#map-view-toggle"),
       street: find("#street"),
       streetHeading: find("#street-heading"),
-      nav: find("#nav"),
+      nav: find("#nav-action"),
+      navStreet: find("#nav-street"),
       navCard: find("#nav-card"),
       navArrow: find("#nav-arrow"),
       navDistance: find("#nav-distance"),
@@ -216,7 +224,6 @@ export class Hud {
       safety: find("#safety"),
       fallbacks: find("#fallbacks"),
       badge: find("#badge"),
-      mapNote: find("#map-note"),
       settingsSubtitle: find("#settings-subtitle"),
       copyLink: find("#copy-drive-link"),
       copyLinkStatus: find("#copy-drive-link-status"),
@@ -722,12 +729,6 @@ export class Hud {
     this.el.autopilot.setAttribute("aria-checked", String(on));
     setText(this.el.autopilotLabel, on ? "Autopilot on" : "Autopilot");
   }
-  setMapNote(text, warning = "") {
-    if (this.mapNoteText === text && this.mapNoteWarning === warning) return;
-    this.mapNoteText = text;
-    this.mapNoteWarning = warning;
-    this.el.mapNote.replaceChildren(text, warning ? h("span", { class: "warn-text" }, ` · ${warning}`) : "");
-  }
 
   recordDecision(meta = {}, now = performance.now()) {
     if (Number.isFinite(meta.latency_ms) && meta.latency_ms >= 0 && meta.source !== "local") {
@@ -961,12 +962,15 @@ export class Hud {
     }
     let approach = null;
     let then = "";
+    let street = "";
+    const compact = this.compact?.matches && !this.layout.get().tools;
     if (nav && !nav.arrived) {
       const turning = nav.next_turn && nav.next_turn !== "none";
       // (within 30 m, or three seconds at speed, the instruction says "Now")
       const imminent = turning && turnImminent(nav.turn_in_m, speed);
       setClass(navCard, imminent ? "nav-card imminent" : "nav-card");
-      setText(navArrow, TURN_ARROWS[nav.next_turn] || "↑");
+      const knownTurn = nav.next_turn === "roundabout" || Object.hasOwn(TURN_ACTIONS, nav.next_turn);
+      showDirection(navArrow, knownTurn ? nav.next_turn : "straight");
       setText(navDistance, distance(turning ? nav.turn_in_m : nav.remaining_m));
       // (with no turn left and the destination close, the card says it is ahead)
       const action = !turning
@@ -975,13 +979,16 @@ export class Hud {
           : "Continue to destination"
         : nav.next_turn === "roundabout"
           ? roundaboutAction(nav.exit)
-          : TURN_ACTIONS[nav.next_turn] || "Follow the route";
+          : knownTurn
+            ? TURN_ACTIONS[nav.next_turn]
+            : "Follow the route";
       const onto = turning && nav.turn_street ? ` onto ${nav.turn_street}` : "";
-      // Keep the whole spoken instruction. Beside the map and menu buttons
-      // there's only room for one word under the distance to the destination.
-      const cue =
-        !turning && this.compact?.matches ? (nav.remaining_m <= DESTINATION_AHEAD_M ? "Ahead" : "Continue") : action;
-      setText(detail, `${imminent ? "Now · " : ""}${cue}${onto}`);
+      // Keep the whole spoken instruction. On a narrow display the street
+      // can drop away independently, leaving the movement and urgency intact.
+      const cue = imminent ? "Now · " : "";
+      this.navInstruction = `${cue}${action}${onto}`;
+      setText(detail, compact ? cue + compactInstruction(nav, action) : this.navInstruction);
+      if (compact && onto) street = ` · ${nav.turn_street}`;
       this.announceNav(`${action}${onto}`);
       approach = turning ? turnApproach(nav.turn_in_m) : null;
       // (a second turn close behind the next one is named under it: "Then turn right")
@@ -989,32 +996,31 @@ export class Hud {
         then = thenLine(turns, routeLength - nav.remaining_m + nav.turn_in_m, undefined, distance);
     } else if (nav?.arrived) {
       setClass(navCard, "nav-card arrived");
-      setText(navArrow, "✓");
+      showDirection(navArrow, "arrived");
       setText(navDistance, "Arrived");
-      setText(
-        detail,
+      this.navInstruction =
         Number.isFinite(routeLength) && routeLength > 0
           ? `${distance(routeLength)} route complete · pick another on the map`
-          : "Explore drives for another route",
-      );
+          : "Explore drives for another route";
+      setText(detail, compact ? "Pick a new route" : this.navInstruction);
       this.announceNav("Arrived at the destination");
     } else {
       // (a route in hand with no guidance means the car has left it: more than 25 m from its line)
       const offRoute = !paused && hasRoute;
-      setClass(navCard, offRoute ? "nav-card idle off-route" : "nav-card idle");
+      setClass(navCard, offRoute ? "nav-card idle off-route" : paused ? "nav-card idle paused" : "nav-card idle free");
       if (offRoute) this.announceNav("Off route. Return to the highlighted route.");
       else this.announcedNav = null;
-      setText(navArrow, paused ? "Ⅱ" : offRoute ? "↩" : "◎");
-      setText(navDistance, paused ? "Paused" : hasRoute ? "Off route" : "No destination");
-      setText(
-        detail,
-        paused
-          ? "Select Resume to continue"
-          : hasRoute
-            ? "Return to the highlighted route"
-            : "Choose a destination on the minimap or in Explore",
-      );
+      showDirection(navArrow, paused ? "paused" : offRoute ? "return" : "pin");
+      setText(navDistance, paused ? "Paused" : hasRoute ? "Off route" : "Free drive");
+      this.navInstruction = paused
+        ? "Select Resume to continue"
+        : hasRoute
+          ? "Return to the highlighted route"
+          : "Pick on the map";
+      const hint = paused ? "Select Resume" : hasRoute ? "Rejoin route" : "Pick on the map";
+      setText(detail, compact ? hint : this.navInstruction);
     }
+    setText(this.el.navStreet, street);
     // (with no route to follow, the card offers the full map to pick a destination)
     const pick = !nav && !hasRoute && !paused;
     if (this.el.navPick && this.el.navPick.hidden === pick) this.el.navPick.hidden = !pick;
@@ -1271,7 +1277,7 @@ export class Hud {
         .map((entry) => `${formatStamp(entry.t)}  ${entry.text}${entry.count > 1 ? ` ×${entry.count}` : ""}`);
       // (headed by the running world, as Settings names it, so a pasted log says which drive it was)
       const world = this.el.settingsSubtitle?.textContent.trim();
-      const text = [`Notices · ${world || "Jev FSD drive"}`, ...rows].join("\n");
+      const text = [`Notices · ${world || "OpenStreetDrive"}`, ...rows].join("\n");
       this.lastCopiedLog = text;
       const copied = await copyText(text);
       setText(this.el.noticeLogCopy, copied ? "Copied" : "Blocked");

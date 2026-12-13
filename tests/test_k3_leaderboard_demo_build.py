@@ -72,7 +72,9 @@ class BuiltDemoTests(unittest.TestCase):
 
     def test_every_page_names_its_own_address_and_title(self):
         for page in build_demo.PAGES:
-            doc = build_demo.DemoPage((self.site / page).read_text())
+            source = (self.site / page).read_text()
+            doc = build_demo.DemoPage(source)
+            self.assertIn(f"<title>{build_demo.PAGE_TITLES[page]}</title>", source, page)
             url = build_demo.DEMO_URL if page == "index.html" else f"{build_demo.DEMO_URL}{page}"
             self.assertEqual(doc.canonicals, [url], page)
             self.assertEqual(doc.social_urls, [url], page)

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Drive Lab](docs/validation/driving-ui-2026-12-12/README.md) remembers your library tab
+  and filters. Compact controls keep the next turn in view on phones and small tablets.
+  The [README](README.md) links straight to the West 8th crossing in daylight and in rain at night.
 - The [graphics overhaul](graphicsoverhaul.md) is the roadmap's sole active priority.
   The [audit](docs/graphics-audit.md) records the current driving views and rendering costs,
   including the school bus hidden by the portrait controls.

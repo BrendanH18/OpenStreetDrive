@@ -14,14 +14,16 @@ report, including the event timeline and scoring-model version.
 
 ## HUD and controls
 
-The trip card on the left holds the guidance, the Rules / Decision ▾ / LLM ▾ buttons and the autopilot switch;
-**More** unfolds the world conditions and the drive lab's shortcuts.
+The trip card on the left holds the city picker, **Drive Lab**, keyboard help and route guidance.
+The driver buttons sit above **Autopilot** and **Pause**. **More** opens the world conditions,
+360° view, focus mode and drive library. On phones and small touch tablets, open **Menu**
+for these controls.
 The trip card gives distances and turn directions while driving manually as well as under
 an autopilot. The centre cluster shows speed in km/h, the mapped maximum and the driving mode.
 Speeding highlights the speed and limit using the same 5 km/h grace as scoring.
 
-The right column shows the minimap and, under it, the insights drawer: collapsed to one line of
-incidents and score, or open on its Pilot, Incidents, Coach and AI eyes tabs (`T` opens the Pilot tab).
+Under the minimap, **Insights** shows your incidents and score. Open it for the **Pilot**,
+**Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** tabs. Press `T` for **Pilot**.
 Decision labels convert candidate speeds from m/s to km/h. Up to five probability rows are
 shown, keeping the executed candidate visible when it has a probability. Rules probabilities
 are deterministic choices, not model confidence. A green label (`jev`, `decision:<name>` or
@@ -47,10 +49,12 @@ when routing is in progress and explains when a destination is unreachable.
 Space and arrows retain their normal behaviour while a button is focused. Browser shortcuts
 with Ctrl, Cmd or Alt do not trigger driving actions.
 
-**Inspect JSON** is in the Settings header at every width. HUD columns scroll when necessary so
-settings and drive actions remain reachable. At very narrow widths the minimap and compact
-instruments sit below the scrollable trip card, and an open insights drawer becomes a bottom sheet. On touch screens the on-screen
-driving controls below take the bottom strip and the HUD stands above them. HUD transitions respect
+**Inspect JSON** is in the Settings header at every width. In the
+[compact layout](reference/drive-coach-and-hud.md#driving-hud), **Map** opens the destination
+picker and **Menu** shows the full guidance and drive controls. The compact card
+keeps the turn and distance visible when the street name won’t fit. **Insights** opens above
+the touch controls. The instruments sit above the pedals and move beside the trip card
+on short landscape screens. **Rewind** replaces the pedals with playback controls. HUD transitions respect
 the system's reduced-motion preference.
 
 ### Gamepad and touch
@@ -226,13 +230,12 @@ The HUD checks in `static/tests/ui-tests.js` run automatically on `/tests`. They
 and stop wording, the Rules / Decision / LLM buttons (every decision model drives under Decision,
 an unavailable one is skipped by the arrow keys, and the public demo hides its ▾ menu), radio
 keyboard selection, probability rows, telemetry reset,
-unchanged DOM reuse, the 10 Hz update bound and expiry of the rolling decision count. The
-2026-09-30 design review also checked layouts at 1280 × 800, 950 × 600, 800 × 600, 640 × 480,
-390 × 640 and 320 × 480, including expanded settings, scroll access to drive actions and the
-narrow-screen inspector. A final adjustment moves the compact cluster to the top below 1080 px
-and to the bottom below 760 px; this last breakpoint adjustment could not be visually repeated
-after the shared preview disconnected. These are desktop Chromium viewport checks, not
-physical-device tests.
+unchanged DOM reuse, the 10 Hz update bound and expiry of the rolling decision count.
+
+The [interface review](validation/driving-ui-2026-12-12/README.md) shows the same turn before
+and after the trip card changed. The Chromium checks cover the compact controls in both
+orientations, school bus visibility while a notice appears, enlarged text, keyboard focus
+and touch access to Settings. Physical device performance is still unmeasured.
 
 Gamepad and touch input is checked by `scripts/test_gamepad_touch.mjs` (dead zones, trigger and stick
 mapping, press edges, the `?touch=` override, combining sources, and booleans and full analog amounts
@@ -248,15 +251,13 @@ tests, including violation caps, fresh-session baselines, pauses, duration, hard
 gaps, history corruption and blocked storage. `scripts/test_interpolate.mjs` checks interpolation
 without changing simulation state, wrapped headings and teleport handling.
 
-The browser suite passes 146 assertions (99 simulation, 27 HUD and 20 explorer) and the renderer suite 106, including
+The browser and renderer suites cover
 manual-steering, city-sun, sign proportions, atlas padding, actual front/rear sign rasterization,
 the skyline silhouettes of every bundled city and the graphics artifact regressions.
 A layout check on the simulator page confirms that the three pillar buttons, their menus and the
-autopilot switch fit inside the 300 px HUD panel: the pillars take its full width on one line,
-with the switch below them.
-The 158 Python tests include bundled-map,
-selected-city routing, distinct reachable suggestions and fallback checks. Fixture checks remain
-clean with 20 valid offline Jev requests.
+autopilot switch fit inside the 300 px HUD panel. The pillars take its full width on one
+line, with the switch below them. The Python tests cover bundled maps, selected-city routing,
+distinct reachable suggestions and fallback behaviour.
 
 A Rules neighbourhood drive through Victoria in rain completed 500 m in about 115 simulated
 seconds with no collision, red-light, stop or yield violations and a score of 97. Its four hard

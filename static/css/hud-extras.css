@@ -3,10 +3,6 @@
    search and backup, input bars, the cluster's clock and frame rate, the paused card, focus mode and
    the display choices in Settings > Controls. Colours come from app.css's token layer only. */
 
-/* Six insights tabs share the drawer's width. */
-.insights-tabs [role="tab"] { padding-inline: 4px; font-size: 11px; }
-.insights-tabs { overflow-x: auto; scrollbar-width: none; }
-
 /* Trip tab: figures in two columns, then the directions. */
 .trip-rows { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 4px 0 8px; font-size: 11.5px; }
 .trip-rows dt { color: var(--muted); }
@@ -49,11 +45,36 @@
 
 /* Settings: the search box and its results, the backup row and a found setting's highlight. */
 .settings-search { position: relative; flex: 1; min-width: 120px; max-width: 260px; margin-left: auto; }
-.settings-search .feature-filter { margin: 0; padding: 4px 9px; }
+.settings-search .feature-filter { min-height: 34px; margin: 0; padding: 4px 9px; }
 .settings-search-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 10px; }
 .settings-search-results .chip-button { width: 100%; text-align: left; border-radius: 6px; color: var(--text); }
 .settings-search-results small { color: var(--muted); }
 .settings-search-results li.muted { font-size: 11px; padding: 2px 4px; }
+.settings-sheet { container: settings / inline-size; }
+@media (max-width: 760px) {
+  .settings-grid :is(select, input[type="number"]), .world-settings-footer .toggle { min-height: 36px; }
+}
+@container settings (max-width: 460px) {
+  .settings-sheet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; padding: 10px 10px 0; gap: 6px; }
+  .settings-search { grid-column: 1 / -1; grid-row: 2; margin: 0; max-width: none; }
+  .settings-tabs { padding: 4px 6px 0; }
+  .settings-tabs [role="tab"] { min-height: 36px; padding-inline: 6px; }
+}
+@container settings (max-width: 260px) {
+  .settings-sheet-head { padding-inline: 6px; gap: 4px; }
+  .settings-inspect { width: min-content; padding-inline: 4px; }
+  .settings-subtitle { display: none; }
+}
+@media (max-height: 460px) {
+  /* At landscape phone height the fixed header and footer can consume the
+     whole sheet. Scroll them with the settings. */
+  .settings-sheet { overflow-y: auto; overscroll-behavior: contain; }
+  .settings-panel { flex: none; overflow: visible; }
+  .settings-sheet-head { padding-top: 5px; }
+  .settings-tabs { padding-top: 2px; }
+  .world-settings-footer { flex-direction: row; align-items: center; padding-block: 5px; }
+  .settings-search-results { max-height: 45dvh; }
+}
 .setting-found { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 .settings-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .garage-tools { margin-top: 6px; }
@@ -93,11 +114,11 @@
 .hud :is(.hud-top-left, .hud-top-right, .insights, .cluster):is(:hover, :focus-within) { opacity: 1; }
 
 /* Focus mode: guidance, the instruments and notices stay. */
-.hud[data-focus="true"] :is(.hud-right, .world-heading, .current-city, .pilot-row, .toolbar, .orbit-toolbar, .camera-help, .street-line) { display: none; }
+.hud[data-focus="true"] :is(.hud-top-right[data-map-view="follow"], .insights, .world-heading, .pilot-row, .toolbar, .orbit-toolbar, .orbit-actions, .camera-help, .street-line) { display: none; }
 .hud[data-focus="true"] .trip-more > :not(.trip-tools) { display: none; }
 .hud[data-focus="true"] .trip-more { display: block; }
 .hud[data-focus="true"] .trip-tools > :not(#focus-mode) { display: none; }
-.hud[data-focus="true"] .hud-top-left { width: fit-content; max-width: 300px; }
+.hud[data-focus="true"] .hud-top-left { width: min(100%, 300px); }
 
 /* Larger buttons and a stronger focus ring (Settings > Controls > Display). */
 body.large-targets .hud :is(button, select, [role="tab"], [role="switch"], input[type="checkbox"], summary) { min-height: 44px; min-width: 44px; }

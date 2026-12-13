@@ -623,8 +623,36 @@ on a trusted local network. Keep the simulator server on loopback. Check that th
 you can repeat without finishing the drive. Follow the same turns in each run and
 record any stops. Keep the browser bars in the same position throughout the sample.
 
-Once the drive has warmed up, run this in the browser console or the phone's remote
-inspector. Keep the game visible and drive the chosen route.
+#### Timing on the device
+
+With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
+phone, tap **Menu** first. You can hide the live frame statistics here while
+warming up. Record the physical device, power mode and route in the notes field.
+For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
+The device can refuse the request, especially on low battery. Locking the
+screen or switching apps interrupts the sample.
+
+1. Resume the drive. Choose **1 minute**, then **Start timing**. Settings closes
+   and the live readout disappears for the sample. Keep the game visible, drive
+   the route and leave the camera and graphics settings alone.
+2. After the completion notice, return to **Drive timing** for the frame rate,
+   frame intervals and stalls. Repeat with **10 minutes** for sustained driving.
+   **Cancel timing** abandons an attempt without pausing the simulation.
+3. Use **Save JSON** or **Copy JSON** before leaving the page. The page keeps
+   only the last completed run of each length in memory. A cancelled or
+   interrupted attempt leaves the last successful sample intact.
+
+The export (`openstreetdrive-timing/1`) includes the notes you entered, browser
+identification, viewport, pixel ratio and the starting map, driver, seed, traffic
+and adaptive-resolution setting. Each run's `timing` field contains the same
+readout as the console method below, including the actual drawing buffer and
+quality. Review the notes before sharing. Nothing is uploaded. Measure cold
+startup separately on the device.
+
+#### Timing from the console
+
+For a script or a remote inspector, use the same readout directly. After warming
+up, start the sample, keep the game visible and drive the chosen route.
 
 ```js
 const readout = window.__jev.view.frameStats;
@@ -633,7 +661,8 @@ const minute = await readout.measureDrive(60);
 console.log(JSON.stringify(minute));
 ```
 
-Repeat with `await readout.measureDrive(600)` for sustained driving. A [timed
+Repeat with `await readout.measureDrive(600)` for sustained driving. You can pass
+an `AbortSignal` as `readout.measureDrive(60, { signal })` to cancel a run. A [timed
 sample](../static/js/render/frame-stats.js) starts on the next frame. Call it
 while driving. A paused frame interrupts the sample. It ends on the first
 frame at or past the requested duration. It uses the browser's

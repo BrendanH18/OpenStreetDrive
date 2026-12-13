@@ -71,7 +71,7 @@ export function copyButton(label, text, done = "Copied.") {
 // A small table with a caption: `headers` and `rows` are lists of cell contents. The rows hang off the
 // table directly, so a page-wide `tbody tr` count stays the main tables' own.
 function miniTable(caption, headers, rows) {
-  return h(
+  const table = h(
     "table",
     { class: "results-mini" },
     h("caption", {}, caption),
@@ -80,6 +80,7 @@ function miniTable(caption, headers, rows) {
       h("tr", {}, ...cells.map((value, i) => (i ? h("td", {}, value) : h("th", { scope: "row" }, value)))),
     ),
   );
+  return h("div", { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-label": caption }, table);
 }
 
 const textButton = (label, onclick, title = null) =>
