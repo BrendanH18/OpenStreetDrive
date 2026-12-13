@@ -1,0 +1,1200 @@
+{
+  "map": "kitsilano",
+  "seed": 1,
+  "drive": "manual",
+  "time": "afternoon",
+  "viewport": [
+    1440,
+    900
+  ],
+  "warmup": 1,
+  "frames": 8,
+  "browser": "Chromium 159.0.8154.6",
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "base": "5cea8b9b3ce1cb2515966787e0e98a1a5330bcd1",
+  "after": "0cfb93a1b980dc009c5ddfd9420301b02173cbcc",
+  "cases": [
+    {
+      "quality": "high",
+      "weather": "dry",
+      "multi_draw": true,
+      "where": {
+        "pose": "spawn",
+        "t": 0,
+        "ego": {
+          "x": -87.38000000000001,
+          "y": -14.780000000000001,
+          "psi": -0.025802224129304985
+        },
+        "camera": {
+          "eye": [
+            -95.37733712865979,
+            3.1,
+            14.573605110141541
+          ],
+          "rotation": [
+            -0.04336731902650848,
+            -0.7147862221199669,
+            -0.044500980704016126,
+            0.6965770560564705
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "draws": [
+          355,
+          335,
+          283,
+          335,
+          355,
+          335,
+          283,
+          335
+        ],
+        "triangles": [
+          2699529,
+          2465276,
+          2223563,
+          2465276,
+          2699529,
+          2465276,
+          2223563,
+          2465276
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 78,
+            "triangles": 401652
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 233,
+            "triangles": 2061743
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 327,
+        "mean_triangles": 2463411,
+        "median_cpu_ms": 13.8,
+        "estimated_gpu_bytes": 487633062,
+        "scene": {
+          "meshes": 1646,
+          "errors": 0,
+          "warnings": 130,
+          "notes": 103,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 28,
+            "batch_full": 100,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "draws": [
+          287,
+          268,
+          238,
+          268,
+          287,
+          268,
+          238,
+          268
+        ],
+        "triangles": [
+          2507951,
+          2273220,
+          2105345,
+          2273220,
+          2507951,
+          2273220,
+          2105345,
+          2273220
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 55.25,
+            "triangles": 294741
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 194,
+            "triangles": 1995177
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 265.25,
+        "mean_triangles": 2289934,
+        "median_cpu_ms": 10.3,
+        "estimated_gpu_bytes": 438036679,
+        "scene": {
+          "meshes": 1604,
+          "errors": 0,
+          "warnings": 88,
+          "notes": 103,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 28,
+            "batch_full": 58,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    },
+    {
+      "quality": "low",
+      "weather": "dry",
+      "multi_draw": true,
+      "where": {
+        "pose": "spawn",
+        "t": 0,
+        "ego": {
+          "x": -87.38000000000001,
+          "y": -14.780000000000001,
+          "psi": -0.025802224129304985
+        },
+        "camera": {
+          "eye": [
+            -95.37733712865979,
+            3.1,
+            14.573605110141541
+          ],
+          "rotation": [
+            -0.04336731902650848,
+            -0.7147862221199669,
+            -0.044500980704016126,
+            0.6965770560564705
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "draws": [
+          339,
+          319,
+          267,
+          319,
+          339,
+          319,
+          267,
+          319
+        ],
+        "triangles": [
+          2699673,
+          2465260,
+          2223547,
+          2465260,
+          2699673,
+          2465260,
+          2223547,
+          2465260
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 78,
+            "triangles": 401692
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 233,
+            "triangles": 2061743
+          },
+          "post": {
+            "draws": 0,
+            "triangles": 0
+          }
+        },
+        "mean_draws": 311,
+        "mean_triangles": 2463435,
+        "median_cpu_ms": 11,
+        "estimated_gpu_bytes": 300575190,
+        "scene": {
+          "meshes": 1646,
+          "errors": 0,
+          "warnings": 130,
+          "notes": 103,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 28,
+            "batch_full": 100,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "draws": [
+          271,
+          252,
+          222,
+          252,
+          271,
+          252,
+          222,
+          252
+        ],
+        "triangles": [
+          2508095,
+          2273204,
+          2105329,
+          2273204,
+          2508095,
+          2273204,
+          2105329,
+          2273204
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 55.25,
+            "triangles": 294781
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 194,
+            "triangles": 1995177
+          },
+          "post": {
+            "draws": 0,
+            "triangles": 0
+          }
+        },
+        "mean_draws": 249.25,
+        "mean_triangles": 2289958,
+        "median_cpu_ms": 10,
+        "estimated_gpu_bytes": 250978807,
+        "scene": {
+          "meshes": 1604,
+          "errors": 0,
+          "warnings": 88,
+          "notes": 103,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 28,
+            "batch_full": 58,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "rain",
+      "multi_draw": true,
+      "where": {
+        "pose": "spawn",
+        "t": 0,
+        "ego": {
+          "x": -87.38000000000001,
+          "y": -14.780000000000001,
+          "psi": -0.025802224129304985
+        },
+        "camera": {
+          "eye": [
+            -95.37733712865979,
+            3.1,
+            14.573605110141541
+          ],
+          "rotation": [
+            -0.04336731902650848,
+            -0.7147862221199669,
+            -0.044500980704016126,
+            0.6965770560564705
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "draws": [
+          555,
+          535,
+          483,
+          535,
+          555,
+          535,
+          483,
+          535
+        ],
+        "triangles": [
+          3689443,
+          3455190,
+          3213477,
+          3455190,
+          3689443,
+          3455190,
+          3213477,
+          3455190
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 106,
+            "triangles": 554224
+          },
+          "reflection": {
+            "draws": 163,
+            "triangles": 804232
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 242,
+            "triangles": 2094853
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 527,
+        "mean_triangles": 3453325,
+        "median_cpu_ms": 24.9,
+        "estimated_gpu_bytes": 496104026,
+        "scene": {
+          "meshes": 1649,
+          "errors": 0,
+          "warnings": 130,
+          "notes": 105,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 30,
+            "batch_full": 100,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "draws": [
+          441,
+          422,
+          392,
+          422,
+          441,
+          422,
+          392,
+          422
+        ],
+        "triangles": [
+          3376881,
+          3142150,
+          2974275,
+          3142150,
+          3376881,
+          3142150,
+          2974275,
+          3142150
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 76.25,
+            "triangles": 392531
+          },
+          "reflection": {
+            "draws": 124,
+            "triangles": 738030
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 203,
+            "triangles": 2028287
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 419.25,
+        "mean_triangles": 3158864,
+        "median_cpu_ms": 26.2,
+        "estimated_gpu_bytes": 446507643,
+        "scene": {
+          "meshes": 1607,
+          "errors": 0,
+          "warnings": 88,
+          "notes": 105,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 30,
+            "batch_full": 58,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "dry",
+      "multi_draw": false,
+      "where": {
+        "pose": "spawn",
+        "t": 0,
+        "ego": {
+          "x": -87.38000000000001,
+          "y": -14.780000000000001,
+          "psi": -0.025802224129304985
+        },
+        "camera": {
+          "eye": [
+            -95.37733712865979,
+            3.1,
+            14.573605110141541
+          ],
+          "rotation": [
+            -0.04336731902650848,
+            -0.7147862221199669,
+            -0.044500980704016126,
+            0.6965770560564705
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 399.75,
+        "subtree_triangles_mean": 2107110,
+        "draws": [
+          1681,
+          1604,
+          1440,
+          1604,
+          1681,
+          1604,
+          1440,
+          1604
+        ],
+        "triangles": [
+          5299049,
+          5175341,
+          4126460,
+          5175341,
+          5299049,
+          5175341,
+          4126460,
+          5175341
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 265.25,
+            "triangles": 1706823.75
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 1301,
+            "triangles": 3237208
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 1582.25,
+        "mean_triangles": 4944047.75,
+        "median_cpu_ms": 23.8,
+        "estimated_gpu_bytes": 414779266,
+        "scene": {
+          "meshes": 5757,
+          "errors": 0,
+          "warnings": 30,
+          "notes": 86,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 7,
+            "empty_draw": 6,
+            "below_ground": 24,
+            "instances_spare": 5
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "subtree": "Parked cars",
+        "subtree_draws_mean": 399.75,
+        "subtree_triangles_mean": 2107110,
+        "draws": [
+          1662,
+          1585,
+          1429,
+          1585,
+          1662,
+          1585,
+          1429,
+          1585
+        ],
+        "triangles": [
+          5107471,
+          4983285,
+          4008242,
+          4983285,
+          5107471,
+          4983285,
+          4008242,
+          4983285
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 253.25,
+            "triangles": 1599912.75
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 1296,
+            "triangles": 3170642
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 1565.25,
+        "mean_triangles": 4770570.75,
+        "median_cpu_ms": 8.4,
+        "estimated_gpu_bytes": 418174531,
+        "scene": {
+          "meshes": 5776,
+          "errors": 0,
+          "warnings": 30,
+          "notes": 86,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 8,
+            "never_culled": 7,
+            "empty_draw": 6,
+            "below_ground": 24,
+            "instances_spare": 5
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "dry",
+      "multi_draw": true,
+      "where": {
+        "pose": "pedestrian",
+        "t": 0,
+        "ego": {
+          "x": 336.81373566424173,
+          "y": -115.13526760227685,
+          "psi": 0
+        },
+        "camera": {
+          "eye": [
+            328.81373566424173,
+            3.1,
+            115.13526760227685
+          ],
+          "rotation": [
+            -0.043937806290062865,
+            -0.705740369525803,
+            -0.043937806290062865,
+            0.705740369525803
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "draws": [
+          249,
+          240,
+          198,
+          240,
+          249,
+          240,
+          198,
+          240
+        ],
+        "triangles": [
+          1787225,
+          1501767,
+          1244805,
+          1501767,
+          1787225,
+          1501767,
+          1244805,
+          1501767
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 74.75,
+            "triangles": 452423
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 141,
+            "triangles": 1056452
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 231.75,
+        "mean_triangles": 1508891,
+        "median_cpu_ms": 9.4,
+        "estimated_gpu_bytes": 487663102,
+        "scene": {
+          "meshes": 1646,
+          "errors": 0,
+          "warnings": 129,
+          "notes": 102,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 27,
+            "batch_full": 99,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "draws": [
+          221,
+          219,
+          183,
+          219,
+          221,
+          219,
+          183,
+          219
+        ],
+        "triangles": [
+          1637413,
+          1385171,
+          1186673,
+          1385171,
+          1637413,
+          1385171,
+          1186673,
+          1385171
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 62.5,
+            "triangles": 342085
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 132,
+            "triangles": 1056506
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 210.5,
+        "mean_triangles": 1398607,
+        "median_cpu_ms": 7.1,
+        "estimated_gpu_bytes": 438066719,
+        "scene": {
+          "meshes": 1604,
+          "errors": 0,
+          "warnings": 87,
+          "notes": 102,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 27,
+            "batch_full": 57,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "rain",
+      "multi_draw": true,
+      "where": {
+        "pose": "pedestrian",
+        "t": 0,
+        "ego": {
+          "x": 336.81373566424173,
+          "y": -115.13526760227685,
+          "psi": 0
+        },
+        "camera": {
+          "eye": [
+            328.81373566424173,
+            3.1,
+            115.13526760227685
+          ],
+          "rotation": [
+            -0.043937806290062865,
+            -0.705740369525803,
+            -0.043937806290062865,
+            0.705740369525803
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "draws": [
+          400,
+          391,
+          348,
+          391,
+          400,
+          391,
+          348,
+          391
+        ],
+        "triangles": [
+          2594536,
+          2309078,
+          2052114,
+          2309078,
+          2594536,
+          2309078,
+          2052114,
+          2309078
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 100.5,
+            "triangles": 574397.5
+          },
+          "reflection": {
+            "draws": 116,
+            "triangles": 652226
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 150,
+            "triangles": 1089562
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 382.5,
+        "mean_triangles": 2316201.5,
+        "median_cpu_ms": 19.3,
+        "estimated_gpu_bytes": 496134066,
+        "scene": {
+          "meshes": 1649,
+          "errors": 0,
+          "warnings": 129,
+          "notes": 104,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 29,
+            "batch_full": 99,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "draws": [
+          359,
+          357,
+          320,
+          357,
+          359,
+          357,
+          320,
+          357
+        ],
+        "triangles": [
+          2402890,
+          2150648,
+          1952148,
+          2150648,
+          2402890,
+          2150648,
+          1952148,
+          2150648
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 84.25,
+            "triangles": 424291.5
+          },
+          "reflection": {
+            "draws": 107,
+            "triangles": 650160
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 141,
+            "triangles": 1089616
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 348.25,
+        "mean_triangles": 2164083.5,
+        "median_cpu_ms": 17.4,
+        "estimated_gpu_bytes": 446537683,
+        "scene": {
+          "meshes": 1607,
+          "errors": 0,
+          "warnings": 87,
+          "notes": 104,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 29,
+            "batch_full": 57,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    },
+    {
+      "quality": "high",
+      "weather": "snow",
+      "multi_draw": true,
+      "where": {
+        "pose": "pedestrian",
+        "t": 0,
+        "ego": {
+          "x": 336.81373566424173,
+          "y": -115.13526760227685,
+          "psi": 0
+        },
+        "camera": {
+          "eye": [
+            328.81373566424173,
+            3.1,
+            115.13526760227685
+          ],
+          "rotation": [
+            -0.043937806290062865,
+            -0.705740369525803,
+            -0.043937806290062865,
+            0.705740369525803
+          ],
+          "fov": 58
+        }
+      },
+      "cascade_masks": [
+        5,
+        3,
+        1,
+        3,
+        5,
+        3,
+        1,
+        3
+      ],
+      "before": {
+        "draws": [
+          290,
+          281,
+          237,
+          281,
+          290,
+          281,
+          237,
+          281
+        ],
+        "triangles": [
+          2094348,
+          1761432,
+          1487356,
+          1761432,
+          2094348,
+          1761432,
+          1487356,
+          1761432
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 103.25,
+            "triangles": 608156
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 153,
+            "triangles": 1167970
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 272.25,
+        "mean_triangles": 1776142,
+        "median_cpu_ms": 10.8,
+        "estimated_gpu_bytes": 523823087,
+        "scene": {
+          "meshes": 1648,
+          "errors": 0,
+          "warnings": 130,
+          "notes": 102,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 27,
+            "batch_full": 100,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      },
+      "after": {
+        "draws": [
+          258,
+          256,
+          218,
+          256,
+          258,
+          256,
+          218,
+          256
+        ],
+        "triangles": [
+          1904768,
+          1605068,
+          1389456,
+          1605068,
+          1904768,
+          1605068,
+          1389456,
+          1605068
+        ],
+        "means_by_pass": {
+          "shadow": {
+            "draws": 87,
+            "triangles": 458050
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 144,
+            "triangles": 1168024
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "mean_draws": 247,
+        "mean_triangles": 1626090,
+        "median_cpu_ms": 10.3,
+        "estimated_gpu_bytes": 474226704,
+        "scene": {
+          "meshes": 1606,
+          "errors": 0,
+          "warnings": 88,
+          "notes": 102,
+          "counts": {
+            "unnamed_root": 66,
+            "duplicate_root": 9,
+            "never_culled": 27,
+            "batch_full": 58,
+            "empty_draw": 6,
+            "below_ground": 24
+          }
+        },
+        "gl_error": 0,
+        "gl_messages": [],
+        "page_errors": []
+      }
+    }
+  ]
+}

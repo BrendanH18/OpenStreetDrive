@@ -1,0 +1,254 @@
+[
+  {
+    "weather": "dry",
+    "time": "afternoon",
+    "pose": "spawn",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -95.37733712865979,
+      3.1,
+      14.573605110141541
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 31.25200317043985,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "baf23ad8182f806ec2089d53a85e5db4015eb8e715554d300e894b9ed8601d67",
+    "after_hash": "baf23ad8182f806ec2089d53a85e5db4015eb8e715554d300e894b9ed8601d67"
+  },
+  {
+    "weather": "dry",
+    "time": "afternoon",
+    "pose": "edge",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 31.25200317043985,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "74614e36a9d9c4075dd72d2f87a60d8581466b1c840666e4a470226a5d5f39a3",
+    "after_hash": "74614e36a9d9c4075dd72d2f87a60d8581466b1c840666e4a470226a5d5f39a3"
+  },
+  {
+    "weather": "dry",
+    "time": "afternoon",
+    "pose": "reverse",
+    "camera": "hood",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -726.1382292094676,
+      1.19,
+      -1.3683090576336874
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 31.25200317043985,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "b4d71bac9e034ad4389e26140949af2d0bbeb254f431a61705e817580cef3786",
+    "after_hash": "b4d71bac9e034ad4389e26140949af2d0bbeb254f431a61705e817580cef3786"
+  },
+  {
+    "weather": "dry",
+    "time": "afternoon",
+    "pose": "return",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -95.37733712865979,
+      3.1,
+      14.573605110141541
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 31.25200317043985,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "d8634a72c50559d38795ed22c22aa0a64350c16fe78946ca095a4ff755c244c3",
+    "after_hash": "d8634a72c50559d38795ed22c22aa0a64350c16fe78946ca095a4ff755c244c3"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "spawn",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -95.37733712865979,
+      3.1,
+      14.573605110141541
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "d3db497781210b373b0d92fcc7308dfbe99917439351850a71c9deb15da0f0b4",
+    "after_hash": "d3db497781210b373b0d92fcc7308dfbe99917439351850a71c9deb15da0f0b4"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "edge",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "74b10fe5eddc971680192cbf7d773ab4f7c6376659eb9a2ae5208d8e62c8e352",
+    "after_hash": "74b10fe5eddc971680192cbf7d773ab4f7c6376659eb9a2ae5208d8e62c8e352"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "reverse",
+    "camera": "hood",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -726.1382292094676,
+      1.19,
+      -1.3683090576336874
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "7b7de6f97250d048981e038ccdfe2cd3b107b2cbea6950b48be686836810d424",
+    "after_hash": "7b7de6f97250d048981e038ccdfe2cd3b107b2cbea6950b48be686836810d424"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "return",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -95.37733712865979,
+      3.1,
+      14.573605110141541
+    ],
+    "gl": 0,
+    "multi": true,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "c9e05b97eadb98b56dfc4fd14e8323a31642c0aaa7aef6fc110f5a90fd12ef55",
+    "after_hash": "c9e05b97eadb98b56dfc4fd14e8323a31642c0aaa7aef6fc110f5a90fd12ef55"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "spawn",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -95.37733712865979,
+      3.1,
+      14.573605110141541
+    ],
+    "gl": 0,
+    "multi": false,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "617f975086e1d6ea50176df6f02cd7b11c138be03716cc74f8f08876b99dee25",
+    "after_hash": "617f975086e1d6ea50176df6f02cd7b11c138be03716cc74f8f08876b99dee25"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "edge",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -720.4456797329699,
+      3.1,
+      -1.2012597905724263
+    ],
+    "gl": 0,
+    "multi": false,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "9464cdfbcf4672d253d86391c42165c0254aa689b6f8b581ae6b0ecd799363c0",
+    "after_hash": "9464cdfbcf4672d253d86391c42165c0254aa689b6f8b581ae6b0ecd799363c0"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "reverse",
+    "camera": "hood",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -726.1382292094676,
+      1.19,
+      -1.3683090576336874
+    ],
+    "gl": 0,
+    "multi": false,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "966d342ec8529ab873e8a0ac257c90ebef2d24955985e64d8c26a71b2d5dd171",
+    "after_hash": "966d342ec8529ab873e8a0ac257c90ebef2d24955985e64d8c26a71b2d5dd171"
+  },
+  {
+    "weather": "rain",
+    "time": "18:18",
+    "pose": "return",
+    "camera": "chase",
+    "w": 960,
+    "h": 600,
+    "eye": [
+      -95.37733712865979,
+      3.1,
+      14.573605110141541
+    ],
+    "gl": 0,
+    "multi": false,
+    "sun": 7.713562687061089,
+    "changed": 0,
+    "changed_over_5": 0,
+    "peak": 0,
+    "before_hash": "00d366b6282ea071fd2b7c89a92ea5a8b81f028aadddc06fc6ba2b24a8bc321a",
+    "after_hash": "00d366b6282ea071fd2b7c89a92ea5a8b81f028aadddc06fc6ba2b24a8bc321a"
+  }
+]

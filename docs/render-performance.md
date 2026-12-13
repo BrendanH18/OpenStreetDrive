@@ -29,6 +29,31 @@ Trees retain two levels. The multi-draw version switches to the distant crown be
 200 m and back inside 180 m. The instanced version uses a group radius plus 100 m, with
 10% hysteresis. Both paths use the same generated crown shapes.
 
+## The first view of Kitsilano
+
+At the dry start on West 8th, peak draw calls fell from 355 to 287 on High
+and from 339 to 271 on Low with multi-draw. In rain the High peak fell
+from 555 to 441. Drivers without multi-draw saw a smaller change, from
+1,681 calls to 1,662 on High in dry weather.
+
+The map origin used to be a corner shared by four batches. Even a short street
+crossing the origin could require four draws for each material on every pass.
+Now [cars and trees](../static/js/render/batching.js) share a 4 km cell centred
+on the origin when multi-draw is available. The camera still culls each instance
+independently. Streets outside the cell start a new batch.
+
+On both paths, [outlying scenery](../static/js/render/surroundings.js) keeps one
+draw per material in each 1.2 km cell. The buildings are often clustered along
+the edges. After testing the whole cell, each camera tests the occupied 300 m
+patches inside it. A patch includes the full extent of every object assigned to
+it, including overhanging roofs. The sun can still see a caster behind the
+driver, and a wet road can still reflect something outside the main view.
+
+The [matched profiles and camera cuts](validation/driving-cost-2026-12-13/README.md)
+compare both paths. The closest detail levels, shadow maps and quality defaults
+are unchanged. Use the [device report](#timing-on-the-device) to check frame
+times on a particular GPU.
+
 ## Street and building geometry
 
 In [matched eight-frame profiles](validation/graphics-2026-12-12/profiles.json), High
@@ -41,8 +66,8 @@ Each cell has a tighter bound, and trees in the distance use simpler crowns. The
 mirror culls against its own view depth. The skyline keeps its own haze. Off-screen
 shadow casters stay available to the sun and the headlamps.
 
-The High dry target of fewer than 300 calls applies to the historical pose.
-At the dry driving start,
+The original High dry target of fewer than 300 calls applied to the historical pose.
+Before the [batching change](#the-first-view-of-kitsilano), at the dry driving start,
 Low averaged 311 calls and High averaged 327 in [eight frames](validation/graphics-2026-12-12/repeat.json)
 on each setting. Both sent about 2.46 million triangles per frame. The separate
 [browser matrix](validation/graphics-2026-12-12/render-matrix.json) recorded 340 calls
@@ -423,8 +448,8 @@ furniture. What changed:
   batches. A road closure's barricades, signs, cones and tents merge into a mesh per material for
   each end and tent (`mergeByMaterial` in [`render/batching.js`](../static/js/render/batching.js)).
   A work-zone or lane-closure crew truck's arrow board is one mesh for its ten lamps.
-- **Cells.** Scenery batches cover 2 km cells instead of 1 km (one to four per material in view
-  instead of four to nine; each instance is still culled on its own), and the outskirts 3 km chunks.
+- **Cells.** This pass used 2 km cells for scenery and 3 km chunks for the outskirts.
+  See [the current sizes](#the-first-view-of-kitsilano).
 - **Ultra's depth prepass** leaves out what lies wholly deeper than the ambient occlusion's 160 m fade
   and props narrower than half a prepass texel (`AO_FADE_M` in [`render/post.js`](../static/js/render/post.js);
   the culling is shared with the wet-road mirror in [`render/pass-culling.js`](../static/js/render/pass-culling.js)).
@@ -611,8 +636,8 @@ Use [Kitsilano on High](http://localhost:8322/?drive=manual&stats=1&map=kitsilan
 or [Low](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=low)
 on the device under test. Leave the viewport fixed, with adaptive resolution off.
 Record the device, browser version, power mode, viewport, route, traffic, camera,
-light and weather alongside each result. Time a cold start separately from navigation
-to the first frame that responds to input.
+light and weather alongside each result. Use a fresh browser cache for a cold
+start. Keep that startup result separate from the warm and sustained drives.
 
 On a phone, open the [GitHub Pages demo](https://brendanh18.github.io/OpenStreetDrive/)
 once the deployment matches the revision under test. Append
@@ -626,8 +651,19 @@ record any stops. Keep the browser bars in the same position throughout the samp
 #### Timing on the device
 
 With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
-phone, tap **Menu** first. You can hide the live frame statistics here while
-warming up. Record the physical device, power mode and route in the notes field.
+phone, tap **Menu** first. Expand **Startup** to see what took time on this load.
+You can **Save JSON** or **Copy JSON** as soon as the first frame finishes,
+before timing a drive. Record the physical device, power mode, route and whether
+you started with a cold cache in the notes field. A reload alone cannot establish
+that the cache was cold.
+
+Startup measures from navigation until the app has processed input and submitted
+the first scene and instruments for display. The screen can show the result later.
+The app does not force a GPU readback or measure input latency. For a live sample,
+use a direct drive link and keep the tab visible. A hidden tab, a paused start
+or a manual frame step is flagged in the [breakdown](validation/startup-2026-12-13/README.md).
+
+You can hide the live frame statistics while warming up.
 For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
 The device can refuse the request, especially on low battery. Locking the
 screen or switching apps interrupts the sample.
@@ -642,12 +678,26 @@ screen or switching apps interrupts the sample.
    only the last completed run of each length in memory. A cancelled or
    interrupted attempt leaves the last successful sample intact.
 
-The export (`openstreetdrive-timing/1`) includes the notes you entered, browser
-identification, viewport, pixel ratio and the starting map, driver, seed, traffic
-and adaptive-resolution setting. Each run's `timing` field contains the same
-readout as the console method below, including the actual drawing buffer and
-quality. Review the notes before sharing. Nothing is uploaded. Measure cold
-startup separately on the device.
+The export (`openstreetdrive-timing/1`) contains a `startup` record and a `runs`
+array, empty until a timed drive finishes. Each includes the browser, viewport,
+pixel ratio, neighbourhood, driver, seed, traffic and adaptive-resolution setting.
+Startup takes the notes at export. Each timed drive keeps the notes entered at
+its start and the same `timing` readout as the console method below. Review the
+notes before sharing. Nothing is uploaded.
+
+`window.__jev.view.frameStats.startup` holds the startup record without notes.
+In its `timing` field, `phases_ms` adds up to `first_frame_ms`. The earlier
+`controls_ready_ms` marks the point when the app has wired the controls and
+is about to request the first frame. The shader phase measures the wait for
+scene precompilation. Even when `precompile_completed` is true, the first draw
+can add more programs to Three's cache. Compare `programs_before_draw` with
+`programs_after_draw`.
+
+`buffers` measures WebGL buffer calls during that draw. `upload_bytes` counts
+source data, including repeated writes. Buffer allocations without source data
+have a separate `allocation_only_bytes` count. Texture uploads are unmeasured.
+`cpu_ms` measures time inside those calls, already included in `frame_render`.
+The trace adds some overhead and returns `null` if the browser prevents it.
 
 #### Timing from the console
 

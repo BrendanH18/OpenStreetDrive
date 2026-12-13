@@ -261,6 +261,11 @@ well as in red.
 individually on both render paths. Trees change by distance. Each transition has separate
 inward and outward limits so small camera movements do not repeatedly switch the geometry.
 
+With multi-draw, [parked cars and trees](../render-performance.md#the-first-view-of-kitsilano)
+share material batches across the map centre. The renderer still tests each car and tree
+against each camera. On both rendering paths, a shadow camera can skip an entire block
+of distant scenery when it sees only the gaps between buildings.
+
 `__jev.view.setDetailScale(2)` doubles every transition distance on either rendering
 path. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
 lists the controller count (`chunks`) and logical instances per level (`levels`). The
@@ -310,9 +315,15 @@ parallax at no geometry cost. After dark, rooms light up one by one as night dee
 is seeded in world space by each wall and bay, so neighbours never share it. A few windows flicker with a
 television, and shop windows stay lit.
 
+The [commercial street views](../validation/storefronts-2026-12-13/README.md) show how
+shops fit the local street. Kitsilano has low shop rows beyond the surveyed buildings.
+In Toronto, several windows can share a canopy and a projecting sign. In Calgary,
+market stalls keep open sites visible from the road. The names and window displays
+are fictional. These details affect the view only.
+
 Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
-have a cornice, or a slim coping on a curtain wall. Shop fronts that face a street get awnings,
-one over each ground-floor shop window. Pitched roofs have a ridge cap. Soffits, fascias with
+have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
+an awning over each ground-floor window. Pitched roofs have a ridge cap. Soffits, fascias with
 gutters and a downspout finish their eaves. Sign faces are retroreflective and shine back in
 their own colours at night; Montréal and Québec City stop signs read ARRÊT. Skyline silhouettes
 outside the map merge into one mesh per material and light their windows at night. Behind
@@ -342,6 +353,10 @@ reduce DOM work while physics and pilot decisions keep their existing cadence.
 High is the default. URL options also work, for example
 [Victoria in rain at night](http://localhost:8322/?map=victoria&weather=rain&time=night&quality=high).
 Time accepts presets or a clock value such as `?time=17:45`.
+
+For a local performance report, add `?stats=1` and open **Settings → World → Drive timing**.
+Expand [Startup](../validation/startup-2026-12-13/README.md) to compare loading the streets,
+building the scene and submitting the first frame. Save the report before leaving the page.
 
 Measured GPU work fell in the recorded rendering comparisons, but the high preset also uses
 fewer pixels and effects than the earlier version. Those measurements do not establish a

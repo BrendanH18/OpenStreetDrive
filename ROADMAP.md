@@ -37,19 +37,24 @@ The independent [viewer check](docs/validation/graphics-2026-12-12/recognition/R
 is still open. New viewers need to identify the crossing, the braking car and the
 other road users without driving prompts.
 
-In the [matched profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
-submitted 62% fewer triangles in rain and 75% fewer in snow. The dry pedestrian view
-peaked at 249 draw calls. At the driving start, Low and High both exceeded 300 calls
-and submitted about the same geometry. CPU time varied widely between software runs,
-and the extra draws in rain could cost time on a phone.
+The [commercial street review](docs/validation/storefronts-2026-12-13/README.md) returns
+to three of those views. Look for the shops beyond the survey on West Broadway, signs
+and window displays on Spadina, and market stalls on 11 Avenue SW in Calgary.
+
+In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
+submitted 62% fewer triangles in rain and 75% fewer in snow. The
+[Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) now groups parked
+cars and trees across the map centre. Each camera can skip empty areas in the distant
+scenery. In the dry multi-draw test, Low peaked at 271 calls and High at 287.
+The first 40 metres retain the same detail.
 
 The next decision is how to tune Low and High on real devices. With `?stats=1`,
 [Settings → World → Drive timing](docs/render-performance.md#timing-on-the-device)
-can save one-minute and ten-minute samples directly on the device.
-Measure cold startup separately. Check WebKit on the Mac
-and a sustained drive on a physical phone before revising the quality defaults or the
-6–10 week estimate. The software renderer can count triangles and draws but cannot
-establish a hardware frame rate.
+can save [startup](docs/validation/startup-2026-12-13/README.md) before the drive begins,
+then add one-minute and ten-minute samples on the same device. Compare cold starts and
+sustained driving in WebKit on the Mac and on a physical phone before revising the
+quality defaults or the 6–10 week estimate. Software rendering cannot establish a
+hardware frame rate.
 
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
 documents visual quality, performance, accessibility, replay and public demo results.
