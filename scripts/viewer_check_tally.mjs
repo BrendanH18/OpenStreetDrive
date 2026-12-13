@@ -56,7 +56,8 @@ function main(argv) {
   }
   const key = readJson(options.key || KEY, { maxBytes: 4 * MAX_BYTES });
   const result = tally(files, key);
-  process.stdout.write(tallyMarkdown(result.tally));
+  // (with --json - the tables go to standard error, so standard output is only the JSON)
+  (options.json === "-" ? process.stderr : process.stdout).write(tallyMarkdown(result.tally));
   if (options.json === "-") console.log(JSON.stringify(result, null, 2));
   else if (options.json) writeArtifact(options.json, `${JSON.stringify(result, null, 2)}\n`);
 }

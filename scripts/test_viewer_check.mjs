@@ -392,6 +392,15 @@ test("the tally counts complete responses per moment and lists the files it left
   assert.match(markdown, /\| West 8th crossing \| 2\/2 \| 1 \| 1 \| 0 \| 0 \|/);
   assert.match(markdown, /\| The door zone \| door \| 2\/2 \| 2\/2 \|/);
   assert.match(markdown, /Left out half:/);
+  // A clip that could not play is left out of the counts; a damaged pair is a problem, not a crash.
+  const failed = answered();
+  failed.clips.H.playback = "error";
+  const unplayed = tabulate([first, scoreExport(buildExport(failed), key)]);
+  assert.equal(unplayed.unplayed_clips, 1);
+  assert.deepEqual(unplayed.moments.crossing.cues.revised.person, { hits: 1, total: 1 });
+  assert.match(tallyMarkdown(unplayed), /Left out 1 clip answers/);
+  const damaged = { ...buildExport(answered()), pairs: [{ clips: "A" }] };
+  assert.ok(scoreExport(damaged, key).problems.length > 0);
 });
 
 test("the tally script reads files, counts a response downloaded twice once, and explains its usage", () => {
@@ -419,6 +428,11 @@ test("the tally script reads files, counts a response downloaded twice once, and
     });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /^2 of 2 responses complete\./);
+    const json = spawnSync(process.execPath, ["--experimental-default-type=module", script, one, "--json", "-"], {
+      encoding: "utf8",
+    });
+    assert.equal(JSON.parse(json.stdout).tally.valid, 1, "--json - writes only JSON to standard output");
+    assert.match(json.stderr, /^1 of 1 responses complete\./);
     const help = spawnSync(process.execPath, ["--experimental-default-type=module", script, "--help"], {
       encoding: "utf8",
     });

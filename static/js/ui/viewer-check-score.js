@@ -99,13 +99,13 @@ export function scoreExport(data, key) {
   const result = { response_id: data?.response_id || "", problems, pairs: [], clips: [], pairs_correct: 0 };
   if (problems.length && !Array.isArray(data?.clips)) return result;
   for (const pair of Array.isArray(data?.pairs) ? data.pairs : []) {
-    const entries = (pair?.clips || []).map((letter) => clipEntry(key, letter));
+    const entries = (Array.isArray(pair?.clips) ? pair.clips : []).map((letter) => clipEntry(key, letter));
     const correct = entries.length === 2 && entries.every(Boolean) && entries[0].drive === entries[1].drive;
     const chosen = clipEntry(key, pair?.easier);
     const preferred = chosen ? REVISION_LABELS[chosen.revision] || chosen.revision : pair?.easier || "";
     if (correct) result.pairs_correct++;
     result.pairs.push({
-      clips: pair?.clips || [],
+      clips: Array.isArray(pair?.clips) ? pair.clips : [],
       drive: correct ? entries[0].drive : null,
       correct,
       preferred,
@@ -125,6 +125,7 @@ export function scoreExport(data, key) {
       clip: answer.clip,
       drive: entry.drive,
       revision: REVISION_LABELS[entry.revision] || entry.revision,
+      played: answer.playback !== "error",
       cues,
       unclear: Array.isArray(answer.unclear) ? answer.unclear.length : 0,
       blank: FIELDS.every((field) => !String(answer[field] || "").trim()),
@@ -157,6 +158,7 @@ export function tabulate(scores) {
     };
   const unclear = { original: count(), revised: count() };
   const timeErrors = [];
+  let unplayed = 0;
   for (const score of valid) {
     for (const event of EVENTS) {
       const moment = moments[event.drive];
@@ -167,6 +169,11 @@ export function tabulate(scores) {
       if (pair.preferred in moment.preferred) moment.preferred[pair.preferred]++;
     }
     for (const clip of score.clips) {
+      // (a clip that could not play is left out of the cue, unclear and time counts)
+      if (clip.played === false) {
+        unplayed++;
+        continue;
+      }
       const moment = moments[clip.drive];
       if (!moment) continue;
       const cues = tallyOf(moment.cues, clip.revision, () => ({}));
@@ -189,6 +196,7 @@ export function tabulate(scores) {
       .filter((score) => score.problems.length)
       .map((score) => ({ response_id: score.response_id, problems: score.problems })),
     moments,
+    unplayed_clips: unplayed,
     unclear,
     brake_time: {
       answers: timeErrors.length,
@@ -229,6 +237,8 @@ export function tallyMarkdown(tally) {
       : "No brake-light time was given at the crossing.",
     "Cues are keyword matches in the free-text answers. Read the answers before drawing conclusions.",
   );
+  if (tally.unplayed_clips)
+    lines.push(`Left out ${tally.unplayed_clips} clip answers whose clip could not play in the viewer's browser.`);
   for (const rejected of tally.rejected)
     lines.push(`Left out ${rejected.response_id || "a response"}: ${rejected.problems.join(" ")}`);
   return `${lines.join("\n")}\n`;
