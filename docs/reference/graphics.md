@@ -393,6 +393,15 @@ conductors and a telephone cable that sag between them (one set of lines for the
 arterials mailboxes, litter bins, bike racks, planters, newspaper boxes and, along parking lanes,
 pay stations. Each signalled junction has its steel controller cabinet at a corner, about one
 residential block in ten a little free library, and small parties of crows sit on some of the wires.
+
+One spacing rule (`fixture-spacing.js`) keeps the roadside fixtures apart. Street lamps, wire poles
+and park lanterns each claim 2.5 m of curb on either side, so two of them stand at least 5 m apart.
+The street lamps come from `map/scenery.js`. The simulation reads them as obstacles and for the
+high-beam check, so they never move. A wire pole or lantern whose claim overlaps another shifts along
+the curb by up to 6 m, or is left out. A manhole lid keeps clear of lane lines, gutters and other
+carriageways' raised curbs. On divided roads, it tries the other lanes before it is left out. The
+[fixture-spacing notes](../validation/street-follow-ups-2026-12-13/fixture-spacing/README.md) count
+the changes on every map.
 Bridges and overpasses from the bridges layer (`bridges.js`) get concrete parapets
 with steel railings along the outer edges of their sidewalks (left out where a road passes under the
 deck, since the world is flat) and steel expansion joints across both ends of the deck.

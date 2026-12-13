@@ -1,0 +1,1019 @@
+{
+ "base": "b3546c24",
+ "browser": "Google Chrome 151.0.7922.108 SwiftShader",
+ "viewport": [
+  864,
+  540
+ ],
+ "device_scale": 1,
+ "drive": "manual",
+ "seed": 1,
+ "traffic": 0,
+ "time": "afternoon",
+ "t": 0,
+ "views": {
+  "edmonton": {
+   "pose": {
+    "name": "Tommy Banks Way NW",
+    "street_class": "residential",
+    "edge": "e292",
+    "idx": 0,
+    "station": 62,
+    "x": 353.7496100931913,
+    "y": 580.0766831849489,
+    "psi": 1.666432204407876,
+    "eye": [
+     354.5135313714892,
+     3.096446022740975,
+     -572.1132401933427
+    ],
+    "orientation": [
+     -0.061957394317907005,
+     0.04770767427439804,
+     0.002964935063960232,
+     0.996933532520965
+    ],
+    "fov": 58
+   },
+   "potholes_in_view": [],
+   "frames": {
+    "high/dry/before": {
+     "draw_calls": 197,
+     "triangles": 699486,
+     "passes": {
+      "shadow": {
+       "draws": 85,
+       "triangles": 282474
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 96,
+       "triangles": 416996
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true,
+     "image": "edmonton-before.jpg"
+    },
+    "high/dry/after": {
+     "draw_calls": 197,
+     "triangles": 699486,
+     "passes": {
+      "shadow": {
+       "draws": 85,
+       "triangles": 282474
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 96,
+       "triangles": 416996
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true,
+     "image": "edmonton-after.jpg"
+    },
+    "high/rain/before": {
+     "draw_calls": 300,
+     "triangles": 1099966,
+     "passes": {
+      "shadow": {
+       "draws": 101,
+       "triangles": 319190
+      },
+      "reflection": {
+       "draws": 81,
+       "triangles": 337380
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 102,
+       "triangles": 443380
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "high/rain/after": {
+     "draw_calls": 300,
+     "triangles": 1099966,
+     "passes": {
+      "shadow": {
+       "draws": 101,
+       "triangles": 319190
+      },
+      "reflection": {
+       "draws": 81,
+       "triangles": 337380
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 102,
+       "triangles": 443380
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/dry/before": {
+     "draw_calls": 181,
+     "triangles": 699470,
+     "passes": {
+      "shadow": {
+       "draws": 85,
+       "triangles": 282474
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 96,
+       "triangles": 416996
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/dry/after": {
+     "draw_calls": 181,
+     "triangles": 699470,
+     "passes": {
+      "shadow": {
+       "draws": 85,
+       "triangles": 282474
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 96,
+       "triangles": 416996
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/rain/before": {
+     "draw_calls": 203,
+     "triangles": 756370,
+     "passes": {
+      "shadow": {
+       "draws": 101,
+       "triangles": 319190
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 102,
+       "triangles": 437180
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/rain/after": {
+     "draw_calls": 203,
+     "triangles": 756370,
+     "passes": {
+      "shadow": {
+       "draws": 101,
+       "triangles": 319190
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 102,
+       "triangles": 437180
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      354.5135313714892,
+      3.096446022740975,
+      -572.1132401933427
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    }
+   }
+  },
+  "saskatoon": {
+   "pose": {
+    "name": "Broadway Avenue",
+    "street_class": "secondary",
+    "edge": "e12",
+    "idx": 0,
+    "station": 178,
+    "x": 91.13912756399233,
+    "y": -204.39492607568988,
+    "psi": 2.210306714850754,
+    "eye": [
+     95.91354879707133,
+     3.1,
+     210.8140305217263
+    ],
+    "orientation": [
+     -0.05898784361279345,
+     0.31372675399724104,
+     0.019531921284881237,
+     0.947477948125015
+    ],
+    "fov": 58
+   },
+   "potholes_in_view": [
+    {
+     "id": "ph41",
+     "edge": "e12",
+     "lane": 0,
+     "offset": 0.67,
+     "ahead": -13.2,
+     "left": -0.7
+    },
+    {
+     "id": "ph46",
+     "edge": "e12",
+     "lane": 1,
+     "offset": -0.24,
+     "ahead": 1.9,
+     "left": -3.3
+    },
+    {
+     "id": "ph47",
+     "edge": "e12",
+     "lane": 1,
+     "offset": -0.1,
+     "ahead": 33.3,
+     "left": -3.4
+    },
+    {
+     "id": "ph272",
+     "edge": "e304",
+     "lane": 0,
+     "offset": -0.93,
+     "ahead": -0.6,
+     "left": 2.3
+    },
+    {
+     "id": "ph278",
+     "edge": "e304",
+     "lane": 1,
+     "offset": 0.7,
+     "ahead": -1.4,
+     "left": 7.5
+    }
+   ],
+   "frames": {
+    "high/dry/before": {
+     "draw_calls": 425,
+     "triangles": 1969262,
+     "passes": {
+      "shadow": {
+       "draws": 67,
+       "triangles": 354121
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 342,
+       "triangles": 1615125
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true,
+     "image": "saskatoon-before.jpg"
+    },
+    "high/dry/after": {
+     "draw_calls": 425,
+     "triangles": 1969262,
+     "passes": {
+      "shadow": {
+       "draws": 67,
+       "triangles": 354121
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 342,
+       "triangles": 1615125
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true,
+     "image": "saskatoon-after.jpg"
+    },
+    "high/rain/before": {
+     "draw_calls": 608,
+     "triangles": 2705810,
+     "passes": {
+      "shadow": {
+       "draws": 76,
+       "triangles": 418852
+      },
+      "reflection": {
+       "draws": 166,
+       "triangles": 640689
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 350,
+       "triangles": 1646253
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "high/rain/after": {
+     "draw_calls": 608,
+     "triangles": 2705810,
+     "passes": {
+      "shadow": {
+       "draws": 76,
+       "triangles": 418852
+      },
+      "reflection": {
+       "draws": 166,
+       "triangles": 640689
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 350,
+       "triangles": 1646253
+      },
+      "post": {
+       "draws": 16,
+       "triangles": 16
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/dry/before": {
+     "draw_calls": 409,
+     "triangles": 1969246,
+     "passes": {
+      "shadow": {
+       "draws": 67,
+       "triangles": 354121
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 342,
+       "triangles": 1615125
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/dry/after": {
+     "draw_calls": 409,
+     "triangles": 1969246,
+     "passes": {
+      "shadow": {
+       "draws": 67,
+       "triangles": 354121
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 342,
+       "triangles": 1615125
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/rain/before": {
+     "draw_calls": 426,
+     "triangles": 2058905,
+     "passes": {
+      "shadow": {
+       "draws": 76,
+       "triangles": 418852
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 350,
+       "triangles": 1640053
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    },
+    "low/rain/after": {
+     "draw_calls": 426,
+     "triangles": 2058905,
+     "passes": {
+      "shadow": {
+       "draws": 76,
+       "triangles": 418852
+      },
+      "reflection": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "prepass": {
+       "draws": 0,
+       "triangles": 0
+      },
+      "main": {
+       "draws": 350,
+       "triangles": 1640053
+      },
+      "post": {
+       "draws": 0,
+       "triangles": 0
+      }
+     },
+     "cascade_mask": 7,
+     "eye": [
+      95.91354879707133,
+      3.1,
+      210.8140305217263
+     ],
+     "errors": [],
+     "gl": 0,
+     "multi_draw": true
+    }
+   }
+  }
+ },
+ "kitsilano_start_profile": {
+  "method": "scripts/render_profile.py, spawn pose, 8 frames after 1 warm-up, 1440x900",
+  "cases": {
+   "high/dry/before": {
+    "draw_calls_mean": 254.75,
+    "draw_calls_max": null,
+    "triangles_mean": 2224088.5
+   },
+   "high/dry/after": {
+    "draw_calls_mean": 254.75,
+    "draw_calls_max": null,
+    "triangles_mean": 2223873.5
+   },
+   "low/dry/before": {
+    "draw_calls_mean": 238.75,
+    "draw_calls_max": null,
+    "triangles_mean": 2224112.5
+   },
+   "low/dry/after": {
+    "draw_calls_mean": 238.75,
+    "draw_calls_max": null,
+    "triangles_mean": 2223897.5
+   },
+   "high/rain/before": {
+    "draw_calls_mean": 402.75,
+    "draw_calls_max": null,
+    "triangles_mean": 3055072.5
+   },
+   "high/rain/after": {
+    "draw_calls_mean": 402.75,
+    "draw_calls_max": null,
+    "triangles_mean": 3054857.5
+   },
+   "low/rain/before": {
+    "draw_calls_mean": 262.75,
+    "draw_calls_max": null,
+    "triangles_mean": 2310866.5
+   },
+   "low/rain/after": {
+    "draw_calls_mean": 262.75,
+    "draw_calls_max": null,
+    "triangles_mean": 2310651.5
+   }
+  }
+ },
+ "maps": {
+  "kitsilano": {
+   "report": {
+    "moved": {
+     "pole": 106
+    },
+    "dropped": {
+     "pole": 2
+    }
+   },
+   "items_before": 967,
+   "items_after": 965,
+   "poles_before": 472,
+   "poles_after": 470,
+   "lids_before": 354,
+   "lids_after": 354,
+   "lanterns": 21,
+   "knock_on": {
+    "left_out": [
+     "library"
+    ],
+    "added": [
+     "library"
+    ]
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "mount_pleasant": {
+   "report": {
+    "moved": {
+     "pole": 119
+    },
+    "dropped": {
+     "pole": 3
+    }
+   },
+   "items_before": 814,
+   "items_after": 812,
+   "poles_before": 350,
+   "poles_after": 347,
+   "lids_before": 282,
+   "lids_after": 282,
+   "lanterns": 13,
+   "knock_on": {
+    "left_out": [],
+    "added": [
+     "library"
+    ]
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "victoria": {
+   "report": {
+    "moved": {
+     "pole": 25
+    },
+    "dropped": {
+     "cover": 1
+    }
+   },
+   "items_before": 974,
+   "items_after": 974,
+   "poles_before": 140,
+   "poles_after": 140,
+   "lids_before": 270,
+   "lids_after": 269,
+   "lanterns": 23,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": [
+    [
+     "lamp_post:e293:19.14232595190406",
+     "lamp_post:e326:20.416928098723293",
+     2.81
+    ],
+    [
+     "lamp_post:e502:18.42838369999081",
+     "lamp_post:e533:16.558384078741074",
+     1.97
+    ]
+   ]
+  },
+  "toronto": {
+   "report": {
+    "moved": {
+     "pole": 50
+    },
+    "dropped": {
+     "pole": 2
+    }
+   },
+   "items_before": 714,
+   "items_after": 712,
+   "poles_before": 281,
+   "poles_after": 279,
+   "lids_before": 255,
+   "lids_after": 255,
+   "lanterns": 6,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "montreal": {
+   "report": {
+    "moved": {
+     "pole": 49
+    },
+    "dropped": {}
+   },
+   "items_before": 909,
+   "items_after": 909,
+   "poles_before": 360,
+   "poles_after": 360,
+   "lids_before": 308,
+   "lids_after": 308,
+   "lanterns": 98,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "calgary": {
+   "report": {
+    "moved": {
+     "pole": 68,
+     "cover": 1
+    },
+    "dropped": {
+     "pole": 1
+    }
+   },
+   "items_before": 996,
+   "items_after": 995,
+   "poles_before": 305,
+   "poles_after": 304,
+   "lids_before": 330,
+   "lids_after": 330,
+   "lanterns": 15,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "ottawa": {
+   "report": {
+    "moved": {
+     "pole": 75,
+     "cover": 1
+    },
+    "dropped": {
+     "pole": 1
+    }
+   },
+   "items_before": 1477,
+   "items_after": 1476,
+   "poles_before": 451,
+   "poles_after": 450,
+   "lids_before": 444,
+   "lids_after": 444,
+   "lanterns": 115,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "quebec_city": {
+   "report": {
+    "moved": {
+     "pole": 120
+    },
+    "dropped": {
+     "pole": 3
+    }
+   },
+   "items_before": 1283,
+   "items_after": 1280,
+   "poles_before": 527,
+   "poles_after": 524,
+   "lids_before": 473,
+   "lids_after": 473,
+   "lanterns": 27,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "halifax": {
+   "report": {
+    "moved": {
+     "pole": 35,
+     "cover": 1
+    },
+    "dropped": {
+     "pole": 1
+    }
+   },
+   "items_before": 1021,
+   "items_after": 1020,
+   "poles_before": 214,
+   "poles_after": 213,
+   "lids_before": 331,
+   "lids_after": 331,
+   "lanterns": 127,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "winnipeg": {
+   "report": {
+    "moved": {
+     "pole": 40
+    },
+    "dropped": {}
+   },
+   "items_before": 1133,
+   "items_after": 1133,
+   "poles_before": 148,
+   "poles_after": 148,
+   "lids_before": 365,
+   "lids_after": 365,
+   "lanterns": 50,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": [
+    [
+     "lamp_post:e55:17.070067318342627",
+     "lamp_post:e516:17.985982120223344",
+     1.52
+    ],
+    [
+     "lamp_post:e55:55.07006731834262",
+     "lamp_post:e514:19.294525393471122",
+     1.13
+    ]
+   ]
+  },
+  "edmonton": {
+   "report": {
+    "moved": {
+     "pole": 86
+    },
+    "dropped": {}
+   },
+   "items_before": 787,
+   "items_after": 786,
+   "poles_before": 412,
+   "poles_after": 412,
+   "lids_before": 334,
+   "lids_after": 334,
+   "lanterns": 15,
+   "knock_on": {
+    "left_out": [
+     "hydrant"
+    ],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": []
+  },
+  "saskatoon": {
+   "report": {
+    "moved": {
+     "pole": 74,
+     "cover": 4,
+     "lantern": 1
+    },
+    "dropped": {}
+   },
+   "items_before": 1091,
+   "items_after": 1091,
+   "poles_before": 365,
+   "poles_after": 365,
+   "lids_before": 414,
+   "lids_after": 414,
+   "lanterns": 77,
+   "knock_on": {
+    "left_out": [],
+    "added": []
+   },
+   "sim_lamp_pairs_under_5m": [
+    [
+     "lamp_post:e196:41.23117649126798",
+     "lamp_post:e211:18.354914755932988",
+     2.88
+    ]
+   ]
+  }
+ }
+}

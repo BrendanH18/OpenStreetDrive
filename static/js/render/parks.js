@@ -13,6 +13,7 @@ import * as THREE from "three";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
 import { sceneryFor } from "../map/scenery.js";
 import { FootprintIndex } from "./buildings.js";
+import { curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
 import { GeoBuilder, RibbonPath, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { concreteTexture, grassTexture, withMacroVariation } from "./textures.js";
@@ -320,10 +321,13 @@ export function parkPaths(map, parks = parkAreas(map), water = waterBodies(map))
   return paths;
 }
 
-// Lamps along each path every PATH_LAMP_M, on alternate sides, at the edge of the gravel.
+// Lamps along each path every PATH_LAMP_M, on alternate sides, at the edge of the gravel. Each
+// keeps the spacing rule's claim (fixture-spacing.js) clear of the street lamps and of the other
+// lanterns, shifting along its path, else it is left out; `report` counts those.
 export const PATH_LAMP_M = 32;
-export function pathLamps(map, paths = parkPaths(map)) {
+export function pathLamps(map, paths = parkPaths(map), report = null) {
   const clear = clearance(map);
+  const spacing = curbSpacing(map);
   const out = [];
   for (const path of paths) {
     const [p, q] = path.pts;
@@ -331,9 +335,19 @@ export function pathLamps(map, paths = parkPaths(map)) {
     for (let k = 0, s = PATH_LAMP_M / 2; s < len; s += PATH_LAMP_M, k++) {
       const side = k % 2 ? 1 : -1,
         off = PATH_M / 2 + 0.35;
-      const x = p[0] + path.ux * s + path.uy * off * side,
-        y = p[1] + path.uy * s - path.ux * off * side;
-      if (clear(x, y, 0.5)) out.push({ x, y });
+      const spot = (t) => [p[0] + path.ux * t + path.uy * off * side, p[1] + path.uy * t - path.ux * off * side];
+      if (!clear(...spot(s), 0.5)) continue;
+      const t = curbShifts("lantern")
+        .map((ds) => s + ds)
+        .find((t) => t >= 0 && t <= len && clear(...spot(t), 0.5) && spacing.clear(...spot(t)));
+      if (t === undefined) {
+        tally(report, "dropped", "lantern");
+        continue;
+      }
+      if (t !== s) tally(report, "moved", "lantern");
+      const [x, y] = spot(t);
+      spacing.claim(x, y);
+      out.push({ x, y });
     }
   }
   return out;
