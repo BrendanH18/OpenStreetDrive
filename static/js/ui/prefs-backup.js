@@ -77,7 +77,7 @@ export function parseBackup(text) {
     return fail("The file is not JSON.");
   }
   if (data?.kind !== BACKUP_KIND || data.preferences === null || typeof data.preferences !== "object")
-    return fail("The file is not a Jev FSD settings backup.");
+    return fail("Choose an OpenStreetDrive settings backup.");
   if (!(data.version <= BACKUP_VERSION)) return fail("The backup was made by a newer version of the app.");
   const preferences = {};
   let skipped = 0;

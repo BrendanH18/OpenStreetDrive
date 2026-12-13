@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agent arena · Jev Drive Lab</title>
+  <title>Agent arena · OpenStreetDrive</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/arena.css">
   <link rel="stylesheet" href="/css/a11y.css">
@@ -11,10 +11,9 @@
   <a id="skip-evaluation" class="skip-link" href="#evaluation-controls">Skip to evaluation controls</a>
   <a id="skip-arena-results" class="skip-link" href="#arena-results-section">Skip to evaluation results</a>
   <main>
-    <header><a class="brand" href="/">JEV / DRIVE LAB</a><nav id="arena-navigation" class="arena-nav" aria-label="Arena navigation"><a href="/results">Results</a><a href="https://github.com/BrendanH18/OpenStreetDrive" target="_blank" rel="noopener">GitHub ↗</a></nav></header>
-    <p class="eyebrow">REPEATABLE STREETS / MEASURABLE DECISIONS</p>
-    <h1>Bring your own driver.</h1>
-    <p class="intro">Choose challenges or road tests. Shared physics, sensing and safety checks. Save a run, compare drivers and inspect the decisions around each incident.</p>
+    <header><a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="">OpenStreetDrive</a><nav id="arena-navigation" class="arena-nav" aria-label="Arena navigation"><a href="/results">Results</a><a href="https://github.com/BrendanH18/OpenStreetDrive" target="_blank" rel="noopener">GitHub ↗</a></nav></header>
+    <h1>Agent arena</h1>
+    <p class="intro">Give drivers the same challenges or road tests. Compare their scores, save a run and inspect the decisions that led to each incident.</p>
     <section id="evaluation-controls" class="arena-controls panel" aria-label="Evaluation controls" tabindex="-1">
       <fieldset><legend>Agents to compare</legend><div id="agents"></div><p id="llm-status" class="llm-status" role="status"></p></fieldset>
       <label>Decision clock <select id="arena-mode" aria-describedby="arena-mode-help"><option value="lockstep">Lockstep · compare choices</option><option value="realtime">Realtime · include latency</option></select></label>

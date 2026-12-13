@@ -51,7 +51,11 @@ export function startupHint(error, location = globalThis.location, online = glob
   if (/unknown challenge/.test(message)) {
     // (the page without a query opens on the drive lab)
     const home = new URL(location?.href ?? "http://localhost/").pathname;
-    return { text: "The drive lab lists every challenge.", href: home, label: "Open the drive lab" };
+    return {
+      text: "In Drive Lab, choose “Can you beat the AI?” to browse challenges.",
+      href: home,
+      label: "Open Drive Lab",
+    };
   }
   return null;
 }

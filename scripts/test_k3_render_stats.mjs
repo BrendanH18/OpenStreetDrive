@@ -248,6 +248,21 @@ test("a stalled animation loop releases the timed readout", async (t) => {
   assert.equal((await fresh).intervals, 1);
 });
 
+test("a cancelled timing run releases the readout without affecting the next sample", async () => {
+  const { frame, step } = timedReadout();
+  const controller = new AbortController();
+  const run = frame.measureDrive(600, { signal: controller.signal });
+  step(20);
+  controller.abort();
+  await assert.rejects(run, /cancelled/);
+  await assert.rejects(frame.measureDrive(60, { signal: controller.signal }), /cancelled/);
+  const next = frame.measureDrive(0.1);
+  step(10);
+  step(100);
+  assert.equal((await next).intervals, 1);
+  frame.dispose();
+});
+
 test("a tab switch, context loss, backwards clock or paused simulation interrupts a hardware sample", async () => {
   const { frame, step, canvas, page } = timedReadout();
   await assert.rejects(frame.measureDrive(0), /positive duration/);

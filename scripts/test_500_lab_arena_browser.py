@@ -14,15 +14,32 @@ import sys
 from urllib.parse import parse_qs
 
 from playwright.sync_api import expect, sync_playwright
+from browser_driving_view import MANUAL_FRAMES
 from k3_leaderboard_demo_browser import check_k3_results
 from practice_goals_browser import check_practice_goals
 
 TIMEOUT_MS = 180_000
 
 
+def check_page_header(page):
+    original = page.viewport_size
+    header = page.locator("main > header")
+    home = header.get_by_role("link", name="OpenStreetDrive")
+    expect(home).to_have_attribute("href", "/")
+    assert home.locator("img").evaluate("async img => { await img.decode(); return img.naturalWidth > 0; }")
+    for width in (320, 390):
+        page.set_viewport_size({"width": width, "height": 568})
+        assert header.evaluate("""header => document.body.scrollWidth <= innerWidth && [...header.querySelectorAll('a')].every(link => {
+          const rect = link.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+        })"""), (page.url, width)
+    page.set_viewport_size(original)
+
+
 def check_arena(page, url, errors):
     page.goto(url + "/arena")
     expect(page.locator("#arena-status")).to_contain_text("Ready", timeout=TIMEOUT_MS)
+    check_page_header(page)
     # Map subsets are named for the place, not the map's file key.
     labels = page.locator("#arena-subset option").all_text_contents()
     assert any(label.startswith("Ottawa") and label.endswith("challenges") for label in labels), labels
@@ -45,7 +62,7 @@ def check_arena(page, url, errors):
     page.wait_for_function("document.title.includes('/2 · ')", timeout=TIMEOUT_MS)
     expect(page.locator("#arena-status")).to_contain_text("Complete", timeout=TIMEOUT_MS)
     # (the status says Complete before the run is saved; the title returns once it is)
-    expect(page).to_have_title("Agent arena · Jev Drive Lab")
+    expect(page).to_have_title("Agent arena · OpenStreetDrive")
     expect(page.locator("#arena-progress")).to_be_hidden()
     expect(page.locator("#arena-results tr")).to_have_count(2)
     # Sorting and filtering write the page address; a reload restores them.
@@ -227,6 +244,7 @@ def check_backup_preview(page):
     }""",
         [saved, road],
     )
+    page.get_by_role("tab", name="Practice").click()
     input_file = page.get_by_label("Import practice progress JSON")
     panel = page.get_by_role("region", name="Preview progress restore")
     status = page.locator(".practice-backup-status")
@@ -324,6 +342,7 @@ def check_progress_locks(page, url):
           JSON.parse(localStorage.getItem('jev-fsd-drives-v1'))[0].practice.saved &&
           JSON.parse(localStorage.getItem('jev-fsd-practice-v1')).flagger.attempts === 1""")
         page.evaluate("""() => { window.__jev.driveReport.dialog.close(); window.__jev.lab.challenges(); }""")
+        page.get_by_role("tab", name="Practice").click()
         file = {"format": "jev-practice-backup/1", "practice": {}, "road_tests": {}}
         page.get_by_label("Import practice progress JSON").set_input_files(
             {"name": "empty.json", "mimeType": "application/json", "buffer": json.dumps(file).encode()}
@@ -397,6 +416,9 @@ def check_progress_locks(page, url):
 
 
 def check_finish_before_navigation(page, url):
+    # Navigation and the progress lock need no rendered frames. This also
+    # keeps the tab opened by Ctrl-click from running a second WebGL loop.
+    page.context.add_init_script(MANUAL_FRAMES)
     other = page.context.new_page()
     other.goto(url + "/favicon.svg")
     try:
@@ -404,8 +426,13 @@ def check_finish_before_navigation(page, url):
             ("flagger", "jev-fsd-practice-v1", "map=kitsilano"),
             ("road-test-toronto", "jev-fsd-road-tests-v1", "challenge=door-zone"),
             ("door-zone", "jev-fsd-practice-v1", "challenge=flagger"),
+            ("school-bus", "jev-fsd-practice-v1", "showcase=crossing"),
         ):
-            page.goto(url + f"/?challenge={challenge}&drive=manual&quality=low", wait_until="domcontentloaded")
+            page.goto(
+                url + f"/?challenge={challenge}&drive=manual&quality=low",
+                wait_until="domcontentloaded",
+                timeout=TIMEOUT_MS,
+            )
             page.wait_for_function("!!window.__jev?.lab", timeout=TIMEOUT_MS)
             page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
             original = page.url
@@ -423,6 +450,9 @@ def check_finish_before_navigation(page, url):
             if challenge == "flagger":
                 page.locator("#explore-world").click()
                 page.locator('.city-card[data-map="kitsilano"]').click()
+            elif challenge == "school-bus":
+                page.locator("#drive-lab").click()
+                page.get_by_role("link", name="Rain at night on West 8th").press("Enter")
             elif challenge == "door-zone":
                 page.evaluate("""async () => {
                   const { GOAL_KEY, storeGoal } = await import('/js/lab/practice-goals.js');
@@ -431,14 +461,15 @@ def check_finish_before_navigation(page, url):
                 more = page.locator("#trip-more-toggle")
                 if more.get_attribute("aria-expanded") == "false":
                     more.click()
-                page.get_by_role("button", name="Challenges", exact=True).click()
+                page.get_by_role("button", name="Drive library", exact=True).click()
+                page.get_by_role("tab", name="Practice").press("Enter")
                 goal_region = page.get_by_role("region", name="Your practice goal")
                 goal_region.get_by_role("link", name="Practise", exact=False).press("Enter")
             else:
                 more = page.locator("#trip-more-toggle")
                 if more.get_attribute("aria-expanded") == "false":
                     more.click()
-                page.get_by_role("button", name="Challenges", exact=True).click()
+                page.get_by_role("button", name="Drive library", exact=True).click()
                 link = page.locator('a[data-challenge="door-zone"]')
                 page.evaluate(
                     """() => {
@@ -449,7 +480,9 @@ def check_finish_before_navigation(page, url):
                       });
                     }"""
                 )
-                link.click(modifiers=["Control"])
+                with page.context.expect_page() as opened:
+                    link.click(modifiers=["Control"])
+                opened.value.close()
                 link.focus()
                 link.press("Enter")
                 assert page.evaluate("window.linkClicks") == [[True, False], [False, True]]
@@ -482,6 +515,7 @@ def check_results(page, url):
     # (the gallery's replays were sampled from the legacy suite's tapes)
     page.goto(url + "/results?suite=legacy")
     expect(page.locator("#results-status")).to_contain_text("committed", timeout=TIMEOUT_MS)
+    check_page_header(page)
     link = page.locator("#results-open").get_by_role("link", name="Watch the replay").first
     expect(link).to_be_visible()
     link.click()
@@ -546,7 +580,7 @@ def check_k2_arena(page, url, errors):
     expect(page.locator("#arena-plan")).to_have_text("2 drives × 2 agents = 4 attempts · no model calls")
     page.locator("#arena-run").click()
     expect(page.locator("#arena-status")).to_contain_text("Complete", timeout=TIMEOUT_MS)
-    expect(page).to_have_title("Agent arena · Jev Drive Lab")
+    expect(page).to_have_title("Agent arena · OpenStreetDrive")
     expect(page.locator("#arena-status")).to_contain_text("Rules ")
     expect(page.locator("#arena-run-description")).to_contain_text("2 agents (Rules")
     expect(page.locator("#arena-run-description")).to_contain_text("2 drives · lockstep clock · guarded track")
@@ -766,6 +800,7 @@ def check_k2_app(page, url):
     chip.click()
     expect(models).to_have_value("")
     expect(library.locator(".challenge-chip")).to_have_count(0)
+    library.get_by_role("tab", name="Practice").click()
     with page.expect_download() as progress:
         library.get_by_role("button", name="Export CSV").click()
     rows = progress.value.path().read_text(encoding="utf-8-sig").splitlines()
@@ -970,6 +1005,7 @@ def check_k3_app(page, url):
     expect(meter).to_have_attribute("aria-valuetext", re.compile(r"2 of 60"))
     other.close()
     # Reset progress can be undone.
+    library.get_by_role("tab", name="Practice").click()
     library.get_by_role("button", name="Reset progress").click()
     library.locator("button.confirming").click()
     expect(library.locator(".practice-backup-status")).to_contain_text("progress cleared")

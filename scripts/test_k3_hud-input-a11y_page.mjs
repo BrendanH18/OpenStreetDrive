@@ -184,7 +184,7 @@ test("the copied report names the place, the car's position, the driver and the 
     "Page: http://localhost:8322/?map=kitsilano",
     "Browser: TestBrowser/1.0",
   ]);
-  assert.equal(driveReportText({}), "Drive: Jev FSD drive");
+  assert.equal(driveReportText({}), "Drive: OpenStreetDrive");
 });
 
 test("the latency trend draws its points left to right inside its box", () => {

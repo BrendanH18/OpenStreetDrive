@@ -51,7 +51,16 @@ export class Insights {
   }
 
   close() {
+    // Capture focus before hiding either the body or (on phones) the whole
+    // sheet. Some browsers move it to the document as soon as the tab hides.
+    const restoreFocus = this.region?.contains(globalThis.document?.activeElement);
     this.layout.set({ insights: false });
+    if (restoreFocus) {
+      const target = [this.headButton, this.toolbarButton, this.root.querySelector("#compact-menu")].find(
+        (button) => button?.getClientRects().length,
+      );
+      target?.focus({ preventScroll: true });
+    }
   }
 
   // Without a tab, flips the drawer. With one, shows that tab, or closes the drawer when it already shows
@@ -90,9 +99,7 @@ export class Insights {
     const saved = open ? state.insightsTab : "closed";
     if (saved !== this.lastSaved) this.lastSaved = this.saved.write(saved) ? saved : null;
     if (!previous) return;
-    const focus = globalThis.document?.activeElement;
-    if (!open && previous.insights && this.body?.contains(focus)) this.headButton?.focus({ preventScroll: true });
-    else if (open && !previous.insights && this.keyboard)
+    if (open && !previous.insights && this.keyboard)
       this.tabs.find((tab) => tab.dataset.insightsTab === state.insightsTab)?.focus({ preventScroll: true });
     this.keyboard = false;
   }

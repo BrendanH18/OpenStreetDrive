@@ -1,10 +1,14 @@
-# Drive lab
+# Drive Lab
 
-The welcome screen offers a scenic manual drive, a challenge picker, and a free Rules drive.
-The world pauses while the welcome screen is open. You can return through **Drive lab** in
-the trip card (under **More**). The default HUD emphasizes the road, navigation and instruments;
-**Telemetry** opens the insights drawer on its pilot decision tab. **Settings** and keyboard help
-stay accessible.
+Open **Drive Lab** at the top of the trip card or press `L`. On a phone, tap **Menu** first.
+Choose **Take a scenic drive** to drive by hand, **Can you beat the AI?** to open the
+drive library, or **Watch the AI drive** to follow the free Rules driver. **Explore cities**
+opens the map catalogue. The street pauses while you browse and returns to its previous pause
+state when you leave.
+
+For a short drive on West 8th Avenue, choose **Afternoon** or **Rain at night**.
+Point at either link or focus it with the keyboard to preview the conditions.
+Use **Back to street** to return to your current car and route.
 
 ## Sixty authored challenges
 
@@ -110,15 +114,34 @@ branch keeps its event text but shows **Replay unavailable**. Saved reports do n
 
 ## Finding and comparing drives
 
-Search the challenge library by title, street, place, authored conditions or the challenge ID
-from a drive link. **Best clean score** orders challenges by your recorded score from a clean
-manual arrival. Completed challenge cards show that score when measured, attempted cards show
-how many times you have driven them, and road-test cards show how many of your recorded attempts
-passed. The library's search, filters and sort stay as you left them for the rest of the browser
-tab's session, including after a challenge starts. **Surprise me** opens a random drive among the
-matches, preferring ones you have not tried. A **Beat the AI** badge marks a challenge that a
-published model (not Rules or a built-in agent) failed in the newest results, on the track named in
-its tooltip; the badges come from `data/results.json` and appear once it has loaded.
+Open **More → Drive library** during a drive. Choose **Challenges**, **Road tests**,
+**Compound drives** or **Practice**. The driver you select stays the same as you move
+between tabs. Use the arrow keys, Home or End on the tabs. Press `/` outside a field to
+go straight to challenge search. On a phone, **Filters** opens the filters and sort order.
+
+On **Challenges**, search by title, street, place, authored conditions or the challenge ID from
+a drive link. Exclude a term with a leading minus, as in `snow -night`. The library remembers the
+tab, search, filters and sort for the rest of the browser tab's session, including after you
+start a drive.
+
+- **Filter the list.** The City, Province and Skill options show how many challenges each holds,
+  with your clean completions where you have any (“Ottawa (3/8)”). **Published models** keeps the
+  challenges a published model failed, or only the ones you then beat. Remove a filter by clicking
+  its chip, or choose **Clear filters**. If nothing matches, the library suggests filters to remove.
+- **Compare attempts.** Each card shows your attempts, best clean score when measured and any
+  note you saved. It flags records from an earlier version of the challenge. **Best clean score**
+  sorts by the score at a clean manual arrival. **Recently tried** sorts by your last attempt.
+- **Compare drivers.** Each card shows how many published drivers passed and the quickest
+  passing time. The tooltip lists drivers that failed. **Hardest for published drivers** puts the
+  fewest passes first. Once `data/results.json` loads, a **Beat the AI** badge marks challenges
+  that a published model failed in the newest results. Its tooltip names the track. Rules and
+  other built-in agents do not count towards the badge.
+- **Pick a drive.** **Resume** opens your most recently attempted unfinished challenge.
+  **Surprise me** picks a random match, preferring challenges you have not tried.
+  **Copy links** copies one link per matching challenge.
+
+On **Road tests**, each card shows your passes out of your recorded attempts and how many
+warm-up challenges you have completed cleanly on the same map.
 
 The same-drive comparison opens with a one-line verdict: whether you passed, how many of the
 published drivers did, and which of them failed where you passed. Where the leaderboard's replay
@@ -155,32 +178,26 @@ to share the selected suite.
 
 ### Practice progress and your drives
 
-Above the challenges, a progress bar and line count your clean completions and attempts, the road
-tests you have passed, the challenges a published model failed that you have since completed, and
-a practice streak (days in a row, ending today or yesterday, with a manual challenge drive; a
-multi-day streak ending yesterday prompts you to drive today to keep it). **Today's drives** names
-three challenges, the same for everyone that day, and marks the ones you have driven. Expand **Your practice
-at a glance** for totals, your next milestone, a summary of today's driving, a seven-day activity chart, longest
-streak, completed cities, coaching grade counts, road-test summaries, breakdowns by skill, weather
-and time of day, challenges with the most uncompleted attempts, completed drives due for a
-refresher, and your head-to-head record against each published driver with catch-up links,
-unbeaten challenges, **Copy summary** and **Export you against them (CSV)**. The **City**,
-**Province** and **Skill** options show how many challenges each holds, with your clean
-completions where you have any ("Ottawa (3/8)"). **Published models** keeps the challenges a
-published model failed, or only those you then beat. Search supports excluding a term with a
-leading minus (such as `snow -night`), `/` focuses the search field from outside an input, and an
-empty result offers buttons to remove individual filters that restore matches. **Recently tried**
-sorts by your last attempt, **Hardest for published drivers** orders by fewest published passes,
-each card shows how many published drivers passed (with failing drivers in its tooltip), the time to
-beat (the quickest published pass) and your own note, and flags records saved on an earlier authored version, **Resume** links to your most recently attempted
-unfinished challenge, and road-test cards show your warm-up count on that city's challenges. The
-filters in use appear as chips that remove one filter each; **Clear filters** is off when there
-are none. **Copy links** copies a link to each challenge shown. **Your practice goal** shows a progress meter, suggests a goal from your progress
-(**Suggest a goal**) and links to the next drives that advance it. Clearing progress offers
-**Undo** for the current visit, the restore preview totals clean completions, passed road tests
-and attempts before and after restoring, wrong JSON files (such as exported history or a single
-report) are named when restoring, and **Export CSV** beside the progress backup downloads every
-challenge and road test with its status, attempts, best and last try.
+On the **Practice** tab, the progress bar and summary count your clean completions and
+attempts, road tests passed and challenges you completed after a published model failed.
+The streak counts consecutive days with a manual challenge drive, ending today or yesterday.
+If a multi-day streak ended yesterday, the library prompts you to keep it going.
+
+- **Today's drives** lists three challenges, the same for everyone that day, and marks the ones
+  you have driven.
+- **Practice goal** shows a progress meter and links to drives that advance your goal.
+  Choose **Suggest a goal** for a target based on your progress.
+- **Your practice at a glance** shows totals, the next milestone, today's driving, a seven-day
+  activity chart, longest streak, completed cities, coaching grades and road-test summaries.
+  It breaks down progress by skill, weather and time of day. It highlights the challenges with
+  the most unfinished attempts and completed drives due for a refresher. Compare your record
+  against each published driver, find unbeaten challenges or follow catch-up links. Use
+  **Copy summary** or **Export you against them (CSV)** to share the comparison.
+- **Progress backup** lets you export or restore JSON. The restore preview compares clean
+  completions, passed road tests and attempts before and after the change. It identifies other
+  kinds of JSON such as exported history or a single report. **Export CSV** downloads each
+  challenge and road test with its status, attempts, best and last try. If you reset progress,
+  **Undo** is available for the current visit.
 
 In the challenge debrief, each failure includes a plain-language explanation, the first recorded
 event that marks it (with an inline rewind link when available) and a next-attempt tip; unfinished

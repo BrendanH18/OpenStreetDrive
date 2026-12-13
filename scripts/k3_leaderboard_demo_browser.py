@@ -39,7 +39,7 @@ def check_page_frame(page, url):
     options = page.locator("#results-version option").all_text_contents()
     assert len(options) > 1 and all(re.search(r"\(\d+ runs?\)$", label) for label in options), options
     title = page.title()
-    assert title.endswith(" · Results · Jev Drive Lab") and title != "Results · Jev Drive Lab", title
+    assert title.endswith(" · Results · OpenStreetDrive") and title != "Results · OpenStreetDrive", title
     # The legend, the compact toggle (remembered) and the footer.
     legend = page.locator("#results-legend")
     assert legend.evaluate("node => node.tagName === 'DETAILS' && !node.open")

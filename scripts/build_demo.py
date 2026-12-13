@@ -68,6 +68,7 @@ EXTRA_ASSETS = {
     "data/recorded-decisions.json": "static/data/recorded-decisions.json",
     "assets/social.jpg": "docs/readme/social.jpg",
     "assets/west-8th.jpg": "static/assets/west-8th.jpg",
+    "assets/west-8th-rain.jpg": "static/assets/west-8th-rain.jpg",
     "LICENSE": "LICENSE",
 }
 ATTRIBUTION = (

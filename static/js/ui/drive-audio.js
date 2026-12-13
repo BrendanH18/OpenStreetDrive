@@ -69,6 +69,7 @@ const SUSPEND_AFTER_MS = 600;
 export class DriveAudio {
   constructor(button) {
     this.button = button;
+    this.label = button.querySelector?.("span") ?? button;
     this.enabled = false;
     this.context = null;
     this.volume = 1;
@@ -176,7 +177,7 @@ export class DriveAudio {
       .then(() => {
         if (this.context !== c || !this.enabled || c.state === "running" || this.suspended) return;
         this.enabled = false;
-        this.button.textContent = "Resume sound";
+        this.label.textContent = "Resume sound";
         this.button.title = "The system paused audio. Select to resume.";
         this.button.setAttribute("aria-pressed", "false");
         this.updateGain();
@@ -311,7 +312,7 @@ export class DriveAudio {
         this.lastStrike = null;
       }
       this.button.title = "";
-      this.button.textContent = this.enabled ? "Sound on" : "Sound off";
+      this.label.textContent = this.enabled ? "Sound on" : "Sound off";
       this.button.setAttribute("aria-pressed", String(this.enabled));
       this.updateGain();
       this.onToggle?.(this.enabled);
@@ -325,7 +326,7 @@ export class DriveAudio {
       clearTimeout(this.suspendTimer);
       this.suspendTimer = null;
       if (context && context.state !== "closed") void context.close().catch(() => {});
-      this.button.textContent = "Retry sound";
+      this.label.textContent = "Retry sound";
       this.button.title = err.message;
       this.button.setAttribute("aria-pressed", "false");
     } finally {

@@ -33,19 +33,20 @@ browser pages check measures (`HUD_ROAD_SHARE` in `scripts/test_browser_pages.py
 
 | Area | What it shows |
 |---|---|
-| Trip card (left) | City and current street, next turn and distance, Rules / Decision ▾ / LLM ▾ buttons, autopilot switch, a toolbar (**Settings**, **View**, **Sound**, **Insights**, **?**), 360° view, Photo mode and Pause. **More** unfolds the world conditions and the drive lab's shortcuts (Drive lab, Challenges, AI eyes, Telemetry) and is remembered |
+| Trip card (left) | The city picker, **Drive Lab** and **?** sit above the next turn, distance and current street. Choose **Rules**, **Decision** or **LLM**, then use **Autopilot**, **Pause** or **More**. The toolbar holds **Settings**, the current camera, **Sound**, **Photo** and **Insights**. **More** reveals world conditions, 360° view, focus mode, the drive library, AI eyes and telemetry. The card remembers this choice |
 | Instrument cluster | Speed in km/h, mapped speed limit, indicators, driver or replay mode, braking and pedestrian cues, how far over the limit when speeding, and a hairline of route progress |
-| Minimap (right) | The heading-up street map; **Full map** opens the north-up destination picker |
-| Insights drawer (right, under the minimap) | Collapsed, one line of incidents and the drive score, with **Finish** while a drive runs. Open, four tabs: **Pilot** (the latest decision, candidate probabilities, latency, tokens, cost and fallbacks), **Incidents**, **Coach** (the live drive coach) and **AI eyes** |
+| Minimap (right) | The heading-up street map. **Full map** or **Choose destination** opens the north-up destination picker with the map key and road counts |
+| Insights drawer (right, under the minimap) | The summary shows incidents and score, with **Finish** during a drive. **Show** opens six tabs. **Pilot** gives the latest decision, probabilities, latency, tokens, cost and fallbacks. The others cover **Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** |
 
-`T` and the drive lab's **Telemetry** open the drawer on the Pilot tab; turning AI eyes on (`V`)
+`T` and **More → Telemetry** open the drawer on the Pilot tab. Turning AI eyes on (`V`)
 opens it on the AI eyes tab. The drawer and its tab are remembered for the next visit.
 
 The HUD's regions dock by state rather than by measuring each other: one small store
 (`static/js/ui/hud-layout.js`) records which regions are open and writes them on `#hud` as
 `data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip` and
-`data-tools`. The layout rules live in `app.css` and `hud.css`. The drive lab's replay deck docks under the instrument cluster in the bottom
-region. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
+`data-tools`. The layout rules live in `app.css` and `hud.css`. On desktop, the replay controls
+sit below the instruments. On phones, **Rewind** sits beside them and opens playback controls
+in place of the pedals. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
 which `lab.css` uses too (`scripts/test_500_hud_tokens.mjs` checks it).
 
 The trip card gives turn-by-turn guidance during both manual and autopilot driving. Speed and
@@ -73,15 +74,16 @@ have an amber label and no model probabilities. Locally resolved choices may als
 probabilities. Turning autopilot off clears the latest latency and token fields; cost and p50
 remain session statistics.
 
-The compact layout applies up to 760 px wide and on short landscape screens up to
-1100 × 800. The trip card keeps the turn cue and distance. Tap the challenge action to read the
+The compact layout applies up to 760 px wide. It also covers screens up to 1100 px
+wide when the primary input is touch or the height is at most 800 px.
+The trip card keeps the turn cue and distance. Tap the challenge action to read the
 full lesson. **Map** opens the destination picker. Tap **Map** again, **Follow car** or
 `Escape` to return without changing the route. **Menu** reveals the drive controls,
 **Finish & review** during a drive and the **Insights** sheet. It leaves the desktop **More**
 preference alone. **Rewind** replaces the pedals with playback controls and puts the
 camera button beside the turn cue. On short landscape screens the
 instruments sit opposite the turn cue to keep the road between them clear.
-On phones up to 540 × 720 the standard notice sits just below the trip card.
+Compact notices fade in place. On phones up to 540 × 720 the standard notice sits just below the trip card.
 Choose **Top of the screen** or **Above the instruments** to keep one placement
 as the phone turns.
 

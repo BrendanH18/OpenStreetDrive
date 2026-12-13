@@ -473,7 +473,7 @@ async function runChecks(check) {
   );
   check(
     "a file that is not a backup is refused with a reason",
-    extras.importBackup("{}") === "The file is not a Jev FSD settings backup.",
+    extras.importBackup("{}") === "Choose an OpenStreetDrive settings backup.",
   );
   $("prefs-reset").click();
   const armed = $("prefs-reset").textContent;

@@ -1,6 +1,6 @@
 # Set a practice goal in Drive Lab
 
-From the driving screen, open **More → Challenges → Practice goal**. Choose an objective, a drive scope and a target, then select **Save goal**. Your current progress counts immediately. You can close the editor and still see how much remains. A goal for one drive includes a link to practise it manually with its authored settings.
+From the driving screen, open **More → Drive library → Practice → Practice goal**. Choose an objective, a drive scope and a target, then select **Save goal**. Your current progress counts immediately. You can close the editor and still see how much remains. A goal for one drive includes a link to practise it manually with its authored settings.
 
 | Objective | What counts |
 | --- | --- |

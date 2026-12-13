@@ -30,7 +30,7 @@ fails the Lint job when it is out of date.
 | `scripts/bench_trace.mjs` | Compare two captures from bench_node.mjs --trace. |
 | `scripts/bench_trace_profile.mjs` | Profiles how far two traces of the same drive drift apart, by window, signal and measure, so the first step at which they differ can be found without reading both traces. |
 | `scripts/boat-check.sh` | Run checks in this worktree's own long-lived Boat sandbox. |
-| `scripts/browser_driving_view.py` | Check the school bus sightline, driving instruments and a recorded crossing in rain. |
+| `scripts/browser_driving_view.py` | Check the drive picker, the instruments, the school bus sightline and a crossing replay. |
 | `scripts/browser_explorer_route_plans.py` | Check a manually planned trip in Chromium against a running local app or built static demo. |
 | `scripts/browser_photos.py` | Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize. |
 | `scripts/browser_replay.mjs` | Export a read-only street view of an arena replay. |

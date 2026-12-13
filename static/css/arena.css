@@ -1,12 +1,13 @@
 html:has(body.arena), body.arena { overflow: auto; height: auto; min-height: 100%; }
 body.arena { background: radial-gradient(ellipse at 80% 0, #193a34, var(--lab-deepest) 50%); }
 .arena main { max-width: 1150px; padding: 30px; margin: auto; }
-.arena header { display: flex; justify-content: space-between; margin-bottom: 65px; }
+.arena header { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; margin-bottom: 40px; }
 .arena a { color: var(--lab); text-decoration: none; }
-.arena-nav { display: flex; gap: 22px; }
-.arena .eyebrow { color: var(--lab); font: 11px var(--mono); letter-spacing: .12em; }
-.arena h1 { font-size: clamp(36px, 6vw, 64px); letter-spacing: -.05em; margin: 18px 0; }
-.arena .intro { color: var(--lab-text); line-height: 1.7; max-width: 600px; margin-bottom: 35px; }
+.arena header nav { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.arena header a { display: inline-flex; align-items: center; min-height: 40px; }
+.arena header a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.arena h1 { font-size: clamp(34px, 5vw, 52px); letter-spacing: -.05em; margin: 0 0 12px; }
+.arena .intro { color: var(--lab-text); line-height: 1.6; max-width: 64ch; margin: 0 0 24px; }
 .arena-controls { padding: 22px; margin-bottom: 25px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .arena fieldset { padding: 0; border: 0; margin: 0; }
 .arena legend { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
@@ -51,7 +52,6 @@ body.arena { background: radial-gradient(ellipse at 80% 0, #193a34, var(--lab-de
 .run-details pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--lab-deepest); color: var(--lab-text); border-radius: 6px; font-size: 11px; }
 .run-details .candidate-list { padding-left: 20px; }
 .arena [hidden] { display: none !important; }
-@media(max-width:600px) { .arena main { padding: 20px; } .arena header { margin-bottom: 40px; } }
 .arena-table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; }
 .arena-table-tools label { display: flex; align-items: center; gap: 6px; }
 .table-sort { border: 0; padding: 0; background: none; color: inherit; cursor: pointer; font: inherit; }
@@ -82,7 +82,18 @@ body.arena { background: radial-gradient(ellipse at 80% 0, #193a34, var(--lab-de
 #arena-summary-csv { margin-top: 12px; }
 .run-details .details-flags { color: var(--gold); }
 @media (max-width: 600px) {
-  .arena-controls, .arena-table-tools, .history-controls { flex-direction: column; align-items: stretch; }
+  .arena main { padding: 16px 20px; }
+  .arena header { gap: 4px 14px; margin-bottom: 24px; }
+  .arena header nav { gap: 6px 14px; font-size: 14px; }
+  .arena .intro { font-size: 15px; }
+  #arena-column-choices label { max-width: 100%; overflow-wrap: anywhere; }
+  .arena-controls, .arena-table-tools, .history-controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .arena-controls, .arena-history, .run-details, .manual-attempts { padding: 16px; }
+  .arena-controls :is(fieldset, label, select, input, details), .history-controls > *, .arena-table-tools > * { min-width: 0; max-width: 100%; }
+  .arena-controls label:has(select, input:not([type="checkbox"])), .history-controls label:has(select) { flex-direction: column; align-items: stretch; }
+  .arena-controls :is(select, input:not([type="checkbox"]), .toggle), .history-controls :is(select, .toggle) { min-height: 38px; }
+  .arena-controls label:has(input[type="checkbox"]) { min-height: 32px; }
+  .arena-controls .arena-custom { flex-basis: auto; }
   .arena-table-tools label, .arena-controls > label { justify-content: space-between; }
   .arena-table-tools select, .arena-table-tools input[type="search"], .history-controls select { width: 100%; max-width: none; }
   .arena th, .arena td { padding: 10px 8px; }

@@ -1,6 +1,8 @@
 import { showDrive } from "./published-replay.js";
 import { DOUBLE_TAP_MS, TAP_SLOP_PX } from "./orbit-controls.js";
 import { describe } from "./hud.js";
+import { driveIcon } from "./drive-icons.js";
+import { libraryTabs } from "./library-tabs.js";
 import { $, api, copyText, h, appUrl } from "../common.js";
 import { downloadCsv, downloadJson } from "./export.js";
 import { checkResults, modelFailures } from "../lab/results.js";
@@ -143,6 +145,7 @@ export class DriveLab {
     demo,
     agentNote = "",
     onScenic,
+    onExplore,
     onPause,
     onSeek,
     onReview,
@@ -155,18 +158,19 @@ export class DriveLab {
   }) {
     Object.assign(this, { onSeek, onReview, onBranch, onLive, onAgent });
     this.navigate = navigate || ((url) => location.assign(url));
-    this.dialog = h("dialog", { class: "lab-dialog", "aria-label": "Drive lab" });
+    this.dialog = h("dialog", { class: "lab-dialog", "aria-label": "Drive Lab" });
     this.dialog.addEventListener("click", (ev) => {
       if (ev.target === this.dialog) this.dialog.close();
       if (!navigate || ev.defaultPrevented || ev.button !== 0 || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey)
         return;
-      const link = ev.target.closest(
-        "a.challenge-card[href], a.road-test-card[href], a.challenge-next[href], a.practice-goal-drive[href], a.challenge-resume[href], a.practice-summary-link[href]",
-      );
+      // All same-tab drives, including the weather previews, must wait for
+      // any queued practice and history writes before replacing the page.
+      const link = ev.target.closest("a[href]:not([download])");
       if (link && (!link.target || link.target === "_self")) navigate(link.href, ev);
     });
     this.dialog.addEventListener("close", () => {
-      if (!this.dialog.open) this.libraryEvents?.abort();
+      if (this.dialog.open) return;
+      this.libraryEvents?.abort();
       onPause(false);
     });
     document.body.append(this.dialog);
@@ -174,14 +178,14 @@ export class DriveLab {
     this.demo = demo;
     this.onPause = onPause;
     this.onScenic = onScenic;
+    this.onExplore = onExplore;
     this.onPerception = onPerception;
     this.rejectionsExpanded = false;
     this.lastPerceptionData = null;
     const actions = h(
       "div",
       { class: "lab-actions" },
-      h("button", { class: "chip-button", onclick: () => this.home() }, "Drive lab"),
-      h("button", { class: "chip-button", onclick: () => this.challenges() }, "Challenges"),
+      h("button", { class: "chip-button", onclick: () => this.challenges() }, "Drive library"),
       (this.eyes = h(
         "button",
         {
@@ -386,56 +390,157 @@ export class DriveLab {
     if (active) this.agent.value = active;
     if (branch && agents.some((a) => a.id === branch && a.available !== false)) this.branchAgent.value = branch;
   }
-  open(content) {
+  open(content, { library = false } = {}) {
     this.libraryEvents?.abort();
+    this.dialog.dataset.library = String(library);
     this.dialog.replaceChildren(
       h(
         "div",
         { class: "lab-dialog-top" },
-        h("span", { class: "brand" }, "JEV / DRIVE LAB"),
+        library
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "chip-button lab-back",
+                "aria-label": "Back to Drive Lab",
+                onclick: () => this.home(),
+              },
+              driveIcon("arrow"),
+              "Drive Lab",
+            )
+          : h(
+              "span",
+              { class: "brand" },
+              h("img", { src: appUrl("favicon.svg"), width: 30, height: 30, alt: "" }),
+              "OpenStreetDrive",
+            ),
         h(
           "button",
-          { class: "chip-button", "aria-label": "Close drive lab", onclick: () => this.dialog.close() },
-          "Back to street ↗",
+          {
+            class: "chip-button",
+            "aria-label": "Back to street · Close Drive Lab",
+            onclick: () => this.dialog.close(),
+          },
+          "Back to street",
+          driveIcon("arrow"),
         ),
       ),
       content,
     );
+    this.dialog.scrollTop = 0;
     if (!this.dialog.open) {
       this.onPause(true);
       this.dialog.showModal();
+    } else {
+      this.dialog.querySelector(".lab-dialog-top button").focus({ preventScroll: true });
     }
   }
   home() {
+    const afternoon = "A person in a yellow coat crosses West 8th Avenue ahead of a blue sedan.";
+    const rainSrc = appUrl("assets/west-8th-rain.jpg");
+    if (!this.rainPreview && matchMedia("(any-hover: hover)").matches && !navigator.connection?.saveData) {
+      this.rainPreview = new Image();
+      this.rainPreview.fetchPriority = "low";
+      this.rainPreview.src = rainSrc;
+    }
+    const preview = h("img", {
+      src: appUrl("assets/west-8th.jpg"),
+      width: 960,
+      height: 600,
+      alt: afternoon,
+    });
+    const showWeather = (rain) => {
+      const src = rain ? rainSrc : appUrl("assets/west-8th.jpg");
+      if (preview.src === src) return;
+      preview.src = src;
+      preview.alt = rain
+        ? "Brake lights reflect on the wet street as a pedestrian with a yellow umbrella crosses at night."
+        : afternoon;
+    };
     const crossing = (label, weather, time) => {
       const params = new URLSearchParams({ showcase: "crossing", weather, time });
       const current = new URLSearchParams(location.search);
       for (const key of ["quality", "touch"]) if (current.has(key)) params.set(key, current.get(key));
-      return h("a", { href: appUrl("", params), "aria-label": `${label} on West 8th, watch the crossing` }, label);
+      const show = () => showWeather(weather === "rain");
+      return h(
+        "a",
+        {
+          href: appUrl("", params),
+          "aria-label": `${label} on West 8th, watch the crossing`,
+          onfocus: show,
+          onpointerenter: show,
+          onblur: (event) => {
+            if (!event.currentTarget.matches(":hover")) showWeather(false);
+          },
+          onpointerleave: (event) => {
+            if (!event.currentTarget.matches(":focus")) showWeather(false);
+          },
+        },
+        driveIcon(weather === "rain" ? "rain" : "sun"),
+        label,
+      );
     };
+    const place = this.city.label || this.city.city || "Canada";
     this.open(
       h(
         "div",
-        {},
+        { class: "lab-home" },
         h(
           "div",
           { class: "lab-hero" },
           h(
             "div",
-            {},
-            h("div", { class: "lab-eyebrow" }, `${this.city.city || "Canada"} · REAL STREETS / OPEN SOURCE`),
-            h("h1", { class: "lab-hero-title" }, "Your city.", h("br"), h("span", {}, "A different driver.")),
-            h("p", { class: "lab-hero-copy" }, "Take the wheel, challenge an AI, or look inside its next decision."),
+            { class: "lab-start" },
+            h("h1", { class: "lab-hero-title" }, "Choose a drive"),
+            h(
+              "div",
+              { class: "lab-place" },
+              driveIcon("pin"),
+              h("span", {}, place),
+              this.onExplore &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    "aria-haspopup": "dialog",
+                    onclick: () => {
+                      // The native close event restores the street's pause state.
+                      // Only then can Explorer remember whether to resume the drive.
+                      this.dialog.addEventListener(
+                        "close",
+                        () => {
+                          if (!this.dialog.open) this.onExplore();
+                        },
+                        { once: true },
+                      );
+                      this.dialog.close();
+                    },
+                  },
+                  "Explore cities",
+                ),
+            ),
+            h(
+              "div",
+              { class: "welcome-options" },
+              this.welcomeCard("wheel", "Take a scenic drive", "Drive a local route at golden hour.", () =>
+                this.scenic("manual"),
+              ),
+              this.welcomeCard(
+                "flag",
+                "Can you beat the AI?",
+                `${CHALLENGES.length} authored challenges and ${ROAD_TESTS.length} road tests.`,
+                () => this.challenges(),
+              ),
+              this.welcomeCard("watch", "Watch the AI drive", "Follow Rules, rewind and take over.", () =>
+                this.scenic("rules"),
+              ),
+            ),
           ),
           h(
             "div",
             { class: "lab-crossing", role: "group", "aria-labelledby": "crossing-title" },
-            h("img", {
-              src: appUrl("assets/west-8th.jpg"),
-              width: 640,
-              height: 400,
-              alt: "A person in a yellow coat steps out in front of a blue sedan at a marked crosswalk.",
-            }),
+            preview,
             h(
               "div",
               { class: "lab-crossing-name" },
@@ -448,31 +553,6 @@ export class DriveLab {
               crossing("Afternoon", "dry", "afternoon"),
               crossing("Rain at night", "rain", "night"),
             ),
-          ),
-        ),
-        h(
-          "div",
-          { class: "welcome-options" },
-          this.welcomeCard(
-            "01",
-            "Take a scenic drive",
-            "Real neighbourhoods. Golden light. Find your rhythm.",
-            "Start cruising →",
-            () => this.scenic("manual"),
-          ),
-          this.welcomeCard(
-            "02",
-            "Can you beat the AI?",
-            `${CHALLENGES.length} authored challenges. The same conditions for every driver.`,
-            "Pick a challenge →",
-            () => this.challenges(),
-          ),
-          this.welcomeCard(
-            "03",
-            "Watch the AI drive",
-            "Follow its choices, then rewind and try your own.",
-            "Watch Rules →",
-            () => this.scenic("rules"),
           ),
         ),
         h(
@@ -496,7 +576,7 @@ export class DriveLab {
             h(
               "a",
               { href: "https://github.com/BrendanH18/OpenStreetDrive", target: "_blank", rel: "noopener" },
-              "Star on GitHub ↗",
+              "GitHub ↗",
             ),
           ),
         ),
@@ -504,8 +584,8 @@ export class DriveLab {
           "p",
           { class: "lab-footnote" },
           this.demo
-            ? "Public browser demo · Rules and starter agents run locally in your browser. Drive with keyboard, touch or gamepad."
-            : "Local drive lab · WASD or arrows to drive · J for autopilot · P to pause. Research simulator.",
+            ? "Public demo · Drive with a keyboard, touch or gamepad. Rules runs in your browser."
+            : "Research simulator · Use a keyboard, touch or gamepad. Press ? on the street for controls.",
         ),
       ),
     );
@@ -518,14 +598,13 @@ export class DriveLab {
       "How the AI drivers did ↗",
     );
   }
-  welcomeCard(number, title, copy, action, onclick) {
+  welcomeCard(icon, title, copy, onclick) {
     return h(
       "button",
-      { class: "welcome-card", onclick },
-      h("span", { class: "welcome-number" }, number),
-      h("h2", {}, title),
-      h("p", {}, copy),
-      h("strong", {}, action),
+      { class: "welcome-card", type: "button", onclick },
+      driveIcon(icon),
+      h("span", {}, h("strong", {}, title), h("span", {}, copy)),
+      driveIcon("arrow"),
     );
   }
   async scenic(driver) {
@@ -550,6 +629,15 @@ export class DriveLab {
     let roadTests = readRoadTests();
     const filters = (this.challengeFilters ||= readLibraryFilters());
     const controls = {};
+    const filterToggle = h("button", {
+      class: "chip-button library-filter-toggle",
+      type: "button",
+      "aria-controls": "library-filters",
+      "aria-expanded": "false",
+      onclick() {
+        this.setAttribute("aria-expanded", String(this.getAttribute("aria-expanded") !== "true"));
+      },
+    });
     const unique = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const picker = (key, label, options, ariaLabel = `Filter by ${label.toLowerCase()}`, defaultLabel = null) =>
       h(
@@ -900,6 +988,8 @@ export class DriveLab {
         return option?.dataset.name || option?.textContent || value;
       });
       clearFilters.disabled = !inUse.length;
+      const applied = inUse.filter(({ key }) => key !== "query").length;
+      filterToggle.textContent = applied ? `Filters · ${applied}` : "Filters";
       chips.replaceChildren(
         ...inUse.map(({ key, label }) =>
           h(
@@ -1052,175 +1142,208 @@ export class DriveLab {
       backupStatus.textContent = "Practice backup exported.";
     };
 
-    this.open(
-      h(
-        "div",
-        {},
-        h("div", { class: "lab-eyebrow" }, "SAME STREET. SAME HAZARD. YOUR MOVE."),
-        h("h1", { class: "challenge-title" }, "Can you beat the AI?"),
-        h(
-          "p",
-          { class: "lab-hero-copy" },
-          "Choose a drive. Compare complete arrivals under the same conditions; a higher score alone does not mean a safer driver.",
-        ),
-        h(
-          "label",
-          { class: "challenge-driver" },
-          "Drive with ",
-          (this.challengeDriver = h(
-            "select",
-            { "aria-label": "Challenge driver", onchange: render },
-            h("option", { value: "manual" }, "Me · manual"),
-            ...agentDefinitions()
-              .filter((a) => a.available !== false)
-              .map((a) => h("option", { value: a.id }, agentOptionLabel(a))),
-          )),
-        ),
-        driverNoteEl,
-        goals.section,
-        h(
+    const library = libraryTabs([
+      {
+        id: "challenges",
+        title: "Challenges",
+        count: CHALLENGES.length,
+        content: [
+          h(
+            "div",
+            { class: "challenge-filters", role: "group", "aria-label": "Find a challenge" },
+            h(
+              "label",
+              { class: "challenge-search" },
+              h("span", {}, "Search challenges"),
+              (controls.query = h("input", {
+                type: "search",
+                value: filters.query,
+                placeholder: "Title, place or lesson",
+                "aria-label": "Search challenges",
+                oninput: () => {
+                  filters.query = controls.query.value;
+                  render();
+                },
+              })),
+            ),
+            filterToggle,
+            h(
+              "div",
+              { id: "library-filters" },
+              picker(
+                "city",
+                "City",
+                unique(CHALLENGES.map(challengeCity)).map((value) => [value, value]),
+              ),
+              picker(
+                "province",
+                "Province",
+                unique(CHALLENGES.map(challengeProvince)).map((value) => [value, value]),
+              ),
+              picker(
+                "skill",
+                "Skill",
+                unique(CHALLENGES.map((c) => c.difficulty)).map((value) => [value, value]),
+              ),
+              picker(
+                "weather",
+                "Weather",
+                unique(CHALLENGES.map((c) => c.weather)).map((value) => [value, value]),
+              ),
+              picker(
+                "time",
+                "Time of day",
+                unique(CHALLENGES.map((c) => c.time)).map((value) => [value, value]),
+              ),
+              picker("progress", "Progress", Object.entries(PRACTICE_LABELS)),
+              picker(
+                "ai",
+                "Published models",
+                [
+                  ["model-failed", "A published model failed it"],
+                  ["beaten", "You beat a published model"],
+                ],
+                "Filter by published model results",
+              ),
+              picker(
+                "sort",
+                "Sort",
+                [
+                  ["untried", "Untried first"],
+                  ["attempted", "Attempted first"],
+                  ["city", "City"],
+                  ["difficulty", "Difficulty"],
+                  ["title", "A–Z"],
+                  ["score", "Best clean score"],
+                  ["recent", "Recently tried"],
+                  ["models", "Hardest for published drivers"],
+                ],
+                "Sort challenges",
+                "Default order",
+              ),
+            ),
+          ),
+          h(
+            "div",
+            { class: "challenge-library-actions" },
+            count,
+            clearFilters,
+            next,
+            resume,
+            surprise,
+            copyLinks,
+            linkStatus,
+          ),
+          chips,
+          grid,
+          empty,
+        ],
+      },
+      {
+        id: "tests",
+        title: "Road tests",
+        count: ROAD_TESTS.length,
+        content: h(
           "section",
           { class: "road-test-library", "aria-labelledby": "road-tests-heading" },
           h("h2", { id: "road-tests-heading", class: "road-test-heading" }, "Road tests"),
           h(
             "p",
             { class: "lab-footnote" },
-            `Longer licence-style drives on a fixed route, with an examiner's directions and sheet. Any dangerous action or violation fails; minor errors are demerits. Any driver can take one; only an unchanged manual attempt is recorded as yours${roadTests.available ? "" : ", and browser storage is unavailable"}.`,
+            `Follow the examiner’s directions on a fixed route. Dangerous actions and violations fail the test. Minor errors cost demerits. Only an unchanged manual attempt counts toward your progress${roadTests.available ? "" : ". Browser storage is unavailable"}.`,
           ),
           roadGrid,
         ),
-        h(
+      },
+      {
+        id: "compound",
+        title: "Compound drives",
+        count: COMPOUND_DRIVES.length,
+        content: h(
           "section",
           { class: "compound-drive-library", "aria-labelledby": "compound-drives-heading" },
           h("h2", { id: "compound-drives-heading", class: "road-test-heading" }, "Compound drives"),
           compoundGrid,
         ),
-        h("div", { class: "library-progress" }, progressMeter, progressText),
-        daySlot,
-        summarySlot,
-        h("h2", { class: "road-test-heading" }, "Challenges"),
+      },
+      {
+        id: "practice",
+        title: "Practice",
+        content: [
+          h("div", { class: "library-progress" }, progressMeter, progressText),
+          daySlot,
+          goals.section,
+          summarySlot,
+          h(
+            "p",
+            { class: "lab-footnote" },
+            practice.available
+              ? "This browser saves your manual practice. To finish cleanly, arrive without any challenge failures under the original conditions. AI, mixed, modified and replay attempts stay separate."
+              : "Browser storage is unavailable. Practice progress cannot be saved on this device.",
+          ),
+          h(
+            "div",
+            { class: "practice-backup" },
+            h("span", { class: "label" }, "Progress backup"),
+            h("button", { type: "button", class: "chip-button", onclick: exportProgress }, "Export JSON"),
+            h(
+              "button",
+              {
+                type: "button",
+                class: "chip-button",
+                onclick: () => {
+                  downloadCsv(
+                    `jev-practice-progress-${new Date().toISOString().slice(0, 10)}.csv`,
+                    PROGRESS_CSV_HEADERS,
+                    progressCsvRows(CHALLENGES, practice.records, ROAD_TESTS, roadTests.records),
+                  );
+                  backupStatus.textContent = "Progress exported as CSV.";
+                },
+              },
+              "Export CSV",
+            ),
+            h("label", { class: "chip-button practice-import-label" }, "Import JSON", restore.input),
+            resetProgressBtn,
+            backupStatus,
+          ),
+          restore.panel,
+        ],
+      },
+    ]);
+    this.open(
+      h(
+        "div",
+        { class: "drive-library" },
         h(
           "div",
-          { class: "challenge-filters", role: "group", "aria-label": "Find a challenge" },
+          { class: "library-heading" },
+          h("h1", { class: "challenge-title" }, "Drive library"),
           h(
             "label",
-            { class: "challenge-search" },
-            h("span", {}, "Search challenges"),
-            (controls.query = h("input", {
-              type: "search",
-              value: filters.query,
-              placeholder: "Title, place, conditions or lesson",
-              "aria-label": "Search challenges",
-              oninput: () => {
-                filters.query = controls.query.value;
-                render();
-              },
-            })),
-          ),
-          picker(
-            "city",
-            "City",
-            unique(CHALLENGES.map(challengeCity)).map((value) => [value, value]),
-          ),
-          picker(
-            "province",
-            "Province",
-            unique(CHALLENGES.map(challengeProvince)).map((value) => [value, value]),
-          ),
-          picker(
-            "skill",
-            "Skill",
-            unique(CHALLENGES.map((c) => c.difficulty)).map((value) => [value, value]),
-          ),
-          picker(
-            "weather",
-            "Weather",
-            unique(CHALLENGES.map((c) => c.weather)).map((value) => [value, value]),
-          ),
-          picker(
-            "time",
-            "Time of day",
-            unique(CHALLENGES.map((c) => c.time)).map((value) => [value, value]),
-          ),
-          picker("progress", "Progress", Object.entries(PRACTICE_LABELS)),
-          picker(
-            "ai",
-            "Published models",
-            [
-              ["model-failed", "A published model failed it"],
-              ["beaten", "You beat a published model"],
-            ],
-            "Filter by published model results",
-          ),
-          picker(
-            "sort",
-            "Sort",
-            [
-              ["untried", "Untried first"],
-              ["attempted", "Attempted first"],
-              ["city", "City"],
-              ["difficulty", "Difficulty"],
-              ["title", "A–Z"],
-              ["score", "Best clean score"],
-              ["recent", "Recently tried"],
-              ["models", "Hardest for published drivers"],
-            ],
-            "Sort challenges",
-            "Default order",
+            { class: "challenge-driver" },
+            "Drive with ",
+            (this.challengeDriver = h(
+              "select",
+              { "aria-label": "Challenge driver", onchange: render },
+              h("option", { value: "manual" }, "Me · manual"),
+              ...agentDefinitions()
+                .filter((a) => a.available !== false)
+                .map((a) => h("option", { value: a.id }, agentOptionLabel(a))),
+            )),
           ),
         ),
         h(
           "p",
-          { class: "lab-footnote" },
-          practice.available
-            ? "Your manual practice is saved in this browser. A clean completion means arriving under the authored conditions with no challenge failures. AI, mixed-driver, modified and replay attempts stay separate."
-            : "Browser storage is unavailable. Practice progress cannot be saved on this device.",
+          { class: "library-hint" },
+          "Compare drivers on the same route and conditions. A higher score alone doesn’t mean a safer drive.",
         ),
-        h(
-          "div",
-          { class: "practice-backup" },
-          h("span", { class: "label" }, "Progress backup"),
-          h("button", { type: "button", class: "chip-button", onclick: exportProgress }, "Export JSON"),
-          h(
-            "button",
-            {
-              type: "button",
-              class: "chip-button",
-              onclick: () => {
-                downloadCsv(
-                  `jev-practice-progress-${new Date().toISOString().slice(0, 10)}.csv`,
-                  PROGRESS_CSV_HEADERS,
-                  progressCsvRows(CHALLENGES, practice.records, ROAD_TESTS, roadTests.records),
-                );
-                backupStatus.textContent = "Progress exported as CSV.";
-              },
-            },
-            "Export CSV",
-          ),
-          h("label", { class: "chip-button practice-import-label" }, "Import JSON", restore.input),
-          resetProgressBtn,
-          backupStatus,
-        ),
+        driverNoteEl,
         unreadable,
-        restore.panel,
-        h(
-          "div",
-          { class: "challenge-library-actions" },
-          count,
-          clearFilters,
-          next,
-          resume,
-          surprise,
-          copyLinks,
-          linkStatus,
-        ),
-        chips,
-        grid,
-        empty,
+        library.bar,
+        library.panels,
         h(
           "div",
           { class: "lab-footer" },
-          h("button", { class: "chip-button", onclick: () => this.home() }, "← Drive lab"),
           h(
             "span",
             { class: "lab-footer-links" },
@@ -1233,6 +1356,7 @@ export class DriveLab {
           ),
         ),
       ),
+      { library: true },
     );
     this.libraryEvents = new AbortController();
     window.addEventListener(
@@ -1253,6 +1377,7 @@ export class DriveLab {
       (event) => {
         if (!librarySearchKey(event)) return;
         event.preventDefault();
+        library.select(0);
         controls.query.focus();
         controls.query.select?.();
       },

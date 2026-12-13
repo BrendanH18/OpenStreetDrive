@@ -188,7 +188,7 @@ export function sprintLine(trip) {
 // The trip as lines of text, for Copy.
 export function tripText(trip, units = "kmh", { world = "", odometer = null } = {}) {
   const lines = [
-    `Trip · ${world || "Jev FSD drive"}`,
+    `Trip · ${world || "OpenStreetDrive"}`,
     ...tripRows(trip, units).map(([, label, value]) => `${label}: ${value}`),
   ];
   if (Number.isFinite(odometer)) lines.push(`Odometer: ${formatTripDistance(odometer, units)}`);

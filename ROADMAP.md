@@ -20,6 +20,13 @@ The compact controls leave the road clear on a phone. Live guidance shows the ro
 and the reason for braking. Rewind to compare the alternatives the driver considered.
 Photo mode holds the selected moment and restores playback when it closes.
 
+The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
+shows the first drive, route guidance and the library on desktop and phone.
+Open **Drive Lab** from the trip card, or **Menu → Drive Lab** on a phone.
+The library keeps the selected tab and filters when you return from a drive.
+The [project introduction](README.md) now pairs the afternoon and wet-night
+views at the same crossing and links to both drives.
+
 The [12 December review](docs/validation/graphics-2026-12-12/README.md) pairs the two
 cameras and records the school bus, six garage models, moving road users, photo exports,
 loading and the cost of drawing the scene. The [street review](docs/validation/graphics-2026-12-12/cities/README.md)
@@ -36,8 +43,10 @@ peaked at 249 draw calls. At the driving start, Low and High both exceeded 300 c
 and submitted about the same geometry. CPU time varied widely between software runs,
 and the extra draws in rain could cost time on a phone.
 
-The next decision is how to tune Low and High on real devices. Use the
-[visible-drive readout](docs/render-performance.md#timing-a-visible-drive) to measure WebKit on the Mac
+The next decision is how to tune Low and High on real devices. With `?stats=1`,
+[Settings → World → Drive timing](docs/render-performance.md#timing-on-the-device)
+can save one-minute and ten-minute samples directly on the device.
+Measure cold startup separately. Check WebKit on the Mac
 and a sustained drive on a physical phone before revising the quality defaults or the
 6–10 week estimate. The software renderer can count triangles and draws but cannot
 establish a hardware frame rate.

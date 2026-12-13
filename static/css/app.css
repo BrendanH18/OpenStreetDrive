@@ -54,8 +54,6 @@
   --lab-glow: #23443d;
   --lab-deep: #101e27;
   --lab-deepest: #0b131d;
-  --lab-photo-text: #fff;
-  --lab-photo-shade: linear-gradient(to bottom, rgba(4, 12, 23, .95), rgba(4, 12, 23, .76) 23%, transparent 40%, transparent 64%, rgba(4, 12, 23, .92) 100%);
   --gold: #f2ce90;
   --gold-tint: rgba(242, 206, 144, 0.03);
   --gold-line: rgba(242, 206, 144, 0.3);
@@ -101,29 +99,38 @@
   }
 }
 * { box-sizing: border-box; }
+.drive-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); overflow: hidden; -webkit-font-smoothing: antialiased; }
 canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 canvas#view.orbit-dragging { cursor: grabbing; }
-.orbit-toolbar, .orbit-actions { display: flex; align-items: center; gap: 6px; }
-.orbit-toolbar { margin-top: 8px; }
+.orbit-toolbar, .orbit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.orbit-toolbar > button { min-height: 32px; }
+.orbit-toolbar .chip-button, .orbit-actions .chip-button { font-size: 12px; color: var(--text); border-radius: var(--radius-md); }
+.orbit-toolbar .switch { flex: 1; min-width: max-content; border-radius: var(--radius-md); color: var(--text-soft); }
+.orbit-actions .chip-button { min-width: 32px; min-height: 32px; }
 #camera-orbit[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-tint); }
 .camera-help { margin: 6px 0 0; font-size: 10px; line-height: 1.5; color: var(--muted); }
 
 /* Loading */
-.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, #142130, var(--bg) 70%); z-index: var(--z-overlay); }
-.overlay .card { text-align: center; }
-.overlay h1 { margin: 18px 0 10px; font-size: 22px; font-weight: 750; letter-spacing: 0.14em; }
-.overlay h1 small { font-size: 10px; color: var(--muted); font-weight: 500; letter-spacing: 0.12em; margin-left: 6px; }
-.overlay p { color: var(--muted); margin: 0; font-family: var(--mono); font-size: 12px; }
-.overlay .card { max-width: min(480px, calc(100vw - 48px)); }
-.overlay p { overflow-wrap: anywhere; }
-#retry-start { margin-top: 18px; }
+.overlay {
+  position: fixed; inset: 0; z-index: var(--z-overlay);
+  display: grid; place-items: center; padding: 24px; overflow: auto;
+  background: radial-gradient(circle at 50% 40%, var(--accent-tint), transparent 70%), var(--bg);
+}
+.overlay .card { text-align: center; min-width: 0; max-width: min(480px, 100%); }
+.overlay h1 { margin: 18px 0 10px; font-size: clamp(22px, 6vw, 28px); font-weight: 750; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.overlay p { color: var(--text-soft); margin: 0; font: 13px/1.5 var(--sans); overflow-wrap: anywhere; }
+.loading-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+#loading-text[role="alert"] ~ .loading-actions { margin-top: 16px; }
+.overlay :is(.toggle, .chip-button) { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 6px 12px; border-radius: var(--radius-md); font-size: 13px; text-decoration: none; color: var(--text); }
+.overlay #retry-start { color: var(--accent-ink); background: var(--accent); font-weight: 650; }
 .overlay p.noscript-note { max-width: 36ch; margin: 12px auto 0; font-family: var(--sans); font-size: 13px; color: var(--text); }
 .loading-details { margin-top: 14px; text-align: left; font-size: 11px; color: var(--muted); }
 .loading-details pre { margin: 8px 0 0; padding: 8px 10px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--mono); background: var(--fill); border-radius: var(--radius-sm); }
 .settings-reset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 10px; line-height: 1.5; }
-.loading-mark { width: 38px; height: 38px; margin: 0 auto; border-radius: 50%; border: 3px solid var(--accent-soft); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+.loading-mark { position: relative; display: grid; place-items: center; width: 76px; height: 76px; margin: 0 auto; }
+.loading-mark::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--lab-line); border-top-color: var(--lab); animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* HUD frame: two side columns and a centred instrument cluster */
@@ -136,21 +143,25 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 .hud-left { left: var(--gap); width: 300px; overflow-y: auto; }
 .hud-right { right: var(--gap); width: 238px; overflow-y: auto; }
 .hud-right > .panel { flex-shrink: 0; }
-.hud-top-left { padding: 14px; flex: 0 0 auto; }
+.hud-top-left { padding: 10px; flex: 0 0 auto; }
 /* Docked HUD regions (ROADMAP R3.3): the bottom dock stacks the instrument cluster over the drive
    lab's replay deck, so neither measures the other. #hud's data attributes come from the layout store
    (ui/hud-layout.js): data-settings, data-insights, data-replay, data-touch, data-map, data-trip and data-tools. */
 .dock-bottom { position: absolute; left: var(--gap); right: var(--gap); bottom: var(--gap); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .dock-bottom > * { pointer-events: auto; }
 /* The trip card's secondary rows fold behind More. */
-.trip-more-toggle { margin-left: auto; }
-.trip-more { margin-top: 8px; }
+.trip-more-toggle[aria-expanded="true"] { border-color: var(--accent-line); }
+.trip-more { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
 .trip-more .world-conditions { margin-top: 0; }
 .trip-more .lab-actions { margin-top: 8px; padding-top: 8px; }
 /* The insights drawer: one collapsible region for the pilot, incidents, coach and AI eyes. */
 .insights { padding: 8px 10px; display: flex; flex-direction: column; min-height: 0; flex: 0 1 auto; }
-.insights-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.insights-summary { flex: 1; min-width: 0; font-size: 10px; color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.insights-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 3px 6px; }
+.insights-head .label { color: var(--text); font-weight: 600; }
+.insights-head .chip-button { grid-row: 1 / 3; min-height: 30px; border-radius: var(--radius-md); padding-inline: 8px; color: var(--text); }
+#insights-finish { grid-column: 2; }
+#insights-close { grid-column: 3; }
+.insights-summary { grid-column: 1; font-size: 11px; color: var(--text-soft); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .insights-body { display: flex; flex-direction: column; min-height: 0; margin-top: 6px; }
 .insights-body[hidden] { display: none; }
 .insights-panel { min-height: 0; overflow-y: auto; padding-top: 8px; }
@@ -163,30 +174,38 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 .label { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; }
 .muted { color: var(--muted); }
 
-.world-heading { display: flex; justify-content: space-between; align-items: center; }
-.brand { font-size: 15px; letter-spacing: 0.14em; font-weight: 750; }
-.brand small { font-size: 9px; color: var(--muted); font-weight: 500; letter-spacing: 0.1em; margin-left: 5px; }
-.current-city { color: var(--muted); font-size: 11px; margin: 2px 0 12px; }
+.world-heading { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.brand { display: inline-flex; gap: 9px; align-items: center; font-size: 18px; letter-spacing: -.045em; font-weight: 700; }
+.brand img { border-radius: 8px; }
+.world-heading .chip-button { min-height: 30px; flex: none; font-size: 12px; border-radius: var(--radius-md); color: var(--text-soft); }
+#explore-world { display: flex; align-items: center; text-align: left; gap: 6px; flex: 1; min-width: 0; background: none; border-color: transparent; padding-inline: 2px; }
+#explore-world .drive-icon { color: var(--lab); }
+#explore-world:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.current-city { overflow-wrap: anywhere; line-height: 1.3; }
+#drive-lab { color: var(--lab); border-color: var(--lab-line); background: var(--lab-tint-strong); font-weight: 600; }
+#drive-lab:hover { border-color: var(--lab); }
 
-.nav-card { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: linear-gradient(135deg, var(--accent-strong), var(--accent-tint)); border: 1px solid var(--accent-line); }
-.nav-card.idle { background: var(--fill-faint); border-color: var(--border); }
+.nav-card { display: flex; gap: 12px; align-items: center; padding: 12px 10px; border-radius: var(--radius-md); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.nav-card.idle { background: var(--fill); border-color: var(--border-strong); }
 .nav-card.arrived { background: var(--good-soft); border-color: var(--good-line); }
-.nav-arrow { flex: 0 0 38px; height: 38px; display: grid; place-items: center; font-size: 24px; line-height: 1; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.nav-card.idle .nav-arrow { background: var(--fill); color: var(--muted); font-size: 18px; }
+.nav-arrow { flex: 0 0 46px; height: 46px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--accent); color: var(--accent-ink); }
+.nav-arrow .drive-icon { width: 70%; height: 70%; stroke-width: 2.6; }
+.nav-card.idle .nav-arrow { background: var(--accent-soft); color: var(--accent); }
 .nav-card.arrived .nav-arrow { background: var(--good); }
-.nav-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.nav-text strong { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-.nav-card.idle .nav-text strong { font-size: 14px; }
-.nav-text strong small { font-size: 11px; font-weight: 500; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
-.nav-text span { font-size: 11.5px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.street-line { display: flex; gap: 8px; align-items: baseline; margin: 10px 2px 0; font-size: 13px; min-width: 0; }
-.street-line #street { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.nav-text strong { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; font-size: 24px; line-height: 1.1; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
+.nav-card.idle .nav-text strong, .nav-card.arrived .nav-text strong { font-size: 18px; }
+.nav-text strong small { font-size: 11px; font-weight: 500; color: var(--text-soft); letter-spacing: 0; }
+#nav { font-size: 14px; line-height: 1.3; color: var(--text); }
+.nav-card:is(.free, .paused) #nav { display: none; }
+.street-line { display: flex; gap: 8px; align-items: baseline; margin: 9px 3px 0; font-size: 13px; min-width: 0; }
+.street-line #street { overflow-wrap: anywhere; }
 
 .pilot-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 12px; }
 .segmented { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); border: 1px solid var(--border); }
 .segmented button { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 7px; padding: 5px 13px; cursor: pointer; }
 .segmented button[aria-checked="true"] { color: var(--text); background: var(--fill-selected); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
-.segmented button.unavailable { opacity: 0.55; }
+.segmented button.unavailable { color: var(--muted); }
 .segmented button { padding-inline: 9px; }
 .segmented .menu-toggle { padding-inline: 5px; margin-left: 1px; border-left: 1px solid var(--border); border-radius: 0 7px 7px 0; }
 .segmented .menu-toggle[aria-expanded="true"] { color: var(--accent); }
@@ -207,24 +226,31 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 .switch[aria-checked="true"] i { background: var(--accent); }
 .switch[aria-checked="true"] i::after { transform: translateX(12px); background: #fff; }
 
-.toolbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
-.world-actions { display: inline-flex; align-items: center; gap: 6px; }
-.keys-toggle { min-width: 26px; padding-inline: 0; }
+.toolbar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; margin-top: 10px; padding-top: 7px; border-top: 1px solid var(--border-strong); }
+.keys-toggle { min-width: 30px; }
 .tool, .chip-button, select, .toggle { font: inherit; font-size: 11.5px; color: var(--text); background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; cursor: pointer; transition: background 0.15s, border-color 0.15s; }
 .tool { min-width: 0; padding-inline: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tool:hover, .chip-button:hover, .toggle:hover, select:hover { background: var(--fill-strong); border-color: var(--border-strong); }
 .tool[aria-expanded="true"], .tool[aria-pressed="true"], .toggle.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
 .chip-button { font-size: 11px; padding: 3px 9px; border-radius: 999px; color: var(--muted); }
 .chip-button:hover { color: var(--text); }
+.world-heading .keys-toggle { padding: 0; }
+.toolbar .tool { display: flex; align-items: center; justify-content: flex-start; flex-direction: column; gap: 5px; padding: 5px 1px; white-space: normal; overflow-wrap: anywhere; background: none; border-color: transparent; font-size: 11px; color: var(--text-soft); }
+.toolbar .tool .drive-icon { color: var(--text); }
+.toolbar .tool:hover { color: var(--text); background: var(--fill-strong); }
+.toolbar .tool:is([aria-expanded="true"], [aria-pressed="true"]) { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-line); }
+.toolbar .tool:is([aria-expanded="true"], [aria-pressed="true"]) .drive-icon { color: inherit; }
 select { appearance: none; -webkit-appearance: none; padding-right: 24px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 13px) 52%, calc(100% - 9px) 52%; background-size: 4px 4px; background-repeat: no-repeat; }
 select option { background: var(--panel-solid); color: var(--text); }
 
 /* Settings: a tabbed sheet beside the trip card (ROADMAP R3.2), full width on narrower screens. */
 .settings-sheet { position: fixed; z-index: var(--z-sheet); top: var(--gap); left: calc(300px + 2 * var(--gap)); width: min(560px, calc(100vw - 300px - 238px - 4 * var(--gap))); max-height: calc(100dvh - 2 * var(--gap)); display: flex; flex-direction: column; background: var(--panel-solid); box-shadow: var(--shadow-dialog); }
-.settings-sheet-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 0; }
-.settings-title { flex: 1; margin: 0; font-size: 15px; font-weight: 650; }
+.settings-sheet-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 14px 0; }
+.settings-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 650; }
+.settings-sheet-head .chip-button { flex: none; min-height: 34px; color: var(--text-soft); border-radius: var(--radius-md); }
+#settings-close { min-width: 34px; font-size: 18px; line-height: 1; }
 .settings-tabs, .insights-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.settings-tabs { padding: 8px 10px 0; }
+.settings-tabs { flex: none; padding: 8px 10px 0; }
 .settings-tabs [role="tab"], .insights-tabs [role="tab"] { flex: 0 0 auto; font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 9px 7px; cursor: pointer; }
 .settings-tabs [role="tab"]:hover, .insights-tabs [role="tab"]:hover { color: var(--text); }
 .settings-tabs [aria-selected="true"], .insights-tabs [aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
@@ -355,7 +381,8 @@ select option { background: var(--panel-solid); color: var(--text); }
 .simulation-error p { margin: 10px 0; overflow-wrap: anywhere; font-size: 13px; }
 .simulation-error button { margin-top: 2px; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
-@keyframes toast-rise { from { opacity: 0; transform: translateY(6px); } }
+/* A compact notice can sit just above a road user. Fade in without crossing the sightline. */
+@keyframes toast-fade { from { opacity: 0; } }
 
 /* Keyboard help */
 .keys-help { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(340px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow-y: auto; z-index: var(--z-help); padding: 16px 18px; background: var(--panel); }
@@ -500,7 +527,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .explorer-filters { display: grid; grid-template-columns: minmax(200px, 1.6fr) repeat(3, minmax(116px, 1fr)); gap: 12px; margin-top: 16px; }
 .explorer-filters label { min-width: 0; }
 .explorer-filters label > span { display: block; font-size: 10px; color: var(--muted); margin-bottom: 7px; }
-.explorer-filters input, .explorer-filters select { box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-sunken); color: var(--text); font: inherit; font-size: 12px; color-scheme: dark; }
+.explorer-filters input, .explorer-filters select { box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-sunken); color: var(--text); font: inherit; font-size: 12px; }
 .explorer-filters input::placeholder { color: var(--faint); }
 .explorer-route-plan { margin: 18px 0; padding: 12px 14px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 8px; }
 .explorer-route-plan summary { cursor: pointer; font-weight: 650; }
@@ -578,7 +605,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 /* Short screens: drop the secondary detail before panels collide */
 @media (max-height: 760px) { .decision-options .option:not(.chosen):nth-child(n+4) { display: none; } }
-@media (max-height: 620px) { .drive-coach, .current-city { display: none; } #minimap { width: 160px; height: 160px; } .hud-right { width: 178px; } .note { display: none; } }
+@media (max-height: 620px) { .drive-coach { display: none; } #minimap { width: 160px; height: 160px; } .hud-right { width: 178px; } }
 /* Narrow screens: the cluster stays docked at the bottom in a compact form, the right column slims down */
 @media (max-width: 1080px) { .cluster { padding: 6px 12px; gap: 10px; } .speed { font-size: 32px; min-width: 76px; } .hud-right { width: 178px; } #minimap { width: 160px; height: 160px; } .decision-card .telemetry { grid-template-columns: repeat(2, 1fr); } .drawer { right: calc(178px + var(--gap) * 2); width: min(440px, calc(100vw - 230px)); } .badge { max-width: calc(100vw - 40px); }
   .settings-sheet { left: var(--gap); right: var(--gap); width: auto; max-width: 640px; margin-inline: auto; } }
@@ -588,7 +615,7 @@ button:disabled { opacity: 0.4; cursor: default; }
   .dock-bottom { align-items: flex-end; }
   .dock-bottom .replay-deck { align-self: stretch; width: auto; }
   /* (the toast joins the bottom dock, above the cluster and any replay deck) */
-  .badge { position: static; transform: none; max-width: 100%; align-self: center; animation-name: toast-rise; }
+  .badge { position: static; transform: none; max-width: 100%; align-self: center; animation-name: toast-fade; }
   .settings-sheet { inset: var(--gap); max-width: none; margin: 0; max-height: none; }
   .settings-grid { grid-template-columns: minmax(0, 1fr); }
   .vehicle-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -597,7 +624,6 @@ button:disabled { opacity: 0.4; cursor: default; }
   #hud[data-insights="open"] .insights { position: fixed; z-index: var(--z-drawer); left: var(--gap); right: var(--gap); bottom: calc(var(--gap) + var(--touch-h, 0px)); max-height: 55dvh; background: var(--panel-solid); }
 }
 @media (max-width: 540px) {
-  .insights-summary { display: none; }
   .cluster { padding: 6px 8px; gap: 8px; }
   .cluster .indicator { display: none; }
   .speed { min-width: 54px; font-size: 28px; gap: 2px; }
@@ -650,6 +676,8 @@ body.photo-mode canvas#view { cursor: grab; }
 body.touch-driving { --touch-h: 140px; }
 /* (the replay deck is docked in the HUD, so it stands above the controls with everything else) */
 body.touch-driving .hud { bottom: var(--touch-h); }
+/* The fixed settings sheet extends below the HUD into the pedal area. */
+body.touch-driving #hud[data-settings="open"] { z-index: var(--z-sheet); }
 .touch-controls { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; height: var(--touch-h, 140px); padding: 8px var(--gap) calc(var(--gap) + env(safe-area-inset-bottom, 0px));
   display: grid; grid-template-columns: minmax(150px, min(320px, 30vw)) 1fr auto; grid-template-areas: "steer buttons pedals"; align-items: end; gap: 10px;
   pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; background: linear-gradient(to top, rgba(11, 14, 19, 0.55), transparent); }
@@ -693,7 +721,6 @@ body.touch-driving .hud { bottom: var(--touch-h); }
 .minimap-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
 .minimap-footer .note { order: 1; flex-basis: 100%; margin: 0; }
 #minimap-cursor { position: absolute; width: 13px; height: 13px; border: 2px solid var(--sign-white); border-radius: 50%; box-shadow: 0 0 0 2px var(--sign-ink); translate: -50% -50%; pointer-events: none; }
-#start-free-drive { display: inline-block; margin-inline-start: 6px; }
 body.left-handed-touch .touch-controls { grid-template-columns: auto minmax(0, 1fr) minmax(150px, min(320px, 30vw)); grid-template-areas: "pedals buttons steer"; }
 @media (max-width: 760px) {
   body.left-handed-touch .touch-controls { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "buttons buttons" "pedals steer"; }

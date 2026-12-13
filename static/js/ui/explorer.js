@@ -165,7 +165,7 @@ export class Explorer {
       h(
         "div",
         { class: "dialog-header" },
-        h("span", { class: "label" }, "JEV / WORLD EXPLORER"),
+        h("span", { class: "label" }, "Explore cities"),
         h("button", { class: "toggle", "aria-label": "Close explorer", onclick: () => this.close() }, "×"),
       ),
       h(

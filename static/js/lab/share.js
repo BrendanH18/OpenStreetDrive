@@ -79,7 +79,7 @@ export async function exportDriveCard(report, config = {}, verdict = null) {
   }
   ctx.fillStyle = "#83d9c4";
   ctx.font = "bold 22px system-ui";
-  ctx.fillText("JEV / DRIVE LAB", 70, 75);
+  ctx.fillText("OpenStreetDrive", 70, 75);
   ctx.fillStyle = "#f3f6f9";
   ctx.font = "bold 48px system-ui";
   let title = report.title;

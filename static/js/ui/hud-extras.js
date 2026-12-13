@@ -76,7 +76,7 @@ export function driveReportText({
   driver = "",
   t = null,
 } = {}) {
-  const lines = [`Drive: ${world || "Jev FSD drive"}`];
+  const lines = [`Drive: ${world || "OpenStreetDrive"}`];
   if (ego && [ego.x, ego.y, ego.psi].every(Number.isFinite))
     lines.push(
       `Car: x ${ego.x.toFixed(1)} m, y ${ego.y.toFixed(1)} m, heading ${Math.round(((((ego.psi * 180) / Math.PI) % 360) + 360) % 360)}°, ${Math.round(Math.abs(ego.v ?? 0) * 3.6)} km/h`,
@@ -423,7 +423,7 @@ export class HudExtras {
       share.hidden = false;
       share.addEventListener("click", () => {
         globalThis.navigator
-          .share({ title: this.worldName() || "Jev FSD drive", url: globalThis.location?.href })
+          .share({ title: this.worldName() || "OpenStreetDrive", url: globalThis.location?.href })
           .catch(() => {}); // (closing the share sheet is not an error)
       });
     }
@@ -580,7 +580,7 @@ export class HudExtras {
     });
     save?.addEventListener("click", () => {
       const rows = filterLog(logRows(this.hud.noticeLog.entries, this.hud.logAlertsOnly), filter?.value);
-      const text = logText(rows, `Notices · ${this.worldName() || "Jev FSD drive"}`);
+      const text = logText(rows, `Notices · ${this.worldName() || "OpenStreetDrive"}`);
       this.lastSaved = { name: logFilename(this.worldName()), text };
       downloadBlob(this.lastSaved.name, new Blob([text], { type: "text/plain;charset=utf-8" }));
     });
@@ -1017,9 +1017,22 @@ export class HudExtras {
 
   // Focus mode: only guidance, the instruments and notices stay; Settings and dialogs still open.
   setFocusMode(on, remember = true) {
+    const { hud, focusMode } = this.el;
+    const active = hud?.ownerDocument?.activeElement;
     this.focusOn = !!on;
-    if (this.el.hud) this.el.hud.dataset.focus = String(this.focusOn);
-    this.el.focusMode?.setAttribute("aria-pressed", String(this.focusOn));
+    if (hud) hud.dataset.focus = String(this.focusOn);
+    // Keep the way out available even when More was closed before F or on reload.
+    const more = this.hud?.el?.tripMore;
+    if (more) more.hidden = !this.focusOn && !this.hud.layout.get().tripMore;
+    focusMode?.setAttribute("aria-pressed", String(this.focusOn));
+    // F can hide the focused toolbar button. Leaving can hide the focus
+    // button itself when More or the compact Menu is closed.
+    if (active && hud.contains(active) && !active.getClientRects().length) {
+      const buttons = this.focusOn
+        ? [focusMode]
+        : [this.hud?.el?.tripMoreToggle, this.root.querySelector("#compact-menu")];
+      buttons.find((button) => button?.getClientRects().length)?.focus({ preventScroll: true });
+    }
     if (remember) {
       this.focusSaved?.write(this.focusOn);
       this.hud?.badge(this.focusOn ? "Focus mode on · F to leave" : "Focus mode off", "", 1500);

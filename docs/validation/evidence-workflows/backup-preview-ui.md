@@ -1,6 +1,6 @@
 # Preview a progress backup in Drive Lab
 
-Open **Drive Lab → Challenges → Progress backup → Import JSON** and choose a native progress backup. The preview counts challenge and road-test records separately. It lists how many the restore would add, replace, remove or keep unchanged. Selecting a file leaves both saved collections untouched.
+From the driving screen, open **More → Drive library → Practice**. Under **Progress backup**, select **Import JSON** and choose a native progress backup. The preview counts challenge and road-test records separately. It lists how many the restore would add, replace, remove or keep unchanged. Selecting a file leaves both saved collections untouched.
 
 Open **Inspect changes to challenges** or **Inspect changes to road tests** to review individual drives. A replacement shows the saved and incoming values for each changed field. You can see whether a challenge would lose attempts or a clean score, or whether a road test's best attempt, pass count or demerits would change. A record missing from the backup is shown under **Remove**. A drive from an older library can still appear by its saved ID.
 
