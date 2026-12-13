@@ -36,7 +36,7 @@ puts the repository root on `sys.path` and exports it as `ROOT`. Node checks are
 builds an `Autopilot` or loads `bench/runner.js` ends with `process.exit(0)` after its checks.
 
 Start the local server before running `uv run --with playwright python scripts/test_browser_pages.py`. It runs the `/tests`
-page, the renderer assertions, a check that the pilot controls fit the HUD panel, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
+page, the renderer assertions, a check that the pilot controls fit the HUD panel, the [viewer check](graphics.md#viewer-check) on desktop and phone, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
 arena workflow. Install the browser once with
 `uv run --with playwright python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
 to use an existing browser. Use `--url http://localhost:PORT` for a different application port.

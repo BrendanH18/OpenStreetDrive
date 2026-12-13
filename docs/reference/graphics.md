@@ -484,3 +484,48 @@ Options, set on the view (`window.__jev.view` in the console):
 With camera motion reduced, the cinematic shots still cut but none moves on its own: the helicopter holds its place, the profile shot holds the middle of its dolly, and the camera steps with the car.
 
 `view.cameraState()` returns the camera as plain data in sim coordinates (position, look point, heading, pitch, lens, view across and clip planes). `view.worldToScreen(x, y, z)`, `view.screenToGround(px, py)` and `view.groundFootprint(reach)` convert between the screen and the ground (`static/js/render/screen-space.js`). `view.report()` gathers the camera, the preset, the light, the shadows, the scenery detail, the scene's census and memory and the [scene inspection](../render-performance.md#scene-inspection) in one record.
+
+## Viewer check
+
+[`/viewer-check`](http://localhost:8322/viewer-check) (`viewer-check.html` in the
+[browser demo](../browser-demo.md)) runs the [motion clip worksheet](../validation/graphics-2026-12-12/recognition/README.md)
+in the browser, so a new viewer needs no downloads or written sheet. The viewer confirms their
+device, browser and screen, which the page fills in from the browser. They watch clips A to H in
+order, once each at normal speed with no controls. After each clip they say who moved or waited,
+where the risk was and any light change with its time, and can mark each answer unclear. Next they
+match the two clips of each moment and replay each pair, this time with controls. For each pair they
+say which version, if either, made the event easier to recognise and the first visual detail that helped.
+
+- **Nothing leaves the browser.** Progress is saved in `localStorage` when the browser allows it,
+  and the page still works without it. After submitting, the viewer downloads
+  `viewer-check-<time>.json` or copies the same JSON. The page requests only its own files.
+- **The key stays hidden until the answers are in.** The page fetches `key.json` and loads
+  `static/js/ui/viewer-check-score.js` only after submission locks the answers. The viewer can then
+  show the recorded events and how many pairs they matched.
+- **The clips stay in one place.** The local server serves the eight clips and the key from the
+  documentation folder at `assets/viewer-check/` (`VIEWER_CHECK_FILES` in `jev/config.py`). The demo
+  build copies the same files there, about 5.3 MB. The page holds each clip in memory before it
+  plays, so the single viewing never stops to download.
+- **The file** has `format: "jev-viewer-check/1"`, a random response ID, the start, submit and export
+  times, the answers in clip order with any fields marked unclear, the four pairs with the preferred
+  clip (or `neither` or `unclear`), the notes, and the environment. The environment keeps what the
+  viewer typed beside what the browser reported (`detected`: viewport, pixel ratio, reduced motion,
+  H.264 support). `static/js/ui/viewer-check-data.js` builds and validates it.
+- **Phones and keyboards.** The page fits a 390 × 844 portrait screen, plays clips inline, moves focus
+  to each step's heading and labels every field. It plays a clip only when the viewer presses
+  Play. With reduced motion it says so, and it never scrolls smoothly.
+
+Tabulate the files viewers send back:
+
+```sh
+node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json
+node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json --json tally.json
+```
+
+The tally prints Markdown tables. For each moment it gives the pairs matched and which version viewers
+preferred. It counts how often the expected cues appear in the answers for the original and revised
+clips, such as a person, the door or a signal. It also counts unclear fields per version and how far
+stated brake-light times at the crossing are from 0.92 s. Incomplete files are listed and left out,
+and a response downloaded twice counts once. The cues are keyword matches, so read the answers before
+drawing conclusions. `scripts/test_viewer_check.mjs` checks the answers, export and scoring, and
+`scripts/browser_viewer_check.py` runs the page on desktop and phone.

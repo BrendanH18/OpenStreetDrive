@@ -34,6 +34,7 @@ fails the Lint job when it is out of date.
 | `scripts/browser_explorer_route_plans.py` | Check a manually planned trip in Chromium against a running local app or built static demo. |
 | `scripts/browser_photos.py` | Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize. |
 | `scripts/browser_replay.mjs` | Export a read-only street view of an arena replay. |
+| `scripts/browser_viewer_check.py` | Playwright checks for the viewer check page (/viewer-check, viewer-check.html in the demo). |
 | `scripts/build_demo.py` | Build a self-contained Rules-only browser demo for GitHub Pages using the standard library. |
 | `scripts/build_jev_fixtures.mjs` | node --experimental-default-type=module scripts/build_jev_fixtures.mjs [--check] Only common.js's optional CSRF lookup needs a DOM; generation makes no API calls. |
 | `scripts/build_judgment_set.mjs` | The judgment set (ROADMAP Phase 9): a frozen list of drives built to separate drivers, as against the numbered suites (data/suites/), which pin the whole test. |
@@ -142,5 +143,6 @@ fails the Lint job when it is out of date.
 | `scripts/suite_evolution.mjs` | Review numbered suite declarations and saved provenance without rebuilding or driving routes. |
 | `scripts/triage.mjs` | The weekly triage (ROADMAP "Every week"): turns the Thursday city soak's summary and the Monday benchmark matrix's reports into a list of items to act on. |
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |
+| `scripts/viewer_check_tally.mjs` | Tabulates viewer-check answers (files downloaded from /viewer-check) against the recorded key: pairs matched and the version preferred per moment, keyword cues per clip, unclear fields and brake-light times. |
 | `scripts/workflow_tools.mjs` | Reads the GitHub Actions workflows without running them: a small YAML reader for the subset the workflows and dependabot.yml use, the jobs' matrix legs, schedules and pinned actions, and the reports built from them. |
 <!-- scripts:end -->
