@@ -135,6 +135,11 @@ Every field except timings matches the committed runs. No committed fixture or r
 `scripts/test_model_recording.mjs`, `scripts/test_graphics_drives.mjs` and
 `scripts/test_replay.mjs` pass.
 
+[Blast radius on the other maps](blast-radius.md) replays all 57 published tapes and runs the
+Rules arena on both commits: nothing moves. On five other maps, the Rules city suite does change,
+mostly for the better. Victoria s1-12 no longer hits the shelter, and Québec City s1-10 no longer
+starts inside a building.
+
 ## Review
 
 The Opus review of the combined branch found that the first version's cut ran past
