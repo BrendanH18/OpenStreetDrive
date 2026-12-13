@@ -264,6 +264,7 @@ LAYER_FILES = (
     ("driveways", ("1",)),
     ("parks", ("1",)),
     ("bridges", ("1",)),
+    ("coast", ("1",)),
 )
 EARTH_RADIUS_KM = 6371.0088
 

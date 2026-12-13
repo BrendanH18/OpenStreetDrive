@@ -305,11 +305,25 @@ Johnson Street Bridge and its approaches (10), Kitsilano a stretch of West Broad
 The other bboxes have only footbridges, rail bridges or motorways that are not pack streets. Black ice
 forms there first (sim/black-ice.js).
 
+The coast is a separate `<key>.coast.v1.json` layer (`jev/osm/coast.py`), built with
+`uv run scripts/fetch_map.py <preset> --coast` from its own Overpass download of the map's box grown
+by 1.8 km (`<key>.coast.osm.xml`: coastline, piers, quays, breakwaters and beaches; other builds read
+a saved one and never download it; only the layer is committed). Its `sea` is the water to the right of
+the coastline, clipped 1.5 km past the extent, with islands as holes. A sea that would cover more than
+a fifth of the pack's junctions is dropped. `shores` is the coastline inside that box. `quays` are the
+stretches of coastline within 120 m of a pack street and 150 m of harbour works, at least 3 m from the
+asphalt and out of buildings and beaches, with the nearest `edge`, its `gap` and a boardwalk width for
+each point. `piers` are deck outlines within 150 m of a street that no street crosses. All twelve
+presets have layers. Halifax has 2 sea polygons, 22 quays and 38 piers. Victoria has 2, 11 and 68.
+Kitsilano and Mount Pleasant have sea but no quays. The other eight have no coastline: Saskatoon's
+river stays in the parks layer. Only the renderer reads the layer (render/harbour.js). It is outside
+the map's fingerprint, so adding it changes no recording or benchmark.
+
 ### Traffic calming, scramble crossings and turn restrictions
 
-Three additional sidecar layers complete the twelve committed layers beside each street pack
+Three additional sidecar layers complete the thirteen committed layers beside each street pack
 (`transit`, `crossings`, `zones`, `rail`, `calming`, `scrambles`, `buslanes`, `restrictions`,
-`contraflow`, `driveways`, `parks`, and `bridges`):
+`contraflow`, `driveways`, `parks`, `bridges` and `coast`):
 
 - **Traffic calming** (`<key>.calming.v1.json`, `jev/osm/calming.py`): built with
   `uv run scripts/fetch_map.py <preset> --calming` (which also rebuilds scrambles). Extracts nodes

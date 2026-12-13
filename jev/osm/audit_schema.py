@@ -280,8 +280,22 @@ def restriction(kinds):
     )
 
 
+OUTLINE = Array(POINT, 3)
+COAST = Object(
+    {
+        "sea": Array(Object({"id": ID, "outer": OUTLINE, "holes": Array(OUTLINE)})),
+        "shores": Array(Object({"id": ID, "pts": POLYLINE})),
+        "quays": Array(
+            Object({"id": ID, "edge": ID, "gap": NONNEG, "pts": POLYLINE, "widths": Array(NONNEG, 2)}),
+        ),
+        "piers": Array(Object({"id": ID, "name": TEXT, "ring": OUTLINE})),
+    }
+)
+
+
 LAYER_SCHEMAS = {
     "bridges": Object({"spans": Array(Object({**SPAN, "name": TEXT, "kind": ID}))}),
+    "coast": COAST,
     "buslanes": Object(
         {
             "lanes": Array(

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
 import { OPEN_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
-import { canonicalJson, driverKind, hashText, mapFingerprint } from "../static/js/brain/recording.js";
+import { canonicalJson, driverKind, hashText, mapFingerprint, simulatedPack } from "../static/js/brain/recording.js";
 import { isMain, readJson } from "./cli_tools.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -138,8 +138,9 @@ export function runManifest(options) {
       {
         pack_version: version,
         fingerprint: Object.hasOwn(fingerprints, id) ? fingerprints[id] : mapFingerprint(map),
+        // (render-only layers, as in the fingerprint, are left out)
         components: Object.fromEntries(
-          Object.keys(pack)
+          Object.keys(simulatedPack(pack))
             .sort()
             .map((key) => [key, hashText(canonicalJson(pack[key]))]),
         ),

@@ -315,6 +315,9 @@ export class MapData {
     // left, right, water }
     this.parks = pack.parks?.areas || [];
     this.parkSpans = (pack.parks?.spans || []).filter((sp) => sp && this.edges.has(sp.edge));
+    // the sea, its shore and the quays and wharves beside the streets (jev/osm/coast.py; render/harbour.js):
+    // render-only scenery, outside the map's fingerprint (brain/recording.js)
+    this.coast = pack.coast || null;
     // the stretches of street on bridges and overpasses, where black ice forms first (jev/osm/bridges.py;
     // sim/black-ice.js): { edge, from, to, name, kind }
     this.bridges = (pack.bridges?.spans || []).filter((sp) => sp && this.edges.has(sp.edge));

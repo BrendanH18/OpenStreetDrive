@@ -31,6 +31,7 @@ from jev.osm.crossings import load_crossings
 from jev.osm.driveways import load_driveways
 from jev.osm.parks import load_parks
 from jev.osm.bridges import load_bridges
+from jev.osm.coast import load_coast
 from jev.osm.rail import load_rail
 from jev.osm.scrambles import load_scrambles
 from jev.osm.transit import load_transit
@@ -61,6 +62,7 @@ LAYERS = {
     "driveways": load_driveways,
     "parks": load_parks,
     "bridges": load_bridges,
+    "coast": load_coast,
 }
 COPY_SUFFIXES = {"js": ".js", "css": ".css", "vendor": ".js", "replays": ".json"}
 VENDOR_TEXT_FILES = {"LICENSE", "README.md"}
