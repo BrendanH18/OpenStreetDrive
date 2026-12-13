@@ -10,6 +10,8 @@
 // Along each centreline segment of each edge, in pack order, a footprint that has area inside the
 // band from the left to the right curb is replaced by its parts beyond each curb line: a facade over
 // the asphalt moves back to the curb, and a building the street runs under or through is split in two.
+// Where the curb lines would also cut away building beyond the segment's ends, only the band's
+// rectangle is removed, so a street that ends inside a footprint leaves a notch rather than a slot.
 // A part smaller than MIN_PART_M2 or thinner than MIN_THICKNESS_M is left out. Building indices stay
 // where they were (other code hashes them): the largest part keeps the building's place, a building
 // with no part left keeps it with an empty footprint, and further parts are appended after the pack's
@@ -23,6 +25,9 @@ export const CLEARANCE_M = GUTTER + CURB; // beyond the asphalt edge: the back o
 export const MIN_PART_M2 = 15; // as jev/osm/buildings.py MIN_AREA_M2: smaller footprints are not mapped
 export const MIN_THICKNESS_M = 1.5; // twice the area over the perimeter (a long strip's width)
 const MIN_OVERLAP_M2 = 0.01; // less than this inside the band is rounding
+// Cutting along the curb lines may take this much building beyond the segment's ends that no other
+// band covers (a sliver at a bend); past it, only the band's own rectangle is removed (clearOfBand).
+const SPILL_M2 = 0.5;
 // Parts are cut this much beyond the curb line, so rounding their corners to the pack's 0.01 m cannot
 // bring a long cut edge back over it (and clearing a cleared pack changes nothing).
 const CUT_BEYOND_M = 0.01;
@@ -136,14 +141,60 @@ function bands(edges) {
 const along = (b) => (pt) => (pt[0] - b.p[0]) * b.ux + (pt[1] - b.p[1]) * b.uy;
 const lateral = (b) => (pt) => (pt[0] - b.p[0]) * b.uy - (pt[1] - b.p[1]) * b.ux;
 
-function overlapsBand(pts, b) {
+const areaOf = (pts) => (pts.length >= 3 ? Math.abs(signedArea(pts)) : 0);
+
+// The footprint's area inside the band: between the segment's ends and between its two curb lines.
+function bandOverlap(pts, b) {
   const s = along(b),
     l = lateral(b);
   let part = clipHalf(pts, s);
   if (part.length >= 3) part = clipHalf(part, (pt) => b.length - s(pt));
   if (part.length >= 3) part = clipHalf(part, (pt) => l(pt) - b.lo);
   if (part.length >= 3) part = clipHalf(part, (pt) => b.hi - l(pt));
-  return part.length >= 3 && Math.abs(signedArea(part)) >= MIN_OVERLAP_M2;
+  return areaOf(part);
+}
+
+// The parts of a footprint beyond each curb line, the lines running on past the segment's ends.
+function beyondCurbs(pts, b) {
+  const l = lateral(b);
+  return [
+    clipHalf(pts, (pt) => l(pt) - b.hi - CUT_BEYOND_M),
+    clipHalf(pts, (pt) => b.lo - CUT_BEYOND_M - l(pt)),
+  ].filter((side) => areaOf(side) >= MIN_OVERLAP_M2);
+}
+
+// A footprint's parts clear of one band. Cutting along the curb lines keeps a facade or a building the
+// street runs under in one or two pieces. Where those lines would also take away building beyond the
+// segment's ends (a street ending inside or just short of a footprint, the outside of a bend), only
+// the band itself is removed: the parts beyond the curb lines are kept whole, and so are the parts
+// between them beyond each end of the segment.
+function clearOfBand(pts, b, near) {
+  const s = along(b),
+    l = lateral(b);
+  // What the curb lines would take beyond each end of the segment that no other band covers.
+  let spill = 0;
+  for (const end of [(pt) => -s(pt), (pt) => s(pt) - b.length]) {
+    let piece = clipHalf(pts, end);
+    if (piece.length >= 3) piece = clipHalf(piece, (pt) => l(pt) - b.lo);
+    if (piece.length >= 3) piece = clipHalf(piece, (pt) => b.hi - l(pt));
+    const area = areaOf(piece);
+    if (area < MIN_OVERLAP_M2) continue;
+    let covered = 0;
+    for (const c of near) if (c !== b) covered += bandOverlap(piece, c);
+    spill += Math.max(0, area - covered);
+  }
+  if (spill <= SPILL_M2) return beyondCurbs(pts, b);
+  // the parts beyond each curb line, whole, and between the lines the parts beyond each end
+  let between = clipHalf(pts, (pt) => l(pt) - b.lo + CUT_BEYOND_M);
+  if (between.length >= 3) between = clipHalf(between, (pt) => b.hi + CUT_BEYOND_M - l(pt));
+  const ends =
+    between.length >= 3
+      ? [
+          clipHalf(between, (pt) => -CUT_BEYOND_M - s(pt)),
+          clipHalf(between, (pt) => s(pt) - b.length - CUT_BEYOND_M),
+        ].filter((side) => areaOf(side) >= MIN_OVERLAP_M2)
+      : [];
+  return beyondCurbs(pts, b).concat(ends);
 }
 
 // One footprint against every band near it: its parts clear of the streets.
@@ -153,17 +204,12 @@ function clearFootprint(pts, near) {
   for (const b of near) {
     const next = [];
     for (const part of parts) {
-      if (!overlapsBand(part, b)) {
+      if (bandOverlap(part, b) < MIN_OVERLAP_M2) {
         next.push(part);
         continue;
       }
       cut = true;
-      const l = lateral(b);
-      const right = clipHalf(part, (pt) => l(pt) - b.hi - CUT_BEYOND_M),
-        left = clipHalf(part, (pt) => b.lo - CUT_BEYOND_M - l(pt));
-      for (const side of [right, left]) {
-        if (side.length >= 3 && Math.abs(signedArea(side)) >= MIN_OVERLAP_M2) next.push(side);
-      }
+      next.push(...clearOfBand(part, b, near));
     }
     parts = next;
     if (!parts.length) break;

@@ -2,8 +2,10 @@
 // the lanes from crowding each other or the fixtures the simulation knows about.
 //
 // At the curb, tall fixtures (street lamps, wire poles, park lanterns) each claim CURB_CLAIM_M of
-// curb on either side, and no two claims overlap, so a wire pole never stands on top of a lamp and
-// no lantern pairs up with one. Every fixture stands on its street's curbside line, so the
+// curb on either side. A wire pole (furniture.js) or a park lantern (parks.js) keeps its claim clear
+// of the street lamps' claims, so it never stands on top of a lamp; poles and lanterns are spaced
+// against the lamps and their own kind, not yet against each other, and the harbour's quay lamps
+// (harbour.js) stand on quays rather than at a street curb. Every fixture stands on its street's curbside line, so the
 // distance between two on the same side is their gap along the curb. Small pieces (hydrants,
 // bins, boxes) keep only their own footprint clearance (furniture.js).
 //

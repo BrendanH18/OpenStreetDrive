@@ -126,7 +126,9 @@ export function runManifest(options) {
   checkSuite(driver, track, suite, maps);
   if (local && suite.kind !== "arena") throw new Error("Local recordings support arena suites.");
   const entries = Object.entries(maps).map(([id, map]) => {
-    const pack = map?.pack;
+    // the pack as served, like the fingerprint (MapData keeps its own copy with buildings cut back to
+    // the curb: map/building-clearance.js)
+    const pack = map?.servedPack ?? map?.pack;
     if (!text(id) || !object(pack) || !Object.keys(pack).length) throw new Error(`Map ${id} needs a pack object.`);
     const version = pack.pack_version ?? null;
     if (version !== null && !text(version) && (!Number.isSafeInteger(version) || version < 0))

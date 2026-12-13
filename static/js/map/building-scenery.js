@@ -182,7 +182,10 @@ export function buildingShapes(map) {
   if (cache.has(map)) return cache.get(map);
   const out = [];
   cache.set(map, out);
-  for (const [i, bld] of (map.pack?.buildings || []).entries()) {
+  for (const [index, bld] of (map.pack?.buildings || []).entries()) {
+    // a building the street splits (map/building-clearance.js) keeps one look: its parts are styled by
+    // the original's index
+    const i = Number.isSafeInteger(bld?.part_of) ? bld.part_of : index;
     if (
       !Array.isArray(bld?.pts) ||
       bld.pts.length < 3 ||

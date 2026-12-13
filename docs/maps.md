@@ -72,7 +72,8 @@ packs were not rebuilt; refreshing one may drop a raised footprint (Kitsilano: o
 
 Buildings are kept off the street when the app reads a pack (`static/js/map/building-clearance.js`).
 Where a footprint reaches past the back of a curb (the asphalt edge plus the painted gutter and
-the curb), it is cut back along that line, and a building a street runs under is split in two.
+the curb), it is cut back along that line, and a building a street runs under is split in two. A street that
+ends inside a footprint removes only its own band, leaving a notch.
 Parts under 15 m² or under 1.5 m thick are left out. Collision, sight, black-ice shade, the 3D
 view and the minimap use the cut footprints. The pack files and recording fingerprints keep the
 mapped ones. Before the cut, 232 buildings in the twelve packs reached the asphalt. Most were on

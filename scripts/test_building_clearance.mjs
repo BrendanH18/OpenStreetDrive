@@ -3,7 +3,8 @@
 // stay where they were, a map with no intrusion keeps the same pack, clearing twice changes nothing,
 // and the Johnson Street bridge shelter (Victoria, building 680) no longer stands in the outside lane
 // for collision, sight or drawing. Also: a facade over the asphalt moves back to the curb, a building a
-// street runs under is split in two, and a sliver left at the curb is left out.
+// street runs under is split in two, a sliver left at the curb is left out, and a street that ends
+// inside or beside a building removes only its own band.
 // node --experimental-default-type=module scripts/test_building_clearance.mjs
 import assert from "./safe_assert.mjs";
 import { load, names, readPreparedMap } from "./drive_lab_maps.mjs";
@@ -178,6 +179,60 @@ assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`)
       [2, 2],
       [3, 0],
     ],
+  );
+}
+
+// Synthetic: streets that end inside or beside a building take only their own band. A dead end that
+// pokes 1 m into a large building leaves a notch, not a slot through it; the building keeps its look
+// and almost all its area (the band, curb to curb, is 1 m by 7 + 2 * CLEARANCE_M m).
+{
+  const rect = (x0, y0, x1, y1) => [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ];
+  const deadEnd = {
+    id: "e2",
+    pts: [
+      [0, 0],
+      [41, 0],
+    ],
+    asphalt: [-3.5, 3.5],
+  };
+  const big = { pts: rect(40, -30, 80, 30), h: 15 };
+  const before = area(big.pts);
+  const { buildings } = clearBuildings({ edges: [deadEnd], buildings: [big] });
+  const kept = buildings.filter((b) => b.pts.length >= 3).reduce((sum, b) => sum + area(b.pts), 0);
+  const band = 1 * (7 + 2 * CLEARANCE_M);
+  assert.ok(kept > 0.95 * before, `the dead end keeps ${((100 * kept) / before).toFixed(1)}% of the building`);
+  assert.ok(Math.abs(before - kept - band) < 1.5, `the dead end removes its band (${(before - kept).toFixed(2)} m2)`);
+  const curb = 3.5 + CLEARANCE_M;
+  for (const b of buildings) if (b.pts.length >= 3) assert.ok(inBand(b.pts, [0, 0], [41, 0], -curb, curb) < 0.01);
+  assert.ok(
+    buildings.slice(1).every((b) => b.part_of === 0),
+    "any further part names the original",
+  );
+  // A clearing pass over the cleared buildings changes nothing.
+  assert.equal(clearBuildings({ edges: [deadEnd], buildings }).cleared.length, 0);
+
+  // A street that runs past one corner of a building moves that facade back without cutting the rest
+  // of the building beyond the street's end.
+  const corner = { pts: rect(90, -40, 130, -2), h: 9 };
+  const short = {
+    id: "e3",
+    pts: [
+      [60, 0],
+      [100, 0],
+    ],
+    asphalt: [-3.5, 3.5],
+  };
+  const out = clearBuildings({ edges: [short], buildings: [corner] }).buildings.filter((b) => b.pts.length >= 3);
+  const keptCorner = out.reduce((sum, b) => sum + area(b.pts), 0);
+  const notch = 10 * (3.5 + CLEARANCE_M - 2); // x 90..100, from y -2 back to the curb
+  assert.ok(
+    Math.abs(area(corner.pts) - keptCorner - notch) < 1,
+    `the corner loses only the band (${(area(corner.pts) - keptCorner).toFixed(2)} m2)`,
   );
 }
 

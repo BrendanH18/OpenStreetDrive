@@ -46,6 +46,12 @@ Each such footprint is replaced by its parts beyond the curb lines:
 - A building over a street in a tunnel splits into two parts.
 - A part under 15 m² (the pipeline's smallest footprint) or under 1.5 m thick is
   left out.
+- Where the curb lines would also cut away building beyond the segment's ends
+  that no other street covers, only the street's own band is removed. A street
+  that ends inside a building leaves a notch, and the building beyond its end
+  stays whole. The first version cut along the curb lines without that limit; the
+  [review](#review) found the extra cut, which removed 267 m² of Halifax
+  building 976 for 0.8 m² on the street.
 
 Building indices stay in place because renderers hash them. A building with no
 part left keeps its index with an empty footprint. A second part goes after the
@@ -71,20 +77,20 @@ the stretch is on a bridge. [As stored](as-stored.json) and [after the rule](cle
 | --- | ---: | ---: | ---: | --- | --- | ---: |
 | Kitsilano | 2,062 | 3 | 1 | 10.60 m, 186, Redbud Lane (tunnel under a 9-storey building) | 5 (4, 1, 0) | 89.7% |
 | Mount Pleasant | 1,427 | 0 | 0 | none | 0 | — |
-| Victoria | 836 | 7 | 3 | 2.76 m, 450, Fisgard Street | 12 (11, 0, 1) | 98.1% |
+| Victoria | 836 | 7 | 3 | 2.76 m, 450, Fisgard Street | 12 (10, 1, 1) | 98.8% |
 | Toronto | 1,892 | 4 | 3 | 3.00 m, 1626, an unnamed street | 4 (4, 0, 0) | 98.9% |
 | Montréal | 3,000 | 1 | 0 | 0.57 m, 1689, Rue Lionais | 3 (3, 0, 0) | 95.2% |
 | Calgary | 1,183 | 2 | 1 | 7.00 m, 1101, 1 Street SW (tunnel under the station) | 4 (3, 1, 0) | 98.2% |
-| Ottawa | 3,000 | 50 | 13 | 4.22 m, 2956, Walsingham Private | 57 (57, 0, 0) | 91.4% |
-| Québec City | 1,647 | 140 | 38 | 4.32 m, 267, Rue Lavigueur | 169 (167, 1, 1) | 93.5% |
-| Halifax | 1,020 | 11 | 1 | 1.82 m, 911, Wright Avenue | 21 (21, 0, 0) | 95.8% |
+| Ottawa | 3,000 | 50 | 13 | 4.22 m, 2956, Walsingham Private | 57 (56, 1, 0) | 91.7% |
+| Québec City | 1,647 | 140 | 38 | 4.32 m, 267, Rue Lavigueur | 169 (167, 1, 1) | 93.6% |
+| Halifax | 1,020 | 11 | 1 | 1.82 m, 911, Wright Avenue | 21 (20, 1, 0) | 97.5% |
 | Winnipeg | 783 | 13 | 5 | 3.02 m, 444, Ellen Street | 17 (15, 0, 2) | 95.2% |
 | Edmonton | 1,614 | 0 | 0 | none | 0 | — |
 | Saskatoon | 1,552 | 1 | 0 | 0.83 m, 218, Saskatchewan Crescent East | 1 (1, 0, 0) | 83.3% |
 
 In total, 232 buildings reached the asphalt and 65 reached a travel lane. The rule
 changed 293 of them, including those that reached only the gutter or curb. It
-left out four and split three. Area kept is for the changed buildings only. After
+left out four and split six, and removed 5,450 m² in all. Area kept is for the changed buildings only. After
 the rule, every map has no building on the asphalt.
 
 To find the cause, each intruding building was matched to the OpenStreetMap
@@ -128,6 +134,16 @@ Kitsilano has five changed buildings, but none of the changes moved a result.
 Every field except timings matches the committed runs. No committed fixture or recording changed.
 `scripts/test_model_recording.mjs`, `scripts/test_graphics_drives.mjs` and
 `scripts/test_replay.mjs` pass.
+
+## Review
+
+The Opus review of the combined branch found that the first version's cut ran past
+the ends of each street segment: 801 m² of the 5,887 m² it removed lay outside every
+curb band. The rule now removes only the band where the curb lines would spill, the
+Kitsilano benchmark was repeated on the fixed rule, and
+`scripts/test_building_clearance.mjs` covers a dead end that pokes 1 m into a large
+building and a street that passes one corner of a building. The two halves of a
+split building now share the original's style (`map/building-scenery.js`).
 
 ## Reproducing
 
