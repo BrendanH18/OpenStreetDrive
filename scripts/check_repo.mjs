@@ -1013,9 +1013,10 @@ rule(
   "AGENTS.md's opt-in feature table matches the registry (option, flag, seen flag, modules)",
   async (r) => {
     const out = [];
-    const at = (line, message) => out.push({ file: "AGENTS.md", line, message });
-    const rows = featureTable(r.read("AGENTS.md"));
-    if (!rows.length) return [{ file: "AGENTS.md", line: 1, message: "the opt-in feature table is missing" }];
+    const tableFile = r.has("docs/reference/opt-in-features.md") ? "docs/reference/opt-in-features.md" : "AGENTS.md";
+    const at = (line, message) => out.push({ file: tableFile, line, message });
+    const rows = featureTable(r.read(tableFile));
+    if (!rows.length) return [{ file: tableFile, line: 1, message: "the opt-in feature table is missing" }];
     globalThis.document ??= { querySelector: () => null };
     const { FEATURES } = await import(pathToFileURL(path.join(r.root, "static/js/sim/features/index.js")).href);
     const byKey = new Map(FEATURES.map((f) => [f.key, f]));
