@@ -50,6 +50,8 @@ import { snowable } from "./weather.js";
 import { buildStreetLights } from "./citylights.js";
 import { wetReflective } from "./reflection.js";
 import { SignalBatch, signalGlowMaterial, signalLensMaterial } from "./signal-lamps.js";
+import { BatchBuilder, multiDrawAvailable, shadowGeometry } from "./batching.js";
+import { SHADOW_ONLY_LAYER } from "./lod.js";
 
 import { GUTTER, CURB, streetOf } from "../map/streets.js";
 import { sceneryFor, analyzeStreets, trimAt } from "../map/scenery.js";
@@ -444,7 +446,16 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
     mesh.userData.snowOnly = true;
     mesh.visible = false;
   }
-  const signals = buildSignals(map, group);
+  // Opaque street hardware shares one depth draw per shadow camera. Keep
+  // the cut-out sign faces separate so their transparent corners stay clear.
+  const shadows = multiDrawAvailable()
+    ? new BatchBuilder(metal(), {
+        name: "Street hardware shadows",
+        castShadow: true,
+        receiveShadow: false,
+      })
+    : null;
+  const signals = buildSignals(map, group, shadows);
   // Every regulatory sign's post is the same galvanised steel and every back the same grey, so all
   // of them merge into one post mesh and one back mesh for the map (a draw each, not one per kind).
   // Their printed faces (stop, crosswalk and each zone kind) share one atlas and one mesh.
@@ -453,10 +464,19 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
   buildYieldSigns(map, group, hardware);
   buildCrosswalkSigns(map, group, hardware);
   buildZoneSigns(map, group, hardware);
-  addMerged(group, hardware.posts, signPostMaterial(), true, "Sign posts");
-  addMerged(group, hardware.backs, signBackMaterial(), true, "Sign backs");
+  if (shadows) {
+    hardware.posts.forEach((post, i) => shadows.add(shadowGeometry([post, hardware.backs[i]]), IDENTITY));
+  }
+  addMerged(group, hardware.posts, signPostMaterial(), "Sign posts", shadows);
+  addMerged(group, hardware.backs, signBackMaterial(), "Sign backs", shadows);
   addSignFaces(group, hardware.faces);
-  const streetLights = buildStreetLights(map, group);
+  const streetLights = buildStreetLights(map, group, shadows);
+  const caster = shadows?.build();
+  if (caster) {
+    caster.layers.set(SHADOW_ONLY_LAYER);
+    caster.userData.geometryIds.clear();
+    group.add(caster);
+  }
   return { group, signals, streets, nodeR, legs, streetLights };
 }
 
@@ -900,7 +920,7 @@ const metal = () => new THREE.MeshStandardMaterial({ color: 0x4a4f55, roughness:
 // (sim/signals.js) each approach's heads light on their own, and where it shows as a left arrow the
 // head over the approach's left lane has two more sections below: a yellow arrow and a green arrow.
 // Where it shows as a flashing green, the green ball blinks.
-function buildSignals(map, group) {
+function buildSignals(map, group, shadows) {
   const approaches = sceneryFor(map).signals;
   if (!approaches.length) return { set() {}, setPed() {} };
   const pole = new THREE.CylinderGeometry(0.13, 0.17, 6.4, 12).translate(0, 3.2, 0);
@@ -947,6 +967,9 @@ function buildSignals(map, group) {
     return matrix.clone().multiply(T(x, y, z));
   }
   for (const { inter, a, e, heading: h, poleLat, x: px, y: py } of approaches) {
+    const firstPole = poles.length,
+      firstHousing = housings.length,
+      firstPlate = plates.length;
     const matrix = placement(px, py, 0, h);
     const adv = inter.plan?.advance,
       head = adv ? `@${a.edge}` : a.group;
@@ -1000,25 +1023,29 @@ function buildSignals(map, group) {
         lamps.push({ bit: 1 << k, batch, index, glow });
       }
     });
+    if (shadows) {
+      const mast = [...poles.slice(firstPole), ...housings.slice(firstHousing), ...plates.slice(firstPlate)];
+      shadows.add(shadowGeometry(mast), IDENTITY);
+    }
     const glowMesh = glows.mount(group, false);
     glowMesh.visible = false;
     vehicleHeads.get(key).push({ lamps, glows, glowMesh, mask: hasArrow ? 0b11111 : 0b00111 });
   }
   // (named, so a render profile says what each merged mesh is)
-  addMerged(group, poles, metal(), true, "Signal poles");
+  addMerged(group, poles, shadows?.material ?? metal(), "Signal poles", shadows);
   addMerged(
     group,
     housings,
     new THREE.MeshStandardMaterial({ color: 0xd7a91e, roughness: 0.55, metalness: 0.1 }),
-    true,
     "Signal housings",
+    shadows,
   );
   addMerged(
     group,
     plates,
     new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.7 }),
-    true,
     "Signal backplates",
+    shadows,
   );
   for (const batch of [balls, arrows, walks, hands]) batch.mount(group);
   const last = new Map();
@@ -1080,7 +1107,8 @@ function buildSignals(map, group) {
 const signPostMaterial = () => new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.4, metalness: 0.8 });
 const signBackMaterial = () => new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.5, metalness: 0.6 });
 
-function addMerged(group, geos, material, shadow = true, name = "") {
+const IDENTITY = new THREE.Matrix4();
+function addMerged(group, geos, material, name, shadows) {
   if (!geos.length) {
     material.dispose();
     return;
@@ -1089,7 +1117,7 @@ function addMerged(group, geos, material, shadow = true, name = "") {
   for (const source of geos) source.dispose();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
-  mesh.castShadow = shadow;
+  mesh.castShadow = !shadows;
   mesh.receiveShadow = true;
   mesh.matrixAutoUpdate = false;
   group.add(mesh);
@@ -1144,7 +1172,6 @@ function addFaces(group, hardware, texture, geos, name, extra = {}) {
     group,
     geos,
     retroreflective(new THREE.MeshStandardMaterial({ map: texture, roughness: 0.45, ...extra })),
-    true,
     name,
   );
 }
@@ -1196,7 +1223,7 @@ function addSignFaces(group, faces) {
     }
   }
   const material = retroreflective(new THREE.MeshStandardMaterial({ map: texture, alphaTest: 0.5, roughness: 0.45 }));
-  addMerged(group, geos, material, true, "Sign faces");
+  addMerged(group, geos, material, "Sign faces");
 }
 
 // A sign's posts and backs join the map's shared hardware meshes, or get their own without them.
@@ -1206,8 +1233,8 @@ function addHardware(group, hardware, posts, backs) {
     hardware.backs.push(...backs);
     return;
   }
-  addMerged(group, posts, signPostMaterial(), true, "Sign posts");
-  addMerged(group, backs, signBackMaterial(), true, "Sign backs");
+  addMerged(group, posts, signPostMaterial(), "Sign posts");
+  addMerged(group, backs, signBackMaterial(), "Sign backs");
 }
 
 // Crosswalk signs at marked crosswalks between junctions (map/scenery.js places them): a square

@@ -1,0 +1,71 @@
+{
+  "format": "openstreetdrive-timing/1",
+  "startup": {
+    "started_at": "2026-12-13T04:54:14.425Z",
+    "navigation_type": "navigate",
+    "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
+    "viewport": {
+      "width": 1440,
+      "height": 900,
+      "pixel_ratio": 1
+    },
+    "neighbourhood": "Kitsilano, Vancouver",
+    "challenge": null,
+    "seed": 1,
+    "traffic": 16,
+    "driver": "manual",
+    "adaptive": false,
+    "timing": {
+      "first_frame_ms": 9816,
+      "controls_ready_ms": 2637,
+      "phases_ms": {
+        "page": 271,
+        "status": 13,
+        "map_load": 7,
+        "map_setup": 9,
+        "graphics": 115,
+        "scenery": 1567,
+        "simulation": 403,
+        "shaders": 69,
+        "controls": 183,
+        "frame_wait": 9,
+        "frame_update": 14,
+        "frame_render": 7143,
+        "frame_ui": 13
+      },
+      "frame_source": "animation",
+      "backgrounded": false,
+      "paused": false,
+      "precompile_completed": true,
+      "programs_before_draw": 89,
+      "programs_after_draw": 178,
+      "buffers": {
+        "calls": 1005,
+        "upload_bytes": 148096742,
+        "allocation_only_bytes": 0,
+        "cpu_ms": 78.2
+      },
+      "width": 1440,
+      "height": 900,
+      "quality": {
+        "quality": "high",
+        "pixel_ratio": 1,
+        "resolution_scale": 1,
+        "post": true,
+        "ambient_occlusion": false,
+        "samples": 4,
+        "reflection": true,
+        "reflection_scale": 0.25,
+        "shadow_map": 2048,
+        "cascades": 3,
+        "multi_draw": true,
+        "detail_scale": 1
+      },
+      "camera": "chase",
+      "weather": "dry",
+      "hour": 15.5
+    },
+    "notes": "Boat \u00b7 Chromium \u00b7 SwiftShader"
+  },
+  "runs": []
+}

@@ -1,0 +1,483 @@
+{
+  "base": "5cea8b9b3ce1cb2515966787e0e98a1a5330bcd1",
+  "overlay": "0cfb93a1b980dc009c5ddfd9420301b02173cbcc",
+  "browser": "Chromium 159.0.8154.6 SwiftShader",
+  "viewport": [
+    864,
+    540
+  ],
+  "device_scale": 1,
+  "quality": "high",
+  "multi_draw": true,
+  "drive": "manual",
+  "seed": 1,
+  "traffic": 0,
+  "t": 0,
+  "streets": {
+    "kitsilano": {
+      "pose": {
+        "name": "West Broadway",
+        "edge": "e73",
+        "idx": 0,
+        "station": 590,
+        "x": -1186.4828092968635,
+        "y": -85.00124000898282,
+        "psi": 3.115572066504367,
+        "eye": [
+          -1178.4855174278678,
+          3.1,
+          85.20938121608322
+        ],
+        "orientation": [
+          -0.04450571534675907,
+          0.6964990104885903,
+          0.04336246008518815,
+          0.7148622711720407
+        ],
+        "fov": 58
+      },
+      "before": {
+        "image": "kitsilano-before.jpg",
+        "draw_calls": 181,
+        "triangles": 814426,
+        "passes": {
+          "shadow": {
+            "draws": 89,
+            "triangles": 399517
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 76,
+            "triangles": 414893
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 7,
+        "memory": {
+          "geometry_bytes": 215426650,
+          "texture_bytes": 54191608,
+          "target_bytes": 41113712,
+          "shadow_bytes": 100663296,
+          "total_bytes": 411395266,
+          "geometries": 650,
+          "textures": 278
+        },
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "after": {
+        "image": "kitsilano-after.jpg",
+        "draw_calls": 189,
+        "triangles": 845246,
+        "passes": {
+          "shadow": {
+            "draws": 95,
+            "triangles": 416351
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 78,
+            "triangles": 428879
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 7,
+        "memory": {
+          "geometry_bytes": 217480466,
+          "texture_bytes": 55592141,
+          "target_bytes": 41113712,
+          "shadow_bytes": 100663296,
+          "total_bytes": 414849615,
+          "geometries": 650,
+          "textures": 279
+        },
+        "gl": 0,
+        "inspection_errors": 0,
+        "coverage": {
+          "shopfronts": 476,
+          "streetShops": 111,
+          "markets": 0
+        }
+      },
+      "details": [
+        {
+          "image": "record-shop.jpg",
+          "weather": "dry",
+          "time": "afternoon",
+          "eye": [
+            -1192.3767075950602,
+            1.68,
+            80.84648816915961
+          ],
+          "orientation": [
+            0.007973899064242371,
+            0.37061778048399624,
+            -0.0031819996250974005,
+            0.9287457954689301
+          ],
+          "gl": 0
+        },
+        {
+          "image": "record-shop-night.jpg",
+          "weather": "rain",
+          "time": "night",
+          "eye": [
+            -1192.3767075950602,
+            1.68,
+            80.84648816915961
+          ],
+          "orientation": [
+            0.007973899064242371,
+            0.37061778048399624,
+            -0.0031819996250974005,
+            0.9287457954689301
+          ],
+          "gl": 0
+        }
+      ]
+    },
+    "toronto": {
+      "pose": {
+        "name": "Spadina Avenue",
+        "edge": "e179",
+        "idx": 0,
+        "station": 88,
+        "x": 90.39748970773267,
+        "y": -354.84853612211566,
+        "psi": -1.2885703999880522,
+        "eye": [
+          88.16953609793879,
+          3.1,
+          347.16503283828695
+        ],
+        "orientation": [
+          0.008739326815454149,
+          0.9881468865656132,
+          0.06151980014579734,
+          -0.1403733198564419
+        ],
+        "fov": 58
+      },
+      "before": {
+        "image": "toronto-before.jpg",
+        "draw_calls": 236,
+        "triangles": 1411957,
+        "passes": {
+          "shadow": {
+            "draws": 110,
+            "triangles": 764792
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 110,
+            "triangles": 647149
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 7,
+        "memory": {
+          "geometry_bytes": 192741448,
+          "texture_bytes": 55167640,
+          "target_bytes": 41113712,
+          "shadow_bytes": 100663296,
+          "total_bytes": 389686096,
+          "geometries": 626,
+          "textures": 274
+        },
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "after": {
+        "image": "toronto-after.jpg",
+        "draw_calls": 236,
+        "triangles": 1410827,
+        "passes": {
+          "shadow": {
+            "draws": 110,
+            "triangles": 763630
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 110,
+            "triangles": 647181
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 7,
+        "memory": {
+          "geometry_bytes": 192811924,
+          "texture_bytes": 56565741,
+          "target_bytes": 41113712,
+          "shadow_bytes": 100663296,
+          "total_bytes": 391154673,
+          "geometries": 626,
+          "textures": 275
+        },
+        "gl": 0,
+        "inspection_errors": 0,
+        "coverage": {
+          "shopfronts": 279,
+          "streetShops": 0,
+          "markets": 0
+        }
+      },
+      "rain-night": {
+        "image": "toronto-rain-night.jpg",
+        "draw_calls": 252,
+        "triangles": 1333501,
+        "passes": {
+          "shadow": {
+            "draws": 23,
+            "triangles": 104243
+          },
+          "reflection": {
+            "draws": 95,
+            "triangles": 555105
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 118,
+            "triangles": 674137
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 0,
+        "memory": {
+          "geometry_bytes": 184028384,
+          "texture_bytes": 56390979,
+          "target_bytes": 41113712,
+          "shadow_bytes": 109051904,
+          "total_bytes": 390584979,
+          "geometries": 508,
+          "textures": 273
+        },
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "details": [
+        {
+          "image": "spadina.jpg",
+          "weather": "dry",
+          "time": "afternoon",
+          "eye": [
+            88.89802602606208,
+            1.7,
+            392.7662313140356
+          ],
+          "orientation": [
+            0.0029825421991037104,
+            0.44650966506118317,
+            -0.0014883490131764304,
+            0.8947726014279805
+          ],
+          "gl": 0
+        },
+        {
+          "image": "spadina-night.jpg",
+          "weather": "rain",
+          "time": "night",
+          "eye": [
+            83.04964780035314,
+            1.7,
+            372.5970351939853
+          ],
+          "orientation": [
+            0.0017594368509426393,
+            0.9511632490897369,
+            -0.0054222885906955775,
+            0.30863566992404134
+          ],
+          "gl": 0
+        }
+      ]
+    },
+    "calgary": {
+      "pose": {
+        "name": "11 Avenue SW",
+        "edge": "e478",
+        "idx": 0,
+        "station": 90,
+        "x": -199.29980320598725,
+        "y": 360.5683107452933,
+        "psi": 3.096818687019408,
+        "eye": [
+          -191.3078206987884,
+          3.1,
+          -360.210238679045
+        ],
+        "orientation": [
+          -0.04491034921499856,
+          0.6897654483104603,
+          0.04294324366594896,
+          0.7213616046574032
+        ],
+        "fov": 58
+      },
+      "before": {
+        "image": "calgary-before.jpg",
+        "draw_calls": 268,
+        "triangles": 2198582,
+        "passes": {
+          "shadow": {
+            "draws": 105,
+            "triangles": 1027509
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 147,
+            "triangles": 1171057
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 7,
+        "memory": {
+          "geometry_bytes": 232836520,
+          "texture_bytes": 51501363,
+          "target_bytes": 41113712,
+          "shadow_bytes": 100663296,
+          "total_bytes": 426114891,
+          "geometries": 683,
+          "textures": 276
+        },
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "after": {
+        "image": "calgary-after.jpg",
+        "draw_calls": 268,
+        "triangles": 2213006,
+        "passes": {
+          "shadow": {
+            "draws": 105,
+            "triangles": 1038281
+          },
+          "reflection": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "prepass": {
+            "draws": 0,
+            "triangles": 0
+          },
+          "main": {
+            "draws": 147,
+            "triangles": 1174709
+          },
+          "post": {
+            "draws": 16,
+            "triangles": 16
+          }
+        },
+        "cascade_mask": 7,
+        "memory": {
+          "geometry_bytes": 233691284,
+          "texture_bytes": 52899464,
+          "target_bytes": 41113712,
+          "shadow_bytes": 100663296,
+          "total_bytes": 428367756,
+          "geometries": 683,
+          "textures": 277
+        },
+        "gl": 0,
+        "inspection_errors": 0,
+        "coverage": {
+          "shopfronts": 604,
+          "streetShops": 0,
+          "markets": 17
+        }
+      },
+      "details": [
+        {
+          "image": "market-cafe.jpg",
+          "weather": "dry",
+          "time": "afternoon",
+          "eye": [
+            -214.46380644010927,
+            1.7,
+            -357.2437046159094
+          ],
+          "orientation": [
+            -0.0024003403497405533,
+            0.8930781454081486,
+            0.004765136194094606,
+            0.449869934578428
+          ],
+          "gl": 0
+        },
+        {
+          "image": "market-bakery.jpg",
+          "weather": "dry",
+          "time": "afternoon",
+          "eye": [
+            -234.44376270810642,
+            1.7,
+            -358.1388847815301
+          ],
+          "orientation": [
+            0,
+            0.9003302120205678,
+            0,
+            -0.43520743252269883
+          ],
+          "gl": 0
+        }
+      ]
+    }
+  }
+}

@@ -13,6 +13,66 @@ const census = await import("../static/js/render/scene-census.js");
 
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
+test("startup totals include deferred programs and only the bytes actually sent from each buffer range", () => {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  const startup = new stats.StartupStats(page);
+  page.dispatchEvent(new Event("visibilitychange"));
+  const ready = startup.endPhase("controls");
+  startup.beginFrame();
+  const gl = Object.create({
+    bufferData() {
+      assert.equal(this === gl, true);
+    },
+    bufferSubData() {},
+  });
+  const renderer = { getContext: () => gl, info: { programs: ["sky"] } };
+  startup.render({
+    renderer,
+    render() {
+      renderer.info.programs.push("glass");
+      const points = new Float32Array(12);
+      gl.bufferData(0, 128, 0);
+      gl.bufferData(0, points, 0);
+      gl.bufferSubData(0, 12, points, 3, 2);
+      gl.bufferSubData(0, 0, points, 3, 0);
+      gl.bufferData(0, new ArrayBuffer(5), 0);
+    },
+  });
+  const sample = startup.finish({ ready, precompiled: false, manual: true, paused: false });
+  assert.equal(sample.controls_ready_ms, ready);
+  assert.equal(
+    sample.first_frame_ms,
+    Object.values(sample.phases_ms).reduce((sum, ms) => sum + ms, 0),
+  );
+  assert.equal(sample.frame_source, "manual");
+  assert.equal(sample.backgrounded, true);
+  assert.equal(sample.precompile_completed, false);
+  assert.deepEqual([sample.programs_before_draw, sample.programs_after_draw], [1, 2]);
+  assert.equal(sample.buffers.calls, 5);
+  assert.equal(sample.buffers.upload_bytes, 48 + 8 + 36 + 5);
+  assert.equal(sample.buffers.allocation_only_bytes, 128);
+  assert.equal(Object.hasOwn(gl, "bufferData") || Object.hasOwn(gl, "bufferSubData"), false);
+});
+
+test("buffer tracing restores a failed draw and leaves a protected context alone", () => {
+  const startup = new stats.StartupStats(new EventTarget());
+  const gl = { bufferData() {}, bufferSubData() {} };
+  const data = gl.bufferData;
+  const sub = gl.bufferSubData;
+  const renderer = { getContext: () => gl, info: { programs: [] } };
+  const fail = () => {
+    throw new Error("render failed");
+  };
+  assert.throws(() => startup.render({ renderer, render: fail }), /render failed/);
+  assert.equal(gl.bufferData === data && gl.bufferSubData === sub, true);
+  Object.defineProperty(gl, "bufferSubData", { configurable: false });
+  let calls = 0;
+  startup.render({ renderer, render: () => calls++ });
+  assert.equal(calls, 1);
+  assert.equal(gl.bufferData === data && gl.bufferSubData === sub, true);
+  assert.equal(startup.buffers, null);
+});
+
 function element() {
   return {
     style: {},

@@ -81,11 +81,16 @@ assert.equal(batch.getMatrixAt(0, new THREE.Matrix4()).elements[12], 5);
 assert.equal(batch.userData.geometryIds.size, 2);
 assert.equal(new BatchBuilder(material).build(), null);
 
-// BatchCells: one builder per key and cell.
+// The neighbourhood straddles both axes. A cell centred at the origin can draw all four
+// quadrants together, but still splits larger maps for coarse camera culling.
 const cells = new BatchCells(100);
-assert.equal(cells.at("k", material, 10, 10) === cells.at("k", material, 90, 50), true);
-assert.equal(cells.at("k", material, 10, 10) === cells.at("k", material, 110, 10), false);
-assert.equal(cells.at("k", material, 10, 10) === cells.at("j", material, 10, 10), false);
+const centre = cells.at("k", material, 0, 0);
+for (const x of [-49, 49]) {
+  for (const z of [-49, 49]) assert.equal(cells.at("k", material, x, z) === centre, true);
+}
+assert.equal(cells.at("k", material, 50, 0) === centre, false);
+assert.equal(cells.at("k", material, 0, -51) === centre, false);
+assert.equal(cells.at("j", material, 0, 0) === centre, false);
 
 // BatchLOD: levels with hysteresis, photo mode, hiding.
 const lodBuilder = new BatchBuilder(material);
@@ -179,8 +184,7 @@ assert.deepEqual(
   worldPositions(chunked),
   "every trunk, core, crown and conifer is placed alike",
 );
-// The 1,100 m by 640 m fixture spans a few 1 km cells: one batch per part and cell.
-assert.equal(batches.length <= 4 * 4 && batches.length >= 4, true);
+assert.equal(batches.length, 4, "trees on both sides of the map centre share one batch per part");
 assert.equal(new Set(batches.map((o) => o.name)).size, 4);
 const crownBatch = batches.find((o) => o.name === "Street trees crown");
 assert.equal(crownBatch.customDepthMaterial?.isMeshDepthMaterial, true, "leaves keep their swaying shadow caster");
@@ -474,6 +478,86 @@ assert.equal(on.group.children.includes(on.moving) && on.group.children.includes
 assert.equal(released, 1, "copied source geometry is released");
 assert.equal(on.group.children[0].userData.geometryIds.size, 0, "a static batch releases its references too");
 assert.equal(on.group.children[0].parent === on.group, true);
+
+// The shadow pass combines opaque hardware across materials, never the cut-out sign faces.
+// Compare triangle positions including the instance transform of each street lamp.
+{
+  const { buildRoads } = await import("../static/js/render/roads.js");
+  const map = { edges: new Map() };
+  const scenery = sceneryFor(map);
+  scenery.stopSigns.push({ x: 8, y: -5, heading: 0.2 });
+  scenery.signals.push({
+    inter: { id: "i" },
+    a: { group: "A" },
+    e: { lane_offsets: [1.8] },
+    x: 10,
+    y: 5,
+    poleLat: 4,
+    heading: 1,
+  });
+  scenery.lamps.push({ x: 95, y: 13, lx: 95, ly: 13, h: 8.4, heading: -0.5, tall: true });
+  setMultiDraw(true);
+  const { group } = buildRoads(map);
+  setMultiDraw(false);
+  const depth = group.getObjectByName("Street hardware shadows");
+  assert.ok(depth?.isBatchedMesh && depth.castShadow && depth.layers.mask === 1 << SHADOW_ONLY_LAYER);
+  assert.equal(depth.userData.geometryIds.size, 0);
+  assert.equal(depth.instanceCount, 3, "one caster each for the signal mast, sign and street lamp");
+  assert.ok(group.getObjectByName("Sign faces").castShadow);
+  const parts = [
+    "Signal poles",
+    "Signal housings",
+    "Signal backplates",
+    "Sign posts",
+    "Sign backs",
+    "Street light poles",
+    "Street light heads",
+  ];
+  const hardware = parts.map((name) => group.getObjectByName(name));
+  assert.ok(hardware.every((mesh) => mesh && !mesh.castShadow));
+  const triangles = (mesh) => {
+    const {
+      index,
+      attributes: { position },
+    } = mesh.geometry;
+    const transform = new THREE.Matrix4();
+    const result = [];
+    for (let i = 0; i < (mesh.instanceCount ?? 1); i++) {
+      if (mesh.isBatchedMesh) mesh.getMatrixAt(i, transform);
+      const { start, count } = mesh.isBatchedMesh
+        ? mesh.getGeometryRangeAt(mesh.getGeometryIdAt(i))
+        : { start: 0, count: index?.count ?? position.count };
+      const at = (k) =>
+        new THREE.Vector3()
+          .fromBufferAttribute(position, index ? index.getX(k) : k)
+          .applyMatrix4(transform)
+          .toArray();
+      for (let k = start; k < start + count; k += 3) result.push([at(k), at(k + 1), at(k + 2)].join(","));
+    }
+    return result;
+  };
+  const visible = hardware.flatMap(triangles).sort();
+  const cast = triangles(depth).sort();
+  assert.equal(cast.length, visible.length);
+  assert.ok(
+    cast.every((triangle, i) => triangle === visible[i]),
+    "every opaque triangle casts once",
+  );
+  const light = new THREE.OrthographicCamera(-12, 12, 12, -12, 1, 80);
+  light.position.set(95, 35, -13);
+  light.up.set(0, 0, -1);
+  light.lookAt(95, 0, -13);
+  light.updateMatrixWorld();
+  depth.onBeforeShadow({}, group, light, light, depth.geometry, depth.material);
+  assert.equal(depth._multiDrawCount, 1, "the lamp casts without drawing the distant sign and signal");
+  const fallback = buildRoads(map).group;
+  assert.ok(
+    !fallback.getObjectByName(depth.name) &&
+      parts.slice(0, 5).every((name) => fallback.getObjectByName(name).castShadow),
+  );
+  assert.equal(fallback.children.filter((o) => o.isInstancedMesh && o.castShadow).length, 2, "lamp pole and head");
+}
+
 // Instanced chunks: street signs collapse to one plate and one post mesh per atlas page, keeping
 // every plate's transform and label in order. This needs no multi-draw.
 const signMap = {};

@@ -1,7 +1,69 @@
-// Only mounted with ?stats=1. FrameStats owns the clock and all samples.
+// Only mounted with ?stats=1. The renderer records startup and timed drives.
 // No progress timer or extra overlay competes with the drive being measured.
-import { copyText, h } from "../common.js";
+import { copyText, h, ms as elapsed } from "../common.js";
 import { downloadJson } from "./export.js";
+
+function describeStartup(timing) {
+  const labels = {
+    page: "Page and modules",
+    status: "Simulator status",
+    map_load: "Load streets",
+    map_setup: "Map and interface",
+    graphics: "Start graphics",
+    scenery: "Build scenery",
+    simulation: "Vehicles and simulation",
+    shaders: "Prepare shaders",
+    controls: "Finish setup",
+    frame_wait: "Wait for first frame",
+    frame_update: "Update drive",
+    frame_render: "Submit scene",
+    frame_ui: "Draw instruments",
+  };
+  const { buffers, programs_before_draw: before, programs_after_draw: after } = timing;
+  const inlineTime = (ms) => elapsed(ms).replace(" ", "\u00a0");
+  const flags = [
+    timing.backgrounded && "page hidden",
+    timing.frame_source === "manual" && "stepped by hand",
+    timing.paused && "started paused",
+  ].filter(Boolean);
+  return h(
+    "details",
+    { class: "timing-startup" },
+    h(
+      "summary",
+      {},
+      h("strong", {}, `Startup · First frame submitted in ${inlineTime(timing.first_frame_ms)}`),
+      flags.length > 0 && ` · ${flags.join(", ")}`,
+    ),
+    h("p", {}, `Controls ready at ${inlineTime(timing.controls_ready_ms)}. The frame can appear on screen later.`),
+    h(
+      "dl",
+      {},
+      Object.entries(timing.phases_ms).map(([name, duration]) => [
+        h("dt", {}, labels[name]),
+        h("dd", { style: { "--share": `${(duration / (timing.first_frame_ms || 1)) * 100}%` } }, elapsed(duration)),
+      ]),
+    ),
+    h(
+      "p",
+      {},
+      `Shader programs · ${before} before the first draw, ${after} after.`,
+      timing.precompile_completed
+        ? after > before && " The shader cache grew even after precompilation finished."
+        : " Shader preparation may have continued during the draw.",
+    ),
+    buffers &&
+      h(
+        "p",
+        {},
+        `Buffer uploads · ${(buffers.upload_bytes / 1048576).toFixed(1)}\u00a0MiB.`,
+        buffers.calls > 0 &&
+          (buffers.cpu_ms > 0
+            ? ` WebGL calls took about ${buffers.cpu_ms}\u00a0ms of scene submission time.`
+            : " The browser clock could not time these calls."),
+      ),
+  );
+}
 
 function describeRun({ requested_s, timing }) {
   const { width, height, quality, fps, median_ms, p95_ms, p99_ms, stalls_over_50_ms } = timing;
@@ -15,9 +77,18 @@ function describeRun({ requested_s, timing }) {
   );
 }
 
-export function driveTiming({ readout, context, start, notify }) {
+export function driveTiming({ readout, context, paused, start, notify }) {
   const results = new Map();
-  const payload = () => ({ format: "openstreetdrive-timing/1", runs: [...results.values()] });
+  const device = () => ({
+    browser: navigator.userAgent,
+    viewport: { width: innerWidth, height: innerHeight, pixel_ratio: devicePixelRatio },
+    ...context(),
+  });
+  const payload = () => ({
+    format: "openstreetdrive-timing/1",
+    startup: readout.startup ? { ...readout.startup, notes: notes.value.trim() } : null,
+    runs: [...results.values()],
+  });
   const duration = h(
     "select",
     { "aria-label": "Drive timing duration" },
@@ -35,10 +106,11 @@ export function driveTiming({ readout, context, start, notify }) {
   overlay.addEventListener("change", () => readout.setVisible(overlay.checked));
   const status = h("p", { role: "status" });
   const list = h("ul");
+  const startup = h("div", { hidden: true });
   const output = h(
     "div",
     { class: "timing-output", hidden: true, "data-search-skip": "" },
-    h("p", {}, "Latest completed run of each length. Save before leaving this page."),
+    h("p", {}, "Save these results before leaving. Nothing is uploaded."),
     list,
     h(
       "div",
@@ -74,8 +146,7 @@ export function driveTiming({ readout, context, start, notify }) {
       controller.abort();
       return;
     }
-    const info = context();
-    if (!info) {
+    if (paused()) {
       status.textContent = "Return to live driving and resume before starting a run.";
       return;
     }
@@ -92,9 +163,7 @@ export function driveTiming({ readout, context, start, notify }) {
         requested_s: seconds,
         started_at: new Date().toISOString(),
         notes: notes.value.trim(),
-        browser: navigator.userAgent,
-        viewport: { width: innerWidth, height: innerHeight, pixel_ratio: devicePixelRatio },
-        ...info,
+        ...device(),
         timing: await readout.measureDrive(seconds, { signal: controller.signal }),
       };
       results.set(seconds, record);
@@ -113,19 +182,37 @@ export function driveTiming({ readout, context, start, notify }) {
       duration.disabled = notes.disabled = overlay.disabled = false;
     }
   });
-  return h(
+  const element = h(
     "section",
     { class: "drive-timing", "aria-label": "Drive timing" },
     h("h3", { class: "settings-section-heading" }, "Drive timing"),
+    startup,
     h("label", {}, overlay, "Show live frame statistics"),
     h(
       "p",
       {},
-      "Warm up first. Timing hides the readout. Pausing, switching views or locking the screen stops the run. On phones, try Keep the screen awake in Controls.",
+      "Warm up before timing a drive. Timing hides the readout. Pausing, switching views or locking the screen stops the run. On phones, try Keep the screen awake in Controls.",
     ),
     notes,
     h("div", { class: "timing-actions" }, duration, button),
     status,
     output,
   );
+  return {
+    element,
+    startupUnavailable() {
+      startup.textContent = "Startup timing unavailable. Reload to measure the first frame.";
+      startup.hidden = false;
+    },
+    showStartup(timing) {
+      readout.startup = {
+        started_at: Number.isFinite(performance.timeOrigin) ? new Date(performance.timeOrigin).toISOString() : null,
+        navigation_type: performance.getEntriesByType?.("navigation")[0]?.type ?? null,
+        ...device(),
+        timing,
+      };
+      startup.replaceChildren(describeStartup(timing));
+      startup.hidden = output.hidden = false;
+    },
+  };
 }

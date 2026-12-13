@@ -117,9 +117,11 @@ before changing geometry. Compare one change at a time under identical condition
 The [matched frames](docs/validation/graphics-2026-12-12/README.md#frame-costs) meet all four numeric targets.
 The [trials](docs/validation/graphics-2026-12-12/README.md#trials-behind-the-choices) cover parked groups,
 per-car detail, snowbank sections and backdrop cells. Rain uses more calls, including
-the cost of keeping shadow casters in the scene during reflections. At the driving
-start, both Low and High can exceed 300 calls. The traced CPU times vary between
-runs with identical geometry. Check those costs in Step 7.
+the cost of keeping shadow casters in the scene during reflections. The
+[Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) now shares tree and
+car batches across the map centre and skips empty areas around the neighbourhood.
+The first dry High frame took 299 calls with multi-draw, including all three shadow maps.
+The traced CPU times vary between runs with identical geometry. Check those costs in Step 7.
 The [parked pickup](docs/validation/graphics-2026-12-12/README.md#changing-parked-detail)
 shows all three distance changes on a dry afternoon and in wet night reflections.
 The [door and pull-out drives](docs/validation/graphics-2026-12-12/README.md#pulling-away-and-opening-a-door)
@@ -224,11 +226,13 @@ including the new street detail. All 12 neighbourhoods have measurements on both
 The [street review](docs/validation/graphics-2026-12-12/cities/README.md) pairs a residential street
 and a local feature on each map, with camera locations, memory estimates and follow-ups.
 Compare the [entrances in Montréal and Winnipeg window trim](docs/validation/graphics-2026-12-12/README.md#doors-windows-and-planting)
-with the same walls before the details were applied.
+and the [commercial streets in Kitsilano, Toronto and Calgary](docs/validation/storefronts-2026-12-13/README.md)
+with the same views before the details were applied.
 [Cold starts and restarts](docs/validation/graphics-2026-12-12/README.md#loading-and-changing-conditions)
-include the first draw and three rounds of changes in Kitsilano and Ottawa. Shader
-preparation on the first frame still needs measurement on a physical GPU. Checking
-for new startup stalls remains open until those timings are available.
+include the first draw and three rounds of changes in Kitsilano and Ottawa.
+The [startup report](docs/validation/startup-2026-12-13/README.md) now records both
+controls ready and the first frame submitted, with the shader and buffer costs.
+Keep the hardware check open until the target devices have comparable runs.
 
 - [x] **Extend the generators.** Use [building](static/js/render/buildings.js) and
   [city identity](static/js/render/city-identity.js) rules for frontage, entrances, windows,

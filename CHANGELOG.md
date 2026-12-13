@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The [Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) takes fewer
+  draw calls. Headlight reflections no longer leave a black patch on wet roads in WebKit.
+- Look for [shopfronts in Vancouver and Toronto and open-air markets in Calgary](docs/validation/storefronts-2026-12-13/README.md).
+- [Drive timing](docs/render-performance.md#timing-on-the-device) now shows where startup
+  time went and can save a report before you drive.
 - [Drive Lab](docs/validation/driving-ui-2026-12-12/README.md) remembers your library tab
   and filters. Compact controls keep the next turn in view on phones and small tablets.
   The [README](README.md) links straight to the West 8th crossing in daylight and in rain at night.

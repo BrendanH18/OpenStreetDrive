@@ -287,7 +287,7 @@ def check_drive_picker(browser, url):
 
 
 def check_drive_timing(browser, url):
-    """Use the real readout with synthetic timestamps. This tests the controls, not device speed."""
+    """Draw the first frame, then exercise the drive controls with synthetic timestamps."""
     page = browser.new_page(
         viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, accept_downloads=True, bypass_csp=True
     )
@@ -304,6 +304,15 @@ def check_drive_timing(browser, url):
         page.locator("#settings-tab-world").tap()
         timing.scroll_into_view_if_needed()
         assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+
+    def save_json():
+        with page.expect_download() as download:
+            timing.get_by_role("button", name="Save JSON").tap()
+        saved = download.value.path().read_text()
+        assert "private-sentinel" not in saved
+        document = json.loads(saved)
+        assert document["format"] == "openstreetdrive-timing/1"
+        return document
 
     def measure(seconds):
         timing.get_by_role("combobox").select_option(str(seconds))
@@ -328,13 +337,47 @@ def check_drive_timing(browser, url):
     try:
         page.goto(url.rstrip("/") + path, wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
+        page.evaluate("window.__jev.advance(0)")
         page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
         settings()
+        summary = timing.locator("summary")
+        assert "First frame submitted" in summary.inner_text()
+        summary.tap()
+        details = timing.inner_text()
+        assert "Controls ready" in details and "stepped by hand" in details
+        assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        summary.tap()
+        timing.get_by_role("textbox").fill("Phone · battery · West 8th")
+        initial = save_json()
+        assert not initial["runs"]
+        startup = initial["startup"]
+        assert startup["viewport"]["width"] == 390 and startup["seed"] == 21
+        assert startup["notes"] == "Phone · battery · West 8th"
+        sample = startup["timing"]
+        assert sample["frame_source"] == "manual" and not sample["paused"]
+        assert sample["quality"]["quality"] == "low" and sample["weather"] == "dry"
+        assert sample["first_frame_ms"] >= sample["controls_ready_ms"] > 0
+        assert sum(sample["phases_ms"].values()) == sample["first_frame_ms"]
+        assert sample["buffers"]["upload_bytes"] > 0 and sample["programs_after_draw"] > 0
+        before, after = sample["programs_before_draw"], sample["programs_after_draw"]
+        assert f"{before} before the first draw, {after} after" in details
+        if not sample["precompile_completed"]:
+            assert "Shader preparation may have continued" in details
+        elif after > before:
+            assert "grew even after precompilation" in details
+        if sample["buffers"]["cpu_ms"] > 0:
+            assert "WebGL calls took about" in details
+        else:
+            assert "clock could not time" in details
+        assert page.evaluate("""() => {
+          const gl = window.__jev.view.renderer.getContext();
+          return gl.bufferData === WebGL2RenderingContext.prototype.bufferData &&
+            gl.bufferSubData === WebGL2RenderingContext.prototype.bufferSubData;
+        }""")
         start.tap()
         assert "resume" in timing.get_by_role("status").inner_text()
         assert not page.evaluate("!!window.__jev.view.frameStats.measurement")
         page.evaluate("window.__jev.world.paused = false")
-        timing.get_by_role("textbox").fill("Phone · battery · West 8th")
         measure(60)
         assert timing.get_by_role("checkbox").is_checked()
         timing.get_by_role("checkbox").uncheck()
@@ -351,12 +394,8 @@ def check_drive_timing(browser, url):
         settings()
         assert "interrupted" in timing.get_by_role("status").inner_text()
         assert timing.locator("li").count() == 2
-        with page.expect_download() as download:
-            timing.get_by_role("button", name="Save JSON").tap()
-        saved = download.value.path().read_text()
-        assert "private-sentinel" not in saved
-        document = json.loads(saved)
-        assert document["format"] == "openstreetdrive-timing/1"
+        document = save_json()
+        assert document["startup"] == startup
         runs = document["runs"]
         assert [run["requested_s"] for run in runs] == [60, 600]
         assert [run["viewport"]["width"] for run in runs] == [390, 320]

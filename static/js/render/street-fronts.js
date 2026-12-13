@@ -3,7 +3,8 @@
 import { boxPolygon, houseExterior } from "../map/building-scenery.js";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { analyzeStreets } from "../map/scenery.js";
-import { sidewalkOffset, streetOf } from "../map/streets.js";
+import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
+import { segmentHitsBox } from "../sim/crosswalk.js";
 import { hash01 } from "./geo.js";
 import { PointGrid, apronSites, fixedScenery } from "./street-space.js";
 
@@ -132,6 +133,94 @@ export function streetHouses(map, lots, footprints, water) {
     homes.push({ ...lot, boxes });
   }
   return homes;
+}
+
+// Reserve the whole rectangle, including the approach from the sidewalk. A street
+// turning through a corner may cross the plot without covering any of its vertices.
+function clearPlot(map, plot, sites, water, overhang = false) {
+  const { cx, cy, ux, uy, hl, hw } = plot;
+  if (sites.overlaps(plot) || water(cx, cy)) return false;
+  // A shoulder can extend beyond the outer lane, especially on one-way streets.
+  for (const [x, y] of boxPolygon(plot)) {
+    if (water(x, y) || map.roadDistance(x, y).distance < GUTTER + CURB + 0.1) return false;
+  }
+  const radius = Math.hypot(hl, hw);
+  for (const p of fixedScenery(map).near(cx, cy, radius + 3)) {
+    const dx = p.x - cx,
+      dy = p.y - cy;
+    const space = p.kind === "tree" ? 3 : p.radius + 0.1;
+    if (Math.abs(dx * ux + dy * uy) < hl + space && Math.abs(dx * uy - dy * ux) < hw + space) return false;
+  }
+  const box = { center: [cx, cy], heading: Math.atan2(uy, ux) };
+  for (const lane of map.lanesNear(cx, cy, radius + 12)) {
+    const [verge, walk] = streetOf(lane.edgeRef);
+    // A hanging sign can project over the walk, never over the kerb.
+    const margin = (lane.edgeRef.lane_width || 3.5) / 2 + GUTTER + CURB + (overhang ? 0 : verge + walk);
+    box.halfLength = hl + margin;
+    box.halfWidth = hw + margin;
+    for (let k = 1; k < lane.pts.length; k++) if (segmentHitsBox(lane.pts[k - 1], lane.pts[k], box)) return false;
+  }
+  return true;
+}
+
+// Clear the full canopy and projecting blade. Start a centimetre out so a
+// shared wall with the footprint itself does not block the whole frontage.
+export function clearShop(map, { x, y, nx, ny, half = 1.4 }, { sites, water }) {
+  const plot = { cx: x + nx * 0.95, cy: y + ny * 0.95, ux: nx, uy: ny, hl: 0.94, hw: half + 0.05 };
+  return clearPlot(map, plot, sites, water, true);
+}
+
+// Low shop buildings extend a main street only beyond the building extract.
+// On surveyed streets keep vacant sites open, with an occasional tent market.
+export function commercialFronts(map, frontage, sites, water) {
+  const shops = [];
+  const markets = [];
+  const market = frontage === "market";
+  if ((!market && frontage !== "shop-row") || !map.extent || !map.lanesNear) return { shops, markets };
+  const [left, bottom, right, top] = map.extent;
+  const spans = new Set(map.bridges?.map((b) => b.edge));
+  for (const { edge: e, twin } of analyzeStreets(map).streets) {
+    if (e.cls !== (market ? "secondary" : "primary") || spans.has(e.id) || spans.has(twin?.id)) continue;
+    const length = e.cum.at(-1);
+    if (market && length < 100) continue;
+    const step = market ? length / 3 : 17;
+    for (let s = market ? step : 16; s < length - 14; s += step) {
+      const [x, y] = pointAt(e.pts, e.cum, s);
+      const inset = Math.min(x - left, right - x, y - bottom, top - y);
+      if (market ? inset < 28 : inset > -28) continue;
+      const heading = headingAt(e.pts, e.cum, s);
+      for (const side of [-1, 1]) {
+        const i = `retail:${e.id}:${Math.round(s)}:${side}`;
+        if (!market && hash01(i, 1) < 0.22) continue;
+        const ux = -side * Math.sin(heading),
+          uy = side * Math.cos(heading);
+        const hw = market ? 8 : 6.4 + 1.1 * hash01(i, 2);
+        const hl = market ? 2.4 : 2.85;
+        const setback = market ? 4.5 : 1.95;
+        const back = Math.abs(sidewalkOffset(e, side)) + streetOf(e)[1] / 2;
+        const d = back + setback + hl;
+        const cx = x - ux * d,
+          cy = y - uy * d;
+        const r = { cx, cy, ux, uy, hl, hw };
+        const extra = (setback - 0.25) / 2;
+        const plot = { ...r, cx: cx + ux * extra, cy: cy + uy * extra, hl: hl + extra };
+        if (!clearPlot(map, plot, sites, water)) continue;
+        const pts = boxPolygon(r);
+        const lot = { i, r, cx, cy, pts, boxes: [] };
+        if (market) markets.push({ ...lot, setback });
+        else
+          shops.push({
+            ...lot,
+            kind: "block",
+            pitched: false,
+            shopRow: true,
+            h: 3.56 + 3 * Math.floor(3 * hash01(i, 3)),
+          });
+        sites.add([market ? boxPolygon(plot) : pts]);
+      }
+    }
+  }
+  return { shops, markets };
 }
 
 function overlap(a, b) {

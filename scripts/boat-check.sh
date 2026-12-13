@@ -281,7 +281,7 @@ new_sandbox() {   # new_sandbox NAME [boat new ARGS...]: prints the new sandbox'
 remote='set -euo pipefail
 mode=$1 push=$2 cmd=$3 clone_url=$4 jobs=${5:-} base=${6:-} tree=${7:-} files_b64=${8:-} paths_b64=${9:-}
 repo=/home/user/jev_fsd
-export PATH="$HOME/.local/node22/bin:$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/node22/bin:$HOME/.local/bin:$HOME/.local/boat-uv/bin:$PATH"
 say() { echo "boat-check: $*" >&2; }
 # A check whose CLI was killed may still be running here; wait for it rather than pull its tree away.
 exec 9>"$HOME/.boat-check.lock"
@@ -292,41 +292,34 @@ if [ "$mode" = probe ]; then
     exit 0
 fi
 
-# Toolchain: already in the warm snapshot, installed here on a bare sandbox.
-if ! node --version 2>/dev/null | grep -q "^v22\."; then
-    say "installing Node 22"
-    arch=$(uname -m); case "$arch" in
-        x86_64) arch=x64 ;;
-        aarch64|arm64) arch=arm64 ;;
-        *) say "cannot install Node 22 on $arch"; exit 2 ;;
-    esac
-    dist=https://nodejs.org/dist/latest-v22.x
-    line=$(curl -fsSL "$dist/SHASUMS256.txt" | grep -E " node-v22\.[0-9.]+-linux-$arch\.tar\.gz$")
-    tmp=$(mktemp -d "$HOME/.node22-XXXXXX")
-    cleanup_node() { rm -rf -- "$tmp"; }
-    trap cleanup_node EXIT
-    curl -fsSL -o "$tmp/${line##* }" "$dist/${line##* }"
-    (cd "$tmp" && printf "%s\n" "$line" | sha256sum -c --quiet)
-    mkdir "$tmp/node22"
-    tar -xzf "$tmp/${line##* }" -C "$tmp/node22" --strip-components=1
-    mkdir -p "$HOME/.local"
-    rm -rf "$HOME/.local/node22"
-    mv "$tmp/node22" "$HOME/.local/node22"
-    rm -rf "$tmp"
-    trap - EXIT
+# A bare Boat image can default to a different major. Use its bundled
+# Node 22 and npm so the only unwrapped install is the firewall itself.
+node22() { node --version 2>/dev/null | grep -q "^v22\."; }
+if ! node22; then
+    for bin in "${NVM_DIR:-$HOME/.nvm}"/versions/node/v22.*/bin; do
+        [ -x "$bin/node" ] && [ -x "$bin/npm" ] || continue
+        export PATH="$bin:$PATH"
+        break
+    done
+    node22 || { say "Boat needs Node 22 on PATH or in nvm; stopping before any downloads"; exit 2; }
+fi
+if ! command -v sfw >/dev/null; then
+    say "installing Socket Firewall in Boat"
+    npm install -g sfw
 fi
 if ! command -v uv >/dev/null; then
     say "installing uv"
-    curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh >/dev/null
+    sfw python3 -m pip install --target "$HOME/.local/boat-uv" --only-binary=:all: uv
+    command -v uv >/dev/null || { say "uv unavailable after installation"; exit 2; }
 fi
 [ -d "$repo/.git" ] || { say "cloning the repository"; git clone -q "$clone_url" "$repo"; }
 deps() {   # Biome when the lock file changed, and the Python environment
     if [ ! -x node_modules/.bin/biome ] || ! cmp -s package-lock.json node_modules/.boat-check-lock; then
-        npm ci --no-audit --no-fund --loglevel=error
+        sfw npm ci --no-audit --no-fund --loglevel=error
         cp package-lock.json node_modules/.boat-check-lock
     fi
-    uv sync --locked --quiet
-    say "node $(node --version), $(uv run --locked python --version), $(nproc) vCPUs ($(lscpu | sed -n "s/^Model name:[[:space:]]*//p"))"
+    sfw uv sync --locked --quiet
+    say "node $(node --version), $(uv run --locked --no-sync python --version), $(nproc) vCPUs ($(lscpu | sed -n "s/^Model name:[[:space:]]*//p"))"
 }
 
 if [ "$mode" = build ]; then   # --save: the default branch and its dependencies, nothing else
@@ -410,10 +403,10 @@ case "$mode" in
             if ! ( eval "$2" ); then failed+=("$1"); fi
             times+=("$((SECONDS - t0)) s  $1")
         }
-        python_tests="JEV_REQUIRE_NODE=1 uv run --locked python -m unittest discover -s tests"
-        step "lint and format" "uv run --locked ruff check && uv run --locked ruff format --check && npm run lint"
+        python_tests="JEV_REQUIRE_NODE=1 uv run --locked --no-sync python -m unittest discover -s tests"
+        step "lint and format" "uv run --locked --no-sync ruff check && uv run --locked --no-sync ruff format --check && npm run lint"
         [ "$mode" = full ] || step "Python tests" "$python_tests"
-        step "offline Jev requests" "uv run --locked scripts/verify_jev.py --offline"
+        step "offline Jev requests" "uv run --locked --no-sync scripts/verify_jev.py --offline"
         step "Jev fixtures" "node --experimental-default-type=module scripts/build_jev_fixtures.mjs --check"
         if [ "$mode" = full ]; then
             # The Python tests run alongside the Node checks, and their output is printed after them.
@@ -607,7 +600,7 @@ if [ -z "$state" ]; then
     if [ "$available" = true ]; then
         from=(--from "$snapshot")
     else
-        echo "boat-check: no ready $snapshot snapshot, so this sandbox starts bare and installs everything; --save makes one" >&2
+        echo "boat-check: no ready $snapshot snapshot, so this sandbox starts bare; --save makes one" >&2
     fi
     echo "boat-check: creating $name" >&2
     id=""   # the trap reads a cut-short create's id from $start_log

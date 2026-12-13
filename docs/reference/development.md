@@ -165,9 +165,15 @@ Index entries marked assume-unchanged or skip-worktree are cleared on both sides
 | One-line edit | 8 s | none: the whole `-- true` run took 2 s |
 | 300 KB of changes | 8 s | 3 s |
 
-`npm ci` runs only when `package-lock.json` changed, then
-`uv sync --locked`. The command runs with `boat exec --timeout 0`. A bare sandbox first installs
-Node 22 (checked against the release's SHA-256 sums), uv and the clone. Copy results such as
+Inside Boat, the script selects the bundled Node 22 from the current path
+or nvm. If neither has Node 22, it stops before downloading anything.
+The script bootstraps Socket Firewall with `npm install -g sfw` if needed.
+If uv is missing, it installs the wheel with `sfw python3 -m pip` under
+`~/.local`. It runs `sfw npm ci` when Biome is missing or the lock file
+changed, then `sfw uv sync --locked`. A failed install stops the check.
+The built-in checks use that environment without syncing it again.
+Prefix any package downloads in a custom command with `sfw` as well.
+The command runs with `boat exec --timeout 0`. Copy results such as
 `data/runs/` back before the next check replaces them.
 
 Owner decision (2026-11-22, replacing the 15 idle minutes of 2026-11-21): every size stops as
@@ -269,8 +275,8 @@ gains nothing from cores, so it stays on `default`. The `--full` runs above incl
 s of pushing the working tree, and a size change adds the resume (12 to 56 s, longer when Boat has
 no machine ready).
 
-`--save` builds `jev-fsd-warm` in a fresh bare sandbox that runs no worktree code: it installs
-the toolchain, checks out `origin`'s default branch, installs its dependencies, saves the
+`--save` builds `jev-fsd-warm` in a fresh bare sandbox that runs no worktree code. It uses
+the same toolchain setup, checks out `origin`'s default branch, installs its dependencies, saves the
 sandbox, waits until Boat reports that save ready and deletes the sandbox. An interrupted save
 deletes the build sandbox too, or stops it once the save has begun (the save needs its source)
 and prints the delete to run when the save reads ready. Nothing a check or a

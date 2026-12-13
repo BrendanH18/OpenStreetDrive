@@ -259,7 +259,10 @@ export function beamCones(lamp) {
       varying float vFacing;
       varying float vHeight;
       void main() {
-        float body = pow(vFacing, 1.6) * smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 2.0);
+        // MSAA can extrapolate past a cone edge. A negative pow base
+        // leaves NaNs that spread through the wet road's reflection.
+        float remaining = max(1.0 - vAlong, 0.0);
+        float body = pow(max(vFacing, 0.0), 1.6) * smoothstep(0.0, 0.06, vAlong) * remaining * remaining;
         float glow = body * smoothstep(0.0, 0.5, vHeight) * beamStrength;
         gl_FragColor = vec4(beamColor * glow, 1.0);
         #include <tonemapping_fragment>

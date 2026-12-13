@@ -20,6 +20,99 @@ export const PAUSE_MS = 1000;
 export const HISTORY = 120;
 export const HITCH_LOG = 20;
 
+// Trace just the first view.render(). Three uploads most geometry here, after
+// precompile. WebGL specifies source offsets and lengths in elements.
+// Do not read pixels or wait for the GPU. Restore the context even on failure.
+function traceBuffers(gl, draw) {
+  const work = { calls: 0, upload_bytes: 0, allocation_only_bytes: 0, cpu_ms: 0 };
+  const restore = [];
+  try {
+    for (const name of ["bufferData", "bufferSubData"]) {
+      const descriptor = Object.getOwnPropertyDescriptor(gl, name);
+      const call = gl[name];
+      Object.defineProperty(gl, name, {
+        configurable: true,
+        value(...args) {
+          const start = performance.now();
+          const result = call.apply(this, args);
+          work.cpu_ms += performance.now() - start;
+          work.calls++;
+          const source = args[name === "bufferData" ? 1 : 2];
+          if (typeof source === "number") work.allocation_only_bytes += source;
+          else if (source) {
+            const size = source.BYTES_PER_ELEMENT ?? 1;
+            work.upload_bytes += args[4] ? args[4] * size : source.byteLength - (args[3] ?? 0) * size;
+          }
+          return result;
+        },
+      });
+      restore.push(() => (descriptor ? Object.defineProperty(gl, name, descriptor) : Reflect.deleteProperty(gl, name)));
+    }
+  } catch {
+    // Some browsers or inspectors may lock down the context. Skip the trace.
+    for (const reset of restore) reset();
+    draw();
+    return null;
+  }
+  try {
+    draw();
+    work.cpu_ms = Math.round(work.cpu_ms * 10) / 10;
+    return work;
+  } finally {
+    for (const reset of restore) reset();
+  }
+}
+
+// Milliseconds since navigation, including the page and modules loaded before
+// boot(). A phase ends at the call site. Round boundaries so the parts add up.
+export class StartupStats {
+  constructor(page = document) {
+    this.phases = {};
+    this.last = 0;
+    this.endPhase("page");
+    this.backgrounded = !!page.hidden;
+    const onVisibility = () => (this.backgrounded = true);
+    page.addEventListener("visibilitychange", onVisibility, { once: true });
+    this.stopWatching = () => page.removeEventListener("visibilitychange", onVisibility);
+  }
+
+  endPhase(name) {
+    const now = Math.round(performance.now());
+    this.phases[name] = now - this.last;
+    this.last = now;
+    return now;
+  }
+
+  beginFrame() {
+    // Consume the listener before drawing, even if the first frame fails.
+    this.stopWatching();
+    this.endPhase("frame_wait");
+  }
+
+  render(view, dt, photo) {
+    this.programsBefore = view.renderer.info.programs.length;
+    this.endPhase("frame_update");
+    this.buffers = traceBuffers(view.renderer.getContext(), () => view.render(dt, photo));
+    this.endPhase("frame_render");
+    this.programsAfter = view.renderer.info.programs.length;
+  }
+
+  finish({ ready, precompiled, manual, paused }) {
+    return {
+      first_frame_ms: this.endPhase("frame_ui"),
+      controls_ready_ms: ready,
+      phases_ms: this.phases,
+      frame_source: manual ? "manual" : "animation",
+      backgrounded: this.backgrounded,
+      paused,
+      precompile_completed: precompiled,
+      programs_before_draw: this.programsBefore,
+      programs_after_draw: this.programsAfter,
+      buffers: this.buffers,
+    };
+  }
+}
+
 // How unevenly a list of frame times ran: their standard deviation in milliseconds.
 export function jitter(times) {
   if (times.length < 2) return 0;

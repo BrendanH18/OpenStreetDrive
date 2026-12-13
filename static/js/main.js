@@ -28,7 +28,7 @@ import { buildParks } from "./render/parks.js";
 import { buildStreetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
-import { FrameStats } from "./render/frame-stats.js";
+import { FrameStats, StartupStats } from "./render/frame-stats.js";
 import { AdaptiveResolution } from "./render/adaptive-resolution.js";
 import { boxNotice } from "./sim/junction-box.js";
 import { ZONE_NAMES, mapClock } from "./sim/speed-zones.js";
@@ -122,6 +122,7 @@ export async function boot() {
   let simulationError = null;
   let graphicsLost = false;
   const params = new URLSearchParams(location.search);
+  let startup = params.get("stats") === "1" ? new StartupStats() : null;
   const challenge = challengeById(params.get("challenge"));
   if (params.has("challenge") && !challenge) throw new Error("Unknown challenge.");
   if (challenge) for (const [key, value] of Object.entries(challengeConfig(challenge))) params.set(key, String(value));
@@ -134,6 +135,7 @@ export async function boot() {
   const query = mapQuery ? `?bbox=${encodeURIComponent(mapQuery)}` : "";
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
+  startup?.endPhase("status");
   // (the loading page names the city it is fetching)
   loadingText.textContent = status.map.label
     ? `Loading streets and traffic controls for ${status.map.label}…`
@@ -144,6 +146,7 @@ export async function boot() {
   const options = worldOptions(params, status.npcs);
   const pack = await api(`/api/map${query}`);
   if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
+  startup?.endPhase("map_load");
   loadingText.textContent = `Building ${pack.edges.length} road segments…`;
   const map = new MapData(pack);
   const replay = showcase ? showcase(map) : watch;
@@ -175,6 +178,7 @@ export async function boot() {
   const quality = presetName(params.get("quality")) ?? qualitySetting.read();
   let hour = replay?.hour ?? parseHour(params.get("time"));
   const clock = new WorldClock(hour, options.clockRate, challenge ? 0 : Number(params.get("weekday") || 0));
+  startup?.endPhase("map_setup");
   loadingText.textContent = "Starting 3D graphics…";
   const canvas = $("#view");
   let view;
@@ -184,9 +188,10 @@ export async function boot() {
     throw new Error("3D graphics could not start. Check that WebGL is enabled in your browser.", { cause: error });
   }
   // `?stats=1`: live frame rate, draw calls and triangles (render/frame-stats.js)
-  const frameStats = params.get("stats") === "1" ? new FrameStats(view.renderer, { view }) : null;
+  const frameStats = startup ? new FrameStats(view.renderer, { view }) : null;
   // `?adaptive=1`: the pixel ratio steps down while frames run long (render/adaptive-resolution.js)
   const adaptive = params.get("adaptive") === "1" ? new AdaptiveResolution(view) : null;
+  startup?.endPhase("graphics");
   loadingText.textContent = "Building the neighbourhood…";
   const graphicsNotice = h(
     "div",
@@ -231,6 +236,7 @@ export async function boot() {
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
+  startup?.endPhase("scenery");
   let egoMesh = createCarMesh(parseInt(garage.paint, 16), "ego", garage.vehicle.id);
   view.vehicleCamera = egoMesh.userData.hoodCamera;
   view.vehicleHeight = garage.vehicle.height;
@@ -318,7 +324,9 @@ export async function boot() {
   const previousEgo = {};
   loadingText.textContent = "Preparing the drive…";
   // (the scene's shaders compile together now rather than one by one in the first frames)
-  await view.precompile();
+  startup?.endPhase("simulation");
+  const precompiled = await view.precompile();
+  startup?.endPhase("shaders");
   world._road = world.roadInfo();
   if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
   hud.setBrain(autopilot.brainName);
@@ -1674,30 +1682,29 @@ export async function boot() {
   showPillars();
   checkEndpoints();
   hud.noticeTime = () => world.t; // (the insights log stamps notices in drive time)
+  let timing;
   if (frameStats) {
     const { driveTiming } = await import("./ui/drive-timing.js");
-    $("#settings-panel-world").append(
-      driveTiming({
-        readout: frameStats,
-        context: () =>
-          world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive)
-            ? null
-            : {
-                neighbourhood: $("#current-city").textContent,
-                challenge: challenge?.id ?? null,
-                seed: Number(runningWorld.seed),
-                traffic: trafficCount,
-                driver: autopilot.enabled ? autopilot.brainName : "manual",
-                adaptive: !!adaptive,
-              },
-        start() {
-          hud.toggleSettings(false);
-          layout.set({ tools: false });
-          canvas.focus({ preventScroll: true });
-        },
-        notify: (text) => hud.badge(text, "", 4000),
+    timing = driveTiming({
+      readout: frameStats,
+      context: () => ({
+        neighbourhood: $("#current-city").textContent,
+        challenge: challenge?.id ?? null,
+        seed: Number(runningWorld.seed),
+        traffic: trafficCount,
+        driver: autopilot.enabled ? autopilot.brainName : "manual",
+        adaptive: !!adaptive,
       }),
-    );
+      paused: () =>
+        world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive),
+      start() {
+        hud.toggleSettings(false);
+        layout.set({ tools: false });
+        canvas.focus({ preventScroll: true });
+      },
+      notify: (text) => hud.badge(text, "", 4000),
+    });
+    $("#settings-panel-world").append(timing.element);
   }
   window.__jev = {
     world,
@@ -1761,6 +1768,12 @@ export async function boot() {
   let lastWeather, lastClockLabel, lastSight;
   let skyAt = world.t;
   function frame(now) {
+    // Consume this once. A failed frame must not get a later frame's timings.
+    const first = startup;
+    if (first) {
+      startup = null;
+      first.beginFrame();
+    }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
     if (simulationError || graphicsLost) world.paused = true;
@@ -2021,9 +2034,11 @@ export async function boot() {
     if (!graphicsLost) {
       frameStats?.begin();
       try {
-        view.render(dt, photo.active);
+        if (first) first.render(view, dt, photo.active);
+        else view.render(dt, photo.active);
       } catch (error) {
         frameStats?.discardFrame();
+        if (first) timing.startupUnavailable();
         throw error;
       }
       frameStats?.end(
@@ -2120,10 +2135,22 @@ export async function boot() {
     // The desktop drawer and compact menu offer Finish whenever the coach card would.
     for (const button of finishShortcuts)
       if (button.hidden !== driveReport.finishButton.disabled) button.hidden = driveReport.finishButton.disabled;
+    if (first && view.lastFrame && !simulationError && !graphicsLost) {
+      timing.showStartup({
+        ...first.finish({ ready, precompiled, manual, paused: world.paused }),
+        width: canvas.width,
+        height: canvas.height,
+        quality: view.qualityReport(),
+        camera: view.mode,
+        weather: weatherView.name,
+        hour: clock.hour,
+      });
+    } else if (first) timing.startupUnavailable();
   }
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds).
   let manual = false;
+  const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
     try {

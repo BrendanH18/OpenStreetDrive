@@ -296,6 +296,16 @@
 .drive-timing p:empty { display: none; }
 .drive-timing label, .timing-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .drive-timing input[type="text"] { width: 100%; min-width: 0; padding: 8px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); color: var(--text); background: var(--fill); }
+.timing-startup { background: var(--fill); border-radius: var(--radius-md); padding: 0 10px; font-variant-numeric: tabular-nums; }
+.timing-startup summary { color: var(--accent); cursor: pointer; align-content: center; min-height: 44px; }
+.timing-startup p { padding-bottom: 8px; }
+.timing-startup dl { display: grid; grid-template-columns: auto minmax(8ch, 1fr); gap: 3px 12px; margin: 0 0 8px; }
+.timing-startup dd { --share: 0%; display: grid; grid-template-columns: 1fr minmax(7ch, max-content); align-items: center; gap: 1ch; margin: 0; text-align: right; white-space: nowrap; color: var(--text); }
+.timing-startup dd::before { content: ""; height: 4px; border-radius: var(--radius-pill); background: linear-gradient(to right, var(--accent) var(--share), var(--border) var(--share)); }
+@container settings (max-width: 260px) {
+  .timing-startup dl { grid-template-columns: 1fr; }
+  .timing-startup dd + dt { margin-top: 4px; }
+}
 .timing-actions :is(button, select) { min-height: 40px; flex: 1 1 100px; min-width: 0; color: var(--text); font-size: 13px; border-radius: var(--radius-md); }
 .timing-actions .toggle { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .timing-output ul { list-style: none; padding: 0; margin-block: 8px; }

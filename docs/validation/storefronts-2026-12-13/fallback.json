@@ -1,0 +1,106 @@
+{
+  "base": "5cea8b9b3ce1cb2515966787e0e98a1a5330bcd1",
+  "overlay": "0cfb93a1b980dc009c5ddfd9420301b02173cbcc",
+  "browser": "Chromium 159.0.8154.6 SwiftShader",
+  "viewport": [
+    864,
+    540
+  ],
+  "device_scale": 1,
+  "quality": "high",
+  "multi_draw": false,
+  "drive": "manual",
+  "seed": 1,
+  "traffic": 0,
+  "t": 0,
+  "weather": "dry",
+  "time": "afternoon",
+  "frame_id": 2,
+  "cascade_mask": 7,
+  "pose_source": "frames.json",
+  "streets": {
+    "kitsilano": {
+      "name": "West Broadway",
+      "matched_pose": true,
+      "before": {
+        "draw_calls": 505,
+        "triangles": 2381198,
+        "main_draws": 244,
+        "shadow_draws": 245,
+        "post_draws": 16,
+        "memory_bytes": 342488002,
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "after": {
+        "draw_calls": 536,
+        "triangles": 2412018,
+        "main_draws": 261,
+        "shadow_draws": 259,
+        "post_draws": 16,
+        "memory_bytes": 345883267,
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "integrated": {
+        "draw_calls": 532,
+        "triangles": 2382618,
+        "main_draws": 261,
+        "shadow_draws": 255,
+        "post_draws": 16,
+        "memory_bytes": 345883267,
+        "gl": 0,
+        "inspection_errors": 0,
+        "revision": "a9957234c2184a14d0ba6f0b3e474e8c18b9fd65"
+      }
+    },
+    "toronto": {
+      "name": "Spadina Avenue",
+      "matched_pose": true,
+      "before": {
+        "draw_calls": 636,
+        "triangles": 2386991,
+        "main_draws": 291,
+        "shadow_draws": 329,
+        "post_draws": 16,
+        "memory_bytes": 329224976,
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "after": {
+        "draw_calls": 636,
+        "triangles": 2385861,
+        "main_draws": 291,
+        "shadow_draws": 329,
+        "post_draws": 16,
+        "memory_bytes": 330705085,
+        "gl": 0,
+        "inspection_errors": 0
+      }
+    },
+    "calgary": {
+      "name": "11 Avenue SW",
+      "matched_pose": true,
+      "before": {
+        "draw_calls": 877,
+        "triangles": 3758846,
+        "main_draws": 528,
+        "shadow_draws": 333,
+        "post_draws": 16,
+        "memory_bytes": 357925759,
+        "gl": 0,
+        "inspection_errors": 0
+      },
+      "after": {
+        "draw_calls": 877,
+        "triangles": 3773270,
+        "main_draws": 528,
+        "shadow_draws": 333,
+        "post_draws": 16,
+        "memory_bytes": 360225904,
+        "gl": 0,
+        "inspection_errors": 0
+      }
+    }
+  }
+}
