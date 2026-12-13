@@ -179,9 +179,11 @@ function clearOfBand(pts, b, near) {
     if (piece.length >= 3) piece = clipHalf(piece, (pt) => b.hi - l(pt));
     const area = areaOf(piece);
     if (area < MIN_OVERLAP_M2) continue;
+    // The most any one other band covers: bands overlap (a two-way street's two directions, the
+    // segments either side of a bend), so their sum would count shared area twice.
     let covered = 0;
-    for (const c of near) if (c !== b) covered += bandOverlap(piece, c);
-    spill += Math.max(0, area - covered);
+    for (const c of near) if (c !== b) covered = Math.max(covered, bandOverlap(piece, c));
+    spill += area - covered;
   }
   if (spill <= SPILL_M2) return beyondCurbs(pts, b);
   // the parts beyond each curb line, whole, and between the lines the parts beyond each end

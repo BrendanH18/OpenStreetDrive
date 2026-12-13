@@ -4,7 +4,8 @@
 // and the Johnson Street bridge shelter (Victoria, building 680) no longer stands in the outside lane
 // for collision, sight or drawing. Also: a facade over the asphalt moves back to the curb, a building a
 // street runs under is split in two, a sliver left at the curb is left out, and a street that ends
-// inside or beside a building removes only its own band.
+// inside or beside a building removes only its own band, and a two-way street's reverse edge changes
+// nothing.
 // node --experimental-default-type=module scripts/test_building_clearance.mjs
 import assert from "./safe_assert.mjs";
 import { load, names, readPreparedMap } from "./drive_lab_maps.mjs";
@@ -234,6 +235,28 @@ assert.ok(changedMaps >= 10, `only ${changedMaps} maps had a building to clear`)
     Math.abs(area(corner.pts) - keptCorner - notch) < 1,
     `the corner loses only the band (${(area(corner.pts) - keptCorner).toFixed(2)} m2)`,
   );
+
+  // A two-way street is two directed edges over one centreline: adding the reverse edge keeps the same
+  // building on the outside of a bend (overlapping bands must not count their shared area twice).
+  const turn = (15 * Math.PI) / 180;
+  const bend = {
+    id: "e4",
+    pts: [
+      [0, 0],
+      [100, 0],
+      [100 + 100 * Math.cos(turn), 100 * Math.sin(turn)],
+    ],
+    asphalt: [-9.5, 9.5],
+  };
+  const reverse = { id: "e5", pts: bend.pts.slice().reverse(), asphalt: [-9.5, 9.5] };
+  const outside = { pts: rect(90, -30, 130, 0), h: 9 };
+  const keptWith = (edges) =>
+    clearBuildings({ edges, buildings: [outside] })
+      .buildings.filter((b) => b.pts.length >= 3)
+      .reduce((sum, b) => sum + area(b.pts), 0);
+  const one = keptWith([bend]),
+    both = keptWith([bend, reverse]);
+  assert.ok(Math.abs(one - both) < 0.01, `the reverse edge keeps ${both.toFixed(2)} m2, not ${one.toFixed(2)} m2`);
 }
 
 console.log("building clearance: ok");
