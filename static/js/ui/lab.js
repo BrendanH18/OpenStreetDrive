@@ -323,7 +323,10 @@ export class DriveLab {
         (this.agent = h("select", { "aria-label": "Active agent", onchange: () => onAgent(this.agent.value) })),
       ),
       (this.modelsStatus = h("p", { class: "muted wide", role: "status" }, agentNote)),
-      demo ? null : h("button", { class: "toggle wide", onclick: () => onConnectModel?.() }, "Connect a model"),
+    );
+    if (!demo)
+      settings.append(h("button", { class: "toggle wide", onclick: () => onConnectModel?.() }, "Connect a model"));
+    settings.append(
       h(
         "label",
         { class: "wide" },
