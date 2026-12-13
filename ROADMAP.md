@@ -35,11 +35,17 @@ and masonry window surrounds in Winnipeg. The [renderer, interface and accessibi
 passed all twelve weather and quality combinations in Chromium.
 The independent [viewer check](docs/validation/graphics-2026-12-12/recognition/README.md)
 is still open. New viewers need to identify the crossing, the braking car and the
-other road users without driving prompts.
+other road users without driving prompts. Send them to the [viewer check page](docs/reference/graphics.md#viewer-check),
+which plays each clip once and exports their answers.
 
 The [commercial street review](docs/validation/storefronts-2026-12-13/README.md) returns
 to three of those views. Look for the shops beyond the survey on West Broadway, signs
 and window displays on Spadina, and market stalls on 11 Avenue SW in Calgary.
+The [13 December follow-ups](docs/validation/street-follow-ups-2026-12-13/README.md) add a harbour
+edge on Lower Water Street in Halifax, softer conifers and spaced roadside fixtures. Roof trim
+now clears the windows, and Ottawa's towers vary their balconies with 32% smaller building buffers.
+Mapped buildings that reached onto the street, like the bridge shelter on Johnson Street in Victoria,
+are cut back to the curb for driving and drawing alike.
 
 In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
 submitted 62% fewer triangles in rain and 75% fewer in snow. The

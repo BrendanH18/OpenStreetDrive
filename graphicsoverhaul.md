@@ -228,6 +228,9 @@ and a local feature on each map, with camera locations, memory estimates and fol
 Compare the [entrances in Montréal and Winnipeg window trim](docs/validation/graphics-2026-12-12/README.md#doors-windows-and-planting)
 and the [commercial streets in Kitsilano, Toronto and Calgary](docs/validation/storefronts-2026-12-13/README.md)
 with the same views before the details were applied.
+The [13 December follow-ups](docs/validation/street-follow-ups-2026-12-13/README.md) add the
+Halifax harbour edge, softer conifers, spaced roadside fixtures, roof trim that clears the
+windows and varied tower balconies. Buildings no longer reach onto the street on any map.
 [Cold starts and restarts](docs/validation/graphics-2026-12-12/README.md#loading-and-changing-conditions)
 include the first draw and three rounds of changes in Kitsilano and Ottawa.
 The [startup report](docs/validation/startup-2026-12-13/README.md) now records both
@@ -269,6 +272,8 @@ The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
 covers Drive Lab, turn cues, the library and Settings at phone and desktop sizes.
 Use [Drive timing](docs/render-performance.md#timing-on-the-device) on a phone
 to collect the warm and sustained samples without a remote console.
+The [viewer check](docs/reference/graphics.md#viewer-check) plays the recognition clips
+in the browser and exports each viewer's answers for tabulation.
 
 - [x] **Exercise the browser matrix.** Run Low, High and Ultra in dry weather, rain, fog
   and snow. Use the [renderer and UI matrices](scripts/test_browser_pages.py) and
