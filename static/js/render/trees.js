@@ -1,6 +1,6 @@
 // Street and yard trees, instanced per chunk. Broadleaf crowns use outward normals from the crown
 // center so light wraps the volume; alpha-tested cards cast dappled shadows and sway in the vertex
-// shader. Conifers are stacked drooping needle tiers.
+// shader. Conifers are stacked drooping branch tiers with alpha-tested needle fringes.
 
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
@@ -9,7 +9,7 @@ import { PointGrid } from "./street-space.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { lighting } from "./atmosphere.js";
-import { leafTexture, needleTexture, barkTexture, mulchTexture, LEAF_CUTOFF } from "./textures.js";
+import { leafTexture, coniferTexture, barkTexture, mulchTexture, LEAF_CUTOFF } from "./textures.js";
 import { chunkLOD } from "./lod.js";
 import { BatchCells, BatchLOD, multiDrawAvailable } from "./batching.js";
 import { LAYER, groundLayer } from "./scene.js";
@@ -18,7 +18,7 @@ import { inWater, waterBodies } from "./water.js";
 const CHUNK = 180;
 const LEAF = [0x4d7a2e, 0x5a8a34, 0x668f3a, 0x42692c, 0x6f9440, 0x547f31, 0x5b7a2f];
 const PLUM = 0x7a3c4c; // purple-leaf plums line many Vancouver side streets
-const NEEDLE = [0x33502f, 0x2d4a36, 0x3b5a3c];
+const NEEDLE = [0x3d6237, 0x365a43, 0x486a42];
 const VARIANTS = 3;
 // Late September: a share of the broadleaf trees has begun to turn, each part of the way to its
 // autumn colour (maples to red and orange, others to yellow), and drops leaves beneath it.
@@ -318,44 +318,117 @@ function trunkGeometry(seed) {
   ).applyMatrix4(trunkLean);
 }
 
-// Conifer: tiers of ragged, drooping cones, each a little narrower than the one below.
-function coniferGeometry(seed, detailed = true) {
+// A conifer's height, crown radius and tint, from its key: the same in both render paths.
+// Slenderness varies a little from tree to tree around CONIFER_SLENDER.
+export const CONIFER_SLENDER = 0.26;
+export function coniferForm(t) {
+  const hgt = (8 + hash01(t.key, 21) * 6) * t.size;
+  const r = hgt * CONIFER_SLENDER * (0.9 + 0.2 * hash01(t.key, 35));
+  const color = new THREE.Color(NEEDLE[Math.floor(hash01(t.key, 22) * NEEDLE.length)]);
+  return { hgt, r, color };
+}
+
+// Conifer: drooping branch tiers, each wider and lower than the one above, in a unit space that
+// the tree scales to its radius (x, z) and height (y). Every tier arches out from the trunk and
+// droops at its tips; its rim is scalloped into branch sprays at uneven angles, turned differently
+// on each tier so they never line up, and the needle texture's fringe (CONIFER_FRINGE) cuts the
+// rim into tufts. Vertex colours run from deep shade by the trunk to lit tips, and normals lean
+// out of the tree and up, so the tiers read as soft layers rather than flat cone facets. The
+// distant form keeps the tiers and sprays with one ring per tier.
+export function coniferGeometry(seed, detailed = true) {
   const rnd = mulberry(seed * 3571 + 5);
-  const tiers = [];
-  const n = 5;
-  for (let t = 0; t < n; t++) {
-    const f = t / n;
-    const r = 1 - f * 0.78,
-      h = 0.34;
-    const g = new THREE.ConeGeometry(r, h, detailed ? 14 : 7, detailed ? 2 : 1, true);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) < -h / 2 + 1e-3) {
-        // ragged, drooping rim
-        const a = Math.atan2(p.getZ(i), p.getX(i));
-        const k = 1 + 0.18 * Math.sin(a * 7 + t * 2 + seed) + 0.1 * (rnd() - 0.5);
-        p.setXYZ(i, p.getX(i) * k, p.getY(i) - 0.06 * k, p.getZ(i) * k);
-      }
+  const tiers = detailed ? 6 : 5;
+  const seg = detailed ? 12 : 8;
+  const rings = detailed ? [0.55, 1] : [1]; // radial fractions of each ring past the trunk
+  const position = [],
+    color = [],
+    uv = [],
+    angle = [],
+    index = [];
+  const vertex = (a, radius, y, u, v, shade) => {
+    position.push(Math.cos(a) * radius, y, Math.sin(a) * radius);
+    const k = shade * (0.94 + 0.12 * rnd());
+    color.push(k, k, k);
+    uv.push(u, v);
+    angle.push(a);
+    return angle.length - 1;
+  };
+  for (let t = 0; t < tiers; t++) {
+    const f = t / (tiers - 1);
+    const R = (1 - 0.72 * f) * (0.95 + 0.1 * rnd());
+    const rimY = 0.07 + 0.78 * f + 0.02 * (rnd() - 0.5);
+    // the top tier rises to the leader
+    const drop = 0.3 - 0.06 * f + (t === tiers - 1 ? 0.1 : 0);
+    const turn = rnd() * Math.PI * 2;
+    const repeats = Math.max(1, Math.round(4 * R)); // needle tiles around the tier
+    const tone = 0.84 + 0.2 * f; // lower tiers sit in the upper ones' shade
+    // A spray's tip at every even rim vertex, a notch between: reach, extra droop and angle.
+    const rim = [];
+    for (let i = 0; i < seg; i++) {
+      const tip = i % 2 === 0;
+      rim.push({
+        reach: tip ? 1 + 0.08 * rnd() : 0.86 + 0.06 * rnd(),
+        sag: tip ? 0.03 + 0.02 * rnd() : -0.01,
+        a: turn + ((i + (rnd() - 0.5) * 0.5) / seg) * Math.PI * 2,
+        tip,
+      });
     }
-    g.computeVertexNormals();
-    g.translate(0, 0.12 + f * 0.8 + h / 2, 0);
-    tiers.push(g);
+    const at = (i) => (i < seg ? rim[i] : { ...rim[0], a: rim[0].a + Math.PI * 2 });
+    // One apex per segment, so each keeps its own u; each ring repeats its first vertex at the seam.
+    const apex = [];
+    for (let i = 0; i < seg; i++) {
+      const a = (at(i).a + at(i + 1).a) / 2;
+      apex.push(vertex(a, 0, rimY + drop, ((i + 0.5) / seg) * repeats, 1, 0.5 * tone));
+    }
+    let inner = null;
+    for (const s of rings) {
+      const ring = [];
+      for (let i = 0; i <= seg; i++) {
+        const { reach, sag, a, tip } = at(i);
+        const radius = R * s * (1 + (reach - 1) * s ** 1.5);
+        // arched: the inner branch rises above the straight line from trunk to tip
+        const y = rimY + drop - drop * s ** 1.6 - sag * s ** 3;
+        const shade = s < 1 ? 0.78 : tip ? 1.1 : 0.92;
+        ring.push(vertex(a, radius, y, (i / seg) * repeats, 1 - s, shade * tone));
+      }
+      for (let i = 0; i < seg; i++) {
+        if (!inner) index.push(apex[i], ring[i + 1], ring[i]);
+        else index.push(inner[i], inner[i + 1], ring[i], inner[i + 1], ring[i + 1], ring[i]);
+      }
+      inner = ring;
+    }
   }
-  tiers.push(new THREE.ConeGeometry(0.16, 0.22, 8).translate(0, 1.06, 0));
-  const out = mergeGeometries(
-    tiers.map((g) => g.toNonIndexed()),
-    false,
+  const geo = new THREE.BufferGeometry();
+  geo.setIndex(index);
+  // Normals in the tree's own proportions (a crown CONIFER_SLENDER as wide as it is tall): the
+  // surface's, half bent toward a direction out of the trunk and 40 degrees up. Stored for the unit
+  // space, so the tree's non-uniform scale turns them back into these.
+  const K = CONIFER_SLENDER;
+  geo.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      position.map((p, i) => (i % 3 === 1 ? p : p * K)),
+      3,
+    ),
   );
-  // soften: normals lean outward and up, like the crown's
-  const pos = out.attributes.position,
-    nrm = out.attributes.normal;
-  for (let i = 0; i < pos.count; i++) {
-    const n = new THREE.Vector3(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
-    const radial = new THREE.Vector3(pos.getX(i), 0.35, pos.getZ(i)).normalize();
-    n.lerp(radial, 0.55).normalize();
+  geo.computeVertexNormals();
+  const nrm = geo.attributes.normal;
+  const n = new THREE.Vector3(),
+    out = new THREE.Vector3();
+  const up = Math.sin(THREE.MathUtils.degToRad(40)),
+    across = Math.cos(THREE.MathUtils.degToRad(40));
+  for (let i = 0; i < nrm.count; i++) {
+    n.fromBufferAttribute(nrm, i);
+    out.set(Math.cos(angle[i]) * across, up, Math.sin(angle[i]) * across);
+    n.lerp(out, 0.5).normalize();
+    n.set(n.x * K, n.y, n.z * K).normalize();
     nrm.setXYZ(i, n.x, n.y, n.z);
   }
-  return out;
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(color, 3));
+  geo.computeBoundingSphere();
+  return geo;
 }
 
 // Leaves sway: the higher and further out on the crown, the more; each tree on its own phase.
@@ -499,10 +572,21 @@ export function buildTrees(map) {
     0.05,
   );
   const coreMat = leafyCore(snowable(new THREE.MeshStandardMaterial({ roughness: 0.95 }), "leaf"), leafMap);
+  // The needle tiers cut their fringes like the leaf cards (alpha to coverage, same blending) and
+  // shade with their vertex colours under each tree's tint. Their shadows keep the fringe.
+  const needleMap = hasConifer ? coniferTexture() : null;
   const needleMat = withWind(
     snowable(
       new THREE.MeshStandardMaterial({
-        map: hasConifer ? needleTexture() : null,
+        map: needleMap,
+        vertexColors: true,
+        alphaTest: LEAF_CUTOFF,
+        alphaToCoverage: true,
+        blending: THREE.CustomBlending,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.ZeroFactor,
+        blendSrcAlpha: THREE.ZeroFactor,
+        blendDstAlpha: THREE.OneFactor,
         side: THREE.DoubleSide,
         roughness: 0.85,
       }),
@@ -510,8 +594,14 @@ export function buildTrees(map) {
     ),
     0.02,
   );
+  needleMat.userData.coverageEdges = true;
   const needleDepth = withWind(
-    new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide }),
+    new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking,
+      map: needleMap,
+      alphaTest: LEAF_CUTOFF,
+      side: THREE.DoubleSide,
+    }),
     0.02,
   );
   const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), color: 0xab9380, roughness: 0.95 });
@@ -551,9 +641,7 @@ export function buildTrees(map) {
     const rot = hash01(t.key, 20) * Math.PI * 2;
     const v = Math.floor(hash01(t.key, 26) * VARIANTS);
     if (t.kind === "conifer") {
-      const hgt = (8 + hash01(t.key, 21) * 6) * t.size,
-        r = hgt * 0.26;
-      const c = new THREE.Color(NEEDLE[Math.floor(hash01(t.key, 22) * NEEDLE.length)]);
+      const { hgt, r, color: c } = coniferForm(t);
       b.trunk[v].push(inst(t.x, t.y, 0, 1.2, hgt * 0.3, 1.2, rot));
       b.conifer[v].push(inst(t.x, t.y, 0, r, hgt, r, rot, c));
       continue;
@@ -631,9 +719,7 @@ function buildBatchedTrees(group, spots, { geometry, materials, distant, depth, 
     const rot = hash01(t.key, 20) * Math.PI * 2;
     const v = Math.floor(hash01(t.key, 26) * VARIANTS);
     if (t.kind === "conifer") {
-      const hgt = (8 + hash01(t.key, 21) * 6) * t.size,
-        r = hgt * 0.26;
-      const c = new THREE.Color(NEEDLE[Math.floor(hash01(t.key, 22) * NEEDLE.length)]);
+      const { hgt, r, color: c } = coniferForm(t);
       objects.push([
         t,
         [part("trunk", t.x, t.y, 0, 1.2, hgt * 0.3, 1.2, rot, v), part("conifer", t.x, t.y, 0, r, hgt, r, rot, v, c)],
