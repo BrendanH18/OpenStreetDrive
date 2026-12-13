@@ -5,6 +5,7 @@
 import { advanceStyle, timingPlan } from "../sim/signals.js";
 import { zoneAt, zoneSpans } from "../sim/speed-zones.js";
 import { calmingSpans } from "../sim/traffic-calming.js";
+import { withClearBuildings } from "./building-clearance.js";
 import { requireMapGraph } from "./pack-issues.js";
 
 export { inspectMapPack } from "./pack-issues.js";
@@ -237,9 +238,17 @@ export function joinLanes(before, after, { radius = 6, blend = 4, turn = null } 
 }
 
 export class MapData {
-  constructor(pack) {
-    requireMapGraph(pack);
+  // `clearBuildings: false` keeps the footprints as given, for synthetic scenes that put a building on
+  // the road on purpose (a wall to drive into, a corner hiding a street)
+  constructor(source, { clearBuildings = true } = {}) {
+    requireMapGraph(source);
+    // mapped buildings cut back to the curb where they reach onto a street (map/building-clearance.js):
+    // everything that reads `map.pack.buildings` sees the same footprints
+    const { pack, cleared } = clearBuildings ? withClearBuildings(source) : { pack: source, cleared: [] };
     this.pack = pack;
+    this.clearedBuildings = cleared;
+    // the pack as it was served, which recordings fingerprint (brain/recording.js mapFingerprint)
+    this.servedPack = source;
     this.restrictions = pack.restrictions?.restrictions || [];
     this.redTurns = pack.restrictions?.red_turns || [];
     this.bbox = pack.bbox;
@@ -308,6 +317,9 @@ export class MapData {
     // left, right, water }
     this.parks = pack.parks?.areas || [];
     this.parkSpans = (pack.parks?.spans || []).filter((sp) => sp && this.edges.has(sp.edge));
+    // the sea, its shore and the quays and wharves beside the streets (jev/osm/coast.py; render/harbour.js):
+    // render-only scenery, outside the map's fingerprint (brain/recording.js)
+    this.coast = pack.coast || null;
     // the stretches of street on bridges and overpasses, where black ice forms first (jev/osm/bridges.py;
     // sim/black-ice.js): { edge, from, to, name, kind }
     this.bridges = (pack.bridges?.spans || []).filter((sp) => sp && this.edges.has(sp.edge));

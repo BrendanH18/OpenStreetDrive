@@ -925,18 +925,60 @@ export function cutoutTexture(image, cutoff) {
   return t;
 }
 
-// Needles: fine streaks of light and dark along the cone's slope.
-export const needleTexture = () =>
-  once("needle", () =>
-    toTexture(
-      paint(256, (x, y) => {
-        const streak = fbm(x * 4, y * 0.35, 256, 8, 3, 61);
-        const grain = hash(x, y, 62);
-        const v = 150 + (streak - 0.5) * 120 + (grain - 0.5) * 50;
-        return [clamp255(v * 0.9), clamp255(v), clamp255(v * 0.85)];
-      }),
-    ),
-  );
+// A conifer tier's needles, wrapped around the tier (u, repeating) from its rim (v = 0) to the trunk
+// (v = 1). The outer CONIFER_FRINGE of v is a fringe of hanging, pointed sprays cut out by the alpha
+// test, so a tier's rim reads as soft, rounded needle tufts rather than a polygon edge. Each spray is a little
+// lighter along its axis and the gaps between them darker. Pale, so the tree's tint sets the hue.
+export const CONIFER_FRINGE = 0.14;
+export function coniferNeedleData(size = 256) {
+  let seed = 23;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const band = CONIFER_FRINGE * size;
+  const sprays = Array.from({ length: 12 }, () => ({
+    x: rnd() * size,
+    w: size * (0.045 + rnd() * 0.035),
+    reach: 0.75 + rnd() * 0.4, // (over 1: the tip runs to the rim)
+  }));
+  const data = new Uint8ClampedArray(size * size * 4);
+  for (let x = 0; x < size; x++) {
+    // how far down the fringe this column hangs (1 at a spray's tip), and how close it is to an axis
+    let hang = 0,
+      axis = 0;
+    for (const s of sprays) {
+      const dx = Math.abs(((x - s.x + size * 1.5) % size) - size / 2);
+      const k = Math.max(0, 1 - dx / s.w);
+      hang = Math.max(hang, s.reach * Math.sqrt(1 - (1 - k) ** 2)); // a rounded tuft
+      axis = Math.max(axis, k);
+    }
+    // single needles poke out of the spray edges
+    if (hash(x, 0, 64) > 0.72) hang = Math.min(1, hang + 0.18 * hash(x, 1, 65));
+    const edge = band * (1 - hang);
+    for (let y = 0; y < size; y++) {
+      const i = (y * size + x) * 4;
+      const streak = fbm(x * 4, y * 0.35, size, 8, 3, 61);
+      const grain = hash(x, y, 62);
+      const inFringe = y < band ? 1 - y / band : 0;
+      const v =
+        (178 + (streak - 0.5) * 70 + (grain - 0.5) * 44) * (1 - 0.22 * inFringe * (1 - axis)) + 22 * axis * inFringe;
+      data[i] = v * 0.88;
+      data[i + 1] = v;
+      data[i + 2] = v * 0.8;
+      // a soft step a pixel wide, so the coverage mips have an edge to keep
+      data[i + 3] = Math.max(0, Math.min(1, y - edge + 0.5)) * 255;
+    }
+  }
+  return { width: size, height: size, data };
+}
+
+export const coniferTexture = () =>
+  once("conifer", () => {
+    const t = cutoutTexture(coniferNeedleData(), LEAF_CUTOFF);
+    t.wrapS = THREE.RepeatWrapping;
+    return t;
+  });
 
 // Bark: furrows running up the trunk.
 export const barkTexture = () =>

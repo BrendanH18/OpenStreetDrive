@@ -81,9 +81,18 @@ export function requestKey({ driver, model }, path, body) {
   return hashText(canonicalJson({ driver, model: model ?? null, path, body: seen }));
 }
 
-// The map data a drive ran on (the pack with its layers, as /api/map serves it). A recording keeps it
-// in its header, and a replay on other map data stops before driving rather than drifting.
-export const mapFingerprint = (map) => hashText(canonicalJson(map.pack));
+// Layers beside a pack that only the renderer reads (the coast: jev/osm/coast.py). They are left out of
+// the map's fingerprint, so adding or rebuilding one leaves every recording, benchmark and replay valid.
+export const RENDER_ONLY_LAYERS = Object.freeze(["coast"]);
+export function simulatedPack(pack) {
+  if (!pack || typeof pack !== "object" || !RENDER_ONLY_LAYERS.some((k) => Object.hasOwn(pack, k))) return pack;
+  return Object.fromEntries(Object.entries(pack).filter(([k]) => !RENDER_ONLY_LAYERS.includes(k)));
+}
+
+// The map data a drive ran on (the pack with its layers, as /api/map serves it, less the render-only
+// ones, and before MapData keeps its buildings off the streets: map/building-clearance.js). A recording
+// keeps it in its header, and a replay on other map data stops before driving rather than drifting.
+export const mapFingerprint = (map) => hashText(canonicalJson(simulatedPack(map.servedPack ?? map.pack)));
 export function checkMap(recording, map) {
   const want = recording.header.map_sha;
   if (!want) return;

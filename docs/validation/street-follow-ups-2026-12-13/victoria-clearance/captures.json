@@ -1,0 +1,56 @@
+{
+  "url": "/?map=victoria&drive=manual&seed=1&traffic=0&quality=high&weather=dry&time=afternoon",
+  "viewport": [
+    864,
+    540
+  ],
+  "renderer": "Chromium (Playwright 1.65.3) with SwiftShader on Boat",
+  "pose": "graphics-2026-12-12/cities/victoria.json feature: e430 lane 0 at 10 m",
+  "before": {
+    "commit": "b3546c24",
+    "eye": [
+      -426.85313593616416,
+      3.1,
+      -324.413297417492
+    ],
+    "orientation": [
+      -0.04018925377600104,
+      0.761202837687111,
+      0.04739077467286571,
+      0.6455301528619121
+    ],
+    "lane": true,
+    "buildings_within_30m": [
+      "building:680",
+      "building:681"
+    ],
+    "total_buildings": 836,
+    "cleared": 0,
+    "t": 0,
+    "errors": [],
+    "multidraw": true
+  },
+  "after": {
+    "commit": "this branch",
+    "eye": [
+      -426.85313593616416,
+      3.1,
+      -324.413297417492
+    ],
+    "orientation": [
+      -0.04018925377600104,
+      0.761202837687111,
+      0.04739077467286571,
+      0.6455301528619121
+    ],
+    "lane": true,
+    "buildings_within_30m": [
+      "building:681"
+    ],
+    "total_buildings": 836,
+    "cleared": 12,
+    "t": 0,
+    "errors": [],
+    "multidraw": true
+  }
+}

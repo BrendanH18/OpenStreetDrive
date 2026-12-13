@@ -385,6 +385,30 @@ paths, buildings and water (`parkGrounds`). Ponds have patches of reeds and catt
 (`reedBeds`) and ducks paddling on them, and by day gulls wheel over the coastal cities (`birds.js`).
 Everything here is render-only.
 
+### Harbour edges
+
+The coast layer (`map.coast`, `jev/osm/coast.py`) adds the sea outside Vancouver and dresses the
+waterfront where a street runs along a harbour (`static/js/render/harbour.js`). The sea is the water
+to the right of OSM's coastline, clipped 1.5 km past the map, so Halifax looks across the harbour to
+Dartmouth's shore and Victoria's Inner Harbour lies under the Johnson Street Bridge. A `quay` is
+coastline within 120 m of a pack street and 150 m of a pier, quay or breakwater, at least 3 m from
+the asphalt and out of buildings. It gets a granite coping 0.28 m above the water, a timber
+boardwalk behind it as wide as the ground allows (up to 6 m, clear of the footway and buildings), an
+iron railing that opens every 30 m at a berth with a bollard, and lamp standards every 24 m that glow
+after dark. Mapped piers become timber decks with bollards along the edges that face open water.
+Small sailboats, work boats and the occasional two-masted schooner lie alongside berths where the
+water beside them is open. Beyond the surveyed map, where the filler city would lay lawn between
+a street a quay lines and the harbour, the waterfront is a paved apron of granite setts with a stone
+edge to the water: land within 150 m of a quay or wharf, where the distances to that street and to the
+shore add up to at most 160 m, and 5 m clear of every street's asphalt. Inside the map the parks,
+buildings and ground stay as mapped. All of this is stylised, placed from hashes of the positions and the
+same in every harbour town. A park or beach shore with no harbour works, coastline under a bridge
+and a causeway's kerb are left as they were. Vancouver keeps its hand-drawn English Bay. The filler
+city keeps off the sea, the quays, their aprons and the wharves. The harbour costs at most four draws (water,
+decks, iron and boats, lanterns) and one shadow caster. Like parks, it is render-only. The layer
+is outside the map's fingerprint (`simulatedPack` in `brain/recording.js`), so recordings,
+benchmarks and replays are unchanged.
+
 Street furniture (`furniture.js`) stands in the boulevard, or at the curb edge of the sidewalk on
 streets without one, off the walking line and clear of the trees, posts, porches, driveways and
 crosswalks the simulation knows about: fire hydrants near most corners; wooden utility poles every
@@ -393,6 +417,15 @@ conductors and a telephone cable that sag between them (one set of lines for the
 arterials mailboxes, litter bins, bike racks, planters, newspaper boxes and, along parking lanes,
 pay stations. Each signalled junction has its steel controller cabinet at a corner, about one
 residential block in ten a little free library, and small parties of crows sit on some of the wires.
+
+One spacing rule (`fixture-spacing.js`) keeps the roadside fixtures apart. Street lamps, wire poles
+and park lanterns each claim 2.5 m of curb on either side, so two of them stand at least 5 m apart.
+The street lamps come from `map/scenery.js`. The simulation reads them as obstacles and for the
+high-beam check, so they never move. A wire pole or lantern whose claim overlaps another shifts along
+the curb by up to 6 m, or is left out. A manhole lid keeps clear of lane lines, gutters and other
+carriageways' raised curbs. On divided roads, it tries the other lanes before it is left out. The
+[fixture-spacing notes](../validation/street-follow-ups-2026-12-13/fixture-spacing/README.md) count
+the changes on every map.
 Bridges and overpasses from the bridges layer (`bridges.js`) get concrete parapets
 with steel railings along the outer edges of their sidewalks (left out where a road passes under the
 deck, since the world is flat) and steel expansion joints across both ends of the deck.
@@ -475,3 +508,48 @@ Options, set on the view (`window.__jev.view` in the console):
 With camera motion reduced, the cinematic shots still cut but none moves on its own: the helicopter holds its place, the profile shot holds the middle of its dolly, and the camera steps with the car.
 
 `view.cameraState()` returns the camera as plain data in sim coordinates (position, look point, heading, pitch, lens, view across and clip planes). `view.worldToScreen(x, y, z)`, `view.screenToGround(px, py)` and `view.groundFootprint(reach)` convert between the screen and the ground (`static/js/render/screen-space.js`). `view.report()` gathers the camera, the preset, the light, the shadows, the scenery detail, the scene's census and memory and the [scene inspection](../render-performance.md#scene-inspection) in one record.
+
+## Viewer check
+
+[`/viewer-check`](http://localhost:8322/viewer-check) (`viewer-check.html` in the
+[browser demo](../browser-demo.md)) runs the [motion clip worksheet](../validation/graphics-2026-12-12/recognition/README.md)
+in the browser, so a new viewer needs no downloads or written sheet. The viewer confirms their
+device, browser and screen, which the page fills in from the browser. They watch clips A to H in
+order, once each at normal speed with no controls. After each clip they say who moved or waited,
+where the risk was and any light change with its time, and can mark each answer unclear. Next they
+match the two clips of each moment and replay each pair, this time with controls. For each pair they
+say which version, if either, made the event easier to recognise and the first visual detail that helped.
+
+- **Nothing leaves the browser.** Progress is saved in `localStorage` when the browser allows it,
+  and the page still works without it. After submitting, the viewer downloads
+  `viewer-check-<time>.json` or copies the same JSON. The page requests only its own files.
+- **The key stays hidden until the answers are in.** The page fetches `key.json` and loads
+  `static/js/ui/viewer-check-score.js` only after submission locks the answers. The viewer can then
+  show the recorded events and how many pairs they matched.
+- **The clips stay in one place.** The local server serves the eight clips and the key from the
+  documentation folder at `assets/viewer-check/` (`VIEWER_CHECK_FILES` in `jev/config.py`). The demo
+  build copies the same files there, about 5.3 MB. The page holds each clip in memory before it
+  plays, so the single viewing never stops to download.
+- **The file** has `format: "jev-viewer-check/1"`, a random response ID, the start, submit and export
+  times, the answers in clip order with any fields marked unclear, the four pairs with the preferred
+  clip (or `neither` or `unclear`), the notes, and the environment. The environment keeps what the
+  viewer typed beside what the browser reported (`detected`: viewport, pixel ratio, reduced motion,
+  H.264 support). `static/js/ui/viewer-check-data.js` builds and validates it.
+- **Phones and keyboards.** The page fits a 390 × 844 portrait screen, plays clips inline, moves focus
+  to each step's heading and labels every field. It plays a clip only when the viewer presses
+  Play. With reduced motion it says so, and it never scrolls smoothly.
+
+Tabulate the files viewers send back:
+
+```sh
+node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json
+node --experimental-default-type=module scripts/viewer_check_tally.mjs answers/*.json --json tally.json
+```
+
+The tally prints Markdown tables. For each moment it gives the pairs matched and which version viewers
+preferred. It counts how often the expected cues appear in the answers for the original and revised
+clips, such as a person, the door or a signal. It also counts unclear fields per version and how far
+stated brake-light times at the crossing are from 0.92 s. Incomplete files are listed and left out,
+and a response downloaded twice counts once. The cues are keyword matches, so read the answers before
+drawing conclusions. `scripts/test_viewer_check.mjs` checks the answers, export and scoring, and
+`scripts/browser_viewer_check.py` runs the page on desktop and phone.

@@ -27,6 +27,7 @@ from jev.osm.stats import pack_stats, render_changes, render_route_check, render
 from jev.osm.audit import audit_map, valid_bbox
 from jev.osm.audit_report import render
 from jev.osm.bridges import bridges_path, build_bridges
+from jev.osm.coast import build_coast, coast_bbox, coast_path
 from jev.osm.bus_lanes import build_buslanes, buslanes_path
 from jev.osm.calming import build_calming, calming_path
 from jev.osm.contraflow import build_contraflow, contraflow_path
@@ -57,6 +58,7 @@ LAYERS = {
     "driveways": (build_driveways, driveways_path, (("driveways", "driveways"),)),
     "parks": (build_parks, parks_path, (("areas", "parks and waters"), ("spans", "street spans beside them"))),
     "bridges": (build_bridges, bridges_path, (("spans", "street spans on bridges"),)),
+    "coast": (build_coast, coast_path, (("sea", "sea polygons"), ("quays", "quays"), ("piers", "piers"))),
 }
 LAYER_OPTIONS = {
     "transit": (
@@ -71,6 +73,7 @@ LAYER_OPTIONS = {
     "driveways": ("driveways", ()),
     "parks": ("parks and water", ()),
     "bridges": ("bridges", ()),
+    "coast": ("the sea and harbour edges from their own download", ()),
     "calming": ("traffic calming and scramble crossings", ("scrambles",)),
     "crossings": ("crosswalks", ()),
 }
@@ -428,6 +431,29 @@ def main(argv: list[str]) -> int:
         path = fetch.fetch_osm_xml(bbox, maps_dir, force=refresh, offline=args.offline, log=print)
         return fetch.read_xml(path)
 
+    def coast_source():
+        # (the coast has its own download of a wider box, jev/osm/coast.py, made only for --coast online:
+        # other builds read a saved one, and without it there is no coast layer; --offline and --osm-file
+        # read the saved one too, and --coast fails without it)
+        if not args.coast:
+            return fetch.read_cached_coast(bbox, maps_dir, print)
+        local = args.offline or args.osm_file is not None
+        path = fetch.fetch_coast_xml(
+            bbox,
+            maps_dir,
+            coast_bbox(bbox),
+            force=(args.force or args.refresh_osm) and not local,
+            offline=local,
+            log=print,
+        )
+        return fetch.read_xml(path)
+
+    if args.coast and (args.offline or args.osm_file is not None):
+        # (checked before the pack is written, so a missing coast leaves no unfinished import)
+        if not fetch.coast_cache_path(maps_dir, bbox).is_file():
+            print("error: --coast with --offline or --osm-file needs the saved coast download")
+            return 1
+
     print("bbox W,S,E,N = %s" % ",".join("%.5f" % v for v in bbox))
     try:
         if refresh:
@@ -469,7 +495,7 @@ def main(argv: list[str]) -> int:
                     pack,
                     force=layer_only or rebuilt,
                     log=print,
-                    load_osm=None if optional_rail else source,
+                    load_osm=coast_source if layer == "coast" else None if optional_rail else source,
                 )
                 if data is None:
                     deferred_rail = deferred_rail or optional_rail

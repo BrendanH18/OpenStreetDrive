@@ -20,7 +20,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from jev import VERSION
-from jev.config import MAPS_DIR, PRESET_BBOXES
+from jev.config import MAPS_DIR, PRESET_BBOXES, PROJECT_ROOT, VIEWER_CHECK_DIR, VIEWER_CHECK_FILES, VIEWER_CHECK_URL
 from jev.maps import catalog
 from jev.osm.pack import pack_path
 from jev.osm.bus_lanes import load_buslanes
@@ -31,6 +31,7 @@ from jev.osm.crossings import load_crossings
 from jev.osm.driveways import load_driveways
 from jev.osm.parks import load_parks
 from jev.osm.bridges import load_bridges
+from jev.osm.coast import load_coast
 from jev.osm.rail import load_rail
 from jev.osm.scrambles import load_scrambles
 from jev.osm.transit import load_transit
@@ -45,6 +46,7 @@ PAGES = {
     "bench.html": ("js/bench/main.js", "css/app.css", "css/bench.css"),
     "arena.html": ("js/lab/arena.js", "css/app.css", "css/arena.css"),
     "results.html": ("js/ui/results.js", "css/app.css", "css/arena.css", "css/results.css"),
+    "viewer-check.html": ("js/ui/viewer-check.js", "css/app.css", "css/arena.css", "css/viewer-check.css"),
 }
 ROUTE_PATHS = {"/": "./", **{f"/{page[:-5]}": f"./{page}" for page in PAGES if page != "index.html"}}
 LAYERS = {
@@ -60,6 +62,7 @@ LAYERS = {
     "driveways": load_driveways,
     "parks": load_parks,
     "bridges": load_bridges,
+    "coast": load_coast,
 }
 COPY_SUFFIXES = {"js": ".js", "css": ".css", "vendor": ".js", "replays": ".json"}
 VENDOR_TEXT_FILES = {"LICENSE", "README.md"}
@@ -70,6 +73,11 @@ EXTRA_ASSETS = {
     "assets/west-8th.jpg": "static/assets/west-8th.jpg",
     "assets/west-8th-rain.jpg": "static/assets/west-8th-rain.jpg",
     "LICENSE": "LICENSE",
+    # The viewer check's clips and key, copied from their documentation folder (about 5.3 MB).
+    **{
+        f"{VIEWER_CHECK_URL}{name}": (VIEWER_CHECK_DIR / name).relative_to(PROJECT_ROOT).as_posix()
+        for name in VIEWER_CHECK_FILES
+    },
 }
 ATTRIBUTION = (
     "Map data © OpenStreetMap contributors, ODbL 1.0. https://www.openstreetmap.org/copyright\n"
@@ -82,6 +90,7 @@ PAGE_TITLES = {
     "bench.html": "Benchmark · OpenStreetDrive",
     "arena.html": "Agent arena · OpenStreetDrive",
     "results.html": "Results · OpenStreetDrive",
+    "viewer-check.html": "Viewer check · OpenStreetDrive",
 }
 # GitHub refuses a file over 100 MB and asks that a Pages site stay under 1 GB.
 MAX_FILE_BYTES = 100 * 1024 * 1024
@@ -118,8 +127,8 @@ def not_found_page() -> str:
         "<style>body{font:16px/1.6 system-ui,sans-serif;max-width:40rem;margin:15vh auto;padding:0 1.5rem;"
         "background:#0b1014;color:#e8eef2}a{color:#83d9c4}</style>\n</head>\n<body>\n<main>\n"
         "<h1>This page is not part of the demo.</h1>\n"
-        "<p>The address may be from the local app, which serves <code>/bench</code>, <code>/arena</code> and "
-        "<code>/results</code> without <code>.html</code>. The demo's pages are:</p>\n"
+        "<p>The address may be from the local app, which serves <code>/bench</code>, <code>/arena</code>, "
+        "<code>/results</code> and <code>/viewer-check</code> without <code>.html</code>. The demo's pages are:</p>\n"
         f"<ul>{links}</ul>\n</main>\n</body>\n</html>\n"
     )
 

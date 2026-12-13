@@ -30,6 +30,10 @@ and orientation matched the earlier samples. No WebGL or page errors appeared.
 
 ## What to look for next
 
+The [13 December follow-ups](../../street-follow-ups-2026-12-13/README.md) return to Halifax,
+Mount Pleasant, Edmonton, Saskatoon, Québec City, Ottawa and Victoria. The notes below
+describe the 12 December views.
+
 **Victoria has a mapped obstruction.** On Johnson Street the tower on the right
 occupies part of the outside lane. In the [unchanged street pack](../../../../data/maps/d7454a9751b7.v6.pack.json),
 building index 680 reaches 5.33 m to the right of the centreline on `e430`.

@@ -153,27 +153,122 @@ export function inWater(bodies, x, y) {
   return bodies.some((b) => inside(b.outer, x, y) && !b.holes.some((h) => inside(h, x, y)));
 }
 
-// Distance from (x, y) to the nearest shore of a body (its outline or an island's).
-function shoreDistance(body, x, y) {
-  let best = Infinity;
-  for (const ring of [body.outer, ...body.holes])
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [ax, ay] = ring[j],
-        [bx, by] = ring[i];
-      const dx = bx - ax,
-        dy = by - ay,
-        l2 = dx * dx + dy * dy;
-      const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-      best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t));
+// The sea from a map's coast layer (jev/osm/coast.py; map.coast), as water bodies with `shores`: the
+// coastline (land on its left), where the shallows are, so the edge of the box the sea was cut to
+// stays deep. Rings are open.
+export function seaBodies(map) {
+  const shores = (map?.coast?.shores ?? []).map((s) => s?.pts).filter((pts) => Array.isArray(pts) && pts.length >= 2);
+  const bodies = [];
+  for (const sea of map?.coast?.sea ?? []) {
+    if (!finiteRing(sea?.outer)) continue;
+    bodies.push({ id: sea.id, outer: sea.outer, holes: (sea.holes ?? []).filter(finiteRing), shores });
+  }
+  return bodies;
+}
+
+// A raster of where water bodies lie, `cell` meters square, for the many quick questions the
+// scenery asks of a sea thousands of points round (inWater tests every edge each time). Rows are
+// filled between crossings of their centre line, so a cell is wet when its centre is.
+export function waterMask(bodies, cell = 4) {
+  if (!bodies.length) return () => false;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const b of bodies)
+    for (const [x, y] of b.outer) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
     }
+  const w = Math.ceil((x1 - x0) / cell) + 1,
+    h = Math.ceil((y1 - y0) / cell) + 1;
+  const bits = new Uint8Array(w * h);
+  const edges = [];
+  for (const b of bodies)
+    for (const ring of [b.outer, ...b.holes])
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) edges.push([ring[j], ring[i]]);
+  // edges by the rows they cross
+  const rows = Array.from({ length: h }, () => []);
+  for (const [a, b] of edges) {
+    const lo = Math.max(0, Math.ceil((Math.min(a[1], b[1]) - y0) / cell - 0.5)),
+      hi = Math.min(h - 1, Math.floor((Math.max(a[1], b[1]) - y0) / cell - 0.5));
+    for (let r = lo; r <= hi; r++) rows[r].push([a, b]);
+  }
+  for (let r = 0; r < h; r++) {
+    const y = y0 + (r + 0.5) * cell;
+    const xs = [];
+    for (const [a, b] of rows[r])
+      if (a[1] > y !== b[1] > y) xs.push(a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1]));
+    xs.sort((p, q) => p - q);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const c0 = Math.max(0, Math.ceil((xs[k] - x0) / cell - 0.5)),
+        c1 = Math.min(w - 1, Math.floor((xs[k + 1] - x0) / cell - 0.5));
+      for (let c = c0; c <= c1; c++) bits[r * w + c] = 1;
+    }
+  }
+  return (x, y) => {
+    const c = Math.floor((x - x0) / cell),
+      r = Math.floor((y - y0) / cell);
+    return c >= 0 && r >= 0 && c < w && r < h && bits[r * w + c] === 1;
+  };
+}
+
+// Distance from (x, y) to the nearest shore of a body: its outline and islands', or its `shores`
+// when it has them. `near` lists the segments close by when a body has many (shoreGrid).
+function shoreDistance(body, x, y, near = null) {
+  let best = Infinity;
+  const segment = (ax, ay, bx, by) => {
+    const dx = bx - ax,
+      dy = by - ay,
+      l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+    best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t));
+  };
+  if (near) {
+    for (const [a, b] of near(x, y)) segment(a[0], a[1], b[0], b[1]);
+    return best;
+  }
+  for (const ring of [body.outer, ...body.holes])
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+      segment(ring[j][0], ring[j][1], ring[i][0], ring[i][1]);
   return best;
+}
+
+// A body's shore segments by `reach`-sized cell: (x, y) => the segments within reach of the point's cell.
+function shoreGrid(lines, reach) {
+  const grid = new Map();
+  for (const line of lines)
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1],
+        b = line[i];
+      const cx0 = Math.floor(Math.min(a[0], b[0]) / reach),
+        cx1 = Math.floor(Math.max(a[0], b[0]) / reach);
+      const cy0 = Math.floor(Math.min(a[1], b[1]) / reach),
+        cy1 = Math.floor(Math.max(a[1], b[1]) / reach);
+      for (let i2 = cx0; i2 <= cx1; i2++)
+        for (let j = cy0; j <= cy1; j++) {
+          const k = `${i2},${j}`;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push([a, b]);
+        }
+    }
+  return (x, y) => {
+    const gx = Math.floor(x / reach),
+      gy = Math.floor(y / reach),
+      out = [];
+    for (let i = gx - 1; i <= gx + 1; i++)
+      for (let j = gy - 1; j <= gy + 1; j++) for (const s of grid.get(`${i},${j}`) ?? []) out.push(s);
+    return out;
+  };
 }
 
 // The surface of every mapped water body as one geometry (sim coordinates in, Three out), with
 // `aShore` from each vertex's distance to the shore. Long edges are split first and each triangle
 // of the outline is split twice into four, so a lake has interior vertices that carry the
 // shallows' gradient instead of only its outline.
-export function waterGeometry(bodies, { step: minStep = 12 } = {}) {
+export function waterGeometry(bodies, { step: minStep = 12, shore: shoreM = SHORE_M } = {}) {
   const pos = [],
     nrm = [],
     uv = [],
@@ -215,7 +310,8 @@ export function waterGeometry(bodies, { step: minStep = 12 } = {}) {
     const holeContours = holes.map((h) => h.map(([x, y]) => new THREE.Vector2(x, y)));
     const points = [...outer, ...holes.flat()];
     const tris = THREE.ShapeUtils.triangulateShape(contour, holeContours);
-    const value = (x, y) => Math.min(1, shoreDistance(body, x, y) / SHORE_M);
+    const near = body.shores ? shoreGrid(body.shores, Math.max(shoreM, 10)) : null;
+    const value = (x, y) => Math.min(1, shoreDistance(body, x, y, near) / shoreM);
     const push = (p) => {
       pos.push(p[0], 0, -p[1]);
       nrm.push(0, 1, 0);

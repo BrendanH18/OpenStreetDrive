@@ -5,9 +5,10 @@
 //
 // It is render-only: none of it is in the driving geometry (map/scenery.js), so it is placed by its
 // own hashes in the boulevard or at the curb edge of the sidewalk, off the walking line, and keeps
-// clear of the trees, posts, porches, driveways and crosswalks the simulation knows about. Pieces
-// are merged per 260 m chunk in one material for the painted metal and wood, so with multi-draw
-// batching they cost one draw, and the wires of the whole map are one set of lines.
+// clear of the trees, posts, porches, driveways and crosswalks the simulation knows about. Wire
+// poles also keep the roadside spacing rule's clearance from the street lamps (fixture-spacing.js).
+// Pieces are merged per 260 m chunk in one material for the painted metal and wood, so with
+// multi-draw batching they cost one draw, and the wires of the whole map are one set of lines.
 
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
@@ -16,6 +17,7 @@ import { CURB, GUTTER, streetOf } from "../map/streets.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { streetOpenings } from "./street-space.js";
+import { TALL, curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
 
 const CHUNK = 260;
 const ARTERIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"]);
@@ -213,7 +215,8 @@ Object.assign(PIECES, {
 });
 
 // Every piece's placement: { kind, x, y, h, edge, key } (and, for poles, `run` and `transformer`).
-export function streetFurniture(map) {
+// `report` (from spacingReport) counts the pieces the spacing rule moved or left out.
+export function streetFurniture(map, report = null) {
   if (!map?.edges?.size) return [];
   const scenery = sceneryFor(map);
   const { streets, legs, nodeR } = scenery.roads ?? analyzeStreets(map);
@@ -267,14 +270,28 @@ export function streetFurniture(map) {
       }
     }
   }
-  const place = (kind, e, s, side, r, extra = {}) => {
-    const p = at(e, s, curbside(e, side, 0.45));
-    if (!p || !clear(p.x, p.y, r) || (map.roadDistance?.(p.x, p.y)?.distance ?? 9) < 0.6) return null;
-    // turned to face the street on the left side, as on the right
-    const item = { kind, ...p, h: side > 0 ? p.h : p.h + Math.PI, edge: e.id, ...extra };
-    out.push(item);
-    put(p.x, p.y, r);
-    return item;
+  // Tall pieces keep the spacing rule's claim along the curb (fixture-spacing.js): clear of the
+  // simulation's street lamps and of each other, shifting along the curb within `range` if they
+  // must, else left out. A spot blocked for any other reason leaves the piece out, as before.
+  const spacing = curbSpacing(map);
+  const place = (kind, e, s, side, r, extra = {}, range = null) => {
+    const tall = TALL.has(kind);
+    for (const ds of curbShifts(kind)) {
+      if (ds && range && (s + ds < range[0] || s + ds > range[1])) continue;
+      const p = at(e, s + ds, curbside(e, side, 0.45));
+      const ok = p && clear(p.x, p.y, r) && (map.roadDistance?.(p.x, p.y)?.distance ?? 9) >= 0.6;
+      if (!ok && !ds) return null;
+      if (!ok || (tall && !spacing.clear(p.x, p.y))) continue;
+      if (ds) tally(report, "moved", kind);
+      if (tall) spacing.claim(p.x, p.y);
+      // turned to face the street on the left side, as on the right
+      const item = { kind, ...p, h: side > 0 ? p.h : p.h + Math.PI, edge: e.id, ...extra };
+      out.push(item);
+      put(p.x, p.y, r);
+      return item;
+    }
+    tally(report, "dropped", kind);
+    return null;
   };
   for (const st of streets) {
     const e = st.edge;
@@ -298,11 +315,19 @@ export function streetFurniture(map) {
         s < to - 2;
         s += POLE_SPACING_M * (0.9 + 0.2 * hash01(e.id + s, 66))
       ) {
-        const item = place("pole", e, s, side, 0.6, {
-          key: `${e.id}:pole:${run}`,
-          run: `${e.id}:${side}`,
-          transformer: hash01(`${e.id}:${run}`, 67) < 0.18,
-        });
+        const item = place(
+          "pole",
+          e,
+          s,
+          side,
+          0.6,
+          {
+            key: `${e.id}:pole:${run}`,
+            run: `${e.id}:${side}`,
+            transformer: hash01(`${e.id}:${run}`, 67) < 0.18,
+          },
+          [from, to - 2],
+        );
         if (item) run++;
       }
     }

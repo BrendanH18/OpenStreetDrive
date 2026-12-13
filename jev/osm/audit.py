@@ -18,7 +18,7 @@ from .. import geometry as g
 
 
 LAYER_VERSIONS = {name: ("2", "1") if name == "crossings" else ("1",) for name in LAYER_SCHEMAS}
-OPTIONAL_LAYERS = {"rail"}
+OPTIONAL_LAYERS = {"rail", "coast"}
 EDGE_LENGTH_TOLERANCE = 0.051  # layer stations use decimetres and pack lengths use centimetres
 # A stored length and the length of the stored (centimetre-rounded) points may differ by rounding:
 # at most about 1.5 cm per segment, plus the length's own rounding.
@@ -676,8 +676,16 @@ def check_zones(checks, layer, refs):
             checks.span(refs, span, f"$.zones[{i}].spans[{j}]")
 
 
+def check_coast(checks, layer, refs):
+    # (render-only: a quay names the street it runs beside, and has a boardwalk width for each point)
+    for i, quay in enumerate(layer["quays"]):
+        checks.reference(refs.edges, quay["edge"], f"$.quays[{i}].edge", "edge")
+        checks.require(len(quay["widths"]) == len(quay["pts"]), f"$.quays[{i}].widths", "one width per point")
+
+
 LAYER_LINKS = {
     "bridges": check_bridges,
+    "coast": check_coast,
     "buslanes": check_buslanes,
     "calming": check_calming,
     "contraflow": check_contraflow,

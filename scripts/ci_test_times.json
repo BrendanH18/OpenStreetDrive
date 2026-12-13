@@ -1,5 +1,5 @@
 {
-  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
+  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. The estimates for test_fixture_spacing.mjs, test_viewer_check.mjs, test_k2_render-world_conifers.mjs, test_building_clearance.mjs, test_k2_render-world_facades.mjs and test_harbour.mjs come from targeted Boat runs on 2026-12-13. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
   "seconds": {
     "test_500_hud_layout.mjs": 0.04,
     "test_500_hud_tokens.mjs": 0.03,
@@ -113,6 +113,7 @@
     "test_brain_model_edges.mjs": 0.54,
     "test_brain_policy_edges.mjs": 0.15,
     "test_brain_tape_edges.mjs": 7.52,
+    "test_building_clearance.mjs": 5.7,
     "test_bus_lane_latch.mjs": 0.36,
     "test_bus_lane_link.mjs": 0.4,
     "test_bus_lane_merge.mjs": 0.11,
@@ -179,6 +180,7 @@
     "test_emergency_traffic_stop.mjs": 0.42,
     "test_feature_exit.mjs": 0.91,
     "test_feature_registry.mjs": 4.65,
+    "test_fixture_spacing.mjs": 1.2,
     "test_fog_approach_speed.mjs": 2.01,
     "test_fog_unprotected_left.mjs": 4.3,
     "test_follower_stop.mjs": 0.14,
@@ -190,6 +192,7 @@
     "test_geese.mjs": 4.85,
     "test_give_way.mjs": 1.72,
     "test_graphics_drives.mjs": 6.5,
+    "test_harbour.mjs": 2.9,
     "test_hard_brake_line.mjs": 0.12,
     "test_heldout_study.mjs": 6.32,
     "test_hidden_hazards.mjs": 3.11,
@@ -236,6 +239,8 @@
     "test_k2_render-pipeline_instruments.mjs": 0.1,
     "test_k2_render-pipeline_props.mjs": 0.39,
     "test_k2_render-pipeline_signs.mjs": 0.13,
+    "test_k2_render-world_conifers.mjs": 0.9,
+    "test_k2_render-world_facades.mjs": 3.0,
     "test_k2_render-world_parks.mjs": 1.49,
     "test_k2_render-world_sky.mjs": 0.74,
     "test_k2_render-world_surfaces.mjs": 5.8,
@@ -406,6 +411,7 @@
     "test_van_standoff.mjs": 1.6,
     "test_vehicle_models.mjs": 0.25,
     "test_vendor_uuid.mjs": 0.06,
+    "test_viewer_check.mjs": 1.0,
     "test_work_zones.mjs": 18.67,
     "test_world_conditions.mjs": 0.11
   }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Street follow-ups](docs/validation/street-follow-ups-2026-12-13/README.md): Halifax and Victoria
+  get a harbour edge, conifers look softer, lamps and covers no longer bunch up, Québec roofs and
+  Ottawa balconies get trim, mapped buildings no longer stand in the street, and the
+  [viewer check](docs/reference/graphics.md#viewer-check) has its own page.
 - The [Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) takes fewer
   draw calls. Headlight reflections no longer leave a black patch on wet roads in WebKit.
 - Look for [shopfronts in Vancouver and Toronto and open-air markets in Calgary](docs/validation/storefronts-2026-12-13/README.md).

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { CUSTOM_SUITE } from "../static/js/bench/suite-version.js";
 import { OPEN_SYSTEM_PROMPT, SYSTEM_PROMPT } from "../static/js/brain/llm-prompt.js";
-import { canonicalJson, driverKind, hashText, mapFingerprint } from "../static/js/brain/recording.js";
+import { canonicalJson, driverKind, hashText, mapFingerprint, simulatedPack } from "../static/js/brain/recording.js";
 import { isMain, readJson } from "./cli_tools.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -126,7 +126,9 @@ export function runManifest(options) {
   checkSuite(driver, track, suite, maps);
   if (local && suite.kind !== "arena") throw new Error("Local recordings support arena suites.");
   const entries = Object.entries(maps).map(([id, map]) => {
-    const pack = map?.pack;
+    // the pack as served, like the fingerprint (MapData keeps its own copy with buildings cut back to
+    // the curb: map/building-clearance.js)
+    const pack = map?.servedPack ?? map?.pack;
     if (!text(id) || !object(pack) || !Object.keys(pack).length) throw new Error(`Map ${id} needs a pack object.`);
     const version = pack.pack_version ?? null;
     if (version !== null && !text(version) && (!Number.isSafeInteger(version) || version < 0))
@@ -138,8 +140,9 @@ export function runManifest(options) {
       {
         pack_version: version,
         fingerprint: Object.hasOwn(fingerprints, id) ? fingerprints[id] : mapFingerprint(map),
+        // (render-only layers, as in the fingerprint, are left out)
         components: Object.fromEntries(
-          Object.keys(pack)
+          Object.keys(simulatedPack(pack))
             .sort()
             .map((key) => [key, hashText(canonicalJson(pack[key]))]),
         ),

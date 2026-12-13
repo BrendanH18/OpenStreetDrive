@@ -1,0 +1,612 @@
+{
+ "base": "b3546c24",
+ "browser": "Chrome 151.0.7922.108 SwiftShader",
+ "viewport": [
+  864,
+  540
+ ],
+ "device_scale": 1,
+ "multi_draw": true,
+ "map": "mount_pleasant",
+ "query": "drive=manual&seed=1&traffic=0&time=afternoon",
+ "t": 0,
+ "poses": {
+  "feature": {
+   "view": "feature",
+   "x": -375.9863757411131,
+   "y": 248.4588200056789,
+   "psi": 3.1159151260608855,
+   "mode": "chase",
+   "eye": [
+    -367.9890129378885,
+    3.1,
+    -248.25342235817465
+   ],
+   "orientation": [
+    -0.04449827673889773,
+    0.6966216204084899,
+    0.043370093502719455,
+    0.7147427903352951
+   ],
+   "fov": 58
+  },
+  "hood": {
+   "view": "hood",
+   "x": -366.8363445255162,
+   "y": 248.22381817663643,
+   "psi": 3.1159151260608855,
+   "mode": "hood",
+   "eye": [
+    -369.1405846831953,
+    1.19,
+    -248.28299837382357
+   ],
+   "orientation": [
+    -0.0054296307905650504,
+    0.6979503149026633,
+    0.005291971112809532,
+    0.7161060480672485
+   ],
+   "fov": 64,
+   "conifer": {
+    "x": -391.1489142516442,
+    "y": 236.36175058168362,
+    "along": 14.8469514856497,
+    "side": 12.482375347467523,
+    "key": "-393.82000000000005,223.84000000000003"
+   }
+  },
+  "close": {
+   "view": "close",
+   "x": -376.8330480295469,
+   "y": 248.48056523601673,
+   "psi": 3.1159151260608855,
+   "mode": "chase",
+   "eye": [
+    -376.8330480295469,
+    1.6,
+    -248.48056523601673
+   ],
+   "orientation": [
+    0.035498271032414534,
+    0.9039874965092952,
+    -0.07656005512678943,
+    0.4191479892204533
+   ],
+   "fov": 58,
+   "conifer": {
+    "x": -391.1489142516442,
+    "y": 236.36175058168362,
+    "along": 14.8469514856497,
+    "side": 12.482375347467523,
+    "key": "-393.82000000000005,223.84000000000003"
+   }
+  }
+ },
+ "frames": [
+  {
+   "revision": "before",
+   "view": "feature",
+   "quality": "high",
+   "weather": "dry",
+   "image": "feature-before.jpg",
+   "draw_calls": 220,
+   "triangles": 1234834,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 72,
+     "triangles": 539873
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 132,
+     "triangles": 694945
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "feature",
+   "quality": "high",
+   "weather": "dry",
+   "image": "feature-after.jpg",
+   "draw_calls": 220,
+   "triangles": 1234468,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 72,
+     "triangles": 539645
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 132,
+     "triangles": 694807
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "before",
+   "view": "feature",
+   "quality": "low",
+   "weather": "dry",
+   "draw_calls": 204,
+   "triangles": 1234818,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 72,
+     "triangles": 539873
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 132,
+     "triangles": 694945
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "feature",
+   "quality": "low",
+   "weather": "dry",
+   "draw_calls": 204,
+   "triangles": 1234452,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 72,
+     "triangles": 539645
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 132,
+     "triangles": 694807
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  {
+   "revision": "before",
+   "view": "feature",
+   "quality": "high",
+   "weather": "rain",
+   "draw_calls": 360,
+   "triangles": 1899181,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 88,
+     "triangles": 593164
+    },
+    "reflection": {
+     "draws": 117,
+     "triangles": 582790
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 139,
+     "triangles": 723211
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "feature",
+   "quality": "high",
+   "weather": "rain",
+   "draw_calls": 360,
+   "triangles": 1898647,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 88,
+     "triangles": 592906
+    },
+    "reflection": {
+     "draws": 117,
+     "triangles": 582652
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 139,
+     "triangles": 723073
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "before",
+   "view": "feature",
+   "quality": "low",
+   "weather": "rain",
+   "draw_calls": 227,
+   "triangles": 1310175,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 88,
+     "triangles": 593164
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 139,
+     "triangles": 717011
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "feature",
+   "quality": "low",
+   "weather": "rain",
+   "draw_calls": 227,
+   "triangles": 1309779,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 88,
+     "triangles": 592906
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 139,
+     "triangles": 716873
+    },
+    "post": {
+     "draws": 0,
+     "triangles": 0
+    }
+   }
+  },
+  {
+   "revision": "before",
+   "view": "feature",
+   "quality": "high",
+   "weather": "snow",
+   "image": "feature-snow-before.jpg",
+   "draw_calls": 250,
+   "triangles": 1425231,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 92,
+     "triangles": 678900
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 142,
+     "triangles": 746315
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "feature",
+   "quality": "high",
+   "weather": "snow",
+   "image": "feature-snow-after.jpg",
+   "draw_calls": 250,
+   "triangles": 1424835,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 92,
+     "triangles": 678642
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 142,
+     "triangles": 746177
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "before",
+   "view": "hood",
+   "quality": "high",
+   "weather": "dry",
+   "image": "hood-before.jpg",
+   "draw_calls": 221,
+   "triangles": 1276383,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 75,
+     "triangles": 548777
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 130,
+     "triangles": 727590
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "hood",
+   "quality": "high",
+   "weather": "dry",
+   "image": "hood-after.jpg",
+   "draw_calls": 221,
+   "triangles": 1275997,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 75,
+     "triangles": 548529
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 130,
+     "triangles": 727452
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "before",
+   "view": "close",
+   "quality": "high",
+   "weather": "dry",
+   "image": "close-before.jpg",
+   "draw_calls": 232,
+   "triangles": 1511613,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 71,
+     "triangles": 541009
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 145,
+     "triangles": 970588
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  {
+   "revision": "after",
+   "view": "close",
+   "quality": "high",
+   "weather": "dry",
+   "image": "close-after.jpg",
+   "draw_calls": 232,
+   "triangles": 1511106,
+   "cascade_mask": 7,
+   "passes": {
+    "shadow": {
+     "draws": 71,
+     "triangles": 540781
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 145,
+     "triangles": 970309
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  }
+ ],
+ "kitsilano_start": [
+  {
+   "revision": "before",
+   "quality": "high",
+   "weather": "dry",
+   "frames": 8,
+   "draw_calls_mean": 254.75,
+   "draw_calls_peak": 275,
+   "triangles_mean": 2224088.5,
+   "gpu_memory_mb": 419.1
+  },
+  {
+   "revision": "after",
+   "quality": "high",
+   "weather": "dry",
+   "frames": 8,
+   "draw_calls_mean": 254.75,
+   "draw_calls_peak": 275,
+   "triangles_mean": 2223124.75,
+   "gpu_memory_mb": 419.1
+  },
+  {
+   "revision": "before",
+   "quality": "low",
+   "weather": "dry",
+   "frames": 8,
+   "draw_calls_mean": 238.75,
+   "draw_calls_peak": 259,
+   "triangles_mean": 2224112.5,
+   "gpu_memory_mb": 240.7
+  },
+  {
+   "revision": "after",
+   "quality": "low",
+   "weather": "dry",
+   "frames": 8,
+   "draw_calls_mean": 238.75,
+   "draw_calls_peak": 259,
+   "triangles_mean": 2223148.75,
+   "gpu_memory_mb": 240.7
+  },
+  {
+   "revision": "before",
+   "quality": "high",
+   "weather": "rain",
+   "frames": 8,
+   "draw_calls_mean": 402.75,
+   "draw_calls_peak": 423,
+   "triangles_mean": 3055072.5,
+   "gpu_memory_mb": 427.2
+  },
+  {
+   "revision": "after",
+   "quality": "high",
+   "weather": "rain",
+   "frames": 8,
+   "draw_calls_mean": 402.75,
+   "draw_calls_peak": 423,
+   "triangles_mean": 3053991.75,
+   "gpu_memory_mb": 427.1
+  },
+  {
+   "revision": "before",
+   "quality": "low",
+   "weather": "rain",
+   "frames": 8,
+   "draw_calls_mean": 262.75,
+   "draw_calls_peak": 283,
+   "triangles_mean": 2310866.5,
+   "gpu_memory_mb": 248.7
+  },
+  {
+   "revision": "after",
+   "quality": "low",
+   "weather": "rain",
+   "frames": 8,
+   "draw_calls_mean": 262.75,
+   "draw_calls_peak": 283,
+   "triangles_mean": 2309902.75,
+   "gpu_memory_mb": 248.7
+  }
+ ]
+}

@@ -322,7 +322,8 @@ class FetchMapCliTests(unittest.TestCase):
         fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
         self.assertEqual(self.command(",".join(str(coord) for coord in BBOX)), 0)
         self.assertTrue(pack_path(self.maps, BBOX).is_file())
-        self.assertEqual(len(list(self.maps.glob("*.json"))), 1 + len(fetch_map.LAYERS))
+        # (every layer but the coast, which needs its own download: --coast)
+        self.assertEqual(len(list(self.maps.glob("*.json"))), len(fetch_map.LAYERS))
         self.assertEqual(len(list(self.maps.glob("*.restrictions.*.json"))), 1)
 
     def test_full_cached_preset_reports_existing_files_offline(self):
@@ -426,7 +427,46 @@ class FetchMapCliTests(unittest.TestCase):
         download.assert_not_called()
         read.assert_called_once_with(extract)
         self.assertEqual(raw.read_bytes(), b"original raw cache")
-        self.assertEqual(len(list(self.maps.glob("*.json"))), 1 + len(fetch_map.LAYERS))
+        self.assertEqual(len(list(self.maps.glob("*.json"))), len(fetch_map.LAYERS))  # (no coast download)
+        self.assertFalse(list(self.maps.glob("*.coast.*")))
+
+    def test_coast_comes_from_its_own_download_of_a_wider_box(self):
+        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
+        build_pack(BBOX, self.maps)
+        empty = b'<?xml version="1.0"?><osm version="0.6"></osm>'
+
+        def download(bbox, maps_dir, query_bbox, **_):
+            self.assertEqual(bbox, BBOX)
+            self.assertTrue(query_bbox[0] < bbox[0] and query_bbox[3] > bbox[3])
+            path = fetch.coast_cache_path(maps_dir, bbox)
+            path.write_bytes(empty)
+            return path
+
+        with patch.object(fetch, "fetch_coast_xml", side_effect=download) as coast:
+            self.assertEqual(self.command("kitsilano", "--coast"), 0)
+        coast.assert_called_once()
+        layer = json.loads(next(self.maps.glob("*.coast.v1.json")).read_text())
+        self.assertEqual((layer["sea"], layer["quays"], layer["piers"]), ([], [], []))
+
+    def test_local_coast_builds_read_only_the_saved_download(self):
+        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
+        build_pack(BBOX, self.maps)
+        extract = self.maps / "explicit.osm"
+        extract.write_bytes(OSM)
+        # (a local import never downloads the coast: without a saved one, --coast fails before writing)
+        fresh = self.maps / "fresh"
+        fresh.mkdir()
+        with redirect_stdout(io.StringIO()):
+            code = fetch_map.main(
+                ["fetch_map.py", "--maps-dir", str(fresh), "kitsilano", "--coast", "--osm-file", str(extract)]
+            )
+        self.assertEqual(code, 1)
+        self.assertEqual(list(fresh.iterdir()), [])
+        self.assertEqual(self.command("kitsilano", "--coast", "--osm-file", str(extract)), 1)
+        self.assertFalse(list(self.maps.glob("*.coast.*")))
+        fetch.coast_cache_path(self.maps, BBOX).write_bytes(b'<?xml version="1.0"?><osm version="0.6"></osm>')
+        self.assertEqual(self.command("kitsilano", "--coast", "--force", "--offline"), 0)
+        self.assertTrue(list(self.maps.glob("*.coast.v1.json")))
 
     def test_local_layer_only_import_preserves_prepared_pack(self):
         extract = self.maps / "explicit.osm"

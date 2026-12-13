@@ -11,47 +11,50 @@ import { sampleCandidates, simulateAll } from "../js/brain/candidates.js";
 import { toJevState, buildQuestions } from "../js/brain/state.js";
 
 export function fixtureWorld({ weather = "dry", buildings = [] } = {}) {
-  const map = new MapData({
-    extent: [-1, -10, 201, 10],
-    buildings,
-    nodes: [
-      { id: "a", x: 0, y: 0 },
-      { id: "b", x: 200, y: 0 },
-    ],
-    edges: [
-      {
-        id: "street",
-        from: "a",
-        to: "b",
-        pts: [
-          [0, 0],
-          [200, 0],
-        ],
-        length: 200,
-        cls: "residential",
-        lanes: 1,
-        lane_offsets: [0],
-        lane_width: 3.5,
-        asphalt: [-5, 5],
-        parking: [0, 0],
-        limit: 13.9,
-        name: "Test Street",
-      },
-    ],
-    lanes: [
-      {
-        edge: "street",
-        idx: 0,
-        pts: [
-          [0, 0],
-          [200, 0],
-        ],
-      },
-    ],
-    intersections: [],
-    stops: [],
-    roundabouts: [],
-  });
+  const map = new MapData(
+    {
+      extent: [-1, -10, 201, 10],
+      buildings,
+      nodes: [
+        { id: "a", x: 0, y: 0 },
+        { id: "b", x: 200, y: 0 },
+      ],
+      edges: [
+        {
+          id: "street",
+          from: "a",
+          to: "b",
+          pts: [
+            [0, 0],
+            [200, 0],
+          ],
+          length: 200,
+          cls: "residential",
+          lanes: 1,
+          lane_offsets: [0],
+          lane_width: 3.5,
+          asphalt: [-5, 5],
+          parking: [0, 0],
+          limit: 13.9,
+          name: "Test Street",
+        },
+      ],
+      lanes: [
+        {
+          edge: "street",
+          idx: 0,
+          pts: [
+            [0, 0],
+            [200, 0],
+          ],
+        },
+      ],
+      intersections: [],
+      stops: [],
+      roundabouts: [],
+    },
+    { clearBuildings: false },
+  );
   const world = new World(map, { parked: 0, pedestrians: 0, weather });
   world.ego = new Vehicle(20, 0, 0, 5);
   world.route = new Route(

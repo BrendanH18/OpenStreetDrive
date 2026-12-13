@@ -18,6 +18,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { GeoBuilder, RibbonPath } from "./geo.js";
 import { fixedScenery, streetOpenings } from "./street-space.js";
+import { coverSpace, tally } from "./fixture-spacing.js";
 export { CURB_RAMP_M, LETDOWN_M } from "./street-space.js";
 import { LAYER, groundLayer, toThree } from "./scene.js";
 import {
@@ -215,6 +216,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
   }
   const openings = streetOpenings(map, streets);
   const fixed = fixedScenery(map);
+  const coverClear = coverSpace(map);
   const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
@@ -222,7 +224,6 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
     const e = st.edge;
     const { asphalt, curb, walk, white, yellow } = edgeChunk(e);
     const path = new RibbonPath(e.pts);
-    const L = e.cum[e.cum.length - 1];
     const lo = e.asphalt[0] - GUTTER,
       hi = e.asphalt[1] + GUTTER;
     const frame = laneFrame(e, st.twin);
@@ -248,18 +249,14 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
         attrs: (lat) => ({ aWalk: (lat - w0) / (w1 - w0) }),
       });
     }
-    // markings stay out of junctions and stop short of stop lines
-    let from = trimAt(nodeR, legs, e.from),
-      to = L - trimAt(nodeR, legs, e.to);
-    if (e.control) to = Math.min(to, e.control.s_line - 0.6);
-    if (st.twin?.control) from = Math.max(from, st.twin.cum[st.twin.cum.length - 1] - st.twin.control.s_line + 0.6);
+    const [from, to] = markingRange(st, nodeR, legs);
     if (to - from > 2) {
       if (st.twin && ARTERIAL.has(e.cls)) {
         yellow.ribbon(path, -0.2, -0.08, 0, { from, to });
         yellow.ribbon(path, 0.08, 0.2, 0, { from, to });
       }
       laneDashes(white, e, from, to, path);
-      utilityCuts(edgeChunk(e), e, from, to, openings.get(e.id).crossings);
+      utilityCuts(edgeChunk(e), e, from, to, openings.get(e.id).crossings, coverClear);
       if (st.twin)
         laneDashes(
           white,
@@ -779,26 +776,66 @@ function drain(cover, e, s, lat) {
   );
 }
 
-// Manhole lids in the first lane every so often, and on some streets a patched utility trench,
-// placed by hash so every load matches; both keep clear of mid-block crosswalks.
-function utilityCuts({ cover, patch }, e, from, to, crossings = []) {
+// Markings stay out of junctions and stop short of stop lines: the stations they run between.
+function markingRange({ edge: e, twin }, nodeR, legs) {
+  let from = trimAt(nodeR, legs, e.from),
+    to = e.cum[e.cum.length - 1] - trimAt(nodeR, legs, e.to);
+  if (e.control) to = Math.min(to, e.control.s_line - 0.6);
+  if (twin?.control) from = Math.max(from, twin.cum[twin.cum.length - 1] - twin.control.s_line + 0.6);
+  return [from, to];
+}
+
+// Every manhole lid of the map, as buildRoads draws them: { edge, s, lat, x, y }. `report` (from
+// spacingReport) counts the lids the spacing rule moved to another lane or left out.
+export function streetLids(map, report = null) {
+  const { streets, legs, nodeR } = analyzeStreets(map);
+  const openings = streetOpenings(map, streets);
+  const space = coverSpace(map);
+  const out = [];
+  for (const st of streets) {
+    const [from, to] = markingRange(st, nodeR, legs);
+    if (to - from > 2)
+      for (const lid of manholeLids(st.edge, from, to, openings.get(st.edge.id).crossings, space, report))
+        out.push({ edge: st.edge.id, ...lid });
+  }
+  return out;
+}
+
+export const LID_R = 0.34;
+// Manhole lids every so often, placed by hash so every load matches, clear of mid-block
+// crosswalks: { s, lat, x, y } on `e` between stations `from` and `to`. Each lies in the first
+// lane where the spacing rule's `space` (fixture-spacing.js) lets it, trying the others in turn,
+// or is left out.
+export function manholeLids(e, from, to, crossings = [], space = null, report = null) {
   const L = to - from;
-  if (L < 24 || !(e.lane_offsets?.length > 0)) return;
-  const clear = (s, r) => crossings.every((c) => Math.abs(c - s) > r + 3);
-  const lat = e.lane_offsets[0];
+  if (L < 24 || !(e.lane_offsets?.length > 0)) return [];
+  const lids = [];
   for (let k = 0, n = Math.floor(L / 70) + 1; k < n; k++) {
     if (hash01(e.id, 300 + k) < 0.35) continue;
     const s = from + 10 + ((k + 0.25 + 0.5 * hash01(e.id, 320 + k)) / n) * (L - 20);
     const p = pointAt(e.pts, e.cum, s);
-    if (p && clear(s, 0.4))
-      cover.disc(
-        p[0] + Math.sin(headingAt(e.pts, e.cum, s)) * lat,
-        p[1] - Math.cos(headingAt(e.pts, e.cum, s)) * lat,
-        0.34,
-        0,
-        { segments: 20, uvRect: [0.52, 0.02, 0.46, 0.96] },
-      );
+    if (!p || !crossings.every((c) => Math.abs(c - s) > 0.4 + 3)) continue;
+    const h = headingAt(e.pts, e.cum, s);
+    const spot = (lat) => ({ s, lat, x: p[0] + Math.sin(h) * lat, y: p[1] - Math.cos(h) * lat });
+    const lid = space
+      ? e.lane_offsets.map(spot).find((q) => space(e, q.lat, LID_R, q.x, q.y))
+      : spot(e.lane_offsets[0]);
+    if (!lid) tally(report, "dropped", "cover");
+    else {
+      if (lid.lat !== e.lane_offsets[0]) tally(report, "moved", "cover");
+      lids.push(lid);
+    }
   }
+  return lids;
+}
+
+// The lids and, on some streets, a patched utility trench; both keep clear of mid-block crosswalks.
+function utilityCuts({ cover, patch }, e, from, to, crossings, space) {
+  const L = to - from;
+  if (L < 24 || !(e.lane_offsets?.length > 0)) return;
+  const clear = (s, r) => crossings.every((c) => Math.abs(c - s) > r + 3);
+  for (const { x, y } of manholeLids(e, from, to, crossings, space))
+    cover.disc(x, y, LID_R, 0, { segments: 20, uvRect: [0.52, 0.02, 0.46, 0.96] });
   if (hash01(e.id, 340) < 0.3 && L > 30) {
     const len = 1.6 + 1.6 * hash01(e.id, 341),
       wid = 1 + 0.9 * hash01(e.id, 342);

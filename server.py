@@ -63,6 +63,9 @@ from jev.config import (
     RECORDINGS_DIR,
     RUNS_DIR,
     SNAPSHOTS_DIR,
+    VIEWER_CHECK_DIR,
+    VIEWER_CHECK_FILES,
+    VIEWER_CHECK_URL,
     Settings,
     bbox_problem,
     closest_preset,
@@ -76,6 +79,7 @@ from jev.osm.contraflow import build_contraflow
 from jev.osm.crossings import build_crossings
 from jev.osm.driveways import build_driveways
 from jev.osm.parks import build_parks
+from jev.osm.coast import build_coast
 from jev.osm.bridges import build_bridges
 from jev.osm.rail import build_rail
 from jev.osm.scrambles import build_scrambles
@@ -94,7 +98,10 @@ PAGES = {
     "/bench": "bench.html",
     "/arena": "arena.html",
     "/results": "results.html",
+    "/viewer-check": "viewer-check.html",
 }
+# The viewer check's clips and key, served from their documentation folder (jev/config.py).
+DOC_ASSETS = {f"/{VIEWER_CHECK_URL}{name}": VIEWER_CHECK_DIR / name for name in VIEWER_CHECK_FILES}
 # Every committed result (ROADMAP 2.7), built by scripts/build_results.py; /results shows it.
 RESULTS_FILE = PROJECT_ROOT / "data" / "results.json"
 MAX_BODY_BYTES = 1024 * 1024
@@ -402,6 +409,7 @@ def map_layers() -> tuple:
         ("driveways", build_driveways),
         ("parks", build_parks),
         ("bridges", build_bridges),
+        ("coast", build_coast),
     )
 
 
@@ -1388,7 +1396,7 @@ ROUTES = {
 
 CSP = (
     "default-src 'self'; script-src 'self' 'nonce-%s'; "
-    "connect-src 'self'; img-src 'self' data: blob:; worker-src 'self' blob:; "
+    "connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; "
     "style-src 'self' 'unsafe-inline'; font-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
@@ -1675,8 +1683,8 @@ class Handler(BaseHTTPRequestHandler):
             html = html.replace("</head>", '<meta name="jev-csrf" content="%s">\n</head>' % SESSION_TOKEN, 1)
             html = html.replace('<script type="importmap">', '<script type="importmap" nonce="%s">' % nonce)
             return self._send(200, html.encode(), "text/html; charset=utf-8", nonce=nonce)
-        file = self._static_file(path.lstrip("/"))
-        if file is None:
+        file = DOC_ASSETS.get(path) or self._static_file(path.lstrip("/"))
+        if file is None or not file.is_file():
             return self._send(404, {"error": "Not found"})
         return self._send_asset(file)
 

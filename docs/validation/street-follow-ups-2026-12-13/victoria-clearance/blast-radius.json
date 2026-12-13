@@ -1,0 +1,2425 @@
+{
+ "base_commit": "b3546c24ae12dc13f34a5f431b467c1cb6e6350d",
+ "branch_commit": "be7a36e7",
+ "first_run_commit": "4e2696f7",
+ "shipped_commit": "5dd65104",
+ "note": "The first run measured 4e2696f7. The branch values are be7a36e7 (fixed rule, 77028cb7), which matched a fresh 4e2696f7 run in every replay, arena drive and city route (fixed_rule_recheck). Attribution was done on 4e2696f7 and holds: none of the four buildings the fix reshaped is in it. The rule as shipped is 5dd65104 (largest single band's cover), which changes only Kitsilano building 186 and matched its parent a098b261 in the Kitsilano benchmark, every replay and the Rules arena (largest_band_recheck).",
+ "engine": "node v22.23.2 on Boat xlarge (all runs)",
+ "replay": {
+  "command": "scripts/arena_node.mjs|bench_node.mjs --replay TAPE [--shard i/4] --check replay --json",
+  "tapes": [
+   {
+    "tape": "jev-arena-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-arena-2026-11-11",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 45,
+    "branch_matched": 45,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-open-1-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-open-2-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-open-3-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-open-2026-11-20",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 50,
+    "branch_matched": 50,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "20261203-233248-jev",
+    "runner": "bench_node.mjs",
+    "drives": 12,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 12,
+    "new_drift": []
+   },
+   {
+    "tape": "20261121-075524-jev",
+    "runner": "bench_node.mjs",
+    "drives": 12,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 12,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-082717-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-082730-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-082810-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-082830-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-082937-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083339-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083412-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083706-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083952-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-082741-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083159-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083343-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083015-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083411-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-083909-jev",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-compound-open-1-2026-12-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "kitsilano",
+     "ottawa"
+    ],
+    "base_matched": 2,
+    "branch_matched": 2,
+    "base_branch_identical": 2,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-compound-open-2-2026-12-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "kitsilano",
+     "ottawa"
+    ],
+    "base_matched": 2,
+    "branch_matched": 2,
+    "base_branch_identical": 2,
+    "new_drift": []
+   },
+   {
+    "tape": "jev-compound-open-3-2026-12-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "kitsilano",
+     "ottawa"
+    ],
+    "base_matched": 2,
+    "branch_matched": 2,
+    "base_branch_identical": 2,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-arena-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-arena-2026-11-20",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-open-1-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-open-2-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-open-3-2026-12-07",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 62,
+    "branch_matched": 62,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-open-2026-11-20",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "20261204-002204-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 12,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 12,
+    "new_drift": []
+   },
+   {
+    "tape": "20261121-092730-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 12,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 12,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-085914-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-090709-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-090905-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-091049-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-091645-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-094404-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-095155-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-095307-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-101252-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-085942-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-093303-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-094807-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-093017-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-100228-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "20261211-102408-llmclaudehaiku55",
+    "runner": "bench_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 1,
+    "branch_matched": 1,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-compound-open-1-2026-12-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "kitsilano",
+     "ottawa"
+    ],
+    "base_matched": 2,
+    "branch_matched": 2,
+    "base_branch_identical": 2,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-compound-open-2-2026-12-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "kitsilano",
+     "ottawa"
+    ],
+    "base_matched": 2,
+    "branch_matched": 2,
+    "base_branch_identical": 2,
+    "new_drift": []
+   },
+   {
+    "tape": "claude-haiku-compound-open-3-2026-12-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "kitsilano",
+     "ottawa"
+    ],
+    "base_matched": 2,
+    "branch_matched": 2,
+    "base_branch_identical": 2,
+    "new_drift": []
+   },
+   {
+    "tape": "deepseek-arena-2026-11-11",
+    "runner": "arena_node.mjs",
+    "drives": 62,
+    "maps": [
+     "calgary",
+     "edmonton",
+     "halifax",
+     "kitsilano",
+     "montreal",
+     "mount_pleasant",
+     "ottawa",
+     "saskatoon",
+     "toronto",
+     "victoria",
+     "winnipeg"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 62,
+    "new_drift": []
+   },
+   {
+    "tape": "deepseek-door-zone-2026-11-11",
+    "runner": "arena_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "luna-door-zone-2026-11-11",
+    "runner": "arena_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "liquid-d1-door-zone-2026-11-11",
+    "runner": "arena_node.mjs",
+    "drives": 1,
+    "maps": [
+     "kitsilano"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 1,
+    "new_drift": []
+   },
+   {
+    "tape": "granite-local-2026-11-11",
+    "runner": "arena_node.mjs",
+    "drives": 2,
+    "maps": [
+     "calgary",
+     "mount_pleasant"
+    ],
+    "base_matched": 0,
+    "branch_matched": 0,
+    "base_branch_identical": 2,
+    "new_drift": []
+   }
+  ]
+ },
+ "rules_arena": {
+  "command": "scripts/arena_node.mjs --brain rules --set all (8 shards)",
+  "drives": 62,
+  "identical": 62,
+  "passed_base": 62,
+  "passed_branch": 62,
+  "by_map": {
+   "kitsilano": {
+    "drives": 20,
+    "identical": 20
+   },
+   "toronto": {
+    "drives": 8,
+    "identical": 8
+   },
+   "winnipeg": {
+    "drives": 4,
+    "identical": 4
+   },
+   "victoria": {
+    "drives": 2,
+    "identical": 2
+   },
+   "calgary": {
+    "drives": 5,
+    "identical": 5
+   },
+   "mount_pleasant": {
+    "drives": 3,
+    "identical": 3
+   },
+   "halifax": {
+    "drives": 4,
+    "identical": 4
+   },
+   "montreal": {
+    "drives": 6,
+    "identical": 6
+   },
+   "edmonton": {
+    "drives": 3,
+    "identical": 3
+   },
+   "ottawa": {
+    "drives": 5,
+    "identical": 5
+   },
+   "saskatoon": {
+    "drives": 2,
+    "identical": 2
+   }
+  }
+ },
+ "city_bench": {
+  "command": "scripts/bench_node.mjs --map MAP --features city --weather dry --seed 1 --count 12 --brain rules --jobs 2",
+  "determinism_check": "base rerun on victoria, quebec_city, halifax, montreal, ottawa: 60 of 60 routes identical to the first base run",
+  "maps": [
+   {
+    "map": "calgary",
+    "routes": 12,
+    "identical": 12,
+    "base": {
+     "pass_rate": 0.917,
+     "arrived_rate": 1,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 0
+    },
+    "branch": {
+     "pass_rate": 0.917,
+     "arrived_rate": 1,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 0
+    },
+    "changed_routes": []
+   },
+   {
+    "map": "halifax",
+    "routes": 12,
+    "identical": 11,
+    "base": {
+     "pass_rate": 0.75,
+     "arrived_rate": 0.833,
+     "collisions": 1,
+     "at_fault": 0,
+     "deadlocks": 3
+    },
+    "branch": {
+     "pass_rate": 0.75,
+     "arrived_rate": 0.917,
+     "collisions": 1,
+     "at_fault": 0,
+     "deadlocks": 3
+    },
+    "changed_routes": [
+     {
+      "route": "s1-9",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout",
+        "collision"
+       ],
+       "progress": 0.769,
+       "distance_m": 784,
+       "time_s": 408.4,
+       "collisions": 1,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 293,
+       "min_ttc_s": 8.3
+      },
+      "branch": {
+       "pass": false,
+       "arrived": true,
+       "failures": [
+        "collision"
+       ],
+       "progress": 0.998,
+       "distance_m": 1015,
+       "time_s": 179,
+       "collisions": 1,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 24.2,
+       "min_ttc_s": 3
+      },
+      "base_collisions": [
+       {
+        "type": "collision",
+        "with": "school_bus_2",
+        "kind": "school_bus",
+        "fault": "other",
+        "at_fault": false,
+        "t": 70.9,
+        "ego_v": 4.8,
+        "other_v": 3.6,
+        "other_ahead": -5.9,
+        "other_right": -4.5,
+        "relative_heading_deg": -25
+       }
+      ],
+      "branch_collisions": [
+       {
+        "type": "collision",
+        "with": "school_bus_2",
+        "kind": "school_bus",
+        "fault": "other",
+        "at_fault": false,
+        "t": 70.9,
+        "ego_v": 4.8,
+        "other_v": 3.6,
+        "other_ahead": -5.9,
+        "other_right": -4.5,
+        "relative_heading_deg": -25
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "map": "montreal",
+    "routes": 12,
+    "identical": 11,
+    "base": {
+     "pass_rate": 0.667,
+     "arrived_rate": 0.833,
+     "collisions": 1,
+     "at_fault": 0,
+     "deadlocks": 0
+    },
+    "branch": {
+     "pass_rate": 0.667,
+     "arrived_rate": 0.833,
+     "collisions": 1,
+     "at_fault": 0,
+     "deadlocks": 0
+    },
+    "changed_routes": [
+     {
+      "route": "s1-4",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout",
+        "failed to yield"
+       ],
+       "progress": 0.617,
+       "distance_m": 854,
+       "time_s": 499.5,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 1,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 363.3,
+       "min_ttc_s": 2.4
+      },
+      "branch": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout",
+        "failed to yield"
+       ],
+       "progress": 0.617,
+       "distance_m": 854,
+       "time_s": 499.5,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 1,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 363.6,
+       "min_ttc_s": 2
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     }
+    ]
+   },
+   {
+    "map": "ottawa",
+    "routes": 12,
+    "identical": 11,
+    "base": {
+     "pass_rate": 0.583,
+     "arrived_rate": 0.75,
+     "collisions": 2,
+     "at_fault": 1,
+     "deadlocks": 52
+    },
+    "branch": {
+     "pass_rate": 0.583,
+     "arrived_rate": 0.75,
+     "collisions": 3,
+     "at_fault": 2,
+     "deadlocks": 693
+    },
+    "changed_routes": [
+     {
+      "route": "s1-11",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout"
+       ],
+       "progress": 0.014,
+       "distance_m": 19,
+       "time_s": 317.6,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 298.8,
+       "min_ttc_s": null
+      },
+      "branch": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "stuck",
+        "collision"
+       ],
+       "progress": 0.014,
+       "distance_m": 20,
+       "time_s": 317.6,
+       "collisions": 1,
+       "at_fault": 1,
+       "failed_to_yield": 0,
+       "safety_brakes": 1,
+       "deadlocks": 641,
+       "stopped_s": 297.3,
+       "min_ttc_s": null
+      },
+      "base_collisions": [],
+      "branch_collisions": [
+       {
+        "type": "collision",
+        "with": "parked_501",
+        "kind": "car",
+        "fault": "ego",
+        "at_fault": true,
+        "t": 39.8,
+        "ego_v": 1.4,
+        "other_v": 0,
+        "other_ahead": 4.3,
+        "other_right": 0.9,
+        "relative_heading_deg": 126
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "map": "quebec_city",
+    "routes": 12,
+    "identical": 7,
+    "base": {
+     "pass_rate": 0.583,
+     "arrived_rate": 0.583,
+     "collisions": 3,
+     "at_fault": 1,
+     "deadlocks": 0
+    },
+    "branch": {
+     "pass_rate": 0.75,
+     "arrived_rate": 0.833,
+     "collisions": 3,
+     "at_fault": 1,
+     "deadlocks": 41
+    },
+    "changed_routes": [
+     {
+      "route": "s1-1",
+      "base": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.699,
+       "distance_m": 1404,
+       "time_s": 278.4,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 50.6,
+       "min_ttc_s": 1.9
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.818,
+       "distance_m": 1313,
+       "time_s": 257.3,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 50.3,
+       "min_ttc_s": 1.9
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     },
+     {
+      "route": "s1-2",
+      "base": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.995,
+       "distance_m": 586,
+       "time_s": 74.5,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 1.3,
+       "min_ttc_s": null
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.995,
+       "distance_m": 587,
+       "time_s": 74.2,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 1.1,
+       "min_ttc_s": null
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     },
+     {
+      "route": "s1-4",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout"
+       ],
+       "progress": 0.571,
+       "distance_m": 769,
+       "time_s": 459.4,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 327,
+       "min_ttc_s": null
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.69,
+       "distance_m": 1441,
+       "time_s": 339.4,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 1,
+       "deadlocks": 0,
+       "stopped_s": 58.5,
+       "min_ttc_s": 4.8
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     },
+     {
+      "route": "s1-9",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout"
+       ],
+       "progress": 0.132,
+       "distance_m": 125,
+       "time_s": 383.2,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 352.2,
+       "min_ttc_s": null
+      },
+      "branch": {
+       "pass": false,
+       "arrived": true,
+       "failures": [
+        "collision",
+        "failed to yield"
+       ],
+       "progress": 0.829,
+       "distance_m": 1206,
+       "time_s": 472.4,
+       "collisions": 1,
+       "at_fault": 1,
+       "failed_to_yield": 1,
+       "safety_brakes": 0,
+       "deadlocks": 41,
+       "stopped_s": 229.3,
+       "min_ttc_s": 9.6
+      },
+      "base_collisions": [],
+      "branch_collisions": [
+       {
+        "type": "collision",
+        "with": "ambulance_1",
+        "kind": "ambulance",
+        "fault": "ego",
+        "at_fault": true,
+        "t": 83.1,
+        "ego_v": 1.5,
+        "other_v": 4,
+        "other_ahead": 0.8,
+        "other_right": 2.1,
+        "relative_heading_deg": 4
+       }
+      ]
+     },
+     {
+      "route": "s1-10",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout",
+        "collision"
+       ],
+       "progress": 0,
+       "distance_m": 0,
+       "time_s": 437.2,
+       "collisions": 1,
+       "at_fault": 1,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 437.2,
+       "min_ttc_s": null
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.984,
+       "distance_m": 1598,
+       "time_s": 332.4,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 1,
+       "deadlocks": 0,
+       "stopped_s": 32.6,
+       "min_ttc_s": 9.6
+      },
+      "base_collisions": [
+       {
+        "type": "collision",
+        "with": "building:1407",
+        "kind": "building",
+        "fault": "ego",
+        "at_fault": true,
+        "t": 0,
+        "ego_v": 0,
+        "other_v": 0
+       }
+      ],
+      "branch_collisions": []
+     }
+    ]
+   },
+   {
+    "map": "saskatoon",
+    "routes": 12,
+    "identical": 12,
+    "base": {
+     "pass_rate": 0.833,
+     "arrived_rate": 0.917,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 170
+    },
+    "branch": {
+     "pass_rate": 0.833,
+     "arrived_rate": 0.917,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 170
+    },
+    "changed_routes": []
+   },
+   {
+    "map": "toronto",
+    "routes": 12,
+    "identical": 12,
+    "base": {
+     "pass_rate": 0.75,
+     "arrived_rate": 0.75,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 0
+    },
+    "branch": {
+     "pass_rate": 0.75,
+     "arrived_rate": 0.75,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 0
+    },
+    "changed_routes": []
+   },
+   {
+    "map": "victoria",
+    "routes": 12,
+    "identical": 8,
+    "base": {
+     "pass_rate": 0.917,
+     "arrived_rate": 0.917,
+     "collisions": 1,
+     "at_fault": 1,
+     "deadlocks": 3
+    },
+    "branch": {
+     "pass_rate": 1,
+     "arrived_rate": 1,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 3
+    },
+    "changed_routes": [
+     {
+      "route": "s1-1",
+      "base": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.542,
+       "distance_m": 938,
+       "time_s": 179.5,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 12.2,
+       "min_ttc_s": 3.2
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.542,
+       "distance_m": 938,
+       "time_s": 218.1,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 2,
+       "deadlocks": 0,
+       "stopped_s": 50.9,
+       "min_ttc_s": 1.1
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     },
+     {
+      "route": "s1-3",
+      "base": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.997,
+       "distance_m": 666,
+       "time_s": 129.5,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 1,
+       "deadlocks": 0,
+       "stopped_s": 12.3,
+       "min_ttc_s": 1.2
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.998,
+       "distance_m": 667,
+       "time_s": 127.9,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 1,
+       "deadlocks": 0,
+       "stopped_s": 12.5,
+       "min_ttc_s": 1.2
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     },
+     {
+      "route": "s1-6",
+      "base": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.998,
+       "distance_m": 858,
+       "time_s": 119.4,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 9.5,
+       "min_ttc_s": 5
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.998,
+       "distance_m": 858,
+       "time_s": 119.4,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 9.7,
+       "min_ttc_s": 5
+      },
+      "base_collisions": [],
+      "branch_collisions": []
+     },
+     {
+      "route": "s1-12",
+      "base": {
+       "pass": false,
+       "arrived": false,
+       "failures": [
+        "timeout",
+        "collision",
+        "failed to yield"
+       ],
+       "progress": 0.081,
+       "distance_m": 93,
+       "time_s": 465.6,
+       "collisions": 1,
+       "at_fault": 1,
+       "failed_to_yield": 3,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 453,
+       "min_ttc_s": null
+      },
+      "branch": {
+       "pass": true,
+       "arrived": true,
+       "failures": [],
+       "progress": 0.895,
+       "distance_m": 1666,
+       "time_s": 335,
+       "collisions": 0,
+       "at_fault": 0,
+       "failed_to_yield": 0,
+       "safety_brakes": 0,
+       "deadlocks": 0,
+       "stopped_s": 64,
+       "min_ttc_s": 7.8
+      },
+      "base_collisions": [
+       {
+        "type": "collision",
+        "with": "building:680",
+        "kind": "building",
+        "fault": "ego",
+        "at_fault": true,
+        "t": 12.9,
+        "ego_v": 6.7,
+        "other_v": 0
+       }
+      ],
+      "branch_collisions": []
+     }
+    ]
+   },
+   {
+    "map": "winnipeg",
+    "routes": 12,
+    "identical": 12,
+    "base": {
+     "pass_rate": 0.917,
+     "arrived_rate": 1,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 4
+    },
+    "branch": {
+     "pass_rate": 0.917,
+     "arrived_rate": 1,
+     "collisions": 0,
+     "at_fault": 0,
+     "deadlocks": 4
+    },
+    "changed_routes": []
+   }
+  ]
+ },
+ "attribution": {
+  "victoria/s1-1": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    320
+   ],
+   "alone_reproduces_branch_exactly": [
+    320
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "victoria/s1-3": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    559
+   ],
+   "alone_reproduces_branch_exactly": [
+    559
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "victoria/s1-6": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    320
+   ],
+   "alone_reproduces_branch_exactly": [
+    320
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "victoria/s1-12": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    680
+   ],
+   "alone_reproduces_branch_exactly": [
+    680
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "quebec_city/s1-1": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    316
+   ],
+   "alone_reproduces_branch_exactly": [
+    316
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "quebec_city/s1-2": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    780,
+    781
+   ],
+   "alone_reproduces_branch_exactly": [],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "quebec_city/s1-4": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    55,
+    1352,
+    1353
+   ],
+   "alone_reproduces_branch_exactly": [],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "quebec_city/s1-9": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    46,
+    48,
+    58
+   ],
+   "alone_reproduces_branch_exactly": [],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "quebec_city/s1-10": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    1407
+   ],
+   "alone_reproduces_branch_exactly": [],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "halifax/s1-9": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    767
+   ],
+   "alone_reproduces_branch_exactly": [
+    767
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "montreal/s1-4": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    1689
+   ],
+   "alone_reproduces_branch_exactly": [
+    1689
+   ],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  },
+  "ottawa/s1-11": {
+   "buildings_whose_clearing_alone_moves_the_result": [
+    2887
+   ],
+   "alone_reproduces_branch_exactly": [],
+   "control_none_cleared_equals_base": true,
+   "control_all_cleared_equals_branch": true
+  }
+ },
+ "fixed_rule_recheck": {
+  "commit": "be7a36e7",
+  "compared_with": "4e2696f7, rerun on the same Boat xlarge sandbox (node v22.23.2)",
+  "rule_change": "77028cb7: where the curb lines would cut away building beyond a segment end not covered by another band, only the band rectangle is removed",
+  "area_removed_m2": {
+   "4e2696f7": 5887,
+   "be7a36e7": 5450
+  },
+  "reshaped_buildings": [
+   {
+    "map": "victoria",
+    "index": 450,
+    "parts_4e2696f7_m2": [
+     4159.68
+    ],
+    "parts_be7a36e7_m2": [
+     4159.68,
+     104.49
+    ]
+   },
+   {
+    "map": "ottawa",
+    "index": 266,
+    "parts_4e2696f7_m2": [
+     50.31
+    ],
+    "parts_be7a36e7_m2": [
+     50.31,
+     15.78
+    ]
+   },
+   {
+    "map": "quebec_city",
+    "index": 174,
+    "parts_4e2696f7_m2": [
+     2522.57,
+     406.93
+    ],
+    "parts_be7a36e7_m2": [
+     2522.57,
+     406.93,
+     39.06
+    ]
+   },
+   {
+    "map": "halifax",
+    "index": 976,
+    "parts_4e2696f7_m2": [
+     2072.78
+    ],
+    "parts_be7a36e7_m2": [
+     2072.78,
+     266.41
+    ]
+   }
+  ],
+  "replay": {
+   "tapes": 57,
+   "drives": 901,
+   "matched_be7a36e7": 633,
+   "matched_at_base_now_drifting": 0,
+   "rerun_on_4e2696f7": {
+    "tapes": 13,
+    "drives": 363,
+    "identical": 363,
+    "matched_4e2696f7": 95,
+    "by_tape": {
+     "jev-arena-2026-11-11": {
+      "drives": 62,
+      "identical": 62
+     },
+     "jev-open-2026-11-20": {
+      "drives": 62,
+      "identical": 62
+     },
+     "20261203-233248-jev": {
+      "drives": 12,
+      "identical": 12
+     },
+     "20261121-075524-jev": {
+      "drives": 12,
+      "identical": 12
+     },
+     "claude-haiku-arena-2026-11-20": {
+      "drives": 62,
+      "identical": 62
+     },
+     "claude-haiku-open-2026-11-20": {
+      "drives": 62,
+      "identical": 62
+     },
+     "20261204-002204-llmclaudehaiku55": {
+      "drives": 12,
+      "identical": 12
+     },
+     "20261121-092730-llmclaudehaiku55": {
+      "drives": 12,
+      "identical": 12
+     },
+     "deepseek-arena-2026-11-11": {
+      "drives": 62,
+      "identical": 62
+     },
+     "deepseek-door-zone-2026-11-11": {
+      "drives": 1,
+      "identical": 1
+     },
+     "luna-door-zone-2026-11-11": {
+      "drives": 1,
+      "identical": 1
+     },
+     "liquid-d1-door-zone-2026-11-11": {
+      "drives": 1,
+      "identical": 1
+     },
+     "granite-local-2026-11-11": {
+      "drives": 2,
+      "identical": 2
+     }
+    }
+   }
+  },
+  "rules_arena": {
+   "drives": 62,
+   "passed_4e2696f7": 62,
+   "passed_be7a36e7": 62,
+   "identical": 62
+  },
+  "city_bench": {
+   "routes": 108,
+   "identical": 108,
+   "by_map": {
+    "victoria": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 1,
+      "arrived_rate": 1,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 3
+     }
+    },
+    "toronto": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.75,
+      "arrived_rate": 0.75,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 0
+     }
+    },
+    "montreal": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.667,
+      "arrived_rate": 0.833,
+      "collisions": 1,
+      "at_fault": 0,
+      "deadlocks": 0
+     }
+    },
+    "calgary": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.917,
+      "arrived_rate": 1,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 0
+     }
+    },
+    "ottawa": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.583,
+      "arrived_rate": 0.75,
+      "collisions": 3,
+      "at_fault": 2,
+      "deadlocks": 693
+     }
+    },
+    "quebec_city": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.75,
+      "arrived_rate": 0.833,
+      "collisions": 3,
+      "at_fault": 1,
+      "deadlocks": 41
+     }
+    },
+    "halifax": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.75,
+      "arrived_rate": 0.917,
+      "collisions": 1,
+      "at_fault": 0,
+      "deadlocks": 3
+     }
+    },
+    "winnipeg": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.917,
+      "arrived_rate": 1,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 4
+     }
+    },
+    "saskatoon": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.833,
+      "arrived_rate": 0.917,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 170
+     }
+    }
+   }
+  }
+ },
+ "largest_band_recheck": {
+  "commit": "5dd65104",
+  "compared_with": "a098b261 (its parent), on the same Boat xlarge sandbox (node v22.23.2)",
+  "rule_change": "5dd65104: the cover counted beyond a segment end is the largest single other band's overlap instead of the sum, which counted overlapping bands (a two-way street's two directions, the segments either side of a bend) twice",
+  "area_removed_m2": {
+   "a098b261": 5450,
+   "5dd65104": 5316
+  },
+  "reshaped_buildings": [
+   {
+    "map": "kitsilano",
+    "index": 186,
+    "street": "Redbud Lane (tunnel under a 9-storey building)",
+    "parts_a098b261_m2": [
+     727.21,
+     698.66
+    ],
+    "parts_5dd65104_m2": [
+     727.21,
+     698.66,
+     134.49
+    ]
+   }
+  ],
+  "other_maps_cleared_identical": true,
+  "audit_intruding": {
+   "a098b261": 0,
+   "5dd65104": 0
+  },
+  "kitsilano_bench": {
+   "command": "scripts/bench_node.mjs --map kitsilano --features bare|city --weather dry --jobs 4 --require-count --check 1 --baseline newest (5dd65104)",
+   "legs": [
+    {
+     "features": "bare",
+     "passed": 12,
+     "routes": 12,
+     "baseline": "20261207-104613-rules",
+     "identical_to_baseline": 12
+    },
+    {
+     "features": "city",
+     "passed": 12,
+     "routes": 12,
+     "baseline": "20261207-105434-rules",
+     "identical_to_baseline": 12
+    }
+   ]
+  },
+  "rules_arena": {
+   "command": "scripts/arena_node.mjs --brain rules --set all (8 shards)",
+   "drives": 62,
+   "kitsilano_drives": 20,
+   "passed_a098b261": 62,
+   "passed_5dd65104": 62,
+   "identical": 62
+  },
+  "replay": {
+   "command": "scripts/arena_node.mjs|bench_node.mjs --replay TAPE [--shard i/4] --check replay --json",
+   "tapes": 57,
+   "drives": 901,
+   "kitsilano_drives": 347,
+   "matched_a098b261": 633,
+   "matched_5dd65104": 633,
+   "same_drives_matched": true,
+   "identical": 901,
+   "by_tape": {
+    "jev-arena-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-arena-2026-11-11": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 45,
+     "matched_5dd65104": 45,
+     "identical": 62
+    },
+    "jev-open-1-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-open-2-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-open-3-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-open-2026-11-20": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 50,
+     "matched_5dd65104": 50,
+     "identical": 62
+    },
+    "20261203-233248-jev": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261121-075524-jev": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261211-082717-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082730-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082810-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082830-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082937-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083339-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083412-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083706-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083952-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082741-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083159-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083343-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083015-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083411-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083909-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "jev-compound-open-1-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "jev-compound-open-2-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "jev-compound-open-3-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "claude-haiku-arena-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-arena-2026-11-20": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 62
+    },
+    "claude-haiku-open-1-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-open-2-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-open-3-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-open-2026-11-20": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 62
+    },
+    "20261204-002204-llmclaudehaiku55": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261121-092730-llmclaudehaiku55": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261211-085914-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-090709-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-090905-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-091049-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-091645-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-094404-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-095155-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-095307-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-101252-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-085942-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-093303-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-094807-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-093017-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-100228-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-102408-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "claude-haiku-compound-open-1-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "claude-haiku-compound-open-2-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "claude-haiku-compound-open-3-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "deepseek-arena-2026-11-11": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 62
+    },
+    "deepseek-door-zone-2026-11-11": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 1
+    },
+    "luna-door-zone-2026-11-11": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 1
+    },
+    "liquid-d1-door-zone-2026-11-11": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 1
+    },
+    "granite-local-2026-11-11": {
+     "drives": 2,
+     "kitsilano_drives": 0,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 2
+    }
+   }
+  }
+ }
+}

@@ -613,9 +613,10 @@ test("a creep stopped for a post further on keeps steering around a nearer one",
 {
   // Belleville Street in Victoria's Old Town, westbound in the curb lane toward Government Street,
   // where it turns right: a mapped building's corner stands 0.4 m from the lane's centre, closer than
-  // half the car's width. With no traffic about, the car used to stop short of it for good.
+  // half the car's width. With no traffic about, the car used to stop short of it for good. (The pack as
+  // served: the load-time clearance rule now cuts that corner back, and this keeps the nudge covered.)
   const pack = JSON.parse(fs.readFileSync(new URL("../data/maps/d7454a9751b7.v6.pack.json", import.meta.url)));
-  const map = new MapData(pack);
+  const map = new MapData(pack, { clearBuildings: false });
   const { routeFromLanes } = await import("../static/js/demo/routing.js");
   const { NpcFleet } = await import("../static/js/sim/npc.js");
   const { stepWorld } = await import("../static/js/sim/step.js");
