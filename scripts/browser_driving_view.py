@@ -341,9 +341,10 @@ def check_drive_timing(browser, url):
         page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
         settings()
         summary = timing.locator("summary")
-        assert "Startup" in summary.inner_text()
+        assert "First frame submitted" in summary.inner_text()
         summary.tap()
-        assert "Controls ready" in timing.inner_text() and "stepped by hand" in timing.inner_text()
+        details = timing.inner_text()
+        assert "Controls ready" in details and "stepped by hand" in details
         assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
         summary.tap()
         timing.get_by_role("textbox").fill("Phone · battery · West 8th")
@@ -358,6 +359,16 @@ def check_drive_timing(browser, url):
         assert sample["first_frame_ms"] >= sample["controls_ready_ms"] > 0
         assert sum(sample["phases_ms"].values()) == sample["first_frame_ms"]
         assert sample["buffers"]["upload_bytes"] > 0 and sample["programs_after_draw"] > 0
+        before, after = sample["programs_before_draw"], sample["programs_after_draw"]
+        assert f"{before} before the first draw, {after} after" in details
+        if not sample["precompile_completed"]:
+            assert "Shader preparation may have continued" in details
+        elif after > before:
+            assert "grew even after precompilation" in details
+        if sample["buffers"]["cpu_ms"] > 0:
+            assert "WebGL calls took about" in details
+        else:
+            assert "clock could not time" in details
         assert page.evaluate("""() => {
           const gl = window.__jev.view.renderer.getContext();
           return gl.bufferData === WebGL2RenderingContext.prototype.bufferData &&

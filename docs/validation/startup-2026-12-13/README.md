@@ -13,13 +13,14 @@ Both exports have an empty `runs` array. The controls were ready
 before the first render. Although scene precompilation returned successfully,
 the first draw added more programs to the cache. The bars cover the elapsed
 time through scene and instrument submission. Displaying that frame can take
-longer. Buffer call times are part of **Submit scene**.
+longer. The estimated time in buffer calls is part of **Submit scene**.
 
 ## Chromium checks
 
-These examples use the [packaged demo](../../../scripts/build_demo.py) with
-the timing and Settings changes on `5cea8b9b`, isolating them from changes to
-the scenery. Each ran in a fresh Chromium 159.0.8154.6 context with SwiftShader
+These examples use the [packaged demo](../../../scripts/build_demo.py) from
+`4c1b968f` with the updated [frame handling](../../../static/js/main.js)
+and [timing panel](../../../static/js/ui/drive-timing.js).
+Each ran in a fresh Chromium 159.0.8154.6 context with SwiftShader
 on Boat at device scale 1. The drive used Kitsilano, seed 1, 16 traffic cars,
 manual controls, chase view and a dry afternoon. Only the first animation
 frame ran. These software measurements exercise the export and cannot predict
@@ -36,6 +37,12 @@ controlled timestamps. Resizing, cancelling and interrupting another run leave
 the startup sample intact. The [counter checks](../../../scripts/test_k3_render_stats.mjs)
 cover partial buffer writes, allocations without data and cleanup after a
 failed draw.
+
+In separate Chromium checks, an exception on the first draw and a lost WebGL
+context both left startup timing unavailable. After the exception, a successful
+retry still produced no startup record. With the browser clock held still,
+the panel reported that it could not time the buffer calls and the export
+kept the byte count.
 
 We repeated the immediate export on the packaged demo with all three changes.
 In Calgary on Low, the browser test hid multi-draw and prevented the page

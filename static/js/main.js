@@ -2038,6 +2038,7 @@ export async function boot() {
         else view.render(dt, photo.active);
       } catch (error) {
         frameStats?.discardFrame();
+        if (first) timing.startupUnavailable();
         throw error;
       }
       frameStats?.end(
@@ -2144,11 +2145,12 @@ export async function boot() {
         weather: weatherView.name,
         hour: clock.hour,
       });
-    }
+    } else if (first) timing.startupUnavailable();
   }
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds).
   let manual = false;
+  const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
     try {
@@ -2158,6 +2160,5 @@ export async function boot() {
       manual = false;
     }
   };
-  const ready = startup?.endPhase("controls");
   requestAnimationFrame(frame);
 }

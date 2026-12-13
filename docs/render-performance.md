@@ -652,10 +652,12 @@ record any stops. Keep the browser bars in the same position throughout the samp
 
 With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
 phone, tap **Menu** first. Expand **Startup** to see what took time on this load.
-You can **Save JSON** or **Copy JSON** as soon as the first frame finishes,
-before timing a drive. Record the physical device, power mode, route and whether
-you started with a cold cache in the notes field. A reload alone cannot establish
-that the cache was cold.
+You can **Save JSON** or **Copy JSON** as soon as the app submits its first frame,
+before timing a drive. If graphics are lost before the first draw or the draw
+fails, the panel marks startup timing unavailable. Reload the page to try again.
+
+Record the physical device, power mode, route and whether you started with a cold
+cache in the notes field. A reload alone cannot establish that the cache was cold.
 
 Startup measures from navigation until the app has processed input and submitted
 the first scene and instruments for display. The screen can show the result later.
@@ -691,12 +693,13 @@ In its `timing` field, `phases_ms` adds up to `first_frame_ms`. The earlier
 is about to request the first frame. The shader phase measures the wait for
 scene precompilation. Even when `precompile_completed` is true, the first draw
 can add more programs to Three's cache. Compare `programs_before_draw` with
-`programs_after_draw`.
+`programs_after_draw`. These counts cannot tell you how long compilation took.
 
 `buffers` measures WebGL buffer calls during that draw. `upload_bytes` counts
 source data, including repeated writes. Buffer allocations without source data
 have a separate `allocation_only_bytes` count. Texture uploads are unmeasured.
-`cpu_ms` measures time inside those calls, already included in `frame_render`.
+`cpu_ms` estimates the time inside those calls, already included in `frame_render`.
+The browser clock can round individual calls down to zero, even for a large upload.
 The trace adds some overhead and returns `null` if the browser prevents it.
 
 #### Timing from the console

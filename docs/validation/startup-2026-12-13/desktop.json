@@ -1,7 +1,7 @@
 {
   "format": "openstreetdrive-timing/1",
   "startup": {
-    "started_at": "2026-12-13T03:54:12.725Z",
+    "started_at": "2026-12-13T04:27:22.896Z",
     "navigation_type": "navigate",
     "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.8154.6 Safari/537.36",
     "viewport": {
@@ -16,34 +16,34 @@
     "driver": "manual",
     "adaptive": false,
     "timing": {
-      "first_frame_ms": 26281,
-      "controls_ready_ms": 6276,
+      "first_frame_ms": 13995,
+      "controls_ready_ms": 3632,
       "phases_ms": {
-        "page": 633,
-        "status": 40,
-        "map_load": 17,
-        "map_setup": 15,
-        "graphics": 240,
-        "scenery": 3729,
-        "simulation": 973,
-        "shaders": 172,
-        "controls": 457,
-        "frame_wait": 4,
-        "frame_update": 26,
-        "frame_render": 19954,
-        "frame_ui": 21
+        "page": 376,
+        "status": 16,
+        "map_load": 10,
+        "map_setup": 10,
+        "graphics": 140,
+        "scenery": 2172,
+        "simulation": 488,
+        "shaders": 97,
+        "controls": 323,
+        "frame_wait": 16,
+        "frame_update": 21,
+        "frame_render": 10316,
+        "frame_ui": 10
       },
       "frame_source": "animation",
       "backgrounded": false,
       "paused": false,
       "precompile_completed": true,
       "programs_before_draw": 89,
-      "programs_after_draw": 180,
+      "programs_after_draw": 178,
       "buffers": {
-        "calls": 1184,
-        "upload_bytes": 198497718,
+        "calls": 1003,
+        "upload_bytes": 146820014,
         "allocation_only_bytes": 0,
-        "cpu_ms": 134.6
+        "cpu_ms": 122.8
       },
       "width": 1440,
       "height": 900,

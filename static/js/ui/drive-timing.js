@@ -19,7 +19,8 @@ function describeStartup(timing) {
     frame_render: "Submit scene",
     frame_ui: "Draw instruments",
   };
-  const { buffers, programs_before_draw, programs_after_draw } = timing;
+  const { buffers, programs_before_draw: before, programs_after_draw: after } = timing;
+  const inlineTime = (ms) => elapsed(ms).replace(" ", "\u00a0");
   const flags = [
     timing.backgrounded && "page hidden",
     timing.frame_source === "manual" && "stepped by hand",
@@ -31,14 +32,10 @@ function describeStartup(timing) {
     h(
       "summary",
       {},
-      h("strong", {}, `Startup · ${elapsed(timing.first_frame_ms)} to first frame`),
+      h("strong", {}, `Startup · First frame submitted in ${inlineTime(timing.first_frame_ms)}`),
       flags.length > 0 && ` · ${flags.join(", ")}`,
     ),
-    h(
-      "p",
-      {},
-      `Controls ready at ${elapsed(timing.controls_ready_ms)}. Timing ends when the app submits the scene and instruments for display.`,
-    ),
+    h("p", {}, `Controls ready at ${inlineTime(timing.controls_ready_ms)}. The frame can appear on screen later.`),
     h(
       "dl",
       {},
@@ -47,13 +44,23 @@ function describeStartup(timing) {
         h("dd", { style: { "--share": `${(duration / (timing.first_frame_ms || 1)) * 100}%` } }, elapsed(duration)),
       ]),
     ),
-    h("p", {}, `Shader programs · ${programs_before_draw} before the draw, ${programs_after_draw} after.`),
-    !timing.precompile_completed && h("p", {}, "Shader preparation may have continued during the draw."),
+    h(
+      "p",
+      {},
+      `Shader programs · ${before} before the first draw, ${after} after.`,
+      timing.precompile_completed
+        ? after > before && " The shader cache grew even after precompilation finished."
+        : " Shader preparation may have continued during the draw.",
+    ),
     buffers &&
       h(
         "p",
         {},
-        `Buffer uploads · ${(buffers.upload_bytes / 1048576).toFixed(1)} MiB. Calls took ${elapsed(buffers.cpu_ms)} of the scene submission time.`,
+        `Buffer uploads · ${(buffers.upload_bytes / 1048576).toFixed(1)}\u00a0MiB.`,
+        buffers.calls > 0 &&
+          (buffers.cpu_ms > 0
+            ? ` WebGL calls took about ${buffers.cpu_ms}\u00a0ms of scene submission time.`
+            : " The browser clock could not time these calls."),
       ),
   );
 }
@@ -103,7 +110,7 @@ export function driveTiming({ readout, context, paused, start, notify }) {
   const output = h(
     "div",
     { class: "timing-output", hidden: true, "data-search-skip": "" },
-    h("p", {}, "Save startup and the latest run of each length before leaving. Nothing is uploaded."),
+    h("p", {}, "Save these results before leaving. Nothing is uploaded."),
     list,
     h(
       "div",
@@ -193,6 +200,10 @@ export function driveTiming({ readout, context, paused, start, notify }) {
   );
   return {
     element,
+    startupUnavailable() {
+      startup.textContent = "Startup timing unavailable. Reload to measure the first frame.";
+      startup.hidden = false;
+    },
     showStartup(timing) {
       readout.startup = {
         started_at: Number.isFinite(performance.timeOrigin) ? new Date(performance.timeOrigin).toISOString() : null,
