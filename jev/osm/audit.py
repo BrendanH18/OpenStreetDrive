@@ -18,7 +18,7 @@ from .. import geometry as g
 
 
 LAYER_VERSIONS = {name: ("2", "1") if name == "crossings" else ("1",) for name in LAYER_SCHEMAS}
-OPTIONAL_LAYERS = {"rail"}
+OPTIONAL_LAYERS = {"rail", "coast"}
 EDGE_LENGTH_TOLERANCE = 0.051  # layer stations use decimetres and pack lengths use centimetres
 # A stored length and the length of the stored (centimetre-rounded) points may differ by rounding:
 # at most about 1.5 cm per segment, plus the length's own rounding.

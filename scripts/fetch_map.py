@@ -432,18 +432,21 @@ def main(argv: list[str]) -> int:
         return fetch.read_xml(path)
 
     def coast_source():
-        # (the coast has its own download of a wider box, jev/osm/coast.py, made only for --coast: other
-        # builds read a saved one, and without it there is no coast layer)
+        # (the coast has its own download of a wider box, jev/osm/coast.py, made only for --coast online:
+        # other builds read a saved one, and without it there is no coast layer; --offline and --osm-file
+        # read the saved one too, and --coast fails without it)
         if not args.coast:
             return fetch.read_cached_coast(bbox, maps_dir, print)
-        try:
-            path = fetch.fetch_coast_xml(
-                bbox, maps_dir, coast_bbox(bbox), force=args.force or args.refresh_osm, offline=args.offline, log=print
-            )
-            return fetch.read_xml(path)
-        except fetch.FetchError as err:
-            print("coast: skipped (%s)" % err)
-            return None
+        local = args.offline or args.osm_file is not None
+        path = fetch.fetch_coast_xml(
+            bbox,
+            maps_dir,
+            coast_bbox(bbox),
+            force=(args.force or args.refresh_osm) and not local,
+            offline=local,
+            log=print,
+        )
+        return fetch.read_xml(path)
 
     print("bbox W,S,E,N = %s" % ",".join("%.5f" % v for v in bbox))
     try:

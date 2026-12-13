@@ -448,6 +448,18 @@ class FetchMapCliTests(unittest.TestCase):
         layer = json.loads(next(self.maps.glob("*.coast.v1.json")).read_text())
         self.assertEqual((layer["sea"], layer["quays"], layer["piers"]), ([], [], []))
 
+    def test_local_coast_builds_read_only_the_saved_download(self):
+        fetch.cache_path(self.maps, BBOX).write_bytes(OSM)
+        build_pack(BBOX, self.maps)
+        extract = self.maps / "explicit.osm"
+        extract.write_bytes(OSM)
+        # (a local import never downloads the coast: without a saved one, --coast fails)
+        self.assertEqual(self.command("kitsilano", "--coast", "--osm-file", str(extract)), 1)
+        self.assertFalse(list(self.maps.glob("*.coast.*")))
+        fetch.coast_cache_path(self.maps, BBOX).write_bytes(b'<?xml version="1.0"?><osm version="0.6"></osm>')
+        self.assertEqual(self.command("kitsilano", "--coast", "--force", "--offline"), 0)
+        self.assertTrue(list(self.maps.glob("*.coast.v1.json")))
+
     def test_local_layer_only_import_preserves_prepared_pack(self):
         extract = self.maps / "explicit.osm"
         extract.write_bytes(OSM)
