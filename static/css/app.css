@@ -676,8 +676,9 @@ body.photo-mode canvas#view { cursor: grab; }
 body.touch-driving { --touch-h: 140px; }
 /* (the replay deck is docked in the HUD, so it stands above the controls with everything else) */
 body.touch-driving .hud { bottom: var(--touch-h); }
-/* The fixed settings sheet extends below the HUD into the pedal area. */
-body.touch-driving #hud[data-settings="open"] { z-index: var(--z-sheet); }
+/* Keep Settings above the pedals. The JSON inspector follows the HUD in
+   the same stacking layer, so its controls stay on top of Settings. */
+body.touch-driving #hud[data-settings="open"] { z-index: var(--z-drawer); }
 .touch-controls { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; height: var(--touch-h, 140px); padding: 8px var(--gap) calc(var(--gap) + env(safe-area-inset-bottom, 0px));
   display: grid; grid-template-columns: minmax(150px, min(320px, 30vw)) 1fr auto; grid-template-areas: "steer buttons pedals"; align-items: end; gap: 10px;
   pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; background: linear-gradient(to top, rgba(11, 14, 19, 0.55), transparent); }

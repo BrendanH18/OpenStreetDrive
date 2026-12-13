@@ -229,6 +229,12 @@ def check_drive_picker(browser, url):
         # The whole Settings sheet, including the part above the pedals, must take taps.
         page.set_viewport_size({"width": 320, "height": 568})
         page.locator("#settings-toggle").tap()
+        # Keyboard focus alone can reach the inspector even when Settings covers it.
+        page.locator("#settings-inspect").tap()
+        page.locator("#inspector-questions").tap()
+        assert page.locator("#inspector-questions").get_attribute("aria-selected") == "true"
+        page.locator("#panel-close").tap()
+        assert page.locator("#panel").is_hidden() and page.locator("#settings-inspect:focus").is_visible()
         for tab in ("world", "garage", "agents", "features", "controls"):
             page.locator(f"#settings-tab-{tab}").tap()
             assert page.locator(f"#settings-panel-{tab}").is_visible()
