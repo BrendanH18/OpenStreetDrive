@@ -83,6 +83,16 @@ export function harmonize(geometries) {
   });
 }
 
+// One opaque caster per street fixture. The colour passes need separate
+// materials, but a lamp or signal can be culled and drawn whole for depth.
+export function shadowGeometry(parts) {
+  const views = harmonize(parts);
+  for (const view of views) {
+    for (const name of Object.keys(view.attributes)) if (name !== "position") view.deleteAttribute(name);
+  }
+  return mergeGeometries(views);
+}
+
 // Collects the instances of one material, then builds a BatchedMesh sized exactly for them.
 export class BatchBuilder {
   constructor(material, { name = "", castShadow = false, receiveShadow = true } = {}) {

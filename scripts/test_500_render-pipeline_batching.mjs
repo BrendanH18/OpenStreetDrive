@@ -502,6 +502,7 @@ assert.equal(on.group.children[0].parent === on.group, true);
   const depth = group.getObjectByName("Street hardware shadows");
   assert.ok(depth?.isBatchedMesh && depth.castShadow && depth.layers.mask === 1 << SHADOW_ONLY_LAYER);
   assert.equal(depth.userData.geometryIds.size, 0);
+  assert.equal(depth.instanceCount, 3, "one caster each for the signal mast, sign and street lamp");
   assert.ok(group.getObjectByName("Sign faces").castShadow);
   const parts = [
     "Signal poles",
@@ -542,11 +543,19 @@ assert.equal(on.group.children[0].parent === on.group, true);
     cast.every((triangle, i) => triangle === visible[i]),
     "every opaque triangle casts once",
   );
+  const light = new THREE.OrthographicCamera(-12, 12, 12, -12, 1, 80);
+  light.position.set(95, 35, -13);
+  light.up.set(0, 0, -1);
+  light.lookAt(95, 0, -13);
+  light.updateMatrixWorld();
+  depth.onBeforeShadow({}, group, light, light, depth.geometry, depth.material);
+  assert.equal(depth._multiDrawCount, 1, "the lamp casts without drawing the distant sign and signal");
   const fallback = buildRoads(map).group;
   assert.ok(
     !fallback.getObjectByName(depth.name) &&
       parts.slice(0, 5).every((name) => fallback.getObjectByName(name).castShadow),
   );
+  assert.equal(fallback.children.filter((o) => o.isInstancedMesh && o.castShadow).length, 2, "lamp pole and head");
 }
 
 // Instanced chunks: street signs collapse to one plate and one post mesh per atlas page, keeping

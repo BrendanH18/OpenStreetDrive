@@ -50,7 +50,7 @@ import { snowable } from "./weather.js";
 import { buildStreetLights } from "./citylights.js";
 import { wetReflective } from "./reflection.js";
 import { SignalBatch, signalGlowMaterial, signalLensMaterial } from "./signal-lamps.js";
-import { BatchBuilder, multiDrawAvailable } from "./batching.js";
+import { BatchBuilder, multiDrawAvailable, shadowGeometry } from "./batching.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
 
 import { GUTTER, CURB, streetOf } from "../map/streets.js";
@@ -449,7 +449,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
   // Opaque street hardware shares one depth draw per shadow camera. Keep
   // the cut-out sign faces separate so their transparent corners stay clear.
   const shadows = multiDrawAvailable()
-    ? new BatchBuilder(new THREE.MeshDepthMaterial(), {
+    ? new BatchBuilder(metal(), {
         name: "Street hardware shadows",
         castShadow: true,
         receiveShadow: false,
@@ -464,6 +464,9 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
   buildYieldSigns(map, group, hardware);
   buildCrosswalkSigns(map, group, hardware);
   buildZoneSigns(map, group, hardware);
+  if (shadows) {
+    hardware.posts.forEach((post, i) => shadows.add(shadowGeometry([post, hardware.backs[i]]), IDENTITY));
+  }
   addMerged(group, hardware.posts, signPostMaterial(), "Sign posts", shadows);
   addMerged(group, hardware.backs, signBackMaterial(), "Sign backs", shadows);
   addSignFaces(group, hardware.faces);
@@ -964,6 +967,9 @@ function buildSignals(map, group, shadows) {
     return matrix.clone().multiply(T(x, y, z));
   }
   for (const { inter, a, e, heading: h, poleLat, x: px, y: py } of approaches) {
+    const firstPole = poles.length,
+      firstHousing = housings.length,
+      firstPlate = plates.length;
     const matrix = placement(px, py, 0, h);
     const adv = inter.plan?.advance,
       head = adv ? `@${a.edge}` : a.group;
@@ -1017,12 +1023,16 @@ function buildSignals(map, group, shadows) {
         lamps.push({ bit: 1 << k, batch, index, glow });
       }
     });
+    if (shadows) {
+      const mast = [...poles.slice(firstPole), ...housings.slice(firstHousing), ...plates.slice(firstPlate)];
+      shadows.add(shadowGeometry(mast), IDENTITY);
+    }
     const glowMesh = glows.mount(group, false);
     glowMesh.visible = false;
     vehicleHeads.get(key).push({ lamps, glows, glowMesh, mask: hasArrow ? 0b11111 : 0b00111 });
   }
   // (named, so a render profile says what each merged mesh is)
-  addMerged(group, poles, metal(), "Signal poles", shadows);
+  addMerged(group, poles, shadows?.material ?? metal(), "Signal poles", shadows);
   addMerged(
     group,
     housings,
@@ -1104,16 +1114,7 @@ function addMerged(group, geos, material, name, shadows) {
     return;
   }
   const geometry = mergeGeometries(geos);
-  for (const source of geos) {
-    if (shadows) {
-      // The colour mesh has its own copy now. Keep only positions and
-      // indices, with each piece separately culled by the shadow camera.
-      source.deleteAttribute("normal");
-      source.deleteAttribute("uv");
-      shadows.add(source, IDENTITY);
-    }
-    source.dispose();
-  }
+  for (const source of geos) source.dispose();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = name;
   mesh.castShadow = !shadows;

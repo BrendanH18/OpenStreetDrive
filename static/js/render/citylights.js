@@ -15,7 +15,7 @@ import { lampPoolTexture } from "./textures.js";
 import { skipInMirror } from "./reflection.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { LAMP_COLOR, LAMP_SLOTS, nightLights } from "./night-lights.js";
-import { BatchBuilder, multiDrawAvailable } from "./batching.js";
+import { BatchBuilder, multiDrawAvailable, shadowGeometry } from "./batching.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const REAL_LIGHTS = 6;
@@ -109,17 +109,18 @@ export function buildStreetLights(map, group, shadows = null) {
       ["lens", lensMat, false, luminous, "Street light lenses"],
     ];
     const designs = { true: design(true), false: design(false) };
+    if (shadows) {
+      for (const d of Object.values(designs)) d.shadow = shadowGeometry([d.pole, d.head]);
+    }
     const builders = parts.map(
       ([, mat, shadow, , name]) => new BatchBuilder(mat, { name, castShadow: shadow && !shadows }),
     );
     for (const l of lamps) {
       q.setFromAxisAngle(Y_AXIS, l.heading);
       const transform = new THREE.Matrix4().compose(position.set(l.x, 0, -l.y), q, scale);
-      parts.forEach(([part, , shadow], k) => {
-        const shape = designs[l.tall][part];
-        builders[k].add(shape, transform);
-        if (shadow) shadows?.add(shape, transform);
-      });
+      const d = designs[l.tall];
+      parts.forEach(([part], k) => builders[k].add(d[part], transform));
+      shadows?.add(d.shadow, transform);
     }
     parts.forEach(([, , , parent], k) => parent.add(builders[k].build()));
     for (const d of Object.values(designs)) for (const g of Object.values(d)) g.dispose();
