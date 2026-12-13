@@ -165,8 +165,12 @@ Index entries marked assume-unchanged or skip-worktree are cleared on both sides
 | One-line edit | 8 s | none: the whole `-- true` run took 2 s |
 | 300 KB of changes | 8 s | 3 s |
 
-`npm ci` runs only when `package-lock.json` changed, then
-`uv sync --locked`. The command runs with `boat exec --timeout 0`. A bare sandbox first installs
+Inside Boat, the script bootstraps Socket Firewall with `npm install -g sfw`
+if needed. It runs `sfw npm ci` when Biome is missing or the lock file
+changed, then `sfw uv sync --locked`. A failed install stops the check.
+The built-in checks use that environment without syncing it again.
+Prefix any package downloads in a custom command with `sfw` as well.
+The command runs with `boat exec --timeout 0`. A bare sandbox first installs
 Node 22 (checked against the release's SHA-256 sums), uv and the clone. Copy results such as
 `data/runs/` back before the next check replaces them.
 

@@ -2,11 +2,13 @@
 
 ## Commands
 
-The local app needs no build. Python runs through `uv` with one runtime dependency, `typesafe-sdk`. The browser loads ES modules and maps Three.js to `static/vendor/three/`. CI packages the static demo with `scripts/build_demo.py`. Ruff (config in `pyproject.toml`) and Biome (`biome.jsonc`; `static/vendor/` and `data/` are left out) lint and format; CI runs both (`.github/workflows/lint.yml`). Biome is the only npm package: `package.json` and `package-lock.json` pin it (Dependabot updates it), so use `npm ci` for the first install (no approval needed in Boat; ask first on this Mac). Biome warnings fail CI as errors do. Fix what they report rather than hand-formatting or silencing a rule; an unused parameter a callback signature needs gets a leading `_`. Node checks that read source with regexes must accept the formatter's line breaks and trailing commas.
+The local app needs no build. Python runs through `uv` with one runtime dependency, `typesafe-sdk`. The browser loads ES modules and maps Three.js to `static/vendor/three/`. CI packages the static demo with `scripts/build_demo.py`. Ruff (config in `pyproject.toml`) and Biome (`biome.jsonc`; `static/vendor/` and `data/` are left out) lint and format; CI runs both (`.github/workflows/lint.yml`). Biome is the only npm package: `package.json` and `package-lock.json` pin it (Dependabot updates it), so use `sfw npm ci` for the first install (no approval needed in Boat; ask first on this Mac). Biome warnings fail CI as errors do. Fix what they report rather than hand-formatting or silencing a rule; an unused parameter a callback signature needs gets a leading `_`. Node checks that read source with regexes must accept the formatter's line breaks and trailing commas.
+
+Run package installs, updates, syncs and downloads through Socket Firewall (`sfw`) where they happen, including inside scripts and Boat. The Boat check script bootstraps a missing firewall with `npm install -g sfw` and syncs the environment. The `uv run` examples assume a synced environment. Use `sfw uv run` if it can fetch packages. Stop if the firewall fails or blocks a package. Report unsupported package managers and registries.
 
 ```sh
 scripts/boat-check.sh [--full] [-- CMD]                     # the checks below in this worktree's Boat sandbox (see Boat)
-npm ci                                                      # install the pinned Biome (once)
+sfw npm ci                                                  # install the pinned Biome (once)
 uv run --locked ruff check && uv run --locked ruff format --check && npm run lint   # lint and format checks
 uv run --locked ruff check --fix && uv run --locked ruff format && npm run format   # apply safe fixes and formatting
 uv run openstreetdrive                                      # serves http://localhost:8322 (PORT to change); same as uv run server.py

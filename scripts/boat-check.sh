@@ -321,12 +321,16 @@ if ! command -v uv >/dev/null; then
 fi
 [ -d "$repo/.git" ] || { say "cloning the repository"; git clone -q "$clone_url" "$repo"; }
 deps() {   # Biome when the lock file changed, and the Python environment
+    if ! command -v sfw >/dev/null; then
+        say "installing Socket Firewall in Boat"
+        npm install -g sfw
+    fi
     if [ ! -x node_modules/.bin/biome ] || ! cmp -s package-lock.json node_modules/.boat-check-lock; then
-        npm ci --no-audit --no-fund --loglevel=error
+        sfw npm ci --no-audit --no-fund --loglevel=error
         cp package-lock.json node_modules/.boat-check-lock
     fi
-    uv sync --locked --quiet
-    say "node $(node --version), $(uv run --locked python --version), $(nproc) vCPUs ($(lscpu | sed -n "s/^Model name:[[:space:]]*//p"))"
+    sfw uv sync --locked --quiet
+    say "node $(node --version), $(uv run --locked --no-sync python --version), $(nproc) vCPUs ($(lscpu | sed -n "s/^Model name:[[:space:]]*//p"))"
 }
 
 if [ "$mode" = build ]; then   # --save: the default branch and its dependencies, nothing else
@@ -410,10 +414,10 @@ case "$mode" in
             if ! ( eval "$2" ); then failed+=("$1"); fi
             times+=("$((SECONDS - t0)) s  $1")
         }
-        python_tests="JEV_REQUIRE_NODE=1 uv run --locked python -m unittest discover -s tests"
-        step "lint and format" "uv run --locked ruff check && uv run --locked ruff format --check && npm run lint"
+        python_tests="JEV_REQUIRE_NODE=1 uv run --locked --no-sync python -m unittest discover -s tests"
+        step "lint and format" "uv run --locked --no-sync ruff check && uv run --locked --no-sync ruff format --check && npm run lint"
         [ "$mode" = full ] || step "Python tests" "$python_tests"
-        step "offline Jev requests" "uv run --locked scripts/verify_jev.py --offline"
+        step "offline Jev requests" "uv run --locked --no-sync scripts/verify_jev.py --offline"
         step "Jev fixtures" "node --experimental-default-type=module scripts/build_jev_fixtures.mjs --check"
         if [ "$mode" = full ]; then
             # The Python tests run alongside the Node checks, and their output is printed after them.
