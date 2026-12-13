@@ -316,7 +316,9 @@ assert.ok(letdowns >= kits.driveways.length * 0.8, `letdowns at ${letdowns} of $
 }
 
 // --- buildings ---
-const buildings = B.buildBuildings(kits);
+const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
+const { buildingOptions } = await import("./render_inspect.mjs");
+const buildings = B.buildBuildings(kits, buildingOptions(kits));
 const counts = buildings.userData.counts;
 assert.ok(counts.balconies > 50, `balconies: ${counts.balconies}`);
 assert.ok(counts.signs === counts.awnings && counts.signs > 0, `fascia signs: ${counts.signs}`);
@@ -327,7 +329,6 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
 {
   const { IndexedGeoBuilder } = await import("../static/js/render/geo.js");
   const { pairedEntrance, masonryWindows } = await import("../static/js/render/frontage.js");
-  const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
   assert.equal(CITY_STYLES.montreal.frontage, "paired");
   assert.equal(CITY_STYLES.winnipeg.frontage, "masonry");
   assert.equal(counts.pairedEntrances + counts.masonryWindows, 0);
@@ -432,7 +433,6 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
 }
 // Run the same generator options as the real neighbourhoods.
 {
-  const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
   const detail = (id, key) => B.buildBuildings(loadMap(key), { frontage: CITY_STYLES[id].frontage });
   const street = detail("montreal", "bb9df59633e0");
   const montreal = street.userData.counts;
@@ -452,9 +452,7 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
 // A shop needs a whole wall bay and space out to the tip of its hanging
 // sign. Check the three actual streets, including side roads and party walls.
 {
-  const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
   const { shopTexture } = await import("../static/js/render/storefronts.js");
-  assert.equal(counts.shopfronts + counts.markets + counts.streetShops, 0, "no commercial profile by default");
   for (const [city, map] of [
     ["kitsilano", kits],
     ["calgary", loadMap("a53c5bcf6438")],
@@ -470,31 +468,47 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
     const { shops, markets } = commercialFronts(map, frontage, sites, water);
     assert.equal(shops.length > 0, city === "kitsilano");
     assert.equal(markets.length > 0, city === "calgary");
-    if (shops.length)
-      assert.ok(
-        shops.some((s) => s.i.startsWith("retail:e72:")),
-        "West Broadway",
-      );
-    if (markets.length)
-      assert.ok(
-        markets.some((s) => s.i.startsWith("retail:e478:")),
-        "11 Avenue SW",
-      );
+    const street = map === kits ? buildings : B.buildBuildings(map, buildingOptions(map));
+    const built = street.userData.counts;
+    assert.equal(built.streetShops, shops.length);
+    assert.equal(built.markets, markets.length);
+    const camera = chaseIndex({ query: () => [] }, street.userData.fringe);
     for (const { i, r, pts } of shops.concat(markets)) {
       assert.ok(!occupied.overlaps(r), `${i} clear of mapped land and neighbouring lots`);
       assert.ok(Math.hypot(r.hl, r.hw) < 9, "within the chase camera search margin");
+      const { cx, cy } = r;
+      assert.ok(
+        camera.query([cx, cy, cx, cy]).some((o) => o.kind === "building" && o.x === cx && o.y === cy),
+        i,
+      );
       assert.ok(
         pts.every(([x, y]) => !water(x, y) && map.roadDistance(x, y).distance > 5),
         i,
       );
       occupied.add([pts]);
     }
+    // Look down onto one shop roof on West Broadway and all three tent
+    // roofs on 11 Avenue SW. A reserved lot by itself must fail this test.
+    if (shops.length || markets.length) {
+      const lot =
+        shops.find((s) => s.i.startsWith("retail:e72:")) ?? markets.find((s) => s.i.startsWith("retail:e478:"));
+      assert.ok(!!lot, city);
+      const { cx, cy, ux, uy } = lot.r;
+      for (const s of markets.length ? [-5.25, 0, 5.25] : [0]) {
+        const eye = new THREE.Vector3(cx - uy * s + ux * 0.4, 12, -(cy + ux * s + uy * 0.4));
+        const ray = new THREE.Raycaster(eye, new THREE.Vector3(0, -1, 0));
+        const hit = ray.intersectObjects(street.children, false)[0];
+        assert.ok(hit?.point.y > 2.8 && hit.point.y < (lot.h ?? 4.1), `${city} roof at ${s} m`);
+      }
+    }
     const signs = new Set();
+    let shopfronts = 0;
     for (const b of mapped.concat(shops)) {
       if (b.kind !== "block" || b.h < 3.5) continue;
       const displays = B.shopAwnings(map, b.pts, b.i, { sites, water }, b.shopRow ? b.r : null);
       for (const { x, y, ux, uy, nx, ny, half, sign } of displays) {
         if (sign === undefined) continue;
+        shopfronts++;
         const u = x * ux + y * uy - half + 1.35;
         assert.ok(Math.abs(Math.abs(u % 3) - 1.5) < 1e-6, "door on a whole window bay");
         assert.ok(!sites.overlaps({ cx: x + 0.95 * nx, cy: y + 0.95 * ny, ux: nx, uy: ny, hl: 0.94, hw: half + 0.05 }));
@@ -506,11 +520,11 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
       }
     }
     assert.equal(buildingShapes(map).length, originalCount, "display lots stay out of driving geometry");
-    if (city !== "toronto") continue;
-    assert.ok(signs.size >= 3, "different businesses along the Spadina block");
-    const street = B.buildBuildings(map, { frontage });
+    if (city === "toronto") assert.ok(signs.size >= 3, "different businesses along the Spadina block");
+    assert.equal(built.shopfronts, shopfronts);
+    assert.equal(built.signs, built.awnings);
     const lights = street.children.filter((m) => m.material.map === shopTexture());
-    assert.ok(street.userData.counts.shopfronts > 0 && lights.length > 0);
+    assert.ok(shopfronts > 0 && lights.length > 0);
     assert.equal(new Set(lights.map((m) => m.material)).size, 1, "one shared print and porch-light material");
     assert.ok(lights.every((m) => !m.castShadow && m.material.customProgramCacheKey() === "building-glow-v1"));
     assert.ok(lights.some((m) => m.geometry.attributes.uv.array.some((v) => v > 0)));
@@ -685,6 +699,8 @@ for (const { pts, i, h, kind } of shapes) {
 assert.ok(checked > 50);
 // tall buildings carry aircraft warning lamps; Kitsilano has one, Saskatoon many
 const sask = B.buildBuildings(saskatoon);
+const generic = sask.userData.counts;
+assert.equal(generic.shopfronts + generic.markets + generic.streetShops, 0, "no commercial profile by default");
 assert.ok(sask.userData.counts.beacons >= 12, `beacons: ${sask.userData.counts.beacons}`);
 const beacon = sask.children.find((m) => m.material.customProgramCacheKey() === "aircraft-beacon-v1");
 const beaconShader = patched(beacon.material).fragmentShader;

@@ -14,6 +14,9 @@
 import { readdirSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { THREE, loadMap, KITSILANO } from "./k2_render_world_env.mjs";
+import { names } from "./drive_lab_maps.mjs";
+
+const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 
 export const USAGE =
   "Usage: render_inspect.mjs [--map KEY] [--memory] [--census] [--top N] [--json] [--strict] [--list]";
@@ -44,9 +47,16 @@ export function parseArgs(argv) {
   return options;
 }
 
+// The app chooses a style by city id. A custom pack has the generic buildings.
+export function buildingOptions(map) {
+  const id = Object.keys(names).find((city) => names[city] === map.pack.name);
+  const style = CITY_STYLES[id];
+  return { houseColors: style?.houses, frontage: style?.frontage };
+}
+
 const BUILDERS = [
   ["Roads", "roads.js", (m, map) => m.buildRoads(map).group],
-  ["Buildings", "buildings.js", (m, map) => m.buildBuildings(map)],
+  ["Buildings", "buildings.js", (m, map) => m.buildBuildings(map, buildingOptions(map))],
   ["Trees", "trees.js", (m, map) => m.buildTrees(map)],
   ["Tree ground", "trees.js", (m, map) => m.buildTreeGround(map)],
   ["Parks", "parks.js", (m, map) => m.buildParks(map)],

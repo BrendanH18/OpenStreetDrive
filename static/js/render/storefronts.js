@@ -193,9 +193,9 @@ export function dressShop(chunk, paths, a, map, sites, awning) {
   detail.box(px, py, nx, ny, 0.94, 0.045, 2.76, 2.82, STEEL, { bottom: true });
   for (const side of [-1, 1]) {
     const s = end + side * 0.04;
-    const a = 1.56 + side * 0.31,
-      b = 1.56 - side * 0.31;
-    glow.quad(P(s, a, 2.14), P(s, b, 2.14), P(s, b, 2.76), P(s, a, 2.76), printUV(sign, "blade"), CREAM);
+    const left = 1.56 + side * 0.31,
+      right = 1.56 - side * 0.31;
+    glow.quad(P(s, left, 2.14), P(s, right, 2.14), P(s, right, 2.76), P(s, left, 2.76), printUV(sign, "blade"), CREAM);
   }
 }
 
@@ -215,8 +215,8 @@ function produce(detail, P, ux, uy, key) {
   const fruit = new THREE.IcosahedronGeometry(0.21, 0).attributes.position;
   for (let j = 0; j < 4; j++) {
     const s = (j - 1.5) * 0.92;
-    const [x, y] = P(s, 1.55, 0);
-    detail.box(x, y, -uy, ux, 0.44, 0.44, 0.95, 1.14, WOOD);
+    const [trayX, trayY] = P(s, 1.55, 0);
+    detail.box(trayX, trayY, -uy, ux, 0.44, 0.44, 0.95, 1.14, WOOD);
     const tint = FRUIT[(Math.floor(hash01(key, 7) * 3) + j) % 3];
     for (const [a, d] of [
       [-0.2, -0.2],

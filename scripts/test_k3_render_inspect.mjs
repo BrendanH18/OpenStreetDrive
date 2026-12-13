@@ -307,10 +307,13 @@ test("15: inspecting changes nothing it looks at", () => {
   );
 });
 
+const { buildingOptions } = await import("./render_inspect.mjs");
+const { buildBuildings } = await import("../static/js/render/buildings.js");
+const kitsilano = loadMap(KITSILANO);
+const buildings = buildBuildings(kitsilano, buildingOptions(kitsilano));
+
 test("16: Kitsilano's real scenery has no errors", async () => {
-  const map = loadMap(KITSILANO);
   const { buildRoads } = await import("../static/js/render/roads.js");
-  const { buildBuildings } = await import("../static/js/render/buildings.js");
   const { buildParks } = await import("../static/js/render/parks.js");
   const { buildStreetFurniture } = await import("../static/js/render/furniture.js");
   const scene = new THREE.Scene();
@@ -319,11 +322,12 @@ test("16: Kitsilano's real scenery has no errors", async () => {
     return object;
   };
   scene.add(
-    named(buildRoads(map).group, "Roads"),
-    named(buildBuildings(map), "Buildings"),
-    named(buildParks(map), "Parks"),
-    named(buildStreetFurniture(map), "Street furniture"),
+    named(buildRoads(kitsilano).group, "Roads"),
+    named(buildings, "Buildings"),
+    named(buildParks(kitsilano), "Parks"),
+    named(buildStreetFurniture(kitsilano), "Street furniture"),
   );
+  assert.ok(buildings.userData.counts.streetShops > 0, "inspect the West Broadway shops");
   const report = inspectScene(scene);
   assert.ok(report.meshes > 50, `${report.meshes} meshes`);
   const lines = formatInspection(report);
@@ -382,8 +386,7 @@ test("19: many lit point and spot lights are noted", () => {
   assert.equal(inspectScene(lit(20, 0)).counts.many_lights, undefined, "lights that are off cost nothing");
 });
 
-const kitsilano = loadMap(KITSILANO),
-  saskatoon = loadMap(SASKATOON);
+const saskatoon = loadMap(SASKATOON);
 const furniture = await import("../static/js/render/furniture.js");
 const parks = await import("../static/js/render/parks.js");
 const { waterBodies, inWater } = await import("../static/js/render/water.js");
@@ -508,10 +511,8 @@ test("26: Maple Leaf flags fly from some rooftops", async () => {
 });
 
 test("27: chimneys smoke while it snows, and in no other weather", async () => {
-  const { buildBuildings } = await import("../static/js/render/buildings.js");
   const { buildChimneySmoke, tintChimneySmoke, PUFFS } = await import("../static/js/render/chimney-smoke.js");
   const { atmosphereFor } = await import("../static/js/render/atmosphere.js");
-  const buildings = buildBuildings(kitsilano);
   const { chimneys, counts } = buildings.userData;
   assert.ok(chimneys.length > 100 && chimneys.every((c) => c.length === 3 && c.every(Number.isFinite)));
   const smoke = buildChimneySmoke(chimneys);
