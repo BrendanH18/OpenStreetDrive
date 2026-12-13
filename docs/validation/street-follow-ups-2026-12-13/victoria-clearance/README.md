@@ -136,9 +136,10 @@ Every field except timings matches the committed runs. No committed fixture or r
 `scripts/test_replay.mjs` pass.
 
 [Blast radius on the other maps](blast-radius.md) replays all 57 published tapes and runs the
-Rules arena on both commits: nothing moves. On five other maps, the Rules city suite does change,
-mostly for the better. Victoria s1-12 no longer hits the shelter, and Québec City s1-10 no longer
-starts inside a building.
+Rules arena on the base commit and the rule as shipped (`be7a36e7`): nothing moves. On five other
+maps, the Rules city suite does change, mostly for the better. Victoria s1-12 no longer hits the
+shelter, and Québec City s1-10 no longer starts inside a building. The fix from the review
+(below) gives the same result as the first version in every replay, arena drive and city route.
 
 ## Review
 

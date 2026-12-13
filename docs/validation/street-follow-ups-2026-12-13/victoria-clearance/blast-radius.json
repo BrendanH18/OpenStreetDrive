@@ -1,7 +1,9 @@
 {
  "base_commit": "b3546c24ae12dc13f34a5f431b467c1cb6e6350d",
- "branch_commit": "4e2696f7",
- "engine": "node v22.23.2 on Boat xlarge (both sides)",
+ "branch_commit": "be7a36e7",
+ "first_run_commit": "4e2696f7",
+ "note": "The first run measured 4e2696f7. The branch values are be7a36e7 (fixed rule, 77028cb7), which matched a fresh 4e2696f7 run in every replay, arena drive and city route (fixed_rule_recheck). Attribution was done on 4e2696f7 and holds: none of the four buildings the fix reshaped is in it.",
+ "engine": "node v22.23.2 on Boat xlarge (all runs)",
  "replay": {
   "command": "scripts/arena_node.mjs|bench_node.mjs --replay TAPE [--shard i/4] --check replay --json",
   "tapes": [
@@ -1715,6 +1717,240 @@
    "alone_reproduces_branch_exactly": [],
    "control_none_cleared_equals_base": true,
    "control_all_cleared_equals_branch": true
+  }
+ },
+ "fixed_rule_recheck": {
+  "commit": "be7a36e7",
+  "compared_with": "4e2696f7, rerun on the same Boat xlarge sandbox (node v22.23.2)",
+  "rule_change": "77028cb7: where the curb lines would cut away building beyond a segment end not covered by another band, only the band rectangle is removed",
+  "area_removed_m2": {
+   "4e2696f7": 5887,
+   "be7a36e7": 5450
+  },
+  "reshaped_buildings": [
+   {
+    "map": "victoria",
+    "index": 450,
+    "parts_4e2696f7_m2": [
+     4159.68
+    ],
+    "parts_be7a36e7_m2": [
+     4159.68,
+     104.49
+    ]
+   },
+   {
+    "map": "ottawa",
+    "index": 266,
+    "parts_4e2696f7_m2": [
+     50.31
+    ],
+    "parts_be7a36e7_m2": [
+     50.31,
+     15.78
+    ]
+   },
+   {
+    "map": "quebec_city",
+    "index": 174,
+    "parts_4e2696f7_m2": [
+     2522.57,
+     406.93
+    ],
+    "parts_be7a36e7_m2": [
+     2522.57,
+     406.93,
+     39.06
+    ]
+   },
+   {
+    "map": "halifax",
+    "index": 976,
+    "parts_4e2696f7_m2": [
+     2072.78
+    ],
+    "parts_be7a36e7_m2": [
+     2072.78,
+     266.41
+    ]
+   }
+  ],
+  "replay": {
+   "tapes": 57,
+   "drives": 901,
+   "matched_be7a36e7": 633,
+   "matched_at_base_now_drifting": 0,
+   "rerun_on_4e2696f7": {
+    "tapes": 13,
+    "drives": 363,
+    "identical": 363,
+    "matched_4e2696f7": 95,
+    "by_tape": {
+     "jev-arena-2026-11-11": {
+      "drives": 62,
+      "identical": 62
+     },
+     "jev-open-2026-11-20": {
+      "drives": 62,
+      "identical": 62
+     },
+     "20261203-233248-jev": {
+      "drives": 12,
+      "identical": 12
+     },
+     "20261121-075524-jev": {
+      "drives": 12,
+      "identical": 12
+     },
+     "claude-haiku-arena-2026-11-20": {
+      "drives": 62,
+      "identical": 62
+     },
+     "claude-haiku-open-2026-11-20": {
+      "drives": 62,
+      "identical": 62
+     },
+     "20261204-002204-llmclaudehaiku55": {
+      "drives": 12,
+      "identical": 12
+     },
+     "20261121-092730-llmclaudehaiku55": {
+      "drives": 12,
+      "identical": 12
+     },
+     "deepseek-arena-2026-11-11": {
+      "drives": 62,
+      "identical": 62
+     },
+     "deepseek-door-zone-2026-11-11": {
+      "drives": 1,
+      "identical": 1
+     },
+     "luna-door-zone-2026-11-11": {
+      "drives": 1,
+      "identical": 1
+     },
+     "liquid-d1-door-zone-2026-11-11": {
+      "drives": 1,
+      "identical": 1
+     },
+     "granite-local-2026-11-11": {
+      "drives": 2,
+      "identical": 2
+     }
+    }
+   }
+  },
+  "rules_arena": {
+   "drives": 62,
+   "passed_4e2696f7": 62,
+   "passed_be7a36e7": 62,
+   "identical": 62
+  },
+  "city_bench": {
+   "routes": 108,
+   "identical": 108,
+   "by_map": {
+    "victoria": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 1,
+      "arrived_rate": 1,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 3
+     }
+    },
+    "toronto": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.75,
+      "arrived_rate": 0.75,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 0
+     }
+    },
+    "montreal": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.667,
+      "arrived_rate": 0.833,
+      "collisions": 1,
+      "at_fault": 0,
+      "deadlocks": 0
+     }
+    },
+    "calgary": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.917,
+      "arrived_rate": 1,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 0
+     }
+    },
+    "ottawa": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.583,
+      "arrived_rate": 0.75,
+      "collisions": 3,
+      "at_fault": 2,
+      "deadlocks": 693
+     }
+    },
+    "quebec_city": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.75,
+      "arrived_rate": 0.833,
+      "collisions": 3,
+      "at_fault": 1,
+      "deadlocks": 41
+     }
+    },
+    "halifax": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.75,
+      "arrived_rate": 0.917,
+      "collisions": 1,
+      "at_fault": 0,
+      "deadlocks": 3
+     }
+    },
+    "winnipeg": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.917,
+      "arrived_rate": 1,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 4
+     }
+    },
+    "saskatoon": {
+     "routes": 12,
+     "identical": 12,
+     "summary": {
+      "pass_rate": 0.833,
+      "arrived_rate": 0.917,
+      "collisions": 0,
+      "at_fault": 0,
+      "deadlocks": 170
+     }
+    }
+   }
   }
  }
 }

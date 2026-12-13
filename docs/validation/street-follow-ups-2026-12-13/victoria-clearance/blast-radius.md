@@ -4,8 +4,15 @@
 
 The clearance rule changes 293 buildings on 10 of the 12 maps. The first check covered only the
 Kitsilano benchmark. This page measures the rest: every published tape, the Rules challenges and
-road tests, and the Rules city suite on the nine other maps the rule changes. Each run used the base commit
-(`b3546c24`, main) and this branch (`4e2696f7`), Node 22.23.2 on Boat xlarge sandboxes for both.
+road tests, and the Rules city suite on the nine other maps the rule changes. The numbers describe
+the rule as shipped (`be7a36e7`, "the branch" below) against the base commit (`b3546c24`, main).
+Every run used Node 22.23.2 on Boat xlarge sandboxes.
+
+The first measurement ran on `4e2696f7`. After it, `77028cb7` stopped the cut from running past a
+street segment's ends, which reshaped four buildings (Victoria 450, Ottawa 266, Québec City 174 and
+Halifax 976) and removes 5,450 m² instead of 5,887 m². The tapes, the arena and the city suite were
+rerun on `be7a36e7`, next to a fresh run of `4e2696f7` on the same sandbox, and nothing moved
+([Fixed rule](#fixed-rule)). The base numbers come from the first measurement.
 
 **Summary.** The published tapes and the Rules arena did not move at all. The Rules city suite moved
 on 5 of the 9 other maps, through 13 changed buildings. Two of those drives no longer crash into a
@@ -18,10 +25,12 @@ before, not something the cut-back building does.
 All 57 tapes in [`data/results.json`](../../../../data/results.json) were replayed with
 `arena_node.mjs` or `bench_node.mjs` `--replay TAPE --check replay`, the 62-drive tapes in four shards,
 as in [`replay-drift.yml`](../../../../.github/workflows/replay-drift.yml). Twenty tapes (820 drives)
-include drives on maps other than Kitsilano. "Same result" compares each drive's full result between
-the two commits, field by field, leaving out wall time, latency and cost.
+include drives on maps other than Kitsilano. "Same result" compares each drive's full result with
+base, field by field, leaving out wall time, latency and cost. A drive that matches its tape on both
+commits has the same result. The drives that did not match were compared with `4e2696f7`, which had
+matched base on all of them.
 
-| Tape | Maps | Drives | Matched at base | Matched on branch | Same result |
+| Tape | Maps | Drives | Matched at base | Matched on `be7a36e7` | Same result |
 | --- | --- | ---: | ---: | ---: | ---: |
 | jev-arena-2026-12-07 | 11 maps | 62 | 62 | 62 | 62 |
 | jev-open-1-2026-12-07 | 11 maps | 62 | 62 | 62 | 62 |
@@ -46,7 +55,7 @@ the two commits, field by field, leaving out wall time, latency and cost.
 | 15 one-route Claude Haiku tapes (2026-12-11) | Kitsilano city | 15 × 1 | 15 | 15 | 15 |
 | **All 57 tapes** | | **901** | **633** | **633** | **901** |
 
-No drive that replays exactly at base drifts on the branch. The 268 drives that do not match are
+No drive that replays exactly at base drifts on `be7a36e7`. The 268 drives that do not match are
 older tapes, and they mismatch the same way at base, so the drift was already there. No changed
 building affects any of the arena's 62 drives. Each of the published city tapes is on Kitsilano, and
 none of the five changed buildings there affects them.
@@ -55,16 +64,17 @@ none of the five changed buildings there affects them.
 
 `arena_node.mjs --brain rules --set all`, in eight shards: 62 drives on 11 maps (Kitsilano 20,
 Toronto 8, Montréal 6, Calgary 5, Ottawa 5, Halifax 4, Winnipeg 4, Mount Pleasant 3, Edmonton 3,
-Victoria 2, Saskatoon 2). All 62 passed on both commits, with identical results in every field. No
-challenge is set on Québec City, the map with the most changed buildings.
+Victoria 2, Saskatoon 2). All 62 passed on base, `4e2696f7` and `be7a36e7`, with identical results
+in every field. No challenge is set on Québec City, the map with the most changed buildings.
 
 ## Rules city suite on the other maps
 
 The run was `bench_node.mjs --map MAP --features city --weather dry --seed 1 --count 12 --brain rules`,
 lockstep. On the five maps that moved, the base suite was run twice and matched itself on all
-60 routes, so every difference below comes from the branch.
+60 routes, so every difference below comes from the rule. `be7a36e7` matched `4e2696f7` on all
+108 routes, field for field.
 
-| Map | Passed (base → branch) | Arrived | Collisions (at fault) | Routes changed |
+| Map | Passed (base → `be7a36e7`) | Arrived | Collisions (at fault) | Routes changed |
 | --- | --- | --- | --- | --- |
 | Victoria | 11 → **12** | 11 → 12 | 1 (1) → 0 (0) | 4: s1-1, s1-3, s1-6, s1-12 |
 | Québec City | 7 → **9** | 7 → 10 | 3 (1) → 3 (1) | 5: s1-1, s1-2, s1-4, s1-9, s1-10 |
@@ -76,13 +86,14 @@ lockstep. On the five maps that moved, the base suite was run twice and matched 
 
 ## Which building moved each route
 
-On the branch, each changed route was rerun with only some of its map's changed buildings cleared.
+On `4e2696f7`, each changed route was rerun with only some of its map's changed buildings cleared.
 Maps with up to 21 changed buildings were rerun one building at a time. Ottawa and Québec City were
 rerun in groups of 12, and the groups that moved the result were split into single buildings. As
 controls, every route with nothing cleared matched base, and every route with everything cleared
-matched the branch.
+matched `4e2696f7`. None of the four buildings the fixed rule reshaped is in this table, and
+`be7a36e7` gives the same results, so the attribution holds for the rule as shipped.
 
-| Route | Building (street, how far it reached past the asphalt edge) | Base → branch | Cause |
+| Route | Building (street, how far it reached past the asphalt edge) | Base → `be7a36e7` | Cause |
 | --- | --- | --- | --- |
 | Victoria s1-12 | 680, the Johnson Street shelter on the bridge, 1.67 m, travel lane | fail → **pass** | At base the car hit the shelter at 12.9 s at 6.7 m/s (`building:680`, at fault). On the branch it drives the 1.7 km route. **More correct.** |
 | Québec City s1-10 | 1407, Rue Olivier-Robitaille, 3.77 m, travel lane | fail → **pass** | At base the route starts with the car inside the building (collision at 0 s, 0 m/s). Clearing 1407 alone makes it pass. **More correct.** |
@@ -97,6 +108,31 @@ For three Québec City routes (s1-2, s1-4, s1-9), two or three buildings each mo
 single building reproduces the branch exactly, because the route passes all of them. For Ottawa
 s1-11 and Québec City s1-10, the one building reproduces the branch's verdict and closely
 matches its events, but not every field.
+
+## Fixed rule
+
+`77028cb7` changed four buildings compared with `4e2696f7`. Where a street ends inside or just short
+of a footprint, the rule now removes only the street's own band instead of a slot through the
+building, so each keeps one more part:
+
+| Map | Building | Parts left on `4e2696f7` (m²) | Parts left on `be7a36e7` (m²) |
+| --- | --- | --- | --- |
+| Victoria | 450 | 4,159.7 | 4,159.7 and 104.5 |
+| Ottawa | 266 | 50.3 | 50.3 and 15.8 |
+| Québec City | 174 | 2,522.6 and 406.9 | 2,522.6, 406.9 and 39.1 |
+| Halifax | 976 | 2,072.8 | 2,072.8 and 266.4 |
+
+Both commits were run side by side on one sandbox (`4e2696f7` only for the tapes with unmatched drives):
+
+| Check | `4e2696f7` → `be7a36e7` |
+| --- | --- |
+| All 57 tapes, `--check replay` | 633 of 901 drives matched on `be7a36e7`, the same drives as at base and in the first run |
+| The 13 tapes with unmatched drives (363 drives, 268 unmatched) | 363 of 363 results identical |
+| Rules arena, `--set all` | 62 of 62 passed on both, 62 identical |
+| Rules city suite, nine maps | 108 of 108 routes identical, so the 12 routes changed from base are the same |
+
+The `4e2696f7` reruns reproduced the first measurement's numbers. No result depends on the parts
+the fix keeps.
 
 ## Verdict
 
