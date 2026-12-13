@@ -47,7 +47,10 @@ Each such footprint is replaced by its parts beyond the curb lines:
 - A part under 15 m² (the pipeline's smallest footprint) or under 1.5 m thick is
   left out.
 - Where the curb lines would also cut away building beyond the segment's ends
-  that no other street covers, only the street's own band is removed. A street
+  that no other street covers, only the street's own band is removed. The
+  cover counted is the most that any one other street covers, because bands
+  overlap (a two-way street's two directions, the segments either side of a
+  bend) and adding them up counts the shared area twice. A street
   that ends inside a building leaves a notch, and the building beyond its end
   stays whole. The first version cut along the curb lines without that limit; the
   [review](#review) found the extra cut, which removed 267 m² of Halifax
@@ -75,7 +78,7 @@ the stretch is on a bridge. [As stored](as-stored.json) and [after the rule](cle
 
 | Map | Buildings | On asphalt | Into a travel lane | Deepest (building, street) | Changed by the rule (cut, split, left out) | Area kept |
 | --- | ---: | ---: | ---: | --- | --- | ---: |
-| Kitsilano | 2,062 | 3 | 1 | 10.60 m, 186, Redbud Lane (tunnel under a 9-storey building) | 5 (4, 1, 0) | 89.7% |
+| Kitsilano | 2,062 | 3 | 1 | 10.60 m, 186, Redbud Lane (tunnel under a 9-storey building) | 5 (4, 1, 0) | 92.4% |
 | Mount Pleasant | 1,427 | 0 | 0 | none | 0 | — |
 | Victoria | 836 | 7 | 3 | 2.76 m, 450, Fisgard Street | 12 (10, 1, 1) | 98.8% |
 | Toronto | 1,892 | 4 | 3 | 3.00 m, 1626, an unnamed street | 4 (4, 0, 0) | 98.9% |
@@ -90,7 +93,7 @@ the stretch is on a bridge. [As stored](as-stored.json) and [after the rule](cle
 
 In total, 232 buildings reached the asphalt and 65 reached a travel lane. The rule
 changed 293 of them, including those that reached only the gutter or curb. It
-left out four and split six, and removed 5,450 m² in all. Area kept is for the changed buildings only. After
+left out four and split six, and removed 5,316 m² in all. Area kept is for the changed buildings only. After
 the rule, every map has no building on the asphalt.
 
 To find the cause, each intruding building was matched to the OpenStreetMap
@@ -136,10 +139,13 @@ Every field except timings matches the committed runs. No committed fixture or r
 `scripts/test_replay.mjs` pass.
 
 [Blast radius on the other maps](blast-radius.md) replays all 57 published tapes and runs the
-Rules arena on the base commit and the rule as shipped (`be7a36e7`): nothing moves. On five other
+Rules arena on the base commit and on `be7a36e7`: nothing moves. On five other
 maps, the Rules city suite does change, mostly for the better. Victoria s1-12 no longer hits the
 shelter, and Québec City s1-10 no longer starts inside a building. The fix from the review
 (below) gives the same result as the first version in every replay, arena drive and city route.
+The rule as shipped (`5dd65104`) also keeps a 134 m² part of Kitsilano building 186. The
+benchmark above, every tape and the Rules arena give the same results on it
+([Largest-band rule](blast-radius.md#largest-band-rule)).
 
 ## Review
 

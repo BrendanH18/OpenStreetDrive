@@ -24,7 +24,7 @@
     "split": 1,
     "left_out": [],
     "area_before_m2": 4963.7,
-    "area_after_m2": 4454.2,
+    "area_after_m2": 4588.7,
     "buildings": [
      {
       "index": 160,
@@ -59,7 +59,8 @@
       "area": 1866.82,
       "parts": [
        727.21,
-       698.66
+       698.66,
+       134.49
       ]
      }
     ]

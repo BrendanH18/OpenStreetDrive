@@ -2,7 +2,8 @@
  "base_commit": "b3546c24ae12dc13f34a5f431b467c1cb6e6350d",
  "branch_commit": "be7a36e7",
  "first_run_commit": "4e2696f7",
- "note": "The first run measured 4e2696f7. The branch values are be7a36e7 (fixed rule, 77028cb7), which matched a fresh 4e2696f7 run in every replay, arena drive and city route (fixed_rule_recheck). Attribution was done on 4e2696f7 and holds: none of the four buildings the fix reshaped is in it.",
+ "shipped_commit": "5dd65104",
+ "note": "The first run measured 4e2696f7. The branch values are be7a36e7 (fixed rule, 77028cb7), which matched a fresh 4e2696f7 run in every replay, arena drive and city route (fixed_rule_recheck). Attribution was done on 4e2696f7 and holds: none of the four buildings the fix reshaped is in it. The rule as shipped is 5dd65104 (largest single band's cover), which changes only Kitsilano building 186 and matched its parent a098b261 in the Kitsilano benchmark, every replay and the Rules arena (largest_band_recheck).",
  "engine": "node v22.23.2 on Boat xlarge (all runs)",
  "replay": {
   "command": "scripts/arena_node.mjs|bench_node.mjs --replay TAPE [--shard i/4] --check replay --json",
@@ -1949,6 +1950,474 @@
       "at_fault": 0,
       "deadlocks": 170
      }
+    }
+   }
+  }
+ },
+ "largest_band_recheck": {
+  "commit": "5dd65104",
+  "compared_with": "a098b261 (its parent), on the same Boat xlarge sandbox (node v22.23.2)",
+  "rule_change": "5dd65104: the cover counted beyond a segment end is the largest single other band's overlap instead of the sum, which counted overlapping bands (a two-way street's two directions, the segments either side of a bend) twice",
+  "area_removed_m2": {
+   "a098b261": 5450,
+   "5dd65104": 5316
+  },
+  "reshaped_buildings": [
+   {
+    "map": "kitsilano",
+    "index": 186,
+    "street": "Redbud Lane (tunnel under a 9-storey building)",
+    "parts_a098b261_m2": [
+     727.21,
+     698.66
+    ],
+    "parts_5dd65104_m2": [
+     727.21,
+     698.66,
+     134.49
+    ]
+   }
+  ],
+  "other_maps_cleared_identical": true,
+  "audit_intruding": {
+   "a098b261": 0,
+   "5dd65104": 0
+  },
+  "kitsilano_bench": {
+   "command": "scripts/bench_node.mjs --map kitsilano --features bare|city --weather dry --jobs 4 --require-count --check 1 --baseline newest (5dd65104)",
+   "legs": [
+    {
+     "features": "bare",
+     "passed": 12,
+     "routes": 12,
+     "baseline": "20261207-104613-rules",
+     "identical_to_baseline": 12
+    },
+    {
+     "features": "city",
+     "passed": 12,
+     "routes": 12,
+     "baseline": "20261207-105434-rules",
+     "identical_to_baseline": 12
+    }
+   ]
+  },
+  "rules_arena": {
+   "command": "scripts/arena_node.mjs --brain rules --set all (8 shards)",
+   "drives": 62,
+   "kitsilano_drives": 20,
+   "passed_a098b261": 62,
+   "passed_5dd65104": 62,
+   "identical": 62
+  },
+  "replay": {
+   "command": "scripts/arena_node.mjs|bench_node.mjs --replay TAPE [--shard i/4] --check replay --json",
+   "tapes": 57,
+   "drives": 901,
+   "kitsilano_drives": 347,
+   "matched_a098b261": 633,
+   "matched_5dd65104": 633,
+   "same_drives_matched": true,
+   "identical": 901,
+   "by_tape": {
+    "jev-arena-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-arena-2026-11-11": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 45,
+     "matched_5dd65104": 45,
+     "identical": 62
+    },
+    "jev-open-1-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-open-2-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-open-3-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "jev-open-2026-11-20": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 50,
+     "matched_5dd65104": 50,
+     "identical": 62
+    },
+    "20261203-233248-jev": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261121-075524-jev": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261211-082717-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082730-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082810-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082830-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082937-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083339-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083412-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083706-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083952-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-082741-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083159-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083343-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083015-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083411-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-083909-jev": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "jev-compound-open-1-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "jev-compound-open-2-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "jev-compound-open-3-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "claude-haiku-arena-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-arena-2026-11-20": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 62
+    },
+    "claude-haiku-open-1-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-open-2-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-open-3-2026-12-07": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 62,
+     "matched_5dd65104": 62,
+     "identical": 62
+    },
+    "claude-haiku-open-2026-11-20": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 62
+    },
+    "20261204-002204-llmclaudehaiku55": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261121-092730-llmclaudehaiku55": {
+     "drives": 12,
+     "kitsilano_drives": 12,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 12
+    },
+    "20261211-085914-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-090709-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-090905-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-091049-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-091645-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-094404-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-095155-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-095307-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-101252-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-085942-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-093303-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-094807-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-093017-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-100228-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "20261211-102408-llmclaudehaiku55": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 1,
+     "matched_5dd65104": 1,
+     "identical": 1
+    },
+    "claude-haiku-compound-open-1-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "claude-haiku-compound-open-2-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "claude-haiku-compound-open-3-2026-12-11": {
+     "drives": 2,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 2,
+     "matched_5dd65104": 2,
+     "identical": 2
+    },
+    "deepseek-arena-2026-11-11": {
+     "drives": 62,
+     "kitsilano_drives": 20,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 62
+    },
+    "deepseek-door-zone-2026-11-11": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 1
+    },
+    "luna-door-zone-2026-11-11": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 1
+    },
+    "liquid-d1-door-zone-2026-11-11": {
+     "drives": 1,
+     "kitsilano_drives": 1,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 1
+    },
+    "granite-local-2026-11-11": {
+     "drives": 2,
+     "kitsilano_drives": 0,
+     "matched_a098b261": 0,
+     "matched_5dd65104": 0,
+     "identical": 2
     }
    }
   }
