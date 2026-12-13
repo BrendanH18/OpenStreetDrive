@@ -6,6 +6,10 @@
 import { load, names } from "./drive_lab_maps.mjs";
 
 const ids = process.argv.slice(2);
+if (ids.includes("--help") || ids.includes("-h")) {
+  console.log("Usage: node scripts/building_clearance_node.mjs [MAP_ID ...]   (default: every bundled map)");
+  process.exit(0);
+}
 const out = {};
 for (const id of ids.length ? ids : Object.keys(names)) {
   const map = load(id);

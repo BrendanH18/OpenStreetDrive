@@ -45,19 +45,22 @@ function makeWorld(buildings = [rect(10, -8, 11, 8)]) {
     parking: [0, 0],
     name: "Test Street",
   };
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-60, -60, 60, 60],
-    edges: [edge],
-    lanes: [{ edge: "e", idx: 0, pts: edge.pts }],
-    nodes: [
-      { id: "a", x: -50, y: 0 },
-      { id: "b", x: 50, y: 0 },
-    ],
-    intersections: [],
-    stops: [],
-    buildings: buildings.map((pts) => ({ pts, h: 8 })),
-  });
+  const map = new MapData(
+    {
+      bbox: [0, 0, 1, 1],
+      extent: [-60, -60, 60, 60],
+      edges: [edge],
+      lanes: [{ edge: "e", idx: 0, pts: edge.pts }],
+      nodes: [
+        { id: "a", x: -50, y: 0 },
+        { id: "b", x: 50, y: 0 },
+      ],
+      intersections: [],
+      stops: [],
+      buildings: buildings.map((pts) => ({ pts, h: 8 })),
+    },
+    { clearBuildings: false }, // (the wall stands across the street on purpose)
+  );
   return new World(map, { seed: 42, parked: 0, pedestrians: 0 });
 }
 function tick(world, dt = 1 / 60, input = {}) {

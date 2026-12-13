@@ -76,30 +76,33 @@ function junction({ arms = { w: 180, e: 0, n: 90, s: -90 }, buildings = [] } = {
     });
     lanes.push({ edge: id, idx: 0, pts: pts.map(([x, y]) => [x + rx * HALF, y + ry * HALF]) });
   }
-  const map = new MapData({
-    bbox: [0, 0, 1, 1],
-    extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
-    edges,
-    lanes,
-    nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
-    intersections: [
-      {
-        id: "sig",
-        x: 0,
-        y: 0,
-        offset_s: 0,
-        vertices: ["c"],
-        approaches: Object.entries(arms).map(([a, deg]) => ({
-          edge: `${a}_in`,
-          group: groups[a],
-          s_line: LINE,
-          heading_deg: deg > 0 ? deg - 180 : deg + 180,
-        })),
-      },
-    ],
-    stops: [],
-    buildings,
-  });
+  const map = new MapData(
+    {
+      bbox: [0, 0, 1, 1],
+      extent: [-ARM - 20, -ARM - 20, ARM + 20, ARM + 20],
+      edges,
+      lanes,
+      nodes: Object.entries(ends).map(([id, [x, y]]) => ({ id, x, y })),
+      intersections: [
+        {
+          id: "sig",
+          x: 0,
+          y: 0,
+          offset_s: 0,
+          vertices: ["c"],
+          approaches: Object.entries(arms).map(([a, deg]) => ({
+            edge: `${a}_in`,
+            group: groups[a],
+            s_line: LINE,
+            heading_deg: deg > 0 ? deg - 180 : deg + 180,
+          })),
+        },
+      ],
+      stops: [],
+      buildings,
+    },
+    { clearBuildings: false }, // (a building at the curb hides a street on purpose)
+  );
   const routeData = (exit, dir) => {
     const polyline = resample(joinLanes(map.lane("w_in", 0).pts, map.lane(exit, 0).pts));
     return {

@@ -238,11 +238,13 @@ export function joinLanes(before, after, { radius = 6, blend = 4, turn = null } 
 }
 
 export class MapData {
-  constructor(source) {
+  // `clearBuildings: false` keeps the footprints as given, for synthetic scenes that put a building on
+  // the road on purpose (a wall to drive into, a corner hiding a street)
+  constructor(source, { clearBuildings = true } = {}) {
     requireMapGraph(source);
     // mapped buildings cut back to the curb where they reach onto a street (map/building-clearance.js):
     // everything that reads `map.pack.buildings` sees the same footprints
-    const { pack, cleared } = withClearBuildings(source);
+    const { pack, cleared } = clearBuildings ? withClearBuildings(source) : { pack: source, cleared: [] };
     this.pack = pack;
     this.clearedBuildings = cleared;
     // the pack as it was served, which recordings fingerprint (brain/recording.js mapFingerprint)
