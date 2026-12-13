@@ -5,8 +5,10 @@
 The clearance rule changes 293 buildings on 10 of the 12 maps. The first check covered only the
 Kitsilano benchmark. This page measures the rest: every published tape, the Rules challenges and
 road tests, and the Rules city suite on the nine other maps the rule changes. The numbers describe
-the rule as shipped (`be7a36e7`, "the branch" below) against the base commit (`b3546c24`, main).
-Every run used Node 22.23.2 on Boat xlarge sandboxes.
+`be7a36e7` ("the branch" below) against the base commit (`b3546c24`, main). The rule as shipped is
+`5dd65104`, which changes one more Kitsilano building and was measured against its parent
+`a098b261`: nothing moved ([Largest-band rule](#largest-band-rule)). Every run used Node 22.23.2
+on Boat xlarge sandboxes.
 
 The first measurement ran on `4e2696f7`. After it, `77028cb7` stopped the cut from running past a
 street segment's ends, which reshaped four buildings (Victoria 450, Ottawa 266, Québec City 174 and
@@ -133,6 +135,31 @@ Both commits were run side by side on one sandbox (`4e2696f7` only for the tapes
 
 The `4e2696f7` reruns reproduced the first measurement's numbers. No result depends on the parts
 the fix keeps.
+
+## Largest-band rule
+
+Where the curb lines would cut away building beyond a segment's end, the rule checks how much of
+that building other streets' bands cover. Up to `a098b261` it added up the cover of every other
+band. Bands overlap, though (a two-way street's two directions, the segments either side of a
+bend), so the sum counted shared area twice. `5dd65104` counts only the largest single band's
+cover. On every bundled map this changes one building:
+
+| Map | Building | Parts left on `a098b261` (m²) | Parts left on `5dd65104` (m²) |
+| --- | --- | --- | --- |
+| Kitsilano | 186, Redbud Lane (a lane under a 9-storey building) | 727.2 and 698.7 | 727.2, 698.7 and 134.5 |
+
+The rule now removes 5,316 m² in all instead of 5,450 m². Every other map's cleared buildings are
+identical, so only Kitsilano results could move. Both commits ran side by side on one sandbox
+(the benchmark on `5dd65104` only, against the committed runs):
+
+| Check | `a098b261` → `5dd65104` |
+| --- | --- |
+| Kitsilano benchmark, bare and city, `--check 1 --baseline newest` | 12 of 12 passed in each suite, all 24 routes identical to `20261207-104613-rules` and `20261207-105434-rules` |
+| Rules arena, `--set all` | 62 of 62 passed on both, 62 identical (20 on Kitsilano) |
+| All 57 tapes, `--check replay` | 633 of 901 drives matched on both, the same drives; 901 of 901 results identical (347 on Kitsilano) |
+| Audit, `--cleared` | No building on the asphalt on any map, on both |
+
+Nothing moved, so the part of building 186 the rule now keeps affects no drive.
 
 ## Verdict
 
