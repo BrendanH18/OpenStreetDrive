@@ -39,6 +39,12 @@ RECORDINGS_DIR = DATA_DIR / "recordings"
 LLM_ENDPOINTS_PATH = DATA_DIR / "llm-endpoints.json"
 DECISION_ENDPOINTS_PATH = DATA_DIR / "decision-endpoints.json"
 ENV_PATH = PROJECT_ROOT / ".env"
+# The viewer check (/viewer-check) plays the graphics overhaul's motion clips from their documentation
+# folder and reads the key only after the answers are in. The local server and the demo build serve
+# these files at assets/viewer-check/ instead of keeping a second copy under static/.
+VIEWER_CHECK_DIR = PROJECT_ROOT / "docs" / "validation" / "graphics-2026-12-12" / "recognition"
+VIEWER_CHECK_FILES = (*(f"{letter}.mp4" for letter in "ABCDEFGH"), "key.json")
+VIEWER_CHECK_URL = "assets/viewer-check/"
 
 KEY_ENV = "TYPESAFE_API_KEY"
 BASE_URL_ENV = "TYPESAFE_BASE_URL"

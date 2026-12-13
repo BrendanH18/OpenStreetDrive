@@ -4,6 +4,13 @@ Watch the eight clips in order, once at normal speed with the controls hidden.
 Each lasts 3½ seconds. You will see four moments twice. The clips show no driving
 prompts or driver decisions. Nothing is recorded automatically.
 
+**Take it in the browser.** The [viewer check](http://localhost:8322/viewer-check) in the local
+app, or [`viewer-check.html`](https://brendanh18.github.io/OpenStreetDrive/viewer-check.html) in the
+public demo, plays the clips in this order with the controls hidden and keeps your answers in the
+browser. When you submit, it gives you a file to send back. It shows the recorded events only after
+that. The worksheet below is the same check on paper.
+[Running the check and tabulating answers](../../../reference/graphics.md#viewer-check)
+
 For each clip, write down which road users moved, which waited and where the next
 conflict might be. If you notice a light change, give its colour, the vehicle it
 belongs to and the time in the clip. Write “unclear” wherever you had to guess.

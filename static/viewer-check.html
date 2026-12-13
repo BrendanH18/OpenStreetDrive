@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Viewer check · OpenStreetDrive</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/arena.css"><link rel="stylesheet" href="/css/viewer-check.css">
+  <link rel="stylesheet" href="/css/a11y.css">
+</head>
+<body class="arena viewer-check">
+  <a id="skip-viewer-check" class="skip-link" href="#vc-heading">Skip to the viewer check</a>
+  <main aria-busy="true">
+    <header><a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="">OpenStreetDrive</a><nav aria-label="Site"><a href="/results">Results</a><a href="https://github.com/BrendanH18/OpenStreetDrive/blob/main/docs/validation/graphics-2026-12-12/recognition/README.md" target="_blank" rel="noopener">About this check ↗</a></nav></header>
+    <h1 id="vc-heading" tabindex="-1">What changed ahead?</h1>
+    <p class="intro">Watch eight clips of a car driving through Kitsilano and say what you noticed. It takes about ten minutes. Your answers stay in this browser until you download them. Nothing is sent anywhere.</p>
+    <p id="vc-status" class="vc-status" role="status"></p>
+    <p id="vc-storage" class="vc-warning" hidden>This browser is not saving your progress. Keep the page open until you have downloaded your answers.</p>
+    <noscript><p class="vc-warning">The viewer check needs JavaScript to play the clips and keep your answers.</p></noscript>
+
+    <section id="vc-intro" class="vc-step panel" aria-labelledby="vc-intro-heading">
+      <h2 id="vc-intro-heading" tabindex="-1">Before you start</h2>
+      <ol class="vc-instructions">
+        <li>Watch the eight clips in order, once at normal speed with the controls hidden. Each lasts 3½ seconds. You will see four moments twice. The clips show no driving prompts or driver decisions.</li>
+        <li>For each clip, write down which road users moved, which waited and where the next conflict might be. If you notice a light change, give its colour, the vehicle it belongs to and the time in the clip. Mark a field “unclear” wherever you had to guess.</li>
+        <li>After the first pass, match the two clips of each moment. Play each pair again. Say which version, if either, made the event easier to recognise, and give the first visual detail that helped.</li>
+      </ol>
+      <p id="vc-codec" class="vc-warning" hidden>This browser reports that it cannot play H.264 video, so the clips may not play. Try Safari, Chrome, Edge or Firefox on another device if they stay blank.</p>
+      <p id="vc-motion" class="vc-note" hidden>Your device asks for reduced motion. The clips show moving traffic and play only when you press Play.</p>
+      <fieldset class="vc-env">
+        <legend>Your device</legend>
+        <p class="vc-hint">Filled in from this browser. Correct anything that is wrong.</p>
+        <div class="vc-env-fields">
+          <div class="vc-field"><label for="vc-device">Device</label><input id="vc-device" type="text" maxlength="200" autocomplete="off"></div>
+          <div class="vc-field"><label for="vc-browser">Browser</label><input id="vc-browser" type="text" maxlength="200" autocomplete="off"></div>
+          <div class="vc-field"><label for="vc-screen">Screen size</label><input id="vc-screen" type="text" maxlength="200" autocomplete="off"></div>
+        </div>
+      </fieldset>
+      <div class="vc-nav"><button id="vc-start" type="button" class="toggle vc-primary">Start the first viewing</button></div>
+    </section>
+
+    <section id="vc-viewing" class="vc-step panel" aria-labelledby="vc-clip-heading" hidden>
+      <div class="vc-step-head">
+        <h2 id="vc-clip-heading" tabindex="-1">Clip A</h2>
+        <p id="vc-progress" class="vc-progress">Clip 1 of 8</p>
+      </div>
+      <progress id="vc-progress-bar" max="8" value="0" aria-labelledby="vc-progress"></progress>
+      <div class="vc-stage">
+        <video id="vc-video" muted playsinline preload="auto" disablepictureinpicture disableremoteplayback controlslist="nodownload noplaybackrate nofullscreen" aria-label="The clip" hidden></video>
+        <div id="vc-cover" class="vc-cover">
+          <button id="vc-play" type="button" class="toggle vc-primary" disabled>Play clip A</button>
+          <p id="vc-video-note" class="vc-hint">Plays once at normal speed: 3½ seconds, no sound, no controls.</p>
+        </div>
+      </div>
+      <form id="vc-answers" class="vc-answers" aria-label="Your answers for this clip" hidden></form>
+      <div class="vc-nav">
+        <button id="vc-prev" type="button" class="toggle">Previous clip</button>
+        <button id="vc-next" type="button" class="toggle vc-primary" disabled>Next clip</button>
+      </div>
+    </section>
+
+    <section id="vc-pairing" class="vc-step panel" aria-labelledby="vc-pairing-heading" hidden>
+      <h2 id="vc-pairing-heading" tabindex="-1">Match the pairs</h2>
+      <p class="vc-hint">Each of the four moments appears in two clips. Choose the two clips of each moment. The order of the moments does not matter.</p>
+      <div id="vc-pairs" class="vc-pairs"></div>
+      <ul id="vc-pair-problems" class="vc-problems" hidden></ul>
+      <p id="vc-compare-intro" class="vc-hint" hidden>Play each pair again. The clips now have controls, so you can pause and step through them.</p>
+      <div id="vc-compare"></div>
+      <div class="vc-field">
+        <label for="vc-notes">Anything else you noticed (optional)</label>
+        <textarea id="vc-notes" rows="3" maxlength="2000"></textarea>
+      </div>
+      <div class="vc-nav">
+        <button id="vc-back-to-clips" type="button" class="toggle">Back to the clips</button>
+        <button id="vc-review" type="button" class="toggle vc-primary">Check and submit</button>
+      </div>
+    </section>
+
+    <section id="vc-submit" class="vc-step panel" aria-labelledby="vc-submit-heading" hidden>
+      <h2 id="vc-submit-heading" tabindex="-1">Check and submit</h2>
+      <ul id="vc-checklist" class="vc-checklist"></ul>
+      <p class="vc-hint">After you submit, the answers are locked and the page can show what was recorded in each clip.</p>
+      <div class="vc-nav">
+        <button id="vc-back-to-pairs" type="button" class="toggle">Back to the pairs</button>
+        <button id="vc-submit-answers" type="button" class="toggle vc-primary">Submit answers</button>
+      </div>
+    </section>
+
+    <section id="vc-done" class="vc-step panel" aria-labelledby="vc-done-heading" hidden>
+      <h2 id="vc-done-heading" tabindex="-1">Thank you</h2>
+      <p>Submitted <span id="vc-submitted-at"></span>. Nothing has been sent. Download the file, or copy the answers, and send them to the person who asked you to take part.</p>
+      <div class="vc-actions">
+        <button id="vc-download" type="button" class="toggle vc-primary">Download answers (JSON)</button>
+        <button id="vc-copy" type="button" class="toggle">Copy answers</button>
+        <span id="vc-copy-status" class="vc-hint" aria-live="polite"></span>
+      </div>
+      <div id="vc-copy-fallback" class="vc-field" hidden>
+        <label for="vc-copy-text">Your answers as JSON</label>
+        <textarea id="vc-copy-text" rows="8" readonly hidden></textarea>
+      </div>
+      <div class="vc-actions">
+        <button id="vc-reveal" type="button" class="toggle">Show the recorded events</button>
+      </div>
+      <div id="vc-key" class="vc-key" hidden></div>
+      <div class="vc-actions vc-restart">
+        <button id="vc-restart" type="button" class="toggle">Start a new response</button>
+      </div>
+    </section>
+
+    <footer class="vc-footer">Rendered from OpenStreetMap data. Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</footer>
+  </main>
+  <script type="module" src="/js/ui/viewer-check.js"></script>
+</body></html>

@@ -250,7 +250,8 @@ and resumes moving from there. No spring history was added to the recording.
 ### Checking what a viewer can see
 
 The [eight short clips](recognition/README.md) show four moments in shuffled order.
-Give viewers the clip list so they can watch without the answers on this page.
+Send viewers the [viewer check](../../reference/graphics.md#viewer-check) page, or the clip list,
+so they can watch without the answers on this page.
 Each moment has one recording from the original version and one from the new version,
 with no HUD, route or driver explanations. The [key](recognition/key.json) includes
 speeds, brake lamp levels, road user positions and hashes for the videos.

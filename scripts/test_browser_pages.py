@@ -2,7 +2,8 @@
 
 uv run --with playwright python scripts/test_browser_pages.py --url http://127.0.0.1:8322
 Runs the /tests page (simulation, HUD and explorer assertions), the WebGL renderer assertions from
-the simulator page, and a layout check that the pilot controls fit the HUD panel. Requires
+the simulator page, a layout check that the pilot controls fit the HUD panel, and the viewer check
+page on desktop and phone (scripts/browser_viewer_check.py). Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
 --group runs one part, so CI can run them side by side (each takes about 5 minutes there):
@@ -31,6 +32,7 @@ from playwright.sync_api import sync_playwright
 from browser_driving_view import check_bus_view, check_drive_picker, check_drive_replay, check_drive_timing
 from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
+from browser_viewer_check import check_viewer_check
 
 # Software WebGL (SwiftShader) is slow; the first simulator frame can take a while on CI runners.
 TIMEOUT_MS = 240_000
@@ -1404,6 +1406,8 @@ def check_public_demo(browser):
                 }
             )
             page.close()
+            # (the viewer check's page loads its clips from the demo and nothing else)
+            results += check_viewer_check(browser, base + "viewer-check.html", full=False)
         finally:
             server.shutdown()
             server.server_close()
@@ -2041,6 +2045,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page = open_page(None)
             check_explorer_route_plans(page, url)
             page.close()
+            ok &= report("viewer check", check_viewer_check(browser, url.rstrip("/") + "/viewer-check"))
             page = open_page(None)
             ok &= check_published_replay(page, url.rstrip("/") + "/results")
             page.goto(url.rstrip("/") + "/tests")
