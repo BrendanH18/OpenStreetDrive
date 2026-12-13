@@ -147,6 +147,39 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
   return mat;
 }
 
+// A 1.2 km cell often wraps around the edge of the surveyed neighbourhood.
+// Its sphere can touch all three shadow cameras with no building in any of
+// them. Bound the occupied parts separately, but keep a single draw per cell.
+const PATCH = CHUNK / 4;
+const worldBox = new THREE.Box3();
+class SceneryCell extends THREE.InstancedMesh {
+  computeBoundingBox() {
+    const patches = new Map();
+    const matrix = new THREE.Matrix4();
+    const box = new THREE.Box3();
+    if (!this.geometry.boundingBox) this.geometry.computeBoundingBox();
+    for (let i = 0; i < this.count; i++) {
+      this.getMatrixAt(i, matrix);
+      const x = Math.floor(matrix.elements[12] / PATCH);
+      const z = Math.floor(matrix.elements[14] / PATCH);
+      const key = `${x},${z}`;
+      if (!patches.has(key)) patches.set(key, new THREE.Box3());
+      patches.get(key).union(box.copy(this.geometry.boundingBox).applyMatrix4(matrix));
+    }
+    this.patches = [...patches.values()];
+    this.boundingBox = new THREE.Box3();
+    for (const patch of this.patches) this.boundingBox.union(patch);
+  }
+
+  intersectsFrustum(frustum) {
+    if (!super.intersectsFrustum(frustum)) return false;
+    for (const patch of this.patches) {
+      if (frustum.intersectsBox(worldBox.copy(patch).applyMatrix4(this.matrixWorld))) return true;
+    }
+    return false;
+  }
+}
+
 function instanced(group, geo, mat, items, { shadow = false, name = "" } = {}) {
   // chunked so the camera can skip what is behind it
   if (!items.length) return;
@@ -166,7 +199,7 @@ function instanced(group, geo, mat, items, { shadow = false, name = "" } = {}) {
     // Facade boxes carry their window pattern per instance, so each chunk's boxes get their own
     // copy of the (tiny) box geometry to hold those attributes.
     const facades = list[0].facade !== undefined;
-    const mesh = new THREE.InstancedMesh(facades ? geo.clone() : geo, mat, list.length);
+    const mesh = new SceneryCell(facades ? geo.clone() : geo, mat, list.length);
     if (facades) {
       for (const [k, name] of ["facadeA", "facadeB", "facadeC"].entries()) {
         const data = new Float32Array(list.length * 4);

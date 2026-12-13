@@ -154,6 +154,36 @@ for (const o of once.children.filter((obj) => obj.isInstancedMesh)) {
 assert.equal(crownFaces.get("Surrounding trees"), 80);
 assert.equal(crownFaces.get("Distant trees"), 20);
 
+// The near shadow camera sits over the gap in the backdrop. Large spheres
+// overlap it, but no building or roof should reach the renderer here.
+const casters = once.children.filter((o) => o.isInstancedMesh && o.castShadow);
+const light = new THREE.OrthographicCamera(-18, 18, 18, -18, 1, 800);
+light.up.set(0, 0, -1);
+function shadowAt(x, z) {
+  light.position.set(x, 400, z);
+  light.lookAt(x, 0, z);
+  light.updateMatrixWorld();
+  return new THREE.Frustum().setFromProjectionMatrix(
+    m.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse),
+  );
+}
+const central = shadowAt(0, 0);
+assert.ok(
+  casters.some((o) => central.intersectsObject(o)),
+  "exercise the large overlapping bounds",
+);
+assert.ok(
+  casters.every((o) => !o.intersectsFrustum(central)),
+  "no shadows on the empty centre",
+);
+// A jump to the map edge must pick the casters back up, including their overhang.
+for (const o of casters) {
+  for (const i of [0, o.count - 1]) {
+    extent.copy(o.geometry.boundingBox).applyMatrix4(o.getMatrixAt(i, m));
+    assert.ok(o.intersectsFrustum(shadowAt(extent.max.x + 17.9, extent.max.z)), o.name);
+  }
+}
+
 // 9. Purple-leaf plums keep their colour among the green street trees.
 const fixture = {};
 const placements = sceneryFor(fixture);

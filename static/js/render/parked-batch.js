@@ -1,5 +1,5 @@
 // Parked cars through BatchedMesh (see batching.js): one multi-draw per material for every parked
-// car in a 2 km cell, whatever its body style. Detail uses the car's projected size.
+// car in a cell, whatever its body style. Detail uses the car's projected size.
 // At a 900 px chase view the ranges below are in metres. Photo mode keeps the
 // nearest level until the silhouette switch. A car's four wheels never
 // move once parked, so they are one instance per car (a wheel set per style) rather than four.

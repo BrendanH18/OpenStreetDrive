@@ -150,10 +150,9 @@ export class BatchBuilder {
 // Builders keyed by material and a coarse ground cell. A cell keeps the per-instance culling work
 // to the batches the camera can see (the renderer culls a whole batch by its bounds first), while
 // one cell still covers several of the old instanced chunks. Every instance is culled on its own
-// either way, so a wider cell costs no extra drawing, only the culling of a few more instances: at
-// 2 km a neighbourhood map's trees or parked cars fall in one to four cells instead of four to nine,
-// and each material costs that many draws a pass.
-export const BATCH_CELL_M = 2000;
+// either way. Centre the grid on the map origin. The 4 km span also covers most streets that
+// continue past the survey, so short extensions don't duplicate every car and tree shape.
+export const BATCH_CELL_M = 4000;
 export class BatchCells {
   constructor(cell = BATCH_CELL_M) {
     this.cell = cell;
@@ -162,7 +161,7 @@ export class BatchCells {
 
   // x, z in Three's ground plane.
   at(key, material, x, z, options) {
-    const id = `${key}|${Math.floor(x / this.cell)},${Math.floor(z / this.cell)}`;
+    const id = `${key}|${Math.round(x / this.cell)},${Math.round(z / this.cell)}`;
     let builder = this.builders.get(id);
     if (!builder) {
       builder = new BatchBuilder(material, options);

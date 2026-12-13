@@ -81,11 +81,16 @@ assert.equal(batch.getMatrixAt(0, new THREE.Matrix4()).elements[12], 5);
 assert.equal(batch.userData.geometryIds.size, 2);
 assert.equal(new BatchBuilder(material).build(), null);
 
-// BatchCells: one builder per key and cell.
+// The neighbourhood straddles both axes. A cell centred at the origin can draw all four
+// quadrants together, but still splits larger maps for coarse camera culling.
 const cells = new BatchCells(100);
-assert.equal(cells.at("k", material, 10, 10) === cells.at("k", material, 90, 50), true);
-assert.equal(cells.at("k", material, 10, 10) === cells.at("k", material, 110, 10), false);
-assert.equal(cells.at("k", material, 10, 10) === cells.at("j", material, 10, 10), false);
+const centre = cells.at("k", material, 0, 0);
+for (const x of [-49, 49]) {
+  for (const z of [-49, 49]) assert.equal(cells.at("k", material, x, z) === centre, true);
+}
+assert.equal(cells.at("k", material, 50, 0) === centre, false);
+assert.equal(cells.at("k", material, 0, -51) === centre, false);
+assert.equal(cells.at("j", material, 0, 0) === centre, false);
 
 // BatchLOD: levels with hysteresis, photo mode, hiding.
 const lodBuilder = new BatchBuilder(material);
@@ -179,8 +184,7 @@ assert.deepEqual(
   worldPositions(chunked),
   "every trunk, core, crown and conifer is placed alike",
 );
-// The 1,100 m by 640 m fixture spans a few 1 km cells: one batch per part and cell.
-assert.equal(batches.length <= 4 * 4 && batches.length >= 4, true);
+assert.equal(batches.length, 4, "trees on both sides of the map centre share one batch per part");
 assert.equal(new Set(batches.map((o) => o.name)).size, 4);
 const crownBatch = batches.find((o) => o.name === "Street trees crown");
 assert.equal(crownBatch.customDepthMaterial?.isMeshDepthMaterial, true, "leaves keep their swaying shadow caster");
