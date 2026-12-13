@@ -603,9 +603,9 @@ export function buildTrees(map) {
   return group;
 }
 
-// With multi-draw, every part of every tree in a 1 km cell is one draw per material, and each tree
-// switches between its detailed and distant shapes on its own (BatchLOD) instead of a whole 180 m
-// chunk at once. Placement, colour, scale and the switch's 10% hysteresis match the chunked trees.
+// With multi-draw, each material costs one draw per cell in the same grid as parked cars.
+// BatchLOD switches each tree individually. Placement, colour, scale and the switch's 10%
+// hysteresis match the chunked trees.
 export const TREE_DETAIL_M = [180, 200];
 function buildBatchedTrees(group, spots, { geometry, materials, distant, depth, forms }) {
   const cells = new BatchCells();

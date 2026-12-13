@@ -8,17 +8,18 @@ import { buildBusLanes } from "../js/render/bus-lanes.js";
 import { asphaltMaterial } from "../js/render/roads.js";
 import { reflection } from "../js/render/reflection.js";
 import { retireActor } from "../js/render/actor-resources.js";
-import { BEAM, nightLights } from "../js/render/night-lights.js";
+import { BEAM, beamCones, nightLights } from "../js/render/night-lights.js";
 import { LAYER, grassGeometry, groundLayer, setSkyUniforms, skyMaterial } from "../js/render/scene.js";
 import { atmosphereFor } from "../js/render/atmosphere.js";
 
 const SIZE = 64;
 
-// Draw a scene and return a reader of linear 8-bit pixels at normalized (0..1) screen positions.
-function shoot(renderer, scene, camera, width = SIZE, height = SIZE) {
-  const target = new THREE.WebGLRenderTarget(width, height);
+// Draw a scene and return a reader of linear pixels at normalized (0..1) screen positions.
+function shoot(renderer, scene, camera, width = SIZE, height = SIZE, type = THREE.UnsignedByteType) {
+  const target = new THREE.WebGLRenderTarget(width, height, { type });
   const previous = renderer.getRenderTarget();
-  const pixels = new Uint8Array(width * height * 4);
+  const Pixels = type === THREE.FloatType ? Float32Array : Uint8Array;
+  const pixels = new Pixels(width * height * 4);
   try {
     renderer.setRenderTarget(target);
     renderer.clear();
@@ -97,6 +98,37 @@ function checkNightLights(check, renderer) {
     restore();
     ground.geometry.dispose();
     material.dispose();
+  }
+}
+
+// At a partially covered pixel the interpolated values can extend past the
+// cone. Feed those values to the real fragment shader. An 8-bit target
+// would hide a NaN before the wet-road filter could spread it.
+function checkBeamEdges(check, renderer) {
+  if (!renderer.extensions.has("EXT_color_buffer_float")) return;
+  const cone = beamCones({ x: 0, y: 1, z: 0.5 });
+  cone.geometry.dispose();
+  cone.geometry = new THREE.PlaneGeometry(2, 2);
+  cone.visible = true;
+  cone.material.blending = THREE.NoBlending;
+  cone.material.uniforms.beamStrength.value = 1;
+  cone.material.vertexShader = `
+    varying float vFacing, vAlong, vHeight;
+    void main() {
+      vFacing = 0.24 + 0.5 * position.x;
+      vAlong = 0.76 + 0.5 * position.y;
+      vHeight = 1.0;
+      gl_Position = vec4(position, 1.0);
+    }`;
+  try {
+    const read = shoot(renderer, new THREE.Scene().add(cone), topDown(1), 2, 2, THREE.FloatType);
+    check(
+      "a headlight cone fades to finite black at the side and far edges of a wet reflection",
+      level(read(0.75, 0.25)) > 0 && level(read(0.25, 0.25)) === 0 && level(read(0.75, 0.75)) === 0,
+    );
+  } finally {
+    cone.geometry.dispose();
+    cone.material.dispose();
   }
 }
 
@@ -557,6 +589,7 @@ export function runRenderLightTests(check, renderer) {
     /* drain earlier errors */
   }
   checkNightLights(check, renderer);
+  checkBeamEdges(check, renderer);
   checkCascades(check, renderer);
   checkSky(check, renderer);
   checkHoodPavement(check, renderer);
