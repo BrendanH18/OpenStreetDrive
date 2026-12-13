@@ -19,6 +19,9 @@ records the draw calls and triangles in dry weather and rain on Low and High.
 The Kitsilano start profile still averages 254.75 draws on dry High, with a peak
 under 300 in each branch. Draw calls in the reviewed views held or fell, apart from
 Victoria's Johnson Street, where the harbour water under the bridge adds 7 on dry High.
+With all six merged, the Kitsilano start profile (8 frames, compared with `b3546c24`)
+keeps the same average draws on Low and High in dry weather and rain, uses 4.0% fewer
+triangles (3.7% fewer on High in rain) and 9.5 MB less GPU memory.
 
 ## Still open
 
