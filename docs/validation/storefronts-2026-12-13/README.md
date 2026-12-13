@@ -25,21 +25,29 @@ the other rendering changes. These are single frames after a camera cut with
 all three shadow cascades refreshed. Memory estimates include geometry, textures,
 render targets and shadows.
 
-| Street | Draw calls before → after | Triangles before → after | Extra memory |
-| --- | ---: | ---: | ---: |
-| West Broadway | 181 → 189 | 814,426 → 845,246 | 3.3 MiB |
-| Spadina Avenue | 236 → 236 | 1,411,957 → 1,410,827 | 1.4 MiB |
-| 11 Avenue SW | 268 → 268 | 2,198,582 → 2,213,006 | 2.1 MiB |
+| Street | Multi-draw calls before → after | Fallback calls before → after | Multi-draw triangles before → after | Extra memory with multi-draw |
+| --- | ---: | ---: | ---: | ---: |
+| West Broadway | 181 → 189 | 505 → 536 | 814,426 → 845,246 | 3.3 MiB |
+| Spadina Avenue | 236 → 236 | 636 → 636 | 1,411,957 → 1,410,827 | 1.4 MiB |
+| 11 Avenue SW | 268 → 268 | 877 → 877 | 2,198,582 → 2,213,006 | 2.1 MiB |
 
 The labels and window displays share the porch light material and a single
-512 × 512 texture. West Broadway adds two draws in the main view and six in the
-shadow passes where the new buildings come into view.
+512 × 512 texture. With multi-draw, West Broadway adds two calls in the main
+view and six in the shadow passes where the new buildings come into view.
+
+For the [fallback measurements](fallback.json), the [profiling helper](../../../scripts/render_profile.py)
+hid `WEBGL_multi_draw` before loading each page. Every camera matched. The car's
+rear trim differs between rendering paths on both revisions. West Broadway adds
+17 main and 14 shadow calls on the fallback. A separate run of the combined
+changes at `a9957234` saved four of those shadow calls and 29,400 triangles,
+leaving 532 calls and 2,382,618 triangles. Its JPEG matched the fallback image
+with just the storefront changes byte for byte.
 
 To repeat a view, follow the [street capture steps](../graphics-2026-12-12/cities/README.md#reproducing-a-view)
 with the [saved poses and frame counts](frames.json). The rain views use
 `weather=rain&time=night`. For the close views, set the camera position and
 quaternion to the saved values, refresh the shadows and call `view.render(0)`.
-Chromium 159 with SwiftShader and multi-draw on Boat reported no page or WebGL errors.
+Chromium 159 with SwiftShader on Boat reported no page or WebGL errors on either path.
 The [placement checks](../../../scripts/test_k2_render-world_surfaces.mjs)
 also cover adjacent properties, kerb clearance and the original window spacing.
 Across the full maps, the renderer decorated 476 shopfronts in Kitsilano,
