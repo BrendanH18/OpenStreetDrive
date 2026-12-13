@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
 import { lighting } from "./atmosphere.js";
+import { wallTop } from "./buildings.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 
 export const FLAG_SHARE = 0.06; // of the flat-roofed blocks 9 to 60 m tall
@@ -17,14 +18,16 @@ const RED = new THREE.Color(0xc8102e),
 // Where the flags fly: { x, y, z }, the foot of each pole on its roof.
 export function flagPoles(map) {
   const out = [];
-  for (const { pts, i, h, kind, pitched } of buildingShapes(map)) {
+  for (const shape of buildingShapes(map)) {
+    const { pts, i, h, kind, pitched } = shape;
     if (kind !== "block" || pitched || h < 9 || h > 60 || hash01(i, 301) >= FLAG_SHARE) continue;
     const r = minRect(pts);
     if (!r) continue;
     // by the middle of the roof's long side, a step in from the parapet
     const side = hash01(i, 302) < 0.5 ? -1 : 1,
       c = side * Math.max(0, r.hw - 1);
-    out.push({ x: r.cx - r.uy * c, y: r.cy + r.ux * c, z: h - 0.5 });
+    // (on the roof as drawn: the walls stop between window rows, buildings.js)
+    out.push({ x: r.cx - r.uy * c, y: r.cy + r.ux * c, z: wallTop(shape).wallH - 0.5 });
   }
   return out;
 }
