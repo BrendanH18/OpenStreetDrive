@@ -478,6 +478,77 @@ assert.equal(on.group.children.includes(on.moving) && on.group.children.includes
 assert.equal(released, 1, "copied source geometry is released");
 assert.equal(on.group.children[0].userData.geometryIds.size, 0, "a static batch releases its references too");
 assert.equal(on.group.children[0].parent === on.group, true);
+
+// The shadow pass combines opaque hardware across materials, never the cut-out sign faces.
+// Compare triangle positions including the instance transform of each street lamp.
+{
+  const { buildRoads } = await import("../static/js/render/roads.js");
+  const map = { edges: new Map() };
+  const scenery = sceneryFor(map);
+  scenery.stopSigns.push({ x: 8, y: -5, heading: 0.2 });
+  scenery.signals.push({
+    inter: { id: "i" },
+    a: { group: "A" },
+    e: { lane_offsets: [1.8] },
+    x: 10,
+    y: 5,
+    poleLat: 4,
+    heading: 1,
+  });
+  scenery.lamps.push({ x: 95, y: 13, lx: 95, ly: 13, h: 8.4, heading: -0.5, tall: true });
+  setMultiDraw(true);
+  const { group } = buildRoads(map);
+  setMultiDraw(false);
+  const depth = group.getObjectByName("Street hardware shadows");
+  assert.ok(depth?.isBatchedMesh && depth.castShadow && depth.layers.mask === 1 << SHADOW_ONLY_LAYER);
+  assert.equal(depth.userData.geometryIds.size, 0);
+  assert.ok(group.getObjectByName("Sign faces").castShadow);
+  const parts = [
+    "Signal poles",
+    "Signal housings",
+    "Signal backplates",
+    "Sign posts",
+    "Sign backs",
+    "Street light poles",
+    "Street light heads",
+  ];
+  const hardware = parts.map((name) => group.getObjectByName(name));
+  assert.ok(hardware.every((mesh) => mesh && !mesh.castShadow));
+  const triangles = (mesh) => {
+    const {
+      index,
+      attributes: { position },
+    } = mesh.geometry;
+    const transform = new THREE.Matrix4();
+    const result = [];
+    for (let i = 0; i < (mesh.instanceCount ?? 1); i++) {
+      if (mesh.isBatchedMesh) mesh.getMatrixAt(i, transform);
+      const { start, count } = mesh.isBatchedMesh
+        ? mesh.getGeometryRangeAt(mesh.getGeometryIdAt(i))
+        : { start: 0, count: index?.count ?? position.count };
+      const at = (k) =>
+        new THREE.Vector3()
+          .fromBufferAttribute(position, index ? index.getX(k) : k)
+          .applyMatrix4(transform)
+          .toArray();
+      for (let k = start; k < start + count; k += 3) result.push([at(k), at(k + 1), at(k + 2)].join(","));
+    }
+    return result;
+  };
+  const visible = hardware.flatMap(triangles).sort();
+  const cast = triangles(depth).sort();
+  assert.equal(cast.length, visible.length);
+  assert.ok(
+    cast.every((triangle, i) => triangle === visible[i]),
+    "every opaque triangle casts once",
+  );
+  const fallback = buildRoads(map).group;
+  assert.ok(
+    !fallback.getObjectByName(depth.name) &&
+      parts.slice(0, 5).every((name) => fallback.getObjectByName(name).castShadow),
+  );
+}
+
 // Instanced chunks: street signs collapse to one plate and one post mesh per atlas page, keeping
 // every plate's transform and label in order. This needs no multi-draw.
 const signMap = {};

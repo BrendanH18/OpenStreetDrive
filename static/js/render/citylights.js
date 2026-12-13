@@ -61,7 +61,7 @@ function design(tall) {
   return { pole, head, lens };
 }
 
-export function buildStreetLights(map, group) {
+export function buildStreetLights(map, group, shadows = null) {
   const lamps = sceneryFor(map).lamps;
   if (!lamps.length) return { lamps, lights: null };
 
@@ -109,11 +109,17 @@ export function buildStreetLights(map, group) {
       ["lens", lensMat, false, luminous, "Street light lenses"],
     ];
     const designs = { true: design(true), false: design(false) };
-    const builders = parts.map(([, mat, shadow, , name]) => new BatchBuilder(mat, { name, castShadow: shadow }));
+    const builders = parts.map(
+      ([, mat, shadow, , name]) => new BatchBuilder(mat, { name, castShadow: shadow && !shadows }),
+    );
     for (const l of lamps) {
       q.setFromAxisAngle(Y_AXIS, l.heading);
-      m.compose(position.set(l.x, 0, -l.y), q, scale);
-      parts.forEach(([part], k) => builders[k].add(designs[l.tall][part], m.clone()));
+      const transform = new THREE.Matrix4().compose(position.set(l.x, 0, -l.y), q, scale);
+      parts.forEach(([part, , shadow], k) => {
+        const shape = designs[l.tall][part];
+        builders[k].add(shape, transform);
+        if (shadow) shadows?.add(shape, transform);
+      });
     }
     parts.forEach(([, , , parent], k) => parent.add(builders[k].build()));
     for (const d of Object.values(designs)) for (const g of Object.values(d)) g.dispose();
