@@ -1,12 +1,14 @@
 // Facade details on buildings (render/buildings.js): roof trim (a pitched roof's fascia and soffit,
-// a block's cornice, a flat roof's cap) never crosses a window row of the facade texture, and the
-// balconies of apartment towers vary from block to block instead of repeating one grid.
+// a block's cornice, a flat roof's cap) never crosses a window row of the facade texture, a gable
+// end's slope never cuts off a window, and the balconies of apartment towers vary from block to
+// block instead of repeating one grid. A tower's shop windows stay on its ground storey: the storeys
+// above repeat the facade tile's upper floors.
 import assert from "node:assert/strict";
-import { loadMap } from "./k2_render_world_env.mjs";
+import { loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
 
 const B = await import("../static/js/render/buildings.js");
-const { FACADE_STYLES, FACADE_TILE, facadeLayout } = await import("../static/js/render/textures.js");
+const { FACADE_STYLES, FACADE_TILE, facadeLayout, facadeRepeat } = await import("../static/js/render/textures.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const { flagPoles } = await import("../static/js/render/flags.js");
 const { streetHouses, reservedSites } = await import("../static/js/render/street-fronts.js");
@@ -19,12 +21,31 @@ function openings(kind, style) {
   const frame = style === "curtain" ? 0.05 : 0.09;
   return facadeLayout(kind, style).map(({ y, h }) => [y - frame * 2.4, y + h + frame * 3]);
 }
+// Where a height up the wall falls in the tile, as the facade shader lays it: a house repeats the
+// whole tile; a block shows the tile's ground floor (its shop row) on the ground storey only, and
+// the tile's three upper floors in turn on every storey above.
+const tileZ = (kind, z) =>
+  kind === "block" && z >= 3 ? 3 + ((z - 3) % 9) : ((z % FACADE_TILE) + FACADE_TILE) % FACADE_TILE;
+// (sampled every centimetre and at both ends: every opening is far taller than that, and none
+// reaches a seam of the tile)
 function hitsOpening(kind, style, z0, z1) {
-  for (const [lo, hi] of openings(kind, style))
-    for (let t = Math.floor(z0 / FACADE_TILE) - 1; t <= Math.floor(z1 / FACADE_TILE) + 1; t++)
-      if (z0 < hi + t * FACADE_TILE - 1e-6 && z1 > lo + t * FACADE_TILE + 1e-6) return true;
-  return false;
+  const rows = openings(kind, style);
+  for (let z = z0; ; z = Math.min(z1, z + 0.01)) {
+    const t = tileZ(kind, z);
+    if (rows.some(([lo, hi]) => t > lo + 1e-6 && t < hi - 1e-6)) return true;
+    if (z >= z1) return false;
+  }
 }
+
+// --- a tower's shop windows stay on its ground storey ---
+assert.deepEqual(facadeRepeat("block"), { from: 3, span: FACADE_TILE - 3 });
+assert.deepEqual(facadeRepeat("house"), { from: 0, span: FACADE_TILE });
+// (the shop row lies wholly in the part of the tile drawn once, at the foot of the wall)
+for (const style of FACADE_STYLES.block) {
+  const shop = facadeLayout("block", style).filter((w) => w.store);
+  assert.ok(shop.length > 0 && shop.every((w) => w.y + w.h < facadeRepeat("block").from), `${style}`);
+}
+
 // What hangs below the top of the walls, from the geometry's own numbers: the fascia's foot
 // (zE - EAVE_FASCIA) under a pitched roof, the cornice on a block, the cap on a flat house.
 function trimBand(shape, style) {
@@ -76,8 +97,91 @@ for (const kind of ["house", "block"])
         }
   }
 assert.ok(crossedBefore > swept * 0.2, `the old heights crossed windows: ${crossedBefore}/${swept}`);
+
 // (buildings.js keeps 2 cm clear of each frame, so a few heights just clear before move too)
 assert.ok(moved >= crossedBefore && moved <= crossedBefore * 1.02, `moved ${moved}, crossed ${crossedBefore}`);
+
+// --- gable ends: a window there is drawn whole under the slope or not at all ---
+// Worked out here from the layout: the frame round the glass, the sill under it, and the dirt the
+// facade shader streaks down to 0.85 m under the glass. Pieces and openings are in the face's
+// coordinates (x along the texture's u, z up); `overlap` is the area of a rectangle in a piece.
+function clip(pts, axis, value, sign) {
+  const out = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length],
+      dp = sign * (p[axis] - value),
+      dq = sign * (q[axis] - value);
+    if (dp >= 0) out.push(p);
+    if (dp * dq < 0) out.push([p[0] + (dp / (dp - dq)) * (q[0] - p[0]), p[1] + (dp / (dp - dq)) * (q[1] - p[1])]);
+  });
+  return out;
+}
+const area = (pts) =>
+  Math.abs(pts.reduce((a, [x, z], i) => a + x * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * z, 0)) /
+  2;
+const overlap = (pts, [x0, x1, z0, z1]) => {
+  const seen = clip(clip(clip(clip(pts, 0, x0, 1), 0, x1, -1), 1, z0, 1), 1, z1, -1);
+  return seen.length < 3 ? 0 : area(seen);
+};
+let gables = 0,
+  gablesCut = 0,
+  windowsShown = 0,
+  windowsBlanked = 0;
+for (const style of FACADE_STYLES.house) {
+  const f = 0.09;
+  for (let k = 0; k < 29; k++)
+    for (let h = 2.5; h <= 13; h += 0.14) {
+      const hw = 1.5 + k * 0.25;
+      const i = [0, 1, 2, 3, 5, 8].find((key) => !B.roofSection(hw, 3, key).hip);
+      const { wallH, section } = B.wallTop({ h, kind: "house", i, pitched: true, r: { hw, hl: 6 } }, style);
+      const top = section.top,
+        rise = top - wallH;
+      for (const c of [0, 1.3, 4.1, 7.7]) {
+        const under = (x, z) => z <= top + 1e-9 && Math.abs(x - c) <= hw * (1 - (z - wallH) / rise) + 1e-9;
+        const pieces = B.gablePieces("house", style, c, hw, wallH, top);
+        assert.ok(
+          Math.abs(pieces.reduce((a, p) => a + area(p.pts), 0) - hw * rise) < 1e-6,
+          "the pieces cover the gable",
+        );
+        gables++;
+        if (pieces.length > 1) gablesCut++;
+        for (const { x, y, w, h: tall } of facadeLayout("house", style))
+          for (let t = 0; t <= 1; t++)
+            for (let n = Math.floor((c - hw) / FACADE_TILE) - 1; n <= Math.ceil((c + hw) / FACADE_TILE); n++) {
+              const X = x + n * FACADE_TILE,
+                Y = y + t * FACADE_TILE;
+              if (X + w + 2 * f < c - hw || X - 2 * f > c + hw || Y + tall + f < wallH || Y - 0.85 > top) continue;
+              const frame = [X - f, X + w + f, Y - f, Y + tall + f],
+                sill = [X - 1.6 * f, X + w + 1.6 * f, Y - 2.4 * f, Y - f],
+                dirt = [X, X + w, Y - 0.85, Y];
+              const shown = pieces.some(
+                (p) => !p.plain && (overlap(p.pts, frame) > 1e-6 || overlap(p.pts, sill) > 1e-6),
+              );
+              const where = `${style} hw=${hw} h=${h.toFixed(2)} c=${c} window at ${X.toFixed(2)},${Y.toFixed(2)}`;
+              if (shown) {
+                windowsShown++;
+                for (const [x0, x1, , z1] of [frame, sill])
+                  assert.ok(under(x0, z1) && under(x1, z1), `${where}: crosses the slope`);
+                assert.ok(
+                  pieces.every((p) => !p.plain || (overlap(p.pts, frame) < 1e-6 && overlap(p.pts, sill) < 1e-6)),
+                  `${where}: partly blanked`,
+                );
+              } else {
+                if (pieces.some((p) => overlap(p.pts, frame) > 1e-6)) windowsBlanked++;
+                assert.ok(
+                  pieces.every((p) => p.plain || overlap(p.pts, dirt) < 1e-6),
+                  `${where}: dirt under a window that is not there`,
+                );
+              }
+            }
+      }
+    }
+}
+assert.ok(gablesCut > gables * 0.5, `gables cut where the slope meets a window: ${gablesCut}/${gables}`);
+assert.ok(
+  windowsShown > 1000 && windowsBlanked > 1000,
+  `gable windows shown ${windowsShown}, blanked ${windowsBlanked}`,
+);
 
 // --- the review view: Rue de la Tourelle, Québec City ---
 const quebec = loadMap(names.quebec_city);
@@ -106,6 +210,20 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     const { wallH, section } = B.wallTop(shape);
     tops.add(wallH.toFixed(3));
     if (section) tops.add(section.top.toFixed(3));
+    // (a gable end is cut where a window would cross its slope: those corners are on the gable)
+    if (section && !section.hip) {
+      const { r, kind, i, h } = shape;
+      for (const s of [-1, 1])
+        for (const { pts } of B.gablePieces(
+          kind,
+          B.facadeStyle(kind, i, h),
+          s * (r.cy * r.ux - r.cx * r.uy),
+          r.hw,
+          wallH,
+          section.top,
+        ))
+          for (const [, z] of pts) tops.add(z.toFixed(3));
+    }
   }
   let facades = 0,
     strays = 0;
@@ -124,6 +242,45 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
   }
   assert.ok(facades > 0);
   assert.equal(strays, 0, "every facade corner is on the ground, a wall top or a gable's apex");
+  // the plain pieces of gable ends keep the wall's own texture coordinates (the shader moves only
+  // their window texture to the pier), so the finish runs on across them
+  let plainTris = 0,
+    mixedTris = 0,
+    flatU = 0;
+  for (const mesh of group.children) {
+    const g = mesh.geometry,
+      plain = g?.getAttribute("aPlain");
+    if (!plain) continue;
+    const uv = g.getAttribute("uv"),
+      index = g.index;
+    const count = index ? index.count : plain.count;
+    for (let t = 0; t < count; t += 3) {
+      const v = [0, 1, 2].map((j) => (index ? index.getX(t + j) : t + j));
+      const flags = v.map((k) => plain.getX(k));
+      if (flags.every((x) => x === 0)) continue;
+      if (!flags.every((x) => x === 1)) {
+        mixedTris++;
+        continue;
+      }
+      plainTris++;
+      const us = v.map((k) => uv.getX(k));
+      if (Math.max(...us) - Math.min(...us) < 1e-6) flatU++;
+    }
+  }
+  assert.ok(plainTris > 100, `plain gable triangles: ${plainTris}`);
+  assert.equal(mixedTris, 0, "a triangle is plain or not as a whole");
+  assert.equal(flatU, 0, "plain gable triangles keep the wall's own u");
+  // the facade shader lays the tile up the wall the same way as tileZ
+  const shaders = new Map();
+  for (const mesh of meshes(group))
+    if (mesh.geometry?.getAttribute("aFacade") && mesh.material?.onBeforeCompile)
+      shaders.set(mesh.material.customProgramCacheKey(), patched(mesh.material).fragmentShader);
+  const blockShader = [...shaders].find(([key]) => key.endsWith("-block"))?.[1] ?? "",
+    houseShader = [...shaders].find(([key]) => key.endsWith("-house"))?.[1] ?? "";
+  assert.ok(blockShader.includes("mod( z - 3.0, 9.0 )"), "a block's storeys above the ground repeat the upper floors");
+  assert.ok(houseShader.includes("facadeWall") && !houseShader.includes("mod( z -"), "a house repeats the whole tile");
+  for (const shader of [blockShader, houseShader])
+    assert.equal(/facadeAtlas\( (map|tintMask|normalMap),/.test(shader), false, "the tile is sampled as laid");
 }
 
 // --- flags stand on the roof as drawn ---
@@ -191,6 +348,6 @@ const ottawa = loadMap(names.ottawa);
   // the old look: one kind of balcony on every floor of every stack it uses
   assert.ok(tall > 30 && fullGrids < tall * 0.2, `uniform grids: ${fullGrids} of ${tall} towers of 8 floors or more`);
   console.log(
-    `facades ok: ${swept} trim heights (${crossedBefore} crossed before, mean shift ${(shift / swept).toFixed(2)} m), ${towers} Ottawa towers, ${schemes.size} schemes, ${total} balconies (${[...types].map(([k, v]) => `${k} ${v}`).join(", ")})`,
+    `facades ok: ${swept} trim heights (${crossedBefore} crossed before, mean shift ${(shift / swept).toFixed(2)} m), ${gablesCut} of ${gables} gables cut (${windowsShown} windows shown, ${windowsBlanked} blanked), ${towers} Ottawa towers, ${schemes.size} schemes, ${total} balconies (${[...types].map(([k, v]) => `${k} ${v}`).join(", ")})`,
   );
 }

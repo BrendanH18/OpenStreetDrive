@@ -46,6 +46,9 @@ edge on Lower Water Street in Halifax, softer conifers and spaced roadside fixtu
 now clears the windows, and Ottawa's towers vary their balconies with 32% smaller building buffers.
 Mapped buildings that reached onto the street, like the bridge shelter on Johnson Street in Victoria,
 are cut back to the curb for driving and drawing alike.
+[Towers](docs/validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md) now show shop
+windows on their ground storey only, and [gable ends](docs/validation/street-follow-ups-2026-12-14/gable-windows/README.md)
+no longer cut a window with the roof's slope.
 
 In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
 submitted 62% fewer triangles in rain and 75% fewer in snow. The
@@ -60,7 +63,9 @@ The next decision is how to tune Low and High on real devices. With `?stats=1`,
 can save [startup](docs/validation/startup-2026-12-13/README.md) before the drive begins,
 then add one-minute and ten-minute samples on the same device. Compare cold starts and
 sustained driving in WebKit on the Mac and on a physical phone before revising the
-quality defaults or the 6–10 week estimate. Software rendering cannot establish a
+quality defaults or the 6–10 week estimate. The [first Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
+missed the 20 ms p95 desktop goal on battery on both settings, and Low was no faster than High.
+Repeat them on mains power and add a phone before changing a default. Software rendering cannot establish a
 hardware frame rate.
 
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)

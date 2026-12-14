@@ -1,0 +1,71 @@
+{
+  "format": "openstreetdrive-timing/1",
+  "startup": {
+    "started_at": "2026-12-14T18:58:35.015Z",
+    "navigation_type": "navigate",
+    "browser": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "viewport": {
+      "width": 1512,
+      "height": 830,
+      "pixel_ratio": 2
+    },
+    "neighbourhood": "Kitsilano, Vancouver",
+    "challenge": null,
+    "seed": 1,
+    "traffic": 40,
+    "driver": "manual",
+    "adaptive": false,
+    "timing": {
+      "first_frame_ms": 47096,
+      "controls_ready_ms": 44082,
+      "phases_ms": {
+        "page": 40216,
+        "status": 603,
+        "map_load": 1097,
+        "map_setup": 28,
+        "graphics": 85,
+        "scenery": 1045,
+        "simulation": 290,
+        "shaders": 151,
+        "controls": 567,
+        "frame_wait": 23,
+        "frame_update": 52,
+        "frame_render": 2935,
+        "frame_ui": 4
+      },
+      "frame_source": "animation",
+      "backgrounded": false,
+      "paused": false,
+      "precompile_completed": true,
+      "programs_before_draw": 92,
+      "programs_after_draw": 106,
+      "buffers": {
+        "calls": 1016,
+        "upload_bytes": 138071636,
+        "allocation_only_bytes": 0,
+        "cpu_ms": 11
+      },
+      "width": 1512,
+      "height": 830,
+      "quality": {
+        "quality": "low",
+        "pixel_ratio": 1,
+        "resolution_scale": 1,
+        "post": false,
+        "ambient_occlusion": false,
+        "samples": null,
+        "reflection": false,
+        "reflection_scale": 0.25,
+        "shadow_map": 1024,
+        "cascades": 3,
+        "multi_draw": true,
+        "detail_scale": 1
+      },
+      "camera": "chase",
+      "weather": "dry",
+      "hour": 15.5
+    },
+    "notes": "MacBook Pro Mac17,2 M5 16 GB, battery, Low Power Mode off, Kitsilano seed 1, cold: new private window"
+  },
+  "runs": []
+}

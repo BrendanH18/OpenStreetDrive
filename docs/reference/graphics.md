@@ -308,7 +308,9 @@ darker patched utility cut.
 
 Each building wears one of three facade styles for its kind: houses in lap siding, cedar shakes
 or stucco; apartment and shop blocks in painted render, brick with stone lintels, or a glass
-curtain wall. The styles share one texture atlas per kind, so they add no draw calls. A fine
+curtain wall. The styles share one texture atlas per kind, so they add no draw calls. A block
+shows the tile's shop fronts on its ground storey only; every storey above repeats the tile's upper
+floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md)). A fine
 1.2 m detail map adds the boards, shakes, brick coursing and mortar in the normals and colour,
 and the facade's own normal map sets glass back in its opening behind raised trim and sills.
 Behind each window the shader traces a ray into a room one bay wide and one storey deep
@@ -326,7 +328,8 @@ are fictional. These details affect the view only.
 Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
 have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
 an awning over each ground-floor window. Pitched roofs have a ridge cap. Soffits, fascias with
-gutters and a downspout finish their eaves. Sign faces are retroreflective and shine back in
+gutters and a downspout finish their eaves. A gable end keeps only the windows that fit whole
+under its slope; the rest of that row is plain wall ([gable windows](../validation/street-follow-ups-2026-12-14/gable-windows/README.md)). Sign faces are retroreflective and shine back in
 their own colours at night; Montréal and Québec City stop signs read ARRÊT. Skyline silhouettes
 outside the map merge into one mesh per material and light their windows at night. Behind
 Kitsilano, a paler second range stands behind the North Shore mountains. The lit streets of the
