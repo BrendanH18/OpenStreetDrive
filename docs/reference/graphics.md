@@ -308,7 +308,9 @@ darker patched utility cut.
 
 Each building wears one of three facade styles for its kind: houses in lap siding, cedar shakes
 or stucco; apartment and shop blocks in painted render, brick with stone lintels, or a glass
-curtain wall. The styles share one texture atlas per kind, so they add no draw calls. A fine
+curtain wall. The styles share one texture atlas per kind, so they add no draw calls. A block
+shows the tile's shop fronts on its ground storey only; every storey above repeats the tile's upper
+floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md)). A fine
 1.2 m detail map adds the boards, shakes, brick coursing and mortar in the normals and colour,
 and the facade's own normal map sets glass back in its opening behind raised trim and sills.
 Behind each window the shader traces a ray into a room one bay wide and one storey deep

@@ -458,6 +458,14 @@ export const FACADE_STYLES = Object.freeze({
 });
 const FACADE_PX = 512;
 
+// How a kind's tile is laid up a wall, in meters: below `from` the tile as painted, and from there
+// up its rows from `from` repeating every `span`. A house repeats the whole tile. A block shows the
+// tile's ground floor, with its shop fronts, on the ground storey only; every storey above it shows
+// the tile's three upper floors in turn, so a tower has no shop windows above its foot.
+export function facadeRepeat(kind) {
+  return kind === "block" ? { from: 3, span: FACADE_TILE - 3 } : { from: 0, span: FACADE_TILE };
+}
+
 // The windows of one facade tile, in meters from its bottom-left corner. Ground-floor shop fronts
 // (`store`) run the width of the bay.
 export function facadeLayout(kind, style) {
@@ -540,7 +548,9 @@ function facadeTile(kind, style, c, ox) {
     c.putImageData(img, ox, 0); // (putImageData ignores the transform)
   }
   if (kind === "block" && style !== "curtain")
-    for (let f = 1; f < 4; f++) {
+    // (the line at the tile's top joins the one over its ground floor: storeys above the ground
+    // repeat the tile's upper floors, facadeRepeat)
+    for (let f = 1; f <= 4; f++) {
       // floor slabs: a shadowed band (render) or a soldier course of brick
       c.fillStyle = style === "brick" ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.12)";
       c.fillRect(0, Y(f * 3) - 3, size, style === "brick" ? 5 : 3);
@@ -658,14 +668,15 @@ export function facadeTextures(kind) {
           for (let k = 0; k < 4; k++) normal[dst + k] = nrm[from + k];
         }
     });
-    return {
+    const textures = {
       map: toTexture(atlas),
       mask: dataTexture(mask, size * n, size),
       normalMap: dataTexture(normal, size * n, size),
-      detailMap: facadeDetailTexture(kind),
-      columns: n,
-      styles,
     };
+    // A block samples within the tile (facadeRepeat), so filtering at its top must not reach the
+    // foundation band at its foot.
+    if (facadeRepeat(kind).from > 0) for (const t of Object.values(textures)) t.wrapT = THREE.ClampToEdgeWrapping;
+    return { ...textures, detailMap: facadeDetailTexture(kind), columns: n, styles };
   });
 }
 

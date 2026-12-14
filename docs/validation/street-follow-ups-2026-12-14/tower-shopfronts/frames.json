@@ -1,0 +1,1189 @@
+{
+ "base": "4df9d9274e2c0867607f1fd0c50ceb087b4776d2",
+ "browser": "Chrome 151 (/usr/bin/google-chrome) with SwiftShader, multi-draw",
+ "viewport": [
+  864,
+  540
+ ],
+ "device_scale": 1,
+ "query": "drive=manual&seed=1&traffic=0&time=afternoon&stats=1",
+ "views": {
+  "slater": {
+   "map": "ottawa",
+   "name": "Slater Street",
+   "note": "The 13 December review pose on Slater Street: the car at rest at x, y, psi, chase camera.",
+   "pose": {
+    "x": -780.2308758531419,
+    "y": 227.61187612379604,
+    "psi": 0.5515720594916806
+   },
+   "camera": {
+    "eye": [
+     -787.0444900413543,
+     3.1,
+     -223.41966170964793
+    ],
+    "orientation": [
+     -0.0542418723287907,
+     -0.48689600346101536,
+     -0.030313048831045724,
+     0.8712469340953373
+    ],
+    "fov": 58
+   },
+   "cases": {
+    "high:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 383,
+       "triangles": 2852703,
+       "passes": {
+        "shadow": {
+         "draws": 73,
+         "triangles": 544149
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 294,
+         "triangles": 2308538
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 350.25,
+       "triangles": 2566312.25
+      },
+      "memory": {
+       "geometry_bytes": 220443960,
+       "texture_bytes": 60988959,
+       "total_bytes": 423209927
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 383,
+       "triangles": 2842773,
+       "passes": {
+        "shadow": {
+         "draws": 73,
+         "triangles": 540731
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 294,
+         "triangles": 2302026
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 350.25,
+       "triangles": 2558465.75
+      },
+      "memory": {
+       "geometry_bytes": 219219000,
+       "texture_bytes": 60988959,
+       "total_bytes": 421984967
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 524,
+       "triangles": 3734559,
+       "passes": {
+        "shadow": {
+         "draws": 87,
+         "triangles": 623713
+        },
+        "reflection": {
+         "draws": 112,
+         "triangles": 770230
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 309,
+         "triangles": 2340600
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 491.25,
+       "triangles": 3448168.25
+      },
+      "memory": {
+       "geometry_bytes": 220526316,
+       "texture_bytes": 60988959,
+       "total_bytes": 431680891
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 524,
+       "triangles": 3724379,
+       "passes": {
+        "shadow": {
+         "draws": 87,
+         "triangles": 620295
+        },
+        "reflection": {
+         "draws": 112,
+         "triangles": 769980
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 309,
+         "triangles": 2334088
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 491.25,
+       "triangles": 3440071.75
+      },
+      "memory": {
+       "geometry_bytes": 219301356,
+       "texture_bytes": 60988959,
+       "total_bytes": 430455931
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 367,
+       "triangles": 2852607,
+       "passes": {
+        "shadow": {
+         "draws": 73,
+         "triangles": 544069
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 294,
+         "triangles": 2308538
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 334.25,
+       "triangles": 2566276.25
+      },
+      "memory": {
+       "geometry_bytes": 220443960,
+       "texture_bytes": 60988959,
+       "total_bytes": 307550711
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 367,
+       "triangles": 2842677,
+       "passes": {
+        "shadow": {
+         "draws": 73,
+         "triangles": 540651
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 294,
+         "triangles": 2302026
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 334.25,
+       "triangles": 2558429.75
+      },
+      "memory": {
+       "geometry_bytes": 219219000,
+       "texture_bytes": 60988959,
+       "total_bytes": 306325751
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 396,
+       "triangles": 2958033,
+       "passes": {
+        "shadow": {
+         "draws": 87,
+         "triangles": 623633
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 309,
+         "triangles": 2334400
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 363.25,
+       "triangles": 2671702.25
+      },
+      "memory": {
+       "geometry_bytes": 220489116,
+       "texture_bytes": 60988959,
+       "total_bytes": 315984475
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 396,
+       "triangles": 2948103,
+       "passes": {
+        "shadow": {
+         "draws": 87,
+         "triangles": 620215
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 309,
+         "triangles": 2327888
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 363.25,
+       "triangles": 2663855.75
+      },
+      "memory": {
+       "geometry_bytes": 219264156,
+       "texture_bytes": 60988959,
+       "total_bytes": 314759515
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    }
+   },
+   "images": [
+    "slater-before.jpg",
+    "slater-after.jpg"
+   ]
+  },
+  "ottawa-tower": {
+   "map": "ottawa",
+   "name": "Ottawa brick tower",
+   "note": "The brick tower of building-details/frames.json close_views.tower2: the saved camera, with the car at rest under it.",
+   "pose": {
+    "x": -843.7505658250387,
+    "y": 394.885991770665,
+    "psi": 0
+   },
+   "camera": {
+    "eye": [
+     -843.7505658250387,
+     10,
+     -394.885991770665
+    ],
+    "orientation": [
+     -0.035943865670274626,
+     0.9541685676189716,
+     -0.1278918962683089,
+     -0.26816794356808055
+    ],
+    "fov": 58
+   },
+   "cases": {
+    "high:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 426,
+       "triangles": 3034371,
+       "passes": {
+        "shadow": {
+         "draws": 91,
+         "triangles": 488735
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 319,
+         "triangles": 2545620
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 382.75,
+       "triangles": 2776102.25
+      },
+      "memory": {
+       "geometry_bytes": 220472108,
+       "texture_bytes": 60984971,
+       "total_bytes": 423234087
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 426,
+       "triangles": 3026741,
+       "passes": {
+        "shadow": {
+         "draws": 91,
+         "triangles": 487295
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 319,
+         "triangles": 2539430
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 382.75,
+       "triangles": 2769552.25
+      },
+      "memory": {
+       "geometry_bytes": 219247148,
+       "texture_bytes": 60984971,
+       "total_bytes": 422009127
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 546,
+       "triangles": 3798693,
+       "passes": {
+        "shadow": {
+         "draws": 109,
+         "triangles": 555517
+        },
+        "reflection": {
+         "draws": 95,
+         "triangles": 665494
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 326,
+         "triangles": 2577666
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 501.5,
+       "triangles": 3540421.75
+      },
+      "memory": {
+       "geometry_bytes": 220554464,
+       "texture_bytes": 60984971,
+       "total_bytes": 431705051
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 546,
+       "triangles": 3789565,
+       "passes": {
+        "shadow": {
+         "draws": 109,
+         "triangles": 554077
+        },
+        "reflection": {
+         "draws": 95,
+         "triangles": 663996
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 326,
+         "triangles": 2571476
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 501.5,
+       "triangles": 3532373.75
+      },
+      "memory": {
+       "geometry_bytes": 219329504,
+       "texture_bytes": 60984971,
+       "total_bytes": 430480091
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 410,
+       "triangles": 3034355,
+       "passes": {
+        "shadow": {
+         "draws": 91,
+         "triangles": 488735
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 319,
+         "triangles": 2545620
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 366.75,
+       "triangles": 2776086.25
+      },
+      "memory": {
+       "geometry_bytes": 220472108,
+       "texture_bytes": 60984971,
+       "total_bytes": 307574871
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 410,
+       "triangles": 3026725,
+       "passes": {
+        "shadow": {
+         "draws": 91,
+         "triangles": 487295
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 319,
+         "triangles": 2539430
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 366.75,
+       "triangles": 2769536.25
+      },
+      "memory": {
+       "geometry_bytes": 219247148,
+       "texture_bytes": 60984971,
+       "total_bytes": 306349911
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 435,
+       "triangles": 3126983,
+       "passes": {
+        "shadow": {
+         "draws": 109,
+         "triangles": 555517
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 326,
+         "triangles": 2571466
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 390.5,
+       "triangles": 2868711.75
+      },
+      "memory": {
+       "geometry_bytes": 220517264,
+       "texture_bytes": 60984971,
+       "total_bytes": 316008635
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 435,
+       "triangles": 3119353,
+       "passes": {
+        "shadow": {
+         "draws": 109,
+         "triangles": 554077
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 326,
+         "triangles": 2565276
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 390.5,
+       "triangles": 2862161.75
+      },
+      "memory": {
+       "geometry_bytes": 219292304,
+       "texture_bytes": 60984971,
+       "total_bytes": 314783675
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    }
+   },
+   "images": [
+    "ottawa-tower-before.jpg",
+    "ottawa-tower-after.jpg"
+   ]
+  },
+  "toronto-tower": {
+   "map": "toronto",
+   "name": "Spadina Avenue tower",
+   "note": "The brick or render block of 28 m or more nearest Spadina Avenue, seen from the street: the camera 10 m up, out from the middle of its longest street-facing wall.",
+   "pose": {
+    "x": 57.09226527946104,
+    "y": -149.66605524540705,
+    "psi": -2.861724039022808
+   },
+   "camera": {
+    "eye": [
+     57.09226527946104,
+     10,
+     149.66605524540705
+    ],
+    "orientation": [
+     0.10437402857117975,
+     0.7867053694564159,
+     -0.13859780090464652,
+     0.592445249295378
+    ],
+    "fov": 58
+   },
+   "building": 93,
+   "style": "brick",
+   "mapped_height": 80.08,
+   "wall_height": {
+    "before": 81.27000000000001,
+    "after": 81.27000000000001
+   },
+   "street_distance": 38.99,
+   "wall_length": 60.3,
+   "cases": {
+    "high:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 272,
+       "triangles": 1515635,
+       "passes": {
+        "shadow": {
+         "draws": 66,
+         "triangles": 539146
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 190,
+         "triangles": 976473
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 243.25,
+       "triangles": 1218550.0
+      },
+      "memory": {
+       "geometry_bytes": 129219482,
+       "texture_bytes": 56600617,
+       "total_bytes": 327597107
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 272,
+       "triangles": 1516869,
+       "passes": {
+        "shadow": {
+         "draws": 66,
+         "triangles": 538776
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 190,
+         "triangles": 978077
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 243.25,
+       "triangles": 1219452.5
+      },
+      "memory": {
+       "geometry_bytes": 129249554,
+       "texture_bytes": 56600617,
+       "total_bytes": 327627179
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 381,
+       "triangles": 2194496,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 594862
+        },
+        "reflection": {
+         "draws": 84,
+         "triangles": 599395
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 199,
+         "triangles": 1000223
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 352.25,
+       "triangles": 1897411.0
+      },
+      "memory": {
+       "geometry_bytes": 129301838,
+       "texture_bytes": 56600617,
+       "total_bytes": 336068071
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 381,
+       "triangles": 2195402,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 593694
+        },
+        "reflection": {
+         "draws": 84,
+         "triangles": 599865
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 199,
+         "triangles": 1001827
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 352.25,
+       "triangles": 1897985.5
+      },
+      "memory": {
+       "geometry_bytes": 129331910,
+       "texture_bytes": 56600617,
+       "total_bytes": 336098143
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 256,
+       "triangles": 1515591,
+       "passes": {
+        "shadow": {
+         "draws": 66,
+         "triangles": 539118
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 190,
+         "triangles": 976473
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 227.25,
+       "triangles": 1218527.0
+      },
+      "memory": {
+       "geometry_bytes": 129219482,
+       "texture_bytes": 56600617,
+       "total_bytes": 211937891
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 256,
+       "triangles": 1516825,
+       "passes": {
+        "shadow": {
+         "draws": 66,
+         "triangles": 538748
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 190,
+         "triangles": 978077
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 227.25,
+       "triangles": 1219429.5
+      },
+      "memory": {
+       "geometry_bytes": 129249554,
+       "texture_bytes": 56600617,
+       "total_bytes": 211967963
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 281,
+       "triangles": 1588857,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 594834
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 199,
+         "triangles": 994023
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 252.25,
+       "triangles": 1291793.0
+      },
+      "memory": {
+       "geometry_bytes": 129264638,
+       "texture_bytes": 56600617,
+       "total_bytes": 220371655
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 1,
+       "cascade_mask": 7,
+       "draw_calls": 281,
+       "triangles": 1589293,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 593666
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 199,
+         "triangles": 995627
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 252.25,
+       "triangles": 1291897.5
+      },
+      "memory": {
+       "geometry_bytes": 129294710,
+       "texture_bytes": 56600617,
+       "total_bytes": 220401727
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    }
+   },
+   "images": [
+    "toronto-before.jpg",
+    "toronto-after.jpg",
+    "toronto-rain-before.jpg",
+    "toronto-rain-after.jpg"
+   ]
+  }
+ },
+ "twelve_maps": {
+  "blocks": 3379,
+  "blocks_with_shop_rows_above_the_ground_storey": 1200,
+  "shop_rows_above_the_ground_storey": 2283,
+  "by_style": {
+   "render": 480,
+   "brick": 366,
+   "curtain": 354
+  },
+  "flat_blocks_over_12_m": 1273,
+  "wall_tops_moved": 743,
+  "mean_wall_top_offset_from_mapped_height_m": {
+   "before": 1.19,
+   "after": 0.57
+  },
+  "max_wall_top_offset_from_mapped_height_m": {
+   "before": 2.656,
+   "after": 1.336
+  }
+ }
+}

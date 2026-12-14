@@ -1,12 +1,13 @@
 // Facade details on buildings (render/buildings.js): roof trim (a pitched roof's fascia and soffit,
 // a block's cornice, a flat roof's cap) never crosses a window row of the facade texture, and the
-// balconies of apartment towers vary from block to block instead of repeating one grid.
+// balconies of apartment towers vary from block to block instead of repeating one grid. A tower's shop
+// windows stay on its ground storey: the storeys above repeat the facade tile's upper floors.
 import assert from "node:assert/strict";
-import { loadMap } from "./k2_render_world_env.mjs";
+import { loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
 
 const B = await import("../static/js/render/buildings.js");
-const { FACADE_STYLES, FACADE_TILE, facadeLayout } = await import("../static/js/render/textures.js");
+const { FACADE_STYLES, FACADE_TILE, facadeLayout, facadeRepeat } = await import("../static/js/render/textures.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const { flagPoles } = await import("../static/js/render/flags.js");
 const { streetHouses, reservedSites } = await import("../static/js/render/street-fronts.js");
@@ -19,12 +20,31 @@ function openings(kind, style) {
   const frame = style === "curtain" ? 0.05 : 0.09;
   return facadeLayout(kind, style).map(({ y, h }) => [y - frame * 2.4, y + h + frame * 3]);
 }
+// Where a height up the wall falls in the tile, as the facade shader lays it: a house repeats the
+// whole tile; a block shows the tile's ground floor (its shop row) on the ground storey only, and
+// the tile's three upper floors in turn on every storey above.
+const tileZ = (kind, z) =>
+  kind === "block" && z >= 3 ? 3 + ((z - 3) % 9) : ((z % FACADE_TILE) + FACADE_TILE) % FACADE_TILE;
+// (sampled every centimetre and at both ends: every opening is far taller than that, and none
+// reaches a seam of the tile)
 function hitsOpening(kind, style, z0, z1) {
-  for (const [lo, hi] of openings(kind, style))
-    for (let t = Math.floor(z0 / FACADE_TILE) - 1; t <= Math.floor(z1 / FACADE_TILE) + 1; t++)
-      if (z0 < hi + t * FACADE_TILE - 1e-6 && z1 > lo + t * FACADE_TILE + 1e-6) return true;
-  return false;
+  const rows = openings(kind, style);
+  for (let z = z0; ; z = Math.min(z1, z + 0.01)) {
+    const t = tileZ(kind, z);
+    if (rows.some(([lo, hi]) => t > lo + 1e-6 && t < hi - 1e-6)) return true;
+    if (z >= z1) return false;
+  }
 }
+
+// --- a tower's shop windows stay on its ground storey ---
+assert.deepEqual(facadeRepeat("block"), { from: 3, span: FACADE_TILE - 3 });
+assert.deepEqual(facadeRepeat("house"), { from: 0, span: FACADE_TILE });
+// (the shop row lies wholly in the part of the tile drawn once, at the foot of the wall)
+for (const style of FACADE_STYLES.block) {
+  const shop = facadeLayout("block", style).filter((w) => w.store);
+  assert.ok(shop.length > 0 && shop.every((w) => w.y + w.h < facadeRepeat("block").from), `${style}`);
+}
+
 // What hangs below the top of the walls, from the geometry's own numbers: the fascia's foot
 // (zE - EAVE_FASCIA) under a pitched roof, the cornice on a block, the cap on a flat house.
 function trimBand(shape, style) {
@@ -124,6 +144,17 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
   }
   assert.ok(facades > 0);
   assert.equal(strays, 0, "every facade corner is on the ground, a wall top or a gable's apex");
+  // the facade shader lays the tile up the wall the same way as tileZ
+  const shaders = new Map();
+  for (const mesh of meshes(group))
+    if (mesh.geometry?.getAttribute("aFacade") && mesh.material?.onBeforeCompile)
+      shaders.set(mesh.material.customProgramCacheKey(), patched(mesh.material).fragmentShader);
+  const blockShader = [...shaders].find(([key]) => key.endsWith("-block"))?.[1] ?? "",
+    houseShader = [...shaders].find(([key]) => key.endsWith("-house"))?.[1] ?? "";
+  assert.ok(blockShader.includes("mod( z - 3.0, 9.0 )"), "a block's storeys above the ground repeat the upper floors");
+  assert.ok(houseShader.includes("facadeWall") && !houseShader.includes("mod( z -"), "a house repeats the whole tile");
+  for (const shader of [blockShader, houseShader])
+    assert.equal(/facadeAtlas\( (map|tintMask|normalMap),/.test(shader), false, "the tile is sampled as laid");
 }
 
 // --- flags stand on the roof as drawn ---

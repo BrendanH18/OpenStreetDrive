@@ -21,6 +21,7 @@ import {
   FACADE_STYLES,
   FACADE_TILE,
   facadeLayout,
+  facadeRepeat,
   facadeTextures,
   flatRoofSurface,
   flatRoofTexture,
@@ -84,7 +85,8 @@ export function facadeStyle(kind, key, height = 0) {
   return r < glass ? "curtain" : r < glass + (height > 18 ? 0.2 : 0.4) ? "brick" : "render";
 }
 
-// The facade shader: samples the kind's atlas at the building's style column, adds the fine wall
+// The facade shader: samples the kind's atlas at the building's style column (on a block, the tile's
+// shop row on the ground storey only and its upper floors above: facadeRepeat), adds the fine wall
 // finish (siding boards, shakes, brick), and behind each window a room seen in depth (interior
 // mapping: a ray through the glass into a box one bay wide, one storey tall and one bay deep).
 // After dark rooms light up one by one as night deepens, each wall with its own pattern seeded in
@@ -92,6 +94,13 @@ export function facadeStyle(kind, key, height = 0) {
 const ROOM_DEPTH = 1; // in bays (3 m)
 function wallMaterial(kind) {
   const { map, mask, normalMap, detailMap, columns } = facadeTextures(kind);
+  // the tile's height (in tiles) for a height z up the wall
+  const { from, span } = facadeRepeat(kind),
+    f = from.toFixed(1),
+    tileV =
+      from > 0
+        ? `z < ${f} ? uv.y : ( ${f} + mod( z - ${f}, ${span.toFixed(1)} ) ) / ${FACADE_TILE.toFixed(1)}`
+        : "uv.y";
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap,
@@ -128,11 +137,18 @@ function wallMaterial(kind) {
         uniform float uTime;
         uniform float uWet, uLate, uClosed;
         varying float vFacade;
-        // One style's column of the atlas, repeating; derivatives come from the unwrapped
-        // coordinates so the mip level does not jump at the tile seams.
-        vec4 facadeAtlas( sampler2D t, vec2 uv ) {
+        // One style's column of the atlas at tile height v, repeating; derivatives come from the
+        // unwrapped coordinates so the mip level does not jump at the tile seams.
+        vec4 facadeAt( sampler2D t, vec2 uv, float v ) {
           vec2 k = vec2( ${(1 / columns).toFixed(6)}, 1.0 );
-          return textureGrad( t, vec2( ( fract( uv.x ) + vFacade ) * k.x, uv.y ), dFdx( uv ) * k, dFdy( uv ) * k );
+          return textureGrad( t, vec2( ( fract( uv.x ) + vFacade ) * k.x, v ), dFdx( uv ) * k, dFdy( uv ) * k );
+        }
+        vec4 facadeAtlas( sampler2D t, vec2 uv ) { return facadeAt( t, uv, uv.y ); }
+        // The facade tile itself, laid up the wall as textures.js facadeRepeat says: on a block the
+        // ground storey shows the tile's ground floor and every storey above it the upper floors.
+        vec4 facadeWall( sampler2D t, vec2 uv ) {
+          float z = uv.y * ${FACADE_TILE.toFixed(1)};
+          return facadeAt( t, uv, ${tileV} );
         }
         float facadeHash( vec3 p ) {
           p = fract( p * 0.1031 );
@@ -142,10 +158,10 @@ function wallMaterial(kind) {
       )
       .replace(
         "#include <map_fragment>",
-        `vec4 facadeMask = facadeAtlas( tintMask, vMapUv );
+        `vec4 facadeMask = facadeWall( tintMask, vMapUv );
         vec4 facadeFine = facadeAtlas( detailMap, vMapUv * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)} );
         #ifdef USE_MAP
-          diffuseColor *= facadeAtlas( map, vMapUv );
+          diffuseColor *= facadeWall( map, vMapUv );
         #endif
         diffuseColor.rgb *= mix( 1.0, facadeFine.b * 2.0, facadeMask.r );
         // Weathering of the wall itself: dirt washed down from each sill in uneven streaks, the
@@ -153,7 +169,7 @@ function wallMaterial(kind) {
         // darker and a little glossier (glass is left as it is).
         float wallZ = vMapUv.y * ${FACADE_TILE.toFixed(1)};
         float streakCol = facadeHash( vec3( floor( vMapUv.x * ${(FACADE_TILE / 0.17).toFixed(3)} ), floor( wallZ / 3.0 ), 3.0 ) );
-        float sillDirt = max( facadeAtlas( tintMask, vMapUv + vec2( 0.0, ${(0.3 / FACADE_TILE).toFixed(5)} ) ).g, 0.5 * facadeAtlas( tintMask, vMapUv + vec2( 0.0, ${(0.85 / FACADE_TILE).toFixed(5)} ) ).g );
+        float sillDirt = max( facadeWall( tintMask, vMapUv + vec2( 0.0, ${(0.3 / FACADE_TILE).toFixed(5)} ) ).g, 0.5 * facadeWall( tintMask, vMapUv + vec2( 0.0, ${(0.85 / FACADE_TILE).toFixed(5)} ) ).g );
         sillDirt *= ( 1.0 - facadeMask.g ) * step( 0.45, streakCol ) * ( 0.4 + 0.6 * streakCol );
         float splashBack = 1.0 - smoothstep( 0.0, 0.45, wallZ );
         float wallWet = uWet * ( 0.7 + 0.3 * streakCol );
@@ -214,7 +230,7 @@ function wallMaterial(kind) {
       )
       .replace(
         "#include <normal_fragment_maps>",
-        `vec3 mapN = facadeAtlas( normalMap, vMapUv ).xyz * 2.0 - 1.0;
+        `vec3 mapN = facadeWall( normalMap, vMapUv ).xyz * 2.0 - 1.0;
         mapN.xy = mapN.xy * normalScale + ( facadeFine.xy * 2.0 - 1.0 ) * facadeMask.r;
         normal = normalize( tbn * mapN );`,
       )
@@ -580,8 +596,9 @@ function eaves(detail, r, zE, hip, key, trim) {
   detail.box(foot[0], foot[1], r.ux, r.uy, 0.045, 0.045, 0, zE - 0.1, trim);
 }
 
-// The window rows of a facade style within one tile (FACADE_TILE tall, repeating up the wall), as
-// [bottom, top] heights widened by the frame, sill and lintel the texture paints around each opening.
+// The window rows of a facade style within one tile (FACADE_TILE tall, laid up the wall as
+// facadeRepeat says), as [bottom, top] heights widened by the frame, sill and lintel the texture
+// paints around each opening.
 const ROWS = new Map();
 export function windowRows(kind, style) {
   const id = `${kind}:${style}`;
@@ -602,12 +619,24 @@ export function windowRows(kind, style) {
   return ROWS.get(id);
 }
 
+// The window rows a wall of this style draws from about z0 to z1, as [bottom, top] heights, with the
+// tile laid up the wall as facadeRepeat says: below `from` as painted (and repeating under the
+// ground), above it the rows from `from` up, every `span`. A block's shop row is on its ground storey only.
+export function drawnRows(kind, style, z0, z1) {
+  const rows = windowRows(kind, style),
+    { from, span } = facadeRepeat(kind),
+    out = [];
+  for (let t = Math.min(0, Math.floor(z0 / FACADE_TILE) - 1); t <= 0; t++)
+    for (const [lo, hi] of rows)
+      if (t < 0 || lo < from) out.push([lo + t * FACADE_TILE, (t < 0 ? hi : Math.min(hi, from)) + t * FACADE_TILE]);
+  for (let t = Math.max(0, Math.floor((z0 - from) / span) - 1); t <= Math.floor((z1 - from) / span) + 1; t++)
+    for (const [lo, hi] of rows) if (hi > from) out.push([Math.max(lo, from) + t * span, hi + t * span]);
+  return out;
+}
+
 // Does a horizontal band of trim from z0 to z1 cross a window row of this style?
 export function crossesWindow(kind, style, z0, z1) {
-  const rows = windowRows(kind, style);
-  for (let t = Math.floor(z0 / FACADE_TILE) - 1; t <= Math.floor(z1 / FACADE_TILE) + 1; t++)
-    for (const [lo, hi] of rows) if (z0 < hi + t * FACADE_TILE - 1e-6 && z1 > lo + t * FACADE_TILE + 1e-6) return true;
-  return false;
+  return drawnRows(kind, style, z0, z1).some(([lo, hi]) => z0 < hi - 1e-6 && z1 > lo + 1e-6);
 }
 
 // The nearest wall top to `top` (and not below `min`) whose trim, hanging `depth` below it (the
@@ -616,20 +645,13 @@ export function crossesWindow(kind, style, z0, z1) {
 export function clearWallTop(kind, style, top, depth, min = 0) {
   if (!crossesWindow(kind, style, top - depth, top)) return top;
   let best = null;
-  const t0 = Math.floor((top - 6) / FACADE_TILE),
-    t1 = Math.floor((top + 6) / FACADE_TILE);
-  for (let t = t0; t <= t1; t++)
-    for (const [lo, hi] of windowRows(kind, style))
-      for (const z of [hi + t * FACADE_TILE + depth, lo + t * FACADE_TILE]) {
-        if (z < min || crossesWindow(kind, style, z - depth, z)) continue;
-        const d = Math.abs(z - top);
-        if (
-          best === null ||
-          d < Math.abs(best - top) - 1e-9 ||
-          (Math.abs(d - Math.abs(best - top)) <= 1e-9 && z > best)
-        )
-          best = z;
-      }
+  for (const [lo, hi] of drawnRows(kind, style, top - 6, top + 6))
+    for (const z of [hi + depth, lo]) {
+      if (z < min || crossesWindow(kind, style, z - depth, z)) continue;
+      const d = Math.abs(z - top);
+      if (best === null || d < Math.abs(best - top) - 1e-9 || (Math.abs(d - Math.abs(best - top)) <= 1e-9 && z > best))
+        best = z;
+    }
   return best ?? top;
 }
 

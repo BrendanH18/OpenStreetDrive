@@ -46,6 +46,8 @@ edge on Lower Water Street in Halifax, softer conifers and spaced roadside fixtu
 now clears the windows, and Ottawa's towers vary their balconies with 32% smaller building buffers.
 Mapped buildings that reached onto the street, like the bridge shelter on Johnson Street in Victoria,
 are cut back to the curb for driving and drawing alike.
+[Towers](docs/validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md) now show shop
+windows on their ground storey only.
 
 In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
 submitted 62% fewer triangles in rain and 75% fewer in snow. The
