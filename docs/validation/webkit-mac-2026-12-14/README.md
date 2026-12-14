@@ -14,9 +14,10 @@ The proposed desktop goal is 60 fps on High with a p95 frame interval at or belo
 This Mac on battery misses it on both settings.
 
 - **Low is no faster than High over a minute** (p95 23 ms against 24 ms, about 56 fps on
-  both). The renderer's CPU time was about 5 ms a frame on both. Lowering shadow and post
-  quality does not move the frame rate here, so tuning Low's distant geometry and shadows,
-  the checklist's first step, would not help this device.
+  both). The renderer's CPU time was about 5 ms a frame on both. These runs show no clear
+  frame-rate gain from Low's shadow and post settings. Both used the same geometry detail,
+  and Safari returned no GPU timings, so distant geometry and shadow costs still need
+  separate checks.
 - **High degrades over ten minutes** (p95 24 → 32 ms, 56 → 46 fps, 57 stalls over 50 ms);
   Low degrades less (p95 27 ms, 52 fps, 45 stalls). Battery power, heat and the different
   sustained routes are not separated by these runs. Repeat the ten-minute High drive on
