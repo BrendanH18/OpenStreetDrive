@@ -1,0 +1,1194 @@
+{
+ "base": "4df9d9274e2c0867607f1fd0c50ceb087b4776d2",
+ "browser": "Google Chrome 151.0.7922.108 (/usr/bin/google-chrome) with SwiftShader, multi-draw",
+ "viewport": [
+  864,
+  540
+ ],
+ "device_scale": 1,
+ "query": "map=MAP&drive=manual&seed=1&traffic=0&time=afternoon&stats=1&quality=Q&weather=W (night views: time=night)",
+ "views": {
+  "kitsilano-636-a": {
+   "map": "kitsilano",
+   "name": "Kitsilano, house 636 (west gable)",
+   "building": "636",
+   "gable_side": -1,
+   "look": [
+    216.23564137736267,
+    342.1510604252643,
+    3.9465717311939463
+   ],
+   "cases": {
+    "high:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 344,
+       "triangles": 2349636,
+       "passes": {
+        "shadow": {
+         "draws": 71,
+         "triangles": 477550
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 257,
+         "triangles": 1872070
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 312,
+       "triangles": 2068178.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 344,
+       "triangles": 2360942,
+       "passes": {
+        "shadow": {
+         "draws": 71,
+         "triangles": 482086
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 257,
+         "triangles": 1878840
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 312,
+       "triangles": 2076955.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 453,
+       "triangles": 3124180,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 507742
+        },
+        "reflection": {
+         "draws": 92,
+         "triangles": 711686
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 263,
+         "triangles": 1904736
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 421,
+       "triangles": 2842722.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 453,
+       "triangles": 3137426,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 512572
+        },
+        "reflection": {
+         "draws": 92,
+         "triangles": 713332
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 263,
+         "triangles": 1911506
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 421,
+       "triangles": 2853439.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 328,
+       "triangles": 2349620,
+       "passes": {
+        "shadow": {
+         "draws": 71,
+         "triangles": 477550
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 257,
+         "triangles": 1872070
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 296,
+       "triangles": 2068162.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 328,
+       "triangles": 2360926,
+       "passes": {
+        "shadow": {
+         "draws": 71,
+         "triangles": 482086
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 257,
+         "triangles": 1878840
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 296,
+       "triangles": 2076939.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 345,
+       "triangles": 2406278,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 507742
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 263,
+         "triangles": 1898536
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 313,
+       "triangles": 2124820.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 345,
+       "triangles": 2417878,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 512572
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 263,
+         "triangles": 1905306
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 313,
+       "triangles": 2133891.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:dry:night": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 310,
+       "triangles": 2266385,
+       "passes": {
+        "shadow": {
+         "draws": 85,
+         "triangles": 390621
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 209,
+         "triangles": 1875748
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 275,
+       "triangles": 2052574.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 310,
+       "triangles": 2276027,
+       "passes": {
+        "shadow": {
+         "draws": 85,
+         "triangles": 393493
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 209,
+         "triangles": 1882518
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 275,
+       "triangles": 2060663.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    }
+   },
+   "car": [
+    234.39815742787988,
+    348.4908077784146,
+    -0.02475895315044711
+   ],
+   "eye": [
+    216.46664429912863,
+    1.7,
+    -351.9483374781058
+   ],
+   "orientation": [
+    0.0013252465098469474,
+    0.9935899522026139,
+    -0.11242811484044436,
+    0.011711942499829478
+   ],
+   "fov": 58
+  },
+  "mount_pleasant-166-a": {
+   "map": "mount_pleasant",
+   "name": "Mount Pleasant, house 166 (west gable)",
+   "building": "166",
+   "gable_side": -1,
+   "look": [
+    146.1780382887983,
+    -510.87946173667984,
+    4.263855155733511
+   ],
+   "cases": {
+    "high:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 219,
+       "triangles": 1353099,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 470608
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 121,
+         "triangles": 882475
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 180.25,
+       "triangles": 1075620.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 219,
+       "triangles": 1355853,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 472504
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 121,
+         "triangles": 883333
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 180.25,
+       "triangles": 1077361.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 335,
+       "triangles": 2025480,
+       "passes": {
+        "shadow": {
+         "draws": 99,
+         "triangles": 499431
+        },
+        "reflection": {
+         "draws": 95,
+         "triangles": 615736
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 125,
+         "triangles": 910297
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 295,
+       "triangles": 1747998.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 335,
+       "triangles": 2028954,
+       "passes": {
+        "shadow": {
+         "draws": 99,
+         "triangles": 501565
+        },
+        "reflection": {
+         "draws": 95,
+         "triangles": 616218
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 125,
+         "triangles": 911155
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 295,
+       "triangles": 1750460.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 203,
+       "triangles": 1352903,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 470428
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 121,
+         "triangles": 882475
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 164.25,
+       "triangles": 1075559.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 203,
+       "triangles": 1355657,
+       "passes": {
+        "shadow": {
+         "draws": 82,
+         "triangles": 472324
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 121,
+         "triangles": 883333
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 164.25,
+       "triangles": 1077300.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 224,
+       "triangles": 1403348,
+       "passes": {
+        "shadow": {
+         "draws": 99,
+         "triangles": 499251
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 125,
+         "triangles": 904097
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 184,
+       "triangles": 1126001.75
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 224,
+       "triangles": 1406340,
+       "passes": {
+        "shadow": {
+         "draws": 99,
+         "triangles": 501385
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 125,
+         "triangles": 904955
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 184,
+       "triangles": 1127981.25
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    }
+   },
+   "car": [
+    136.96757272357058,
+    -492.5976293063207,
+    1.5410697307256775
+   ],
+   "eye": [
+    133.48138411707308,
+    1.7,
+    510.5879607184776
+   ],
+   "orientation": [
+    0.06950019742183303,
+    -0.711631361314541,
+    0.07111415916027237,
+    0.6954806284281877
+   ],
+   "fov": 58
+  },
+  "quebec_city-386-b": {
+   "map": "quebec_city",
+   "name": "Québec City, house 386 (east gable)",
+   "building": "386",
+   "gable_side": 1,
+   "look": [
+    498.48729341322985,
+    -145.5033548648073,
+    7.660686577726969
+   ],
+   "cases": {
+    "high:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 183,
+       "triangles": 1119115,
+       "passes": {
+        "shadow": {
+         "draws": 70,
+         "triangles": 573801
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 97,
+         "triangles": 545298
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 151.5,
+       "triangles": 788548.5
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 183,
+       "triangles": 1125959,
+       "passes": {
+        "shadow": {
+         "draws": 70,
+         "triangles": 579021
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 97,
+         "triangles": 546922
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 151.5,
+       "triangles": 792777
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 278,
+       "triangles": 1661285,
+       "passes": {
+        "shadow": {
+         "draws": 84,
+         "triangles": 624767
+        },
+        "reflection": {
+         "draws": 78,
+         "triangles": 463544
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 100,
+         "triangles": 572958
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 246.5,
+       "triangles": 1330718.5
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 278,
+       "triangles": 1671113,
+       "passes": {
+        "shadow": {
+         "draws": 84,
+         "triangles": 631347
+        },
+        "reflection": {
+         "draws": 78,
+         "triangles": 465168
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 100,
+         "triangles": 574582
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 246.5,
+       "triangles": 1337931
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:dry": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 167,
+       "triangles": 1119099,
+       "passes": {
+        "shadow": {
+         "draws": 70,
+         "triangles": 573801
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 97,
+         "triangles": 545298
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 135.5,
+       "triangles": 788532.5
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 167,
+       "triangles": 1125943,
+       "passes": {
+        "shadow": {
+         "draws": 70,
+         "triangles": 579021
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 97,
+         "triangles": 546922
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 135.5,
+       "triangles": 792761
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "low:rain": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 184,
+       "triangles": 1191525,
+       "passes": {
+        "shadow": {
+         "draws": 84,
+         "triangles": 624767
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 100,
+         "triangles": 566758
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 152.5,
+       "triangles": 860958.5
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 184,
+       "triangles": 1199729,
+       "passes": {
+        "shadow": {
+         "draws": 84,
+         "triangles": 631347
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 100,
+         "triangles": 568382
+        },
+        "post": {
+         "draws": 0,
+         "triangles": 0
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 152.5,
+       "triangles": 866547
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    },
+    "high:dry:night": {
+     "before": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 195,
+       "triangles": 1007191,
+       "passes": {
+        "shadow": {
+         "draws": 80,
+         "triangles": 457365
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 99,
+         "triangles": 549810
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 166,
+       "triangles": 781555.5
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     },
+     "after": {
+      "first_frame": {
+       "frame_id": 2,
+       "cascade_mask": 7,
+       "draw_calls": 195,
+       "triangles": 1015695,
+       "passes": {
+        "shadow": {
+         "draws": 80,
+         "triangles": 464245
+        },
+        "reflection": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "prepass": {
+         "draws": 0,
+         "triangles": 0
+        },
+        "main": {
+         "draws": 99,
+         "triangles": 551434
+        },
+        "post": {
+         "draws": 16,
+         "triangles": 16
+        }
+       }
+      },
+      "cycle_mean": {
+       "draw_calls": 166,
+       "triangles": 787065.5
+      },
+      "gl": 0,
+      "errors": 0,
+      "simulationError": false,
+      "t": 0
+     }
+    }
+   },
+   "car": [
+    481.8601321700815,
+    -132.75124088150625,
+    1.9498828553654328
+   ],
+   "eye": [
+    485.750114960324,
+    1.7,
+    150.54857884980848
+   ],
+   "orientation": [
+    0.16853012378871488,
+    -0.5502310312220563,
+    0.11451440980938687,
+    0.8097714860391669
+   ],
+   "fov": 58
+  }
+ }
+}

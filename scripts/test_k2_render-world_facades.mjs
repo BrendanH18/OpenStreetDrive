@@ -1,7 +1,8 @@
 // Facade details on buildings (render/buildings.js): roof trim (a pitched roof's fascia and soffit,
-// a block's cornice, a flat roof's cap) never crosses a window row of the facade texture, and the
-// balconies of apartment towers vary from block to block instead of repeating one grid. A tower's shop
-// windows stay on its ground storey: the storeys above repeat the facade tile's upper floors.
+// a block's cornice, a flat roof's cap) never crosses a window row of the facade texture, a gable
+// end's slope never cuts off a window, and the balconies of apartment towers vary from block to
+// block instead of repeating one grid. A tower's shop windows stay on its ground storey: the storeys
+// above repeat the facade tile's upper floors.
 import assert from "node:assert/strict";
 import { loadMap, meshes, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
@@ -96,8 +97,91 @@ for (const kind of ["house", "block"])
         }
   }
 assert.ok(crossedBefore > swept * 0.2, `the old heights crossed windows: ${crossedBefore}/${swept}`);
+
 // (buildings.js keeps 2 cm clear of each frame, so a few heights just clear before move too)
 assert.ok(moved >= crossedBefore && moved <= crossedBefore * 1.02, `moved ${moved}, crossed ${crossedBefore}`);
+
+// --- gable ends: a window there is drawn whole under the slope or not at all ---
+// Worked out here from the layout: the frame round the glass, the sill under it, and the dirt the
+// facade shader streaks down to 0.85 m under the glass. Pieces and openings are in the face's
+// coordinates (x along the texture's u, z up); `overlap` is the area of a rectangle in a piece.
+function clip(pts, axis, value, sign) {
+  const out = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length],
+      dp = sign * (p[axis] - value),
+      dq = sign * (q[axis] - value);
+    if (dp >= 0) out.push(p);
+    if (dp * dq < 0) out.push([p[0] + (dp / (dp - dq)) * (q[0] - p[0]), p[1] + (dp / (dp - dq)) * (q[1] - p[1])]);
+  });
+  return out;
+}
+const area = (pts) =>
+  Math.abs(pts.reduce((a, [x, z], i) => a + x * pts[(i + 1) % pts.length][1] - pts[(i + 1) % pts.length][0] * z, 0)) /
+  2;
+const overlap = (pts, [x0, x1, z0, z1]) => {
+  const seen = clip(clip(clip(clip(pts, 0, x0, 1), 0, x1, -1), 1, z0, 1), 1, z1, -1);
+  return seen.length < 3 ? 0 : area(seen);
+};
+let gables = 0,
+  gablesCut = 0,
+  windowsShown = 0,
+  windowsBlanked = 0;
+for (const style of FACADE_STYLES.house) {
+  const f = 0.09;
+  for (let k = 0; k < 29; k++)
+    for (let h = 2.5; h <= 13; h += 0.14) {
+      const hw = 1.5 + k * 0.25;
+      const i = [0, 1, 2, 3, 5, 8].find((key) => !B.roofSection(hw, 3, key).hip);
+      const { wallH, section } = B.wallTop({ h, kind: "house", i, pitched: true, r: { hw, hl: 6 } }, style);
+      const top = section.top,
+        rise = top - wallH;
+      for (const c of [0, 1.3, 4.1, 7.7]) {
+        const under = (x, z) => z <= top + 1e-9 && Math.abs(x - c) <= hw * (1 - (z - wallH) / rise) + 1e-9;
+        const pieces = B.gablePieces("house", style, c, hw, wallH, top);
+        assert.ok(
+          Math.abs(pieces.reduce((a, p) => a + area(p.pts), 0) - hw * rise) < 1e-6,
+          "the pieces cover the gable",
+        );
+        gables++;
+        if (pieces.length > 1) gablesCut++;
+        for (const { x, y, w, h: tall } of facadeLayout("house", style))
+          for (let t = 0; t <= 1; t++)
+            for (let n = Math.floor((c - hw) / FACADE_TILE) - 1; n <= Math.ceil((c + hw) / FACADE_TILE); n++) {
+              const X = x + n * FACADE_TILE,
+                Y = y + t * FACADE_TILE;
+              if (X + w + 2 * f < c - hw || X - 2 * f > c + hw || Y + tall + f < wallH || Y - 0.85 > top) continue;
+              const frame = [X - f, X + w + f, Y - f, Y + tall + f],
+                sill = [X - 1.6 * f, X + w + 1.6 * f, Y - 2.4 * f, Y - f],
+                dirt = [X, X + w, Y - 0.85, Y];
+              const shown = pieces.some(
+                (p) => !p.plain && (overlap(p.pts, frame) > 1e-6 || overlap(p.pts, sill) > 1e-6),
+              );
+              const where = `${style} hw=${hw} h=${h.toFixed(2)} c=${c} window at ${X.toFixed(2)},${Y.toFixed(2)}`;
+              if (shown) {
+                windowsShown++;
+                for (const [x0, x1, , z1] of [frame, sill])
+                  assert.ok(under(x0, z1) && under(x1, z1), `${where}: crosses the slope`);
+                assert.ok(
+                  pieces.every((p) => !p.plain || (overlap(p.pts, frame) < 1e-6 && overlap(p.pts, sill) < 1e-6)),
+                  `${where}: partly blanked`,
+                );
+              } else {
+                if (pieces.some((p) => overlap(p.pts, frame) > 1e-6)) windowsBlanked++;
+                assert.ok(
+                  pieces.every((p) => p.plain || overlap(p.pts, dirt) < 1e-6),
+                  `${where}: dirt under a window that is not there`,
+                );
+              }
+            }
+      }
+    }
+}
+assert.ok(gablesCut > gables * 0.5, `gables cut where the slope meets a window: ${gablesCut}/${gables}`);
+assert.ok(
+  windowsShown > 1000 && windowsBlanked > 1000,
+  `gable windows shown ${windowsShown}, blanked ${windowsBlanked}`,
+);
 
 // --- the review view: Rue de la Tourelle, Québec City ---
 const quebec = loadMap(names.quebec_city);
@@ -126,6 +210,20 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     const { wallH, section } = B.wallTop(shape);
     tops.add(wallH.toFixed(3));
     if (section) tops.add(section.top.toFixed(3));
+    // (a gable end is cut where a window would cross its slope: those corners are on the gable)
+    if (section && !section.hip) {
+      const { r, kind, i, h } = shape;
+      for (const s of [-1, 1])
+        for (const { pts } of B.gablePieces(
+          kind,
+          B.facadeStyle(kind, i, h),
+          s * (r.cy * r.ux - r.cx * r.uy),
+          r.hw,
+          wallH,
+          section.top,
+        ))
+          for (const [, z] of pts) tops.add(z.toFixed(3));
+    }
   }
   let facades = 0,
     strays = 0;
@@ -222,6 +320,6 @@ const ottawa = loadMap(names.ottawa);
   // the old look: one kind of balcony on every floor of every stack it uses
   assert.ok(tall > 30 && fullGrids < tall * 0.2, `uniform grids: ${fullGrids} of ${tall} towers of 8 floors or more`);
   console.log(
-    `facades ok: ${swept} trim heights (${crossedBefore} crossed before, mean shift ${(shift / swept).toFixed(2)} m), ${towers} Ottawa towers, ${schemes.size} schemes, ${total} balconies (${[...types].map(([k, v]) => `${k} ${v}`).join(", ")})`,
+    `facades ok: ${swept} trim heights (${crossedBefore} crossed before, mean shift ${(shift / swept).toFixed(2)} m), ${gablesCut} of ${gables} gables cut (${windowsShown} windows shown, ${windowsBlanked} blanked), ${towers} Ottawa towers, ${schemes.size} schemes, ${total} balconies (${[...types].map(([k, v]) => `${k} ${v}`).join(", ")})`,
   );
 }

@@ -684,7 +684,109 @@ export function roofSection(hw, wallH, key) {
   return { hip, top: wallH + rise, zE: wallH - EAVE * (rise / hw) };
 }
 
-function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section) {
+// A gable end cut into convex pieces so the roof's slope never cuts off a window of the facade
+// texture: a window row the slope would cross keeps the windows that fit whole under it, and the
+// rest of that row samples the plain wall at GABLE_PIER instead (no glass, so nothing lights up at
+// night). In the face's coordinates, x is the texture's u in metres and z the height: the foot runs
+// from c - hw to c + hw at wallH, the apex is (c, top). Returns [{ pts: [[x, z], ...], plain }].
+export const GABLE_PIER = 6; // metres into the tile: the pier between the second and third bays
+export const GABLE_CLEAR = 0.05; // a kept window's frame stays this far inside the roof's edge
+const SILL_DIRT = 0.9; // the facade shader streaks dirt down to 0.85 m under each window's glass
+export function gablePieces(kind, style, c, hw, wallH, top) {
+  const whole = [
+    [c - hw, wallH],
+    [c + hw, wallH],
+    [c, top],
+  ];
+  const rise = top - wallH;
+  if (!(rise > 0 && hw > 0)) return [{ pts: whole, plain: false }];
+  const half = (z) => hw * Math.max(0, 1 - (z - wallH) / rise);
+  const fits = (x0, x1, z) => z <= top && x0 >= c - half(z) + GABLE_CLEAR && x1 <= c + half(z) - GABLE_CLEAR;
+  // each opening as the texture paints it (textures.js facadeTile): the frame round the glass, on
+  // brick a lintel over it, and the wider sill under it
+  const frame = style === "curtain" ? 0.05 : 0.09,
+    head = style === "brick" ? 3 * frame : frame,
+    jamb = style === "brick" ? 2 * frame : frame,
+    sill = 1.6 * frame;
+  const floors = new Map();
+  for (const w of facadeLayout(kind, style)) {
+    const row = floors.get(w.floor) ?? { lo: Infinity, hi: -Infinity, windows: [] };
+    row.lo = Math.min(row.lo, w.y - SILL_DIRT);
+    row.hi = Math.max(row.hi, w.y + w.h + head);
+    row.windows.push(w);
+    floors.set(w.floor, row);
+  }
+  const bands = [];
+  for (let t = Math.floor(wallH / FACADE_TILE) - 1; t <= Math.ceil(top / FACADE_TILE); t++)
+    for (const { lo, hi, windows } of floors.values()) {
+      const z0 = Math.max(wallH, lo + t * FACADE_TILE),
+        z1 = hi + t * FACADE_TILE;
+      if (z1 <= wallH || z0 >= top) continue;
+      let cut = false,
+        keep0 = Infinity,
+        keep1 = -Infinity;
+      for (const w of windows)
+        for (let k = Math.floor((c - hw) / FACADE_TILE) - 1; k <= Math.ceil((c + hw) / FACADE_TILE); k++) {
+          const x = w.x + k * FACADE_TILE,
+            y = w.y + t * FACADE_TILE;
+          // (nothing of it, its dirt included, on the gable)
+          const foot = half(Math.max(wallH, y - SILL_DIRT));
+          if (x + w.w + sill <= c - foot || x - sill >= c + foot) continue;
+          if (fits(x - jamb, x + w.w + jamb, y + w.h + head) && fits(x - sill, x + w.w + sill, y - frame)) {
+            // whole under the slope: keep its bay as it is
+            keep0 = Math.min(keep0, w.bay * 3 + k * FACADE_TILE);
+            keep1 = Math.max(keep1, w.bay * 3 + 3 + k * FACADE_TILE);
+          } else cut = true;
+        }
+      if (cut) bands.push([z0, Math.min(z1, top), keep0, keep1]);
+    }
+  if (!bands.length) return [{ pts: whole, plain: false }];
+  bands.sort((a, b) => a[0] - b[0]);
+  const pieces = [];
+  const add = (pts, plain) => {
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, z0] = pts[i],
+        [x1, z1] = pts[(i + 1) % pts.length];
+      area += x0 * z1 - x1 * z0;
+    }
+    if (Math.abs(area) > 1e-6) pieces.push({ pts, plain });
+  };
+  const slab = (z0, z1) => clipPolygon(clipPolygon(whole, 1, z0, 1), 1, z1, -1);
+  let z = wallH;
+  for (const [z0, z1, keep0, keep1] of bands) {
+    add(slab(z, z0), false);
+    const band = slab(z0, z1);
+    if (keep0 < keep1) {
+      add(clipPolygon(band, 0, keep0, -1), true);
+      add(clipPolygon(clipPolygon(band, 0, keep0, 1), 0, keep1, -1), false);
+      add(clipPolygon(band, 0, keep1, 1), true);
+    } else add(band, true);
+    z = z1;
+  }
+  add(slab(z, top), false);
+  return pieces;
+}
+
+// The part of a convex polygon of [x, z] points on one side of a line: coordinate `axis` at least
+// `value` (sign 1) or at most `value` (sign -1).
+function clipPolygon(pts, axis, value, sign) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i],
+      q = pts[(i + 1) % pts.length];
+    const dp = sign * (p[axis] - value),
+      dq = sign * (q[axis] - value);
+    if (dp >= 0) out.push(p);
+    if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) {
+      const t = dp / (dp - dq);
+      out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+    }
+  }
+  return out;
+}
+
+function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, kind, style) {
   const { hw, hl } = r;
   const { hip, top, zE } = section;
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
@@ -706,10 +808,17 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section) {
       R2 = P(hl + EAVE, 0, top);
     chunk.roof.quad(A, B, R2, R1, null, roofCol, up);
     chunk.roof.quad(C, D, R1, R2, null, roofCol, up);
-    // gable ends, in the wall material
+    // gable ends, in the wall material, with no window cut off by the slope (gablePieces). The
+    // face's planar u is s * (c0 + v) metres, so a piece's x maps back to v = s * x - c0.
+    const c0 = r.cy * r.ux - r.cx * r.uy;
     for (const s of [-1, 1]) {
       const out = [s * r.ux, s * r.uy, 0];
-      wallsB.tri(P(s * hl, -hw, wallH), P(s * hl, hw, wallH), P(s * hl, 0, top), null, wallCol, out);
+      for (const { pts, plain } of gablePieces(kind, style, s * c0, hw, wallH, top)) {
+        const at = pts.map(([x, z]) => P(s * hl, s * x - c0, z));
+        const uv = plain && pts.map(([, z]) => [GABLE_PIER / FACADE_TILE, z / FACADE_TILE]);
+        for (let j = 1; j + 1 < at.length; j++)
+          wallsB.tri(at[0], at[j], at[j + 1], uv && [uv[0], uv[j], uv[j + 1]], wallCol, out);
+      }
     }
     if (chunk.solar) solarPanels(chunk.solar, r, zE, top, key, P);
   }
@@ -1232,7 +1341,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     if (pitched) {
       walls(builder, pts, wallH, wallCol);
       const roofCol = color(ROOF_COLORS, i, 21, 0.12);
-      const ridge = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section);
+      const ridge = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style);
       if (!section.hip && solarSlope(r, i)) counts.solar++;
       if (kind === "house") {
         houseDetails(chunk, r, wallH, ridge, i, roofCol, boxes, chimneys);

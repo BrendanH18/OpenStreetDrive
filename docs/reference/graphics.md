@@ -328,7 +328,8 @@ are fictional. These details affect the view only.
 Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
 have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
 an awning over each ground-floor window. Pitched roofs have a ridge cap. Soffits, fascias with
-gutters and a downspout finish their eaves. Sign faces are retroreflective and shine back in
+gutters and a downspout finish their eaves. A gable end keeps only the windows that fit whole
+under its slope; the rest of that row is plain wall ([gable windows](../validation/street-follow-ups-2026-12-14/gable-windows/README.md)). Sign faces are retroreflective and shine back in
 their own colours at night; Montréal and Québec City stop signs read ARRÊT. Skyline silhouettes
 outside the map merge into one mesh per material and light their windows at night. Behind
 Kitsilano, a paler second range stands behind the North Shore mountains. The lit streets of the
