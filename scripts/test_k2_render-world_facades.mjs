@@ -242,6 +242,34 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
   }
   assert.ok(facades > 0);
   assert.equal(strays, 0, "every facade corner is on the ground, a wall top or a gable's apex");
+  // the plain pieces of gable ends keep the wall's own texture coordinates (the shader moves only
+  // their window texture to the pier), so the finish runs on across them
+  let plainTris = 0,
+    mixedTris = 0,
+    flatU = 0;
+  for (const mesh of group.children) {
+    const g = mesh.geometry,
+      plain = g?.getAttribute("aPlain");
+    if (!plain) continue;
+    const uv = g.getAttribute("uv"),
+      index = g.index;
+    const count = index ? index.count : plain.count;
+    for (let t = 0; t < count; t += 3) {
+      const v = [0, 1, 2].map((j) => (index ? index.getX(t + j) : t + j));
+      const flags = v.map((k) => plain.getX(k));
+      if (flags.every((x) => x === 0)) continue;
+      if (!flags.every((x) => x === 1)) {
+        mixedTris++;
+        continue;
+      }
+      plainTris++;
+      const us = v.map((k) => uv.getX(k));
+      if (Math.max(...us) - Math.min(...us) < 1e-6) flatU++;
+    }
+  }
+  assert.ok(plainTris > 100, `plain gable triangles: ${plainTris}`);
+  assert.equal(mixedTris, 0, "a triangle is plain or not as a whole");
+  assert.equal(flatU, 0, "plain gable triangles keep the wall's own u");
   // the facade shader lays the tile up the wall the same way as tileZ
   const shaders = new Map();
   for (const mesh of meshes(group))

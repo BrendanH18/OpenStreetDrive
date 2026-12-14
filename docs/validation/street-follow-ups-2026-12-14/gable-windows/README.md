@@ -24,11 +24,15 @@ streak under it reaching the slope.
 **Fix.** `gablePieces` splits a gable end into a few flat pieces at each window row that the
 slope meets. A window whose frame and sill fit 5 cm inside the roof's edge keeps its bay as it
 was. The rest of that row, from 0.9 m under the glass (the reach of the shader's sill dirt) to
-the top of the frame, takes its texture from a plain strip of the same wall: the pier between
-the second and third bays at 6 m into the tile, which has no window in any storey. The pieces
-keep the wall's material, vertex colour and tint, and the boards and courses line up with the
-wall below. The strip has no glass, so nothing in it lights up after dark. In the Kitsilano
-view the middle gable window also goes: its top left corner touched the roof edge before.
+the top of the frame, is marked plain (a per-vertex `aPlain` flag on the facade geometry). For
+those pieces the facade shader reads the window texture (colour, glass, relief and the dirt
+under sills) from the pier between the second and third bays, 6 m into the tile, which has no
+window in any storey. It does so with no sideways gradient, so no window texel bleeds in at a
+distance. Everything else keeps the wall's own texture coordinates: the siding, shakes and
+stucco finish, the tangent frame and the rain streaks run on across the blanked area without
+a seam. The pieces keep the wall's material, vertex colour and tint. The pier has no glass, so
+nothing there lights up after dark. In the Kitsilano view the middle gable window also goes:
+its top left corner touched the roof edge before.
 
 ## Frame costs
 
@@ -39,28 +43,30 @@ Each before and after pair used the same camera.
 
 | View | Preset | Weather | Draws before → after | Triangles before → after |
 | --- | --- | --- | ---: | ---: |
-| Kitsilano | High | dry | 344 → 344 | 2,349,636 → 2,360,942 |
-| Kitsilano | High | rain | 453 → 453 | 3,124,180 → 3,137,426 |
-| Kitsilano | Low | dry | 328 → 328 | 2,349,620 → 2,360,926 |
-| Kitsilano | Low | rain | 345 → 345 | 2,406,278 → 2,417,878 |
-| Mount Pleasant | High | dry | 219 → 219 | 1,353,099 → 1,355,853 |
-| Mount Pleasant | High | rain | 335 → 335 | 2,025,480 → 2,028,954 |
-| Mount Pleasant | Low | dry | 203 → 203 | 1,352,903 → 1,355,657 |
-| Mount Pleasant | Low | rain | 224 → 224 | 1,403,348 → 1,406,340 |
-| Québec City | High | dry | 183 → 183 | 1,119,115 → 1,125,959 |
-| Québec City | High | rain | 278 → 278 | 1,661,285 → 1,671,113 |
-| Québec City | Low | dry | 167 → 167 | 1,119,099 → 1,125,943 |
-| Québec City | Low | rain | 184 → 184 | 1,191,525 → 1,199,729 |
+| Kitsilano | High | dry | 344 → 344 | 2,346,834 → 2,358,140 |
+| Kitsilano | High | rain | 453 → 453 | 3,123,032 → 3,136,278 |
+| Kitsilano | Low | dry | 328 → 328 | 2,346,818 → 2,358,124 |
+| Kitsilano | Low | rain | 345 → 345 | 2,403,476 → 2,415,076 |
+| Mount Pleasant | High | dry | 219 → 219 | 1,343,119 → 1,345,873 |
+| Mount Pleasant | High | rain | 335 → 335 | 2,014,244 → 2,017,718 |
+| Mount Pleasant | Low | dry | 203 → 203 | 1,342,923 → 1,345,677 |
+| Mount Pleasant | Low | rain | 224 → 224 | 1,392,376 → 1,395,368 |
+| Québec City | High | dry | 183 → 183 | 1,115,617 → 1,122,461 |
+| Québec City | High | rain | 278 → 278 | 1,656,487 → 1,666,315 |
+| Québec City | Low | dry | 167 → 167 | 1,115,601 → 1,122,445 |
+| Québec City | Low | rain | 184 → 184 | 1,187,091 → 1,195,295 |
 
 Draw calls are unchanged in every case. Triangles rise by 0.2–0.7%. A cut gable end draws
 about five more triangles than the one it replaces: 16,406 more on the whole Kitsilano map,
-7,924 on Mount Pleasant and 10,486 on Québec City.
+7,924 on Mount Pleasant and 10,486 on Québec City. The `aPlain` flag adds 4 bytes to each
+house and block wall vertex.
 
 ## Method
 
 Captures used Google Chrome 151 with SwiftShader and multi-draw on Boat, at 864 × 540 and
 device scale 1, with `drive=manual&seed=1&traffic=0&time=afternoon` (`time=night` for the
-night pair). The before captures ran on base `4df9d927`, the after captures on this change,
+night pair). The before captures ran on base `56d00116` (the tower shop windows, without this
+change), the after captures on this change,
 each from a fresh page per case with the animation loop held. The views were picked from
 gable ends that face a street within 22 m and had a cut window. Each view set the car at
 rest on the nearest lane 18 m along the street, out of the frame, and drew once with
@@ -74,6 +80,12 @@ now also sweeps 26,100 gable ends of every house style, width and height at four
 along the texture. It checks that the pieces cover the gable, that every window still drawn
 there sits whole under the slope with no part left plain, and that no dirt streak shows under
 a window that was left out. In the sweep 19,501 window openings stay in a gable and 68,165
-are left out.
+are left out. On the built Québec City buildings it checks that every plain gable triangle is
+flagged as a whole and keeps the wall's own, varying texture coordinate along the wall.
+
+**Still open.** A blanked window whose glass starts less than 0.85 m above the top of the
+walls can leave a faint sill-dirt streak on the end wall just under the gable, as the cut
+window did before. The end wall is drawn from the footprint, not from the gable, so it cannot
+be marked plain without splitting the walls.
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).

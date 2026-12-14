@@ -119,8 +119,11 @@ function wallMaterial(kind) {
     shader.uniforms.uLate = lighting.late;
     shader.uniforms.uClosed = lighting.closed;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aFacade;\nvarying float vFacade;")
-      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvFacade = aFacade;");
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float aFacade, aPlain;\nvarying float vFacade, vPlain;",
+      )
+      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvFacade = aFacade;\nvPlain = aPlain;");
     // The driven car's real spots cast shadows on walls. Only traffic needs analytic beams here.
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n#define EGO_SPOTLIGHTS\n${NIGHT_LIGHT_PARS}`)
@@ -136,7 +139,7 @@ function wallMaterial(kind) {
         uniform float uNight;
         uniform float uTime;
         uniform float uWet, uLate, uClosed;
-        varying float vFacade;
+        varying float vFacade, vPlain;
         // One style's column of the atlas at tile height v, repeating; derivatives come from the
         // unwrapped coordinates so the mip level does not jump at the tile seams.
         vec4 facadeAt( sampler2D t, vec2 uv, float v ) {
@@ -146,9 +149,12 @@ function wallMaterial(kind) {
         vec4 facadeAtlas( sampler2D t, vec2 uv ) { return facadeAt( t, uv, uv.y ); }
         // The facade tile itself, laid up the wall as textures.js facadeRepeat says: on a block the
         // ground storey shows the tile's ground floor and every storey above it the upper floors.
+        // A plain piece of a gable end (vPlain, gablePieces) takes it from the pier at GABLE_PIER,
+        // with no sideways gradient so no window texel bleeds in; the finish, the tangent frame and
+        // the streaks keep the wall's own coordinates.
         vec4 facadeWall( sampler2D t, vec2 uv ) {
           float z = uv.y * ${FACADE_TILE.toFixed(1)};
-          return facadeAt( t, uv, ${tileV} );
+          return facadeAt( t, vec2( mix( uv.x, ${(GABLE_PIER / FACADE_TILE).toFixed(4)}, vPlain ), uv.y ), ${tileV} );
         }
         float facadeHash( vec3 p ) {
           p = fract( p * 0.1031 );
@@ -398,7 +404,7 @@ function beaconMaterial() {
 class Chunk {
   constructor(retail) {
     const facade = () => {
-      const b = new IndexedGeoBuilder({ colors: true, attributes: { aFacade: 1 } });
+      const b = new IndexedGeoBuilder({ colors: true, attributes: { aFacade: 1, aPlain: 1 } });
       b.uvScale = 1 / FACADE_TILE;
       return b;
     };
@@ -686,8 +692,9 @@ export function roofSection(hw, wallH, key) {
 
 // A gable end cut into convex pieces so the roof's slope never cuts off a window of the facade
 // texture: a window row the slope would cross keeps the windows that fit whole under it, and the
-// rest of that row samples the plain wall at GABLE_PIER instead (no glass, so nothing lights up at
-// night). In the face's coordinates, x is the texture's u in metres and z the height: the foot runs
+// rest of that row shows plain wall: its vertices carry aPlain, and the facade shader takes their
+// window texture from the pier at GABLE_PIER (no glass, so nothing lights up at night) while the
+// finish, normals and weathering keep the wall's own coordinates. In the face's coordinates, x is the texture's u in metres and z the height: the foot runs
 // from c - hw to c + hw at wallH, the apex is (c, top). Returns [{ pts: [[x, z], ...], plain }].
 export const GABLE_PIER = 6; // metres into the tile: the pier between the second and third bays
 export const GABLE_CLEAR = 0.05; // a kept window's frame stays this far inside the roof's edge
@@ -815,9 +822,10 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, ki
       const out = [s * r.ux, s * r.uy, 0];
       for (const { pts, plain } of gablePieces(kind, style, s * c0, hw, wallH, top)) {
         const at = pts.map(([x, z]) => P(s * hl, s * x - c0, z));
-        const uv = plain && pts.map(([, z]) => [GABLE_PIER / FACADE_TILE, z / FACADE_TILE]);
-        for (let j = 1; j + 1 < at.length; j++)
-          wallsB.tri(at[0], at[j], at[j + 1], uv && [uv[0], uv[j], uv[j + 1]], wallCol, out);
+        // (a plain piece keeps the wall's own texture coordinates; aPlain moves only its window
+        // texture to the pier, in the shader)
+        const flag = plain && [{ aPlain: 1 }, { aPlain: 1 }, { aPlain: 1 }];
+        for (let j = 1; j + 1 < at.length; j++) wallsB.tri(at[0], at[j], at[j + 1], null, wallCol, out, flag);
       }
     }
     if (chunk.solar) solarPanels(chunk.solar, r, zE, top, key, P);
