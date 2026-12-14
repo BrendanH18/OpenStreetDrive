@@ -284,6 +284,8 @@ in the browser and exports each viewer's answers for tabulation.
   Measure a cold start, a warm 60-second route and ten minutes of sustained driving.
   Record median, p95 and p99 frame intervals, stalls over 50 ms, GPU time where available,
   memory and simulated seconds per wall second. Include WebKit on Mac and a physical phone.
+  The [Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
+  cover the Mac on battery. A mains-power repeat and a physical phone remain.
 - [ ] **Calibrate quality.** Start with 60 fps desktop High and 30 fps mobile Low as goals,
   with p95 frame intervals at or below 20 ms and 35 ms respectively. Tune Low's distant
   geometry and shadows first. Protect road-user visibility and explicit quality choices.

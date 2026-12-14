@@ -36,6 +36,7 @@ triangles (3.7% fewer on High in rain) and 9.5 MB less GPU memory.
   ground floor every fourth storey. Fixed on 14 December:
   [tower shop windows](../street-follow-ups-2026-12-14/tower-shopfronts/README.md).
 - **Gable windows.** A pitched roof's gable edge can still cut the top window of a gable end.
+  Fixed on 14 December: [gable windows](../street-follow-ups-2026-12-14/gable-windows/README.md).
 
 The captures used Google Chrome 151 with SwiftShader on Boat, which differs from the
 Chromium 159 of the 12 December review. Each folder compares before and after from the
