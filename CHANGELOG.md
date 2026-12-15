@@ -4,7 +4,7 @@
 
 - [Faster starts and steadier frames](docs/validation/steady-frames-2026-12-14/README.md): the local
   server keeps its connections open, so the app's modules load in about half the time over a slow
-  link. Shaders compile before the drive instead of during it, and moving traffic costs less to draw.
+  link. Almost every shader compiles before the drive instead of during it, and moving traffic costs less to draw.
   [Drive timing](docs/render-performance.md#reading-spike-records) now records what each slow frame did.
 - [Street follow-ups](docs/validation/street-follow-ups-2026-12-13/README.md): Halifax and Victoria
   get a harbour edge, conifers look softer, lamps and covers no longer bunch up, Québec roofs and

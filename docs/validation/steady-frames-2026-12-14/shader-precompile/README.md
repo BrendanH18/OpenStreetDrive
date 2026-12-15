@@ -140,6 +140,9 @@ repeat on the Mac.
 
 ## Limits
 
+These describe `bdad8643`. The [frame spikes](../frame-spikes/README.md) work that followed also
+compiles for later actors, black ice that forms during the drive and both sides of dusk.
+
 - The four traffic programs remain. Building the batches earlier would build them from cars the first
   frame has not placed yet.
 - Boat's Chromium has no `KHR_parallel_shader_compile`. [Node checks](../../../../scripts/test_k2_render-pipeline_instruments.mjs)

@@ -439,9 +439,9 @@ over ten-minute drives found these causes in the renderer, now removed:
   A batch no car uses is hidden, and released after 1,800 frames rather than 120 (two seconds at
   60 Hz). Cars with their high beams up share one lens material, so they share a batch: each used
   to bring its own.
-- **Culling allocates nothing.** `SceneBatch` ([`render/batching.js`](../static/js/render/batching.js))
+- **Culling leaves little garbage.** `SceneBatch` ([`render/batching.js`](../static/js/render/batching.js))
   keeps each instance's bounding sphere in a typed array and tests it there. Three's own loop left
-  several megabytes a frame to collect. The draws and their order are the same; a batch that sorts,
+  5.5 MB a frame to collect in the dry drive, and this one leaves 0.09 MB. The draws and their order are the same; a batch that sorts,
   an array camera and wireframes still use Three's loop.
 
 The [measurements](validation/steady-frames-2026-12-14/frame-spikes/README.md) rank the causes before

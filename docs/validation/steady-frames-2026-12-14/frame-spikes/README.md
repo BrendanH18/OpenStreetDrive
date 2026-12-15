@@ -12,7 +12,7 @@ rendering, where each frame's work can be counted and the drive repeated.
 - **Fixed:** shaders that linked in mid-drive, traffic batches rebuilt as cars came and went, and
   several megabytes of garbage a frame from culling. The script time of a render fell by 37 to 49%
   in the three legs whose host held steady.
-- **Not fixed:** the longest stalls, over 300 ms here. They are full garbage collections during the
+- **Not fixed:** the longest stalls, over 300 ms here. Most are full garbage collections during the
   simulation step, and the garbage now comes mostly from the simulation and the replay recorder.
 - **Not tested:** Safari or any graphics card. The counts should carry over to a device. The
   milliseconds do not, so whether the Safari stalls shrink needs a repeat on the Mac.
@@ -28,7 +28,7 @@ second from 15:30.
 | --- | ---: | ---: | ---: | ---: |
 | Shader programs linked after the first frame | 16 → 8 → 0 | 26 → 8 → 0 | 24 → 9 → 0 | 100 → 92 → 4 |
 | Frames that linked one | 11 → 5 → 0 | 13 → 5 → 0 | 11 → 5 → 0 | 21 → 15 → 1 |
-| Geometries added to traffic batches | 1,152 → 1,152 → 122 | 454 → 454 → 118 | 1,260 → 1,260 → 152 | 518 → 518 → 134 |
+| Geometries added to traffic batches | 576 → 576 → 61 | 227 → 227 → 59 | 630 → 630 → 76 | 259 → 259 → 67 |
 | Scene objects added | 3,624 → 3,624 → 3,542 | 2,936 → 2,936 → 2,902 | 2,429 → 2,429 → 2,221 | 2,513 → 2,513 → 2,464 |
 | GPU textures created | 338 → 338 → 174 | 190 → 190 → 122 | 615 → 615 → 199 | 277 → 277 → 179 |
 | Frames sending 1 MiB or more | 3 → 3 → 2 | 22 → 22 → 17 | 4 → 4 → 4 | 2 → 2 → 2 |
@@ -45,21 +45,23 @@ All three revisions ended each leg at the same position, speed and time. The sim
 code in all three, so its row shows how steady the host was. Dry's host was slow and sped up during
 the leg, so dry's times overstate the gain: allow for it and the render fell by about 44%, not 56%.
 Each leg's three drives ran back to back in one sandbox, and the legs ran on different hosts:
-compare within a column only. The counts do not depend on the host.
+compare within a column only. The counts do not depend on the host. The saved JSON has twice the
+batch geometries shown here: its counter saw each one twice, which is now fixed.
 
 ## Causes, ranked
 
 Ranked by the time they cost a drive at `45d0f80f`.
 
-1. **Full garbage collections (not fixed).** Nearly all the frames over 300 ms. They come about
-   every 50 simulated seconds, stop the simulation step for 0.3 to 0.6 s and free hundreds of
-   megabytes. Their number varies between runs of the same code: `45d0f80f` had 4, 8 and 9 frames
+1. **Full garbage collections (not fixed).** Most of the frames over 300 ms: 20 of 29 at
+   `45d0f80f` and 23 of 28 with this work. Most of the others were long script with no cause the
+   counters could name. The collections come about every 50 simulated seconds, stop the simulation
+   step for 0.3 to 0.6 s and free hundreds of megabytes. Their number varies between runs of the same code: `45d0f80f` had 4, 8 and 9 frames
    over 200 ms in three night drives, and two of this work had 7 and 9. No change can be shown
    either way.
 2. **Culling garbage (fixed).** Three's `BatchedMesh` culling left 5.5 MB a frame, the largest
    single allocator in the [heap profile](heap/dry-2a0b880f.json): 8.0 of 46.5 GB in two simulated
-   minutes. The [profile after](heap/dry-d4227db9.json) has 38.7 GB and no culling. This is most of
-   the fall in the render row.
+   minutes. The [profile after](heap/dry-d4227db9.json) has 38.7 GB, with culling down to 0.09 MB a
+   frame. This is most of the fall in the render row.
 3. **Replay checkpoints (not fixed).** Every half second the recorder copies the drive's state. That
    frame's simulation script takes about 35 ms against 20 ms for its neighbours.
 4. **The headlamps at dusk (mostly fixed).** One frame linked 66 programs, because each lit
@@ -96,7 +98,8 @@ states above agree.
 **The picture.** At 12 moments (0, 6, 18 and 40 s into the night, dry and rain drives, 960 × 540,
 real draws) this work matched `fb5a9bee` in every pixel 8 times and differed in at most 27 of
 518,400 pixels otherwise. Two runs of `fb5a9bee` differed from each other in up to 178. The only
-draws missing are the shadows of the bicycle lamps' pools, which showed at none of these moments.
+draws missing are the shadows of the bicycle lamps' pools, which showed at none of these moments. The
+count for each moment was not saved with this report.
 
 ## Limits
 
