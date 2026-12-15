@@ -71,6 +71,7 @@ fails the Lint job when it is out of date.
 | `scripts/driver_scaffold.mjs` | Writes a starter agent module for a new driver (the --scaffold option of scripts/check_driver.mjs). |
 | `scripts/driver_submission.mjs` | Packs, verifies and publishes an outside driver's submission: a recording with its report. |
 | `scripts/fetch_map.py` | Build a prepared street map and its layers from OpenStreetMap data. |
+| `scripts/frame_spikes.py` | Rank the causes of frame spikes from per-frame work counters (static/js/render/frame-work.js). |
 | `scripts/graphics_drive.py` | Record the playable Kitsilano references from chase and hood cameras at matching sim times. |
 | `scripts/hard_city_report.mjs` | Consolidate the fixed slice's soak artifacts without running or replaying any drives. |
 | `scripts/heldout_report.mjs` | A driver's held-out result beside its tuned one, in aggregate (ROADMAP 7.6 and 4.4), offline: it reads two saved bench_node.mjs --json reports per driver and drives nothing. |

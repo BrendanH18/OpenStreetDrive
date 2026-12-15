@@ -1778,6 +1778,8 @@ export async function boot() {
     }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
+    // (with `?stats=1` and a timed drive or work trace running, each frame's work: render/frame-work.js)
+    frameStats?.startFrame();
     if (simulationError || graphicsLost) world.paused = true;
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
     if (simulationError || world.paused || photo.active) input.stepped();
@@ -1789,9 +1791,9 @@ export async function boot() {
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
+    let steps = 0;
     if (!simulationError && !world.paused && !photo.active && !finishing.has(drive)) {
       acc = Math.min(acc + dt, FIXED_DT * 5);
-      let steps = 0;
       while (acc >= FIXED_DT && steps < 5) {
         if (input.anyDriving && (!drive || drive.finished)) startDrive("Free drive");
         if (autopilot.enabled && input.anyDriving) {
@@ -2034,7 +2036,7 @@ export async function boot() {
     weatherView.update(dt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
-      frameStats?.begin();
+      frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
         else view.render(dt, photo.active);
@@ -2148,6 +2150,7 @@ export async function boot() {
         hour: clock.hour,
       });
     } else if (first) timing.startupUnavailable();
+    frameStats?.finishFrame();
   }
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds).

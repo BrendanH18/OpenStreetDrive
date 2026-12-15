@@ -188,6 +188,7 @@
     "test_following_integration.mjs": 0.25,
     "test_following_policy.mjs": 0.06,
     "test_free_drive.mjs": 0.45,
+    "test_frame_work.mjs": 0.2,
     "test_gamepad_touch.mjs": 0.29,
     "test_geese.mjs": 4.85,
     "test_give_way.mjs": 1.72,

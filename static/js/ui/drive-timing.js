@@ -65,15 +65,26 @@ function describeStartup(timing) {
   );
 }
 
+// The likely causes of the recorded stalls (render/frame-work.js spikeCause), most frequent first.
+function describeCauses(spikes) {
+  const causes = Object.entries(spikes?.causes ?? {}).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  if (!causes.length) return null;
+  const counted = causes.reduce((sum, [, count]) => sum + count, 0);
+  const scope = counted < spikes.over_threshold ? `Likely causes of the slowest ${counted}` : "Likely causes";
+  return `${scope} · ${causes.map(([cause, count]) => `${count} ${cause}`).join(", ")}`;
+}
+
 function describeRun({ requested_s, timing }) {
   const { width, height, quality, fps, median_ms, p95_ms, p99_ms, stalls_over_50_ms } = timing;
   const ms = (value) => `${value.toFixed(1)} ms`;
+  const causes = describeCauses(timing.spikes);
   return h(
     "li",
     {},
     h("strong", {}, `${requested_s / 60} min · ${quality.quality} · ${width} × ${height} · ${fps.toFixed(1)} fps`),
     h("span", {}, `Median ${ms(median_ms)} · p95 ${ms(p95_ms)} · p99 ${ms(p99_ms)}`),
     h("span", {}, `Stalls over 50 ms · ${stalls_over_50_ms}`),
+    causes && h("span", {}, causes),
   );
 }
 

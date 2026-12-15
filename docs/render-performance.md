@@ -755,6 +755,61 @@ exercise ten minutes of synthetic timestamps, including a two-second stall.
 The [hardware goals](../graphicsoverhaul.md#step-7-verify-the-complete-drive)
 still need measurements from a visible game on real devices.
 
+#### Reading spike records
+
+A timed drive also counts each frame's work ([frame-work.js](../static/js/render/frame-work.js))
+and adds two fields to its `timing` record. The earlier fields keep their meaning, so
+exports made before these counters existed still compare. The counters run only during
+a timed drive: they wrap the WebGL buffer, texture and program calls and Three's
+`Object3D.add` and `remove`, and restore them when the run ends. Without `?stats=1`
+nothing is wrapped.
+
+A frame's record runs from the top of its frame loop to the top of the next one, so it
+covers the simulation steps, the render, the instruments and anything else the page ran
+before the next frame. A long interval is explained by the record of the frame at its
+left end (`frame`) and the one before it (`before`), whose GPU work can still be running.
+
+| Field | Meaning |
+|---|---|
+| `t`, `frame_id` | Simulation seconds when the frame rendered, and the renderer's frame number. |
+| `span_ms` | `performance.now()` from this frame's start to the next frame's start. |
+| `update_ms`, `render_ms`, `ui_ms` | Script time before the render (simulation, actors), in render submission, and in the instruments after it. `ui_ms` is `null` for a frame that failed. |
+| `steps`, `cascades`, `draws` | Simulation steps run, shadow cascades redrawn, draw calls. |
+| `programs`, `program_names`, `program_links`, `program_wait_ms` | Shader programs new to Three's cache (up to six `type:name` labels), `linkProgram` calls, and the time spent waiting in program and shader status queries. |
+| `buffer_calls`, `buffer_bytes`, `buffer_alloc_bytes`, `buffers_created`, `buffers_deleted` | Buffer calls, the bytes they sent (as `buffers` in startup), allocations without data, and GPU buffers created and deleted. |
+| `texture_calls`, `texture_bytes`, `textures_created`, `textures_deleted` | Texture upload calls, their approximate bytes (four a pixel for an image or canvas), and GPU textures created and deleted. |
+| `geometries`, `textures` | The change in Three's geometry and texture counts. |
+| `objects_added`, `objects_removed`, `batch_geometries`, `built` | Scene objects added and removed, geometries added to a batch, and up to six owners of the added objects with their counts. An owner is the outermost group an object joins below the scene. |
+| `heap_delta_bytes` | The JavaScript heap's change where the browser reports it (Chromium), otherwise `null`. Chrome rounds this value and refreshes it rarely unless started with `--enable-precise-memory-info`. |
+
+`work` totals the counters over the run's frames, lists up to 24 new program names, and
+gives `steps_histogram` (frames with 0 to 5 or more steps), `cascades_histogram` and
+`bursts`: frames that linked a program, sent 1 MiB or more, added 20 or more objects, or
+ran three or more steps. On a 60 Hz or faster display three steps mean the frame was
+catching up after a slow one.
+
+`spikes` keeps the records of every interval over 50 ms, at most 100 of them (the
+slowest when there are more), and of the ten slowest intervals of the run. Each record has
+`at_s` from the start of the run, `interval_ms`, `over_median` (the interval over the run's
+median) and a likely `cause`: the first of shader programs, uploads, scene builds,
+garbage collection (a heap drop of 1 MiB or more) and catch-up steps that `frame` or else
+`before` shows, then main-thread work when the frame's own script time took half the
+interval or more, and otherwise unattributed (GPU, compositor, browser or system work that
+the counters cannot see). `over_threshold` counts every interval over 50 ms and `causes`
+tallies the kept ones over it. Drive timing shows that tally under each run. A ten-minute
+export with both runs stays under about 250 KB.
+
+To tally the causes in exports from a device:
+
+```sh
+uv run --locked python scripts/frame_spikes.py rank openstreetdrive-timing.json
+```
+
+Safari's clock has a resolution of one millisecond, so short phases can read as zero.
+Work the counters cannot see, such as the browser compositing or the GPU finishing a frame,
+shows only as unattributed time. [Frame spikes](validation/steady-frames-2026-12-14/frame-spikes/README.md)
+ranks the causes on deterministic software-rendered drives.
+
 ## Scene inspection
 
 `inspectScene` (`static/js/render/scene-inspection.js`), which `view.inspect()` runs on the live scene, looks the scene over for what breaks rendering without an error. Each issue has a code, a level, the object's path of names and a detail. Errors and warnings make the report not clean; notes do not.
