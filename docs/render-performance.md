@@ -33,7 +33,8 @@ Trees retain two levels. The multi-draw version switches to the distant crown be
 
 The first dry frame on West 8th fills three shadow maps. With multi-draw,
 it took 299 draw calls on High, down from 407, and 283 on Low, down from
-391. Over eight frames after warm-up, the dry peak fell from 355 to
+391. (The [shader warm-up](#work-that-interrupted-a-drive-2026-12-14) has since added 47
+draws, too small to see, to that one frame.) Over eight frames after warm-up, the dry peak fell from 355 to
 275 on High and from 339 to 259 on Low. In rain the High peak fell from
 555 to 423. Without multi-draw, the High dry peak fell from 1,681 to 1,662.
 
@@ -420,6 +421,32 @@ not GPU timings or frame rates; check those in a visible browser with `?stats=1`
 and after look the same in each case (the screenshots, at 640 × 400 after profiling, are in
 [`validation/five-hundred/shots/03-render-pipeline/`](validation/five-hundred/shots/03-render-pipeline/)).
 
+## Work that interrupted a drive (2026-12-14)
+
+A frame that links a shader program, rebuilds a batch or triggers a garbage collection can miss
+its turn even when the average frame is quick. Counting [each frame's work](#reading-spike-records)
+over ten-minute drives found three causes in the renderer, now removed:
+
+- **Shaders link with the first frame.** The first render also compiles the hidden parts of the
+  scene, and draws one tiny sample of each material a later actor can bring
+  ([`render/warm-up.js`](../static/js/render/warm-up.js)). It uses that frame's lights and render
+  target, because a program linked for other lights or another target is never used. The samples
+  add about 50 draws to the first frame only. `profileRendering` with a warm-up frame does not see them.
+- **Traffic batches grow in place.** A batch used to be rebuilt, and all its geometry sent again,
+  whenever a car with a new body style arrived. [`MultiDrawTraffic`](../static/js/render/traffic-cars.js)
+  now keeps half as much room again for new shapes and adds them to the batch. One that outgrows
+  its room is rebuilt, without the shapes that have not been drawn for a while.
+  A batch no car uses is hidden, and released after 1,800 frames rather than 120 (two seconds at
+  60 Hz). Cars with their high beams up share one lens material, so they share a batch: each used
+  to bring its own.
+- **Culling allocates nothing.** `SceneBatch` ([`render/batching.js`](../static/js/render/batching.js))
+  keeps each instance's bounding sphere in a typed array and tests it there. Three's own loop left
+  several megabytes a frame to collect. The draws and their order are the same; a batch that sorts,
+  an array camera and wireframes still use Three's loop.
+
+The [measurements](validation/steady-frames-2026-12-14/frame-spikes/README.md) rank the causes before
+and after, and list what remains.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
@@ -559,6 +586,8 @@ wet-road mirror and Ultra's prepass. A prop built from twenty boxes costs twenty
 - Print several sign faces from one atlas texture rather than a material and canvas each.
 - Name what you add (or let the feature adapter name it `feature <key>`), so a profile says whose
   draws they are, and leave small far parts out past a detail distance as the traffic batches do.
+- Give a feature whose actors arrive in mid-drive a [`warm`](feature-interface.md) function that
+  returns a mesh of each material they use, so their shaders link with the first frame.
 - Check with `scripts/render_compare.sh <base> --pose pedestrian` on Boat: the matched High dry frame
   must stay under 300 draws (`--fail-above 300`).
 
