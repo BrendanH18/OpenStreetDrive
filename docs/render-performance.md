@@ -671,6 +671,14 @@ The app does not force a GPU readback or measure input latency. For a live sampl
 use a direct drive link and keep the tab visible. A hidden tab, a paused start
 or a manual frame step is flagged in the [breakdown](validation/startup-2026-12-13/README.md).
 
+**Page and modules** runs until the app's code starts: the page and the 400-odd
+modules it loads first. Over a slow link, such as a port forward to Boat, it is
+mostly round trips. The server keeps its connections open, and each page lists
+its modules in `modulepreload` hints so the browser requests them together
+instead of one import level at a time. [Module loading over a slow
+link](validation/steady-frames-2026-12-14/module-loading/README.md) measures the
+effect and what still costs time.
+
 You can hide the live frame statistics while warming up.
 For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
 The device can refuse the request, especially on low battery. Locking the
