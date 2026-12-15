@@ -106,7 +106,11 @@ count for each moment was not saved with this report.
 - Software WebGL with the draw calls skipped. A graphics card's own pauses, such as creating a
   pipeline the first time a program draws, cannot show up here.
 - The harness draws 12 frames a simulated second, each with five simulation steps. A 60 Hz display
-  draws five times as many, so there the render garbage matters more than this table suggests.
+  draws five times as many, so there the render garbage matters more than this table suggests. It also
+  releases an idle traffic batch after 30 s instead of 150 s, because that limit counts frames. Ten
+  minutes at 60 frames a second gave the same result: no shader linked after the first frame, and 60
+  geometries joined batches in the [dry drive](final-60hz/dry.json) and 80 in the
+  [night drive](final-60hz/night.json), against 61 and 76. Both ran `8e08f94e` with `--fps 60`.
 - A drive with the running clock compiles about twice the programs at startup (241 against 118 in
   the dusk leg). `KHR_parallel_shader_compile` is missing here, so its cost on a device is
   unmeasured.
