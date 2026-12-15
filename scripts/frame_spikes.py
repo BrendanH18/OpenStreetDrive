@@ -188,7 +188,7 @@ def drive(args):
             started = time.monotonic()
             t = 0.0
             while t < until - 1e-6:
-                count = min(args.chunk or args.fps, round((until - t) * args.fps))
+                count = max(1, min(args.chunk or args.fps, round((until - t) * args.fps)))
                 result = page.evaluate(STEP, [count, not args.no_sync, args.fps])
                 for record in result.pop("records"):
                     frames.append(record)

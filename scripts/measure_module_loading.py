@@ -26,6 +26,7 @@ import argparse
 import json
 import platform
 import socket
+import statistics
 import subprocess
 import sys
 import threading
@@ -250,8 +251,8 @@ def summarize(requests: dict, record: dict, url: str, version: str, problems: li
 
 
 def median(values):
-    values = sorted(v for v in values if v is not None)
-    return values[len(values) // 2] if values else None
+    values = [v for v in values if v is not None]
+    return statistics.median(values) if values else None
 
 
 def main(argv=None) -> int:

@@ -1226,11 +1226,12 @@ export class SceneView {
     if (!renderer.compile) return Promise.resolve(false);
     let pending;
     try {
-      const known = new Set(renderer.info?.programs ?? []);
       this.compileTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
       this.shadowStandIns ??= new Map();
       compileFrame(this, { offscreen: this.compileTarget, depthMaterials: this.shadowStandIns });
-      pending = (renderer.info?.programs ?? []).filter((program) => !known.has(program));
+      // (every program, not only the new ones: the frame may share some that an earlier precompile
+      // issued and that are still compiling)
+      pending = [...(renderer.info?.programs ?? [])];
     } catch {
       return Promise.resolve(false);
     }

@@ -253,7 +253,7 @@ class KeepAliveTests(unittest.TestCase):
 class ShutdownTests(unittest.TestCase):
     def test_closing_the_server_does_not_wait_for_idle_connections(self):
         httpd = server.LocalServer(("127.0.0.1", 0), _QuietHandler)
-        thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
+        thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
         with closing(http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=3)) as conn:
             conn.request("GET", "/api/health")

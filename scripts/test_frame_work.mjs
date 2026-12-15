@@ -7,6 +7,9 @@ import assert, { same } from "./safe_assert.mjs";
 import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
+// Script times would depend on the machine's load, and a slow one could change a spike's cause.
+performance.now = () => 0;
+
 const THREE = await import("three");
 const work = await import("../static/js/render/frame-work.js");
 const stats = await import("../static/js/render/frame-stats.js");
