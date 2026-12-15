@@ -9,9 +9,11 @@ const {
   BatchCells,
   BatchLOD,
   batchStaticMeshes,
+  conform,
   harmonize,
   mergeInstancedChunks,
   multiDrawAvailable,
+  SceneBatch,
   setMultiDraw,
   splitGroups,
 } = await import("../static/js/render/batching.js");
@@ -60,6 +62,86 @@ assert.deepEqual(Object.keys(b.attributes).sort(), ["normal", "position", "uv"])
 assert.equal(b.getIndex().count, unindexed.getAttribute("position").count);
 assert.equal(b.getIndex().getX(7), 7);
 assert.equal(a.getAttribute("position") === withColor.getAttribute("position"), true, "views share buffers");
+// conform: a shape joins an existing batch with exactly that batch's attributes and indexing.
+const joined = conform(a, unindexed); // (an indexed batch of position, normal and uv)
+assert.deepEqual(Object.keys(joined.attributes).sort(), ["normal", "position", "uv"]);
+assert.equal(joined.getIndex().count, unindexed.getAttribute("position").count);
+assert.equal(joined.getAttribute("uv") === unindexed.getAttribute("uv"), true, "views share buffers");
+const bare = new THREE.BufferGeometry();
+bare.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+assert.equal(conform(a, bare), null, "a shape without one of the batch's attributes cannot join it");
+assert.equal(conform(b.toNonIndexed(), withColor), null, "nor an indexed shape an unindexed batch");
+assert.equal(conform(flat, unindexed).getIndex(), null);
+
+// SceneBatch culls from cached bounds and typed arrays: the same draws, in the same order, as Three's
+// own culling, for any camera and after instances move, change shape, hide, go or join.
+{
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const shapes = [new THREE.BoxGeometry(2, 1, 4), new THREE.SphereGeometry(1.5, 6, 4).translate(1, 2, 0)];
+  const pair = [THREE.BatchedMesh, SceneBatch].map((Batch) => {
+    const mesh = new Batch(400, 400, 2000, new THREE.MeshStandardMaterial());
+    mesh.sortObjects = false;
+    return mesh;
+  });
+  const both = (change) => pair.map(change);
+  const ids = shapes.map((shape) => both((mesh) => mesh.addGeometry(shape))[0]);
+  const pose = () =>
+    new THREE.Matrix4().compose(
+      new THREE.Vector3(random() * 300 - 150, random() * 20, random() * 300 - 150),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(random(), random() * 6, random())),
+      new THREE.Vector3(0.5 + random(), 0.5 + random(), 0.5 + random()),
+    );
+  const place = (i) => {
+    const matrix = pose();
+    both((mesh) => mesh.setMatrixAt(i, matrix));
+  };
+  for (let i = 0; i < 350; i++) {
+    both((mesh) => mesh.addInstance(ids[i % 2]));
+    place(i);
+  }
+  both((mesh) => {
+    mesh.position.set(10, 0, -5);
+    mesh.rotation.y = 0.3;
+    mesh.updateMatrixWorld();
+  });
+  const wide = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 120),
+    sun = new THREE.OrthographicCamera(-40, 40, 40, -40, 1, 200);
+  const list = (mesh, camera) => {
+    mesh._updateDrawParameters(camera, mesh.geometry, mesh.material);
+    const n = mesh._multiDrawCount;
+    return [mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._indirectTexture.image.data].map((a) =>
+      a.slice(0, n).join(),
+    );
+  };
+  const sameDraws = (when) => {
+    let partial = 0;
+    for (const camera of [wide, sun])
+      for (let turn = 0; turn < 8; turn++) {
+        camera.position.set(random() * 100 - 50, 5 + random() * 30, random() * 100 - 50);
+        camera.lookAt(random() * 100 - 50, 0, random() * 100 - 50);
+        camera.updateMatrixWorld();
+        const [three, own] = both((mesh) => list(mesh, camera));
+        assert.deepEqual(own, three, when);
+        if (pair[1]._multiDrawCount > 0 && pair[1]._multiDrawCount < 340) partial++;
+      }
+    assert.equal(partial > 8, true, "the cameras see part of the batch");
+  };
+  sameDraws("as built");
+  for (let i = 0; i < 350; i += 3) place(i);
+  sameDraws("after instances move");
+  for (let i = 0; i < 350; i += 5) both((mesh) => mesh.setGeometryIdAt(i, ids[(i + 1) % 2]));
+  for (let i = 0; i < 350; i += 7) both((mesh) => mesh.setVisibleAt(i, false));
+  sameDraws("after shapes and visibility change");
+  both((mesh) => mesh.deleteInstance(12));
+  both((mesh) => mesh.addInstance(ids[1]));
+  sameDraws("after an instance is replaced");
+  const third = both((mesh) => mesh.addGeometry(new THREE.BoxGeometry(9, 9, 9)))[0];
+  for (let i = 1; i < 350; i += 11) both((mesh) => mesh.setGeometryIdAt(i, third));
+  both((mesh) => mesh.setInstanceCount(500));
+  both((mesh) => mesh.addInstance(third));
+  sameDraws("after a shape joins and the batch grows");
+}
 
 // BatchBuilder: exact capacity, colours, hidden shape-less instances.
 const material = new THREE.MeshStandardMaterial();

@@ -220,7 +220,19 @@ export class RoadClosureView {
   }
 }
 
+// Each material of a closure once, for the warm-up before the first frame (warm-up.js).
+function samples() {
+  railMaterial.map ||= stripes();
+  const { body, band } = cone(),
+    box = new THREE.BoxGeometry(1, 1, 1),
+    g = new THREE.Group();
+  g.add(new THREE.Mesh(body, coneMaterial), new THREE.Mesh(band, bandMaterial));
+  g.add(...[railMaterial, legMaterial, lampMaterial].map((material) => new THREE.Mesh(box, material)));
+  return [g, tentMesh(0), signMesh(closedSign(), 1), ...["left", "right"].map((side) => signMesh(detourSign(side), 1))];
+}
+
 export const view = {
+  warm: ({ world }) => (world.roadClosures?.enabled ? samples() : []),
   mount: {
     order: 10,
     run({ scene, world }) {

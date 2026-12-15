@@ -71,6 +71,7 @@ import { stepWorld } from "./sim/step.js";
 import { setupScenario } from "./bench/runner.js";
 import { DriveMetrics, decidedByCounts } from "./bench/metrics.js";
 import { challengeScoreInputs } from "./lab/score-inputs.js";
+import { warmUp } from "./render/warm-up.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
 import { setWeather } from "./sim/weather.js";
@@ -1769,6 +1770,19 @@ export async function boot() {
     announcedAdvance = null;
   let lastWeather, lastClockLabel, lastSight;
   let skyAt = world.t;
+  // The first render also links what the drive shows later, with that frame's own lights and weather
+  // (inside the render, so startup timing charges it to frame_render).
+  let warmed = false;
+  function render(dt, photo) {
+    const warming = !warmed;
+    warmed = true;
+    const settle = warming ? warmUp(view, [...actors.samples(), ...overlays.samples()]) : null;
+    try {
+      view.render(dt, photo);
+    } finally {
+      settle?.();
+    }
+  }
   function frame(now) {
     // Consume this once. A failed frame must not get a later frame's timings.
     const first = startup;
@@ -2038,8 +2052,8 @@ export async function boot() {
     if (!graphicsLost) {
       frameStats?.begin(steps, world.t);
       try {
-        if (first) first.render(view, dt, photo.active);
-        else view.render(dt, photo.active);
+        if (first) first.render({ renderer: view.renderer, render }, dt, photo.active);
+        else render(dt, photo.active);
       } catch (error) {
         frameStats?.discardFrame();
         if (first) timing.startupUnavailable();

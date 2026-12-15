@@ -8,7 +8,7 @@ import { flashPhase } from "./actor-motion.js";
 import * as THREE from "three";
 import { flashLights } from "./emergency.js";
 import { createPersonMesh, syncPerson } from "./people.js";
-import { bandMaterial, cone, coneMaterial, crewTruck, place, postMaterial, texture } from "./work-zone.js";
+import { bandMaterial, cone, coneMaterial, coneSample, crewTruck, place, postMaterial, texture } from "./work-zone.js";
 
 const CONE_EVERY_M = 3;
 const EXIT_TAPER_M = 9; // the cones angle back across the closed lane over this much, after the work
@@ -139,6 +139,8 @@ export function syncLaneClosure(mesh, zone, t = 0, camera = null) {
 }
 
 export const view = {
+  warm: ({ world }) =>
+    world.laneClosures?.count ? [coneSample(), signMesh(closedSign()), signMesh(turnsSign(), true)] : [],
   parked: {
     order: 4,
     flag: "closure",

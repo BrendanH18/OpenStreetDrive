@@ -220,17 +220,23 @@ def drive(args):
 
 
 def allocation_sites(profile, top=40):
-    """Sampled bytes allocated per function and per module over the drive, the largest first."""
+    """Sampled bytes allocated per function and per module over the drive, the largest first. A
+    native function's bytes (Array.from, an iterator's next) are charged to it and its nearest
+    script caller, so they point at the code that called it."""
     by_site, by_module = Counter(), Counter()
-    stack = [profile["head"]]
+    stack = [(profile["head"], None)]
     while stack:
-        node = stack.pop()
+        node, caller = stack.pop()
         frame = node["callFrame"]
         url = frame.get("url", "").rsplit("/js/", 1)[-1] or "(native)"
         site = f"{frame.get('functionName') or '(anonymous)'} {url}:{frame.get('lineNumber', -1) + 1}"
-        by_site[site] += node.get("selfSize", 0)
+        if url == "(native)" and caller:
+            by_site[f"{site} <- {caller}"] += node.get("selfSize", 0)
+        else:
+            by_site[site] += node.get("selfSize", 0)
         by_module[url] += node.get("selfSize", 0)
-        stack.extend(node.get("children", []))
+        own = caller if url == "(native)" else site
+        stack.extend((child, own) for child in node.get("children", []))
     return {
         "total_bytes": sum(by_site.values()),
         "sites": dict(by_site.most_common(top)),

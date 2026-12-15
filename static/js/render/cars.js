@@ -1572,8 +1572,9 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   blob.name = "bicycle-contact-shadow";
   blob.position.set(wb / 2, 0.02, 0);
   g.add(blob);
+  // (the lamp's pool is light on the road, not a thing that casts a shadow)
   g.traverse((m) => {
-    if (m.isMesh && m !== blob) {
+    if (m.isMesh && m !== blob && m !== pool) {
       m.castShadow = true;
       m.receiveShadow = true;
     }

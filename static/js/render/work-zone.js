@@ -186,6 +186,16 @@ export function cone() {
   };
 }
 
+// One cone, instanced as a zone's are, for the warm-up before the first frame (warm-up.js).
+export function coneSample() {
+  const { body, band } = cone(),
+    g = new THREE.Group(),
+    bodies = new THREE.InstancedMesh(body, coneMaterial, 1);
+  bodies.castShadow = true;
+  g.add(bodies, new THREE.InstancedMesh(band, bandMaterial, 1));
+  return g;
+}
+
 // The crew's dump truck: a cab, a dump body and a lowered arrow board on the back, rear axle at the
 // origin, local +X forward.
 export function crewTruck() {
@@ -416,6 +426,8 @@ export function syncWorkZone(mesh, zone, t = 0, camera = null, dt = 0) {
 }
 
 export const view = {
+  // (the first zone goes up after the drive starts, and the others as it goes)
+  warm: ({ world }) => (world.workZones?.count ? [coneSample(), paddleMesh(), signMesh()] : []),
   parked: {
     order: 3,
     flag: "workzone",

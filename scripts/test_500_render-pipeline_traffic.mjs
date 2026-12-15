@@ -117,18 +117,39 @@ frame(fleet);
 const grown = paintBatch(batched());
 assert.equal(visible(grown), 20);
 assert.equal(grown.userData.geometryIds.size >= 2, true);
-// A rebuild leaves out shapes no car has drawn for a while: after the mixed fleet has gone for
-// more than 120 frames, a new style's arrival rebuilds the paint batch with the current shapes only.
+// A shape the batch lacks joins it in place while the batch has room: after the mixed fleet has
+// gone for more than 120 frames, a garage model's own body is added to the same paint batch, and
+// only its range of the batch's buffers is marked for upload.
 const shapesBefore = grown.userData.geometryIds.size;
+assert.equal(grown.userData.room.vertices > grown.userData.used.vertices, true, "a batch keeps room to grow");
 for (let i = 0; i < 125; i++) frame(fleet.slice(0, 1));
-const newcomer = createCarMesh(0x335577, "car_new", VEHICLE_MODELS[0].id); // a garage model's own body
-syncCar(newcomer, { x: 5, y: 5, psi: 0, v: 5, ax: 0, latAccel: 0 }, 0.1, 1);
-scene.add(newcomer);
+const arrive = (model, x) => {
+  const car = createCarMesh(0x335577, `car_${model.id}`, model.id); // a garage model's own body
+  syncCar(car, { x, y: 5, psi: 0, v: 5, ax: 0, latAccel: 0 }, 0.1, 1);
+  scene.add(car);
+  return car;
+};
+const newcomer = arrive(VEHICLE_MODELS[0], 5);
+const position = grown.geometry.getAttribute("position");
 frame([fleet[0], newcomer]);
-const rebuilt = batched().find((b) => b.material === grown.material);
+assert.equal(paintBatch(batched()), grown, "a new shape joins the batch without rebuilding it");
+assert.equal(grown.userData.geometryIds.size, shapesBefore + 1);
+assert.equal(visible(grown), 2);
+const added = grown.getGeometryRangeAt(
+  grown.userData.geometryIds.get(newcomer.userData.body.getObjectByName("bodywork").geometry),
+);
+assert.equal(position.updateRanges.length, 1, "only the new shape's range uploads");
+assert.equal(position.updateRanges[0].start === added.vertexStart * 3, true);
+assert.equal(position.updateRanges[0].count === added.reservedVertexCount * 3, true);
+// Outgrown, the batch is rebuilt with the current shapes only: the street styles no car has drawn
+// for more than 120 frames are left out.
+const models = VEHICLE_MODELS.slice(1).map((model, i) => arrive(model, 10 + i * 5));
+frame([fleet[0], newcomer, ...models]);
+const rebuilt = paintBatch(batched());
 assert.equal(rebuilt !== grown, true);
-assert.equal(rebuilt.userData.geometryIds.size <= 2 && shapesBefore > 2, true);
-assert.equal(visible(rebuilt), 2);
+assert.equal(rebuilt.userData.geometryIds.size, 1 + VEHICLE_MODELS.length);
+assert.equal(shapesBefore + VEHICLE_MODELS.length > rebuilt.userData.geometryIds.size, true);
+assert.equal(visible(rebuilt), 1 + VEHICLE_MODELS.length);
 // A hidden part stays out of its batch, and its source stays hidden.
 fleet[0].visible = false;
 frame(fleet);

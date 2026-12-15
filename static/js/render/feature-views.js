@@ -94,6 +94,8 @@ function viewProblem(key, view) {
     if (field === "transientPeople") {
       if (!Array.isArray(value) || !value.every((prefix) => typeof prefix === "string" && prefix))
         return "transientPeople must list id prefixes";
+    } else if (field === "warm") {
+      if (typeof value !== "function") return "warm must be a function";
     } else if (field === "vehicles") {
       for (const [kind, adapter] of Object.entries(value)) {
         const unknown = Object.keys(adapter).find((name) => !VEHICLE_FIELDS.includes(name));
@@ -122,7 +124,7 @@ function viewProblem(key, view) {
 
 // Every feature's declarations, each list in the order its features asked for.
 export function compileViews(views) {
-  const out = { vehicles: new Map([["bike", bikeView]]), transient: [], minimapMarks: new Map() };
+  const out = { vehicles: new Map([["bike", bikeView]]), transient: [], minimapMarks: new Map(), warm: [] };
   for (const { key, view } of views) {
     const problem = viewProblem(key, view);
     if (problem) throw new Error(`Feature views: ${key}: ${problem}.`);
@@ -145,6 +147,7 @@ export function compileViews(views) {
       if (adapter.minimap) out.minimapMarks.set(kind, adapter.minimap);
     }
     out.transient.push(...(view.transientPeople ?? []));
+    if (view.warm) out.warm.push(view.warm);
   }
   out.parkedOwn = out.parked.filter((entry) => entry.flag);
   const flags = out.parkedOwn.map((entry) => entry.flag);
@@ -424,6 +427,9 @@ export function mountActorViews(view, world, fleet) {
   return {
     people: pedMeshes,
     sync: syncFleetMeshes,
+    // A mesh of each actor the enabled features may bring in later, for the warm-up before the first
+    // frame (warm-up.js).
+    samples: () => VIEWS.warm.flatMap((make) => make({ world, fleet }) ?? []),
     minimapMarks: VIEWS.minimapMarks,
     // The vehicles the minimap shows: the fleet, and the road users features keep outside it.
     minimapVehicles() {
