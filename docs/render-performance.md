@@ -424,7 +424,7 @@ and after look the same in each case (the screenshots, at 640 × 400 after profi
 
 A frame that links a shader program, rebuilds a batch or triggers a garbage collection can miss
 its turn even when the average frame is quick. Counting [each frame's work](#reading-spike-records)
-over ten-minute drives found three causes in the renderer, now removed:
+over ten-minute drives found these causes in the renderer, now removed:
 
 - **Later actors compile before the drive.** A hidden group holds one sample of each material a
   later actor can bring (a feature view's [`warm`](feature-interface.md), the route's overlays). It
