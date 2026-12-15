@@ -98,22 +98,34 @@ RETARGET = """async (turn) => {
 }"""
 
 # Frames by hand. `sync` reads one pixel after each frame so its wall time includes its own drawing
-# on software WebGL rather than an earlier frame's queued draws.
-STEP = """([frames, sync]) => {
-  const app = window.__jev, { world, view } = app;
+# on software WebGL rather than an earlier frame's queued draws. The autopilot asks the server for a
+# way round a closure while the car drives on, and the answer would land more frames later on a slower
+# machine: wait for it between frames, so every run drives the same streets. That wait is closed off as
+# a record of its own without a render, which is not counted as a frame.
+STEP = """async ([frames, sync]) => {
+  const app = window.__jev, { world, view, autopilot } = app;
+  const asking = () => autopilot.inFlight || autopilot.rerouting || autopilot.detourRouting;
   const gl = view.renderer.getContext(), pixel = new Uint8Array(4);
   const t0 = performance.now();
+  let waited = 0;
   for (let i = 0; i < frames; i++) {
     app.advance(1 / 12, 11.99999);
     if (sync || i === frames - 1) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     if (app.simulationError || world.paused) break;
+    if (asking()) {
+      view.frameStats.startFrame();
+      const since = performance.now();
+      while (asking() && performance.now() - since < 20000) await new Promise((resolve) => setTimeout(resolve, 1));
+      waited += performance.now() - since;
+      if (asking()) throw new Error('the autopilot is still waiting for an answer after 20 s');
+    }
   }
   // (close the last frame's record here, so the next one spans the pause until the next call)
   view.frameStats.startFrame();
   const route = world.route, ego = world.ego;
   const remaining = route ? route.remaining(route.project(ego.x, ego.y).s) : null;
   return {
-    t: world.t, wall_ms: performance.now() - t0, paused: world.paused, error: app.simulationError ?? null,
+    t: world.t, wall_ms: performance.now() - t0 - waited, paused: world.paused, error: app.simulationError ?? null,
     records: view.frameStats.work.drain(), remaining, x: ego.x, y: ego.y, v: ego.v,
     gl_error: gl.getError(), programs: view.renderer.info.programs.length,
     collisions: world.violations.collisions,
