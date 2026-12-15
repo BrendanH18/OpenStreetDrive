@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,30 @@ class DemoArtifactTests(unittest.TestCase):
                 build_demo.verify(self.output)
         finally:
             unexpected.unlink()
+
+    def test_module_preloads_match_what_each_entry_loads_as_it_starts(self):
+        links = {
+            page: build_demo.DemoPage((self.output / page).read_text(encoding="utf-8")).preloads
+            for page in build_demo.PAGES
+        }
+        for page, (entry, *_) in build_demo.PAGES.items():
+            with self.subTest(page=page):
+                self.assertEqual(links[page][0][0], "./" + entry)
+        app = [url for url, _ in links["index.html"]]
+        self.assertIn("./js/main.js", app)
+        self.assertIn("./vendor/three/build/three.module.js", app)
+        self.assertGreater(len(app), 100)
+        main = '<link rel="modulepreload" href="./js/main.js">\n'
+        self.rejects_change("index.html", lambda text: text.replace(main, "", 1), "module preloads differ")
+        extra = '<link rel="modulepreload" href="./js/ui/drive-timing.js">\n</head>'
+        self.rejects_change("index.html", lambda text: text.replace("</head>", extra, 1), "module preloads differ")
+        self.rejects_change("index.html", lambda text: text.replace(main, main + main, 1), "preloaded twice")
+        first = '<link rel="modulepreload" href="./js/start.js">\n'
+        self.rejects_change(
+            "index.html",
+            lambda text: re.sub(r"(<head[^>]*>)", lambda m: m[1] + first, text.replace(first, "", 1), count=1),
+            "must follow the import map",
+        )
 
     def test_catalog_pack_and_leaderboard_validation(self):
         def change(field, value):

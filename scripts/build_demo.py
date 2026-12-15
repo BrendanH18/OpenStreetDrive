@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from jev import VERSION
 from jev.config import MAPS_DIR, PRESET_BBOXES, PROJECT_ROOT, VIEWER_CHECK_DIR, VIEWER_CHECK_FILES, VIEWER_CHECK_URL
 from jev.maps import catalog
+from jev.preload import STARTUP_IMPORT, STATIC_IMPORT, ModuleGraph
 from jev.osm.pack import pack_path
 from jev.osm.bus_lanes import load_buslanes
 from jev.osm.restrictions import load_restrictions
@@ -146,8 +147,7 @@ def build_commit(value: str | None) -> str | None:
 
 
 ALIASES = {"three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/"}
-# The project uses static import/export declarations and literal lazy imports.
-STATIC_IMPORT = re.compile(r"""^(?:import\s*|(?:import|export)\s+[^;]*?\sfrom\s*)['"]([^'"\n]+)['"]""", re.MULTILINE)
+# The project uses static import/export declarations (STATIC_IMPORT) and literal lazy imports.
 LAZY_IMPORT = re.compile(r"""\bimport\(\s*['"]([^'"\n]+)['"]\s*\)""")
 ASSET_URL = re.compile(r"""url\(\s*(?:'([^']*)'|"([^"]*)"|([^\s)]+))\s*\)""", re.I)
 CSS_IMPORT = re.compile(r"""@import\s*['"]([^'"\n]+)['"]""", re.I)
@@ -167,6 +167,7 @@ class DemoPage(HTMLParser):
         self.session_tokens = 0
         self.importmaps: list[tuple[str, int]] = []
         self.modules: list[tuple[str, int]] = []
+        self.preloads: list[tuple[str, int]] = []
         self.styles: list[str] = []
         self.forbidden: list[str] = []
         self.social_images: list[str | None] = []
@@ -190,6 +191,8 @@ class DemoPage(HTMLParser):
         if tag == "title":
             self._in_title = True
             self.titles.append("")
+        if tag == "link" and "modulepreload" in (attrs.get("rel") or "").lower().split():
+            self.preloads.append((attrs.get("href") or "", self.getpos()[0]))
         if tag == "link" and "canonical" in (attrs.get("rel") or "").lower().split():
             # (the one absolute address a page may name: its own published URL)
             self.canonicals.append(attrs.get("href"))
@@ -408,6 +411,7 @@ def verify_pages(output: Path) -> None:
         modules = [local_target(output, page, url, kind="module") if url else None for url, _ in doc.modules]
         if modules != [output / expected_module]:
             raise ValueError(f"{page.name}: expected one entry module, {expected_module}")
+        verify_preloads(output, page, doc, output / expected_module)
         styles = [local_target(output, page, url, kind="stylesheet") for url in doc.styles]
         if len(styles) != len(set(styles)):
             raise ValueError(f"{page.name}: duplicate stylesheets")
@@ -416,6 +420,29 @@ def verify_pages(output: Path) -> None:
         expected_image_url = f"{DEMO_URL}assets/social.jpg"
         if doc.social_images != [expected_image_url]:
             raise ValueError(f"{page.name}: expected the published social image URL")
+
+
+def verify_preloads(output: Path, page: Path, doc: DemoPage, entry: Path) -> None:
+    """The page's modulepreload hints name what its entry loads as it starts, entry first, after the import map.
+
+    That is the entry's static imports and top-level dynamic imports, followed through every module
+    they reach (jev/preload.py).
+    """
+    hinted = [local_target(output, page, url, kind="module preload") for url, _ in doc.preloads]
+    if len(hinted) != len(set(hinted)):
+        raise ValueError(f"{page.name}: a module is preloaded twice")
+    if not hinted or hinted[0] != entry.resolve():
+        raise ValueError(f"{page.name}: the first module preload must be the entry module")
+    if doc.importmaps and any(line < doc.importmaps[0][1] for _, line in doc.preloads):
+        raise ValueError(f"{page.name}: module preloads must follow the import map")
+    expected = module_closure(output, [entry], STARTUP_IMPORT)
+    missing = sorted(path.relative_to(output).as_posix() for path in expected - set(hinted))
+    extra = sorted(path.relative_to(output).as_posix() for path in set(hinted) - expected)
+    if missing or extra:
+        raise ValueError(
+            f"{page.name}: module preloads differ from what {entry.relative_to(output).as_posix()} loads as it starts"
+            f" (missing {', '.join(missing[:3]) or 'none'}; not imported {', '.join(extra[:3]) or 'none'})"
+        )
 
 
 def verify_code_assets(output: Path, files: set[str]) -> None:
@@ -721,8 +748,10 @@ def assemble(stage: Path, maps: list, assets: dict[str, Path], commit: str | Non
         target = stage / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+    # (each page preloads the modules its entry loads as it starts; render_page rebases the links)
+    graph = ModuleGraph(ROOT / "static")
     for page in PAGES:
-        source = read_text(ROOT / "static" / page)
+        source = graph.add_hints(read_text(ROOT / "static" / page))
         (stage / page).write_text(render_page(source, page, len(maps), commit), encoding="utf-8")
     for name, text in SITE_FILE_TEXT.items():
         (stage / name).write_text(text(), encoding="utf-8")
