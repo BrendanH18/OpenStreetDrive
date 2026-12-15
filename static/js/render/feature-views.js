@@ -427,8 +427,7 @@ export function mountActorViews(view, world, fleet) {
   return {
     people: pedMeshes,
     sync: syncFleetMeshes,
-    // A mesh of each actor the enabled features may bring in later, for the warm-up before the first
-    // frame (warm-up.js).
+    // A mesh of each actor the enabled features may bring in later, to precompile (precompile.js).
     samples: () => VIEWS.warm.flatMap((make) => make({ world, fleet }) ?? []),
     minimapMarks: VIEWS.minimapMarks,
     // The vehicles the minimap shows: the fleet, and the road users features keep outside it.

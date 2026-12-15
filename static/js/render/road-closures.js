@@ -220,7 +220,7 @@ export class RoadClosureView {
   }
 }
 
-// Each material of a closure once, for the warm-up before the first frame (warm-up.js).
+// Each material of a closure once, to precompile (precompile.js).
 function samples() {
   railMaterial.map ||= stripes();
   const { body, band } = cone(),

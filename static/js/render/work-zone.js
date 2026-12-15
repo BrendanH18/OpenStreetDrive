@@ -186,7 +186,7 @@ export function cone() {
   };
 }
 
-// One cone, instanced as a zone's are, for the warm-up before the first frame (warm-up.js).
+// One cone, instanced as a zone's are, to precompile (precompile.js).
 export function coneSample() {
   const { body, band } = cone(),
     g = new THREE.Group(),

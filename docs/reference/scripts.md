@@ -89,6 +89,7 @@ fails the Lint job when it is out of date.
 | `scripts/k3_you-vs-models_dom.mjs` | A minimal DOM for the third-thousand you-vs-models checks (scripts/test_k3_you-vs-models_*.mjs): enough for common.js h() to build a tree a check can search, and a clipboard and a download to read back. |
 | `scripts/local_recording.mjs` | Local decision tapes use the same request matching and timeout handling as model tapes. |
 | `scripts/map_evolution.py` | Frozen inputs and driving impact for the prepared map comparison. |
+| `scripts/measure_module_loading.py` | Measure how the app page and its modules load over a slow link, in headless Chromium. |
 | `scripts/merge_bench_recordings.mjs` | Reassemble a complete seeded benchmark from disjoint --only runs. |
 | `scripts/merge_practice_backups.mjs` | Combine private aggregate progress exports before importing them into the browser. |
 | `scripts/merge_recordings.mjs` | Merge arena model recordings made in parts into one (docs/agents.md). |

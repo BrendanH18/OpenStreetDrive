@@ -947,7 +947,7 @@ traffic, parked cars and people itself; `main.js` calls it and neither names a f
 | `roadEffect: { order, run(world, mesh, pose, dt, { onRails }) }` | What the road does to a vehicle's mesh (a hump's lift, a pothole's jolt). |
 | `person: { order, mount(mesh, person), sync(mesh, person, world, t) }` | Something a person carries. The crossing guard's sign uses the current post's road heading and phase time. The interpolated clock `t` lets the hand follow the sign between replay checkpoints. |
 | `transientPeople: [prefix]` | Ids of people who come and go, whose meshes are retired once they leave. |
-| `warm({ world, fleet })` | Small meshes using each material the feature may first show in mid-drive, or none while it is off. They are drawn once with the first frame, too small to see, so their shader programs do not link during the drive ([`render/warm-up.js`](../static/js/render/warm-up.js)). |
+| `warm({ world, fleet })` | Small meshes using each material the feature may first show in mid-drive, or none while it is off. They are never drawn. Every precompile includes them, so their shader programs do not link during the drive ([`render/precompile.js`](../static/js/render/precompile.js)). A sample needs the geometry attributes, instancing and shadow casting of the real thing. |
 
 `order` places a declaration among the other features' and is unique within a field, as a notice's is.
 The orders in use keep every scene as it was drawn before the views moved: the same objects in the

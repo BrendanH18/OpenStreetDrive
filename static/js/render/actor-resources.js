@@ -17,9 +17,7 @@ export function rememberActorMaterial(root, material) {
   return material;
 }
 
-// `keepMaterials` leaves the materials undisposed, and with them the shader programs only they use
-// (warm-up.js).
-export function retireActor(root, { keepMaterials = false } = {}) {
+export function retireActor(root) {
   root.removeFromParent();
   const geometry = new Set();
   const materials = replaceableMaterials.get(root) ?? new Set();
@@ -35,6 +33,6 @@ export function retireActor(root, { keepMaterials = false } = {}) {
     if (object.isSkinnedMesh) object.skeleton.dispose();
   });
   for (const resource of geometry) resource.dispose();
-  if (!keepMaterials) for (const material of materials) material.dispose();
+  for (const material of materials) material.dispose();
   replaceableMaterials.delete(root);
 }

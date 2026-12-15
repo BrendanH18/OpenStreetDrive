@@ -33,8 +33,7 @@ Trees retain two levels. The multi-draw version switches to the distant crown be
 
 The first dry frame on West 8th fills three shadow maps. With multi-draw,
 it took 299 draw calls on High, down from 407, and 283 on Low, down from
-391. (The [shader warm-up](#work-that-interrupted-a-drive-2026-12-14) has since added 47
-draws, too small to see, to that one frame.) Over eight frames after warm-up, the dry peak fell from 355 to
+391. Over eight frames after warm-up, the dry peak fell from 355 to
 275 on High and from 339 to 259 on Low. In rain the High peak fell from
 555 to 423. Without multi-draw, the High dry peak fell from 1,681 to 1,662.
 
@@ -427,11 +426,12 @@ A frame that links a shader program, rebuilds a batch or triggers a garbage coll
 its turn even when the average frame is quick. Counting [each frame's work](#reading-spike-records)
 over ten-minute drives found three causes in the renderer, now removed:
 
-- **Shaders link with the first frame.** The first render also compiles the hidden parts of the
-  scene, and draws one tiny sample of each material a later actor can bring
-  ([`render/warm-up.js`](../static/js/render/warm-up.js)). It uses that frame's lights and render
-  target, because a program linked for other lights or another target is never used. The samples
-  add about 50 draws to the first frame only. `profileRendering` with a warm-up frame does not see them.
+- **Later actors compile before the drive.** A hidden group holds one sample of each material a
+  later actor can bring (a feature view's [`warm`](feature-interface.md), the route's overlays). It
+  is in the scene only while a precompile runs, so it is never drawn and covers a change of weather,
+  time or quality too ([`laterGroup`](../static/js/render/precompile.js)).
+- **Dusk compiles before it comes.** With a running clock the headlamps go on at dusk, which changes
+  the light count in every lit material's program. Each precompile now covers both sides of it.
 - **Traffic batches grow in place.** A batch used to be rebuilt, and all its geometry sent again,
   whenever a car with a new body style arrived. [`MultiDrawTraffic`](../static/js/render/traffic-cars.js)
   now keeps half as much room again for new shapes and adds them to the batch. One that outgrows
@@ -489,8 +489,13 @@ furniture. What changed:
 - **GPU memory.** The last street-name atlas page keeps only the rows its labels use, and the turn
   sign atlas is exactly as tall as its shelves.
 - **Shaders** compile before the first frame (in parallel where the browser offers
-  `KHR_parallel_shader_compile`, at once while the loading screen is up otherwise), and again after a
-  quality change where they can compile in parallel.
+  `KHR_parallel_shader_compile`, at once while the loading screen is up otherwise), once the drive's
+  weather and light are set, for every pass the frame draws: the scene for the canvas or for the
+  render target High and Ultra draw it into, each shadow caster's depth material, Ultra's prepass and
+  the full-screen passes ([`render/precompile.js`](../static/js/render/precompile.js)). They compile
+  again after a quality, weather or time change. The first two frames link only the moving traffic's
+  multi-draw batches, which the first frame builds
+  ([shader precompile](validation/steady-frames-2026-12-14/shader-precompile/README.md)).
 
 Matched profiles: `scripts/render_compare.sh c69d21fe --pose pedestrian --matrix` on Boat
 (headless Chromium on SwiftShader, which offers `WEBGL_multi_draw`, at 1440 × 900; Kitsilano, drive
@@ -590,6 +595,11 @@ wet-road mirror and Ultra's prepass. A prop built from twenty boxes costs twenty
   returns a mesh of each material they use, so their shaders link with the first frame.
 - Check with `scripts/render_compare.sh <base> --pose pedestrian` on Boat: the matched High dry frame
   must stay under 300 draws (`--fail-above 300`).
+- Add what the first frame draws to the scene before the startup precompile runs, hidden if need be,
+  and light any real light as that frame will (`precompileNextFrame` in `main.js` does so for the
+  headlamps): a mesh made in the frame itself links its programs there, one by one, and a light that
+  comes on relinks every lit material. `scripts/test_shader_precompile_browser.py` fails on any
+  program the first two frames link that its `EXCUSED` list does not explain.
 
 ## Reproduce and test
 
@@ -700,6 +710,14 @@ The app does not force a GPU readback or measure input latency. For a live sampl
 use a direct drive link and keep the tab visible. A hidden tab, a paused start
 or a manual frame step is flagged in the [breakdown](validation/startup-2026-12-13/README.md).
 
+**Page and modules** runs until the app's code starts: the page and the 400-odd
+modules it loads first. Over a slow link, such as a port forward to Boat, it is
+mostly round trips. The server keeps its connections open, and each page lists
+its modules in `modulepreload` hints so the browser requests them together
+instead of one import level at a time. [Module loading over a slow
+link](validation/steady-frames-2026-12-14/module-loading/README.md) measures the
+effect and what still costs time.
+
 You can hide the live frame statistics while warming up.
 For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
 The device can refuse the request, especially on low battery. Locking the
@@ -725,10 +743,17 @@ notes before sharing. Nothing is uploaded.
 `window.__jev.view.frameStats.startup` holds the startup record without notes.
 In its `timing` field, `phases_ms` adds up to `first_frame_ms`. The earlier
 `controls_ready_ms` marks the point when the app has wired the controls and
-is about to request the first frame. The shader phase measures the wait for
-scene precompilation. Even when `precompile_completed` is true, the first draw
-can add more programs to Three's cache. Compare `programs_before_draw` with
-`programs_after_draw`. These counts cannot tell you how long compilation took.
+is about to request the first frame. Vehicles and simulation includes the
+weather and sky setup, so the shader phase that follows compiles for the light
+the drive starts in. The shader phase measures the precompile: issuing every
+compile, and with `KHR_parallel_shader_compile` the wait for them, up to 4 s.
+Without the extension the browser finishes the compiles while setup goes on,
+and the first draw waits for whatever is left, inside Submit scene. Even when
+`precompile_completed` is true, the first draw adds the programs of the moving
+traffic's multi-draw batches, which it builds (four in Kitsilano where
+`WEBGL_multi_draw` exists). Compare
+`programs_before_draw` with `programs_after_draw`. These counts cannot tell you
+how long compilation took.
 
 `buffers` measures WebGL buffer calls during that draw. `upload_bytes` counts
 source data, including repeated writes. Buffer allocations without source data

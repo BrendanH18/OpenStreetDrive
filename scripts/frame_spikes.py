@@ -35,6 +35,8 @@ LEGS = {
     "dry": {"weather": "dry", "time": "15:30"},
     "rain": {"weather": "rain", "time": "15:30"},
     "night": {"weather": "dry", "time": "night"},
+    # (a minute of clock a second: the headlamps come on as the drive crosses dusk)
+    "dusk": {"weather": "dry", "time": "15:30", "clock": "60"},
 }
 # The in-app thresholds (frame-work.js), so a hardware export and a drive are read the same way.
 UPLOAD_BURST_BYTES = 1 << 20
