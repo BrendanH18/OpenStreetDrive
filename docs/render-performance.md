@@ -420,6 +420,33 @@ not GPU timings or frame rates; check those in a visible browser with `?stats=1`
 and after look the same in each case (the screenshots, at 640 × 400 after profiling, are in
 [`validation/five-hundred/shots/03-render-pipeline/`](validation/five-hundred/shots/03-render-pipeline/)).
 
+## Work that interrupted a drive (2026-12-14)
+
+A frame that links a shader program, rebuilds a batch or triggers a garbage collection can miss
+its turn even when the average frame is quick. Counting [each frame's work](#reading-spike-records)
+over ten-minute drives found these causes in the renderer, now removed:
+
+- **Later actors compile before the drive.** A hidden group holds one sample of each material a
+  later actor can bring (a feature view's [`warm`](feature-interface.md), the route's overlays). It
+  is in the scene only while a precompile runs, so it is never drawn and covers a change of weather,
+  time or quality too ([`laterGroup`](../static/js/render/precompile.js)).
+- **Dusk compiles before it comes.** With a running clock the headlamps go on at dusk, which changes
+  the light count in every lit material's program. Each precompile now covers both sides of it.
+- **Traffic batches grow in place.** A batch used to be rebuilt, and all its geometry sent again,
+  whenever a car with a new body style arrived. [`MultiDrawTraffic`](../static/js/render/traffic-cars.js)
+  now keeps half as much room again for new shapes and adds them to the batch. One that outgrows
+  its room is rebuilt, without the shapes that have not been drawn for a while.
+  A batch no car uses is hidden, and released after 1,800 frames rather than 120 (two seconds at
+  60 Hz). Cars with their high beams up share one lens material, so they share a batch: each used
+  to bring its own.
+- **Culling leaves little garbage.** `SceneBatch` ([`render/batching.js`](../static/js/render/batching.js))
+  keeps each instance's bounding sphere in a typed array and tests it there. Three's own loop left
+  5.5 MB a frame to collect in the dry drive, and this one leaves 0.09 MB. The draws and their order are the same; a batch that sorts,
+  an array camera and wireframes still use Three's loop.
+
+The [measurements](validation/steady-frames-2026-12-14/frame-spikes/README.md) rank the causes before
+and after, and list what remains.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
@@ -462,8 +489,13 @@ furniture. What changed:
 - **GPU memory.** The last street-name atlas page keeps only the rows its labels use, and the turn
   sign atlas is exactly as tall as its shelves.
 - **Shaders** compile before the first frame (in parallel where the browser offers
-  `KHR_parallel_shader_compile`, at once while the loading screen is up otherwise), and again after a
-  quality change where they can compile in parallel.
+  `KHR_parallel_shader_compile`, at once while the loading screen is up otherwise), once the drive's
+  weather and light are set, for every pass the frame draws: the scene for the canvas or for the
+  render target High and Ultra draw it into, each shadow caster's depth material, Ultra's prepass and
+  the full-screen passes ([`render/precompile.js`](../static/js/render/precompile.js)). They compile
+  again after a quality, weather or time change. The first two frames link only the moving traffic's
+  multi-draw batches, which the first frame builds
+  ([shader precompile](validation/steady-frames-2026-12-14/shader-precompile/README.md)).
 
 Matched profiles: `scripts/render_compare.sh c69d21fe --pose pedestrian --matrix` on Boat
 (headless Chromium on SwiftShader, which offers `WEBGL_multi_draw`, at 1440 × 900; Kitsilano, drive
@@ -559,8 +591,15 @@ wet-road mirror and Ultra's prepass. A prop built from twenty boxes costs twenty
 - Print several sign faces from one atlas texture rather than a material and canvas each.
 - Name what you add (or let the feature adapter name it `feature <key>`), so a profile says whose
   draws they are, and leave small far parts out past a detail distance as the traffic batches do.
+- Give a feature whose actors arrive in mid-drive a [`warm`](feature-interface.md) function that
+  returns a mesh of each material they use, so their shaders link with the first frame.
 - Check with `scripts/render_compare.sh <base> --pose pedestrian` on Boat: the matched High dry frame
   must stay under 300 draws (`--fail-above 300`).
+- Add what the first frame draws to the scene before the startup precompile runs, hidden if need be,
+  and light any real light as that frame will (`precompileNextFrame` in `main.js` does so for the
+  headlamps): a mesh made in the frame itself links its programs there, one by one, and a light that
+  comes on relinks every lit material. `scripts/test_shader_precompile_browser.py` fails on any
+  program the first two frames link that its `EXCUSED` list does not explain.
 
 ## Reproduce and test
 
@@ -671,6 +710,14 @@ The app does not force a GPU readback or measure input latency. For a live sampl
 use a direct drive link and keep the tab visible. A hidden tab, a paused start
 or a manual frame step is flagged in the [breakdown](validation/startup-2026-12-13/README.md).
 
+**Page and modules** runs until the app's code starts: the page and the 400-odd
+modules it loads first. Over a slow link, such as a port forward to Boat, it is
+mostly round trips. The server keeps its connections open, and each page lists
+its modules in `modulepreload` hints so the browser requests them together
+instead of one import level at a time. [Module loading over a slow
+link](validation/steady-frames-2026-12-14/module-loading/README.md) measures the
+effect and what still costs time.
+
 You can hide the live frame statistics while warming up.
 For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
 The device can refuse the request, especially on low battery. Locking the
@@ -696,10 +743,17 @@ notes before sharing. Nothing is uploaded.
 `window.__jev.view.frameStats.startup` holds the startup record without notes.
 In its `timing` field, `phases_ms` adds up to `first_frame_ms`. The earlier
 `controls_ready_ms` marks the point when the app has wired the controls and
-is about to request the first frame. The shader phase measures the wait for
-scene precompilation. Even when `precompile_completed` is true, the first draw
-can add more programs to Three's cache. Compare `programs_before_draw` with
-`programs_after_draw`. These counts cannot tell you how long compilation took.
+is about to request the first frame. Vehicles and simulation includes the
+weather and sky setup, so the shader phase that follows compiles for the light
+the drive starts in. The shader phase measures the precompile: issuing every
+compile, and with `KHR_parallel_shader_compile` the wait for them, up to 4 s.
+Without the extension the browser finishes the compiles while setup goes on,
+and the first draw waits for whatever is left, inside Submit scene. Even when
+`precompile_completed` is true, the first draw adds the programs of the moving
+traffic's multi-draw batches, which it builds (four in Kitsilano where
+`WEBGL_multi_draw` exists). Compare
+`programs_before_draw` with `programs_after_draw`. These counts cannot tell you
+how long compilation took.
 
 `buffers` measures WebGL buffer calls during that draw. `upload_bytes` counts
 source data, including repeated writes. Buffer allocations without source data
@@ -754,6 +808,61 @@ timer throttling. Start a fresh run once driving resumes. The [readout tests](..
 exercise ten minutes of synthetic timestamps, including a two-second stall.
 The [hardware goals](../graphicsoverhaul.md#step-7-verify-the-complete-drive)
 still need measurements from a visible game on real devices.
+
+#### Reading spike records
+
+A timed drive also counts each frame's work ([frame-work.js](../static/js/render/frame-work.js))
+and adds two fields to its `timing` record. The earlier fields keep their meaning, so
+exports made before these counters existed still compare. The counters run only during
+a timed drive: they wrap the WebGL buffer, texture and program calls and Three's
+`Object3D.add` and `remove`, and restore them when the run ends. Without `?stats=1`
+nothing is wrapped.
+
+A frame's record runs from the top of its frame loop to the top of the next one, so it
+covers the simulation steps, the render, the instruments and anything else the page ran
+before the next frame. A long interval is explained by the record of the frame at its
+left end (`frame`) and the one before it (`before`), whose GPU work can still be running.
+
+| Field | Meaning |
+|---|---|
+| `t`, `frame_id` | Simulation seconds when the frame rendered, and the renderer's frame number. |
+| `span_ms` | `performance.now()` from this frame's start to the next frame's start. |
+| `update_ms`, `render_ms`, `ui_ms` | Script time before the render (simulation, actors), in render submission, and in the instruments after it. `ui_ms` is `null` for a frame that failed. |
+| `steps`, `cascades`, `draws` | Simulation steps run, shadow cascades redrawn, draw calls. |
+| `programs`, `program_names`, `program_links`, `program_wait_ms` | Shader programs new to Three's cache (up to six `type:name` labels), `linkProgram` calls, and the time spent waiting in program and shader status queries. |
+| `buffer_calls`, `buffer_bytes`, `buffer_alloc_bytes`, `buffers_created`, `buffers_deleted` | Buffer calls, the bytes they sent (as `buffers` in startup), allocations without data, and GPU buffers created and deleted. |
+| `texture_calls`, `texture_bytes`, `textures_created`, `textures_deleted` | Texture upload calls, their approximate bytes (four a pixel for an image or canvas), and GPU textures created and deleted. |
+| `geometries`, `textures` | The change in Three's geometry and texture counts. |
+| `objects_added`, `objects_removed`, `batch_geometries`, `built` | Scene objects added and removed, geometries added to a batch, and up to six owners of the added objects with their counts. An owner is the outermost group an object joins below the scene. |
+| `heap_delta_bytes` | The JavaScript heap's change where the browser reports it (Chromium), otherwise `null`. Chrome rounds this value and refreshes it rarely unless started with `--enable-precise-memory-info`. |
+
+`work` totals the counters over the run's frames, lists up to 24 new program names, and
+gives `steps_histogram` (frames with 0 to 5 or more steps), `cascades_histogram` and
+`bursts`: frames that linked a program, sent 1 MiB or more, added 20 or more objects, or
+ran three or more steps. On a 60 Hz or faster display three steps mean the frame was
+catching up after a slow one.
+
+`spikes` keeps the records of every interval over 50 ms, at most 100 of them (the
+slowest when there are more), and of the ten slowest intervals of the run. Each record has
+`at_s` from the start of the run, `interval_ms`, `over_median` (the interval over the run's
+median) and a likely `cause`: the first of shader programs, uploads, scene builds,
+garbage collection (a heap drop of 1 MiB or more) and catch-up steps that `frame` or else
+`before` shows, then main-thread work when the frame's own script time took half the
+interval or more, and otherwise unattributed (GPU, compositor, browser or system work that
+the counters cannot see). `over_threshold` counts every interval over 50 ms and `causes`
+tallies the kept ones over it. Drive timing shows that tally under each run. A ten-minute
+export with both runs stays under about 250 KB.
+
+To tally the causes in exports from a device:
+
+```sh
+uv run --locked python scripts/frame_spikes.py rank openstreetdrive-timing.json
+```
+
+Safari's clock has a resolution of one millisecond, so short phases can read as zero.
+Work the counters cannot see, such as the browser compositing or the GPU finishing a frame,
+shows only as unattributed time. [Frame spikes](validation/steady-frames-2026-12-14/frame-spikes/README.md)
+ranks the causes on deterministic software-rendered drives.
 
 ## Scene inspection
 

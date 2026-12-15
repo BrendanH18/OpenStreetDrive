@@ -13,7 +13,7 @@ import {
 // Cyclists are here too; pedestrians are in people.js.
 
 import * as THREE from "three";
-import { shareActorResources, rememberActorMaterial } from "./actor-resources.js";
+import { shareActorResources } from "./actor-resources.js";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   growOutline,
@@ -819,6 +819,8 @@ const shared = {
     toneMapped: true,
   }),
 };
+// (high beams: one lens for every car that has them up, so those cars share a traffic batch too)
+shared.headHigh = shared.head.clone();
 shareActorResources(Object.values(shared));
 const wheelMaterials = [shared.tire, shared.rim];
 const paints = new Map();
@@ -1102,10 +1104,22 @@ let lightWeather = null;
 // them amber. Night exposure needs less input light for the same colour.
 const stopIntensity = (lightsOn) => 1.7 - 0.56 * lightsOn;
 
+// How strongly the headlamps burn (0 by day in the dry): what syncCarLights returns.
+export function headlampLevel(night, poorWeather = false) {
+  return Math.max(night, poorWeather ? 0.6 : 0);
+}
+
+// The driven car's spot lights take part in a frame only while lit (syncCar shows them while their
+// intensity, `lightsOn` times a beam's strength, is above zero). Every lit material's shader program
+// counts the scene's lights, so a precompile ahead of a frame shows them as that frame will.
+export function lightHeadlamps(mesh, lightsOn) {
+  for (const light of mesh?.userData.headlights ?? []) light.visible = lightsOn > 0;
+}
+
 export function syncCarLights(night, poorWeather = false, weather = null, wipers = true) {
   wipePeriod = wipers ? (WIPE_PERIOD_S[weather] ?? 0) : 0;
   lightWeather = weather;
-  const on = Math.max(night, poorWeather ? 0.6 : 0);
+  const on = headlampLevel(night, poorWeather);
   shared.head.emissiveIntensity = 0.35 + on * 7;
   shared.stop.emissiveIntensity = stopIntensity(on);
   shared.pool.opacity = on * 0.55;
@@ -1156,11 +1170,8 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   // (the road lit by headlights is drawn analytically in the road's shader: night-lights.js)
   u.pool.visible = lightsOn > 0.02 && !analyticHeadlights.enabled;
   const high = !!vehicle.highBeam;
-  if (high) {
-    u.highHead ||= rememberActorMaterial(mesh, shared.head.clone());
-    u.highHead.emissiveIntensity = 0.35 + lightsOn * 14;
-    u.head.material = u.highHead;
-  } else u.head.material = shared.head;
+  if (high) shared.headHigh.emissiveIntensity = 0.35 + lightsOn * 14;
+  u.head.material = high ? shared.headHigh : shared.head;
   u.pool.material.opacity = lightsOn * (high ? 0.9 : 0.55);
   u.pool.scale.set(high ? 3 : 1, 1, high ? 1.4 : 1);
   u.pool.position.x = u.headlampPosition.x + (high ? 24 : 8);
@@ -1572,8 +1583,9 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   blob.name = "bicycle-contact-shadow";
   blob.position.set(wb / 2, 0.02, 0);
   g.add(blob);
+  // (the lamp's pool is light on the road, not a thing that casts a shadow)
   g.traverse((m) => {
-    if (m.isMesh && m !== blob) {
+    if (m.isMesh && m !== blob && m !== pool) {
       m.castShadow = true;
       m.receiveShadow = true;
     }

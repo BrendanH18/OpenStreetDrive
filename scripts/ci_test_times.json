@@ -1,5 +1,5 @@
 {
-  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. The estimates for test_fixture_spacing.mjs, test_viewer_check.mjs, test_k2_render-world_conifers.mjs, test_building_clearance.mjs, test_k2_render-world_facades.mjs and test_harbour.mjs come from targeted Boat runs on 2026-12-13. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
+  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. The estimates for test_fixture_spacing.mjs, test_viewer_check.mjs, test_k2_render-world_conifers.mjs, test_building_clearance.mjs, test_k2_render-world_facades.mjs and test_harbour.mjs come from targeted Boat runs on 2026-12-13, and the estimates for test_shader_precompile.mjs and test_warm_up.mjs from runs on 2026-12-14. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
   "seconds": {
     "test_500_hud_layout.mjs": 0.04,
     "test_500_hud_tokens.mjs": 0.03,
@@ -188,6 +188,7 @@
     "test_following_integration.mjs": 0.25,
     "test_following_policy.mjs": 0.06,
     "test_free_drive.mjs": 0.45,
+    "test_frame_work.mjs": 0.2,
     "test_gamepad_touch.mjs": 0.29,
     "test_geese.mjs": 4.85,
     "test_give_way.mjs": 1.72,
@@ -377,6 +378,7 @@
     "test_scores.mjs": 0.41,
     "test_scrambles.mjs": 4.08,
     "test_separation_report.mjs": 0.3,
+    "test_shader_precompile.mjs": 0.1,
     "test_sim_control_boundaries.mjs": 0.11,
     "test_sim_parked_lifecycle.mjs": 0.06,
     "test_sim_physics_boundaries.mjs": 0.16,
@@ -412,6 +414,7 @@
     "test_vehicle_models.mjs": 0.25,
     "test_vendor_uuid.mjs": 0.06,
     "test_viewer_check.mjs": 1.0,
+    "test_warm_up.mjs": 0.4,
     "test_work_zones.mjs": 18.67,
     "test_world_conditions.mjs": 0.11
   }

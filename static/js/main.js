@@ -34,7 +34,14 @@ import { AdaptiveResolution } from "./render/adaptive-resolution.js";
 import { boxNotice } from "./sim/junction-box.js";
 import { ZONE_NAMES, mapClock } from "./sim/speed-zones.js";
 import { frontTo, looked, stoppedAt } from "./sim/crosswalk.js";
-import { addHeadlights, createCarMesh, syncCarLights, wiperSweep } from "./render/cars.js";
+import {
+  addHeadlights,
+  createCarMesh,
+  headlampLevel,
+  lightHeadlamps,
+  syncCarLights,
+  wiperSweep,
+} from "./render/cars.js";
 import { FOLLOW_SPANS_M, Minimap } from "./render/minimap.js";
 import { Overlays } from "./render/overlays.js";
 import { Hud } from "./ui/hud.js";
@@ -71,6 +78,7 @@ import { stepWorld } from "./sim/step.js";
 import { setupScenario } from "./bench/runner.js";
 import { DriveMetrics, decidedByCounts } from "./bench/metrics.js";
 import { challengeScoreInputs } from "./lab/score-inputs.js";
+import { laterGroup } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
 import { setWeather } from "./sim/weather.js";
@@ -324,11 +332,6 @@ export async function boot() {
   const featureViews = mountFeatureViews(view, world);
   const actors = mountActorViews(view, world, fleet);
   const previousEgo = {};
-  loadingText.textContent = "Preparing the drive…";
-  // (the scene's shaders compile together now rather than one by one in the first frames)
-  startup?.endPhase("simulation");
-  const precompiled = await view.precompile();
-  startup?.endPhase("shaders");
   world._road = world.roadInfo();
   if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
   hud.setBrain(autopilot.brainName);
@@ -402,10 +405,34 @@ export async function boot() {
   applySky();
   hud.setWeather(world.weather);
   hud.setTime(describeClock(hour, TIME_PRESETS));
+  // Compile the programs the next frame draws with (SceneView.precompile). The driven car's headlamps
+  // are real lights in rain, fog, snow and at night, and every lit material's program counts the
+  // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
+  // air are made on first use, so they are made here too. The frame sets both again before it draws.
+  // Every precompile covers what the drive may show later too.
+  view.later = laterGroup([...actors.samples(), ...overlays.samples()]);
+  const precompileLit = (lightsOn) => {
+    lightHeadlamps(egoMesh, lightsOn);
+    syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
+    return view.precompile();
+  };
+  const precompileNextFrame = () => {
+    const lightsOn = headlampLevel(lighting.night.value, weatherView.name !== "dry");
+    // (a running clock switches the headlamps at dusk and dawn: those programs compile now, ahead
+    // of the drive, as a frame that needs them all at once would stop for them)
+    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1);
+    return precompileLit(lightsOn);
+  };
+  loadingText.textContent = "Preparing the drive…";
+  // (with the weather and light the drive starts in, rather than one by one in the first frame)
+  startup?.endPhase("simulation");
+  const precompiled = await precompileNextFrame();
+  startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
     world.weather = setWeather(name).name;
     weatherView.apply(world.weather);
     applySky();
+    precompileNextFrame();
     autopilot.bumpEpoch();
     rememberConditions();
     hud.badge(`weather: ${name}`, "", 800);
@@ -415,6 +442,7 @@ export async function boot() {
     clock.setHour(parseHour(value), world.t);
     hour = clock.hour;
     applySky();
+    precompileNextFrame();
     hud.setTime(describeClock(hour, TIME_PRESETS));
     autopilot.bumpEpoch();
     rememberConditions();
@@ -426,6 +454,7 @@ export async function boot() {
   $("#clock-rate").value = String(clock.rate);
   $("#clock-rate").addEventListener("change", (ev) => {
     clock.setRate(Number(ev.target.value), world.t);
+    precompileNextFrame(); // (a clock that starts to run will reach dusk or dawn)
     rememberConditions();
   });
   const trafficSelect = $("#traffic-density");
@@ -582,7 +611,9 @@ export async function boot() {
     navigateAfterFinish(next);
   });
   hud.onQualityChange((name) => {
-    view.setQuality(name);
+    // (the rain or snow at the new preset's count now, not in the next frame, so it compiles too)
+    view.setQuality(name, () => weatherView.update(0));
+    if (clock.rate) precompileNextFrame(); // (and for the other side of dusk)
     hud.setQuality(view.quality);
     const saved = qualitySetting.write(view.quality);
     const next = new URL(location.href);
@@ -1778,6 +1809,8 @@ export async function boot() {
     }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
+    // (with `?stats=1` and a timed drive or work trace running, each frame's work: render/frame-work.js)
+    frameStats?.startFrame();
     if (simulationError || graphicsLost) world.paused = true;
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
     if (simulationError || world.paused || photo.active) input.stepped();
@@ -1789,9 +1822,9 @@ export async function boot() {
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
+    let steps = 0;
     if (!simulationError && !world.paused && !photo.active && !finishing.has(drive)) {
       acc = Math.min(acc + dt, FIXED_DT * 5);
-      let steps = 0;
       while (acc >= FIXED_DT && steps < 5) {
         if (input.anyDriving && (!drive || drive.finished)) startDrive("Free drive");
         if (autopilot.enabled && input.anyDriving) {
@@ -2034,7 +2067,7 @@ export async function boot() {
     weatherView.update(dt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
-      frameStats?.begin();
+      frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
         else view.render(dt, photo.active);
@@ -2148,6 +2181,7 @@ export async function boot() {
         hour: clock.hour,
       });
     } else if (first) timing.startupUnavailable();
+    frameStats?.finishFrame();
   }
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds).

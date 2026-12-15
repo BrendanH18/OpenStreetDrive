@@ -9,6 +9,7 @@
 // JavaScript heap where the browser reports it. Three resets its counters at every render call
 // (post-processing makes several a frame), so the readout takes over the reset: begin() before the
 // frame's rendering, end() after it.
+import { bufferCallBytes, FrameWork, spikeCause, WorkSummary, wrapMethods } from "./frame-work.js";
 import { estimateGPUMemory, formatBytes, megabytes, viewTargets } from "./gpu-memory.js";
 
 export const HITCH_MS = 50;
@@ -19,38 +20,32 @@ export const PAUSE_MS = 1000;
 // How many refreshed windows the readout remembers (history, summary, toCSV) and how many hitches.
 export const HISTORY = 120;
 export const HITCH_LOG = 20;
+// A timed drive keeps the work records (frame-work.js) of every interval over HITCH_MS, at most
+// SPIKE_RECORDS of them (the slowest when there are more), and of its WORST_RECORDS slowest intervals.
+export const SPIKE_RECORDS = 100;
+export const WORST_RECORDS = 10;
 
 // Trace just the first view.render(). Three uploads most geometry here, after
-// precompile. WebGL specifies source offsets and lengths in elements.
-// Do not read pixels or wait for the GPU. Restore the context even on failure.
+// precompile. Do not read pixels or wait for the GPU. Restore the context even on failure.
 function traceBuffers(gl, draw) {
   const work = { calls: 0, upload_bytes: 0, allocation_only_bytes: 0, cpu_ms: 0 };
-  const restore = [];
-  try {
-    for (const name of ["bufferData", "bufferSubData"]) {
-      const descriptor = Object.getOwnPropertyDescriptor(gl, name);
-      const call = gl[name];
-      Object.defineProperty(gl, name, {
-        configurable: true,
-        value(...args) {
-          const start = performance.now();
-          const result = call.apply(this, args);
-          work.cpu_ms += performance.now() - start;
-          work.calls++;
-          const source = args[name === "bufferData" ? 1 : 2];
-          if (typeof source === "number") work.allocation_only_bytes += source;
-          else if (source) {
-            const size = source.BYTES_PER_ELEMENT ?? 1;
-            work.upload_bytes += args[4] ? args[4] * size : source.byteLength - (args[3] ?? 0) * size;
-          }
-          return result;
-        },
-      });
-      restore.push(() => (descriptor ? Object.defineProperty(gl, name, descriptor) : Reflect.deleteProperty(gl, name)));
-    }
-  } catch {
+  const restore = wrapMethods(
+    gl,
+    ["bufferData", "bufferSubData"],
+    (call, name) =>
+      function (...args) {
+        const start = performance.now();
+        const result = call.apply(this, args);
+        work.cpu_ms += performance.now() - start;
+        work.calls++;
+        const { upload, allocation } = bufferCallBytes(name, args);
+        work.upload_bytes += upload;
+        work.allocation_only_bytes += allocation;
+        return result;
+      },
+  );
+  if (!restore) {
     // Some browsers or inspectors may lock down the context. Skip the trace.
-    for (const reset of restore) reset();
     draw();
     return null;
   }
@@ -59,7 +54,7 @@ function traceBuffers(gl, draw) {
     work.cpu_ms = Math.round(work.cpu_ms * 10) / 10;
     return work;
   } finally {
-    for (const reset of restore) reset();
+    restore();
   }
 }
 
@@ -286,6 +281,60 @@ function driveSummary(times, elapsed, simulated, cpu, gpu) {
   };
 }
 
+// The intervals of a timed drive worth explaining, each with the work records of the frame at its
+// left end and the one before (frame-work.js): every interval over HITCH_MS, at most SPIKE_RECORDS
+// (the slowest), and the WORST_RECORDS slowest whatever their length. Bounded, so a long drive's
+// export stays small.
+class SpikeLog {
+  constructor() {
+    this.over = [];
+    this.worst = [];
+    this.count = 0;
+  }
+
+  add(interval, at, work) {
+    const over = interval > HITCH_MS;
+    const worst = this.worst.length < WORST_RECORDS || interval > this.worst.at(-1).interval_ms;
+    if (!over && !worst) return;
+    const entry = {
+      at_s: Math.round(at * 1000) / 1000,
+      interval_ms: interval,
+      frame: work?.last ?? null,
+      before: work?.beforeLast ?? null,
+    };
+    if (over) {
+      this.count++;
+      if (this.over.length < SPIKE_RECORDS) this.over.push(entry);
+      else {
+        let least = 0;
+        for (let i = 1; i < this.over.length; i++)
+          if (this.over[i].interval_ms < this.over[least].interval_ms) least = i;
+        if (interval > this.over[least].interval_ms) this.over[least] = entry;
+      }
+    }
+    if (worst) {
+      const index = this.worst.findIndex((e) => interval > e.interval_ms);
+      this.worst.splice(index < 0 ? this.worst.length : index, 0, entry);
+      if (this.worst.length > WORST_RECORDS) this.worst.pop();
+    }
+  }
+
+  result(median) {
+    const records = [...new Set([...this.over, ...this.worst])].sort((a, b) => a.at_s - b.at_s);
+    const causes = {};
+    const kept = records.map((entry) => {
+      const cause = spikeCause(entry);
+      if (entry.interval_ms > HITCH_MS) causes[cause] = (causes[cause] ?? 0) + 1;
+      return {
+        ...entry,
+        over_median: median > 0 ? Math.round((entry.interval_ms / median) * 100) / 100 : null,
+        cause,
+      };
+    });
+    return { threshold_ms: HITCH_MS, over_threshold: this.count, kept: kept.length, causes, records: kept };
+  }
+}
+
 export class FrameStats {
   // `visible` false: collect the numbers without showing the readout (an automated run reads them
   // through snapshot, history and summary).
@@ -357,7 +406,14 @@ export class FrameStats {
     if (view) view.frameStats = this;
   }
 
-  begin() {
+  // The top of the app's frame loop: a work trace's records run from one frame's start to the next.
+  startFrame() {
+    this.work?.startFrame();
+  }
+
+  // Before the frame's rendering. `steps`: the simulation steps the frame ran; `t`: simulation seconds.
+  begin(steps = null, t = null) {
+    this.work?.beginRender(steps, t);
     this.info.reset();
     if (this.view) this.view.lastFrame = null;
     this.gpu.begin(this.measurement ? 8 : 3);
@@ -387,6 +443,7 @@ export class FrameStats {
   // `now` in milliseconds (the frame loop's timestamp). Returns the text shown, when it changes.
   end(now, simSeconds, weather, hour) {
     const cpuMs = performance.now() - this.renderStart;
+    this.work?.endRender(this.view?.lastFrame);
     this.renderTimes.push(cpuMs);
     // Each interval starts with the work of the frame at its left endpoint.
     // The last frame may deliver pending queries but its own draw is outside.
@@ -500,6 +557,29 @@ export class FrameStats {
     return this.el.textContent;
   }
 
+  // After the frame's instruments (HUD, minimap, panels): closes the frame's script time.
+  finishFrame() {
+    this.work?.finishFrame();
+  }
+
+  // Count each frame's work (frame-work.js) until stopWork(). For scripts, `keep` holds every
+  // record (read them with work.drain()) and `owners` charges changed geometry to the scene's
+  // top-level objects, at the cost of a scene walk a frame. A timed drive traces its own frames
+  // when no trace is running.
+  traceWork(options = {}) {
+    if (this.work) throw new Error("A work trace is already running");
+    this.work = new FrameWork(this.renderer, this.view, options).attach();
+    return this.work;
+  }
+
+  // End the trace and restore the context. Returns the records still kept.
+  stopWork() {
+    const work = this.work;
+    this.work = null;
+    work?.detach();
+    return work?.drain() ?? [];
+  }
+
   // The last refreshed window's numbers (null before the first refresh), as plain data.
   snapshot() {
     return this.last ? { ...this.last } : null;
@@ -526,6 +606,15 @@ export class FrameStats {
     const times = [],
       gpu = [],
       cpu = [];
+    const ownTrace = !this.work;
+    let work = this.work;
+    try {
+      work ??= this.traceWork();
+    } catch {
+      // (without the counters the run still times its frames; its spike records carry no work)
+    }
+    const spikes = new SpikeLog();
+    const totals = new WorkSummary();
     let start, startSim, previous, previousSim, startWeather, startHour, deadline;
     try {
       const result = await new Promise((resolve, reject) => {
@@ -551,7 +640,14 @@ export class FrameStats {
               startWeather = weather;
               startHour = hour;
               this.measurement.until = now + seconds * 1000;
-            } else times.push(now - previous);
+            } else {
+              // The interval since the previous frame, explained by that frame's work (work.last)
+              // and the one before it.
+              const interval = now - previous;
+              times.push(interval);
+              totals.add(work?.last);
+              spikes.add(interval, (previous - start) / 1000, work);
+            }
             if (
               camera !== this.view?.mode ||
               startWeather !== weather ||
@@ -561,6 +657,7 @@ export class FrameStats {
             previous = now;
             previousSim = t;
             if (closing) {
+              const summary = driveSummary(times, (now - start) / 1000, t - startSim, cpu, gpu);
               resolve({
                 width,
                 height,
@@ -570,7 +667,9 @@ export class FrameStats {
                 start_hour: startHour,
                 end_hour: hour,
                 long_tasks: longTasks == null ? null : this.longTasks - longTasks,
-                ...driveSummary(times, (now - start) / 1000, t - startSim, cpu, gpu),
+                ...summary,
+                work: totals.result(),
+                spikes: spikes.result(summary.median_ms),
               });
             } else cpu.push(cpuMs);
           },
@@ -581,6 +680,7 @@ export class FrameStats {
       clearTimeout(deadline);
       controller.abort();
       this.measurement = null;
+      if (ownTrace && work && this.work === work) this.stopWork();
     }
   }
 
@@ -613,6 +713,7 @@ export class FrameStats {
 
   dispose() {
     this.measurement?.interrupt("readout closed");
+    this.stopWork();
     this.info.autoReset = this.autoReset;
     this.gpu.dispose();
     this.observer?.disconnect();

@@ -1,11 +1,14 @@
 import * as THREE from "three";
-import { harmonize, multiDrawAvailable, SceneBatch, splitGroups } from "./batching.js";
+import { conform, harmonize, multiDrawAvailable, SceneBatch, splitGroups } from "./batching.js";
 import { signalGlowMaterial } from "./signal-lamps.js";
 
 // Keep batches spatial so reflection, shadow and main cameras can still cull distant traffic.
 const BATCH_CELL = 120;
 // A multi-draw batch whose material no car has used for this many frames is released.
-const IDLE_FLUSHES = 120;
+export const IDLE_FLUSHES = 1800;
+// A rebuilt multi-draw batch keeps this much room for its shapes, so shapes that join it later (a
+// body style first seen, or back after a while) are added in place rather than rebuilding it.
+const ROOM = 1.5;
 // Past this distance from the camera a batched car leaves out its plates and brightwork, as
 // distant parked cars do (a few pixels each, but every instance is vertex work and culling).
 export const TRAFFIC_DETAIL_M = 150;
@@ -423,13 +426,14 @@ class MultiDrawTraffic {
     return true;
   }
 
-  // Room for the shapes this material has drawn lately and `count` instances; rebuilt when
-  // outgrown. A rebuild leaves out shapes no car has drawn for IDLE_FLUSHES frames, so a long
-  // drive past many body styles does not grow the batch without bound.
+  // Room for the shapes this material has drawn lately and `count` instances. A shape the batch
+  // lacks joins it in place while the batch has room for it (only that shape's range uploads). An
+  // outgrown batch is rebuilt with half as much room again, leaving out shapes no car has drawn for
+  // IDLE_FLUSHES frames: a long drive past many body styles neither rebuilds the batch each time a
+  // style comes back into view nor grows it without bound.
   prepare(entry, count) {
-    const known = entry.batch?.userData.geometryIds;
-    const missing = entry.shapes.some((shape) => !known?.has(shape));
-    if (entry.batch && !missing && count <= entry.batch.maxInstanceCount) return entry.batch;
+    const { batch } = entry;
+    if (batch && count <= batch.maxInstanceCount && entry.shapes.every((shape) => this.fit(batch, shape))) return batch;
     for (const [shape, flush] of entry.seen) if (this.flushes - flush > IDLE_FLUSHES) entry.seen.delete(shape);
     const shapes = [...entry.seen.keys()];
     const views = harmonize(shapes);
@@ -440,22 +444,46 @@ class MultiDrawTraffic {
       indices += view.getIndex()?.count ?? 0;
     }
     const capacity = Math.max(16, count * 2, entry.batch?.maxInstanceCount ?? 0);
-    const batch = new SceneBatch(capacity, vertices, Math.max(1, indices), entry.material);
-    batch.name = entry.name ?? "moving-traffic-batch";
-    batch.renderOrder = entry.renderOrder;
-    batch.layers.mask = entry.layers;
-    batch.castShadow = entry.castShadow;
-    batch.receiveShadow = entry.receiveShadow;
-    batch.sortObjects = false;
-    batch.frustumCulled = false; // its instances move; each is culled on its own
-    batch.userData.geometryIds = new Map(shapes.map((shape, i) => [shape, batch.addGeometry(views[i])]));
-    const first = batch.userData.geometryIds.values().next().value;
-    for (let i = 0; i < capacity; i++) batch.setVisibleAt(batch.addInstance(first), false);
-    batch.userData.shown = 0;
+    const room = { vertices: Math.ceil(vertices * ROOM), indices: Math.max(1, Math.ceil(indices * ROOM)) };
+    const next = new SceneBatch(capacity, room.vertices, room.indices, entry.material);
+    next.name = entry.name ?? "moving-traffic-batch";
+    next.renderOrder = entry.renderOrder;
+    next.layers.mask = entry.layers;
+    next.castShadow = entry.castShadow;
+    next.receiveShadow = entry.receiveShadow;
+    next.sortObjects = false;
+    next.frustumCulled = false; // its instances move; each is culled on its own
+    next.userData.geometryIds = new Map(shapes.map((shape, i) => [shape, next.addGeometry(views[i])]));
+    // (its first upload sends whole buffers; the ranges each shape marked would otherwise stay and
+    // make the first shape added in place upload all of them again)
+    for (const attribute of Object.values(next.geometry.attributes)) attribute.clearUpdateRanges();
+    next.geometry.index?.clearUpdateRanges();
+    next.userData.room = room;
+    next.userData.used = { vertices, indices };
+    const first = next.userData.geometryIds.values().next().value;
+    for (let i = 0; i < capacity; i++) next.setVisibleAt(next.addInstance(first), false);
+    next.userData.shown = 0;
     this.retire(entry.batch);
-    this.scene.add(batch);
-    entry.batch = batch;
-    return batch;
+    this.scene.add(next);
+    entry.batch = next;
+    return next;
+  }
+
+  // Add `shape` to the batch in its spare room. False when the batch has no room left for it (or the
+  // shape lacks one of its attributes).
+  fit(batch, shape) {
+    const ids = batch.userData.geometryIds;
+    if (ids.has(shape)) return true;
+    const view = conform(batch.geometry, shape);
+    if (!view) return false;
+    const { room, used } = batch.userData;
+    const vertices = view.getAttribute("position").count,
+      indices = view.getIndex()?.count ?? 0;
+    if (used.vertices + vertices > room.vertices || used.indices + indices > room.indices) return false;
+    ids.set(shape, batch.addGeometry(view)); // (which marks only the shape's own range for upload)
+    used.vertices += vertices;
+    used.indices += indices;
+    return true;
   }
 
   flush() {
@@ -467,6 +495,7 @@ class MultiDrawTraffic {
         if (entry.batch?.userData.shown) {
           for (let i = 0; i < entry.batch.userData.shown; i++) entry.batch.setVisibleAt(i, false);
           entry.batch.userData.shown = 0;
+          entry.batch.visible = false; // (until a car draws with it again, no camera visits it)
         }
         if (++entry.idle > IDLE_FLUSHES) {
           this.retire(entry.batch);
@@ -484,6 +513,7 @@ class MultiDrawTraffic {
       }
       const batch = this.prepare(entry, count);
       const ids = batch.userData.geometryIds;
+      batch.visible = true;
       for (let i = 0; i < count; i++) {
         const geometry = ids.get(shapes[i]);
         if (batch.getGeometryIdAt(i) !== geometry) batch.setGeometryIdAt(i, geometry);

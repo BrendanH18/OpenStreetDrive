@@ -1,0 +1,1749 @@
+{
+ "info": {
+  "format": "openstreetdrive-frame-spikes/1",
+  "leg": "rain",
+  "url": "http://127.0.0.1:8323/?map=kitsilano&seed=1&traffic=40&drive=rules&quality=high&stats=1&weather=rain&time=15%3A30",
+  "commit": "45d0f80f+2a0b880f",
+  "browser": "159.0.8154.6",
+  "size": [
+   480,
+   270
+  ],
+  "fps": 12,
+  "minutes": 10.0,
+  "sync_each_frame": true,
+  "draws": "skip",
+  "wall_s": 348.8,
+  "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "quality": {
+   "quality": "high",
+   "pixel_ratio": 1,
+   "resolution_scale": 1,
+   "post": true,
+   "ambient_occlusion": false,
+   "samples": 4,
+   "reflection": true,
+   "reflection_scale": 0.25,
+   "shadow_map": 2048,
+   "cascades": 3,
+   "multi_draw": true,
+   "detail_scale": 1
+  },
+  "programs": 184,
+  "startup": {
+   "first_frame_ms": 13941,
+   "controls_ready_ms": 4563,
+   "phases_ms": {
+    "page": 739,
+    "status": 27,
+    "map_load": 95,
+    "map_setup": 23,
+    "graphics": 148,
+    "scenery": 2798,
+    "simulation": 558,
+    "shaders": 123,
+    "controls": 52,
+    "frame_wait": 103,
+    "frame_update": 33,
+    "frame_render": 9233,
+    "frame_ui": 9
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 90,
+   "programs_after_draw": 184,
+   "buffers": {
+    "calls": 1041,
+    "upload_bytes": 141704900,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 2887.4
+   },
+   "width": 480,
+   "height": 270,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "retargets": [
+   {
+    "t": 0,
+    "retarget": {
+     "routed": true,
+     "autopilot": true
+    }
+   },
+   {
+    "t": 351.0,
+    "retarget": {
+     "routed": true,
+     "autopilot": true
+    }
+   }
+  ],
+  "end": {
+   "t": 599.999999999783,
+   "wall_ms": 551.6000000000931,
+   "x": 11.7326475617826,
+   "y": -225.23087847616605,
+   "v": 0,
+   "programs": 210,
+   "collisions": 0
+  }
+ },
+ "frames": 7200,
+ "simulated_s": 600.0,
+ "ranking": [
+  {
+   "cause": "scene builds (20 or more objects, or batch geometry)",
+   "events": 82,
+   "magnitude": 2519,
+   "unit": "objects"
+  },
+  {
+   "cause": "heap jumps over four times the usual turnover",
+   "events": 50,
+   "magnitude": 4967250863,
+   "unit": "bytes"
+  },
+  {
+   "cause": "uploads of 1 MiB or more",
+   "events": 22,
+   "magnitude": 26438708,
+   "unit": "bytes"
+  },
+  {
+   "cause": "shader programs linked after startup",
+   "events": 13,
+   "magnitude": 26,
+   "unit": "programs"
+  }
+ ],
+ "per_minute": {
+  "programs_linked": 2.6,
+  "upload_bursts": 2.2,
+  "build_frames": 12.7,
+  "objects_added": 293.6,
+  "batch_geometries": 45.4,
+  "buffers_created": 423.7,
+  "buffers_deleted": 244.1,
+  "textures_created": 19.0,
+  "textures_deleted": 14.8,
+  "heap_jumps": 5.0,
+  "slow_frames": 3.7
+ },
+ "upload_bytes": {
+  "median": 771752,
+  "p99": 917672,
+  "max": 1750084,
+  "total": 5445337860
+ },
+ "wall_ms": {
+  "median": 44.2,
+  "p95": 64.7,
+  "p99": 77.4,
+  "max": 590.3,
+  "update_median": 20.6,
+  "render_median": 22.2
+ },
+ "heap_available": true,
+ "heap_turnover_bytes": 7518727.0,
+ "upload_split": {
+  "buffer_median": 6080.0,
+  "texture_median": 765572.0
+ },
+ "programs": [
+  {
+   "t": 0.08333333333333333,
+   "programs": 11,
+   "names": [
+    "MeshDepthMaterial",
+    "MeshDepthMaterial",
+    "MeshDepthMaterial",
+    "MeshDepthMaterial",
+    "MeshDepthMaterial",
+    "MeshDepthMaterial"
+   ],
+   "wait_ms": 5.4
+  },
+  {
+   "t": 1.4999999999999996,
+   "programs": 1,
+   "names": [
+    "ShaderMaterial @ tire-spray/tire-spray"
+   ],
+   "wait_ms": 0.1
+  },
+  {
+   "t": 2.583333333333329,
+   "programs": 1,
+   "names": [
+    "MeshStandardMaterial @ car-sedan/wheel-blur"
+   ],
+   "wait_ms": 0.2
+  },
+  {
+   "t": 15.333333333333675,
+   "programs": 1,
+   "names": [
+    "MeshStandardMaterial @ Surroundings/Ships' lights"
+   ],
+   "wait_ms": 0.1
+  },
+  {
+   "t": 15.8333333333337,
+   "programs": 2,
+   "names": [
+    "MeshStandardMaterial @ school-bus-school_bus_1/sign",
+    "MeshStandardMaterial @ school-bus-school_bus_1/stop-arm"
+   ],
+   "wait_ms": 0.4
+  },
+  {
+   "t": 17.083333333333645,
+   "programs": 1,
+   "names": [
+    "MeshStandardMaterial @ work-zone-workzone_1/Mesh"
+   ],
+   "wait_ms": 0.2
+  },
+  {
+   "t": 17.166666666666973,
+   "programs": 1,
+   "names": [
+    "MeshStandardMaterial @ work-zone-workzone_1/cones"
+   ],
+   "wait_ms": 0.1
+  },
+  {
+   "t": 25.08333333333319,
+   "programs": 3,
+   "names": [
+    "MeshStandardMaterial",
+    "MeshStandardMaterial @ road-closure-closure_1/Mesh",
+    "MeshStandardMaterial @ road-closure-closure_1/Mesh"
+   ],
+   "wait_ms": 0.5
+  },
+  {
+   "t": 58.49999999999796,
+   "programs": 1,
+   "names": [
+    "MeshDepthMaterial"
+   ],
+   "wait_ms": 0.1
+  },
+  {
+   "t": 69.0833333333307,
+   "programs": 1,
+   "names": [
+    "MeshBasicMaterial @ bus-bus_1/Mesh"
+   ],
+   "wait_ms": 0
+  },
+  {
+   "t": 70.16666666666397,
+   "programs": 1,
+   "names": [
+    "MeshDepthMaterial"
+   ],
+   "wait_ms": 0.1
+  },
+  {
+   "t": 399.66666666663184,
+   "programs": 1,
+   "names": [
+    "MeshBasicMaterial @ car-sedan/skid-marks"
+   ],
+   "wait_ms": 0.1
+  },
+  {
+   "t": 436.4999999999317,
+   "programs": 1,
+   "names": [
+    "MeshStandardMaterial @ lane-closure-closure_1/Mesh"
+   ],
+   "wait_ms": 0.1
+  }
+ ],
+ "uploads": [
+  {
+   "t": 25.08333333333319,
+   "bytes": 1750084,
+   "buffer_calls": 90,
+   "changed": {
+    "road-closure-closure_1": 118648,
+    "moving traffic brake glows": 12464,
+    "Pedestrian contact": 2048,
+    "Group": 380
+   }
+  },
+  {
+   "t": 17.083333333333645,
+   "bytes": 1694980,
+   "buffer_calls": 35,
+   "changed": {
+    "feature puddles": 23040,
+    "moving traffic brake glows": 10496
+   }
+  },
+  {
+   "t": 351.0833333333427,
+   "bytes": 1343236,
+   "buffer_calls": 9,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brake glows": 12464,
+    "car-wagon": 140
+   }
+  },
+  {
+   "t": 15.8333333333337,
+   "bytes": 1339056,
+   "buffer_calls": 102,
+   "changed": {
+    "moving traffic brake glows": 12464,
+    "Group": 3748
+   }
+  },
+  {
+   "t": 0.08333333333333333,
+   "bytes": 1320608,
+   "buffer_calls": 18,
+   "changed": {
+    "work-zone-workzone_1": 1027232,
+    "Parked cars": 203584,
+    "moving traffic brake glows": 10496,
+    "moving traffic wheels": 10080
+   }
+  },
+  {
+   "t": 359.58333333333496,
+   "bytes": 1267956,
+   "buffer_calls": 28,
+   "changed": {
+    "moving traffic brake glows": 10496,
+    "Group": 380
+   }
+  },
+  {
+   "t": 26.24999999999979,
+   "bytes": 1156668,
+   "buffer_calls": 37,
+   "changed": {
+    "moving traffic brake glows": 12464,
+    "Pedestrian contact": 2048,
+    "car-hatch": 140
+   }
+  },
+  {
+   "t": 329.500000000029,
+   "bytes": 1156164,
+   "buffer_calls": 38,
+   "changed": {
+    "moving traffic brake glows": 12464,
+    "Group": 760,
+    "car-wagon": 140
+   }
+  },
+  {
+   "t": 361.58333333333314,
+   "bytes": 1147944,
+   "buffer_calls": 32,
+   "changed": {
+    "moving traffic brake glows": 10496,
+    "Group": 380
+   }
+  },
+  {
+   "t": 467.2499999999037,
+   "bytes": 1141388,
+   "buffer_calls": 200,
+   "changed": {
+    "moving traffic brake glows": 12464
+   }
+  },
+  {
+   "t": 304.25000000005195,
+   "bytes": 1118724,
+   "buffer_calls": 15,
+   "changed": {
+    "moving traffic brake glows": 12464
+   }
+  },
+  {
+   "t": 74.58333333333039,
+   "bytes": 1117812,
+   "buffer_calls": 12,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 87104,
+    "moving traffic plates": 50280,
+    "moving traffic brake glows": 12464,
+    "Group": 380,
+    "car-sedan": 140
+   }
+  },
+  {
+   "t": 244.41666666675331,
+   "bytes": 1115244,
+   "buffer_calls": 11,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 87104,
+    "moving traffic plates": 50280,
+    "moving traffic brake glows": 12464,
+    "car-wagon": 140
+   }
+  },
+  {
+   "t": 583.2499999997982,
+   "bytes": 1114164,
+   "buffer_calls": 13,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 82096,
+    "moving traffic plates": 50280,
+    "moving traffic brake glows": 12464,
+    "geese_adults": 3072,
+    "geese_goslings": 3072
+   }
+  },
+  {
+   "t": 54.166666666664874,
+   "bytes": 1111196,
+   "buffer_calls": 11,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 86232,
+    "moving traffic plates": 50280,
+    "moving traffic brake glows": 12464,
+    "car-wagon": 140
+   }
+  },
+  {
+   "t": 436.4999999999317,
+   "bytes": 1098752,
+   "buffer_calls": 99,
+   "changed": {
+    "lane-closure-closure_1": 535772,
+    "moving traffic brake glows": 10496
+   }
+  },
+  {
+   "t": 360.9166666666671,
+   "bytes": 1096820,
+   "buffer_calls": 9,
+   "changed": {
+    "SkinnedMesh": 195624,
+    "moving traffic brake glows": 12464
+   }
+  },
+  {
+   "t": 10.583333333333439,
+   "bytes": 1086128,
+   "buffer_calls": 16,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 49624,
+    "moving traffic plates": 29832,
+    "moving traffic wheels": 25200,
+    "moving traffic brake glows": 12464,
+    "Group": 380
+   }
+  },
+  {
+   "t": 487.41666666655203,
+   "bytes": 1084028,
+   "buffer_calls": 11,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 63336,
+    "moving traffic plates": 40056,
+    "moving traffic brake glows": 12464,
+    "car-hatch": 140
+   }
+  },
+  {
+   "t": 29.83333333333292,
+   "bytes": 1063468,
+   "buffer_calls": 14,
+   "changed": {
+    "Parked cars": 203584,
+    "moving traffic brightwork": 51304,
+    "moving traffic plates": 29832,
+    "moving traffic brake glows": 12464,
+    "Group": 3724,
+    "Pedestrian contact": 2048
+   }
+  },
+  {
+   "t": 480.49999999989166,
+   "bytes": 1062020,
+   "buffer_calls": 7,
+   "changed": {
+    "moving traffic brake glows": 10496
+   }
+  },
+  {
+   "t": 158.66666666668507,
+   "bytes": 1052268,
+   "buffer_calls": 38,
+   "changed": {
+    "moving traffic brake glows": 12464,
+    "Pedestrian contact": 2048,
+    "Group": 760,
+    "car-sedan": 140
+   }
+  }
+ ],
+ "builds": [
+  {
+   "t": 0.08333333333333333,
+   "objects": 93,
+   "batch_geometries": 8,
+   "built": {
+    "Bone": 44,
+    "Group": 33,
+    "work-zone-workzone_1": 10,
+    "moving traffic wheels": 9,
+    "SkinnedMesh": 4,
+    "overlays": 1
+   }
+  },
+  {
+   "t": 3.2499999999999933,
+   "objects": 1,
+   "batch_geometries": 12,
+   "built": {
+    "moving traffic wheels": 13
+   }
+  },
+  {
+   "t": 4.083333333333324,
+   "objects": 1,
+   "batch_geometries": 14,
+   "built": {
+    "moving traffic wheels": 15
+   }
+  },
+  {
+   "t": 8.333333333333327,
+   "objects": 1,
+   "batch_geometries": 16,
+   "built": {
+    "moving traffic wheels": 17
+   }
+  },
+  {
+   "t": 10.583333333333439,
+   "objects": 31,
+   "batch_geometries": 32,
+   "built": {
+    "car-sedan": 23,
+    "moving traffic wheels": 21,
+    "moving traffic brightwork": 7,
+    "moving traffic plates": 7,
+    "Group": 5
+   }
+  },
+  {
+   "t": 13.1666666666669,
+   "objects": 1,
+   "batch_geometries": 22,
+   "built": {
+    "moving traffic wheels": 23
+   }
+  },
+  {
+   "t": 13.666666666666925,
+   "objects": 1,
+   "batch_geometries": 24,
+   "built": {
+    "moving traffic wheels": 25
+   }
+  },
+  {
+   "t": 20.33333333333346,
+   "objects": 1,
+   "batch_geometries": 26,
+   "built": {
+    "moving traffic wheels": 27
+   }
+  },
+  {
+   "t": 25.08333333333319,
+   "objects": 125,
+   "batch_geometries": 0,
+   "built": {
+    "Group": 119,
+    "road-closure-closure_1": 6
+   }
+  },
+  {
+   "t": 26.24999999999979,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-hatch": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 29.83333333333292,
+   "objects": 30,
+   "batch_geometries": 12,
+   "built": {
+    "car-suv": 23,
+    "moving traffic brightwork": 7,
+    "moving traffic plates": 7,
+    "Group": 5
+   }
+  },
+  {
+   "t": 29.999999999999577,
+   "objects": 2,
+   "batch_geometries": 16,
+   "built": {
+    "moving traffic brightwork": 9,
+    "moving traffic plates": 9
+   }
+  },
+  {
+   "t": 38.083333333332455,
+   "objects": 58,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 22,
+    "Group": 15,
+    "Bone": 11,
+    "SkinnedMesh": 6,
+    "roadside-police": 3,
+    "traffic-officer": 1
+   }
+  },
+  {
+   "t": 49.916666666665115,
+   "objects": 2,
+   "batch_geometries": 16,
+   "built": {
+    "moving traffic brightwork": 9,
+    "moving traffic plates": 9
+   }
+  },
+  {
+   "t": 54.166666666664874,
+   "objects": 30,
+   "batch_geometries": 20,
+   "built": {
+    "car-wagon": 23,
+    "moving traffic brightwork": 11,
+    "moving traffic plates": 11,
+    "Group": 5
+   }
+  },
+  {
+   "t": 61.91666666666443,
+   "objects": 1,
+   "batch_geometries": 24,
+   "built": {
+    "moving traffic wheels": 25
+   }
+  },
+  {
+   "t": 66.41666666666418,
+   "objects": 1,
+   "batch_geometries": 26,
+   "built": {
+    "moving traffic wheels": 27
+   }
+  },
+  {
+   "t": 72.24999999999719,
+   "objects": 53,
+   "batch_geometries": 0,
+   "built": {
+    "emergency-ambulance": 41,
+    "Group": 12
+   }
+  },
+  {
+   "t": 74.58333333333039,
+   "objects": 30,
+   "batch_geometries": 20,
+   "built": {
+    "car-sedan": 23,
+    "moving traffic brightwork": 11,
+    "moving traffic plates": 11,
+    "Group": 5
+   }
+  },
+  {
+   "t": 86.49999999999638,
+   "objects": 52,
+   "batch_geometries": 0,
+   "built": {
+    "school-bus-school_bus_3": 34,
+    "Group": 16,
+    "crossing-arm": 2
+   }
+  },
+  {
+   "t": 97.58333333332908,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-pickup": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 109.5833333333284,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-pickup": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 112.16666666666158,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic reverse-lamps": 3
+   }
+  },
+  {
+   "t": 128.7499999999946,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-pickup": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 146.16666666667513,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 158.66666666668507,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 162.16666666668786,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic reverse-lamps": 3
+   }
+  },
+  {
+   "t": 162.41666666668806,
+   "objects": 2,
+   "batch_geometries": 20,
+   "built": {
+    "moving traffic brightwork": 11,
+    "moving traffic plates": 11
+   }
+  },
+  {
+   "t": 167.75000000002564,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sport": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 174.7500000000312,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_5": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 178.5833333333676,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic reverse-lamps": 3
+   }
+  },
+  {
+   "t": 183.41666666670477,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 193.58333333337953,
+   "objects": 2,
+   "batch_geometries": 8,
+   "built": {
+    "moving traffic tire": 7,
+    "moving traffic bicycle-contact-shadow": 3
+   }
+  },
+  {
+   "t": 200.7500000000519,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic reverse-lamps": 3
+   }
+  },
+  {
+   "t": 203.0833333333871,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 214.83333333339644,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic reverse-lamps": 3
+   }
+  },
+  {
+   "t": 215.00000000006324,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 218.08333333339903,
+   "objects": 66,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 45,
+    "Group": 18,
+    "roadside-police": 3
+   }
+  },
+  {
+   "t": 219.16666666673322,
+   "objects": 52,
+   "batch_geometries": 0,
+   "built": {
+    "school-bus-school_bus_4": 34,
+    "Group": 16,
+    "crossing-arm": 2
+   }
+  },
+  {
+   "t": 229.66666666674158,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 244.41666666675331,
+   "objects": 30,
+   "batch_geometries": 20,
+   "built": {
+    "car-wagon": 23,
+    "moving traffic brightwork": 11,
+    "moving traffic plates": 11,
+    "Group": 5
+   }
+  },
+  {
+   "t": 258.75000000009334,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-wagon": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 263.9166666667553,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic reverse-lamps": 3
+   }
+  },
+  {
+   "t": 264.3333333334216,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_6": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 279.33333333340795,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_7": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 280.08333333340727,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 305.7500000000506,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 305.83333333338385,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic bicycle-contact-shadow": 3
+   }
+  },
+  {
+   "t": 312.33333333337794,
+   "objects": 53,
+   "batch_geometries": 0,
+   "built": {
+    "emergency-ambulance": 41,
+    "Group": 12
+   }
+  },
+  {
+   "t": 319.75000000003786,
+   "objects": 66,
+   "batch_geometries": 0,
+   "built": {
+    "roadside-tow_truck": 30,
+    "car-suv": 23,
+    "Group": 13
+   }
+  },
+  {
+   "t": 321.416666666703,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 329.500000000029,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-wagon": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 331.8333333333602,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_8": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 351.0833333333427,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-wagon": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 370.41666666665844,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 376.33333333331973,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 383.91666666664617,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 398.9999999999658,
+   "objects": 52,
+   "batch_geometries": 0,
+   "built": {
+    "school-bus-school_bus_5": 34,
+    "Group": 16,
+    "crossing-arm": 2
+   }
+  },
+  {
+   "t": 406.74999999995873,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 414.33333333328517,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-wagon": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 415.249999999951,
+   "objects": 58,
+   "batch_geometries": 0,
+   "built": {
+    "car-suv": 22,
+    "Group": 15,
+    "Bone": 11,
+    "SkinnedMesh": 6,
+    "roadside-police": 3,
+    "traffic-officer": 1
+   }
+  },
+  {
+   "t": 428.9999999999385,
+   "objects": 52,
+   "batch_geometries": 0,
+   "built": {
+    "school-bus-school_bus_6": 34,
+    "Group": 16,
+    "crossing-arm": 2
+   }
+  },
+  {
+   "t": 431.99999999993577,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_9": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 432.83333333326834,
+   "objects": 91,
+   "batch_geometries": 0,
+   "built": {
+    "Bone": 44,
+    "Group": 33,
+    "work-zone-workzone_2": 10,
+    "SkinnedMesh": 4
+   }
+  },
+  {
+   "t": 434.0833333332672,
+   "objects": 125,
+   "batch_geometries": 0,
+   "built": {
+    "Group": 119,
+    "road-closure-closure_2": 6
+   }
+  },
+  {
+   "t": 436.4999999999317,
+   "objects": 60,
+   "batch_geometries": 0,
+   "built": {
+    "Group": 29,
+    "Bone": 22,
+    "lane-closure-closure_1": 7,
+    "SkinnedMesh": 2
+   }
+  },
+  {
+   "t": 437.8333333332638,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 447.0833333332554,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_10": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 457.8333333332456,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 462.08333333324174,
+   "objects": 39,
+   "batch_geometries": 0,
+   "built": {
+    "bus-bus_11": 27,
+    "Group": 12
+   }
+  },
+  {
+   "t": 468.33333333323606,
+   "objects": 1,
+   "batch_geometries": 2,
+   "built": {
+    "moving traffic bicycle-contact-shadow": 3
+   }
+  },
+  {
+   "t": 473.5833333332313,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 487.41666666655203,
+   "objects": 30,
+   "batch_geometries": 16,
+   "built": {
+    "car-hatch": 23,
+    "moving traffic brightwork": 9,
+    "moving traffic plates": 9,
+    "Group": 5
+   }
+  },
+  {
+   "t": 496.99999999987665,
+   "objects": 28,
+   "batch_geometries": 0,
+   "built": {
+    "car-sedan": 23,
+    "Group": 5
+   }
+  },
+  {
+   "t": 519.2499999998564,
+   "objects": 1,
+   "batch_geometries": 24,
+   "built": {
+    "moving traffic wheels": 25
+   }
+  },
+  {
+   "t": 519.5833333331894,
+   "objects": 1,
+   "batch_geometries": 26,
+   "built": {
+    "moving traffic wheels": 27
+   }
+  },
+  {
+   "t": 523.2499999998528,
+   "objects": 53,
+   "batch_geometries": 0,
+   "built": {
+    "emergency-ambulance": 41,
+    "Group": 12
+   }
+  },
+  {
+   "t": 544.3333333331669,
+   "objects": 2,
+   "batch_geometries": 16,
+   "built": {
+    "moving traffic brightwork": 9,
+    "moving traffic plates": 9
+   }
+  },
+  {
+   "t": 560.8333333331519,
+   "objects": 52,
+   "batch_geometries": 0,
+   "built": {
+    "school-bus-school_bus_7": 34,
+    "Group": 16,
+    "crossing-arm": 2
+   }
+  },
+  {
+   "t": 577.5833333331367,
+   "objects": 66,
+   "batch_geometries": 0,
+   "built": {
+    "roadside-tow_truck": 30,
+    "car-sport": 23,
+    "Group": 13
+   }
+  }
+ ],
+ "built_by": {
+  "Group": 920,
+  "Bone": 352,
+  "car-sedan": 299,
+  "car-suv": 273,
+  "moving traffic wheels": 254,
+  "car-wagon": 138,
+  "emergency-ambulance": 123,
+  "moving traffic brightwork": 105,
+  "moving traffic plates": 105,
+  "car-pickup": 92,
+  "SkinnedMesh": 62,
+  "roadside-tow_truck": 60,
+  "car-hatch": 46,
+  "car-sport": 46,
+  "school-bus-school_bus_3": 34,
+  "school-bus-school_bus_4": 34,
+  "school-bus-school_bus_5": 34,
+  "school-bus-school_bus_6": 34,
+  "school-bus-school_bus_7": 34,
+  "school-bus-school_bus_8": 34,
+  "bus-bus_5": 27,
+  "bus-bus_6": 27,
+  "bus-bus_7": 27,
+  "bus-bus_8": 27,
+  "bus-bus_9": 27,
+  "bus-bus_10": 27,
+  "bus-bus_11": 27,
+  "door-opening": 22,
+  "moving traffic reverse-lamps": 18,
+  "crossing-arm": 12
+ },
+ "build_frames_by": {
+  "Group": 81,
+  "Bone": 25,
+  "SkinnedMesh": 25,
+  "door-opening": 22,
+  "car-sedan": 13,
+  "moving traffic wheels": 12,
+  "moving traffic brightwork": 11,
+  "moving traffic plates": 11,
+  "car-suv": 11,
+  "car-wagon": 6,
+  "crossing-arm": 6,
+  "moving traffic reverse-lamps": 6,
+  "car-pickup": 4,
+  "roadside-police": 3,
+  "emergency-ambulance": 3,
+  "moving traffic bicycle-contact-shadow": 3,
+  "car-hatch": 2,
+  "traffic-officer": 2,
+  "ball": 2,
+  "car-sport": 2,
+  "roadside-tow_truck": 2,
+  "work-zone-workzone_1": 1,
+  "overlays": 1,
+  "Pedestrian contact": 1,
+  "road-closure-closure_1": 1,
+  "school-bus-school_bus_3": 1,
+  "bus-bus_5": 1,
+  "moving traffic tire": 1,
+  "school-bus-school_bus_4": 1,
+  "bus-bus_6": 1
+ },
+ "changed_by": {
+  "moving traffic brake glows": 81941616,
+  "feature puddles": 8317440,
+  "Parked cars": 5700352,
+  "Group": 5311404,
+  "SkinnedMesh": 4045536,
+  "Pedestrian contact": 3819660,
+  "geese_goslings": 3041280,
+  "geese_adults": 2813952,
+  "geese_adults_grazing": 1044480,
+  "geese_goslings_grazing": 1041408,
+  "work-zone-workzone_1": 1027232,
+  "work-zone-workzone_2": 1006640,
+  "moving traffic brightwork": 788096,
+  "lane-closure-closure_1": 535772,
+  "moving traffic plates": 471288,
+  "traffic-officer": 449136,
+  "moving traffic wheels": 304920,
+  "emergency-ambulance": 222288,
+  "car-sedan": 162960,
+  "ball": 137280,
+  "road-closure-closure_1": 118648,
+  "road-closure-closure_2": 118648,
+  "roadside-tow_truck": 115360,
+  "school-bus-school_bus_3": 87904,
+  "school-bus-school_bus_4": 87904,
+  "school-bus-school_bus_5": 87904,
+  "school-bus-school_bus_6": 87904,
+  "school-bus-school_bus_7": 87904,
+  "school-bus-school_bus_8": 87904,
+  "bus-bus_5": 53244
+ },
+ "heap_jumps": [
+  {
+   "t": 12.16666666666685,
+   "delta_bytes": -55163958
+  },
+  {
+   "t": 16.83333333333366,
+   "delta_bytes": 30692192
+  },
+  {
+   "t": 17.91666666666693,
+   "delta_bytes": 30574872
+  },
+  {
+   "t": 23.749999999999932,
+   "delta_bytes": 30220690
+  },
+  {
+   "t": 33.16666666666607,
+   "delta_bytes": -81907974
+  },
+  {
+   "t": 40.16666666666567,
+   "delta_bytes": 32180976
+  },
+  {
+   "t": 46.24999999999866,
+   "delta_bytes": 32965190
+  },
+  {
+   "t": 48.166666666665215,
+   "delta_bytes": 30379728
+  },
+  {
+   "t": 61.749999999997776,
+   "delta_bytes": 30130254
+  },
+  {
+   "t": 66.08333333333087,
+   "delta_bytes": 30217079
+  },
+  {
+   "t": 66.24999999999753,
+   "delta_bytes": -119978613
+  },
+  {
+   "t": 67.9166666666641,
+   "delta_bytes": 30149296
+  },
+  {
+   "t": 68.24999999999741,
+   "delta_bytes": 30689016
+  },
+  {
+   "t": 77.91666666666353,
+   "delta_bytes": 32214674
+  },
+  {
+   "t": 107.33333333332853,
+   "delta_bytes": -129724839
+  },
+  {
+   "t": 121.16666666666107,
+   "delta_bytes": 30676330
+  },
+  {
+   "t": 160.08333333335287,
+   "delta_bytes": -328691939
+  },
+  {
+   "t": 205.08333333338868,
+   "delta_bytes": -298880374
+  },
+  {
+   "t": 256.0833333334291,
+   "delta_bytes": -343454720
+  },
+  {
+   "t": 299.08333333339,
+   "delta_bytes": -299979138
+  },
+  {
+   "t": 336.83333333335565,
+   "delta_bytes": 30509024
+  },
+  {
+   "t": 351.0833333333427,
+   "delta_bytes": -987120096
+  },
+  {
+   "t": 376.1666666666532,
+   "delta_bytes": 30203599
+  },
+  {
+   "t": 377.1666666666523,
+   "delta_bytes": -45421015
+  },
+  {
+   "t": 385.74999999997783,
+   "delta_bytes": 30532029
+  },
+  {
+   "t": 408.1666666666241,
+   "delta_bytes": -75461359
+  },
+  {
+   "t": 420.9166666666125,
+   "delta_bytes": 31247592
+  },
+  {
+   "t": 446.74999999992235,
+   "delta_bytes": 30342868
+  },
+  {
+   "t": 450.3333333332524,
+   "delta_bytes": -129447552
+  },
+  {
+   "t": 453.41666666658296,
+   "delta_bytes": 30281648
+  },
+  {
+   "t": 456.33333333324697,
+   "delta_bytes": 30330770
+  },
+  {
+   "t": 462.66666666657454,
+   "delta_bytes": 30340944
+  },
+  {
+   "t": 462.7499999999078,
+   "delta_bytes": -31584656
+  },
+  {
+   "t": 462.83333333324106,
+   "delta_bytes": 32123166
+  },
+  {
+   "t": 466.41666666657113,
+   "delta_bytes": -31851617
+  },
+  {
+   "t": 467.16666666657045,
+   "delta_bytes": 30403972
+  },
+  {
+   "t": 469.4166666665684,
+   "delta_bytes": 31435412
+  },
+  {
+   "t": 477.9166666665607,
+   "delta_bytes": 30136236
+  },
+  {
+   "t": 492.24999999988097,
+   "delta_bytes": -260856477
+  },
+  {
+   "t": 504.49999999986983,
+   "delta_bytes": 31042361
+  }
+ ],
+ "slow_causes": {
+  "main-thread work": 19,
+  "garbage collection": 12,
+  "shader programs": 3,
+  "unattributed": 2,
+  "uploads": 1
+ },
+ "slow": [
+  {
+   "t": 256.0833333334291,
+   "span_ms": 590.3,
+   "neighbours_ms": 46.7,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 540.0833333331708,
+   "span_ms": 487.4,
+   "neighbours_ms": 43.4,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 590.0833333331253,
+   "span_ms": 449.1,
+   "neighbours_ms": 42.5,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 205.08333333338868,
+   "span_ms": 421.7,
+   "neighbours_ms": 44,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 552.2499999998264,
+   "span_ms": 401.6,
+   "neighbours_ms": 42.8,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 160.08333333335287,
+   "span_ms": 433.3,
+   "neighbours_ms": 47.2,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 299.08333333339,
+   "span_ms": 383.8,
+   "neighbours_ms": 42.1,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 316.66666666670733,
+   "span_ms": 230.9,
+   "neighbours_ms": 42.5,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 0.08333333333333333,
+   "span_ms": 282.3,
+   "neighbours_ms": 54.5,
+   "cause": "shader programs"
+  },
+  {
+   "t": 492.08333333321445,
+   "span_ms": 179.1,
+   "neighbours_ms": 45.1,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 1.0833333333333344,
+   "span_ms": 199.5,
+   "neighbours_ms": 52.9,
+   "cause": "unattributed"
+  },
+  {
+   "t": 144.41666666667373,
+   "span_ms": 158.9,
+   "neighbours_ms": 44.7,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 408.08333333329085,
+   "span_ms": 117,
+   "neighbours_ms": 38.5,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 25.08333333333319,
+   "span_ms": 133.7,
+   "neighbours_ms": 45.5,
+   "cause": "shader programs"
+  },
+  {
+   "t": 450.08333333325265,
+   "span_ms": 137.4,
+   "neighbours_ms": 46.8,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 66.1666666666642,
+   "span_ms": 122.9,
+   "neighbours_ms": 42.7,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 254.00000000009427,
+   "span_ms": 129.6,
+   "neighbours_ms": 46.3,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 351.0833333333427,
+   "span_ms": 105.7,
+   "neighbours_ms": 40.9,
+   "cause": "uploads"
+  },
+  {
+   "t": 310.50000000004627,
+   "span_ms": 109.2,
+   "neighbours_ms": 42.6,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 492.1666666665477,
+   "span_ms": 110.2,
+   "neighbours_ms": 45.1,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 408.1666666666241,
+   "span_ms": 92.7,
+   "neighbours_ms": 38.5,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 107.33333333332853,
+   "span_ms": 107.1,
+   "neighbours_ms": 44.5,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 12.083333333333513,
+   "span_ms": 108.5,
+   "neighbours_ms": 45.7,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 66.08333333333087,
+   "span_ms": 98.4,
+   "neighbours_ms": 42.7,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 377.1666666666523,
+   "span_ms": 97.1,
+   "neighbours_ms": 43.4,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 107.08333333332854,
+   "span_ms": 96.4,
+   "neighbours_ms": 44.6,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 143.83333333333994,
+   "span_ms": 95.3,
+   "neighbours_ms": 44.7,
+   "cause": "unattributed"
+  },
+  {
+   "t": 436.4999999999317,
+   "span_ms": 88.5,
+   "neighbours_ms": 41.8,
+   "cause": "shader programs"
+  },
+  {
+   "t": 450.1666666665859,
+   "span_ms": 97.9,
+   "neighbours_ms": 46.3,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 492.24999999988097,
+   "span_ms": 94.6,
+   "neighbours_ms": 45.1,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 66.24999999999753,
+   "span_ms": 89.4,
+   "neighbours_ms": 42.7,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 450.3333333332524,
+   "span_ms": 96,
+   "neighbours_ms": 45.9,
+   "cause": "garbage collection"
+  },
+  {
+   "t": 253.00000000009348,
+   "span_ms": 93.6,
+   "neighbours_ms": 44.9,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 33.08333333333274,
+   "span_ms": 98.9,
+   "neighbours_ms": 47.5,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 107.2499999999952,
+   "span_ms": 91,
+   "neighbours_ms": 44.5,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 377.9999999999849,
+   "span_ms": 89.2,
+   "neighbours_ms": 43.7,
+   "cause": "main-thread work"
+  },
+  {
+   "t": 450.24999999991917,
+   "span_ms": 94,
+   "neighbours_ms": 46.3,
+   "cause": "main-thread work"
+  }
+ ],
+ "cascades_histogram": {
+  "2": 5400,
+  "1": 1800
+ }
+}

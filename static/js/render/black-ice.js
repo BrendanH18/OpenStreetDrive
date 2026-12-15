@@ -79,6 +79,28 @@ const headingOf = (p, s) => {
   return Math.atan2(p.pts[i + 1][1] - p.pts[i][1], p.pts[i + 1][0] - p.pts[i][0]);
 };
 
+// A dark, clear glaze: a mirror-smooth surface that darkens the asphalt a little and catches specular
+// light, the headlights' and the sun's, at a glancing angle.
+const glaze = () =>
+  new THREE.MeshStandardMaterial({
+    color: 0x3d4b58,
+    emissive: 0x2a3a4a,
+    roughness: 0.04,
+    metalness: 0.0,
+    envMapIntensity: 1.8,
+    transparent: true,
+    vertexColors: true,
+    side: THREE.DoubleSide,
+  });
+
+// A patch of it, for the precompile (precompile.js): the first one may form in mid-drive.
+function patchSample() {
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  geometry.deleteAttribute("uv");
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(16), 4));
+  return groundLayer(new THREE.Mesh(geometry, glaze()), LAYER.patch + 0.25);
+}
+
 // The black ice of a world: one mesh for every patch it may have, shown while they lie on the road.
 export class IceView {
   constructor(scene) {
@@ -87,18 +109,7 @@ export class IceView {
     this.group.visible = false;
     scene.add(this.group);
     this.version = -1;
-    // (a dark, clear glaze: a mirror-smooth surface that darkens the asphalt a little and catches
-    // specular light, the headlights' and the sun's, at a glancing angle)
-    this.material = new THREE.MeshStandardMaterial({
-      color: 0x3d4b58,
-      emissive: 0x2a3a4a,
-      roughness: 0.04,
-      metalness: 0.0,
-      envMapIntensity: 1.8,
-      transparent: true,
-      vertexColors: true,
-      side: THREE.DoubleSide,
-    });
+    this.material = glaze();
   }
 
   // Follow the world's ice: rebuilt when its patches change, shown while any lie on the road.
@@ -133,10 +144,15 @@ export class IceView {
 }
 
 export const view = {
+  warm: ({ world }) => (world.ice?.enabled ? [patchSample()] : []),
   mount: {
     order: 11,
     run({ scene, world }) {
-      return world.ice?.enabled ? new IceView(scene) : null;
+      if (!world.ice?.enabled) return null;
+      // (the patches the drive starts with are built now, so the startup precompile covers them)
+      const ice = new IceView(scene);
+      ice.sync(world);
+      return ice;
     },
     frame: (ice, { world }) => ice.sync(world),
   },

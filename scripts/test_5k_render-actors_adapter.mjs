@@ -681,7 +681,7 @@ test("render-side high-beam policy cannot overwrite the pose supplied by the sim
 test("feature badges retain their references to mounted visual state", () => {
   const { view, world } = sample();
   world.balls = { enabled: true };
-  world.ice = { enabled: true };
+  world.ice = { enabled: true, version: 0, list: [] };
   world.roadClosures = { enabled: true };
   const features = mountFeatureViews(view, world);
   assert.equal(features.balls.meshes.size, 0);

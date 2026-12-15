@@ -235,6 +235,9 @@ windows and varied tower balconies. Buildings no longer reach onto the street on
 include the first draw and three rounds of changes in Kitsilano and Ottawa.
 The [startup report](docs/validation/startup-2026-12-13/README.md) now records both
 controls ready and the first frame submitted, with the shader and buffer costs.
+The [startup shaders](docs/validation/steady-frames-2026-12-14/shader-precompile/README.md) now
+compile before the first frame, and [module loading](docs/validation/steady-frames-2026-12-14/module-loading/README.md)
+takes about half the time over a slow link.
 Keep the hardware check open until the target devices have comparable runs.
 
 - [x] **Extend the generators.** Use [building](static/js/render/buildings.js) and
@@ -286,6 +289,8 @@ in the browser and exports each viewer's answers for tabulation.
   memory and simulated seconds per wall second. Include WebKit on Mac and a physical phone.
   The [Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
   cover the Mac on battery. A mains-power repeat and a physical phone remain.
+  Since those runs, the [loading, shader and frame-spike fixes](docs/validation/steady-frames-2026-12-14/README.md)
+  have landed, so repeat the cold start as well. Exports now record the work in each slow frame.
 - [ ] **Calibrate quality.** Start with 60 fps desktop High and 30 fps mobile Low as goals,
   with p95 frame intervals at or below 20 ms and 35 ms respectively. Tune Low's distant
   geometry and shadows first. Protect road-user visibility and explicit quality choices.

@@ -251,6 +251,13 @@ export class Overlays {
     this.tag.position.y = this.pin.position.y + size * 1.02;
   }
 
+  // One flat mesh per overlay material, to precompile (precompile.js): the
+  // route, its turn arrows and each kind of candidate path first appear in mid-drive.
+  samples() {
+    const geometry = new THREE.PlaneGeometry(1, 1);
+    return Object.values(this.mats).map((material) => new THREE.Mesh(geometry, material));
+  }
+
   // Show or leave out every overlay at once (photo mode's pictures carry none), keeping their state.
   setVisible(on) {
     this.root.visible = !!on;

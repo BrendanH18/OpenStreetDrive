@@ -1,0 +1,223 @@
+// The shader programs a frame draws with, compiled before it (SceneView.precompile).
+//
+// Three's compile() prepares each material in a scene for the render target current at the time,
+// with that scene's fog and lights. A frame draws more than that:
+//   - on High and Ultra the main pass and the wet-road mirror draw into a render target, where Three
+//     leaves out tone mapping and the sRGB conversion (the display pass applies both), so every
+//     material needs a different program from the canvas's;
+//   - each shadow-casting object draws its shadow with a depth material Three picks from its own
+//     material (side, cut-out map, alpha test), or with its customDepthMaterial, with no fog;
+//   - Ultra's depth prepass draws with one override material and the cut-outs' depth materials;
+//   - bloom, grading, SMAA and ambient occlusion each draw a full-screen pass of their own.
+// compileFrame compiles each of these the way the frame will draw it, so a program the frame asks
+// for already exists. Three shares programs between materials whose parameters match, which is how
+// the stand-in depth materials here supply the programs of the shadow pass's own.
+//
+// Three picks a shared depth material's program only when the kind of object changes between draws,
+// so which variants a shadow pass links depends on its draw order. Every caster's variant is compiled
+// instead: a few small programs more than the first frame uses, none it lacks.
+import * as THREE from "three";
+import { passMaterials, prepassRole } from "./post.js";
+
+// WebGLShadowMap's side for a material without a shadowSide of its own.
+const SHADOW_SIDE = {
+  [THREE.FrontSide]: THREE.BackSide,
+  [THREE.BackSide]: THREE.FrontSide,
+  [THREE.DoubleSide]: THREE.DoubleSide,
+};
+
+// What Three's shadow pass copies from an object's material onto the depth material it draws with
+// (WebGLShadowMap getDepthMaterial). The depth program follows from these and the object.
+export function shadowLook(material) {
+  return {
+    side: material.shadowSide ?? SHADOW_SIDE[material.side],
+    alphaMap: material.alphaMap,
+    alphaTest: material.alphaToCoverage === true ? 0.5 : material.alphaTest,
+    map: material.map,
+    clipShadows: material.clipShadows,
+    clippingPlanes: material.clippingPlanes,
+    clipIntersection: material.clipIntersection,
+    displacementMap: material.displacementMap,
+    displacementScale: material.displacementScale,
+    displacementBias: material.displacementBias,
+  };
+}
+
+const LOOK = Object.keys(shadowLook(new THREE.MeshBasicMaterial()));
+const lookKey = (look) =>
+  LOOK.map((name) => {
+    const value = look[name];
+    return value?.isTexture ? `t${value.id}` : Array.isArray(value) ? `p${value.length}` : String(value);
+  }).join("|");
+
+// A stand-in for `object` drawn with `material`. Three reads the object's kind (batched, instanced,
+// skinned), its instance colours and its geometry when it chooses a program, so the stand-in
+// inherits all of them from the object and differs only in its material and in having no children.
+function standIn(object, material) {
+  const proxy = Object.create(object);
+  proxy.material = material;
+  proxy.children = [];
+  return proxy;
+}
+
+function compileStandIns(renderer, standIns, camera, scene) {
+  if (!standIns.length) return [];
+  const group = new THREE.Group();
+  group.children = standIns;
+  return renderer.compile(group, camera, scene);
+}
+
+const casts = (object) => object.castShadow && !!object.material && (object.isMesh || object.isLine || object.isPoints);
+
+// Every shadow caster drawn with the depth material its shadow pass will use. The stand-in depth
+// materials are kept (`cache`), so their programs stay in Three's cache until the next precompile.
+function compileShadows(renderer, scene, camera, cache) {
+  const plain = [];
+  const custom = new Map(); // a caster's own depth material -> look key -> { look, standIns }
+  scene.traverse((object) => {
+    if (!casts(object)) return;
+    const own = object.customDepthMaterial;
+    const depths = [];
+    for (const material of [object.material].flat()) {
+      if (!material) continue;
+      const look = shadowLook(material);
+      const key = lookKey(look);
+      if (own) {
+        let looks = custom.get(own);
+        if (!looks) custom.set(own, (looks = new Map()));
+        if (!looks.has(key)) looks.set(key, { look, standIns: [] });
+        looks.get(key).standIns.push(standIn(object, own));
+        continue;
+      }
+      let depth = cache.get(key);
+      if (!depth) {
+        depth = Object.assign(new THREE.MeshDepthMaterial(), look);
+        depth.name = "Precompiled shadow depth";
+        cache.set(key, depth);
+      }
+      if (!depths.includes(depth)) depths.push(depth);
+    }
+    if (depths.length) plain.push(standIn(object, depths.length === 1 ? depths[0] : depths));
+  });
+  const compiled = [...compileStandIns(renderer, plain, camera, scene)];
+  // A customDepthMaterial takes the caster's look for each shadow draw. Lend it each look in turn,
+  // then give back its own settings (Ultra's prepass draws with them on the first frame).
+  for (const [material, looks] of custom) {
+    const own = {};
+    for (const name of LOOK) own[name] = material[name];
+    try {
+      for (const { look, standIns } of looks.values()) {
+        Object.assign(material, look);
+        compiled.push(...compileStandIns(renderer, standIns, camera, scene));
+      }
+    } finally {
+      Object.assign(material, own);
+    }
+  }
+  return compiled;
+}
+
+// Ultra's depth prepass (PostFX.depthPrepass): opaque surfaces with the one override material,
+// cut-outs with their depth material, each as it stands and with each look a shadow pass lends it.
+function compilePrepass(renderer, scene, camera, post) {
+  const depth = [];
+  const cutouts = new Map();
+  scene.traverse((object) => {
+    const role = prepassRole(object);
+    if (role === "depth") depth.push(standIn(object, post.prepassMaterial));
+    else if (role === "cutout") {
+      const material = object.customDepthMaterial;
+      if (!cutouts.has(material)) cutouts.set(material, { standIns: [], looks: new Map() });
+      const entry = cutouts.get(material);
+      entry.standIns.push(standIn(object, material));
+      if (casts(object))
+        for (const source of [object.material].flat()) {
+          const look = shadowLook(source);
+          entry.looks.set(lookKey(look), look);
+        }
+    }
+  });
+  const compiled = [...compileStandIns(renderer, depth, camera, scene)];
+  for (const [material, { standIns, looks }] of cutouts) {
+    compiled.push(...compileStandIns(renderer, standIns, camera, scene));
+    const own = {};
+    for (const name of LOOK) own[name] = material[name];
+    try {
+      for (const look of looks.values()) {
+        Object.assign(material, look);
+        compiled.push(...compileStandIns(renderer, standIns, camera, scene));
+      }
+    } finally {
+      Object.assign(material, own);
+    }
+  }
+  return compiled;
+}
+
+let quadGeometry = null;
+// The attributes of Three's full-screen triangle (FullScreenQuad): a position and a uv.
+function fullScreenQuad(material) {
+  if (!quadGeometry) {
+    quadGeometry = new THREE.BufferGeometry();
+    quadGeometry.setAttribute("position", new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
+    quadGeometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
+  }
+  return new THREE.Mesh(quadGeometry, material);
+}
+
+// Meshes of what may join the scene in mid-drive (a feature view's `warm`, the route's overlays), for
+// a view's `later`. The group is hidden, so a compile counts none of its lights, and it is in the
+// scene only while compileFrame runs: nothing of it is drawn or sent to the GPU. Keep it for as long
+// as the drive lasts, because Three deletes a program with the last material that uses it.
+export function laterGroup(samples) {
+  const group = new THREE.Group();
+  group.name = "Compiled for later";
+  group.visible = false;
+  for (const sample of samples) group.add(sample);
+  return group;
+}
+
+// Compile every program the view's next frame draws with: the scene for its main target, the shadow
+// casters' depth materials, Ultra's prepass and the full-screen passes. `offscreen` is any small render
+// target: what matters to a program is only whether a pass draws into a target or onto the canvas.
+// `later` (laterGroup) is compiled with the scene.
+// Returns the materials compiled. Restores the render target, the scene's fog and environment, and
+// every material it lends a look to.
+export function compileFrame({ renderer, scene, camera, post, later }, { offscreen, depthMaterials = new Map() }) {
+  const target = renderer.getRenderTarget(),
+    face = renderer.getActiveCubeFace(),
+    mip = renderer.getActiveMipmapLevel();
+  const compiled = new Set();
+  const add = (materials) => {
+    for (const material of materials) compiled.add(material);
+  };
+  if (later) scene.add(later);
+  try {
+    // (the wet-road mirror draws the same materials into a target of its own, with post-processing)
+    renderer.setRenderTarget(post ? offscreen : null);
+    add(renderer.compile(scene, camera));
+    renderer.setRenderTarget(offscreen);
+    if (post?.ao) add(compilePrepass(renderer, scene, camera, post));
+    if (renderer.shadowMap.enabled) {
+      // (shadow passes draw outside any scene: no fog, no environment)
+      const { fog, environment } = scene;
+      scene.fog = null;
+      scene.environment = null;
+      try {
+        add(compileShadows(renderer, scene, camera, depthMaterials));
+      } finally {
+        scene.fog = fog;
+        scene.environment = environment;
+      }
+    }
+    if (post)
+      for (const { material, screen } of passMaterials(post)) {
+        renderer.setRenderTarget(screen ? null : offscreen);
+        add(renderer.compile(fullScreenQuad(material), camera));
+      }
+  } finally {
+    later?.removeFromParent();
+    renderer.setRenderTarget(target, face, mip);
+  }
+  return compiled;
+}

@@ -50,6 +50,7 @@ from jev import (
     key_setup,
     llm,
     llm_setup,
+    preload,
     security,
     server_diag,
     serving,
@@ -116,6 +117,8 @@ MAX_ARTIFACT_FILENAME_BYTES = 255
 MAX_SAVE_ATTEMPTS = 16
 MAX_QUERY_FIELDS = 64
 REQUEST_TIMEOUT_SECONDS = 15
+# How long a kept-alive connection may wait for its next request before the server closes it.
+KEEP_ALIVE_SECONDS = 5
 ASSET_CHUNK_BYTES = 64 * 1024
 MAX_CACHED_MAPS = 24
 MAP_RETRY_SECONDS = 60
@@ -1447,13 +1450,37 @@ def _valid_unicode(value):
             pending.extend(item)
 
 
+_module_graph = None  # (jev/preload.py's graph of STATIC, built on the first page request)
+
+
+def _with_preloads(html, page):
+    """The page with modulepreload hints for the modules it loads as it starts (jev/preload.py), or
+    as it is when they cannot be worked out: the browser then finds them a level at a time."""
+    global _module_graph
+    if _module_graph is None or _module_graph.root != os.path.realpath(STATIC):
+        _module_graph = preload.ModuleGraph(STATIC)
+    try:
+        return _module_graph.add_hints(html, page)
+    except (OSError, ValueError) as err:
+        log(f"Could not list the modules {page} imports ({type(err).__name__})")
+        return html
+
+
 class LocalServer(ThreadingHTTPServer):
     # Module graphs and map previews arrive in bursts. The default five-connection
     # backlog can reset parallel asset downloads on a cold browser load.
     request_queue_size = 128
+    # A browser keeps idle connections open (Handler.protocol_version), so closing the server
+    # must not wait for their threads; they are daemon threads and end with the process.
+    block_on_close = False
 
     def verify_request(self, request, address):
         return address[0] == "127.0.0.1"
+
+
+# What one request sets on its handler. A kept-alive connection reuses the handler, so each
+# request starts without the previous one's values.
+_REQUEST_STATE = ("_request_path", "_status", "_started", "_reuse", "_unread_body", "_headers_sent")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1461,9 +1488,43 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
     port = DEFAULT_PORT
     timeout = REQUEST_TIMEOUT_SECONDS
+    # HTTP/1.1 keeps a connection open between requests, so a page's few hundred module requests
+    # do not each open one (a round trip apiece through a port forward). A reply keeps it only when
+    # the request was HTTP/1.1, its body was read to the end and the reply is fully framed
+    # (_reusable); anything else answers with Connection: close.
+    protocol_version = "HTTP/1.1"
+    # (headers and body are separate writes; Nagle's algorithm would hold the body for an ACK
+    # that the client delays, on every reply of a kept-alive connection)
+    disable_nagle_algorithm = True
 
     def version_string(self):
         return self.server_version
+
+    def handle(self):
+        # BaseHTTPRequestHandler.handle, with an idle limit between requests on a kept-alive connection.
+        self.close_connection = True
+        self.handle_one_request()
+        while not self.close_connection and self._next_request_arrives():
+            self.handle_one_request()
+
+    def _next_request_arrives(self):
+        """Wait up to KEEP_ALIVE_SECONDS for another request; False ends the connection without a log line."""
+        try:
+            self.connection.settimeout(KEEP_ALIVE_SECONDS)
+            waiting = self.rfile.peek(1)
+            self.connection.settimeout(self.timeout)
+        except (OSError, ValueError):  # (TimeoutError is an OSError)
+            return False
+        return bool(waiting)
+
+    def handle_one_request(self):
+        for name in _REQUEST_STATE:
+            self.__dict__.pop(name, None)
+        super().handle_one_request()
+
+    def handle_expect_100(self):
+        # No interim 100 Continue: _dispatch refuses Expect with a final 417 before any body is sent.
+        return True
 
     def log_message(self, fmt, *args):
         if settings.quiet:
@@ -1480,16 +1541,32 @@ class Handler(BaseHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         # Parser errors may interpolate the raw request line. Keep it out of the
         # response and access log, and issue the same envelope as application errors.
+        # The request could not be read, so the connection cannot carry another one.
         self.close_connection = True
+        self._reuse = False
         if self.request_version == "HTTP/0.9":
             self.request_version = "HTTP/1.0"
         return self._send(code, {"error": HTTPStatus(code).phrase})
+
+    def _reusable(self, status):
+        """Whether the connection can carry another request after this reply.
+
+        Only when the client allowed it (_handle_request), the whole request body was read, so the
+        next request starts where this one ended, and the reply is not a server error.
+        """
+        return getattr(self, "_reuse", False) and getattr(self, "_unread_body", None) == 0 and status < 500
 
     def _send_headers(self, status, length, content_type, nonce="", *, allow=(), asset=None, extra=(), cache=None):
         if not content_type.isascii() or not content_type.isprintable():
             content_type = "application/octet-stream"
         self._status = status
         self.send_response(status)
+        if self._reusable(status):
+            self.close_connection = False
+            self.send_header("Keep-Alive", "timeout=%d" % KEEP_ALIVE_SECONDS)
+        else:
+            self.send_header("Connection", "close")  # (send_header also sets close_connection)
+            self.close_connection = True
         if status not in (204, 304):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(length))
@@ -1517,6 +1594,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Permissions-Policy", PERMISSIONS_POLICY)
         self.send_header("Content-Security-Policy", CSP % nonce if nonce else CSP.replace(" 'nonce-%s'", ""))
+        self._headers_sent = True
         self.end_headers()
 
     def _send(self, status, payload, content_type="application/json", nonce="", *, allow=()):
@@ -1566,6 +1644,12 @@ class Handler(BaseHTTPRequestHandler):
             log("slow: %.16s %.160s %s took %d ms" % (method, path, status, ms))
 
     def _handle_request(self, method):
+        # parse_request has decided from the version and the Connection header whether the client
+        # keeps the connection; only an HTTP/1.1 client that did may reuse it (HTTP/1.0 closes).
+        self._reuse = getattr(self, "request_version", None) == "HTTP/1.1" and not getattr(
+            self, "close_connection", True
+        )
+        self._unread_body = None  # (unknown until _dispatch has read Content-Length)
         self.close_connection = True
         try:
             try:
@@ -1581,9 +1665,14 @@ class Handler(BaseHTTPRequestHandler):
                 path = getattr(self, "_request_path", "<invalid request>")
                 log(f"{method} {path[:160]} failed ({type(err).__name__})")
                 traceback.print_tb(err.__traceback__)
+                if getattr(self, "_headers_sent", False):
+                    # A reply is under way: end it by closing rather than appending a second one.
+                    self.close_connection = True
+                    return None
                 return self._send(500, {"error": "Internal server error"})
         except (ConnectionError, TimeoutError):
-            return
+            self.close_connection = True
+            return None
 
     def _target(self):
         target = self.path
@@ -1628,6 +1717,8 @@ class Handler(BaseHTTPRequestHandler):
         path, query = self._target()
         self._request_path = path
         length = self._body_length()
+        # (a reply that leaves body bytes unread closes the connection: they are not a request)
+        self._unread_body = length
         reason = security.check_request(
             method,
             self.headers,
@@ -1680,6 +1771,7 @@ class Handler(BaseHTTPRequestHandler):
                 html = page.read_text(encoding="utf-8")
             except FileNotFoundError:
                 return self._send(404, {"error": "Page file is missing"})
+            html = _with_preloads(html, path)
             html = html.replace("</head>", '<meta name="jev-csrf" content="%s">\n</head>' % SESSION_TOKEN, 1)
             html = html.replace('<script type="importmap">', '<script type="importmap" nonce="%s">' % nonce)
             return self._send(200, html.encode(), "text/html; charset=utf-8", nonce=nonce)
@@ -1735,6 +1827,9 @@ class Handler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(data)
                     remaining -= len(data)
+                if remaining:
+                    # (fewer bytes than Content-Length promised: only closing ends the reply)
+                    self.close_connection = True
 
     def _asset_is_fresh(self, etag, modified):
         tags = self._header_values("If-None-Match")
@@ -1755,6 +1850,7 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length)
         if len(raw) != length:
             raise BadRequest("Request body is incomplete")
+        self._unread_body = 0
         try:
             body = json.loads(
                 raw.decode("utf-8-sig"),

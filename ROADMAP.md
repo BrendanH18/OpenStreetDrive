@@ -68,6 +68,12 @@ missed the 20 ms p95 desktop goal on battery on both settings, and Low was no fa
 Repeat them on mains power and add a phone before changing a default. Software rendering cannot establish a
 hardware frame rate.
 
+The [follow-up to those runs](docs/validation/steady-frames-2026-12-14/README.md) halves module
+loading over a slow link, compiles shaders before the drive and cuts the work of drawing traffic.
+Each slow frame in a Drive timing export now lists what it did, so the next Safari and phone runs can
+say why a frame stalled. Most of the longest stalls left in Chromium are garbage collections, and most of
+that garbage comes from the simulation and the replay recorder. Look there next if the device runs agree.
+
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
 documents visual quality, performance, accessibility, replay and public demo results.
 

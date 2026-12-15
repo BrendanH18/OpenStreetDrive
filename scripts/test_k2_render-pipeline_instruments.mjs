@@ -403,36 +403,69 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
   assert.equal(world.paused, false);
 }
 
-// 4. The startup precompile: resolves true once compiled, false on a timeout or without compileAsync.
+// 4. The startup precompile (render/precompile.js compiles each pass): with the extension it resolves
+// true once every program is ready, false on a timeout or a failure; without it, true once the
+// compiles are issued, and false when the renderer cannot compile at all.
 {
   const { SceneView } = await import("../static/js/render/scene.js");
+  const fakeRenderer = ({ parallel = true, ready = () => true, fail = false } = {}) => {
+    const programs = [];
+    let target = null;
+    const renderer = {
+      info: { programs },
+      asked: [],
+      extensions: { has: (name) => parallel && name === "KHR_parallel_shader_compile" },
+      shadowMap: { enabled: false },
+      getRenderTarget: () => target,
+      getActiveCubeFace: () => 0,
+      getActiveMipmapLevel: () => 0,
+      setRenderTarget: (next) => {
+        target = next;
+      },
+      compile(scene, camera) {
+        if (fail) throw new Error("lost");
+        renderer.asked.push({ scene: scene === view.scene, camera: camera === view.camera, target });
+        programs.push({ isReady: ready });
+        return new Set();
+      },
+    };
+    return renderer;
+  };
   const view = Object.create(SceneView.prototype);
   view.scene = new THREE.Scene();
   view.camera = new THREE.PerspectiveCamera();
-  let asked = null;
-  const parallel = { has: (name) => name === "KHR_parallel_shader_compile" };
-  view.renderer = {
-    extensions: parallel,
-    compileAsync: (scene, camera) => {
-      asked = [scene, camera];
-      return Promise.resolve();
-    },
-  };
+  view.post = null;
+  view.renderer = fakeRenderer();
   assert.equal(await view.precompile(), true);
-  assert.equal(asked[0] === view.scene && asked[1] === view.camera, true);
-  view.renderer = { extensions: parallel, compileAsync: () => new Promise(() => {}) };
+  const [main] = view.renderer.asked;
+  assert.equal(main.scene && main.camera && main.target === null, true, "Low's main pass draws onto the canvas");
+  assert.equal(view.renderer.getRenderTarget(), null, "the render target is restored");
+  let checks = 0;
+  view.renderer = fakeRenderer({ ready: () => ++checks > 3 });
+  assert.equal(await view.precompile(), true, "waits until every program is ready");
+  assert.equal(checks > 3, true);
+  // (a program an earlier precompile issued may still be compiling, and this frame may share it)
+  let polls = 0;
+  view.renderer = fakeRenderer();
+  view.renderer.info.programs.push({ isReady: () => ++polls > 3 });
+  assert.equal(await view.precompile(), true);
+  assert.equal(polls > 3, true, "waits for a program an earlier precompile left compiling");
+  view.renderer = fakeRenderer({ ready: () => false });
   assert.equal(await view.precompile(20), false, "a slow compile does not hold up the drive");
-  view.renderer = { extensions: parallel, compileAsync: () => Promise.reject(new Error("lost")) };
+  view.renderer = fakeRenderer({ fail: true });
   assert.equal(await view.precompile(), false);
-  // Without the extension (Three warns when compileAsync is asked then): compile at once instead.
-  let compiled = 0;
-  view.renderer = {
-    extensions: { has: () => false },
-    compile: () => compiled++,
-    compileAsync: () => assert.fail("compileAsync without the extension logs a warning"),
-  };
+  // (a program released while it compiles, its material disposed, is not waited for)
+  view.renderer = fakeRenderer({ ready: () => false });
+  const waiting = view.precompile(1000);
+  view.renderer.info.programs.length = 0;
+  assert.equal(await waiting, true);
+  // Without the extension the compiles are issued and the frame waits for what is left.
+  view.renderer = fakeRenderer({
+    parallel: false,
+    ready: () => assert.fail("no completion query without the extension"),
+  });
   assert.equal(await view.precompile(), true);
-  assert.equal(compiled, 1);
+  assert.equal(view.renderer.asked.length, 1);
   view.renderer = { extensions: { has: () => false } };
   assert.equal(await view.precompile(), false);
 }
