@@ -319,10 +319,16 @@ test("ego headlights are idempotent and a tailgater restores its ordinary headla
   assert.equal(head.material !== high && head.material !== flash, true);
   assert.equal(ego.userData.headlights[0].distance, 70);
   assert.equal(ego.userData.pool.scale.x, 1);
-  let disposed = 0;
-  for (const m of [flash, high]) m.addEventListener("dispose", () => disposed++);
+  // (every car with its high beams up draws with one lens, which outlives the car)
+  const other = createCarMesh();
+  syncCar(other, { ...pose, highBeam: true }, 0.05, 0, 1);
+  assert.equal(other.userData.head.material === high, true);
+  let flashes = 0,
+    lenses = 0;
+  flash.addEventListener("dispose", () => flashes++);
+  high.addEventListener("dispose", () => lenses++);
   retireActor(ego);
-  assert.equal(disposed, 2);
+  assert.deepEqual([flashes, lenses], [1, 0]);
 });
 
 test("reversing lamps are lazy and hide cleanly when a feature is disabled", () => {

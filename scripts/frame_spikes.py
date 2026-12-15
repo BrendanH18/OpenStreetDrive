@@ -44,6 +44,7 @@ GC_DROP_BYTES = 1 << 20
 HEAP_JUMP_BYTES = 4 << 20
 SLOW_FACTOR = 2.0  # a frame this many times its neighbours' median wall time is slow
 NEIGHBOURS = 61
+END_STATE = ("t", "x", "y", "v", "collisions")  # what two revisions that drive alike agree on
 
 SETUP = """() => {
   const app = window.__jev;
@@ -281,6 +282,11 @@ def spike_cause(interval, frame, before, **options):
     return "main-thread work" if script >= interval / 2 else "unattributed"
 
 
+def percentile(values, p):
+    ranked = sorted(values)
+    return ranked[min(len(ranked) - 1, math.floor(len(ranked) * p))]
+
+
 def minute_rate(count, seconds):
     return round(count / (seconds / 60), 2) if seconds > 0 else None
 
@@ -336,7 +342,6 @@ def analyse(frames):
             cause = spike_cause(spans[i], r, frames[i - 1] if i else None, steps=False, gc_drop=gc_drop)
             causes[cause] += 1
             slow.append({"t": r["t"], "span_ms": spans[i], "neighbours_ms": neighbours[i], "cause": cause})
-    upload_sorted = sorted(upload)
     ranking = sorted(
         [
             {
@@ -384,12 +389,20 @@ def analyse(frames):
             "slow_frames": minute_rate(len(slow), seconds),
         },
         "upload_bytes": {
-            "median": upload_sorted[len(upload_sorted) // 2],
-            "p99": upload_sorted[min(len(upload_sorted) - 1, math.floor(len(upload_sorted) * 0.99))],
-            "max": upload_sorted[-1],
+            "median": percentile(upload, 0.5),
+            "p99": percentile(upload, 0.99),
+            "max": max(upload),
             "total": sum(upload),
         },
-        "wall_ms": {"median": statistics.median(spans), "max": max(spans)},
+        "wall_ms": {
+            "median": statistics.median(spans),
+            "p95": percentile(spans, 0.95),
+            "p99": percentile(spans, 0.99),
+            "max": max(spans),
+            # (the script time before the render and in it, median frame)
+            "update_median": statistics.median(r["update_ms"] for r in frames),
+            "render_median": statistics.median(r["render_ms"] for r in frames),
+        },
         "heap_available": bool(heap),
         "heap_turnover_bytes": churn,
         "upload_split": {
@@ -417,6 +430,7 @@ def print_summary(summary):
     print("  per minute:", json.dumps(summary["per_minute"]))
     print("  built by:", json.dumps(dict(list(summary["built_by"].items())[:8])))
     print("  slow frames by cause:", json.dumps(summary["slow_causes"]))
+    print("  wall ms:", json.dumps(summary["wall_ms"]))
 
 
 def rank(args):
@@ -453,8 +467,14 @@ def compare(args):
     for row in before["ranking"]:
         match = next((r for r in after["ranking"] if r["cause"] == row["cause"]), {})
         print(f"{row['cause'][:34]:34s} {row['events']:>12d} {match.get('events', 0):>12d}")
-    same = before["info"].get("end") and before["info"]["end"] == after["info"].get("end")
-    print("same simulated end state:", same)
+    for cause in {**before["slow_causes"], **after["slow_causes"]}:
+        counts = (summary["slow_causes"].get(cause, 0) for summary in (before, after))
+        print(f"{'slow: ' + cause:34s} {next(counts):>12d} {next(counts):>12d}")
+    for key in before["wall_ms"]:
+        print(f"{'wall ms ' + key:34s} {before['wall_ms'][key]:>12.1f} {after['wall_ms'].get(key, math.nan):>12.1f}")
+    # (the end record's wall time and program count differ between revisions by design)
+    ends = [[(summary["info"].get("end") or {}).get(key) for key in END_STATE] for summary in (before, after)]
+    print("same simulated end state:", None not in ends[0] and ends[0] == ends[1])
 
 
 def parse_size(text):

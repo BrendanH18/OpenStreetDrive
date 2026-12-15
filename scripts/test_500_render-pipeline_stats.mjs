@@ -1,6 +1,7 @@
 // The `?stats=1` readout: whole-frame draw calls and triangles, frame rate, and the renderer's own
 // counter behaviour restored when it goes.
 import assert from "node:assert/strict";
+import "./render_actor_test_support.mjs"; // (frame-stats.js reaches three; its document is replaced below)
 
 const appended = [];
 globalThis.document = {

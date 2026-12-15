@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 const THREE = await import("three");
 const { createCarMesh, syncCar } = await import("../static/js/render/cars.js");
 const { SceneBatch } = await import("../static/js/render/batching.js");
-const { TrafficCarBatches } = await import("../static/js/render/traffic-cars.js");
+const { IDLE_FLUSHES, TrafficCarBatches } = await import("../static/js/render/traffic-cars.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
 
 const scene = new THREE.Scene();
@@ -103,7 +103,20 @@ assert.equal(paintOf(0xaa2211), 0);
 assert.equal(paintOf(0x335577), 2, "the others keep their paint");
 let released = 0;
 paintBatch(batched()).addEventListener("dispose", () => released++);
-for (let i = 0; i < 121; i++) frame([]);
+frame([]);
+assert.equal(
+  batched().every((batch) => !batch.visible),
+  true,
+  "an idle batch is not visited",
+);
+frame(cars.slice(0, 2));
+assert.equal(paintOf(0x335577), 2, "and draws again without being rebuilt");
+assert.equal(
+  batched().some((batch) => batch.visible),
+  true,
+);
+assert.equal(released, 0);
+for (let i = 0; i <= IDLE_FLUSHES; i++) frame([]);
 assert.equal(released, 1);
 assert.equal(batched().length, 0);
 // More cars than the batch holds: it grows and keeps every shape.
@@ -118,11 +131,11 @@ const grown = paintBatch(batched());
 assert.equal(visible(grown), 20);
 assert.equal(grown.userData.geometryIds.size >= 2, true);
 // A shape the batch lacks joins it in place while the batch has room: after the mixed fleet has
-// gone for more than 120 frames, a garage model's own body is added to the same paint batch, and
+// gone for more than IDLE_FLUSHES frames, a garage model's own body is added to the same paint batch, and
 // only its range of the batch's buffers is marked for upload.
 const shapesBefore = grown.userData.geometryIds.size;
 assert.equal(grown.userData.room.vertices > grown.userData.used.vertices, true, "a batch keeps room to grow");
-for (let i = 0; i < 125; i++) frame(fleet.slice(0, 1));
+for (let i = 0; i < IDLE_FLUSHES + 5; i++) frame(fleet.slice(0, 1));
 const arrive = (model, x) => {
   const car = createCarMesh(0x335577, `car_${model.id}`, model.id); // a garage model's own body
   syncCar(car, { x, y: 5, psi: 0, v: 5, ax: 0, latAccel: 0 }, 0.1, 1);
@@ -142,7 +155,7 @@ assert.equal(position.updateRanges.length, 1, "only the new shape's range upload
 assert.equal(position.updateRanges[0].start === added.vertexStart * 3, true);
 assert.equal(position.updateRanges[0].count === added.reservedVertexCount * 3, true);
 // Outgrown, the batch is rebuilt with the current shapes only: the street styles no car has drawn
-// for more than 120 frames are left out.
+// for more than IDLE_FLUSHES frames are left out.
 const models = VEHICLE_MODELS.slice(1).map((model, i) => arrive(model, 10 + i * 5));
 frame([fleet[0], newcomer, ...models]);
 const rebuilt = paintBatch(batched());

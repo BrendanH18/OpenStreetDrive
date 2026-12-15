@@ -5,7 +5,7 @@ import { signalGlowMaterial } from "./signal-lamps.js";
 // Keep batches spatial so reflection, shadow and main cameras can still cull distant traffic.
 const BATCH_CELL = 120;
 // A multi-draw batch whose material no car has used for this many frames is released.
-const IDLE_FLUSHES = 120;
+export const IDLE_FLUSHES = 1800;
 // A rebuilt multi-draw batch keeps this much room for its shapes, so shapes that join it later (a
 // body style first seen, or back after a while) are added in place rather than rebuilding it.
 const ROOM = 1.5;
@@ -495,6 +495,7 @@ class MultiDrawTraffic {
         if (entry.batch?.userData.shown) {
           for (let i = 0; i < entry.batch.userData.shown; i++) entry.batch.setVisibleAt(i, false);
           entry.batch.userData.shown = 0;
+          entry.batch.visible = false; // (until a car draws with it again, no camera visits it)
         }
         if (++entry.idle > IDLE_FLUSHES) {
           this.retire(entry.batch);
@@ -512,6 +513,7 @@ class MultiDrawTraffic {
       }
       const batch = this.prepare(entry, count);
       const ids = batch.userData.geometryIds;
+      batch.visible = true;
       for (let i = 0; i < count; i++) {
         const geometry = ids.get(shapes[i]);
         if (batch.getGeometryIdAt(i) !== geometry) batch.setGeometryIdAt(i, geometry);

@@ -13,7 +13,7 @@ import {
 // Cyclists are here too; pedestrians are in people.js.
 
 import * as THREE from "three";
-import { shareActorResources, rememberActorMaterial } from "./actor-resources.js";
+import { shareActorResources } from "./actor-resources.js";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   growOutline,
@@ -819,6 +819,8 @@ const shared = {
     toneMapped: true,
   }),
 };
+// (high beams: one lens for every car that has them up, so those cars share a traffic batch too)
+shared.headHigh = shared.head.clone();
 shareActorResources(Object.values(shared));
 const wheelMaterials = [shared.tire, shared.rim];
 const paints = new Map();
@@ -1156,11 +1158,8 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   // (the road lit by headlights is drawn analytically in the road's shader: night-lights.js)
   u.pool.visible = lightsOn > 0.02 && !analyticHeadlights.enabled;
   const high = !!vehicle.highBeam;
-  if (high) {
-    u.highHead ||= rememberActorMaterial(mesh, shared.head.clone());
-    u.highHead.emissiveIntensity = 0.35 + lightsOn * 14;
-    u.head.material = u.highHead;
-  } else u.head.material = shared.head;
+  if (high) shared.headHigh.emissiveIntensity = 0.35 + lightsOn * 14;
+  u.head.material = high ? shared.headHigh : shared.head;
   u.pool.material.opacity = lightsOn * (high ? 0.9 : 0.55);
   u.pool.scale.set(high ? 3 : 1, 1, high ? 1.4 : 1);
   u.pool.position.x = u.headlampPosition.x + (high ? 24 : 8);
