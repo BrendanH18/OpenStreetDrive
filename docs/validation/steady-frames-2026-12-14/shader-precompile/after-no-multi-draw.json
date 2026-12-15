@@ -1,0 +1,1073 @@
+[
+ {
+  "quality": "low",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": false,
+  "programs": 99,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 99,
+    "after": 99,
+    "ok": true,
+    "ms": 429,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 99,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 13499,
+   "controls_ready_ms": 5639,
+   "phases_ms": {
+    "page": 832,
+    "status": 10,
+    "map_load": 11,
+    "map_setup": 30,
+    "graphics": 223,
+    "scenery": 3072,
+    "simulation": 948,
+    "shaders": 435,
+    "controls": 78,
+    "frame_wait": 262,
+    "frame_update": 67,
+    "frame_render": 7484,
+    "frame_ui": 47
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 99,
+   "programs_after_draw": 99,
+   "buffers": {
+    "calls": 4158,
+    "upload_bytes": 67376860,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 6580.2
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "low",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": false,
+    "ambient_occlusion": false,
+    "samples": null,
+    "reflection": false,
+    "reflection_scale": 0.25,
+    "shadow_map": 1024,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 13.9,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 99,
+    "programs_after_change": 99,
+    "programs_after_frame": 99,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 99,
+    "programs_after_change": 99,
+    "programs_after_frame": 99,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 99,
+    "programs_after_change": 199,
+    "programs_after_frame": 199,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 199,
+    "programs_after_change": 199,
+    "programs_after_frame": 199,
+    "linked": []
+   },
+   {
+    "change": "quality high",
+    "programs_before": 199,
+    "programs_after_change": 294,
+    "programs_after_frame": 294,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 294,
+    "programs_after_change": 294,
+    "programs_after_frame": 294,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 294,
+  "page_errors": []
+ },
+ {
+  "quality": "low",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": false,
+  "programs": 103,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 103,
+    "after": 103,
+    "ok": true,
+    "ms": 501,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 103,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 17624,
+   "controls_ready_ms": 6342,
+   "phases_ms": {
+    "page": 859,
+    "status": 12,
+    "map_load": 14,
+    "map_setup": 50,
+    "graphics": 270,
+    "scenery": 3643,
+    "simulation": 911,
+    "shaders": 507,
+    "controls": 76,
+    "frame_wait": 272,
+    "frame_update": 32,
+    "frame_render": 10968,
+    "frame_ui": 10
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 103,
+   "programs_after_draw": 103,
+   "buffers": {
+    "calls": 4194,
+    "upload_bytes": 68229288,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 58.3
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "low",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": false,
+    "ambient_occlusion": false,
+    "samples": null,
+    "reflection": false,
+    "reflection_scale": 0.25,
+    "shadow_map": 1024,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 94.4,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 103,
+    "programs_after_change": 103,
+    "programs_after_frame": 103,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 103,
+    "programs_after_change": 103,
+    "programs_after_frame": 103,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 103,
+    "programs_after_change": 198,
+    "programs_after_frame": 198,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 198,
+    "programs_after_change": 200,
+    "programs_after_frame": 200,
+    "linked": []
+   },
+   {
+    "change": "quality high",
+    "programs_before": 200,
+    "programs_after_change": 296,
+    "programs_after_frame": 296,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 296,
+    "programs_after_change": 296,
+    "programs_after_frame": 296,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 296,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": false,
+  "programs": 109,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 109,
+    "after": 109,
+    "ok": true,
+    "ms": 374,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 109,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 17649,
+   "controls_ready_ms": 6145,
+   "phases_ms": {
+    "page": 1103,
+    "status": 14,
+    "map_load": 17,
+    "map_setup": 26,
+    "graphics": 237,
+    "scenery": 3636,
+    "simulation": 666,
+    "shaders": 379,
+    "controls": 67,
+    "frame_wait": 259,
+    "frame_update": 26,
+    "frame_render": 11197,
+    "frame_ui": 22
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 109,
+   "programs_after_draw": 109,
+   "buffers": {
+    "calls": 4160,
+    "upload_bytes": 67376920,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 251.5
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 90.7,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 109,
+    "programs_after_change": 109,
+    "programs_after_frame": 109,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 109,
+    "programs_after_change": 109,
+    "programs_after_frame": 109,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 109,
+    "programs_after_change": 208,
+    "programs_after_frame": 208,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 208,
+    "programs_after_change": 208,
+    "programs_after_frame": 208,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 208,
+    "programs_after_change": 220,
+    "programs_after_frame": 220,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 220,
+    "programs_after_change": 220,
+    "programs_after_frame": 220,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 220,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": false,
+  "programs": 113,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 113,
+    "after": 113,
+    "ok": true,
+    "ms": 196,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 113,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 15673,
+   "controls_ready_ms": 4728,
+   "phases_ms": {
+    "page": 922,
+    "status": 12,
+    "map_load": 12,
+    "map_setup": 24,
+    "graphics": 221,
+    "scenery": 2798,
+    "simulation": 459,
+    "shaders": 198,
+    "controls": 82,
+    "frame_wait": 267,
+    "frame_update": 35,
+    "frame_render": 10630,
+    "frame_ui": 13
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 113,
+   "programs_after_draw": 113,
+   "buffers": {
+    "calls": 4196,
+    "upload_bytes": 68266548,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 93.2
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 90.1,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 113,
+    "programs_after_change": 113,
+    "programs_after_frame": 113,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 113,
+    "programs_after_change": 113,
+    "programs_after_frame": 113,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 113,
+    "programs_after_change": 207,
+    "programs_after_frame": 207,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 207,
+    "programs_after_change": 209,
+    "programs_after_frame": 209,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 209,
+    "programs_after_change": 221,
+    "programs_after_frame": 221,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 221,
+    "programs_after_change": 221,
+    "programs_after_frame": 221,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 221,
+  "page_errors": []
+ },
+ {
+  "quality": "ultra",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": false,
+  "programs": 121,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 121,
+    "after": 121,
+    "ok": true,
+    "ms": 510,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 121,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 14495,
+   "controls_ready_ms": 5949,
+   "phases_ms": {
+    "page": 749,
+    "status": 6,
+    "map_load": 9,
+    "map_setup": 16,
+    "graphics": 216,
+    "scenery": 3515,
+    "simulation": 837,
+    "shaders": 517,
+    "controls": 84,
+    "frame_wait": 270,
+    "frame_update": 60,
+    "frame_render": 8204,
+    "frame_ui": 12
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 121,
+   "programs_after_draw": 121,
+   "buffers": {
+    "calls": 4160,
+    "upload_bytes": 67376920,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 62.2
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "ultra",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": true,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.5,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 93.3,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 121,
+    "programs_after_change": 121,
+    "programs_after_frame": 121,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 121,
+    "programs_after_change": 121,
+    "programs_after_frame": 121,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 121,
+    "programs_after_change": 228,
+    "programs_after_frame": 228,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 228,
+    "programs_after_change": 228,
+    "programs_after_frame": 228,
+    "linked": []
+   },
+   {
+    "change": "quality low",
+    "programs_before": 228,
+    "programs_after_change": 287,
+    "programs_after_frame": 287,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 287,
+    "programs_after_change": 287,
+    "programs_after_frame": 287,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 287,
+  "page_errors": []
+ },
+ {
+  "quality": "ultra",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": false,
+  "programs": 125,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 125,
+    "after": 125,
+    "ok": true,
+    "ms": 448,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 125,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 15182,
+   "controls_ready_ms": 5067,
+   "phases_ms": {
+    "page": 731,
+    "status": 18,
+    "map_load": 19,
+    "map_setup": 35,
+    "graphics": 304,
+    "scenery": 2826,
+    "simulation": 605,
+    "shaders": 453,
+    "controls": 76,
+    "frame_wait": 262,
+    "frame_update": 43,
+    "frame_render": 9783,
+    "frame_ui": 27
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 125,
+   "programs_after_draw": 125,
+   "buffers": {
+    "calls": 4196,
+    "upload_bytes": 68297748,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 42.1
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "ultra",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": true,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.5,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 100.0,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 125,
+    "programs_after_change": 125,
+    "programs_after_frame": 125,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 125,
+    "programs_after_change": 125,
+    "programs_after_frame": 125,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 125,
+    "programs_after_change": 227,
+    "programs_after_frame": 227,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 227,
+    "programs_after_change": 229,
+    "programs_after_frame": 229,
+    "linked": []
+   },
+   {
+    "change": "quality low",
+    "programs_before": 229,
+    "programs_after_change": 289,
+    "programs_after_frame": 289,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 289,
+    "programs_after_change": 289,
+    "programs_after_frame": 289,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 289,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "fog",
+  "time": null,
+  "multi_draw": false,
+  "programs": 109,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 109,
+    "after": 109,
+    "ok": true,
+    "ms": 683,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 109,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 16145,
+   "controls_ready_ms": 7378,
+   "phases_ms": {
+    "page": 1225,
+    "status": 9,
+    "map_load": 18,
+    "map_setup": 31,
+    "graphics": 320,
+    "scenery": 3757,
+    "simulation": 1192,
+    "shaders": 692,
+    "controls": 134,
+    "frame_wait": 267,
+    "frame_update": 61,
+    "frame_render": 8423,
+    "frame_ui": 16
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 109,
+   "programs_after_draw": 109,
+   "buffers": {
+    "calls": 4188,
+    "upload_bytes": 67396532,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 72
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "fog",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 120.0,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 109,
+    "programs_after_change": 109,
+    "programs_after_frame": 109,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 109,
+    "programs_after_change": 109,
+    "programs_after_frame": 109,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 109,
+    "programs_after_change": 205,
+    "programs_after_frame": 205,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 205,
+    "programs_after_change": 207,
+    "programs_after_frame": 207,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 207,
+    "programs_after_change": 219,
+    "programs_after_frame": 219,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 219,
+    "programs_after_change": 219,
+    "programs_after_frame": 219,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 219,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "snow",
+  "time": null,
+  "multi_draw": false,
+  "programs": 115,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 115,
+    "after": 115,
+    "ok": true,
+    "ms": 326,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 115,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 16733,
+   "controls_ready_ms": 6036,
+   "phases_ms": {
+    "page": 934,
+    "status": 19,
+    "map_load": 31,
+    "map_setup": 41,
+    "graphics": 173,
+    "scenery": 3415,
+    "simulation": 1025,
+    "shaders": 330,
+    "controls": 68,
+    "frame_wait": 268,
+    "frame_update": 56,
+    "frame_render": 10360,
+    "frame_ui": 13
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 115,
+   "programs_after_draw": 115,
+   "buffers": {
+    "calls": 4630,
+    "upload_bytes": 77122380,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 61.9
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "snow",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 114.7,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 115,
+    "programs_after_change": 115,
+    "programs_after_frame": 115,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 115,
+    "programs_after_change": 115,
+    "programs_after_frame": 115,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 115,
+    "programs_after_change": 216,
+    "programs_after_frame": 216,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 216,
+    "programs_after_change": 219,
+    "programs_after_frame": 219,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 219,
+    "programs_after_change": 231,
+    "programs_after_frame": 231,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 231,
+    "programs_after_change": 231,
+    "programs_after_frame": 231,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 231,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "dry",
+  "time": "night",
+  "multi_draw": false,
+  "programs": 108,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 108,
+    "after": 108,
+    "ok": true,
+    "ms": 445,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 108,
+  "missed": [],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 25681,
+   "controls_ready_ms": 8592,
+   "phases_ms": {
+    "page": 1620,
+    "status": 29,
+    "map_load": 38,
+    "map_setup": 43,
+    "graphics": 385,
+    "scenery": 4914,
+    "simulation": 1040,
+    "shaders": 454,
+    "controls": 69,
+    "frame_wait": 271,
+    "frame_update": 85,
+    "frame_render": 16711,
+    "frame_ui": 22
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 108,
+   "programs_after_draw": 108,
+   "buffers": {
+    "calls": 4091,
+    "upload_bytes": 66789750,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 101.7
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": false,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 22.5
+  },
+  "gl_error": 0,
+  "wall_s": 114.8,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 108,
+    "programs_after_change": 108,
+    "programs_after_frame": 108,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 108,
+    "programs_after_change": 108,
+    "programs_after_frame": 108,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 108,
+    "programs_after_change": 113,
+    "programs_after_frame": 113,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 113,
+    "programs_after_change": 113,
+    "programs_after_frame": 113,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 113,
+    "programs_after_change": 125,
+    "programs_after_frame": 125,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 125,
+    "programs_after_change": 125,
+    "programs_after_frame": 125,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 125,
+  "page_errors": []
+ }
+]

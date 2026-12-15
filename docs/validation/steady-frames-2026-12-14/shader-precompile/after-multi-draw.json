@@ -1,0 +1,1343 @@
+[
+ {
+  "quality": "low",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": true,
+  "programs": 104,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 104,
+    "after": 104,
+    "ok": true,
+    "ms": 215,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 108,
+  "missed": [
+   {
+    "pass": "scene:canvas",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:canvas",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 11039,
+   "controls_ready_ms": 5707,
+   "phases_ms": {
+    "page": 761,
+    "status": 12,
+    "map_load": 12,
+    "map_setup": 33,
+    "graphics": 301,
+    "scenery": 3431,
+    "simulation": 887,
+    "shaders": 217,
+    "controls": 53,
+    "frame_wait": 265,
+    "frame_update": 59,
+    "frame_render": 4999,
+    "frame_ui": 9
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 104,
+   "programs_after_draw": 108,
+   "buffers": {
+    "calls": 992,
+    "upload_bytes": 140442700,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 4158.7
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "low",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": false,
+    "ambient_occlusion": false,
+    "samples": null,
+    "reflection": false,
+    "reflection_scale": 0.25,
+    "shadow_map": 1024,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 11.2,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 108,
+    "programs_after_change": 108,
+    "programs_after_frame": 108,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 108,
+    "programs_after_change": 108,
+    "programs_after_frame": 108,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 108,
+    "programs_after_change": 217,
+    "programs_after_frame": 217,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 217,
+    "programs_after_change": 217,
+    "programs_after_frame": 217,
+    "linked": []
+   },
+   {
+    "change": "quality high",
+    "programs_before": 217,
+    "programs_after_change": 319,
+    "programs_after_frame": 319,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 319,
+    "programs_after_change": 319,
+    "programs_after_frame": 319,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 319,
+  "page_errors": []
+ },
+ {
+  "quality": "low",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": true,
+  "programs": 108,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 108,
+    "after": 108,
+    "ok": true,
+    "ms": 339,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 112,
+  "missed": [
+   {
+    "pass": "scene:canvas",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:canvas",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 21078,
+   "controls_ready_ms": 6004,
+   "phases_ms": {
+    "page": 651,
+    "status": 10,
+    "map_load": 10,
+    "map_setup": 23,
+    "graphics": 257,
+    "scenery": 3390,
+    "simulation": 1186,
+    "shaders": 342,
+    "controls": 135,
+    "frame_wait": 276,
+    "frame_update": 89,
+    "frame_render": 14697,
+    "frame_ui": 12
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 108,
+   "programs_after_draw": 112,
+   "buffers": {
+    "calls": 1028,
+    "upload_bytes": 141295128,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 233.7
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "low",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": false,
+    "ambient_occlusion": false,
+    "samples": null,
+    "reflection": false,
+    "reflection_scale": 0.25,
+    "shadow_map": 1024,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 103.3,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 112,
+    "programs_after_change": 112,
+    "programs_after_frame": 112,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 112,
+    "programs_after_change": 112,
+    "programs_after_frame": 112,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 112,
+    "programs_after_change": 216,
+    "programs_after_frame": 216,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 216,
+    "programs_after_change": 218,
+    "programs_after_frame": 218,
+    "linked": []
+   },
+   {
+    "change": "quality high",
+    "programs_before": 218,
+    "programs_after_change": 321,
+    "programs_after_frame": 321,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 321,
+    "programs_after_change": 321,
+    "programs_after_frame": 321,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 321,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": true,
+  "programs": 114,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 114,
+    "after": 114,
+    "ok": true,
+    "ms": 268,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 118,
+  "missed": [
+   {
+    "pass": "scene:hdr",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 10848,
+   "controls_ready_ms": 5431,
+   "phases_ms": {
+    "page": 466,
+    "status": 6,
+    "map_load": 9,
+    "map_setup": 18,
+    "graphics": 157,
+    "scenery": 3306,
+    "simulation": 1122,
+    "shaders": 275,
+    "controls": 72,
+    "frame_wait": 269,
+    "frame_update": 80,
+    "frame_render": 5059,
+    "frame_ui": 9
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 114,
+   "programs_after_draw": 118,
+   "buffers": {
+    "calls": 994,
+    "upload_bytes": 140442760,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 455.3
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 88.9,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 118,
+    "programs_after_change": 118,
+    "programs_after_frame": 118,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 118,
+    "programs_after_change": 118,
+    "programs_after_frame": 118,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 118,
+    "programs_after_change": 226,
+    "programs_after_frame": 226,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 226,
+    "programs_after_change": 226,
+    "programs_after_frame": 226,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 226,
+    "programs_after_change": 240,
+    "programs_after_frame": 240,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 240,
+    "programs_after_change": 240,
+    "programs_after_frame": 240,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 240,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": true,
+  "programs": 118,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 118,
+    "after": 118,
+    "ok": true,
+    "ms": 314,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 122,
+  "missed": [
+   {
+    "pass": "scene:reflection",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 18158,
+   "controls_ready_ms": 6750,
+   "phases_ms": {
+    "page": 933,
+    "status": 18,
+    "map_load": 20,
+    "map_setup": 25,
+    "graphics": 370,
+    "scenery": 4172,
+    "simulation": 787,
+    "shaders": 319,
+    "controls": 106,
+    "frame_wait": 277,
+    "frame_update": 108,
+    "frame_render": 11010,
+    "frame_ui": 13
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 118,
+   "programs_after_draw": 122,
+   "buffers": {
+    "calls": 1030,
+    "upload_bytes": 141332388,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 275.4
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 82.3,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 122,
+    "programs_after_change": 122,
+    "programs_after_frame": 122,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 122,
+    "programs_after_change": 122,
+    "programs_after_frame": 122,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 122,
+    "programs_after_change": 225,
+    "programs_after_frame": 225,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 225,
+    "programs_after_change": 227,
+    "programs_after_frame": 227,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 227,
+    "programs_after_change": 241,
+    "programs_after_frame": 241,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 241,
+    "programs_after_change": 241,
+    "programs_after_frame": 241,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 241,
+  "page_errors": []
+ },
+ {
+  "quality": "ultra",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": true,
+  "programs": 128,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 128,
+    "after": 128,
+    "ok": true,
+    "ms": 156,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 132,
+  "missed": [
+   {
+    "pass": "scene:hdr",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 13257,
+   "controls_ready_ms": 5918,
+   "phases_ms": {
+    "page": 426,
+    "status": 9,
+    "map_load": 9,
+    "map_setup": 19,
+    "graphics": 267,
+    "scenery": 4149,
+    "simulation": 844,
+    "shaders": 157,
+    "controls": 38,
+    "frame_wait": 255,
+    "frame_update": 29,
+    "frame_render": 7048,
+    "frame_ui": 7
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 128,
+   "programs_after_draw": 132,
+   "buffers": {
+    "calls": 994,
+    "upload_bytes": 140442760,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 103.2
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "ultra",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": true,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.5,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 71.9,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 132,
+    "programs_after_change": 132,
+    "programs_after_frame": 132,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 132,
+    "programs_after_change": 132,
+    "programs_after_frame": 132,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 132,
+    "programs_after_change": 250,
+    "programs_after_frame": 250,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 250,
+    "programs_after_change": 250,
+    "programs_after_frame": 250,
+    "linked": []
+   },
+   {
+    "change": "quality low",
+    "programs_before": 250,
+    "programs_after_change": 312,
+    "programs_after_frame": 312,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 312,
+    "programs_after_change": 312,
+    "programs_after_frame": 312,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 312,
+  "page_errors": []
+ },
+ {
+  "quality": "ultra",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": true,
+  "programs": 132,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 132,
+    "after": 132,
+    "ok": true,
+    "ms": 337,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 136,
+  "missed": [
+   {
+    "pass": "scene:reflection",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 20846,
+   "controls_ready_ms": 7250,
+   "phases_ms": {
+    "page": 984,
+    "status": 9,
+    "map_load": 12,
+    "map_setup": 20,
+    "graphics": 230,
+    "scenery": 4392,
+    "simulation": 1167,
+    "shaders": 341,
+    "controls": 95,
+    "frame_wait": 276,
+    "frame_update": 91,
+    "frame_render": 13216,
+    "frame_ui": 13
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 132,
+   "programs_after_draw": 136,
+   "buffers": {
+    "calls": 1030,
+    "upload_bytes": 141363588,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 273.5
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "ultra",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": true,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.5,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 103.5,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 136,
+    "programs_after_change": 136,
+    "programs_after_frame": 136,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 136,
+    "programs_after_change": 136,
+    "programs_after_frame": 136,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 136,
+    "programs_after_change": 249,
+    "programs_after_frame": 249,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 249,
+    "programs_after_change": 251,
+    "programs_after_frame": 251,
+    "linked": []
+   },
+   {
+    "change": "quality low",
+    "programs_before": 251,
+    "programs_after_change": 314,
+    "programs_after_frame": 314,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 314,
+    "programs_after_change": 314,
+    "programs_after_frame": 314,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 314,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "fog",
+  "time": null,
+  "multi_draw": true,
+  "programs": 114,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 114,
+    "after": 114,
+    "ok": true,
+    "ms": 480,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 118,
+  "missed": [
+   {
+    "pass": "scene:reflection",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 35392,
+   "controls_ready_ms": 6937,
+   "phases_ms": {
+    "page": 925,
+    "status": 13,
+    "map_load": 13,
+    "map_setup": 43,
+    "graphics": 352,
+    "scenery": 3969,
+    "simulation": 970,
+    "shaders": 485,
+    "controls": 167,
+    "frame_wait": 277,
+    "frame_update": 87,
+    "frame_render": 28068,
+    "frame_ui": 23
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 114,
+   "programs_after_draw": 118,
+   "buffers": {
+    "calls": 1022,
+    "upload_bytes": 140462372,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 1670.1
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "fog",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 125.3,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 118,
+    "programs_after_change": 118,
+    "programs_after_frame": 118,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 118,
+    "programs_after_change": 118,
+    "programs_after_frame": 118,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 118,
+    "programs_after_change": 223,
+    "programs_after_frame": 223,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 223,
+    "programs_after_change": 225,
+    "programs_after_frame": 225,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 225,
+    "programs_after_change": 239,
+    "programs_after_frame": 239,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 239,
+    "programs_after_change": 239,
+    "programs_after_frame": 239,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 239,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "snow",
+  "time": null,
+  "multi_draw": true,
+  "programs": 120,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 120,
+    "after": 120,
+    "ok": true,
+    "ms": 189,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 124,
+  "missed": [
+   {
+    "pass": "scene:hdr",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 23039,
+   "controls_ready_ms": 7059,
+   "phases_ms": {
+    "page": 1006,
+    "status": 33,
+    "map_load": 40,
+    "map_setup": 105,
+    "graphics": 394,
+    "scenery": 3655,
+    "simulation": 1578,
+    "shaders": 190,
+    "controls": 58,
+    "frame_wait": 274,
+    "frame_update": 80,
+    "frame_render": 15598,
+    "frame_ui": 28
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 120,
+   "programs_after_draw": 124,
+   "buffers": {
+    "calls": 1038,
+    "upload_bytes": 168853580,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 205.6
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "snow",
+   "hour": 15.5
+  },
+  "gl_error": 0,
+  "wall_s": 46.1,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 124,
+    "programs_after_change": 124,
+    "programs_after_frame": 124,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 124,
+    "programs_after_change": 124,
+    "programs_after_frame": 124,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 124,
+    "programs_after_change": 234,
+    "programs_after_frame": 234,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 234,
+    "programs_after_change": 237,
+    "programs_after_frame": 237,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 237,
+    "programs_after_change": 251,
+    "programs_after_frame": 251,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 251,
+    "programs_after_change": 251,
+    "programs_after_frame": 251,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 251,
+  "page_errors": []
+ },
+ {
+  "quality": "high",
+  "weather": "dry",
+  "time": "night",
+  "multi_draw": true,
+  "programs": 113,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 113,
+    "after": 113,
+    "ok": true,
+    "ms": 198,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 117,
+  "missed": [
+   {
+    "pass": "scene:hdr",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   }
+  ],
+  "second_frame": [],
+  "timing": {
+   "first_frame_ms": 18075,
+   "controls_ready_ms": 5980,
+   "phases_ms": {
+    "page": 807,
+    "status": 8,
+    "map_load": 14,
+    "map_setup": 20,
+    "graphics": 258,
+    "scenery": 3671,
+    "simulation": 934,
+    "shaders": 201,
+    "controls": 67,
+    "frame_wait": 263,
+    "frame_update": 50,
+    "frame_render": 11768,
+    "frame_ui": 14
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 113,
+   "programs_after_draw": 117,
+   "buffers": {
+    "calls": 983,
+    "upload_bytes": 140367232,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 166.5
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 22.5
+  },
+  "gl_error": 0,
+  "wall_s": 104.0,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 117,
+    "programs_after_change": 117,
+    "programs_after_frame": 117,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 117,
+    "programs_after_change": 117,
+    "programs_after_frame": 117,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 117,
+    "programs_after_change": 122,
+    "programs_after_frame": 122,
+    "linked": []
+   },
+   {
+    "change": "time night",
+    "programs_before": 122,
+    "programs_after_change": 122,
+    "programs_after_frame": 122,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 122,
+    "programs_after_change": 136,
+    "programs_after_frame": 136,
+    "linked": []
+   },
+   {
+    "change": "frame after",
+    "programs_before": 136,
+    "programs_after_change": 136,
+    "programs_after_frame": 136,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 136,
+  "page_errors": []
+ }
+]

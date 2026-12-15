@@ -17,6 +17,7 @@ import { OrbitCamera } from "./orbit-camera.js";
 import { setMultiDraw } from "./batching.js";
 import { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } from "./lod.js";
 import { FramePasses } from "./frame-passes.js";
+import { compileFrame } from "./precompile.js";
 import { CinematicCamera } from "./cinematic-camera.js";
 import { ChaseCamera } from "./chase-camera.js";
 import { ViewRigs } from "./view-rigs.js";
@@ -632,7 +633,9 @@ export class SceneView {
     window.addEventListener("resize", () => this.resize());
   }
 
-  setQuality(name) {
+  // `rebuild` renews what follows the preset's counts (the rain or snow, WeatherView.update) once the
+  // preset is set, so the precompile below compiles it with the rest.
+  setQuality(name, rebuild = null) {
     this.quality = presetName(name) ?? "high";
     const q = QUALITY[this.quality];
     const dpr = window.devicePixelRatio;
@@ -664,9 +667,11 @@ export class SceneView {
       this.post?.setBloom(this.atmosphere.bloom.strength, this.atmosphere.bloom.threshold);
       this.applyLook();
     }
-    // (the programs the new preset needs, its sample counts and coverage among them, compile in
-    // parallel now where the browser can, rather than one by one in the next frame)
-    if (this.renderer.extensions?.has?.("KHR_parallel_shader_compile")) this.precompile();
+    // (the programs the new preset needs, its passes, sample counts and coverage among them, compile
+    // now, in parallel where the browser can, rather than one by one in the next frame; the first
+    // call, from the constructor, waits for the drive's own precompile once the scene is lit)
+    rebuild?.();
+    if (this.atmosphere) this.precompile();
     return this.quality;
   }
 
@@ -1208,31 +1213,45 @@ export class SceneView {
     }
   }
 
-  // Compile every material the scene holds before the first frame, in parallel where the browser
-  // offers KHR_parallel_shader_compile, so the first frames do not stall linking shader programs one
-  // by one. Without the extension the programs compile at once, while the loading screen is up
-  // rather than in the first frame. Resolves after `timeoutMs` at the latest (whatever is still
-  // compiling then finishes on use), and true once everything has compiled.
+  // Compile the shader programs the next frame draws with, for every pass it draws (compileFrame in
+  // render/precompile.js: the main target, the shadow casters' depth materials, Ultra's prepass and
+  // the full-screen passes), so the frame links none of its own. Where the browser offers
+  // KHR_parallel_shader_compile the programs compile in parallel and this waits for them. Without it
+  // the compiles are only issued here: the browser compiles them while setup goes on, and the frame
+  // waits for whatever is left instead of creating programs. Resolves after `timeoutMs` at the
+  // latest (whatever is still compiling then finishes on use): true once everything has compiled (or,
+  // without the extension, has been issued), false when compiling failed or ran out of time.
   precompile(timeoutMs = 4000) {
     const renderer = this.renderer;
-    if (!renderer.extensions?.has?.("KHR_parallel_shader_compile")) {
-      if (!renderer.compile) return Promise.resolve(false);
-      try {
-        renderer.compile(this.scene, this.camera);
-        return Promise.resolve(true);
-      } catch {
-        return Promise.resolve(false);
-      }
+    if (!renderer.compile) return Promise.resolve(false);
+    let pending;
+    try {
+      const known = new Set(renderer.info?.programs ?? []);
+      this.compileTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+      this.shadowStandIns ??= new Map();
+      compileFrame(this, { offscreen: this.compileTarget, depthMaterials: this.shadowStandIns });
+      pending = (renderer.info?.programs ?? []).filter((program) => !known.has(program));
+    } catch {
+      return Promise.resolve(false);
     }
-    const compile = renderer.compileAsync?.(this.scene, this.camera);
-    if (!compile) return Promise.resolve(false);
-    let timer;
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(false), timeoutMs);
+    if (!renderer.extensions?.has?.("KHR_parallel_shader_compile")) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const started = performance.now();
+      const check = () => {
+        try {
+          // (a program released meanwhile, its material disposed, is no longer waited for)
+          const live = new Set(renderer.info.programs);
+          pending = pending.filter((program) => live.has(program) && !program.isReady());
+        } catch {
+          resolve(false);
+          return;
+        }
+        if (!pending.length) resolve(true);
+        else if (performance.now() - started >= timeoutMs) resolve(false);
+        else setTimeout(check, 10);
+      };
+      check();
     });
-    return Promise.race([compile.then(() => true), timeout])
-      .catch(() => false)
-      .finally(() => clearTimeout(timer));
   }
 
   addScenery(object) {

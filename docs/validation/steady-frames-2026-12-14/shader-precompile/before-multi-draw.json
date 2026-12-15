@@ -1,0 +1,5213 @@
+[
+ {
+  "quality": "low",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": true,
+  "programs": 89,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 89,
+    "after": 89,
+    "ok": true,
+    "ms": 108,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 103,
+  "missed": [
+   {
+    "pass": "scene:canvas",
+    "reason": "batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:canvas",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:canvas > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 8446,
+   "controls_ready_ms": 4810,
+   "phases_ms": {
+    "page": 696,
+    "status": 6,
+    "map_load": 48,
+    "map_setup": 49,
+    "graphics": 231,
+    "scenery": 2974,
+    "simulation": 656,
+    "shaders": 109,
+    "controls": 41,
+    "frame_wait": 263,
+    "frame_update": 35,
+    "frame_render": 3327,
+    "frame_ui": 11
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 89,
+   "programs_after_draw": 103,
+   "buffers": {
+    "calls": 992,
+    "upload_bytes": 140442700,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 2547.4
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "low",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": false,
+    "ambient_occlusion": false,
+    "samples": null,
+    "reflection": false,
+    "reflection_scale": 0.25,
+    "shadow_map": 1024,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "wall_s": 8.5,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 103,
+    "programs_after_change": 103,
+    "programs_after_frame": 103,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 103,
+    "programs_after_change": 103,
+    "programs_after_frame": 103,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 103,
+    "programs_after_change": 103,
+    "programs_after_frame": 171,
+    "linked": [
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 3,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan",
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 3
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1",
+      "excused": null,
+      "programs": 61,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < potholes < Scene"
+      ],
+      "object_count": 42
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene",
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 171,
+    "programs_after_change": 171,
+    "programs_after_frame": 179,
+    "linked": [
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene",
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:canvas > shadow",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 6,
+      "materials": [
+       "MeshDepthMaterial for MeshStandardMaterial [batched]",
+       "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+       "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < bus-stops < Scene",
+       "Park benches and bins < Parks and water < Scene",
+       "Parked cars shadow < Parked cars < Scene",
+       "Street furniture < Street furniture < Scene",
+       "Street trees core < Street trees < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 6
+     }
+    ]
+   },
+   {
+    "change": "quality high",
+    "programs_before": 179,
+    "programs_after_change": 179,
+    "programs_after_frame": 264,
+    "linked": [
+     {
+      "pass": "quad:Bloom blur 0",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 0 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 1",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 1 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 2",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 2 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 3",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 3 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 4",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 4 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom bright pass",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom bright pass [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom composite",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom composite [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Display grade",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Display grade [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:SMAA blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "SMAA blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:SMAA edges",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "SMAA edges [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:SMAA weights",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "SMAA weights [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 20,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < potholes < Scene",
+       "Mesh < puddles < Scene",
+       "Park lawns < Parks and water < Scene",
+       "Park paths < Parks and water < Scene",
+       "Parked tire contact < Parked cars < Scene"
+      ],
+      "object_count": 13
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 3,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan",
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 3
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 46,
+      "materials": [
+       "LineBasicMaterial [line]",
+       "MeshBasicMaterial [instanced]",
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]",
+       "ShaderMaterial [instanced]",
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Flags < Flags < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < bus-bus_2 < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < traffic-calming < Scene",
+       "Overhead wires < Street furniture < Scene",
+       "Park benches and bins < Parks and water < Scene",
+       "Parked cars paint < Parked cars < Scene"
+      ],
+      "object_count": 34
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshPhysicalMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic trim-and-interior < Scene",
+       "moving traffic windows < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic bicycle-contact-shadow < Scene",
+       "moving traffic touring-plate < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection > shadow",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "driver < Group < car-sedan < Scene"
+      ],
+      "object_count": 1
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 264,
+    "programs_after_change": 264,
+    "programs_after_frame": 264,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 264,
+  "page_errors": [],
+  "second_frame": []
+ },
+ {
+  "quality": "low",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": true,
+  "programs": 90,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 90,
+    "after": 90,
+    "ok": true,
+    "ms": 114,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 173,
+  "missed": [
+   {
+    "pass": "scene:canvas",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 3,
+    "materials": [
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "headlight-beams < Group < Group < car-sedan",
+     "rain < Scene",
+     "rain-splashes < Scene"
+    ],
+    "object_count": 3
+   },
+   {
+    "pass": "scene:canvas",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:canvas",
+    "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1",
+    "excused": null,
+    "programs": 66,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Flags < Flags < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < Surroundings < Scene",
+     "Mesh < bus-bus_2 < Scene",
+     "Mesh < bus-stops < Scene"
+    ],
+    "object_count": 45
+   },
+   {
+    "pass": "scene:canvas",
+    "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:canvas > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 10780,
+   "controls_ready_ms": 3771,
+   "phases_ms": {
+    "page": 486,
+    "status": 5,
+    "map_load": 6,
+    "map_setup": 20,
+    "graphics": 145,
+    "scenery": 2404,
+    "simulation": 545,
+    "shaders": 115,
+    "controls": 45,
+    "frame_wait": 258,
+    "frame_update": 36,
+    "frame_render": 6709,
+    "frame_ui": 6
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 90,
+   "programs_after_draw": 173,
+   "buffers": {
+    "calls": 1028,
+    "upload_bytes": 141295128,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 366.1
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "low",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": false,
+    "ambient_occlusion": false,
+    "samples": null,
+    "reflection": false,
+    "reflection_scale": 0.25,
+    "shadow_map": 1024,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "wall_s": 74.6,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 180,
+    "programs_after_change": 180,
+    "programs_after_frame": 180,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 180,
+    "programs_after_change": 180,
+    "programs_after_frame": 180,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 180,
+    "programs_after_change": 178,
+    "programs_after_frame": 182,
+    "linked": [
+     {
+      "pass": "scene:canvas",
+      "reason": "batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene",
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 182,
+    "programs_after_change": 182,
+    "programs_after_frame": 184,
+    "linked": [
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene",
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "quality high",
+    "programs_before": 184,
+    "programs_after_change": 184,
+    "programs_after_frame": 268,
+    "linked": [
+     {
+      "pass": "quad:Bloom blur 0",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 0 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 1",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 1 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 2",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 2 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 3",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 3 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom blur 4",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom blur 4 [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom bright pass",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom bright pass [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Bloom composite",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Bloom composite [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:Display grade",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "Display grade [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:SMAA blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "SMAA blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:SMAA edges",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "SMAA edges [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:SMAA weights",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "SMAA weights [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 68,
+      "materials": [
+       "LineBasicMaterial [line]",
+       "MeshBasicMaterial [instanced]",
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]",
+       "ShaderMaterial [instanced]",
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-bus_2 < Scene"
+      ],
+      "object_count": 47
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic bicycle-contact-shadow < Scene",
+       "moving traffic touring-plate < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 268,
+    "programs_after_change": 268,
+    "programs_after_frame": 268,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 268,
+  "page_errors": [],
+  "second_frame": [
+   {
+    "pass": "scene:canvas > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars shadow < Parked cars < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   }
+  ]
+ },
+ {
+  "quality": "high",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": true,
+  "programs": 89,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 89,
+    "after": 89,
+    "ok": true,
+    "ms": 142,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 178,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 64,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Flags < Flags < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < Surroundings < Scene",
+     "Mesh < bus-bus_2 < Scene",
+     "Mesh < bus-stops < Scene"
+    ],
+    "object_count": 43
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 12103,
+   "controls_ready_ms": 4408,
+   "phases_ms": {
+    "page": 663,
+    "status": 8,
+    "map_load": 8,
+    "map_setup": 24,
+    "graphics": 190,
+    "scenery": 2687,
+    "simulation": 634,
+    "shaders": 143,
+    "controls": 51,
+    "frame_wait": 257,
+    "frame_update": 44,
+    "frame_render": 7383,
+    "frame_ui": 11
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 89,
+   "programs_after_draw": 178,
+   "buffers": {
+    "calls": 994,
+    "upload_bytes": 140442760,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 1206.6
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "wall_s": 63.1,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 178,
+    "programs_after_change": 178,
+    "programs_after_frame": 178,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 178,
+    "programs_after_change": 178,
+    "programs_after_frame": 178,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 178,
+    "programs_after_change": 178,
+    "programs_after_frame": 246,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 19,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < potholes < Scene",
+       "Mesh < puddles < Scene",
+       "Park lawns < Parks and water < Scene",
+       "Park paths < Parks and water < Scene",
+       "Parked tire contact < Parked cars < Scene",
+       "Sea < Surroundings < Scene"
+      ],
+      "object_count": 12
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 1,
+      "materials": [
+       "MeshBasicMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 3,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan",
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 3
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 40,
+      "materials": [
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Flags < Flags < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < traffic-calming < Scene",
+       "Park benches and bins < Parks and water < Scene",
+       "Parked cars paint < Parked cars < Scene",
+       "Pedestrian walk signals < Group < Scene",
+       "Sign faces < Group < Scene",
+       "Static batch < Group < Scene"
+      ],
+      "object_count": 29
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshPhysicalMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic trim-and-interior < Scene",
+       "moving traffic windows < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 1,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene"
+      ],
+      "object_count": 1
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 246,
+    "programs_after_change": 246,
+    "programs_after_frame": 254,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "MeshBasicMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:reflection > shadow",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 6,
+      "materials": [
+       "MeshDepthMaterial for MeshStandardMaterial [batched]",
+       "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+       "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < bus-stops < Scene",
+       "Park benches and bins < Parks and water < Scene",
+       "Parked cars shadow < Parked cars < Scene",
+       "Street furniture < Street furniture < Scene",
+       "Street trees core < Street trees < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 6
+     }
+    ]
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 254,
+    "programs_after_change": 254,
+    "programs_after_frame": 265,
+    "linked": [
+     {
+      "pass": "quad:GTAO",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO copy",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO copy [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO denoise",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO denoise [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Parked cars glass < Parked cars < Scene",
+       "Signal poles < Group < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 265,
+    "programs_after_change": 265,
+    "programs_after_frame": 265,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 265,
+  "page_errors": [],
+  "second_frame": []
+ },
+ {
+  "quality": "high",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": true,
+  "programs": 90,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 90,
+    "after": 90,
+    "ok": true,
+    "ms": 139,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 184,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 19,
+    "materials": [
+     "MeshBasicMaterial [instanced]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < potholes < Scene",
+     "Mesh < puddles < Scene",
+     "Park lawns < Parks and water < Scene",
+     "Park paths < Parks and water < Scene",
+     "Parked tire contact < Parked cars < Scene",
+     "Sea < Surroundings < Scene"
+    ],
+    "object_count": 12
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 3,
+    "materials": [
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "headlight-beams < Group < Group < car-sedan",
+     "rain < Scene",
+     "rain-splashes < Scene"
+    ],
+    "object_count": 3
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 45,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Flags < Flags < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < bus-bus_2 < Scene",
+     "Mesh < bus-stops < Scene",
+     "Mesh < traffic-calming < Scene",
+     "Overhead wires < Street furniture < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars paint < Parked cars < Scene"
+    ],
+    "object_count": 33
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshPhysicalMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic trim-and-interior < Scene",
+     "moving traffic windows < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 11357,
+   "controls_ready_ms": 3778,
+   "phases_ms": {
+    "page": 487,
+    "status": 6,
+    "map_load": 8,
+    "map_setup": 19,
+    "graphics": 159,
+    "scenery": 2346,
+    "simulation": 564,
+    "shaders": 140,
+    "controls": 49,
+    "frame_wait": 280,
+    "frame_update": 44,
+    "frame_render": 7247,
+    "frame_ui": 8
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 90,
+   "programs_after_draw": 184,
+   "buffers": {
+    "calls": 1030,
+    "upload_bytes": 141332388,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 128.3
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "wall_s": 71.6,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 191,
+    "programs_after_change": 191,
+    "programs_after_frame": 191,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 191,
+    "programs_after_change": 191,
+    "programs_after_frame": 191,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 191,
+    "programs_after_change": 189,
+    "programs_after_frame": 252,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 59,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < potholes < Scene"
+      ],
+      "object_count": 40
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene",
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 252,
+    "programs_after_change": 252,
+    "programs_after_frame": 254,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene",
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 254,
+    "programs_after_change": 254,
+    "programs_after_frame": 265,
+    "linked": [
+     {
+      "pass": "quad:GTAO",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO copy",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO copy [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO denoise",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO denoise [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Parked cars glass < Parked cars < Scene",
+       "Signal poles < Group < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 265,
+    "programs_after_change": 265,
+    "programs_after_frame": 265,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 265,
+  "page_errors": [],
+  "second_frame": [
+   {
+    "pass": "scene:reflection > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars shadow < Parked cars < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   }
+  ]
+ },
+ {
+  "quality": "ultra",
+  "weather": "dry",
+  "time": null,
+  "multi_draw": true,
+  "programs": 89,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 89,
+    "after": 89,
+    "ok": true,
+    "ms": 205,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 189,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO copy",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO copy [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO denoise",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO denoise [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 64,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Flags < Flags < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < Surroundings < Scene",
+     "Mesh < bus-bus_2 < Scene",
+     "Mesh < bus-stops < Scene"
+    ],
+    "object_count": 43
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 8,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 8
+   },
+   {
+    "pass": "scene:prepass+override",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 9,
+    "materials": [
+     "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+     "MeshBasicMaterial for MeshStandardMaterial [batched]",
+     "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+     "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+     "MeshBasicMaterial for ShaderMaterial [mesh]",
+     "MeshDepthMaterial [batched]"
+    ],
+    "objects": [
+     "Mesh < Scene",
+     "Parked cars glass < Parked cars < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "Surrounding buildings < Surroundings < Scene",
+     "body-details < Group < bus-bus_2 < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 9
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 16511,
+   "controls_ready_ms": 5801,
+   "phases_ms": {
+    "page": 1054,
+    "status": 8,
+    "map_load": 12,
+    "map_setup": 82,
+    "graphics": 254,
+    "scenery": 3410,
+    "simulation": 693,
+    "shaders": 208,
+    "controls": 80,
+    "frame_wait": 291,
+    "frame_update": 96,
+    "frame_render": 10314,
+    "frame_ui": 9
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 89,
+   "programs_after_draw": 189,
+   "buffers": {
+    "calls": 994,
+    "upload_bytes": 140442760,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 117.6
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "ultra",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": true,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.5,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 15.5
+  },
+  "wall_s": 84.1,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 189,
+    "programs_after_change": 189,
+    "programs_after_frame": 189,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 189,
+    "programs_after_change": 189,
+    "programs_after_frame": 189,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 189,
+    "programs_after_change": 189,
+    "programs_after_frame": 264,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 19,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < potholes < Scene",
+       "Mesh < puddles < Scene",
+       "Park lawns < Parks and water < Scene",
+       "Park paths < Parks and water < Scene",
+       "Parked tire contact < Parked cars < Scene",
+       "Sea < Surroundings < Scene"
+      ],
+      "object_count": 12
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 1,
+      "materials": [
+       "MeshBasicMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Parked cars glass < Parked cars < Scene",
+       "Signal poles < Group < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 3,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan",
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 3
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 40,
+      "materials": [
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Flags < Flags < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < traffic-calming < Scene",
+       "Park benches and bins < Parks and water < Scene",
+       "Parked cars paint < Parked cars < Scene",
+       "Pedestrian walk signals < Group < Scene",
+       "Sign faces < Group < Scene",
+       "Static batch < Group < Scene"
+      ],
+      "object_count": 29
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshPhysicalMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic trim-and-interior < Scene",
+       "moving traffic windows < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 1,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene"
+      ],
+      "object_count": 1
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 264,
+    "programs_after_change": 264,
+    "programs_after_frame": 272,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "MeshBasicMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:reflection > shadow",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 6,
+      "materials": [
+       "MeshDepthMaterial for MeshStandardMaterial [batched]",
+       "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+       "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < bus-stops < Scene",
+       "Park benches and bins < Parks and water < Scene",
+       "Parked cars shadow < Parked cars < Scene",
+       "Street furniture < Street furniture < Scene",
+       "Street trees core < Street trees < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 6
+     }
+    ]
+   },
+   {
+    "change": "quality low",
+    "programs_before": 272,
+    "programs_after_change": 244,
+    "programs_after_frame": 318,
+    "linked": [
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 3,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan",
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 3
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1",
+      "excused": null,
+      "programs": 68,
+      "materials": [
+       "LineBasicMaterial [line]",
+       "MeshBasicMaterial [instanced]",
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]",
+       "ShaderMaterial [instanced]",
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-bus_2 < Scene"
+      ],
+      "object_count": 47
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic bicycle-contact-shadow < Scene",
+       "moving traffic touring-plate < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:canvas > shadow",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "driver < Group < car-sedan < Scene"
+      ],
+      "object_count": 1
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 318,
+    "programs_after_change": 318,
+    "programs_after_frame": 318,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 318,
+  "page_errors": [],
+  "second_frame": []
+ },
+ {
+  "quality": "ultra",
+  "weather": "rain",
+  "time": null,
+  "multi_draw": true,
+  "programs": 90,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 90,
+    "after": 90,
+    "ok": true,
+    "ms": 140,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 195,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO copy",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO copy [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:GTAO denoise",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "GTAO denoise [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 19,
+    "materials": [
+     "MeshBasicMaterial [instanced]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < potholes < Scene",
+     "Mesh < puddles < Scene",
+     "Park lawns < Parks and water < Scene",
+     "Park paths < Parks and water < Scene",
+     "Parked tire contact < Parked cars < Scene",
+     "Sea < Surroundings < Scene"
+    ],
+    "object_count": 12
+   },
+   {
+    "pass": "scene:prepass+override",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+     "MeshBasicMaterial for MeshStandardMaterial [batched]",
+     "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+     "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+     "MeshBasicMaterial for ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < Scene",
+     "Parked cars glass < Parked cars < Scene",
+     "Signal poles < Group < Scene",
+     "Street trees core < Street trees < Scene",
+     "Surrounding buildings < Surroundings < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 3,
+    "materials": [
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "headlight-beams < Group < Group < car-sedan",
+     "rain < Scene",
+     "rain-splashes < Scene"
+    ],
+    "object_count": 3
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 45,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Flags < Flags < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < bus-bus_2 < Scene",
+     "Mesh < bus-stops < Scene",
+     "Mesh < traffic-calming < Scene",
+     "Overhead wires < Street furniture < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars paint < Parked cars < Scene"
+    ],
+    "object_count": 33
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshPhysicalMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic trim-and-interior < Scene",
+     "moving traffic windows < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 12470,
+   "controls_ready_ms": 4292,
+   "phases_ms": {
+    "page": 595,
+    "status": 6,
+    "map_load": 7,
+    "map_setup": 27,
+    "graphics": 201,
+    "scenery": 2645,
+    "simulation": 601,
+    "shaders": 141,
+    "controls": 69,
+    "frame_wait": 256,
+    "frame_update": 64,
+    "frame_render": 7850,
+    "frame_ui": 8
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 90,
+   "programs_after_draw": 195,
+   "buffers": {
+    "calls": 1030,
+    "upload_bytes": 141363588,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 227.9
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "ultra",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": true,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.5,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "rain",
+   "hour": 15.5
+  },
+  "wall_s": 82.7,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 202,
+    "programs_after_change": 202,
+    "programs_after_frame": 202,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 202,
+    "programs_after_change": 202,
+    "programs_after_frame": 202,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 202,
+    "programs_after_change": 200,
+    "programs_after_frame": 270,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 59,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < potholes < Scene"
+      ],
+      "object_count": 40
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene",
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Parked cars glass < Parked cars < Scene",
+       "Signal poles < Group < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 270,
+    "programs_after_change": 270,
+    "programs_after_frame": 272,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene",
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "quality low",
+    "programs_before": 272,
+    "programs_after_change": 244,
+    "programs_after_frame": 317,
+    "linked": [
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "headlight-beams < Group < Group < car-sedan"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1",
+      "excused": null,
+      "programs": 68,
+      "materials": [
+       "LineBasicMaterial [line]",
+       "MeshBasicMaterial [instanced]",
+       "MeshBasicMaterial [mesh]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]",
+       "ShaderMaterial [instanced]",
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-bus_2 < Scene"
+      ],
+      "object_count": 47
+     },
+     {
+      "pass": "scene:canvas",
+      "reason": "numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic bicycle-contact-shadow < Scene",
+       "moving traffic touring-plate < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 317,
+    "programs_after_change": 317,
+    "programs_after_frame": 317,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 317,
+  "page_errors": [],
+  "second_frame": [
+   {
+    "pass": "scene:reflection > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars shadow < Parked cars < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   }
+  ]
+ },
+ {
+  "quality": "high",
+  "weather": "fog",
+  "time": null,
+  "multi_draw": true,
+  "programs": 89,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 89,
+    "after": 89,
+    "ok": true,
+    "ms": 139,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 180,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 22,
+    "materials": [
+     "MeshBasicMaterial [instanced]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < potholes < Scene",
+     "Park lawns < Parks and water < Scene",
+     "Park paths < Parks and water < Scene",
+     "Parked tire contact < Parked cars < Scene",
+     "Sea < Surroundings < Scene",
+     "Static batch < Group < Scene"
+    ],
+    "object_count": 15
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [instanced]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "headlight-beams < Group < Group < car-sedan",
+     "moving traffic brake glows < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 40,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Flags < Flags < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < bus-stops < Scene",
+     "Mesh < traffic-calming < Scene",
+     "Overhead wires < Street furniture < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars paint < Parked cars < Scene",
+     "Pedestrian walk signals < Group < Scene"
+    ],
+    "object_count": 28
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshPhysicalMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic trim-and-interior < Scene",
+     "moving traffic windows < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:reflection > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 11413,
+   "controls_ready_ms": 3831,
+   "phases_ms": {
+    "page": 602,
+    "status": 7,
+    "map_load": 10,
+    "map_setup": 24,
+    "graphics": 212,
+    "scenery": 2318,
+    "simulation": 459,
+    "shaders": 140,
+    "controls": 59,
+    "frame_wait": 268,
+    "frame_update": 60,
+    "frame_render": 7246,
+    "frame_ui": 8
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 89,
+   "programs_after_draw": 180,
+   "buffers": {
+    "calls": 1022,
+    "upload_bytes": 140462372,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 98.5
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "fog",
+   "hour": 15.5
+  },
+  "wall_s": 63.4,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 187,
+    "programs_after_change": 187,
+    "programs_after_frame": 187,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 187,
+    "programs_after_change": 187,
+    "programs_after_frame": 187,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 187,
+    "programs_after_change": 187,
+    "programs_after_frame": 249,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 58,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < potholes < Scene"
+      ],
+      "object_count": 39
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene",
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 249,
+    "programs_after_change": 249,
+    "programs_after_frame": 251,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene",
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 251,
+    "programs_after_change": 251,
+    "programs_after_frame": 262,
+    "linked": [
+     {
+      "pass": "quad:GTAO",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO copy",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO copy [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO denoise",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO denoise [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Parked cars glass < Parked cars < Scene",
+       "Signal poles < Group < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 262,
+    "programs_after_change": 262,
+    "programs_after_frame": 262,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 262,
+  "page_errors": [],
+  "second_frame": [
+   {
+    "pass": "scene:reflection > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars shadow < Parked cars < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   }
+  ]
+ },
+ {
+  "quality": "high",
+  "weather": "snow",
+  "time": null,
+  "multi_draw": true,
+  "programs": 91,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 91,
+    "after": 91,
+    "ok": true,
+    "ms": 129,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 189,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 4,
+    "materials": [
+     "MeshStandardMaterial [mesh]",
+     "PointsMaterial [points]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < black-ice < Scene",
+     "headlight-beams < Group < Group < car-sedan",
+     "snow < Scene"
+    ],
+    "object_count": 3
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 68,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Chimney smoke < Chimney smoke < Scene",
+     "Crossing treads < Group < Scene",
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Flags < Flags < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < Surroundings < Scene"
+    ],
+    "object_count": 47
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 11,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Snowbank cell < snowbanks < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene"
+    ],
+    "object_count": 11
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 13954,
+   "controls_ready_ms": 4763,
+   "phases_ms": {
+    "page": 649,
+    "status": 5,
+    "map_load": 10,
+    "map_setup": 19,
+    "graphics": 175,
+    "scenery": 2649,
+    "simulation": 1064,
+    "shaders": 130,
+    "controls": 62,
+    "frame_wait": 253,
+    "frame_update": 38,
+    "frame_render": 8894,
+    "frame_ui": 6
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 91,
+   "programs_after_draw": 189,
+   "buffers": {
+    "calls": 1038,
+    "upload_bytes": 168853580,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 264.3
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "snow",
+   "hour": 15.5
+  },
+  "wall_s": 71.7,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 196,
+    "programs_after_change": 196,
+    "programs_after_frame": 197,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "PointsMaterial [points]"
+      ],
+      "objects": [
+       "exhaust-vapour < ego-world-effects < car-sedan < Scene"
+      ],
+      "object_count": 1
+     }
+    ]
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 197,
+    "programs_after_change": 197,
+    "programs_after_frame": 197,
+    "linked": []
+   },
+   {
+    "change": "weather dry",
+    "programs_before": 197,
+    "programs_after_change": 196,
+    "programs_after_frame": 259,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "never compiled",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic frame < Scene",
+       "moving traffic rear-lamps < Scene"
+      ],
+      "object_count": 2
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 59,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "MeshPhysicalMaterial [batched]",
+       "MeshPhysicalMaterial [mesh]",
+       "MeshStandardMaterial [batched]",
+       "MeshStandardMaterial [instanced]",
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Birds < Birds < Scene",
+       "Expansion joints < Bridges < Scene",
+       "Fallen leaves < Under the trees < Scene",
+       "Flags < Flags < Scene",
+       "Garden walks < Group < Scene",
+       "Mesh < Group < Scene",
+       "Mesh < Scene",
+       "Mesh < Surroundings < Scene",
+       "Mesh < bus-stops < Scene",
+       "Mesh < potholes < Scene"
+      ],
+      "object_count": 40
+     },
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; toneMapping: 4 -> 0; batching: 0 -> 1",
+      "excused": "multi-draw traffic batches the first frame builds",
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [batched]",
+       "MeshStandardMaterial [batched]"
+      ],
+      "objects": [
+       "moving traffic touring-plate < Scene",
+       "moving traffic wheels < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 259,
+    "programs_after_change": 259,
+    "programs_after_frame": 261,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "MeshBasicMaterial [instanced]",
+       "ShaderMaterial [instanced]"
+      ],
+      "objects": [
+       "Mesh < Group < Group < Scene",
+       "lamp-halos < Group < Group < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 261,
+    "programs_after_change": 261,
+    "programs_after_frame": 272,
+    "linked": [
+     {
+      "pass": "quad:GTAO",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO copy",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO copy [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO denoise",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO denoise [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Signal poles < Group < Scene",
+       "Snowbank cell < snowbanks < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 272,
+    "programs_after_change": 272,
+    "programs_after_frame": 272,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 272,
+  "page_errors": [],
+  "second_frame": [
+   {
+    "pass": "scene:hdr > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Snowbank cell < snowbanks < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   }
+  ]
+ },
+ {
+  "quality": "high",
+  "weather": "dry",
+  "time": "night",
+  "multi_draw": true,
+  "programs": 88,
+  "precompile": [
+   {
+    "before": 4,
+    "sync_after": 88,
+    "after": 88,
+    "ok": true,
+    "ms": 158,
+    "parallel": false
+   }
+  ],
+  "parallel": false,
+  "after_first_draw": 181,
+  "missed": [
+   {
+    "pass": "quad:Bloom blur 0",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 0 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 1",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 1 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 2",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 2 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 3",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 3 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom blur 4",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom blur 4 [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom bright pass",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom bright pass [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Bloom composite",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Bloom composite [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:Display grade",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "Display grade [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA blend",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA blend [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA edges",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA edges [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "quad:SMAA weights",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "SMAA weights [mesh]"
+    ],
+    "objects": [
+     "Mesh"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 1,
+    "materials": [
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "headlight-beams < Group < Group < car-sedan"
+    ],
+    "object_count": 1
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "never compiled",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic frame < Scene",
+     "moving traffic rear-lamps < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+    "excused": null,
+    "programs": 67,
+    "materials": [
+     "LineBasicMaterial [line]",
+     "MeshBasicMaterial [instanced]",
+     "MeshBasicMaterial [mesh]",
+     "MeshPhysicalMaterial [batched]",
+     "MeshPhysicalMaterial [mesh]",
+     "MeshStandardMaterial [batched]",
+     "MeshStandardMaterial [instanced]",
+     "MeshStandardMaterial [mesh]",
+     "ShaderMaterial [instanced]",
+     "ShaderMaterial [mesh]"
+    ],
+    "objects": [
+     "Birds < Birds < Scene",
+     "Expansion joints < Bridges < Scene",
+     "Fallen leaves < Under the trees < Scene",
+     "Flags < Flags < Scene",
+     "Garden walks < Group < Scene",
+     "Mesh < Group < Group < Scene",
+     "Mesh < Group < Scene",
+     "Mesh < Scene",
+     "Mesh < Surroundings < Scene",
+     "Mesh < bus-bus_2 < Scene"
+    ],
+    "object_count": 46
+   },
+   {
+    "pass": "scene:hdr",
+    "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0; batching: 0 -> 1",
+    "excused": "multi-draw traffic batches the first frame builds",
+    "programs": 2,
+    "materials": [
+     "MeshBasicMaterial [batched]",
+     "MeshStandardMaterial [batched]"
+    ],
+    "objects": [
+     "moving traffic bicycle-contact-shadow < Scene",
+     "moving traffic touring-plate < Scene"
+    ],
+    "object_count": 2
+   },
+   {
+    "pass": "scene:hdr > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 10,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Sign faces < Group < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street hardware shadows < Group < Scene",
+     "Street trees conifer < Street trees < Scene",
+     "Street trees core < Street trees < Scene",
+     "Street trees crown < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 10
+   }
+  ],
+  "timing": {
+   "first_frame_ms": 16276,
+   "controls_ready_ms": 4852,
+   "phases_ms": {
+    "page": 542,
+    "status": 6,
+    "map_load": 11,
+    "map_setup": 23,
+    "graphics": 198,
+    "scenery": 3151,
+    "simulation": 705,
+    "shaders": 159,
+    "controls": 57,
+    "frame_wait": 269,
+    "frame_update": 105,
+    "frame_render": 11042,
+    "frame_ui": 8
+   },
+   "frame_source": "manual",
+   "backgrounded": false,
+   "paused": false,
+   "precompile_completed": true,
+   "programs_before_draw": 88,
+   "programs_after_draw": 181,
+   "buffers": {
+    "calls": 983,
+    "upload_bytes": 140367232,
+    "allocation_only_bytes": 0,
+    "cpu_ms": 213.4
+   },
+   "width": 1440,
+   "height": 900,
+   "quality": {
+    "quality": "high",
+    "pixel_ratio": 1,
+    "resolution_scale": 1,
+    "post": true,
+    "ambient_occlusion": false,
+    "samples": 4,
+    "reflection": true,
+    "reflection_scale": 0.25,
+    "shadow_map": 2048,
+    "cascades": 3,
+    "multi_draw": true,
+    "detail_scale": 1
+   },
+   "camera": "chase",
+   "weather": "dry",
+   "hour": 22.5
+  },
+  "wall_s": 70.1,
+  "changes": [
+   {
+    "change": "camera hood",
+    "programs_before": 188,
+    "programs_after_change": 188,
+    "programs_after_frame": 188,
+    "linked": []
+   },
+   {
+    "change": "camera chase",
+    "programs_before": 188,
+    "programs_after_change": 188,
+    "programs_after_frame": 188,
+    "linked": []
+   },
+   {
+    "change": "weather rain",
+    "programs_before": 188,
+    "programs_after_change": 188,
+    "programs_after_frame": 191,
+    "linked": [
+     {
+      "pass": "scene:hdr",
+      "reason": "outputColorSpace: srgb -> srgb-linear; numSpotLights: 0 -> 2; numSpotLightShadows: 0 -> 1; toneMapping: 4 -> 0",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "MeshStandardMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < puddles < Scene"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "time night",
+    "programs_before": 191,
+    "programs_after_change": 191,
+    "programs_after_frame": 191,
+    "linked": []
+   },
+   {
+    "change": "quality ultra",
+    "programs_before": 191,
+    "programs_after_change": 191,
+    "programs_after_frame": 202,
+    "linked": [
+     {
+      "pass": "quad:GTAO",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO blend",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO blend [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO copy",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO copy [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "quad:GTAO denoise",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 1,
+      "materials": [
+       "GTAO denoise [mesh]"
+      ],
+      "objects": [
+       "Mesh"
+      ],
+      "object_count": 1
+     },
+     {
+      "pass": "scene:prepass+override",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 7,
+      "materials": [
+       "MeshBasicMaterial for MeshPhysicalMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [batched]",
+       "MeshBasicMaterial for MeshStandardMaterial [instanced]",
+       "MeshBasicMaterial for MeshStandardMaterial [mesh]",
+       "MeshBasicMaterial for ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "Mesh < Scene",
+       "Parked cars glass < Parked cars < Scene",
+       "Signal poles < Group < Scene",
+       "Street trees core < Street trees < Scene",
+       "Surrounding buildings < Surroundings < Scene",
+       "driver < Group < car-sedan < Scene",
+       "geese_adults < Scene"
+      ],
+      "object_count": 7
+     },
+     {
+      "pass": "scene:reflection",
+      "reason": "never compiled",
+      "excused": null,
+      "programs": 2,
+      "materials": [
+       "ShaderMaterial [mesh]"
+      ],
+      "objects": [
+       "rain < Scene",
+       "rain-splashes < Scene"
+      ],
+      "object_count": 2
+     }
+    ]
+   },
+   {
+    "change": "frame after",
+    "programs_before": 202,
+    "programs_after_change": 202,
+    "programs_after_frame": 202,
+    "linked": []
+   }
+  ],
+  "programs_at_end": 202,
+  "page_errors": [],
+  "second_frame": [
+   {
+    "pass": "scene:hdr > shadow",
+    "reason": "never compiled",
+    "excused": null,
+    "programs": 7,
+    "materials": [
+     "MeshDepthMaterial for MeshStandardMaterial [batched]",
+     "MeshDepthMaterial for MeshStandardMaterial [instanced]",
+     "MeshDepthMaterial for MeshStandardMaterial [mesh]"
+    ],
+    "objects": [
+     "Mesh < bus-stops < Scene",
+     "Park benches and bins < Parks and water < Scene",
+     "Parked cars shadow < Parked cars < Scene",
+     "Street furniture < Street furniture < Scene",
+     "Street trees core < Street trees < Scene",
+     "driver < Group < car-sedan < Scene",
+     "geese_adults < Scene"
+    ],
+    "object_count": 7
+   }
+  ]
+ }
+]
