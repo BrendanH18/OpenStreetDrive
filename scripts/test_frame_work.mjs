@@ -118,7 +118,7 @@ test("a trace restores the context and Three's prototypes exactly, even when the
   const own = Object.keys(gl);
   const add = THREE.Object3D.prototype.add;
   const remove = THREE.Object3D.prototype.remove;
-  const addGeometry = THREE.BatchedMesh.prototype.addGeometry;
+  const setGeometryAt = THREE.BatchedMesh.prototype.setGeometryAt;
   const renderer = fakeRenderer(gl);
   const original = gl.bufferData;
   const trace = new work.FrameWork(renderer).attach();
@@ -128,7 +128,7 @@ test("a trace restores the context and Three's prototypes exactly, even when the
   same(gl.bufferData, original);
   same(THREE.Object3D.prototype.add, add);
   same(THREE.Object3D.prototype.remove, remove);
-  same(THREE.BatchedMesh.prototype.addGeometry, addGeometry);
+  same(THREE.BatchedMesh.prototype.setGeometryAt, setGeometryAt);
   assert.deepEqual(Object.keys(gl), own);
   assert.equal(Object.getOwnPropertyDescriptor(THREE.Object3D.prototype, "add").enumerable, false);
   // A prototype method stays on the prototype: none is left behind on the context.
@@ -151,6 +151,21 @@ test("a trace restores the context and Three's prototypes exactly, even when the
   assert.equal(first.attached, false);
   second.detach();
   same(THREE.Object3D.prototype.add, add);
+});
+
+test("a geometry added to a batch counts once", () => {
+  const trace = new work.FrameWork(fakeRenderer()).attach();
+  try {
+    const batch = new THREE.BatchedMesh(1, 24, 36, new THREE.MeshBasicMaterial());
+    batch.name = "traffic";
+    trace.startFrame();
+    batch.addGeometry(new THREE.BoxGeometry());
+    trace.startFrame();
+    assert.equal(trace.last.batch_geometries, 1);
+    assert.deepEqual(trace.last.built, { traffic: 1 });
+  } finally {
+    trace.detach();
+  }
 });
 
 test("without startFrame each record runs from one render to the next", () => {

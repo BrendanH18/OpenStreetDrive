@@ -4,7 +4,8 @@
 feature on (Rules, seed 1, 40 traffic cars), keeps a work record for every frame and ranks the
 bursts: shader programs linked after startup, large uploads, scene builds, heap jumps and slow
 frames. The simulation advances 1/12 s (five 60 Hz ticks) a frame, so a leg covers the same
-streets and actors on every run and revision. Software WebGL makes wall time slow and noisy, so it
+streets and actors on every run and revision. `--fps 60` steps one tick a frame as a 60 Hz display
+does, for limits counted in frames. Software WebGL makes wall time slow and noisy, so it
 only ranks frames relative to their neighbours.
 
 `rank` reads Drive timing exports (openstreetdrive-timing/1) from a device and tallies the
@@ -30,7 +31,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import urlencode
 
-FPS = 12  # five 60 Hz physics ticks a frame, as in graphics_drive.py
+FPS = 12  # the default: five 60 Hz physics ticks a frame, as in graphics_drive.py
 LEGS = {
     "dry": {"weather": "dry", "time": "15:30"},
     "rain": {"weather": "rain", "time": "15:30"},
@@ -102,14 +103,14 @@ RETARGET = """async (turn) => {
 # way round a closure while the car drives on, and the answer would land more frames later on a slower
 # machine: wait for it between frames, so every run drives the same streets. That wait is closed off as
 # a record of its own without a render, which is not counted as a frame.
-STEP = """async ([frames, sync]) => {
+STEP = """async ([frames, sync, fps]) => {
   const app = window.__jev, { world, view, autopilot } = app;
   const asking = () => autopilot.inFlight || autopilot.rerouting || autopilot.detourRouting;
   const gl = view.renderer.getContext(), pixel = new Uint8Array(4);
   const t0 = performance.now();
   let waited = 0;
   for (let i = 0; i < frames; i++) {
-    app.advance(1 / 12, 11.99999);
+    app.advance(1 / fps, fps - 0.00001);
     if (sync || i === frames - 1) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
     if (app.simulationError || world.paused) break;
     if (asking()) {
@@ -187,8 +188,8 @@ def drive(args):
             started = time.monotonic()
             t = 0.0
             while t < until - 1e-6:
-                count = min(args.chunk, round((until - t) * FPS))
-                result = page.evaluate(STEP, [count, not args.no_sync])
+                count = min(args.chunk or args.fps, round((until - t) * args.fps))
+                result = page.evaluate(STEP, [count, not args.no_sync, args.fps])
                 for record in result.pop("records"):
                     frames.append(record)
                 t = result["t"]
@@ -212,7 +213,7 @@ def drive(args):
                 "commit": commit(args.commit),
                 "browser": browser.version,
                 "size": [width, height],
-                "fps": FPS,
+                "fps": args.fps,
                 "minutes": args.minutes,
                 "sync_each_frame": not args.no_sync,
                 "draws": args.draws,
@@ -227,7 +228,7 @@ def drive(args):
     if args.raw:
         with gzip.open(args.out / f"{args.leg}-frames.json.gz", "wt") as raw:
             json.dump({"info": info, "frames": frames, "chunks": chunks}, raw)
-    summary = {"info": info, **analyse(frames)}
+    summary = {"info": info, **analyse(frames, args.fps)}
     if allocations:
         summary["allocations"] = allocations
     (args.out / f"{args.leg}.json").write_text(json.dumps(summary, indent=1) + "\n")
@@ -305,13 +306,13 @@ def minute_rate(count, seconds):
     return round(count / (seconds / 60), 2) if seconds > 0 else None
 
 
-def analyse(frames):
+def analyse(frames, fps=FPS):
     """Bursts in a drive's per-frame records, by cause, with their times and owners."""
     # (records without a render span the script's pauses between chunks: not frames)
     frames = [r for r in frames if r.get("t") is not None and r.get("render_ms") is not None]
     if not frames:
         return {"frames": 0}
-    seconds = len(frames) / FPS
+    seconds = len(frames) / fps
     upload = [r["buffer_bytes"] + r["texture_bytes"] for r in frames]
     spans = [r["span_ms"] for r in frames]
     neighbours = rolling_median(spans)
@@ -505,7 +506,8 @@ def main():
     run.add_argument("--quality", choices=("low", "high", "ultra"), default="high")
     run.add_argument("--minutes", type=float, default=10)
     run.add_argument("--size", type=parse_size, default=(480, 270))
-    run.add_argument("--chunk", type=int, default=12, help="frames per page call")
+    run.add_argument("--fps", type=int, choices=(12, 60), default=FPS, help="frames a simulated second")
+    run.add_argument("--chunk", type=int, help="frames per page call (default: one simulated second)")
     run.add_argument("--retarget-m", type=float, default=250)
     run.add_argument("--no-sync", action="store_true", help="read a pixel once a chunk, not every frame")
     run.add_argument("--draws", choices=("skip", "real"), default="skip", help="rasterize or skip the draws")

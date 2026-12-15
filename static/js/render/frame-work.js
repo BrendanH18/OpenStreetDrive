@@ -228,9 +228,10 @@ export class FrameWork {
             return call.apply(this, objects);
           },
     );
+    // (addGeometry sets the shape it adds through setGeometryAt, so this counts each one once)
     const undoBatch = wrapMethods(
       BatchedMesh.prototype,
-      ["addGeometry", "setGeometryAt"],
+      ["setGeometryAt"],
       (call) =>
         function (...args) {
           totals.batch_geometries++;
