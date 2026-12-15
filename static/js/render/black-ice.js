@@ -136,7 +136,11 @@ export const view = {
   mount: {
     order: 11,
     run({ scene, world }) {
-      return world.ice?.enabled ? new IceView(scene) : null;
+      if (!world.ice?.enabled) return null;
+      // (the patches the drive starts with are built now, so the startup precompile covers them)
+      const ice = new IceView(scene);
+      ice.sync(world);
+      return ice;
     },
     frame: (ice, { world }) => ice.sync(world),
   },

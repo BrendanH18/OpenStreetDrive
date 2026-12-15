@@ -74,7 +74,8 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
   assert.equal(unnamed.name, "", "the texture itself is left unnamed");
 }
 
-// 3. A quality change precompiles the new preset's programs where they can compile in parallel.
+// 3. A quality change precompiles the new preset's programs, in parallel where the browser can and
+// otherwise by issuing the compiles at once, but not from the constructor, before the scene is lit.
 {
   globalThis.window ??= { devicePixelRatio: 1 };
   const { SceneView } = await import("../static/js/render/scene.js");
@@ -93,6 +94,7 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
   view.tuneShadows = () => {};
   view.applyCoverage = () => {};
   view.resize = () => {};
+  view.applyLook = () => {};
   view.reflection = {};
   view.post = null;
   view.precompile = () => {
@@ -100,10 +102,20 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
     return Promise.resolve(true);
   };
   assert.equal(view.setQuality("low"), "low");
+  assert.equal(compiles, 0, "the constructor's preset waits for the drive's precompile");
+  view.atmosphere = { bloom: { strength: 0, threshold: 1 } };
+  view.setQuality("low");
   assert.equal(compiles, 1);
   parallel.value = false;
   view.setQuality("low");
-  assert.equal(compiles, 1, "without the extension the programs compile on first use, as before");
+  assert.equal(compiles, 2, "without the extension the compiles are issued at once");
+  // (the app rebuilds the rain or snow at the new count first, so its programs compile with the rest)
+  let compilesAtRebuild = null;
+  view.setQuality("low", () => {
+    compilesAtRebuild = compiles;
+  });
+  assert.equal(compilesAtRebuild, 2);
+  assert.equal(compiles, 3);
 }
 
 // 4. A crew truck's arrow board (work zones and lane closures): its ten chevron lamps are one mesh, a

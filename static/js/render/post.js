@@ -54,6 +54,37 @@ export function namePassMaterials(post) {
   return post;
 }
 
+// The full-screen passes' materials as renderPasses draws them, each with whether it draws onto the
+// canvas (`screen`) rather than into a target: a program depends on which (render/precompile.js).
+// Bloom's own copy-back material is left out, as renderBloom adds the glow in the display pass.
+export function passMaterials(post) {
+  const list = [];
+  const add = (material, screen = false) => {
+    if (material) list.push({ material, screen });
+  };
+  add(post.display);
+  const bloom = post.bloom;
+  if (bloom) {
+    add(bloom.materialHighPassFilter);
+    for (const m of bloom.separableBlurMaterials ?? []) add(m);
+    add(bloom.compositeMaterial);
+  }
+  const smaa = post.smaa;
+  if (smaa) {
+    add(smaa._materialEdges);
+    add(smaa._materialWeights);
+    add(smaa._materialBlend, !!smaa.renderToScreen);
+  }
+  const ao = post.ao;
+  if (ao) {
+    add(ao.gtaoMaterial);
+    add(ao.pdMaterial);
+    add(ao.copyMaterial, !!ao.renderToScreen);
+    add(ao.blendMaterial, !!ao.renderToScreen);
+  }
+  return list;
+}
+
 // Display-referred grade. Contrast pivots around mid-grey, saturation is measured against Rec. 709
 // luma, and a half-step of blue-noise-like dither hides 8-bit banding in smooth sky gradients.
 const displayShader = {

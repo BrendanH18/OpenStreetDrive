@@ -1,0 +1,531 @@
+"""The first frames link no shader program that the startup precompile left out.
+
+Each case loads `/?drive=manual&stats=1` in a fresh page with the frame loop held, records the
+programs Three holds once startup has finished, draws the first two frames by hand and lists every
+program they linked: the pass it belongs to, the material and object that asked for it, and how its
+parameters differ from the programs that material already had. With no options it runs CHECKS and
+fails on any program EXCUSED does not explain. `--cases` lists the misses for other cases instead,
+`--changes` also what a camera, weather, time and quality change links in the frame after it, and
+`--timing N` measures startup N times per case with the frame loop free.
+"""
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+TIMEOUT_MS = 300_000
+
+# The cases CI checks: the canvas, the HDR target with its reflection and the Ultra prepass, the
+# driven car's headlamps (which add two spot lights, one with a shadow, to every lit program), snow
+# with its flakes and black ice, night, and the traffic drawn without WEBGL_multi_draw.
+CHECKS = (
+    ("low", "rain", None, True),
+    ("high", "rain", None, True),
+    ("ultra", "dry", None, True),
+    ("high", "snow", None, True),
+    ("high", "dry", "night", False),
+)
+
+# Programs the first frames may link, each with why. The first frame builds the traffic's multi-draw
+# batches (render/traffic-cars.js, MultiDrawTraffic.flush) from the cars it finds in view, with a
+# white clone per paint and a glow material per lamp colour; the batches do not exist when the
+# precompile runs, and building them earlier would build them from cars the first frame has not
+# placed yet.
+EXCUSED = (
+    (
+        "multi-draw traffic batches the first frame builds",
+        lambda item: item["object_kind"] == "batched" and item["object"].startswith("moving traffic "),
+    ),
+)
+
+# Patch SceneView.precompile before boot reaches it: what the scene held and how many programs
+# existed when it ran. Module instances are shared by URL, so the app uses the patched prototype.
+HOOK_PRECOMPILE = """async () => {
+  const { SceneView } = await import('/js/render/scene.js');
+  const proto = SceneView.prototype;
+  if (proto.__probed) return;
+  proto.__probed = true;
+  const original = proto.precompile;
+  window.__probe = { precompile: [] };
+  proto.precompile = function (...args) {
+    const r = this.renderer;
+    const materials = new Set();
+    this.scene.traverse((o) => { for (const m of [o.material].flat()) if (m) materials.add(m); });
+    const record = { before: r.info.programs.length, materials, start: performance.now(),
+      parallel: !!r.extensions.has('KHR_parallel_shader_compile') };
+    window.__probe.precompile.push(record);
+    const result = original.apply(this, args);
+    record.sync_after = r.info.programs.length;
+    Promise.resolve(result).then((ok) => {
+      record.ok = ok;
+      record.ms = Math.round(performance.now() - record.start);
+      record.after = r.info.programs.length;
+    });
+    return result;
+  };
+}"""
+
+PARAMS = (
+    "precision outputColorSpace envMapMode envMapPMREM envMapMaxLod envMapSize mapUv alphaMapUv lightMapUv "
+    "aoMapUv bumpMapUv normalMapUv displacementMapUv emissiveMapUv metalnessMapUv roughnessMapUv "
+    "anisotropyMapUv clearcoatMapUv clearcoatNormalMapUv clearcoatRoughnessMapUv diffuseRoughnessMapUv "
+    "iridescenceMapUv iridescenceThicknessMapUv sheenColorMapUv sheenRoughnessMapUv specularMapUv "
+    "specularColorMapUv specularIntensityMapUv transmissionMapUv thicknessMapUv combine fogExp2 "
+    "sizeAttenuation morphTargetsCount numSunLights numDirLights numPointLights numSpotLights "
+    "numSpotLightMaps numHemiLights numRectAreaLights numSunLightShadows numDirLightShadows "
+    "numPointLightShadows numSpotLightShadows numSpotLightShadowsWithMaps numLightProbes "
+    "numLightProbeGrids shadowMapType toneMapping numClippingPlanes numClipIntersection depthPacking"
+).split()
+FLAGS_A = (
+    "instancing instancingColor instancingMorph matcap envMap normalMapObjectSpace normalMapTangentSpace "
+    "clearcoat iridescence alphaTest vertexColors vertexAlphas vertexUv1s vertexUv2s vertexUv3s "
+    "vertexTangents anisotropy alphaHash batching dispersion batchingColor gradientMap packedNormalMap "
+    "vertexNormals retroreflection diffuseRoughness"
+).split()
+FLAGS_B = (
+    "fog useFog flatShading logarithmicDepthBuffer reversedDepthBuffer skinning morphTargets morphNormals "
+    "morphColors premultipliedAlpha shadowMapEnabled doubleSided flipSided useDepthPacking dithering "
+    "transmission sheen opaque pointsUvs decodeVideoTexture decodeVideoTextureEmissive alphaToCoverage "
+    "lightProbeGrids hasPositionAttribute"
+).split()
+
+# Held frame loop; then, once boot has finished: hooks on the renderer that attribute each program
+# the next draw links to the pass, material and object that drew it.
+ARM = """([params, flagsA, flagsB]) => {
+  const app = window.__jev, view = app.view, r = view.renderer;
+  const initial = new Set(r.info.programs);
+  const known = new Set(initial);
+  const stack = [];
+  const target = (t) => {
+    if (t === null) return 'canvas';
+    if (view.post) {
+      if (t === view.post.sceneRT) return 'hdr';
+      if (t === view.post.depthRT) return 'prepass';
+      if (t === view.post.displayRT) return 'display';
+    }
+    if (t === view.reflection?.rt) return 'reflection';
+    return 'other';
+  };
+  const render = r.render;
+  r.render = function (scene, camera) {
+    stack.push(scene === view.scene ? `scene:${target(r.getRenderTarget())}${scene.overrideMaterial ? '+override' : ''}`
+      : `quad:${scene.material?.name || scene.material?.type || scene.type}`);
+    try { return render.apply(this, arguments); } finally { stack.pop(); }
+  };
+  const shadowMap = r.shadowMap, shadowRender = shadowMap.render;
+  shadowMap.render = function () {
+    stack.push('shadow');
+    try { return shadowRender.apply(this, arguments); } finally { stack.pop(); }
+  };
+  const precompiled = window.__probe?.precompile?.at(-1)?.materials ?? new Set();
+  const keysOf = (material) => {
+    const programs = r.properties.get(material)?.programs;
+    return programs ? [...programs.values()].filter((p) => initial.has(p)).map((p) => p.cacheKey) : [];
+  };
+  // material -> the keys it held before the draw (read before any new program joins them)
+  const prior = new Map();
+  const decode = (material, key) => {
+    const tokens = key.split(',');
+    if (material.isRawShaderMaterial) return null;
+    const start = (material.isShaderMaterial ? 2 : 1) + 2 * Object.keys(material.defines ?? {}).length;
+    const out = {};
+    params.forEach((name, i) => { out[name] = tokens[start + i]; });
+    const a = Number(tokens[start + params.length]), b = Number(tokens[start + params.length + 1]);
+    flagsA.forEach((name, i) => { out[name] = (a >>> i) & 1; });
+    flagsB.forEach((name, i) => { out[name] = (b >>> i) & 1; });
+    out.rendererColorSpace = tokens[start + params.length + 2];
+    out.custom = tokens.slice(start + params.length + 3).join(',').slice(0, 80);
+    return out;
+  };
+  const differences = (material, key) => {
+    const keys = prior.get(material) ?? [];
+    if (!keys.length) return null;
+    const now = decode(material, key);
+    if (!now) return { raw: true };
+    let best = null;
+    for (const k of keys) {
+      const was = decode(material, k);
+      const diff = Object.keys(now).filter((name) => now[name] !== was[name]).map((name) => `${name}: ${was[name]} -> ${now[name]}`);
+      if (!best || diff.length < best.length) best = diff;
+    }
+    return best;
+  };
+  const path = (o) => {
+    const names = [];
+    for (let p = o; p && names.length < 4; p = p.parent) names.push(p.name || p.type);
+    return names.join(' < ');
+  };
+  const found = [];
+  const direct = r.renderBufferDirect;
+  r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    if (material && !prior.has(material)) prior.set(material, keysOf(material));
+    const n = r.info.programs.length;
+    const result = direct.apply(this, arguments);
+    if (r.info.programs.length !== n) {
+      for (const program of r.info.programs) {
+        if (known.has(program)) continue;
+        known.add(program);
+        found.push({
+          pass: stack.join(' > ') || 'outside render',
+          program: program.name,
+          material: material?.name || material?.type,
+          material_type: material?.type,
+          owner_material: material && object && material !== object.material
+            ? [object.material].flat().map((m) => m?.name || m?.type).join('|') : null,
+          object: path(object),
+          object_kind: object?.isBatchedMesh ? 'batched' : object?.isInstancedMesh ? 'instanced'
+            : object?.isPoints ? 'points' : object?.isLine ? 'line' : object?.isSprite ? 'sprite' : 'mesh',
+          in_scene_at_precompile: precompiled.has(material),
+          had_programs: (prior.get(material) ?? []).length,
+          differs: differences(material, program.cacheKey),
+        });
+      }
+    }
+    return result;
+  };
+  window.__probe.found = found;
+  window.__probe.sync = () => { for (const p of r.info.programs) known.add(p); };
+  const pre = window.__probe.precompile ?? [];
+  return { programs: r.info.programs.length,
+    precompile: pre.map(({ before, sync_after, after, ok, ms, parallel }) => ({ before, sync_after, after, ok, ms, parallel })),
+    quality: view.quality, weather: app.world.weather, multi_draw: !!view.multiDraw,
+    parallel: !!r.extensions.has('KHR_parallel_shader_compile') };
+}"""
+
+FIRST_DRAW = """() => {
+  window.__jev.advance(0);
+  const view = window.__jev.view;
+  const timing = view.frameStats?.startup?.timing ?? null;
+  return { programs: view.renderer.info.programs.length, found: window.__probe.found, timing,
+    gl_error: view.renderer.getContext().getError() };
+}"""
+
+# Further frames after a change (quality, weather, time or camera), each listed the same way.
+NEXT_DRAW = """([script, seconds]) => {
+  const r = window.__jev.view.renderer;
+  const before = r.info.programs.length;
+  (0, eval)(script)();
+  const changed = r.info.programs.length;
+  window.__probe.sync();
+  const found = window.__probe.found.length;
+  window.__jev.advance(seconds);
+  return { programs_before: before, programs_after_change: changed, programs_after_frame: r.info.programs.length,
+    linked: window.__probe.found.slice(found) };
+}"""
+
+
+def hide_multi_draw(page):
+    page.add_init_script("""{
+      const proto = WebGL2RenderingContext.prototype;
+      const extension = proto.getExtension;
+      proto.getExtension = function(name) {
+        if (name.toLowerCase() === "webgl_multi_draw") return null;
+        return extension.call(this, name);
+      };
+    }""")
+
+
+# A change made the way the app's own controls make it, then the frames that follow.
+def select(name, value):
+    return f"""() => {{
+  const el = window.__jev.hud.el.{name};
+  el.value = {json.dumps(value)};
+  el.dispatchEvent(new Event('change'));
+}}"""
+
+
+def camera(mode):
+    return f"() => {{ window.__jev.view.setCamera({json.dumps(mode)}); }}"
+
+
+def change_steps(quality, weather):
+    other_weather = "dry" if weather != "dry" else "rain"
+    other_quality = {"low": "high", "high": "ultra", "ultra": "low"}[quality]
+    return [
+        ("camera hood", camera("hood")),
+        ("camera chase", camera("chase")),
+        (f"weather {other_weather}", select("weather", other_weather)),
+        ("time night", select("time", "night")),
+        (f"quality {other_quality}", select("quality", other_quality)),
+        ("frame after", "() => {}"),
+    ]
+
+
+def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, manual=True):
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("window.requestAnimationFrame = () => 0;" if manual else FIRST_FRAME_COMPLETE)
+    if not multi_draw:
+        hide_multi_draw(page)
+    query = f"drive=manual&stats=1&seed=1&quality={quality}&weather={weather}"
+    if time_of_day:
+        query += f"&time={time_of_day}"
+    page.goto(f"{url.rstrip('/')}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+    return page, errors
+
+
+def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, changes=False):
+    started = time.monotonic()
+    page, errors = open_case(browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day)
+    try:
+        page.evaluate(HOOK_PRECOMPILE)
+        page.wait_for_function("!!window.__jev?.advance", polling=250, timeout=TIMEOUT_MS)
+        armed = page.evaluate(ARM, [PARAMS, FLAGS_A, FLAGS_B])
+        first = page.evaluate(FIRST_DRAW)
+        second = page.evaluate(NEXT_DRAW, ["() => {}", 0.02])
+        record = {
+            "quality": quality,
+            "weather": weather,
+            "time": time_of_day,
+            "multi_draw": multi_draw,
+            **armed,
+            "after_first_draw": first["programs"],
+            "missed": first["found"],
+            "second_frame": second["linked"],
+            "timing": first["timing"],
+            "gl_error": first["gl_error"],
+            "wall_s": round(time.monotonic() - started, 1),
+        }
+        if changes:
+            record["changes"] = []
+            for label, script in change_steps(quality, weather):
+                record["changes"].append({"change": label, **page.evaluate(NEXT_DRAW, [script, 0.02])})
+        record["programs_at_end"] = page.evaluate("window.__jev.view.renderer.info.programs.length")
+        record["page_errors"] = errors[:10]
+        return record
+    finally:
+        page.close()
+
+
+# The submit of a frame can return before the GPU process has compiled its programs and drawn it, so
+# the first frame (the first callback main.js queues after publishing advance) is followed by a read
+# of one pixel, which waits for it.
+FIRST_FRAME_COMPLETE = """{
+  const raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = (callback) => {
+    if (!window.__jev?.advance || window.__firstFrame) return raf.call(window, callback);
+    window.__firstFrame = {};
+    return raf.call(window, (now) => {
+      callback(now);
+      const gl = window.__jev.view.renderer.getContext();
+      const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
+      window.__firstFrame.complete_ms = Math.round(performance.now());
+    });
+  };
+}"""
+
+
+# Startup timing only: the frame loop runs as it does for a visitor.
+def run_timing(browser, url, quality, weather, *, multi_draw=True, time_of_day=None):
+    page, errors = open_case(
+        browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day, manual=False
+    )
+    try:
+        page.wait_for_function(
+            "!!window.__jev?.view?.frameStats?.startup && window.__firstFrame?.complete_ms > 0",
+            polling=250,
+            timeout=TIMEOUT_MS,
+        )
+        startup = page.evaluate("window.__jev.view.frameStats.startup")
+        parallel = page.evaluate("window.__jev.view.renderer.extensions.has('KHR_parallel_shader_compile')")
+        return {
+            "quality": quality,
+            "weather": weather,
+            "time": time_of_day,
+            "multi_draw": multi_draw,
+            "parallel": parallel,
+            "first_frame_complete_ms": page.evaluate("window.__firstFrame.complete_ms"),
+            "timing": startup["timing"],
+            "page_errors": errors[:10],
+        }
+    finally:
+        page.close()
+
+
+def excuse(item):
+    return next((reason for reason, applies in EXCUSED if applies(item)), None)
+
+
+def reason(item):
+    if item["had_programs"]:
+        return "; ".join(item["differs"] or []) or "same parameters"
+    return "in scene, never compiled" if item["in_scene_at_precompile"] else "never compiled"
+
+
+def summarise(missed):
+    groups = {}
+    for item in missed:
+        owner = f" for {item['owner_material']}" if item["owner_material"] else ""
+        groups.setdefault((item["pass"], reason(item)), []).append(f"{item['material']}{owner} [{item['object_kind']}]")
+    return groups
+
+
+def print_groups(missed, indent="  "):
+    for (pass_, why), materials in sorted(summarise(missed).items()):
+        print(f"{indent}{len(materials):3d}  {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}")
+
+
+# The programs a frame linked as --out writes them: grouped by pass, reason and excuse, with the
+# materials that asked for them and the first ten of their objects by name.
+def grouped(items):
+    groups = {}
+    for item in items:
+        key = (item["pass"], reason(item), excuse(item))
+        group = groups.setdefault(key, {"materials": set(), "objects": set(), "programs": 0})
+        group["programs"] += 1
+        owner = f" for {item['owner_material']}" if item["owner_material"] else ""
+        group["materials"].add(f"{item['material']}{owner} [{item['object_kind']}]")
+        group["objects"].add(item["object"])
+    return [
+        {
+            "pass": pass_,
+            "reason": why,
+            "excused": excused,
+            "programs": group["programs"],
+            "materials": sorted(group["materials"]),
+            "objects": sorted(group["objects"])[:10],
+            "object_count": len(group["objects"]),
+        }
+        for (pass_, why, excused), group in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2] or ""))
+    ]
+
+
+def compact(record):
+    out = dict(record)
+    for name in ("missed", "second_frame"):
+        if name in out:
+            out[name] = grouped(out[name])
+    if "changes" in out:
+        out["changes"] = [{**step, "linked": grouped(step["linked"])} for step in out["changes"]]
+    return out
+
+
+def launch(p, chromium=None):
+    return p.chromium.launch(
+        headless=True,
+        executable_path=chromium,
+        args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
+    )
+
+
+def describe(record):
+    time_of_day = f":{record['time']}" if record["time"] else ""
+    return f"{record['quality']}:{record['weather']}{time_of_day} multi_draw={record['multi_draw']}"
+
+
+def report(record):
+    print(
+        f"== {describe(record)} parallel={record['parallel']} "
+        f"programs {record['programs']} -> {record['after_first_draw']} "
+        f"precompile {record['precompile']} wall {record['wall_s']} s",
+        flush=True,
+    )
+    print_groups(record["missed"])
+    print(f"  second frame: {len(record['second_frame'])} linked")
+    print_groups(record["second_frame"], indent="      ")
+    for step in record.get("changes", []):
+        print(
+            f"  after {step['change']}: programs {step['programs_before']} -> {step['programs_after_change']} "
+            f"on the change, {len(step['linked'])} linked in the next frame"
+        )
+        print_groups(step["linked"], indent="      ")
+    if record["page_errors"]:
+        print("  page errors:", record["page_errors"])
+
+
+# What a checked case got wrong: a program the first two frames linked that EXCUSED does not explain,
+# a precompile that failed or never ran, a page error or a GL error.
+def failures(record):
+    out = []
+    if not record["precompile"] or not all(run["ok"] for run in record["precompile"]):
+        out.append(f"the startup precompile did not finish: {record['precompile']}")
+    for frame, items in (("first", record["missed"]), ("second", record["second_frame"])):
+        unexplained = [item for item in items if not excuse(item)]
+        if unexplained:
+            out.append(f"the {frame} frame linked {len(unexplained)} program(s) the precompile left out:")
+            out += [
+                f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
+                for (pass_, why), materials in sorted(summarise(unexplained).items())
+            ]
+    if record["page_errors"]:
+        out.append(f"page errors: {record['page_errors']}")
+    if record["gl_error"]:
+        out.append(f"GL error {record['gl_error']} after the first frame")
+    return out
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--url", default="http://localhost:8322")
+    parser.add_argument("--cases", nargs="*", help="QUALITY:WEATHER[:TIME] to report on instead of the checks")
+    parser.add_argument("--no-multi-draw", action="store_true", help="with --cases: hide WEBGL_multi_draw")
+    parser.add_argument("--changes", action="store_true", help="with --cases: also list what later changes link")
+    parser.add_argument("--timing", type=int, default=0, help="with --cases: startup timing only, this many runs each")
+    parser.add_argument("--out", type=Path, help="write the records as JSON")
+    parser.add_argument("--chromium", help="a Chromium executable instead of Playwright's")
+    args = parser.parse_args(argv)
+    checking = args.cases is None
+    if checking:
+        cases = [(quality, weather, time_of_day, multi_draw) for quality, weather, time_of_day, multi_draw in CHECKS]
+    else:
+        cases = []
+        for case in args.cases:
+            quality, weather, *rest = case.split(":")
+            cases.append((quality, weather, rest[0] if rest else None, not args.no_multi_draw))
+    records, problems = [], []
+    with sync_playwright() as p:
+        browser = launch(p, args.chromium)
+        for quality, weather, time_of_day, multi_draw in cases:
+            if args.timing and not checking:
+                for run in range(args.timing):
+                    # (a fresh browser each run: no program or HTTP cache carried between runs)
+                    browser.close()
+                    browser = launch(p, args.chromium)
+                    record = run_timing(
+                        browser, args.url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day
+                    )
+                    records.append({**record, "run": run + 1})
+                    t = record["timing"]
+                    print(
+                        f"== {quality}:{weather} run {run + 1} multi_draw={multi_draw} "
+                        f"programs {t['programs_before_draw']} -> {t['programs_after_draw']} "
+                        f"shaders {t['phases_ms'].get('shaders')} ms submit {t['phases_ms'].get('frame_render')} ms "
+                        f"first frame {t['first_frame_ms']} ms, complete {record['first_frame_complete_ms']} ms, "
+                        f"precompiled {t['precompile_completed']}",
+                        flush=True,
+                    )
+                continue
+            record = run_case(
+                browser,
+                args.url,
+                quality,
+                weather,
+                multi_draw=multi_draw,
+                time_of_day=time_of_day,
+                changes=args.changes and not checking,
+            )
+            records.append(record)
+            report(record)
+            if checking:
+                problems += [f"{describe(record)}: {problem}" for problem in failures(record)]
+        browser.close()
+    if args.out:
+        args.out.write_text(json.dumps([compact(record) for record in records], indent=1, default=str) + "\n")
+    if problems:
+        print("\nShader precompile check failed:", *problems, sep="\n", file=sys.stderr)
+        return 1
+    if checking:
+        print(f"Shader precompile checks passed ({len(records)} cases).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

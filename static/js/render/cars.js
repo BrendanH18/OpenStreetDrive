@@ -1102,10 +1102,22 @@ let lightWeather = null;
 // them amber. Night exposure needs less input light for the same colour.
 const stopIntensity = (lightsOn) => 1.7 - 0.56 * lightsOn;
 
+// How strongly the headlamps burn (0 by day in the dry): what syncCarLights returns.
+export function headlampLevel(night, poorWeather = false) {
+  return Math.max(night, poorWeather ? 0.6 : 0);
+}
+
+// The driven car's spot lights take part in a frame only while lit (syncCar shows them while their
+// intensity, `lightsOn` times a beam's strength, is above zero). Every lit material's shader program
+// counts the scene's lights, so a precompile ahead of a frame shows them as that frame will.
+export function lightHeadlamps(mesh, lightsOn) {
+  for (const light of mesh?.userData.headlights ?? []) light.visible = lightsOn > 0;
+}
+
 export function syncCarLights(night, poorWeather = false, weather = null, wipers = true) {
   wipePeriod = wipers ? (WIPE_PERIOD_S[weather] ?? 0) : 0;
   lightWeather = weather;
-  const on = Math.max(night, poorWeather ? 0.6 : 0);
+  const on = headlampLevel(night, poorWeather);
   shared.head.emissiveIntensity = 0.35 + on * 7;
   shared.stop.emissiveIntensity = stopIntensity(on);
   shared.pool.opacity = on * 0.55;

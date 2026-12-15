@@ -59,7 +59,11 @@ The renderer matrix checks repeated draws and quality transitions.
 Use `--case high:rain` to rerun one case and `--record FILE` to save per-case results.
 Render cost is measured with `scripts/render_compare.sh` and
 `scripts/render_profile.py` ([rendering performance](../render-performance.md#measuring)); run both
-on Boat.
+on Boat. `scripts/test_shader_precompile_browser.py`, which CI runs, fails when the first two frames
+of a drive link a shader program the startup precompile left out
+([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)). `--cases high:rain`
+lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
+change links, and `--timing 3` times startup three times per case.
 On every pull request, CI runs the default browser suites. Use [Boat checks](#boat-checks) for
 targeted checks and the opt-in matrices.
 
