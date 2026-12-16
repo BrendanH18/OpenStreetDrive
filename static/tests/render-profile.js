@@ -208,7 +208,7 @@ export function profileDrawCalls(app = window.__jev, { top = 40, members = null 
       o.traverse((child) => {
         if (child !== o && child.name && inside.size < 2) inside.add(child.name);
       });
-      const base = `#${view.scene.children.indexOf(o)} ${o.type}`;
+      const base = `#${(view.frameScene?.roots ?? view.scene.children).indexOf(o)} ${o.type}`;
       rootNames.set(o, inside.size ? `${base}: ${[...inside].join(", ")}` : base);
     }
     return rootNames.get(o);
@@ -230,7 +230,8 @@ export function profileDrawCalls(app = window.__jev, { top = 40, members = null 
   world.paused = true;
   const autoReset = renderer.info.autoReset;
   const info = renderer.info.render;
-  let skipped = 0;
+  let skipped = 0,
+    driverDraws = 0;
   renderer.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
     const pass = passOf(camera);
     // Count what reaches the GPU: a batch whose every instance is culled submits nothing.
@@ -243,9 +244,12 @@ export function profileDrawCalls(app = window.__jev, { top = 40, members = null 
     }
     const drawn = (info.triangles ?? 0) - (triangles ?? 0);
     // (a batch's instances that survived its per-instance culling for this camera)
-    const instances = object.isInstancedMesh ? object.count : object.isBatchedMesh ? (object._multiDrawCount ?? 1) : 1;
+    const batched = object.isBatchedMesh ? (object.drawnInstances ?? object._multiDrawCount ?? 1) : 1;
+    const instances = object.isInstancedMesh ? object.count : batched;
     const entry = (passes[pass] ??= { draws: 0, instances: 0, triangles: 0 });
     const submitted = info.calls - calls;
+    // (a driver without native multi-draw issues each entry of one as a draw of its own)
+    driverDraws += object.isBatchedMesh ? Math.max(submitted, object._multiDrawCount) : submitted;
     entry.draws += submitted;
     entry.instances += instances;
     entry.triangles += drawn;
@@ -308,6 +312,7 @@ export function profileDrawCalls(app = window.__jev, { top = 40, members = null 
     cpu_ms: cpu,
     cascade_mask: frame?.cascade_mask ?? cascadeMask,
     draw_calls: total,
+    driver_draws: driverDraws,
     triangles: Object.values(passes).reduce((sum, p) => sum + p.triangles, 0),
     empty_draws: skipped,
     ...(members ? { subtree } : {}),

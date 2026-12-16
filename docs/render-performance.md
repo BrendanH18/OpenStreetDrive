@@ -439,13 +439,69 @@ over ten-minute drives found these causes in the renderer, now removed:
   A batch no car uses is hidden, and released after 1,800 frames rather than 120 (two seconds at
   60 Hz). Cars with their high beams up share one lens material, so they share a batch: each used
   to bring its own.
-- **Culling leaves little garbage.** `SceneBatch` ([`render/batching.js`](../static/js/render/batching.js))
+- **Culling leaves little garbage.** `SceneBatch` ([`render/scene-batch.js`](../static/js/render/scene-batch.js))
   keeps each instance's bounding sphere in a typed array and tests it there. Three's own loop left
-  5.5 MB a frame to collect in the dry drive, and this one leaves 0.09 MB. The draws and their order are the same; a batch that sorts,
-  an array camera and wireframes still use Three's loop.
+  5.5 MB a frame to collect in the dry drive, and this one leaves 0.09 MB. A batch that sorts,
+  an array camera and wireframes still use Three's loop. What it sends has since
+  [changed](#draws-behind-a-multi-draw-2026-12-16).
 
 The [measurements](validation/steady-frames-2026-12-14/frame-spikes/README.md) rank the causes before
 and after, and list what remains.
+
+## Draws behind a multi-draw (2026-12-16)
+
+The draw counts in this file count calls from JavaScript. A multi-draw is one call however many
+entries it holds, and Three gives it one entry per visible instance. A driver without native
+multi-draw issues every entry as a draw of its own. We expect that of Safari and of Chrome on a Mac
+(Metal) and on Windows (Direct3D), but have not traced it there. The dry Kitsilano
+frame was a few hundred calls and over 9,000 of those draws. That would explain why
+[Low was no faster than High](validation/webkit-mac-2026-12-14/README.md) on the M5 MacBook Pro.
+
+- **One entry per shape.** [`SceneBatch`](../static/js/render/scene-batch.js) sends an instanced entry
+  for each shape in view, not one for each instance. Two small patches carry it: one to Three's
+  batching shader chunk, made at load, and one to the [vendored renderer](../static/vendor/three/README.md).
+  Transparent batches keep their instance order, so an entry there covers a run of neighbours that
+  share a shape.
+- **Parts in the same place are culled together.** A parked car is an instance in ten batches, and a
+  tree's core and crown share a pose. Batches whose instances have the same poses share a `BatchSite`,
+  which tests each pose once for a camera, 64 m ground cells first. A site's sphere covers all its
+  parts, so a few more are drawn just outside the view (0.4% more triangles).
+- **One walk of the scene a frame.** Three walks every object for the world matrices, again for each
+  camera and again for each shadow map. [`FrameScene`](../static/js/render/frame-scene.js) walks once,
+  updates the matrices and lists what can be drawn. Every pass then visits about 630 objects, not 3,200.
+
+Measured in headless Chromium on Boat (SwiftShader), Kitsilano, seed 1, 40 vehicles, High, against
+`81b082d7`:
+
+| Per frame | Dry before → after | Rain before → after |
+|---|---:|---:|
+| Draws the driver may issue | 9,146 → 659 (13.9× fewer) | 10,659 → 960 (11.1× fewer) |
+| Calls from JavaScript | 240 → 240 | 377 → 377 |
+| Render script time, median | 9.1 → 7.6 ms (1.2×) | 23.2 → 16.0 ms (1.45×) |
+| Whole frame's script time, median | 19.4 → 18.0 ms (1.1×) | 38.1 → 30.8 ms (1.2×) |
+
+Script times come from 1,200 frames a side in alternating slices on a shared host, with the GPU work
+skipped, so compare the ratios and not the milliseconds. SwiftShader rasterises on the CPU and cannot
+show what fewer draws save a real driver. **The frame rate on Safari, Metal and Direct3D is not yet
+measured.** Use [Drive timing](#timing-on-the-device) for that.
+
+The picture is the same. Each revision drove the same route, and 34 stills were compared pixel by pixel at
+640 × 400: High in six mixes of weather and light, Low, Ultra, Calgary, and High without multi-draw.
+33 were identical. In one rainy Ultra night still, 2 of 256,000 pixels differed by one level of 255.
+(Ultra seeds its occlusion noise at random, so any two loads differ until that noise is fixed, as it
+was here.)
+
+`profileDrawCalls()` reports the first row as `driver_draws`.
+`scripts/test_scene_batch.mjs` checks the patches, the entries and the shared culling, and
+`scripts/test_frame_scene.mjs` checks the list and its matrices against Three's own walk. After a
+Three upgrade, the first fails if either patch no longer applies. The `/tests` renderer checks draw a
+small batch on the GPU and compare it with separate meshes.
+
+Two rules follow for new render code:
+
+- Nothing may add to the scene, remove from it, or show a hidden object while `SceneView.render` runs.
+- Nothing may move a fleet car or bicycle after `updateVehicles` has added it to its batch, until the
+  frame is drawn. `FrameScene` takes those as already placed (`posed`).
 
 ## Bicycles, road furniture and pass culling (2026-11-29)
 

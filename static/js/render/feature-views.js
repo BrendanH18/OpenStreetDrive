@@ -35,6 +35,7 @@ import { actorTime, resetActorMotion, rollWheels } from "./actor-motion.js";
 import { retireActor } from "./actor-resources.js";
 import { createPersonMesh, syncPerson } from "./people.js";
 import { FootContacts } from "./foot-contacts.js";
+import { posed } from "./frame-scene.js";
 import { TrafficCarBatches } from "./traffic-cars.js";
 import {
   createCarMesh,
@@ -500,12 +501,19 @@ export function mountActorViews(view, world, fleet) {
       }
       // Collect only after every callback succeeds, so an interrupted update leaves no pending parts.
       // (bicycles, in the fleet or kept beside it, share the batches too)
+      // Joining a batch places every part, and nothing moves them again before the frame is drawn.
+      posed.clear();
       for (const n of fleet.vehicles) {
         const { mesh, adapter } = npcMeshes.get(n.id);
         if (adapter === carView && (n.kind == null || n.kind === "car")) trafficBatches.add(mesh);
         else if (adapter === bikeView) trafficBatches.addBike(mesh);
+        else continue;
+        posed.add(mesh);
       }
-      for (const bike of bikes) trafficBatches.addBike(bike);
+      for (const bike of bikes) {
+        trafficBatches.addBike(bike);
+        posed.add(bike);
+      }
       trafficBatches.flush();
       const frame = { dt, t, lightsOn, camera: view.camera, replay };
       for (const { sync } of VIEWS.parked) sync?.(world, parkedMesh, frame);

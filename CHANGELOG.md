@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Fewer draws behind each frame](docs/render-performance.md#draws-behind-a-multi-draw-2026-12-16): the
+  graphics driver can be handed 11 to 14 times fewer draws for the same picture, and each frame walks
+  the scene once. The effect on frame rate still needs a run on a real Mac or PC.
 - A quick double tap on Rewind no longer reaches the street view behind it when the device is busy.
 - [Faster starts and steadier frames](docs/validation/steady-frames-2026-12-14/README.md): the local
   server keeps its connections open, so the app's modules load in about half the time over a slow

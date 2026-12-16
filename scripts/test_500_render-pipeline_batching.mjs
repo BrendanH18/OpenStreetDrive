@@ -73,8 +73,9 @@ assert.equal(conform(a, bare), null, "a shape without one of the batch's attribu
 assert.equal(conform(b.toNonIndexed(), withColor), null, "nor an indexed shape an unindexed batch");
 assert.equal(conform(flat, unindexed).getIndex(), null);
 
-// SceneBatch culls from cached bounds and typed arrays: the same draws, in the same order, as Three's
-// own culling, for any camera and after instances move, change shape, hide, go or join.
+// SceneBatch culls from cached bounds and typed arrays and sends one entry per shape: the same draws as
+// Three's own culling (which sends one per instance), for any camera and after instances move, change
+// shape, hide, go or join. Blended instances keep their order too.
 {
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -107,12 +108,17 @@ assert.equal(conform(flat, unindexed).getIndex(), null);
   });
   const wide = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 120),
     sun = new THREE.OrthographicCamera(-40, 40, 40, -40, 1, 200);
+  // What each entry draws, as [index start, index count, instance id] for every instance.
   const list = (mesh, camera) => {
     mesh._updateDrawParameters(camera, mesh.geometry, mesh.material);
-    const n = mesh._multiDrawCount;
-    return [mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._indirectTexture.image.data].map((a) =>
-      a.slice(0, n).join(),
-    );
+    const ids = mesh._indirectTexture.image.data;
+    const draws = [];
+    for (let entry = 0; entry < mesh._multiDrawCount; entry++) {
+      const runs = mesh._multiDrawInstances;
+      for (let k = 0; k < (runs ? runs[entry] : 1); k++)
+        draws.push([mesh._multiDrawStarts[entry], mesh._multiDrawCounts[entry], ids[runs ? ids[entry] + k : entry]]);
+    }
+    return draws.map((draw) => draw.join());
   };
   const sameDraws = (when) => {
     let partial = 0;
@@ -121,9 +127,14 @@ assert.equal(conform(flat, unindexed).getIndex(), null);
         camera.position.set(random() * 100 - 50, 5 + random() * 30, random() * 100 - 50);
         camera.lookAt(random() * 100 - 50, 0, random() * 100 - 50);
         camera.updateMatrixWorld();
-        const [three, own] = both((mesh) => list(mesh, camera));
-        assert.deepEqual(own, three, when);
-        if (pair[1]._multiDrawCount > 0 && pair[1]._multiDrawCount < 340) partial++;
+        for (const transparent of [true, false]) {
+          both((mesh) => (mesh.material.transparent = transparent));
+          const [three, own] = both((mesh) => list(mesh, camera));
+          if (!transparent) for (const draws of [three, own]) draws.sort();
+          assert.deepEqual(own, three, when);
+        }
+        assert.ok(pair[1]._multiDrawCount <= 3, "one entry per shape");
+        if (pair[1].drawnInstances > 0 && pair[1].drawnInstances < 340) partial++;
       }
     assert.equal(partial > 8, true, "the cameras see part of the batch");
   };
@@ -631,7 +642,7 @@ assert.equal(on.group.children[0].parent === on.group, true);
   light.lookAt(95, 0, -13);
   light.updateMatrixWorld();
   depth.onBeforeShadow({}, group, light, light, depth.geometry, depth.material);
-  assert.equal(depth._multiDrawCount, 1, "the lamp casts without drawing the distant sign and signal");
+  assert.equal(depth.drawnInstances, 1, "the lamp casts without drawing the distant sign and signal");
   const fallback = buildRoads(map).group;
   assert.ok(
     !fallback.getObjectByName(depth.name) &&

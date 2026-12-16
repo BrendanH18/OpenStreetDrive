@@ -15,7 +15,7 @@ import { lampPoolTexture } from "./textures.js";
 import { skipInMirror } from "./reflection.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { LAMP_COLOR, LAMP_SLOTS, nightLights } from "./night-lights.js";
-import { BatchBuilder, multiDrawAvailable, shadowGeometry } from "./batching.js";
+import { BatchBuilder, multiDrawAvailable, shadowGeometry, shareSites } from "./batching.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const REAL_LIGHTS = 6;
@@ -123,6 +123,7 @@ export function buildStreetLights(map, group, shadows = null) {
       shadows?.add(d.shadow, transform);
     }
     parts.forEach(([, , , parent], k) => parent.add(builders[k].build()));
+    shareSites(builders.map((builder) => builder.batch));
     for (const d of Object.values(designs)) for (const g of Object.values(d)) g.dispose();
   }
   for (const tall of multiDrawAvailable() ? [] : [true, false]) {

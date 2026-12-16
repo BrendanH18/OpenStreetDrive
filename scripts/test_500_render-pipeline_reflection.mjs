@@ -139,7 +139,7 @@ const geometry = batch.addGeometry(box);
 for (const item of [near, edge, far]) batch.setMatrixAt(batch.addInstance(geometry), item.matrixWorld);
 const drawCount = (view) => {
   batch.onBeforeRender(renderer, scene, view, batch.geometry, batch.material);
-  return batch._multiDrawCount;
+  return batch.drawnInstances;
 };
 let mirrorCount;
 inspect = (view) => {
@@ -154,7 +154,7 @@ assert.equal(mirrorCount, 3, "a batched skyline also keeps its own haze");
 batch.material.fog = true;
 assert.equal(drawCount(camera), 3, "the main view has the complete batch");
 batch.onBeforeShadow(renderer, scene, mirror.mirror, camera, batch.geometry, batch.material);
-assert.equal(batch._multiDrawCount, 3, "light culling is independent of the mirror");
+assert.equal(batch.drawnInstances, 3, "light culling is independent of the mirror");
 assert.equal(target === outer, true, "the caller's render target is restored");
 assert.equal(reflection.texture.value === mirror.rt.texture, true);
 assert.equal(reflection.strength.value, 1);

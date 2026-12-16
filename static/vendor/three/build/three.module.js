@@ -2302,17 +2302,18 @@ function WebGLBufferRenderer( gl, extensions, info ) {
 
 	}
 
-	function renderMultiDraw( starts, counts, drawCount ) {
+	function renderMultiDraw( starts, counts, drawCount, instances = null ) {
 
 		if ( drawCount === 0 ) return;
 
 		const extension = extensions.get( 'WEBGL_multi_draw' );
-		extension.multiDrawArraysWEBGL( mode, starts, 0, counts, 0, drawCount );
+		if ( instances === null ) extension.multiDrawArraysWEBGL( mode, starts, 0, counts, 0, drawCount );
+		else extension.multiDrawArraysInstancedWEBGL( mode, starts, 0, counts, 0, instances, 0, drawCount );
 
 		let elementCount = 0;
 		for ( let i = 0; i < drawCount; i ++ ) {
 
-			elementCount += counts[ i ];
+			elementCount += instances === null ? counts[ i ] : counts[ i ] * instances[ i ];
 
 		}
 
@@ -4094,17 +4095,18 @@ function WebGLIndexedBufferRenderer( gl, extensions, info ) {
 
 	}
 
-	function renderMultiDraw( starts, counts, drawCount ) {
+	function renderMultiDraw( starts, counts, drawCount, instances = null ) {
 
 		if ( drawCount === 0 ) return;
 
 		const extension = extensions.get( 'WEBGL_multi_draw' );
-		extension.multiDrawElementsWEBGL( mode, counts, 0, type, starts, 0, drawCount );
+		if ( instances === null ) extension.multiDrawElementsWEBGL( mode, counts, 0, type, starts, 0, drawCount );
+		else extension.multiDrawElementsInstancedWEBGL( mode, counts, 0, type, starts, 0, instances, 0, drawCount );
 
 		let elementCount = 0;
 		for ( let i = 0; i < drawCount; i ++ ) {
 
-			elementCount += counts[ i ];
+			elementCount += instances === null ? counts[ i ] : counts[ i ] * instances[ i ];
 
 		}
 
@@ -17141,6 +17143,8 @@ class WebGLRenderer {
 
 			if ( object.isBatchedMesh ) {
 
+				const instances = object._multiDrawInstances ?? null;
+
 				if ( ! extensions.get( 'WEBGL_multi_draw' ) ) {
 
 					const starts = object._multiDrawStarts;
@@ -17151,13 +17155,14 @@ class WebGLRenderer {
 					for ( let i = 0; i < drawCount; i ++ ) {
 
 						uniforms.setValue( _gl, '_gl_DrawID', i );
-						renderer.render( starts[ i ] / bytesPerElement, counts[ i ] );
+						if ( instances === null ) renderer.render( starts[ i ] / bytesPerElement, counts[ i ] );
+						else renderer.renderInstances( starts[ i ] / bytesPerElement, counts[ i ], instances[ i ] );
 
 					}
 
 				} else {
 
-					renderer.renderMultiDraw( object._multiDrawStarts, object._multiDrawCounts, object._multiDrawCount );
+					renderer.renderMultiDraw( object._multiDrawStarts, object._multiDrawCounts, object._multiDrawCount, instances );
 
 				}
 
