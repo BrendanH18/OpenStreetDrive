@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A quick double tap on Rewind no longer reaches the street view behind it when the device is busy.
 - [Faster starts and steadier frames](docs/validation/steady-frames-2026-12-14/README.md): the local
   server keeps its connections open, so the app's modules load in about half the time over a slow
   link. Almost every shader compiles before the drive instead of during it, and moving traffic costs less to draw.

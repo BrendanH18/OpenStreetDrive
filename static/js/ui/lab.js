@@ -88,7 +88,14 @@ const ROAD_TEST_LABELS = { untried: "Untried", attempted: "Not yet passed", pass
 function guardReplayTap(first) {
   if (!first.detail) return; // keyboard or assistive activation
   const guard = new AbortController();
+  const moved = performance.now();
+  const limit = first.pointerType === "touch" ? DOUBLE_TAP_MS : 500;
   const repeat = (event) => {
+    // When the tap was made: a busy page may handle it long after.
+    if (event.timeStamp - moved > limit) {
+      guard.abort();
+      return;
+    }
     if (event.type !== "pointerdown" && !event.detail) return;
     if (Math.hypot(event.clientX - first.clientX, event.clientY - first.clientY) > TAP_SLOP_PX * 3) return;
     event.preventDefault();
@@ -96,7 +103,6 @@ function guardReplayTap(first) {
   };
   for (const type of ["pointerdown", "mousedown", "click", "dblclick"])
     window.addEventListener(type, repeat, { capture: true, signal: guard.signal });
-  setTimeout(() => guard.abort(), first.pointerType === "touch" ? DOUBLE_TAP_MS : 500);
 }
 
 // Challenges a published model failed (data/results.json through /api/results, lab/results.js
