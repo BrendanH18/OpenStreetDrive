@@ -102,7 +102,8 @@ for (const [from, to] of [
   b.ribbon(prepared, -1.5, 2, 0, { from, to, uv: "along", attrs: (lat, s, p) => ({ dist: [s, lat], sim: p }) });
   assert.equal(attrs(b, "dist"), attrs(b, "uv"));
   const sim = b.extra.sim.data;
-  for (let i = 0; i < sim.length; i += 3) assert.deepEqual(b.pos.slice(i, i + 3), [sim[i], sim[i + 2], -sim[i + 1]]);
+  for (let i = 0; i < sim.length; i += 3)
+    assert.deepEqual([...b.pos.slice(i, i + 3)], [sim[i], sim[i + 2], -sim[i + 1]]);
   const stations = b.extra.dist.data.filter((_, i) => i % 2 === 0);
   assert.equal(Math.min(...stations), from);
   assert.equal(Math.max(...stations), to);

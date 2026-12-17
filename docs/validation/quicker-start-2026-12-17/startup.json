@@ -1,0 +1,518 @@
+{
+ "0 ms first": {
+  "before": [
+   {
+    "menu": 8496,
+    "street": 4547,
+    "blocked": 3990,
+    "longest": 4031,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 11570,
+    "street": 3199,
+    "blocked": 2780,
+    "longest": 2830,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 12775,
+    "street": 3297,
+    "blocked": 2874,
+    "longest": 2924,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 11995,
+    "street": 3194,
+    "blocked": 2767,
+    "longest": 2814,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 13058,
+    "street": 3220,
+    "blocked": 2821,
+    "longest": 2867,
+    "requests": 450,
+    "kb": 8299
+   }
+  ],
+  "after": [
+   {
+    "menu": 261,
+    "street": 2751,
+    "blocked": 647,
+    "longest": 148,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 293,
+    "street": 2906,
+    "blocked": 710,
+    "longest": 181,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 286,
+    "street": 2883,
+    "blocked": 729,
+    "longest": 165,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 273,
+    "street": 2810,
+    "blocked": 678,
+    "longest": 158,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 255,
+    "street": 2851,
+    "blocked": 731,
+    "longest": 179,
+    "requests": 19,
+    "kb": 1990
+   }
+  ]
+ },
+ "0 ms repeat": {
+  "before": [
+   {
+    "menu": 11770,
+    "street": 3147,
+    "blocked": 2760,
+    "longest": 2810,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 11739,
+    "street": 3118,
+    "blocked": 2709,
+    "longest": 2759,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 13053,
+    "street": 3192,
+    "blocked": 2798,
+    "longest": 2845,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 12377,
+    "street": 3124,
+    "blocked": 2726,
+    "longest": 2773,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 12301,
+    "street": 3349,
+    "blocked": 2937,
+    "longest": 2982,
+    "requests": 450,
+    "kb": 432
+   }
+  ],
+  "after": [
+   {
+    "menu": 285,
+    "street": 2931,
+    "blocked": 640,
+    "longest": 145,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 256,
+    "street": 2695,
+    "blocked": 667,
+    "longest": 152,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 266,
+    "street": 2899,
+    "blocked": 680,
+    "longest": 161,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 242,
+    "street": 2728,
+    "blocked": 627,
+    "longest": 151,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 252,
+    "street": 2744,
+    "blocked": 655,
+    "longest": 155,
+    "requests": 19,
+    "kb": 23
+   }
+  ]
+ },
+ "40 ms first": {
+  "before": [
+   {
+    "menu": 15895,
+    "street": 6375,
+    "blocked": 2960,
+    "longest": 3000,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 15483,
+    "street": 6460,
+    "blocked": 3058,
+    "longest": 3103,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 16573,
+    "street": 6515,
+    "blocked": 3107,
+    "longest": 3149,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 16626,
+    "street": 6637,
+    "blocked": 3195,
+    "longest": 3239,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 15966,
+    "street": 6419,
+    "blocked": 3020,
+    "longest": 3063,
+    "requests": 450,
+    "kb": 8299
+   }
+  ],
+  "after": [
+   {
+    "menu": 368,
+    "street": 2965,
+    "blocked": 707,
+    "longest": 185,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 389,
+    "street": 3216,
+    "blocked": 845,
+    "longest": 203,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 392,
+    "street": 3211,
+    "blocked": 847,
+    "longest": 178,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 393,
+    "street": 3172,
+    "blocked": 817,
+    "longest": 176,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 379,
+    "street": 2916,
+    "blocked": 691,
+    "longest": 159,
+    "requests": 19,
+    "kb": 1990
+   }
+  ]
+ },
+ "40 ms repeat": {
+  "before": [
+   {
+    "menu": 15708,
+    "street": 6322,
+    "blocked": 3003,
+    "longest": 3044,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 16009,
+    "street": 6413,
+    "blocked": 3083,
+    "longest": 3128,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 17496,
+    "street": 6625,
+    "blocked": 3293,
+    "longest": 3330,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 16320,
+    "street": 6253,
+    "blocked": 2937,
+    "longest": 2982,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 16243,
+    "street": 6532,
+    "blocked": 3230,
+    "longest": 3276,
+    "requests": 450,
+    "kb": 432
+   }
+  ],
+  "after": [
+   {
+    "menu": 328,
+    "street": 2747,
+    "blocked": 631,
+    "longest": 154,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 349,
+    "street": 3214,
+    "blocked": 838,
+    "longest": 183,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 377,
+    "street": 3302,
+    "blocked": 909,
+    "longest": 206,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 357,
+    "street": 3244,
+    "blocked": 822,
+    "longest": 191,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 359,
+    "street": 3160,
+    "blocked": 814,
+    "longest": 172,
+    "requests": 19,
+    "kb": 23
+   }
+  ]
+ },
+ "100 ms first": {
+  "before": [
+   {
+    "menu": 21236,
+    "street": 11431,
+    "blocked": 3290,
+    "longest": 3333,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 20816,
+    "street": 11421,
+    "blocked": 3301,
+    "longest": 3342,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 21772,
+    "street": 11550,
+    "blocked": 3435,
+    "longest": 3477,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 20892,
+    "street": 11082,
+    "blocked": 2984,
+    "longest": 3031,
+    "requests": 450,
+    "kb": 8299
+   },
+   {
+    "menu": 21132,
+    "street": 11533,
+    "blocked": 3424,
+    "longest": 3458,
+    "requests": 450,
+    "kb": 8299
+   }
+  ],
+  "after": [
+   {
+    "menu": 567,
+    "street": 3189,
+    "blocked": 743,
+    "longest": 192,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 568,
+    "street": 3188,
+    "blocked": 727,
+    "longest": 170,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 572,
+    "street": 3414,
+    "blocked": 766,
+    "longest": 165,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 584,
+    "street": 3259,
+    "blocked": 716,
+    "longest": 166,
+    "requests": 19,
+    "kb": 1990
+   },
+   {
+    "menu": 554,
+    "street": 3107,
+    "blocked": 674,
+    "longest": 165,
+    "requests": 19,
+    "kb": 1990
+   }
+  ]
+ },
+ "100 ms repeat": {
+  "before": [
+   {
+    "menu": 20855,
+    "street": 11171,
+    "blocked": 3153,
+    "longest": 3195,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 20829,
+    "street": 11279,
+    "blocked": 3252,
+    "longest": 3298,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 21539,
+    "street": 11389,
+    "blocked": 3416,
+    "longest": 3450,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 21148,
+    "street": 11119,
+    "blocked": 3106,
+    "longest": 3146,
+    "requests": 450,
+    "kb": 432
+   },
+   {
+    "menu": 20961,
+    "street": 11162,
+    "blocked": 3175,
+    "longest": 3210,
+    "requests": 450,
+    "kb": 432
+   }
+  ],
+  "after": [
+   {
+    "menu": 467,
+    "street": 3209,
+    "blocked": 779,
+    "longest": 171,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 454,
+    "street": 3179,
+    "blocked": 765,
+    "longest": 182,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 465,
+    "street": 3130,
+    "blocked": 738,
+    "longest": 190,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 463,
+    "street": 3232,
+    "blocked": 834,
+    "longest": 197,
+    "requests": 19,
+    "kb": 23
+   },
+   {
+    "menu": 437,
+    "street": 2980,
+    "blocked": 685,
+    "longest": 157,
+    "requests": 19,
+    "kb": 23
+   }
+  ]
+ }
+}

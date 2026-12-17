@@ -26,10 +26,14 @@ import("./main.js")
   .then(() => stopFollowing())
   .catch(async (error) => {
     console.error(error);
+    // (the modules come as one script, so a mistake in one of them is reported against that script)
+    if (error instanceof SyntaxError) console.info("Open the page with ?modules=1 to see which file this is in.");
     stopFollowing();
     document.querySelector("#loading-meter").hidden = true;
     document.querySelector("#loading-step").hidden = true;
     loading.hidden = false;
+    // (the menu opens before the street is built: what went wrong is on the page under it)
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
     mark.hidden = true;
     document.querySelector("#hud").hidden = true;
     document.querySelector("#view").inert = true;

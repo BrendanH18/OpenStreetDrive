@@ -36,7 +36,8 @@ import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_H, PEDAL_Z, poseRider }
 import { parkedShell } from "./parked-shell.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
 import { multiDrawAvailable } from "./batching.js";
-import { buildBatchedParkedCars } from "./parked-batch.js";
+import { atOnce } from "../slices.js";
+import { batchedParkedCarSteps } from "./parked-batch.js";
 import { buildInstancedParkedCars } from "./parked-instances.js";
 import { skipInMirror } from "./reflection.js";
 import { addEgoEffects, syncEgoEffects, syncRearGlow } from "./ego-effects.js";
@@ -1294,9 +1295,12 @@ function streetCarStyle(id, styleIndex) {
   const n = STYLE_NAMES.length;
   return STYLE_NAMES[Number.isInteger(styleIndex) ? ((styleIndex % n) + n) % n : Math.floor(hash01(id, 4) * n)];
 }
-export function buildParkedCars(cars) {
-  const build = multiDrawAvailable() ? buildBatchedParkedCars : buildInstancedParkedCars;
-  const group = build(cars, parkedKit());
+export const buildParkedCars = (cars) => atOnce(parkedCarSteps(cars));
+
+// The same cars in steps (slices.js), where the browser draws them in batches.
+export function* parkedCarSteps(cars) {
+  const kit = parkedKit();
+  const group = multiDrawAvailable() ? yield* batchedParkedCarSteps(cars, kit) : buildInstancedParkedCars(cars, kit);
   addParkedContacts(group, cars, CAR);
   return group;
 }

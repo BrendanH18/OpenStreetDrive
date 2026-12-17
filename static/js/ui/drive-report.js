@@ -143,7 +143,7 @@ export class DriveReport {
       h(
         "div",
         { class: "drive-heading" },
-        h("span", { class: "label" }, "DRIVE COACH"),
+        h("span", { class: "label" }, "Drive coach"),
         h("button", { class: "text-button", onclick: () => this.showHistory() }, "History ↗"),
       ),
       h(
@@ -544,7 +544,7 @@ export class DriveReport {
         h(
           "div",
           { class: "dialog-header" },
-          h("span", { class: "label" }, "DRIVE REPORT"),
+          h("span", { class: "label" }, "Drive report"),
           fromHistory
             ? h("button", { class: "text-button", type: "button", onclick: () => this.showHistory() }, "← Your drives")
             : null,
@@ -1007,17 +1007,14 @@ export class DriveReport {
       "div",
       { class: "history-filters" },
       searchInput,
+      sortSelect,
       typeSelect,
       citySelect,
       driverSelect,
       verdictSelect,
       whenSelect,
       practiceSelect,
-      sortSelect,
-      clearFiltersBtn,
-      exportCsv,
-      exportJson,
-      clearBtn,
+      h("div", { class: "history-actions" }, clearFiltersBtn, exportCsv, exportJson, clearBtn),
     );
     const renderList = () => {
       const filtered = shownHistory();
@@ -1041,25 +1038,27 @@ export class DriveReport {
           "Challenges: ",
           h("strong", {}, verdictCountsText(verdictCounts(filtered, verdictOf))),
         ),
-        // (the qualified scores shown, oldest to newest)
-        ((trend) =>
+        // (the qualified scores shown, oldest to newest, once there are enough for a line)
+        ...((trend) =>
           trend
-            ? h(
-                "span",
-                { class: "history-sparkline", title: `Scores, oldest first: ${trend.scores.join(", ")}` },
-                svg(
-                  "svg",
-                  {
-                    viewBox: "0 0 120 28",
-                    width: 120,
-                    height: 28,
-                    role: "img",
-                    "aria-label": `Score trend, ${trendWords(trend.scores)}: ${trend.scores.join(", ")}`,
-                  },
-                  svg("polyline", { points: trend.points }),
+            ? [
+                h(
+                  "span",
+                  { class: "history-sparkline", title: `Scores, oldest first: ${trend.scores.join(", ")}` },
+                  svg(
+                    "svg",
+                    {
+                      viewBox: "0 0 120 28",
+                      width: 120,
+                      height: 28,
+                      role: "img",
+                      "aria-label": `Score trend, ${trendWords(trend.scores)}: ${trend.scores.join(", ")}`,
+                    },
+                    svg("polyline", { points: trend.points }),
+                  ),
                 ),
-              )
-            : null)(scoreTrend(filtered)),
+              ]
+            : [])(scoreTrend(filtered)),
       );
       clearBtn.disabled = !history.length;
       toolbar.hidden = !history.length;
@@ -1202,10 +1201,9 @@ export class DriveReport {
       h(
         "div",
         { class: "dialog-header" },
-        h("span", { class: "label" }, "YOUR DRIVES"),
+        h("h2", {}, "Your drives"),
         h("button", { class: "toggle", "aria-label": "Close history", onclick: () => this.dialog.close() }, "×"),
       ),
-      h("h2", {}, "Every drive, a little better."),
       capacity,
       trendEl,
       toolbar,

@@ -9,7 +9,9 @@ driving brain or the benchmark.
 ## Set up
 
 The app needs no build. Python runs through [uv](https://docs.astral.sh/uv/) with one runtime
-dependency, and the browser loads ES modules with Three.js vendored under `static/vendor/three/`.
+dependency, and the browser code is ES modules with Three.js vendored under `static/vendor/three/`.
+The server [joins the modules](docs/reference/development.md#joined-modules) as it serves a page, so
+an edit shows on the next reload.
 Biome, pinned in `package.json`, is the only npm package.
 
 ```sh

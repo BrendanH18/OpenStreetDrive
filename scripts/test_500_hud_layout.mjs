@@ -142,6 +142,13 @@ await test("compact controls toggle, restore focus and leave the saved desktop l
   find("#compact-menu").click();
   assert.equal(find("#compact-menu")["aria-expanded"], "true");
   assert.equal(focus, "compact-menu");
+  store.set({ insights: true }); // (opened from the menu, it lies over it)
+  assert.equal(store.get().tools, true);
+  find("#compact-menu").click();
+  assert.equal(store.get().insights, true);
+  find("#compact-menu").click();
+  assert.equal(store.get().tools, true);
+  assert.equal(store.get().insights, false);
   find("#compact-map").click();
   find("#skip-drive-map").click();
   assert.equal(focus, "minimap");

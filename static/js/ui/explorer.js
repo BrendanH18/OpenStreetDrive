@@ -165,22 +165,17 @@ export class Explorer {
       h(
         "div",
         { class: "dialog-header" },
-        h("span", { class: "label" }, "Explore cities"),
-        h("button", { class: "toggle", "aria-label": "Close explorer", onclick: () => this.close() }, "×"),
+        h("h2", {}, "Explore cities"),
+        h("button", { class: "chip-button", "aria-label": "Close explorer", onclick: () => this.close() }, "×"),
       ),
       h(
         "div",
         { class: "explorer-intro" },
+        h("p", { class: "muted" }, "Real Canadian streets, mapped neighbourhood by neighbourhood."),
         h(
-          "div",
-          {},
-          h("h2", {}, "Find your next drive."),
-          h("p", { class: "muted" }, "Real Canadian streets. Different neighbourhoods. New challenges."),
-        ),
-        h(
-          "div",
+          "p",
           { class: "explorer-location" },
-          h("span", { class: "label" }, "DRIVING HERE"),
+          h("span", { class: "muted" }, "Driving here: "),
           h("strong", {}, this.map.label),
         ),
       ),

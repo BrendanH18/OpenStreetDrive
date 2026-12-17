@@ -49,6 +49,59 @@ function fbm(px, py, N, period, octaves, seed) {
   return sum / norm;
 }
 
+// valueNoise over the pixels of an N-pixel tile, `across` by `down` cells. The cells and weights repeat
+// along every row and column and the corners from cell to cell, so each is worked out once; the sums
+// are valueNoise's own, so every value is too. `column` and `row` say where pixel p samples (its
+// own place unless a tile stretches its noise).
+const place = (p) => p;
+function tileValues(N, across, down, seed, column = place, row = place) {
+  const corners = new Float64Array(across * down);
+  for (let y = 0; y < down; y++) for (let x = 0; x < across; x++) corners[y * across + x] = hash(x, y, seed);
+  const axis = (cells, stride, at) => {
+    const near = new Int32Array(N),
+      far = new Int32Array(N),
+      weight = new Float64Array(N);
+    for (let p = 0; p < N; p++) {
+      const c = (at(p) / N) * cells,
+        cell = Math.floor(c),
+        f = c - cell;
+      near[p] = (((cell % cells) + cells) % cells) * stride;
+      far[p] = ((((cell + 1) % cells) + cells) % cells) * stride;
+      weight[p] = f * f * (3 - 2 * f);
+    }
+    return { near, far, weight };
+  };
+  const { near: left, far: right, weight: us } = axis(across, 1, column);
+  const { near: top, far: bottom, weight: vs } = axis(down, across, row);
+  return (px, py) => {
+    const a = corners[top[py] + left[px]],
+      b = corners[top[py] + right[px]],
+      c = corners[bottom[py] + left[px]],
+      d = corners[bottom[py] + right[px]],
+      u = us[px],
+      v = vs[py];
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+}
+
+// fbm over the pixels of a tile, from tileValues (each octave doubles the cells, which is exact).
+function tileNoise(N, period, octaves, seed, column, row) {
+  const layers = Array.from({ length: octaves }, (_, o) =>
+    tileValues(N, period * 2 ** o, period * 2 ** o, seed + o * 31, column, row),
+  );
+  let norm = 0;
+  for (let o = 0; o < octaves; o++) norm += 0.5 ** (o + 1);
+  return (px, py) => {
+    let sum = 0,
+      amp = 0.5;
+    for (let o = 0; o < octaves; o++) {
+      sum += amp * layers[o](px, py);
+      amp *= 0.5;
+    }
+    return sum / norm;
+  };
+}
+
 function canvas(size) {
   const c = document.createElement("canvas");
   c.width = c.height = size;
@@ -91,10 +144,11 @@ const once = (key, make) => {
 };
 
 export const asphaltTexture = () =>
-  once("asphalt", () =>
-    toTexture(
+  once("asphalt", () => {
+    const noise = tileNoise(512, 8, 4, 1);
+    return toTexture(
       paint(512, (x, y) => {
-        const n = fbm(x, y, 512, 8, 4, 1);
+        const n = noise(x, y);
         const grain = hash(x, y, 9);
         let v = 86 + (n - 0.5) * 24 + (grain - 0.5) * 18;
         if (grain > 0.985)
@@ -102,16 +156,18 @@ export const asphaltTexture = () =>
         else if (grain < 0.01) v -= 18; // dark pits
         return [clamp255(v), clamp255(v + 1), clamp255(v + 4)];
       }),
-    ),
-  );
+    );
+  });
 
 export const grassTexture = () =>
-  once("grass", () =>
-    toTexture(
+  once("grass", () => {
+    const patches = tileNoise(512, 6, 4, 3),
+      dryness = tileNoise(512, 3, 2, 7);
+    return toTexture(
       paint(512, (x, y) => {
-        const patch = fbm(x, y, 512, 6, 4, 3);
+        const patch = patches(x, y);
         const blade = hash(x, y, 5);
-        const dry = fbm(x, y, 512, 3, 2, 7);
+        const dry = dryness(x, y);
         const t = patch * 0.8 + blade * 0.35;
         let r = 62 + t * 34,
           g = 96 + t * 40,
@@ -123,22 +179,24 @@ export const grassTexture = () =>
         }
         return [clamp255(r), clamp255(g), clamp255(b)];
       }),
-    ),
-  );
+    );
+  });
 
 // Shaded leaf clusters and small highlights where the clipped twigs catch
 // light. Both noise scales wrap around the hedge without a visible join.
 export const hedgeTexture = () =>
-  once("hedge", () =>
-    toTexture(
+  once("hedge", () => {
+    const clumps = tileNoise(256, 9, 4, 206),
+      leaves = tileNoise(256, 48, 2, 207);
+    return toTexture(
       paint(256, (x, y) => {
-        const clump = fbm(x, y, 256, 9, 4, 206);
-        const leaf = fbm(x, y, 256, 48, 2, 207);
+        const clump = clumps(x, y);
+        const leaf = leaves(x, y);
         const v = 116 + clump * 95 + 32 * smoothstep(0.48, 0.79, leaf) + (hash(x, y, 208) - 0.5) * 26;
         return [v, v + 10, v - 15];
       }),
-    ),
-  );
+    );
+  });
 
 // One disc per boulevard tree. Bark chips lie in the open and darken
 // around the foot. Break up the edge where the grass grows back over it.
@@ -163,21 +221,23 @@ export const mulchTexture = () =>
 
 // Low-frequency variation, sampled at a large scale on grass and asphalt.
 export const macroTexture = () =>
-  once("macro", () =>
-    toTexture(
+  once("macro", () => {
+    const noise = tileNoise(256, 4, 5, 13);
+    return toTexture(
       paint(256, (x, y) => {
-        const v = fbm(x, y, 256, 4, 5, 13) * 255;
+        const v = noise(x, y) * 255;
         return [v, v, v];
       }),
       { srgb: false },
-    ),
-  );
+    );
+  });
 
 // Sidewalk concrete; u runs along the sidewalk, one tile per 1.5 m slab, with the joint at u = 0.
 export const concreteTexture = () =>
   once("concrete", () => {
+    const noise = tileNoise(256, 6, 4, 21);
     const c = paint(256, (x, y) => {
-      const n = fbm(x, y, 256, 6, 4, 21);
+      const n = noise(x, y);
       const g = hash(x, y, 4);
       const v = 176 + (n - 0.5) * 26 + (g - 0.5) * 12;
       return [clamp255(v), clamp255(v - 1), clamp255(v - 4)];
@@ -223,16 +283,17 @@ export const shingleTexture = () =>
   });
 
 export const flatRoofTexture = () =>
-  once("flatroof", () =>
-    toTexture(
+  once("flatroof", () => {
+    const noise = tileNoise(256, 5, 4, 29);
+    return toTexture(
       paint(256, (x, y) => {
-        const n = fbm(x, y, 256, 5, 4, 29);
+        const n = noise(x, y);
         const g = hash(x, y, 2);
         const v = 150 + (n - 0.5) * 40 + (g - 0.5) * 30;
         return [clamp255(v), clamp255(v), clamp255(v + 2)];
       }),
-    ),
-  );
+    );
+  });
 
 // ---- Micro-surface maps (ROADMAP R1.1) ----
 // Every surface below has a height field in meters and roughness and occlusion fields, worked out
@@ -252,18 +313,25 @@ export function normalMapData(height, width, rows, scale = 1) {
   if (!(width > 0 && rows > 0) || height?.length !== width * rows) throw new Error("normalMapData: size mismatch");
   const k = Number.isFinite(scale) ? scale : 1;
   const out = new Uint8Array(width * rows * 4);
-  const at = (x, y) => height[((y + rows) % rows) * width + ((x + width) % width)];
   for (let r = 0; r < rows; r++) {
     const y = rows - 1 - r; // upload row r is canvas row y
-    for (let x = 0; x < width; x++) {
-      const du = (at(x + 1, y) - at(x - 1, y)) * 0.5 * k;
-      const dv = (at(x, y - 1) - at(x, y + 1)) * 0.5 * k; // canvas y runs down, v runs up
-      const l = Math.hypot(du, dv, 1) || 1;
-      const i = (r * width + x) * 4;
+    const here = y * width,
+      above = ((y + rows - 1) % rows) * width,
+      below = ((y + 1) % rows) * width;
+    let i = r * width * 4;
+    for (let x = 0; x < width; x++, i += 4) {
+      const du = (height[here + (x + 1 === width ? 0 : x + 1)] - height[here + (x ? x - 1 : width - 1)]) * 0.5 * k;
+      const dv = (height[above + x] - height[below + x]) * 0.5 * k; // canvas y runs down, v runs up
+      out[i + 3] = 255;
+      if (du === 0 && dv === 0) {
+        out[i] = out[i + 1] = 128; // (level, as most of a wall is)
+        out[i + 2] = 255;
+        continue;
+      }
+      const l = Math.sqrt(du * du + dv * dv + 1) || 1;
       out[i] = Math.round((-du / l) * 127.5 + 127.5);
       out[i + 1] = Math.round((-dv / l) * 127.5 + 127.5);
       out[i + 2] = Math.round((1 / l) * 127.5 + 127.5);
-      out[i + 3] = 255;
     }
   }
   return out;
@@ -313,24 +381,25 @@ function surfaceMaps(size, meters, height, detail) {
 const ASPHALT_PX = 512,
   ASPHALT_TILE = 7;
 export const asphaltSurface = () =>
-  once("asphaltSurface", () =>
-    surfaceMaps(
+  once("asphaltSurface", () => {
+    const stones = tileNoise(ASPHALT_PX, 96, 2, 101);
+    return surfaceMaps(
       ASPHALT_PX,
       ASPHALT_TILE,
       (x, y) => {
         const g = hash(x, y, 9);
-        let h = (fbm(x, y, ASPHALT_PX, 96, 2, 101) - 0.5) * 0.004 + (g - 0.5) * 0.0018;
+        let h = (stones(x, y) - 0.5) * 0.004 + (g - 0.5) * 0.0018;
         if (g > 0.985) h += 0.003;
         else if (g < 0.01) h -= 0.0035;
         return h;
       },
       (x, y) => {
         const g = hash(x, y, 9);
-        const ao = g < 0.01 ? 0.55 : 0.92 + 0.08 * fbm(x, y, ASPHALT_PX, 96, 2, 101);
+        const ao = g < 0.01 ? 0.55 : 0.92 + 0.08 * stones(x, y);
         return [ao, g > 0.985 ? 0.72 : g < 0.01 ? 1 : 0.94 + 0.06 * g];
       },
-    ),
-  );
+    );
+  });
 
 // Crack sealing over a 48 m tile, sampled by the road shader at world scale: thin meandering bands
 // of shiny black sealant, one or two per lane width, periodic so the tile repeats seamlessly.
@@ -343,26 +412,25 @@ const CRACKS = [
 ];
 export function crackSealMask(size = 1024) {
   const out = new Uint8Array(size * size * 4);
+  for (let i = 3; i < out.length; i += 4) out[i] = 255;
   const s = size / 1024;
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      let m = 0;
-      for (const c of CRACKS) {
-        const t = c.across ? y : x,
-          q = c.across ? x : y;
-        const mid =
-          c.at * size +
-          s * c.a * Math.sin((2 * Math.PI * c.k * t) / size + c.p) +
-          s * c.a2 * Math.sin((2 * Math.PI * c.k2 * t) / size + c.p2);
+  for (const c of CRACKS)
+    for (let t = 0; t < size; t++) {
+      const mid =
+        c.at * size +
+        s * c.a * Math.sin((2 * Math.PI * c.k * t) / size + c.p) +
+        s * c.a2 * Math.sin((2 * Math.PI * c.k2 * t) / size + c.p2);
+      // the band breaks off now and then, as sealing crews only follow the open cracks
+      const open = smoothstep(0.35, 0.5, valueNoise((t / size) * 9, c.at * 7, 9, 211 + c.k));
+      // (only the pixels the band can reach, and where two cross, the stronger)
+      for (let near = Math.floor(mid - 1.6 * s); near <= Math.ceil(mid + 1.6 * s); near++) {
+        const q = ((near % size) + size) % size;
         let d = Math.abs(q - mid) % size;
         d = Math.min(d, size - d);
-        // the band breaks off now and then, as sealing crews only follow the open cracks
-        const open = smoothstep(0.35, 0.5, valueNoise((t / size) * 9, c.at * 7, 9, 211 + c.k));
-        m = Math.max(m, (1 - smoothstep(0.6 * s, 1.6 * s, d)) * open);
+        const m = Math.round((1 - smoothstep(0.6 * s, 1.6 * s, d)) * open * 255);
+        const i = ((size - 1 - (c.across ? t : q)) * size + (c.across ? q : t)) * 4;
+        if (m > out[i]) out[i] = out[i + 1] = out[i + 2] = m;
       }
-      const i = ((size - 1 - y) * size + x) * 4;
-      out[i] = out[i + 1] = out[i + 2] = Math.round(m * 255);
-      out[i + 3] = 255;
     }
   return out;
 }
@@ -371,30 +439,32 @@ export const crackSealTexture = () => once("cracks", () => dataTexture(crackSeal
 // Sidewalk concrete (256 px over one 1.5 m slab, u along the walk): a recessed tooled joint at
 // u = 0, the broom finish dragged across the walk, and a rougher, darker joint.
 export const concreteSurface = () =>
-  once("concreteSurface", () =>
-    surfaceMaps(
+  once("concreteSurface", () => {
+    const bristles = tileValues(256, 128, 6, 23);
+    return surfaceMaps(
       256,
       1.5,
       (x, y) => {
         const joint = x < 3 ? -0.006 : x === 3 || x === 255 ? -0.0025 : 0;
-        const broom = (valueNoise((x / 256) * 128, (y / 256) * 6, 128, 23, 6) - 0.5) * 0.0007;
+        const broom = (bristles(x, y) - 0.5) * 0.0007;
         return joint + broom + (hash(x, y, 4) - 0.5) * 0.0004;
       },
       (x, y) => [x < 3 ? 0.6 : x === 3 || x === 255 ? 0.85 : 1, x < 3 ? 1 : 0.9 + 0.1 * hash(x, y, 4)],
-    ),
-  );
+    );
+  });
 
 // Curbs: one tile is 3 m of curb with a control joint at u = 0 and pitted, weathered concrete.
 export const CURB_TILE = 3;
 export const curbSurface = () =>
-  once("curbSurface", () =>
-    surfaceMaps(
+  once("curbSurface", () => {
+    const pits = tileNoise(128, 16, 3, 17);
+    return surfaceMaps(
       128,
       CURB_TILE,
-      (x, y) => (x < 2 ? -0.008 : 0) + (fbm(x, y, 128, 16, 3, 17) - 0.5) * 0.003 + (hash(x, y, 18) < 0.03 ? -0.002 : 0),
+      (x, y) => (x < 2 ? -0.008 : 0) + (pits(x, y) - 0.5) * 0.003 + (hash(x, y, 18) < 0.03 ? -0.002 : 0),
       (x, y) => [x < 2 ? 0.55 : hash(x, y, 18) < 0.03 ? 0.8 : 1, 0.9 + 0.1 * hash(x, y, 19)],
-    ),
-  );
+    );
+  });
 
 // Shingle courses (the colour map's layout): each course thickens toward its butt edge, which
 // drops onto the course below; the slots between tabs are recessed and shadowed.
@@ -431,20 +501,21 @@ export const shingleSurface = () =>
 // Flat roofs (256 px over 9 m): torch-on membrane laid in 1 m rolls, each lap a raised seam,
 // with mineral granules.
 export const flatRoofSurface = () =>
-  once("flatRoofSurface", () =>
-    surfaceMaps(
+  once("flatRoofSurface", () => {
+    const granules = tileNoise(256, 32, 2, 29);
+    return surfaceMaps(
       256,
       9,
       (x, y) => {
         const t = ((x * 9) / 256) % 1;
-        return (t < 0.05 ? 0.004 : 0) + (fbm(x, y, 256, 32, 2, 29) - 0.5) * 0.004 + (hash(x, y, 2) - 0.5) * 0.001;
+        return (t < 0.05 ? 0.004 : 0) + (granules(x, y) - 0.5) * 0.004 + (hash(x, y, 2) - 0.5) * 0.001;
       },
       (x, y) => {
         const t = ((x * 9) / 256) % 1;
         return [t > 0.05 && t < 0.09 ? 0.7 : 1, 0.92 + 0.08 * hash(x, y, 2)];
       },
-    ),
-  );
+    );
+  });
 
 // ---- Facades (ROADMAP R1.5) ----
 // One facade tile is 12 m x 12 m: 4 bays x 4 floors of 3 m. Each kind of building has three styles,
@@ -503,13 +574,12 @@ export function facadeLayout(kind, style) {
 }
 
 // Rasterise a rectangle given in meters (y up from the tile's foot) into a canvas-row field.
-function fillRect(field, size, m, x, y, w, h, value, add = false) {
+function fillRect(field, size, m, x, y, w, h, value) {
   const x0 = Math.max(0, Math.round(x * m)),
     x1 = Math.min(size, Math.round((x + w) * m));
   const y0 = Math.max(0, Math.round(size - (y + h) * m)),
     y1 = Math.min(size, Math.round(size - y * m));
-  for (let py = y0; py < y1; py++)
-    for (let px = x0; px < x1; px++) field[py * size + px] = add ? field[py * size + px] + value : value;
+  if (x0 < x1) for (let py = y0; py < y1; py++) field.fill(value, py * size + x0, py * size + x1);
 }
 
 const FACADE_LOOKS = {
@@ -650,7 +720,8 @@ export function facadeTextures(kind) {
       size = FACADE_PX;
     const atlas = canvas(size * n);
     atlas.height = size; // a row of square tiles, not a square
-    const ctx = atlas.getContext("2d");
+    // (its pixels are read back, which waits for the GPU unless the canvas is kept in memory)
+    const ctx = atlas.getContext("2d", { willReadFrequently: true });
     const mask = new Uint8Array(size * n * size * 4),
       normal = new Uint8Array(size * n * size * 4);
     styles.forEach((style, col) => {
@@ -664,9 +735,9 @@ export function facadeTextures(kind) {
           mask[dst + 1] = Math.round(tile.glass[src] * 255);
           mask[dst + 2] = Math.round(tile.shop[src] * 255);
           mask[dst + 3] = 255;
-          const from = ((size - 1 - y) * size + x) * 4;
-          for (let k = 0; k < 4; k++) normal[dst + k] = nrm[from + k];
         }
+      for (let r = 0; r < size; r++)
+        normal.set(nrm.subarray(r * size * 4, (r + 1) * size * 4), (r * size * n + col * size) * 4);
     });
     const textures = {
       map: toTexture(atlas),
@@ -685,11 +756,36 @@ export function facadeTextures(kind) {
 // shadowed lower edge; cedar shakes of random widths; stucco; render; running-bond brick with
 // recessed mortar and odd darker bricks; smooth spandrel glass on a curtain wall.
 export const DETAIL_TILE = 1.2;
+// One row of cedar shakes: which shake each pixel column falls on, how far it is from a joint, and the
+// row's own grain. Six shakes of random width, starting at a random point so the joints stagger.
+function shakeRow(row, size) {
+  const w = Array.from({ length: 6 }, (_, k) => 0.5 + hash(k, row, 93));
+  const total = w.reduce((a, b) => a + b);
+  const shake = new Int8Array(size).fill(-1),
+    joint = new Float64Array(size).fill(Infinity);
+  for (let x = 0; x < size; x++) {
+    const um = ((x + 0.5) / size) * DETAIL_TILE;
+    let edge = hash(row, 0, 94) * DETAIL_TILE;
+    for (let k = 0; k < 6; k++) {
+      const span = (w[k] / total) * DETAIL_TILE,
+        rel = (((um - edge) % DETAIL_TILE) + DETAIL_TILE) % DETAIL_TILE;
+      joint[x] = Math.min(joint[x], rel, DETAIL_TILE - rel);
+      if (rel < span && shake[x] < 0) shake[x] = k;
+      edge += span;
+    }
+  }
+  return { row, shake, joint, grain: tileValues(size, 48, 3, 96 + row) };
+}
 export function facadeDetailData(style, size = 256) {
   const m = size / DETAIL_TILE;
   const height = new Float32Array(size * size),
     shade = new Float32Array(size * size).fill(1),
     rough = new Float32Array(size * size).fill(0.9);
+  // the noise each finish samples
+  const grain = style === "siding" && tileValues(size, 64, 4, 91),
+    weather = style === "siding" && tileValues(size, 24, 6, 92),
+    render = style === "stucco" ? tileNoise(size, 24, 4, 97) : tileNoise(size, 32, 3, 101);
+  let shakes = null;
   for (let y = 0; y < size; y++) {
     const vm = ((size - 1 - y + 0.5) / size) * DETAIL_TILE; // meters up the tile
     for (let x = 0; x < size; x++) {
@@ -697,35 +793,25 @@ export function facadeDetailData(style, size = 256) {
         i = y * size + x;
       if (style === "siding") {
         const t = (vm / 0.2) % 1;
-        height[i] = (1 - t) * 0.018 + (valueNoise((x / size) * 64, (y / size) * 4, 64, 91, 4) - 0.5) * 0.0006;
-        shade[i] = (t > 0.9 ? 0.8 : 1) * (0.97 + 0.06 * valueNoise((x / size) * 24, (y / size) * 6, 24, 92, 6));
+        height[i] = (1 - t) * 0.018 + (grain(x, y) - 0.5) * 0.0006;
+        shade[i] = (t > 0.9 ? 0.8 : 1) * (0.97 + 0.06 * weather(x, y));
         rough[i] = 0.82;
       } else if (style === "shakes") {
         const row = Math.floor(vm / 0.3),
           t = (vm / 0.3) % 1;
-        // six shakes of random width per row, starting at a random point so the joints stagger
-        const w = Array.from({ length: 6 }, (_, k) => 0.5 + hash(k, row, 93));
-        const total = w.reduce((a, b) => a + b);
-        let edge = hash(row, 0, 94) * DETAIL_TILE,
-          shake = -1,
-          joint = Infinity;
-        for (let k = 0; k < 6; k++) {
-          const span = (w[k] / total) * DETAIL_TILE,
-            rel = (((um - edge) % DETAIL_TILE) + DETAIL_TILE) % DETAIL_TILE;
-          joint = Math.min(joint, rel, DETAIL_TILE - rel);
-          if (rel < span && shake < 0) shake = k;
-          edge += span;
-        }
+        if (shakes?.row !== row) shakes = shakeRow(row, size);
+        const shake = shakes.shake[x],
+          joint = shakes.joint[x];
         const tone = hash(shake, row, 95);
         height[i] = (1 - t) * 0.012 + (tone - 0.5) * 0.003 - (joint * m < 1.2 ? 0.004 : 0);
         shade[i] =
           (0.82 + 0.3 * tone) *
           (joint * m < 1.2 ? 0.55 : 1) *
           (t > 0.92 ? 0.8 : 1) *
-          (0.94 + 0.12 * valueNoise((x / size) * 48, (y / size) * 3, 48, 96 + row, 3));
+          (0.94 + 0.12 * shakes.grain(x, y));
         rough[i] = 0.95;
       } else if (style === "stucco") {
-        const n = fbm(x, y, size, 24, 4, 97);
+        const n = render(x, y);
         height[i] = (n - 0.5) * 0.004 + (hash(x, y, 98) - 0.5) * 0.0008;
         shade[i] = 0.95 + 0.1 * n;
         rough[i] = 1;
@@ -746,7 +832,7 @@ export function facadeDetailData(style, size = 256) {
         shade[i] = 1;
         rough[i] = 0.3;
       } else {
-        const n = fbm(x, y, size, 32, 3, 101);
+        const n = render(x, y);
         height[i] = (n - 0.5) * 0.0015;
         shade[i] = 0.97 + 0.06 * n;
         rough[i] = 0.92;
@@ -785,7 +871,7 @@ export const leafTexture = () =>
   once("leaf", () => {
     const size = 256,
       c = canvas(size),
-      ctx = c.getContext("2d");
+      ctx = c.getContext("2d", { willReadFrequently: true });
     let seed = 11;
     const rnd = () => {
       seed = (seed * 16807) % 2147483647;
@@ -861,9 +947,22 @@ export function cutoutTexture(image, cutoff) {
       nh = Math.max(1, h >> 1);
     const nrgb = new Float32Array(nw * nh * 3),
       nalpha = new Float32Array(nw * nh);
+    // (an even level halves: each texel is a quarter of four, summed in single precision as below)
+    const halves = w === nw * 2 && h === nh * 2;
+    const quarter = (from, i, step) =>
+      Math.fround(
+        Math.fround(Math.fround(from[i] * 0.25 + from[i + step] * 0.25) + from[i + w * step] * 0.25) +
+          from[i + (w + 1) * step] * 0.25,
+      );
     for (let y = 0; y < nh; y++)
       for (let x = 0; x < nw; x++) {
         const o = y * nw + x;
+        if (halves) {
+          const i = y * 2 * w + x * 2;
+          nalpha[o] = quarter(alpha, i, 1);
+          for (let k = 0; k < 3; k++) nrgb[o * 3 + k] = quarter(rgb, i * 3 + k, 3);
+          continue;
+        }
         // The mip dimensions round down. Area weighting includes the last row and column
         // when either dimension is odd, and gives the surviving axis full weight for 1D tiles.
         const left = (x * w) / nw,
@@ -888,7 +987,7 @@ export function cutoutTexture(image, cutoff) {
   }
   const coverage = (a, s) => {
     let n = 0;
-    for (const v of a) if (v * s >= cutoff) n++;
+    for (let i = 0; i < a.length; i++) if (a[i] * s >= cutoff) n++;
     return n / a.length;
   };
   const target = coverage(pyramid[0].alpha, 1);
@@ -954,6 +1053,14 @@ export function coniferNeedleData(size = 256) {
     reach: 0.75 + rnd() * 0.4, // (over 1: the tip runs to the rim)
   }));
   const data = new Uint8ClampedArray(size * size * 4);
+  const streaks = tileNoise(
+    size,
+    8,
+    3,
+    61,
+    (x) => x * 4,
+    (y) => y * 0.35,
+  );
   for (let x = 0; x < size; x++) {
     // how far down the fringe this column hangs (1 at a spray's tip), and how close it is to an axis
     let hang = 0,
@@ -969,7 +1076,7 @@ export function coniferNeedleData(size = 256) {
     const edge = band * (1 - hang);
     for (let y = 0; y < size; y++) {
       const i = (y * size + x) * 4;
-      const streak = fbm(x * 4, y * 0.35, size, 8, 3, 61);
+      const streak = streaks(x, y);
       const grain = hash(x, y, 62);
       const inFringe = y < band ? 1 - y / band : 0;
       const v =
@@ -993,15 +1100,23 @@ export const coniferTexture = () =>
 
 // Bark: furrows running up the trunk.
 export const barkTexture = () =>
-  once("bark", () =>
-    toTexture(
+  once("bark", () => {
+    const furrows = tileNoise(
+      256,
+      6,
+      4,
+      71,
+      (x) => x * 3,
+      (y) => y * 0.4,
+    );
+    return toTexture(
       paint(256, (x, y) => {
-        const furrow = fbm(x * 3, y * 0.4, 256, 6, 4, 71);
+        const furrow = furrows(x, y);
         const v = 110 + (furrow - 0.5) * 140 + (hash(x, y, 72) - 0.5) * 25;
         return [clamp255(v), clamp255(v * 0.92), clamp255(v * 0.84)];
       }),
-    ),
-  );
+    );
+  });
 
 // Pedestrian signal faces: a walking figure and a raised hand, lit on black.
 export const walkSignalTexture = () =>
@@ -1447,14 +1562,17 @@ export function withMacroVariation(material, macroScale, strength = 0.35) {
 export const WATER_TILE = 9;
 export function waterRippleHeight(size = 256) {
   const h = new Float32Array(size * size);
+  const bend = tileNoise(size, 4, 2, 211),
+    sway = tileNoise(size, 4, 2, 223),
+    chops = tileNoise(size, 16, 3, 227);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const u = x / size,
         v = y / size;
       // two crossing trains of wavelets broken up by noise, and a fine chop on top
-      const a = Math.sin((u * 7 + v * 3) * Math.PI * 2 + fbm(x, y, size, 4, 2, 211) * 5);
-      const b = Math.sin((u * -2 + v * 9) * Math.PI * 2 + fbm(x, y, size, 4, 2, 223) * 5);
-      const chop = fbm(x, y, size, 16, 3, 227) - 0.5;
+      const a = Math.sin((u * 7 + v * 3) * Math.PI * 2 + bend(x, y) * 5);
+      const b = Math.sin((u * -2 + v * 9) * Math.PI * 2 + sway(x, y) * 5);
+      const chop = chops(x, y) - 0.5;
       h[y * size + x] = (a * 0.5 + b * 0.35) * 0.012 + chop * 0.02;
     }
   return h;

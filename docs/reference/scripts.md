@@ -31,7 +31,7 @@ fails the Lint job when it is out of date.
 | `scripts/bench_trace.mjs` | Compare two captures from bench_node.mjs --trace. |
 | `scripts/bench_trace_profile.mjs` | Profiles how far two traces of the same drive drift apart, by window, signal and measure, so the first step at which they differ can be found without reading both traces. |
 | `scripts/boat-check.sh` | Run checks in this worktree's own long-lived Boat sandbox. |
-| `scripts/browser_driving_view.py` | Check the drive picker, the instruments, the school bus sightline and a crossing replay. |
+| `scripts/browser_driving_view.py` | Check the drive picker, the menu before the street, the instruments, the school bus sightline and a crossing replay. |
 | `scripts/browser_explorer_route_plans.py` | Check a manually planned trip in Chromium against a running local app or built static demo. |
 | `scripts/browser_photos.py` | Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize. |
 | `scripts/browser_replay.mjs` | Export a read-only street view of an arena replay. |
@@ -42,6 +42,7 @@ fails the Lint job when it is out of date.
 | `scripts/build_recorded_decisions.py` | Build the public decision summaries from the four published Arena recordings. |
 | `scripts/build_results.py` | Build data/results.json and the README's results table from the committed records (ROADMAP 2.7). |
 | `scripts/building_clearance_node.mjs` | The bundled maps' buildings as MapData keeps them: after the load-time clearance rule (static/js/map/building-clearance.js). |
+| `scripts/bundled_modules.mjs` | Runs a Node script against the joined modules the pages load (jev/bundle.py) instead of the files in static/, so a check of the simulation is also a check that joining changed nothing. |
 | `scripts/canonical_suite.mjs` | The frozen input definition used by the Node writers and the publication builder. |
 | `scripts/changelog.mjs` | Reads CHANGELOG.md and helps keep it current (ROADMAP 5.7: each pull request adds its line, and a release is cut each month). |
 | `scripts/check_driver.mjs` | Compare a trusted local driver with the built-in drivers and published model results. |

@@ -39,10 +39,11 @@ from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from jev import (
     VERSION,
+    bundle,
     decide,
     decision,
     decision_setup,
@@ -1451,6 +1452,57 @@ def _valid_unicode(value):
 
 
 _module_graph = None  # (jev/preload.py's graph of STATIC, built on the first page request)
+_bundler = None  # (jev/bundle.py's joined modules of STATIC, built at startup or on the first page request)
+_bundler_lock = threading.Lock()
+IMMUTABLE = "private, max-age=31536000, immutable"  # (only for an address that names its content)
+
+
+def _app_bundler():
+    global _bundler
+    with _bundler_lock:
+        if _bundler is None or Path(_bundler.root) != Path(STATIC):
+            _bundler = bundle.Bundler(Path(STATIC))
+        return _bundler
+
+
+def _warm_bundle():
+    """Join the app's modules before the first page asks for them."""
+    try:
+        started = time.perf_counter()
+        joined = _app_bundler().current()
+        joined.gzipped()
+        log("app: joined %d modules in %.1f s" % (len(joined.order), time.perf_counter() - started))
+    except (OSError, ValueError) as err:
+        log("app: pages will load their modules one by one (%s)" % err)
+
+
+def _with_modules(html, page, plain=False):
+    """The page with its scripts ready to load: joined into one file (jev/bundle.py), or named one by
+    one in preload hints for the test and viewer pages, for `?modules=1`, and when they cannot be joined."""
+    if not plain and PAGES[page] in bundle.PAGES:
+        try:
+            return bundle.use_bundle(html, _app_bundler())
+        except (OSError, ValueError) as err:
+            log("Could not join the modules of %s (%s)" % (page, err))
+    return _with_preloads(html, page)
+
+
+def _asset_version(file):
+    info = file.stat()
+    return "%x-%x" % (info.st_mtime_ns, info.st_size)
+
+
+_STYLESHEET = re.compile(r'(<link rel="stylesheet" href=")(/css/[\w-]+\.css)(")')
+
+
+def _with_versions(html):
+    """The page with each stylesheet's address naming its content, so a browser keeps it until it changes."""
+
+    def versioned(match):
+        file = Handler._static_file(match[2].lstrip("/"))
+        return match[0] if file is None else f"{match[1]}{match[2]}?v={_asset_version(file)}{match[3]}"
+
+    return _STYLESHEET.sub(versioned, html)
 
 
 def _with_preloads(html, page):
@@ -1771,14 +1823,51 @@ class Handler(BaseHTTPRequestHandler):
                 html = page.read_text(encoding="utf-8")
             except FileNotFoundError:
                 return self._send(404, {"error": "Page file is missing"})
-            html = _with_preloads(html, path)
+            html = _with_versions(_with_modules(html, path, plain=query.get("modules") == ["1"]))
             html = html.replace("</head>", '<meta name="jev-csrf" content="%s">\n</head>' % SESSION_TOKEN, 1)
             html = html.replace('<script type="importmap">', '<script type="importmap" nonce="%s">' % nonce)
-            return self._send(200, html.encode(), "text/html; charset=utf-8", nonce=nonce)
+            # (its own nonce and token each time, so it is compressed each time: lightly)
+            data = html.encode()
+            return self._send_named(data, serving.gzip_bytes(data), "text/html; charset=utf-8", nonce=nonce, cache=None)
+        if path.startswith(f"/{bundle.PREFIX}/"):
+            return self._send_joined(path, urlsplit(self.path).query)
         file = DOC_ASSETS.get(path) or self._static_file(path.lstrip("/"))
         if file is None or not file.is_file():
             return self._send(404, {"error": "Not found"})
+        if file.suffix == ".css" and "v" in query:
+            data = file.read_bytes()
+            if query["v"] == [_asset_version(file)]:  # (once read, so that the bytes are that version's)
+                return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
         return self._send_asset(file)
+
+    def _send_joined(self, path, query):
+        bundler = _app_bundler()
+        # (an address with a query names a copy of its own, as it does without the bundle)
+        if not query and (found := bundler.asset(path)):
+            return self._send_named(*found)
+        file = bundler.outside(path)
+        if file is None:
+            return self._send(404, {"error": "Not found"})
+        # (to its own address, so that what it imports is found from there)
+        address = "/" + quote(file.relative_to(bundler.graph.root).as_posix())
+        if query:
+            address += "?" + quote(query, safe="%/?:@!$&'()*+,;=")
+        self._send_headers(307, 0, "text/plain; charset=utf-8", extra=[("Location", address)])
+
+    def _send_named(self, data, gzipped, content_type, *, nonce="", cache=IMMUTABLE):
+        """Send bytes, compressed for a browser that accepts it. The default `cache` is for a reply whose
+        address names its content: a browser keeps it and never asks again."""
+        extra = [("Vary", "Accept-Encoding, Sec-Fetch-Dest")] if gzipped else []
+        if (
+            gzipped
+            and serving.accepts_gzip(self._header_values("Accept-Encoding"))
+            and serving.from_browser(self._header_values("Sec-Fetch-Dest"))
+        ):
+            data = gzipped
+            extra.append(("Content-Encoding", "gzip"))
+        self._send_headers(200, len(data), content_type, nonce, extra=extra, cache=cache)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     @staticmethod
     def _static_file(relative):
@@ -2208,6 +2297,7 @@ def _serve(httpd, *, open_browser=False):
             ", ".join(layers) if layers else "none",
         )
     )
+    threading.Thread(target=_warm_bundle, name="app-bundle", daemon=True).start()
     _start_preload()
     if open_browser:
         # (the socket already listens; a slow or text browser must not hold up the server)

@@ -7,18 +7,20 @@
 .trip-rows { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 4px 0 8px; font-size: 11.5px; }
 .trip-rows dt { color: var(--muted); }
 .trip-rows dd { margin: 0; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
-.trip-line { margin: 2px 0 8px; font-size: 11px; }
+.trip-line { display: flex; justify-content: space-between; gap: 10px; margin: 3px 0; font-size: 11.5px; }
+.trip-line > span:last-child { color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
+.trip-line + .notice-log-head { margin-top: 12px; }
 .directions-list { list-style: none; margin: 0; padding: 0; max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .direction { display: grid; grid-template-columns: 1.4em 1fr auto; gap: 6px; align-items: baseline; padding: 3px 6px; border-radius: var(--radius-sm); font-size: 11px; line-height: 1.4; color: var(--text-soft); border-left: 2px solid transparent; }
 .direction i { font-style: normal; color: var(--accent); text-align: center; }
-.direction b { font-weight: 600; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.direction b { font-weight: 600; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .direction.done { opacity: 0.5; text-decoration: line-through; }
 .direction[aria-current="step"] { color: var(--text); background: var(--fill-faint); border-left-color: var(--accent); font-weight: 600; }
 
 /* Notice log tools, and the count of notices waiting behind the one shown. */
 .notice-log-tools { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .notice-log-tools .feature-filter { flex: 1; margin: 0; padding: 3px 8px; font-size: 11px; }
-.notice-log-tools .muted { font-size: 10px; white-space: nowrap; }
+.notice-log-tools .muted { font-size: 11px; white-space: nowrap; }
 .badge[data-waiting]::after { content: " " attr(data-waiting); font-size: 10px; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 .hud[data-notice-place="top"] .badge { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); align-self: auto; max-width: calc(100vw - 40px); }
 @media (min-width: 861px) {
@@ -30,9 +32,9 @@
 .nav-card.off-route .nav-arrow { color: var(--warn); }
 
 /* Minimap: zoom buttons, the pointer to a destination outside the view, and places in the full map. */
-.map-zoom { display: inline-flex; gap: 3px; }
-.map-zoom .chip-button { min-width: 24px; padding-inline: 6px; font-weight: 700; }
-.map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 9px; line-height: 1.1; color: var(--text); }
+.map-zoom { display: inline-flex; gap: 4px; }
+.map-zoom .chip-button { min-width: 28px; padding-inline: 4px; font-weight: 700; }
+.map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 10px; line-height: 1.1; color: var(--text); }
 .map-pointer i { font-style: normal; font-size: 11px; color: var(--accent); text-shadow: 0 0 3px var(--bg); }
 .map-pointer b { padding: 0 3px; border-radius: var(--radius-sm); font-weight: 600; background: var(--panel-solid); font-variant-numeric: tabular-nums; }
 .map-places { margin-top: 6px; }
@@ -43,11 +45,12 @@
 .map-places-list .place[data-pinned="true"] { color: var(--text); border-color: var(--accent-line); }
 .map-places-list small { color: var(--muted); }
 
+.feature-switches .settings-section-heading { margin-bottom: 8px; }
 /* Settings: the search box and its results, the backup row and a found setting's highlight. */
-.settings-search { position: relative; flex: 1; min-width: 120px; max-width: 260px; margin-left: auto; }
+.settings-search { position: relative; flex: 1; min-width: 120px; max-width: 190px; margin-left: auto; }
 .settings-search .feature-filter { min-height: 34px; margin: 0; padding: 4px 9px; }
 .settings-search-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 10px; }
-.settings-search-results .chip-button { width: 100%; text-align: left; border-radius: 6px; color: var(--text); }
+.settings-search-results .chip-button { width: 100%; text-align: left; color: var(--text); }
 .settings-search-results small { color: var(--muted); }
 .settings-search-results li.muted { font-size: 11px; padding: 2px 4px; }
 .settings-sheet { container: settings / inline-size; }
@@ -57,6 +60,7 @@
 @container settings (max-width: 460px) {
   .settings-sheet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; padding: 10px 10px 0; gap: 6px; }
   .settings-search { grid-column: 1 / -1; grid-row: 2; margin: 0; max-width: none; }
+  .settings-checks { grid-template-columns: minmax(0, 1fr); }
   .settings-tabs { padding: 4px 6px 0; }
   .settings-tabs [role="tab"] { min-height: 36px; padding-inline: 6px; }
 }
@@ -77,8 +81,8 @@
 }
 .setting-found { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 .settings-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.garage-tools { margin-top: 6px; }
-.vehicle-details { margin-top: 6px; font-size: 11.5px; }
+.garage-tools { margin-top: 8px; }
+.vehicle-details { margin-top: 10px; font-size: 12px; }
 .vehicle-details summary { cursor: pointer; color: var(--muted); }
 
 /* Shortcut help: the filter. */
@@ -95,10 +99,10 @@
 .cluster-extra { display: flex; flex-direction: column; gap: 2px; font-size: 10px; letter-spacing: 0.06em; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Pilot tab: the latency trend. Incidents tab: the last incident and the rate. */
-.latency-trend { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 10px; }
+.latency-trend { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; }
 .latency-spark { width: 120px; height: 24px; }
 .latency-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.pilot-totals { margin: 4px 0 0; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.pilot-totals { margin: 4px 0 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 
 /* The paused card. */
 .pause-veil { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 22px; text-align: center; }
@@ -106,8 +110,8 @@
 .pause-veil .muted { font-size: 11px; }
 
 /* Trip card tools. */
-.trip-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
-.last-device { font-size: 10px; }
+.last-device { grid-column: 1 / -1; font-size: 11px; }
+.last-device:empty { display: none; }
 
 /* HUD opacity: the driving panels fade; Settings, the help and the inspector stay solid. */
 .hud :is(.hud-top-left, .hud-top-right, .insights, .cluster) { opacity: var(--hud-opacity, 1); }
@@ -116,7 +120,7 @@
 /* Focus mode: guidance, the instruments and notices stay. */
 .hud[data-focus="true"] :is(.hud-top-right[data-map-view="follow"], .insights, .world-heading, .pilot-row, .toolbar, .orbit-toolbar, .orbit-actions, .camera-help, .street-line) { display: none; }
 .hud[data-focus="true"] .trip-more > :not(.trip-tools) { display: none; }
-.hud[data-focus="true"] .trip-more { display: block; }
+.hud[data-focus="true"] .trip-more { display: grid; }
 .hud[data-focus="true"] .trip-tools > :not(#focus-mode) { display: none; }
 .hud[data-focus="true"] .hud-top-left { width: min(100%, 300px); }
 
@@ -124,6 +128,10 @@
 body.large-targets .hud :is(button, select, [role="tab"], [role="switch"], input[type="checkbox"], summary) { min-height: 44px; min-width: 44px; }
 body.large-targets .hud input[type="checkbox"] { min-width: 24px; min-height: 24px; width: 24px; height: 24px; }
 body.large-targets .hud label.check { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+body.large-targets .settings-sheet label.check { --switch: 24px; display: grid; }
+@media (forced-colors: none) {
+  body.large-targets .settings-sheet .check input[type="checkbox"] { width: calc(var(--switch) * 1.7); }
+}
 body.strong-focus :is(button, a, input, select, summary, canvas, [tabindex]):focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 0 7px var(--bg); }
 
 /* Sound captions at the top. */

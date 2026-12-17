@@ -29,7 +29,13 @@ from contextlib import contextmanager
 
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
-from browser_driving_view import check_bus_view, check_drive_picker, check_drive_replay, check_drive_timing
+from browser_driving_view import (
+    check_bus_view,
+    check_drive_picker,
+    check_drive_replay,
+    check_drive_timing,
+    check_menu_first,
+)
 from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 from browser_viewer_check import check_viewer_check
@@ -2066,6 +2072,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             # Each check closes its own page. Report either failure and still exercise
             # the remaining controls, including startup recovery.
             for label, fixture in [
+                ("Drive Lab before the street", check_menu_first),
                 ("Drive Lab and keyboard navigation", check_drive_picker),
                 ("Drive timing and export", check_drive_timing),
                 ("school bus visibility", check_bus_view),

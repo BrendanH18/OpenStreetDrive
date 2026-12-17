@@ -35,26 +35,32 @@ have spent half, 80% and all of `JEV_FSD_BUDGET_USD`.
   (`"Did you mean /api/route?"`). A refused request is 403 with a `reason` (`host`,
   `sec-fetch-site`, `origin`, `token`, `content-type`). Model calls pass through provider statuses
   401, 402, 403, 422, 429 and 504; anything else from a provider is 502.
-- **Compression.** A JSON reply of 1 KiB or more is sent gzip-compressed to a browser (a request
-  with `Sec-Fetch-Dest`) when `Accept-Encoding` allows gzip (`gzip;q=0` refuses it; a malformed
-  header means no compression), with `Vary: Accept-Encoding, Sec-Fetch-Dest`. Scripts get plain
-  JSON whatever they accept. Node's built-in `fetch` (undici), which the benchmark and arena
-  runners use, asks for gzip and sends `Sec-Fetch-Mode` but no `Sec-Fetch-Dest`, and it failed an
-  internal assertion (`assert(!this.paused)`) on a compressed map pack when this server closed
-  every connection after its reply. It still closes after some replies (below).
+- **Compression.** The pages, the joined script, the stylesheets and a JSON reply of 1 KiB or more
+  are sent gzip-compressed to a browser (a request with `Sec-Fetch-Dest`) when `Accept-Encoding`
+  allows gzip (`gzip;q=0` refuses it; a malformed header means no compression), with `Vary:
+  Accept-Encoding, Sec-Fetch-Dest`. Scripts get plain JSON whatever they accept. Node's built-in
+  `fetch` (undici), which the benchmark and arena runners use, asks for gzip and sends
+  `Sec-Fetch-Mode` but no `Sec-Fetch-Dest`, and it failed an internal assertion
+  (`assert(!this.paused)`) on a compressed map pack when this server closed every connection after
+  its reply. It still closes after some replies (below).
 - **Connections.** Replies are HTTP/1.1, and a connection stays open for the next request, so the
-  few hundred modules a page loads do not each open one. A reply closes it (`Connection: close`)
-  when the request was HTTP/1.0 or asked to close, when a request body was left unread or its
-  length could not be read, after a parser error and after a 5xx. A kept connection carries
-  `Keep-Alive: timeout=5`, and the server closes one that waits 5 seconds
-  (`KEEP_ALIVE_SECONDS`) without a request. A new connection, and a request under way, wait up to
-  15 seconds for each read. `Expect` gets a final 417 and no interim `100 Continue`.
-- **Pages.** Each page lists the modules it loads as it starts in `<link rel="modulepreload">`
-  hints after its import map, so the browser can request them at once instead of a level of
-  imports at a time ([`jev/preload.py`](../../jev/preload.py); the packaged demo carries the same
-  hints). Static files are `private, no-cache` with an `ETag` and `Last-Modified`, so a repeat
-  load still asks for each one and gets 304. [Module loading over a slow
-  link](../validation/steady-frames-2026-12-14/module-loading/README.md) measures both.
+  few hundred modules of an unjoined page do not each open one. A reply closes it (`Connection:
+  close`) when the request was HTTP/1.0 or asked to close, when a request body was left unread or
+  its length could not be read, after a parser error and after a 5xx. A kept connection carries
+  `Keep-Alive: timeout=5`, and the server closes one that waits 5 seconds (`KEEP_ALIVE_SECONDS`)
+  without a request. A new connection, and a request under way, wait up to 15 seconds for each read.
+  `Expect` gets a final 417 and no interim `100 Continue`.
+- **Pages.** The app, the arena, the benchmark and the results page load their modules as one script,
+  `/b/<hash>/app.js`, which the server joins in memory ([joined modules](development.md#joined-modules)).
+  `?modules=1` serves the same page with its separate modules. So does a page whose modules cannot
+  be joined, and the log says why. A page that is not joined, such as `/tests`, lists the modules it
+  loads as it starts in `<link rel="modulepreload">` hints after its import map, so the browser can
+  request them at once instead of a level of imports at a time
+  ([`jev/preload.py`](../../jev/preload.py)).
+- **Static files.** The joined script and the stylesheets a page links to have addresses that change
+  with their content (`/b/<hash>/…` and `/css/app.css?v=…`). They are `private, max-age=31536000,
+  immutable`, so a repeat visit does not ask for them. Any other static file is `private, no-cache`
+  with an `ETag` and `Last-Modified`: a repeat load asks and gets 304.
 - **Caching.** API replies are `Cache-Control: no-store`, except `/api/map`, `/api/maps` and
   `/api/results`, which change only when their files do: they carry a strong `ETag` and
   `private, no-cache`, and `If-None-Match` with the current tag gets 304 with no body. The map pack

@@ -79,6 +79,10 @@ at most 659 draws for the graphics driver in a dry Kitsilano frame, down from 9,
 Safari runs on an M5 gained 1 to 3 frames a second against a 60 fps cap, with longer single stalls that are not explained yet.
 Next, time ten minutes on High before and after, with the same hour, route and driver.
 
+[Drive Lab now opens before the street](docs/validation/quicker-start-2026-12-17/README.md), the modules
+load as one script the browser keeps, and the menus have a plainer design. Those timings use software
+rendering too. Take a cold start in Safari and on a phone next.
+
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
 documents visual quality, performance, accessibility, replay and public demo results.
 

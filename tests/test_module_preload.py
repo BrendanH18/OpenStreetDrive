@@ -252,8 +252,9 @@ class ServedPageTests(unittest.TestCase):
             response = conn.getresponse()
             return response, response.read().decode()
 
-    def test_pages_carry_hints_after_the_nonced_import_map(self):
-        response, page = self.get("/")
+    def test_plain_pages_carry_hints_after_the_nonced_import_map(self):
+        # (the app's pages load their modules joined, tests/test_bundle.py; ?modules=1 asks for the files)
+        response, page = self.get("/?modules=1")
         self.assertEqual(response.status, 200)
         urls = LINK.findall(page)
         self.assertEqual(urls[0], "/js/start.js")
@@ -264,7 +265,7 @@ class ServedPageTests(unittest.TestCase):
         self.assertLess(page.index("</script>"), page.index('rel="modulepreload"'))
         self.assertLess(page.index('rel="modulepreload"'), page.index('name="jev-csrf"'))
         self.assertLess(page.index('name="jev-csrf"'), page.index("</head>"))
-        for path, entry in (("/bench", "/js/bench/main.js"), ("/tests", "/tests/tests.js")):
+        for path, entry in (("/bench?modules=1", "/js/bench/main.js"), ("/tests", "/tests/tests.js")):
             with self.subTest(path=path):
                 self.assertEqual(LINK.findall(self.get(path)[1])[0], entry)
 
@@ -273,7 +274,7 @@ class ServedPageTests(unittest.TestCase):
             patch.object(preload.ModuleGraph, "add_hints", side_effect=ValueError("fixture")),
             patch.object(server, "log") as log,
         ):
-            response, page = self.get("/")
+            response, page = self.get("/?modules=1")
         self.assertEqual(response.status, 200)
         self.assertEqual(LINK.findall(page), [])
         self.assertIn('name="jev-csrf"', page)

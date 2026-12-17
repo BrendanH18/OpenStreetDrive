@@ -1,6 +1,7 @@
 // Bootstrap: load the map, build the scene, wire the UI, run the loop.
 
 import { api, $, h } from "./common.js";
+import { breathe, inSlices, shown } from "./slices.js";
 import { MapData } from "./map/mapdata.js";
 import { Route } from "./map/route.js";
 import { World } from "./sim/world.js";
@@ -8,7 +9,13 @@ import { actorTime } from "./render/actor-motion.js";
 import { retireActor } from "./render/actor-resources.js";
 import { SceneView, presetName } from "./render/scene.js";
 import { tallRoofs } from "./render/camera-lens.js";
-import { mountActorViews, mountFeatureScenery, mountFeatureViews, replayActorPose } from "./render/feature-views.js";
+import {
+  mountActorViews,
+  mountFeatureScenery,
+  mountFeatureViews,
+  parkedActorSteps,
+  replayActorPose,
+} from "./render/feature-views.js";
 import {
   FEATURE_SOUNDS,
   announceFeatureNotices,
@@ -20,8 +27,8 @@ import {
   featureNeedsWeekday,
   featureRouteOptions,
 } from "./sim/features/index.js";
-import { buildRoads } from "./render/roads.js";
-import { buildBuildings } from "./render/buildings.js";
+import { roadSteps } from "./render/roads.js";
+import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
@@ -142,6 +149,9 @@ export async function boot() {
     ? "kitsilano"
     : challenge?.map || params.get("bbox") || params.get("map") || watch?.bbox?.join(",") || "";
   const query = mapQuery ? `?bbox=${encodeURIComponent(mapQuery)}` : "";
+  // (both at once: the second does not wait for the first; a failed status is the one to report)
+  const packRequest = api(`/api/map${query}`);
+  packRequest.catch(() => {});
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
@@ -153,14 +163,6 @@ export async function boot() {
   registerDecisionAgents(status.decision, { demo: !!status.demo });
   registerLlmAgents(status.llm);
   const options = worldOptions(params, status.npcs);
-  const pack = await api(`/api/map${query}`);
-  if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
-  startup?.endPhase("map_load");
-  loadingText.textContent = `Building ${pack.edges.length} road segments…`;
-  const map = new MapData(pack);
-  const replay = showcase ? showcase(map) : watch;
-  // One layout store for the HUD's docked regions (ui/hud-layout.js); #hud carries its state for app.css.
-  const layout = createStore(HUD_DEFAULTS);
   // A replacement route can start while the previous drive is still saving.
   // Keep each finish until both its practice result and history entry have been written.
   const finishing = new Map();
@@ -172,6 +174,30 @@ export async function boot() {
     while (finishing.size) await Promise.allSettled(finishing.values());
     location.assign(url);
   }
+  // A plain visit opens the Drive Lab's menu straight away, over the street being built behind it.
+  const driveLab = () =>
+    new DriveLab({
+      city: { ...status.map, label: status.map.synthetic ? "Practice grid" : status.map.label },
+      demo: !!status.demo,
+      navigate: navigateAfterFinish,
+      later: true,
+    });
+  const menu = challenge || watch || showcase || params.has("drive") || params.has("explore") ? null : driveLab();
+  if (menu) {
+    menu.home();
+    await shown();
+  }
+  const pack = await packRequest;
+  menu?.setProgress(0.1);
+  if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
+  startup?.endPhase("map_load");
+  loadingText.textContent = `Building ${pack.edges.length} road segments…`;
+  await breathe();
+  const map = new MapData(pack);
+  await breathe();
+  const replay = showcase ? showcase(map) : watch;
+  // One layout store for the HUD's docked regions (ui/hud-layout.js); #hud carries its state for app.css.
+  const layout = createStore(HUD_DEFAULTS);
   const hud = new Hud(document, { layout, navigate: navigateAfterFinish });
   bindLayout(hud.el.root, layout);
   $("#compact-credit").hidden = !!pack.synthetic;
@@ -189,6 +215,7 @@ export async function boot() {
   const clock = new WorldClock(hour, options.clockRate, challenge ? 0 : Number(params.get("weekday") || 0));
   startup?.endPhase("map_setup");
   loadingText.textContent = "Starting 3D graphics…";
+  await breathe();
   const canvas = $("#view");
   let view;
   try {
@@ -222,27 +249,48 @@ export async function boot() {
   );
   document.body.append(graphicsNotice);
   hud.setQuality(view.quality);
+  // Each piece of the street lets the page handle input and draw before the next (slices.js), so the menu
+  // and the loading page stay responsive.
+  const PIECES = 12;
+  let pieces = 0;
+  const pause = () => {
+    menu?.setProgress(0.15 + (0.6 * ++pieces) / PIECES);
+    return breathe();
+  };
   view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
-  const roads = buildRoads(map, { stopText: cityStyle?.stopText });
+  await pause();
+  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText }));
   // (one multi-draw per road surface and building material where the browser has multi-draw)
   view.scene.add(batchStaticMeshes(roads.group));
+  await pause();
   // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
   const signs = mergeInstancedChunks(
     buildStreetSigns(map, { anisotropy: view.renderer.capabilities.getMaxAnisotropy() }),
   );
   view.addScenery(signs);
-  const buildings = buildBuildings(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage });
+  await pause();
+  const buildings = await inSlices(
+    buildingSteps(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage }),
+  );
+  await pause();
   view.scene.add(batchStaticMeshes(buildings));
+  await pause();
   const trees = buildTrees(map);
   view.addScenery(trees);
+  await pause();
   view.scene.add(buildTreeGround(map));
+  await pause();
   mountFeatureScenery(view, map);
   view.scene.add(buildParks(map));
+  await pause();
   view.scene.add(batchStaticMeshes(buildStreetFurniture(map)), buildBridges(map));
+  await pause();
   view.scene.add(buildSurroundings(map));
+  await pause();
   view.scene.add(buildHarbour(map, { sea: !inVancouver(pack.origin) }));
   view.scene.add(buildCityIdentity(map, status.map.id));
+  await pause();
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
@@ -328,9 +376,16 @@ export async function boot() {
     fleet = new NpcFleet(world, { count: options.traffic, seed: options.seed + 6, ...free.fleet });
     autopilot = new Autopilot(world, callbacks);
   }
+  menu?.setProgress(0.8);
+  await breathe();
   view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
   const featureViews = mountFeatureViews(view, world);
-  const actors = mountActorViews(view, world, fleet);
+  await breathe();
+  const parkedCars = await inSlices(parkedActorSteps(world));
+  await breathe();
+  const actors = mountActorViews(view, world, fleet, parkedCars);
+  menu?.setProgress(0.88);
+  await breathe();
   const previousEgo = {};
   world._road = world.roadInfo();
   if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
@@ -426,6 +481,7 @@ export async function boot() {
   loadingText.textContent = "Preparing the drive…";
   // (with the weather and light the drive starts in, rather than one by one in the first frame)
   startup?.endPhase("simulation");
+  await breathe();
   const precompiled = await precompileNextFrame();
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
@@ -1404,7 +1460,7 @@ export async function boot() {
     },
     canInstall: () => !simulationError && !graphicsLost && !lab?.reviewing && !photo.active,
   });
-  canvas.addEventListener("webglcontextlost", () => {
+  const onGraphicsLost = () => {
     graphicsLost = true;
     world.paused = true;
     try {
@@ -1426,7 +1482,10 @@ export async function boot() {
       if (dialog) dialog.addEventListener("close", focusReload, { once: true });
       else focusReload();
     }
-  });
+  };
+  canvas.addEventListener("webglcontextlost", onGraphicsLost);
+  // (building the street lets the browser in between its steps, so they can be lost before this point)
+  if (view.renderer.getContext().isContextLost()) onGraphicsLost();
   function replaceDriveRoute(route, destination) {
     autopilot.parker.clear(world);
     world.route = route;
@@ -1512,11 +1571,9 @@ export async function boot() {
     driveReport.lastUpdate = -Infinity;
     driveReport.update(drive);
   }
-  lab = new DriveLab({
-    navigate: navigateAfterFinish,
-    city: { ...status.map, ...cityStyle, label: $("#current-city").textContent },
+  lab = menu ?? driveLab();
+  lab.mount({
     onExplore: () => explorer.open(),
-    demo: !!status.demo,
     agentNote: agentNote(),
     onConnectModel: () => setup.open(),
     onPause: (on) => {
@@ -1625,6 +1682,7 @@ export async function boot() {
       overlays.setCandidates(autopilot.lastDecision?.candidates, autopilot.lastDecision?.chosenId);
     },
   });
+  if (graphicsLost) lab.replay.inert = true; // (lost before there was a replay to stop)
   $("#drive-lab").addEventListener("click", () => lab.home());
   // The drive lab builds its own parts of the HUD (ui/lab.js); each goes to its docked region: agent
   // controls to the Agents settings tab, AI eyes to its insights tab, drive tools behind More and
@@ -1788,7 +1846,8 @@ export async function boot() {
   canvas.inert = false;
   hud.show();
   if (params.has("explore")) explorer.open();
-  else if (!challenge && !replay && !params.has("drive")) lab.home();
+  // (a menu closed while the street was being built stays closed)
+  lab.streetReady();
 
   let last = performance.now();
   let acc = 0;
@@ -1800,6 +1859,24 @@ export async function boot() {
     announcedAdvance = null;
   let lastWeather, lastClockLabel, lastSight;
   let skyAt = world.t;
+  // Behind a modal menu the paused street stands still. It is drawn when something about it has changed
+  // (and once more, for what settles a frame later); otherwise the menu has the whole machine to itself.
+  let stillStreet = null,
+    stillFrames = 0;
+  function nothingToDraw() {
+    if (!world.paused || photo.active || lab.reviewing || !document.querySelector("dialog[open]")) {
+      stillStreet = null;
+      return false;
+    }
+    view.adaptExposure(10); // (or the light would still be changing when the menu closes)
+    const { innerWidth, innerHeight, devicePixelRatio } = window;
+    const street = [innerWidth, innerHeight, devicePixelRatio, world.t, clock.hour, drive?.finished, egoMesh.id];
+    street.push(view.quality, view.mode, weatherView.name, graphicsLost, autopilot.brainName);
+    const key = street.join();
+    stillFrames = key === stillStreet ? stillFrames + 1 : 0;
+    stillStreet = key;
+    return stillFrames > 1;
+  }
   function frame(now) {
     // Consume this once. A failed frame must not get a later frame's timings.
     const first = startup;
@@ -1809,6 +1886,12 @@ export async function boot() {
     }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
+    if (!first && !manual && nothingToDraw()) {
+      input.stepped();
+      input.poll();
+      last = now;
+      return;
+    }
     // (with `?stats=1` and a timed drive or work trace running, each frame's work: render/frame-work.js)
     frameStats?.startFrame();
     if (simulationError || graphicsLost) world.paused = true;

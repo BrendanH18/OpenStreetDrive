@@ -13,6 +13,7 @@
 
 import * as THREE from "three";
 import { segmentHitsBox } from "../sim/crosswalk.js";
+import { atOnce } from "../slices.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
 import { IndexedGeoBuilder, hash01, planarUV } from "./geo.js";
@@ -445,7 +446,7 @@ export const BEACON_MIN_H = 45; // flat roofs this tall carry red aircraft-warni
 // shoulders and gently uneven clipped top keep long hedges from reading
 // as straight walls. The texture runs continuously over both shoulders.
 export function clippedHedge(b, { cx, cy, ux, uy, hl, hw, z0, z1 }, key, color) {
-  const start = b.pos.length;
+  const start = b.vertexCount * 3;
   const n = Math.ceil((2 * hl) / 3.6);
   const row = (u, i) => {
     const top = z1 - 0.12 * hash01(key, 220 + i);
@@ -482,9 +483,10 @@ export function clippedHedge(b, { cx, cy, ux, uy, hl, hw, z0, z1 }, key, color) 
     left = right;
   }
   cap(left, 1);
-  for (let i = start; i < b.pos.length; i += 3) {
-    const shade = Math.min(1, 0.49 + (0.56 * (b.pos[i + 1] - z0)) / (z1 - z0));
-    for (let j = 0; j < 3; j++) b.col[i + j] *= shade;
+  const { pos, col } = b;
+  for (let i = start; i < pos.length; i += 3) {
+    const shade = Math.min(1, 0.49 + (0.56 * (pos[i + 1] - z0)) / (z1 - z0));
+    for (let j = 0; j < 3; j++) col[i + j] *= shade;
   }
 }
 
@@ -1269,7 +1271,10 @@ function awning(detail, a, col, striped = false) {
     ]);
 }
 
-export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = BLOCK_COLORS, frontage = null } = {}) {
+export const buildBuildings = (map, options) => atOnce(buildingSteps(map, options));
+
+// The same buildings a few at a time (slices.js): a step is one building, or the geometry of one block.
+export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = BLOCK_COLORS, frontage = null } = {}) {
   const group = new THREE.Group();
   const chunks = new Map();
   const retail = ["arcade", "shop-row", "market"].includes(frontage);
@@ -1296,12 +1301,16 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
     shopfronts: 0,
   };
   const mapped = buildingShapes(map);
+  yield;
   const { lots, water } = outskirtsOf(map);
   const sites = new FootprintIndex(reservedSites(map, mapped));
+  yield;
   const commercial = retail && map.lanesNear ? { sites, water } : null;
   const fringe = lots.length ? streetHouses(map, lots, sites, water) : [];
   if (fringe.length) sites.add(buildingSites(fringe));
+  yield;
   const { shops: row, markets } = commercialFronts(map, frontage, sites, water);
+  yield;
   counts.streetShops = row.length;
   counts.markets = markets.length;
   const paths = new IndexedGeoBuilder({ colors: true });
@@ -1309,7 +1318,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
   counts.gardenWalks = 0;
   const shapes = mapped.concat(fringe, row);
   const index = new FootprintIndex(shapes.map((b) => b.pts));
-  shapes.forEach(({ pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow }) => {
+  const drawBuilding = ({ pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow }) => {
     const chunk = chunkAt(cx, cy);
     const style = facadeStyle(kind, i, h);
     counts.styles[style] = (counts.styles[style] ?? 0) + 1;
@@ -1433,7 +1442,11 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
           }
       }
     }
-  });
+  };
+  for (const shape of shapes) {
+    drawBuilding(shape);
+    yield;
+  }
   for (const market of markets) drawMarket(chunkAt(market.cx, market.cy), paths, market);
 
   const makeMaterial = {
@@ -1499,6 +1512,7 @@ export function buildBuildings(map, { houseColors = HOUSE_COLORS, blockColors = 
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
+      yield;
     }
   }
   if (!paths.empty) {

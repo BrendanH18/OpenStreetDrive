@@ -31,7 +31,8 @@ function wheelSet(part, offsets, tire, steer = 0) {
 //   near: { paint, glass, trim, chrome, plate, head, tail }, distant: { paint, glass, trim, wheels }
 //   wheels: the detailed wheel (tire and rim groups); materials: { paint, glass, trim, chrome, plate,
 //   head, tail, tire, rim }.
-export function buildBatchedParkedCars(cars, kit) {
+// In steps (slices.js): one for each body style that has to be shaped first.
+export function* batchedParkedCarSteps(cars, kit) {
   const group = new THREE.Group();
   group.name = "Parked cars";
   const instances = (group.userData.instances = new WeakMap());
@@ -64,7 +65,9 @@ export function buildBatchedParkedCars(cars, kit) {
     one = new THREE.Vector3(1, 1, 1);
   const pending = [];
   for (const car of cars) {
+    const shaped = styles.size;
     const parts = styleParts(kit.styleOf(car), kit.steerOf?.(car));
+    if (styles.size > shaped) yield;
     const matrix = new THREE.Matrix4().compose(
       new THREE.Vector3(car.x, 0, -car.y),
       new THREE.Quaternion().setFromAxisAngle(Y, car.psi),
@@ -85,6 +88,7 @@ export function buildBatchedParkedCars(cars, kit) {
     }
     pending.push([car, handles]);
   }
+  yield;
   for (const batch of cells.build(group)) if (batch.castShadow) batch.layers.set(SHADOW_ONLY_LAYER);
   for (const [car, parts] of pending) {
     const index = lod.addObject(car.x, -car.y, parts);

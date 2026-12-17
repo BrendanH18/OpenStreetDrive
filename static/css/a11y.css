@@ -58,19 +58,21 @@
 }
 
 /* Controls and sound settings (ui/controls-settings.js): driving keys and input options. */
-.controls-settings { display: grid; gap: 8px; }
-.controls-settings summary { cursor: pointer; }
-.controls-settings[open] summary { margin-bottom: 4px; }
+.controls-settings { border-top: 1px solid var(--border); padding-top: 14px; }
+.controls-settings summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.controls-settings > :not(summary) { margin-top: 10px; }
+.controls-settings > .settings-section-heading { margin-top: 18px; font-size: 12.5px; color: var(--text-soft); }
 .binding-rows { display: grid; gap: 4px; }
 .binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 76px; gap: 6px; align-items: center; }
-.binding-action { min-width: 0; font-size: 11.5px; }
+.binding-action { min-width: 0; font-size: 12.5px; }
 .binding-key { min-height: 28px; font-variant-numeric: tabular-nums; text-align: center; }
 .binding-key.empty { color: var(--muted); border-style: dashed; }
 .binding-key[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .binding-footer { display: flex; justify-content: flex-end; }
-.binding-status { min-height: 1.3em; margin: 0; font-size: 11px; }
-.controls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
-.controls-grid > label:not(.check) { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.binding-status { min-height: 1.3em; margin: 0; font-size: 12px; }
+.binding-status:empty { display: none; }
+.controls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; align-items: end; }
+.controls-grid > label:not(.check) { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .controls-grid > .wide { grid-column: 1 / -1; }
 .controls-grid .range-row { display: flex; gap: 8px; align-items: center; }
 .controls-grid input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
@@ -240,7 +242,7 @@ body.touch-compact .touch-throttle { height: 88px; }
 .monitor-meter.centred .monitor-fill { left: 50%; width: calc(var(--value, 0) * 50%); }
 .monitor-meter.centred .monitor-fill { transform-origin: left; }
 .monitor-meter.centred[aria-valuenow^="-"] .monitor-fill { left: auto; right: 50%; width: calc(var(--value, 0) * -50%); }
-.monitor-device, .monitor-row { margin: 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.monitor-device, .monitor-row { margin: 0; font-size: 12px; font-variant-numeric: tabular-nums; }
 @media (forced-colors: active) {
   .monitor-meter { border: 1px solid CanvasText; }
   .monitor-fill { background: Highlight; forced-color-adjust: none; }

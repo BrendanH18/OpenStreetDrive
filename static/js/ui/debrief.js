@@ -30,7 +30,7 @@ export function debriefSection(challenge, report, { record = null, incidentRow =
       "aria-label": "Challenge debrief",
       "data-result": reasons === null ? "unavailable" : clean ? "clean" : "failed",
     },
-    h("span", { class: "label" }, "CHALLENGE DEBRIEF"),
+    h("span", { class: "label" }, "Challenge debrief"),
     h(
       "strong",
       { class: `challenge-verdict${clean ? " clean" : ""}` },

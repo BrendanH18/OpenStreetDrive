@@ -47,11 +47,11 @@ class DemoArtifactTests(unittest.TestCase):
             page, lambda text: text.replace("</head>", '<meta name="jev-csrf" content="bad"></head>'), "session token"
         )
         self.rejects_change(
-            page, lambda text: text.replace('"three/addons/"', '"different/"'), "missing Three.js aliases"
+            page, lambda text: text.replace('"three/addons/"', '"different/"'), "import map is missing three/addons/"
         )
         self.rejects_change(
             page,
-            lambda text: text.replace("./vendor/three/build/", "https://example.invalid/"),
+            lambda text: text.replace('"three": "./b/', '"three": "https://example.invalid/'),
             "remote module",
         )
         self.rejects_change("ATTRIBUTION.txt", lambda _: "", "Missing demo asset")
@@ -63,29 +63,50 @@ class DemoArtifactTests(unittest.TestCase):
         finally:
             unexpected.unlink()
 
-    def test_module_preloads_match_what_each_entry_loads_as_it_starts(self):
+    def test_pages_load_their_modules_joined_or_preload_them(self):
         links = {
-            page: build_demo.DemoPage((self.output / page).read_text(encoding="utf-8")).preloads
+            page: [url for url, _ in build_demo.DemoPage((self.output / page).read_text(encoding="utf-8")).preloads]
             for page in build_demo.PAGES
         }
-        for page, (entry, *_) in build_demo.PAGES.items():
-            with self.subTest(page=page):
-                self.assertEqual(links[page][0][0], "./" + entry)
-        app = [url for url, _ in links["index.html"]]
-        self.assertIn("./js/main.js", app)
-        self.assertIn("./vendor/three/build/three.module.js", app)
-        self.assertGreater(len(app), 100)
-        main = '<link rel="modulepreload" href="./js/main.js">\n'
+        script = build_demo.bundler().current().path
+        shims = f"./{script.removesuffix('app.js')}"
+        self.assertEqual(
+            links["index.html"],
+            [
+                f"./{script}",
+                "./js/start.js",
+                *(f"{shims}js/{name}.js" for name in ("ui/hud-look", "ui/loading", "main")),
+            ],
+        )
+        self.assertEqual(links["arena.html"], [f"./{script}", f"{shims}js/lab/arena.js"])
+        self.assertEqual(links["viewer-check.html"][0], "./js/ui/viewer-check.js")
+        self.assertIn("./js/ui/viewer-check-data.js", links["viewer-check.html"])
+        main = f'<link rel="modulepreload" href="{shims}js/main.js">\n'
         self.rejects_change("index.html", lambda text: text.replace(main, "", 1), "module preloads differ")
         extra = '<link rel="modulepreload" href="./js/ui/drive-timing.js">\n</head>'
         self.rejects_change("index.html", lambda text: text.replace("</head>", extra, 1), "module preloads differ")
+        self.rejects_change("viewer-check.html", lambda text: text.replace("</head>", extra, 1), "preloads differ")
         self.rejects_change("index.html", lambda text: text.replace(main, main + main, 1), "preloaded twice")
-        first = '<link rel="modulepreload" href="./js/start.js">\n'
+        first = f'<link rel="modulepreload" href="./{script}">\n'
+        self.rejects_change("index.html", lambda text: text.replace(first, "", 1), "first module preload must be")
         self.rejects_change(
             "index.html",
             lambda text: re.sub(r"(<head[^>]*>)", lambda m: m[1] + first, text.replace(first, "", 1), count=1),
             "must follow the import map",
         )
+
+    def test_the_joined_script_must_match_its_modules(self):
+        script = build_demo.bundler().current().path
+        self.rejects_change(script, lambda text: text + "\n", "differs from the modules it joins")
+        stale = self.output / "b" / "0123456789abcdef" / "app.js"
+        stale.parent.mkdir()
+        stale.write_text("export {};", encoding="utf-8")
+        try:
+            with self.assertRaisesRegex(ValueError, "Unexpected file in the demo: b/0123456789abcdef/app.js"):
+                build_demo.verify(self.output)
+        finally:
+            stale.unlink()
+            stale.parent.rmdir()
 
     def test_catalog_pack_and_leaderboard_validation(self):
         def change(field, value):
@@ -278,20 +299,16 @@ class DemoArtifactRecoveryTests(unittest.TestCase):
             (lambda text: text.replace("jev-version", "other-version"), "demo version must match"),
             (lambda text: text.replace("/assets/social.jpg", "/assets/wrong.jpg"), "published social image URL"),
             (lambda text: text.replace('"imports": {', '"scopes": {}, "imports": {'), "scoped import maps"),
-            (lambda text: text.replace("examples/jsm/", "examples/jsm"), "aliases must end in a slash"),
+            (lambda text: text.replace('examples/jsm/"', 'examples/jsm"'), "aliases must end in a slash"),
             (
                 lambda text: text.replace("build/three.module.js", "build/three.core.js"),
-                "unexpected Three.js alias target",
+                r"unexpected import map target \(three\)",
             ),
         ):
             with self.subTest(reason=reason):
                 self.mutate(page, transform, reason, build_demo.verify_pages)
-        self.mutate(
-            "results.html",
-            insert('<script type="importmap">{}</script>'),
-            "expected no import map",
-            build_demo.verify_pages,
-        )
+        for name, reason in (("viewer-check.html", "expected no import map"), ("results.html", "expected one import")):
+            self.mutate(name, insert('<script type="importmap">{}</script>'), reason, build_demo.verify_pages)
 
     def test_named_navigation_and_import_map_order(self):
         path = self.output / "index.html"

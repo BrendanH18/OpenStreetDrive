@@ -80,6 +80,12 @@ const FILTER_NAMES = {
   progress: "Progress",
   ai: "Published models",
 };
+// "Rain · Golden hour": the weather and time of day on a drive's card.
+const conditionsText = ({ weather, time }) =>
+  [weather, time === "golden" ? "golden hour" : time]
+    .filter(Boolean)
+    .map((text) => text[0].toUpperCase() + text.slice(1))
+    .join(" · ");
 const ROAD_TEST_LABELS = { untried: "Untried", attempted: "Not yet passed", passed: "Passed" };
 
 // Opening or closing the replay deck moves the target under the pointer.
@@ -146,23 +152,13 @@ const PERCEPTION_FIELDS = [
 ];
 
 export class DriveLab {
-  constructor({
-    city,
-    demo,
-    agentNote = "",
-    onScenic,
-    onExplore,
-    onPause,
-    onSeek,
-    onReview,
-    onBranch,
-    onLive,
-    onAgent,
-    onPerception,
-    onConnectModel,
-    navigate,
-  }) {
-    Object.assign(this, { onSeek, onReview, onBranch, onLive, onAgent });
+  // With `later`, only the menu is made, so it can open while the street is still being built: mount()
+  // then adds the parts that need a street, and streetReady() runs what was chosen meanwhile.
+  constructor({ city, demo, navigate, later = false, ...street }) {
+    this.city = city;
+    this.demo = demo;
+    this.ready = !later;
+    this.choice = null; // what to start once the street is ready: { card, run }
     this.navigate = navigate || ((url) => location.assign(url));
     this.dialog = h("dialog", { class: "lab-dialog", "aria-label": "Drive Lab" });
     this.dialog.addEventListener("click", (ev) => {
@@ -177,15 +173,36 @@ export class DriveLab {
     this.dialog.addEventListener("close", () => {
       if (this.dialog.open) return;
       this.libraryEvents?.abort();
-      onPause(false);
+      this.choose(null);
+      if (this.ready) this.onPause(false);
     });
     document.body.append(this.dialog);
-    this.city = city;
-    this.demo = demo;
-    this.onPause = onPause;
-    this.onScenic = onScenic;
-    this.onExplore = onExplore;
-    this.onPerception = onPerception;
+    if (!later) this.mount(street);
+  }
+  mount({
+    agentNote = "",
+    onScenic,
+    onExplore,
+    onPause,
+    onSeek,
+    onReview,
+    onBranch,
+    onLive,
+    onAgent,
+    onPerception,
+    onConnectModel,
+  }) {
+    Object.assign(this, {
+      onSeek,
+      onReview,
+      onBranch,
+      onLive,
+      onAgent,
+      onPause,
+      onScenic,
+      onExplore,
+      onPerception,
+    });
     this.rejectionsExpanded = false;
     this.lastPerceptionData = null;
     const actions = h(
@@ -215,7 +232,7 @@ export class DriveLab {
     this.perception = h(
       "section",
       { id: "ai-eyes-panel", class: "perception-panel panel", hidden: true, "aria-label": "Geometric perception" },
-      h("span", { class: "label" }, "AI EYES / GEOMETRIC SENSING"),
+      h("span", { class: "label" }, "AI eyes"),
       (this.sight = h("div", { class: "perception-sight" }, h("p", {}, "Observing the street…"))),
       h(
         "p",
@@ -233,7 +250,7 @@ export class DriveLab {
       h(
         "div",
         { class: "replay-heading" },
-        h("span", { class: "label" }, "DRIVE REPLAY"),
+        h("span", { class: "label" }, "Drive replay"),
         (this.replayStatus = h("span", { class: "muted" }, "Recording · last 120 seconds")),
         (this.rewind = h(
           "button",
@@ -330,20 +347,25 @@ export class DriveLab {
       ),
       (this.modelsStatus = h("p", { class: "muted wide", role: "status" }, agentNote)),
     );
-    if (!demo)
-      settings.append(h("button", { class: "toggle wide", onclick: () => onConnectModel?.() }, "Connect a model"));
+    if (!this.demo)
+      settings.append(h("button", { class: "toggle", onclick: () => onConnectModel?.() }, "Connect a model"));
     settings.append(
+      h("h3", { class: "settings-section-heading" }, "Your own agent"),
       h(
-        "label",
-        { class: "wide" },
-        h("span", { class: "label" }, "Local agent module"),
-        (this.module = h("input", {
-          type: "text",
-          placeholder: "/js/agents/my-agent.js",
-          "aria-label": "Local agent module",
-        })),
+        "div",
+        { class: "wide agent-module" },
+        h(
+          "label",
+          {},
+          h("span", { class: "label" }, "Local agent module"),
+          (this.module = h("input", {
+            type: "text",
+            placeholder: "/js/agents/my-agent.js",
+            "aria-label": "Local agent module",
+          })),
+        ),
+        h("button", { class: "toggle", onclick: () => this.loadAgent() }, "Load agent"),
       ),
-      h("button", { class: "toggle wide", onclick: () => this.loadAgent() }, "Load agent"),
       (this.agentStatus = h(
         "p",
         { class: "muted wide", role: "status" },
@@ -357,6 +379,44 @@ export class DriveLab {
     this.replayElapsed = 0;
     this.replayAlpha = 0;
     this.refreshAgents();
+  }
+  // How far the street has got (0 to 1), for the line across the top of the menu.
+  setProgress(done) {
+    this.progress = done;
+    const line = this.dialog.querySelector(".lab-progress");
+    if (!line) return;
+    line.setAttribute("aria-valuenow", String(Math.round(done * 100)));
+    line.style.setProperty("--done", String(done));
+  }
+  // Starts `run` on the street: now, or as soon as it is built. Until then the card says it is waiting,
+  // and another choice takes its place.
+  onStreet(card, run) {
+    if (this.ready) run();
+    else this.choose({ card, run });
+  }
+  choose(choice) {
+    const last = this.choice;
+    last?.card.removeAttribute("aria-busy");
+    if (last?.line) last.line.textContent = last.copy;
+    this.choice = choice;
+    if (choice) {
+      choice.card.setAttribute("aria-busy", "true");
+      choice.line = choice.card.querySelector("span span");
+      choice.copy = choice.line?.textContent;
+      if (choice.line) choice.line.textContent = "Starts when the street is ready…";
+    }
+    const status = this.dialog.querySelector(".lab-waiting");
+    if (status) status.textContent = choice ? "Starts when the street is ready" : "";
+  }
+  streetReady() {
+    if (this.ready) return;
+    this.ready = true;
+    this.dialog.querySelector(".lab-progress")?.remove();
+    if (!this.dialog.open) return;
+    this.onPause(true); // (the menu opened before there was a world to pause)
+    const { choice } = this;
+    this.choose(null);
+    choice?.run();
   }
   toggleEyes(force) {
     const enabled = force === undefined ? this.eyes.getAttribute("aria-pressed") !== "true" : !!force;
@@ -401,8 +461,20 @@ export class DriveLab {
   }
   open(content, { library = false } = {}) {
     this.libraryEvents?.abort();
+    this.choose(null);
     this.dialog.dataset.library = String(library);
     this.dialog.replaceChildren(
+      ...(this.ready
+        ? []
+        : [
+            h("div", {
+              class: "lab-progress",
+              role: "progressbar",
+              "aria-label": "Preparing the street",
+              "aria-valuemin": "0",
+              "aria-valuemax": "100",
+            }),
+          ]),
       h(
         "div",
         { class: "lab-dialog-top" },
@@ -438,8 +510,9 @@ export class DriveLab {
       content,
     );
     this.dialog.scrollTop = 0;
+    if (!this.ready) this.setProgress(this.progress ?? 0);
     if (!this.dialog.open) {
-      this.onPause(true);
+      if (this.ready) this.onPause(true);
       this.dialog.showModal();
     } else {
       this.dialog.querySelector(".lab-dialog-top button").focus({ preventScroll: true });
@@ -507,24 +580,13 @@ export class DriveLab {
               { class: "lab-place" },
               driveIcon("pin"),
               h("span", {}, place),
-              this.onExplore &&
+              (this.onExplore || !this.ready) &&
                 h(
                   "button",
                   {
                     type: "button",
                     "aria-haspopup": "dialog",
-                    onclick: () => {
-                      // The native close event restores the street's pause state.
-                      // Only then can Explorer remember whether to resume the drive.
-                      this.dialog.addEventListener(
-                        "close",
-                        () => {
-                          if (!this.dialog.open) this.onExplore();
-                        },
-                        { once: true },
-                      );
-                      this.dialog.close();
-                    },
+                    onclick: (event) => this.onStreet(event.currentTarget, () => this.explore()),
                   },
                   "Explore cities",
                 ),
@@ -532,8 +594,8 @@ export class DriveLab {
             h(
               "div",
               { class: "welcome-options" },
-              this.welcomeCard("wheel", "Take a scenic drive", "Drive a local route at golden hour.", () =>
-                this.scenic("manual"),
+              this.welcomeCard("wheel", "Take a scenic drive", "Drive a local route at golden hour.", (event) =>
+                this.onStreet(event.currentTarget, () => this.scenic("manual")),
               ),
               this.welcomeCard(
                 "flag",
@@ -541,10 +603,11 @@ export class DriveLab {
                 `${CHALLENGES.length} authored challenges and ${ROAD_TESTS.length} road tests.`,
                 () => this.challenges(),
               ),
-              this.welcomeCard("watch", "Watch the AI drive", "Follow Rules, rewind and take over.", () =>
-                this.scenic("rules"),
+              this.welcomeCard("watch", "Watch the AI drive", "Follow Rules, rewind and take over.", (event) =>
+                this.onStreet(event.currentTarget, () => this.scenic("rules")),
               ),
             ),
+            !this.ready && h("p", { class: "lab-waiting sr-only", role: "status" }),
           ),
           h(
             "div",
@@ -598,6 +661,18 @@ export class DriveLab {
         ),
       ),
     );
+  }
+  explore() {
+    // The native close event restores the street's pause state.
+    // Only then can Explorer remember whether to resume the drive.
+    this.dialog.addEventListener(
+      "close",
+      () => {
+        if (!this.dialog.open) this.onExplore();
+      },
+      { once: true },
+    );
+    this.dialog.close();
   }
   // The leaderboard of committed results (results.html, ui/results.js).
   resultsLink() {
@@ -736,26 +811,30 @@ export class DriveLab {
               "div",
               { class: "challenge-card-top" },
               h("span", { class: "challenge-icon", "aria-hidden": "true" }, t.icon),
+              h("h2", {}, t.title),
               h("span", { class: "label" }, t.style),
             ),
-            h("h2", {}, t.title),
-            h(
-              "span",
-              { class: `practice-badge practice-${status === "passed" ? "completed" : status}` },
-              ROAD_TEST_LABELS[status],
-            ),
-            best
-              ? h(
-                  "span",
-                  { class: "road-test-best" },
-                  `Best: ${best.pass ? "Pass" : "Fail"} · ${best.demerits} demerit${best.demerits === 1 ? "" : "s"}`,
-                )
-              : null,
-            record
-              ? h("span", { class: "practice-badge" }, `${record.passes}/${record.attempts} attempts passed`)
-              : null,
+            h("div", { class: "challenge-card-meta" }, `${challengeCity(t)} · ${t.region} · ${conditionsText(t)}`),
             h("p", {}, t.description),
-            h("div", { class: "challenge-card-meta" }, `${challengeCity(t)} · ${t.region} · ${t.weather} · ${t.time}`),
+            h(
+              "div",
+              { class: "challenge-badges" },
+              h(
+                "span",
+                { class: `practice-badge practice-${status === "passed" ? "completed" : status}` },
+                ROAD_TEST_LABELS[status],
+              ),
+              best
+                ? h(
+                    "span",
+                    { class: "road-test-best" },
+                    `Best: ${best.pass ? "Pass" : "Fail"} · ${best.demerits} demerit${best.demerits === 1 ? "" : "s"}`,
+                  )
+                : null,
+              record
+                ? h("span", { class: "practice-badge" }, `${record.passes}/${record.attempts} attempts passed`)
+                : null,
+            ),
             record
               ? h("div", { class: "challenge-card-meta challenge-last-tried" }, lastTriedText(record.last_at))
               : null,
@@ -844,9 +923,11 @@ export class DriveLab {
           "div",
           { class: "challenge-card-top" },
           h("span", { class: "challenge-icon", "aria-hidden": "true" }, c.icon),
+          h(c.compound ? "h3" : "h2", {}, c.title),
           c.compound ? null : h("span", { class: "label" }, c.difficulty),
         ),
-        h(c.compound ? "h3" : "h2", {}, c.title),
+        h("div", { class: "challenge-card-meta" }, `${place} · ${conditionsText(c)}`),
+        h("p", {}, c.description),
         h(
           "div",
           { class: "challenge-badges" },
@@ -866,14 +947,18 @@ export class DriveLab {
               )
             : null,
         ),
-        h("p", {}, c.description),
-        h("div", { class: "challenge-card-meta" }, `${place} · ${c.weather} · ${c.time}`),
         lastTried ? h("div", { class: "challenge-card-meta challenge-last-tried" }, lastTried) : null,
         // (how the published drivers did on the guarded track: lab/versus-set.js)
-        tally
-          ? h("div", { class: "challenge-card-meta challenge-published", title: failedByText(published) }, tally)
+        tally || toBeat
+          ? h(
+              "div",
+              { class: "challenge-others" },
+              tally
+                ? h("span", { class: "challenge-card-meta challenge-published", title: failedByText(published) }, tally)
+                : null,
+              toBeat ? h("span", { class: "challenge-card-meta challenge-to-beat" }, toBeat) : null,
+            )
           : null,
-        toBeat ? h("div", { class: "challenge-card-meta challenge-to-beat" }, toBeat) : null,
         // (written in the drive report: ui/report-extras.js)
         note ? h("p", { class: "challenge-note" }, `Your note: ${note}`) : null,
         h(
@@ -1151,6 +1236,23 @@ export class DriveLab {
       backupStatus.textContent = "Practice backup exported.";
     };
 
+    const sort = picker(
+      "sort",
+      "Sort",
+      [
+        ["untried", "Untried first"],
+        ["attempted", "Attempted first"],
+        ["city", "City"],
+        ["difficulty", "Difficulty"],
+        ["title", "A–Z"],
+        ["score", "Best clean score"],
+        ["recent", "Recently tried"],
+        ["models", "Hardest for published drivers"],
+      ],
+      "Sort challenges",
+      "Default order",
+    );
+    sort.classList.add("challenge-sort");
     const library = libraryTabs([
       {
         id: "challenges",
@@ -1175,6 +1277,7 @@ export class DriveLab {
                 },
               })),
             ),
+            sort,
             filterToggle,
             h(
               "div",
@@ -1213,22 +1316,6 @@ export class DriveLab {
                   ["beaten", "You beat a published model"],
                 ],
                 "Filter by published model results",
-              ),
-              picker(
-                "sort",
-                "Sort",
-                [
-                  ["untried", "Untried first"],
-                  ["attempted", "Attempted first"],
-                  ["city", "City"],
-                  ["difficulty", "Difficulty"],
-                  ["title", "A–Z"],
-                  ["score", "Best clean score"],
-                  ["recent", "Recently tried"],
-                  ["models", "Hardest for published drivers"],
-                ],
-                "Sort challenges",
-                "Default order",
               ),
             ),
           ),

@@ -187,8 +187,9 @@
     "test_following_challenges.mjs": 6.71,
     "test_following_integration.mjs": 0.25,
     "test_following_policy.mjs": 0.06,
-    "test_free_drive.mjs": 0.45,
+    "test_frame_scene.mjs": 1.0,
     "test_frame_work.mjs": 0.2,
+    "test_free_drive.mjs": 0.45,
     "test_gamepad_touch.mjs": 0.29,
     "test_geese.mjs": 4.85,
     "test_give_way.mjs": 1.72,
@@ -369,6 +370,7 @@
     "test_route_edge_drift.mjs": 1.1,
     "test_saved_run_comparison_cli.mjs": 3.87,
     "test_scenario_readiness.mjs": 2.09,
+    "test_scene_batch.mjs": 0.3,
     "test_scenery_collision.mjs": 3.81,
     "test_school_bus_bend.mjs": 0.86,
     "test_school_bus_corner.mjs": 0.46,
@@ -384,6 +386,7 @@
     "test_sim_physics_boundaries.mjs": 0.16,
     "test_sim_spatial_queries.mjs": 0.17,
     "test_simulation_errors.mjs": 5.45,
+    "test_slices.mjs": 0.1,
     "test_snow_plows.mjs": 11.76,
     "test_snowbank_boundaries.mjs": 0.58,
     "test_snowbank_potholes.mjs": 0.41,
@@ -416,8 +419,6 @@
     "test_viewer_check.mjs": 1.0,
     "test_warm_up.mjs": 0.4,
     "test_work_zones.mjs": 18.67,
-    "test_world_conditions.mjs": 0.11,
-    "test_frame_scene.mjs": 1.0,
-    "test_scene_batch.mjs": 0.3
+    "test_world_conditions.mjs": 0.11
   }
 }

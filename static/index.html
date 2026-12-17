@@ -70,7 +70,7 @@
           <span id="nav-announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span>
           <i id="nav-approach" class="nav-approach" aria-hidden="true" hidden><b></b></i>
         </div>
-        <div class="street-line"><span class="label">on</span><span id="street">–</span><span id="street-heading" class="street-heading" title="Direction of travel"></span></div>
+        <div class="street-line"><span class="sr-only">On</span><span id="street">–</span><span id="street-heading" class="street-heading" title="Direction of travel"></span></div>
         <div class="pilot-row" id="pilot-row">
           <div class="segmented" role="radiogroup" aria-label="Autopilot brain">
             <button id="brain-rules" role="radio" data-brain="rules" title="2 · deterministic code, free" aria-checked="true" data-drive-shortcut="2">Rules</button>
@@ -382,33 +382,32 @@
         </section>
       </div>
       <div id="settings-panel-controls" class="settings-grid settings-panel" role="tabpanel" aria-labelledby="settings-tab-controls" data-settings-panel="controls" data-settings-part="" hidden>
-        <h3 class="settings-section-heading">Sound and controllers</h3>
-        <label class="wide"><span class="label">sound volume</span>
+        <h3 class="settings-section-heading">Sound and input</h3>
+        <label><span class="label">sound volume</span>
           <span class="range-row"><input id="drive-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Master sound volume" aria-describedby="drive-volume-help"><output id="drive-volume-value" for="drive-volume" class="muted">100%</output></span></label>
-        <label class="wide"><span class="label">gamepad dead-zone</span>
+        <label><span class="label">gamepad dead-zone</span>
           <span class="range-row"><input id="gamepad-deadzone" type="range" min="0" max="50" step="1" value="15" aria-label="Gamepad stick dead-zone" aria-describedby="gamepad-deadzone-help"><output id="gamepad-deadzone-value" for="gamepad-deadzone" class="muted">15%</output></span></label>
+        <label><span class="label">touch controls</span>
+          <select id="touch-setting" aria-describedby="touch-setting-help"><option value="auto">Automatic</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
         <div class="settings-checks">
           <label class="check"><input id="letter-shortcuts" type="checkbox" checked aria-describedby="letter-shortcuts-help"> Letter and number shortcuts</label>
           <label class="check"><input id="left-handed-touch" type="checkbox" aria-describedby="left-handed-touch-help"> Swap touch pedals and steering</label>
-          <label><span class="label">Touch controls</span>
-            <select id="touch-setting" aria-describedby="touch-setting-help"><option value="auto">Automatic</option><option value="show">Show</option><option value="hide">Hide</option></select>
-          </label>
           <label class="check"><input id="wipers" type="checkbox" checked aria-describedby="wipers-help"> Wipers</label>
           <label class="check"><input id="camera-motion" type="checkbox" checked aria-describedby="camera-motion-help"> Camera motion</label>
         </div>
-        <label><span class="label">notices</span>
-          <select id="notice-level" aria-describedby="notice-level-help"><option value="all">All notices</option><option value="important">Important only</option></select></label>
-        <label><span class="label">notice time</span>
-          <select id="notice-time" aria-describedby="notice-time-help"><option value="standard">Standard</option><option value="longer">Longer</option><option value="hold">Until dismissed</option></select></label>
-        <label><span class="label">notice place</span>
-          <select id="notice-position" aria-describedby="notice-position-help"><option value="auto">Standard</option><option value="top">Top of the screen</option><option value="bottom">Above the instruments</option></select></label>
         <h3 class="settings-section-heading">Display</h3>
+        <label><span class="label">HUD theme</span>
+          <select id="hud-theme" aria-describedby="hud-theme-help"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match system</option><option value="daylight">Follow the world's daylight</option></select></label>
+        <label><span class="label">HUD size</span>
+          <select id="hud-scale" aria-describedby="hud-scale-help"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
+        <label><span class="label">panels</span>
+          <select id="hud-surface" aria-describedby="hud-surface-help"><option value="glass">See-through</option><option value="solid">Solid</option></select></label>
+        <label><span class="label">HUD opacity</span>
+          <span class="range-row"><input id="hud-opacity" type="range" min="40" max="100" step="5" value="100" aria-label="HUD opacity" aria-describedby="hud-opacity-help"><output id="hud-opacity-value" for="hud-opacity" class="muted">100%</output></span></label>
         <label><span class="label">speed units</span>
           <select id="speed-units" aria-describedby="speed-units-help"><option value="kmh">km/h and metres</option><option value="mph">mph, feet and miles</option></select></label>
         <label><span class="label">clock</span>
           <select id="clock-style" aria-describedby="clock-style-help"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
-        <label class="wide"><span class="label">HUD opacity</span>
-          <span class="range-row"><input id="hud-opacity" type="range" min="40" max="100" step="5" value="100" aria-label="HUD opacity" aria-describedby="hud-opacity-help"><output id="hud-opacity-value" for="hud-opacity" class="muted">100%</output></span></label>
         <div class="settings-checks">
           <label class="check"><input id="show-inputs" type="checkbox" aria-describedby="show-inputs-help"> Steering and pedal bars</label>
           <label class="check"><input id="show-clock" type="checkbox" aria-describedby="show-clock-help"> Clock on the instruments</label>
@@ -419,26 +418,32 @@
           <label class="check"><input id="large-targets" type="checkbox" aria-describedby="large-targets-help"> Larger buttons</label>
           <label class="check"><input id="strong-focus" type="checkbox" aria-describedby="strong-focus-help"> Stronger focus ring</label>
         </div>
+        <h3 class="settings-section-heading">Notices and captions</h3>
+        <label><span class="label">notices</span>
+          <select id="notice-level" aria-describedby="notice-level-help"><option value="all">All notices</option><option value="important">Important only</option></select></label>
+        <label><span class="label">notice time</span>
+          <select id="notice-time" aria-describedby="notice-time-help"><option value="standard">Standard</option><option value="longer">Longer</option><option value="hold">Until dismissed</option></select></label>
+        <label><span class="label">notice place</span>
+          <select id="notice-position" aria-describedby="notice-position-help"><option value="auto">Standard</option><option value="top">Top of the screen</option><option value="bottom">Above the instruments</option></select></label>
+        <label><span class="label">caption place</span>
+          <select id="caption-position" aria-describedby="caption-position-help"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+        <label><span class="label">caption size</span>
+          <select id="caption-size" aria-describedby="caption-size-help"><option value="standard">Standard</option><option value="large">Large</option><option value="larger">Larger</option></select></label>
         <h3 class="settings-section-heading">Voice and driving aids</h3>
+        <div class="seed-setting"><label class="label" for="voice-name">voice</label>
+          <span class="seed-row"><select id="voice-name" aria-describedby="voice-name-help"><option value="">Browser default</option></select><button id="voice-test" type="button" class="chip-button" aria-label="Test voice" aria-describedby="voice-guidance-help">Test</button></span></div>
+        <label><span class="label">voice speed</span>
+          <select id="voice-rate" aria-describedby="voice-rate-help"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
+        <label><span class="label">voice volume</span>
+          <span class="range-row"><input id="voice-volume" type="range" min="10" max="100" step="5" value="100" aria-label="Voice volume" aria-describedby="voice-volume-help"><output id="voice-volume-value" for="voice-volume" class="muted">100%</output></span></label>
         <div class="settings-checks">
           <label class="check"><input id="voice-guidance" type="checkbox" aria-describedby="voice-guidance-help"> Voice guidance</label>
-          <label><span class="label">voice speed</span>
-            <select id="voice-rate" aria-describedby="voice-rate-help"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
-          <label><span class="label">voice</span>
-            <select id="voice-name" aria-describedby="voice-name-help"><option value="">Browser default</option></select></label>
-          <button id="voice-test" type="button" class="chip-button" aria-describedby="voice-guidance-help">Test voice</button>
-          <label class="wide"><span class="label">voice volume</span>
-            <span class="range-row"><input id="voice-volume" type="range" min="10" max="100" step="5" value="100" aria-label="Voice volume" aria-describedby="voice-volume-help"><output id="voice-volume-value" for="voice-volume" class="muted">100%</output></span></label>
           <label class="check"><input id="voice-alerts" type="checkbox" aria-describedby="voice-alerts-help"> Voice reads alerts</label>
           <label class="check"><input id="turn-chime" type="checkbox" aria-describedby="turn-chime-help"> Chime before a turn</label>
           <label class="check"><input id="speed-limiter" type="checkbox" aria-describedby="speed-limiter-help"> Speed limiter</label>
           <label class="check"><input id="speed-steer" type="checkbox" aria-describedby="speed-steer-help"> Gentler steering at speed</label>
-          <label><span class="label">caption place</span>
-            <select id="caption-position" aria-describedby="caption-position-help"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
-          <label><span class="label">caption size</span>
-            <select id="caption-size" aria-describedby="caption-size-help"><option value="standard">Standard</option><option value="large">Large</option><option value="larger">Larger</option></select></label>
         </div>
-        <h3 class="settings-section-heading">Back up settings</h3>
+        <h3 class="settings-section-heading">Back up and reset</h3>
         <div class="wide settings-backup" data-search-skip="">
           <button id="prefs-export" type="button" class="chip-button" aria-describedby="prefs-backup-help">Export settings</button>
           <button id="prefs-import" type="button" class="chip-button" aria-describedby="prefs-backup-help">Import settings</button>
@@ -446,13 +451,6 @@
           <button id="prefs-reset" type="button" class="chip-button" aria-describedby="prefs-reset-help">Reset all settings</button>
           <span id="prefs-backup-status" class="muted" role="status"></span>
         </div>
-        <h3 class="settings-section-heading">Look and layout</h3>
-        <label><span class="label">HUD size</span>
-          <select id="hud-scale" aria-describedby="hud-scale-help"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
-        <label><span class="label">panels</span>
-          <select id="hud-surface" aria-describedby="hud-surface-help"><option value="glass">See-through</option><option value="solid">Solid</option></select></label>
-        <label><span class="label">HUD theme</span>
-          <select id="hud-theme" aria-describedby="hud-theme-help"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match system</option><option value="daylight">Follow the world's daylight</option></select></label>
         <div class="wide settings-reset">
           <button id="reset-hud-layout" type="button" class="chip-button" aria-describedby="reset-hud-layout-help">Reset HUD layout</button>
           <span id="reset-hud-layout-help" class="muted">Closes the insights drawer, folds the trip card and returns Settings, the inspector, the minimap and the display choices to their first views.</span>

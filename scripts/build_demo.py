@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 import argparse
+import functools
 import hashlib
 import json
 import math
@@ -19,7 +20,7 @@ from urllib.parse import unquote, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from jev import VERSION
+from jev import VERSION, bundle
 from jev.config import MAPS_DIR, PRESET_BBOXES, PROJECT_ROOT, VIEWER_CHECK_DIR, VIEWER_CHECK_FILES, VIEWER_CHECK_URL
 from jev.maps import catalog
 from jev.preload import STARTUP_IMPORT, STATIC_IMPORT, ModuleGraph
@@ -100,6 +101,32 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 # Files the build writes besides the pages and the data: what crawlers read, and the page GitHub
 # Pages serves for an address that does not exist.
 SITE_FILES = ("sitemap.xml", "robots.txt", "404.html")
+
+
+_bundlers: dict[Path, bundle.Bundler] = {}
+
+
+def bundler() -> bundle.Bundler:
+    """Joins the modules of the pages in static/ into one script, as server.py does (jev/bundle.py)."""
+    static = ROOT / "static"
+    return _bundlers.setdefault(static, bundle.Bundler(static))
+
+
+@functools.lru_cache(maxsize=1)
+def bundle_files(joined: bundle.Bundle) -> dict[str, bytes]:
+    return joined.files()
+
+
+def page_bundle(page: str) -> bundle.PageModules | None:
+    """The script addresses, preload hints and import map a bundled page must carry, as the demo has them."""
+    if page not in bundle.PAGES:
+        return None
+    found = bundle.page_bundle(read_text(ROOT / "static" / page), bundler())
+    return bundle.PageModules(
+        {rebase_url(entry): rebase_url(served) for entry, served in found.entries.items()},
+        [rebase_url(url) for url in found.preloads],
+        {rebase_url(name): rebase_url(url) for name, url in found.imports.items()},
+    )
 
 
 def page_url(page: str) -> str:
@@ -344,11 +371,10 @@ def local_target(output: Path, source: Path, url: str, *, kind: str) -> Path | N
     return target
 
 
-def verify_importmap(output: Path, page: Path, doc: DemoPage) -> None:
-    is_index = page.name == "index.html"
-    if len(doc.importmaps) != int(is_index):
-        raise ValueError(f"{page.name}: expected {'one import map for Three.js' if is_index else 'no import map'}")
-    if not is_index:
+def verify_importmap(output: Path, page: Path, doc: DemoPage, expected: bundle.PageModules | None) -> None:
+    if len(doc.importmaps) != int(expected is not None):
+        raise ValueError(f"{page.name}: expected {'one import map' if expected else 'no import map'}")
+    if expected is None:
         return
     source, line = doc.importmaps[0]
     if any(module_line < line for _, module_line in doc.modules):
@@ -359,16 +385,16 @@ def verify_importmap(output: Path, page: Path, doc: DemoPage) -> None:
         raise ValueError(f"{page.name}: invalid import map")
     if "scopes" in config:
         raise ValueError(f"{page.name}: scoped import maps are unsupported by the demo verifier")
-    if not ALIASES.keys() <= imports.keys():
-        raise ValueError(f"{page.name}: import map is missing Three.js aliases")
+    if missing := expected.imports.keys() - imports.keys():
+        raise ValueError(f"{page.name}: import map is missing {', '.join(sorted(missing)[:3])}")
     for specifier, target in imports.items():
         if specifier.endswith("/") and not target.endswith("/"):
             raise ValueError(f"{page.name}: import map package aliases must end in a slash ({specifier})")
         resolved = local_target(output, page, target, kind="import map")
         if specifier.endswith("/") and not resolved.is_dir():
             raise ValueError(f"{page.name}: import map package alias must target a directory ({specifier})")
-        if specifier in ALIASES and resolved != (output / ALIASES[specifier]).resolve():
-            raise ValueError(f"{page.name}: unexpected Three.js alias target ({specifier})")
+        if target != expected.imports.get(specifier):
+            raise ValueError(f"{page.name}: unexpected import map target ({specifier})")
 
 
 def verify_pages(output: Path) -> None:
@@ -400,7 +426,8 @@ def verify_pages(output: Path) -> None:
             raise ValueError(f"{page.name}: {doc.forbidden[0]}")
         if doc.duplicate_ids:
             raise ValueError(f"{page.name}: duplicate HTML IDs: {', '.join(sorted(doc.duplicate_ids))}")
-        verify_importmap(output, page, doc)
+        joined = page_bundle(page.name)
+        verify_importmap(output, page, doc, joined)
         for kind, url, line in doc.urls:
             target = local_target(output, page, url, kind=kind)
             fragment = unquote(urlsplit(url).fragment)
@@ -408,10 +435,12 @@ def verify_pages(output: Path) -> None:
             if fragment and linked and fragment not in linked.ids:
                 raise ValueError(f"{page.name}:{line}: missing link anchor ({url})")
         expected_module, *expected_styles = PAGES[page.name]
+        if joined:
+            expected_module = joined.entries[f"./{expected_module}"].removeprefix("./")
         modules = [local_target(output, page, url, kind="module") if url else None for url, _ in doc.modules]
         if modules != [output / expected_module]:
             raise ValueError(f"{page.name}: expected one entry module, {expected_module}")
-        verify_preloads(output, page, doc, output / expected_module)
+        verify_preloads(output, page, doc, output / expected_module, joined)
         styles = [local_target(output, page, url, kind="stylesheet") for url in doc.styles]
         if len(styles) != len(set(styles)):
             raise ValueError(f"{page.name}: duplicate stylesheets")
@@ -422,20 +451,29 @@ def verify_pages(output: Path) -> None:
             raise ValueError(f"{page.name}: expected the published social image URL")
 
 
-def verify_preloads(output: Path, page: Path, doc: DemoPage, entry: Path) -> None:
-    """The page's modulepreload hints name what its entry loads as it starts, entry first, after the import map.
+def verify_preloads(
+    output: Path, page: Path, doc: DemoPage, entry: Path, joined: bundle.PageModules | None = None
+) -> None:
+    """The page's modulepreload hints name what its entry loads as it starts, after the import map.
 
-    That is the entry's static imports and top-level dynamic imports, followed through every module
-    they reach (jev/preload.py).
+    For a bundled page that is the joined script first, then the entry and what it asks for. For any
+    other it is the entry, then its static imports and top-level dynamic imports, followed through
+    every module they reach (jev/preload.py).
     """
     hinted = [local_target(output, page, url, kind="module preload") for url, _ in doc.preloads]
     if len(hinted) != len(set(hinted)):
         raise ValueError(f"{page.name}: a module is preloaded twice")
-    if not hinted or hinted[0] != entry.resolve():
-        raise ValueError(f"{page.name}: the first module preload must be the entry module")
+    first = (output / joined.preloads[0]).resolve() if joined else entry.resolve()
+    if not hinted or hinted[0] != first:
+        raise ValueError(
+            f"{page.name}: the first module preload must be {'the bundle' if joined else 'the entry module'}"
+        )
     if doc.importmaps and any(line < doc.importmaps[0][1] for _, line in doc.preloads):
         raise ValueError(f"{page.name}: module preloads must follow the import map")
-    expected = module_closure(output, [entry], STARTUP_IMPORT)
+    if joined:
+        expected = {(output / url).resolve() for url in joined.preloads}
+    else:
+        expected = module_closure(output, [entry], STARTUP_IMPORT)
     missing = sorted(path.relative_to(output).as_posix() for path in expected - set(hinted))
     extra = sorted(path.relative_to(output).as_posix() for path in set(hinted) - expected)
     if missing or extra:
@@ -448,6 +486,8 @@ def verify_preloads(output: Path, page: Path, doc: DemoPage, entry: Path) -> Non
 def verify_code_assets(output: Path, files: set[str]) -> None:
     for name in sorted(files):
         path = output / name
+        if name.startswith(f"{bundle.PREFIX}/") and path.name == bundle.NAME:
+            continue  # (the joined script: compared byte for byte with the modules it was made from)
         if path.suffix == ".css":
             source = re.sub(r"/\*.*?\*/", "", read_text(path), flags=re.S)
             for match in ASSET_URL.finditer(source):
@@ -660,6 +700,12 @@ def verify(output: Path) -> None:
         "demo-data/results.json",
     }
     generated.update(f"demo-data/{item['id']}.json" for item in maps)
+    joined = bundle_files(bundler().current())
+    for name, data in joined.items():
+        path = output / name
+        if not path.is_file() or path.read_bytes() != data:
+            raise ValueError(f"Bundled script differs from the modules it joins: {name}")
+    generated.update(joined)
     for name in sorted(files - assets.keys() - generated):
         if name.startswith("replays/"):
             raise ValueError(f"Bundled replay has no source: {name.removeprefix('replays/')}")
@@ -668,13 +714,16 @@ def verify(output: Path) -> None:
     verify_data(output, maps)
 
 
+REBASED = ("/css/", "/js/", "/vendor/", "/replays/", "/assets/", f"/{bundle.PREFIX}/")
+
+
 def rebase_url(url: str) -> str:
     if not url.startswith("/") or url.startswith("//"):
         return url
     parts = urlsplit(url)
     if parts.path in ROUTE_PATHS:
         path = ROUTE_PATHS[parts.path]
-    elif parts.path.startswith(("/css/", "/js/", "/vendor/", "/replays/", "/assets/")) or parts.path == "/favicon.svg":
+    elif parts.path.startswith(REBASED) or parts.path == "/favicon.svg":
         path = f".{parts.path}"
     else:
         return url
@@ -710,9 +759,10 @@ def render_page(source: str, page: str, count: int, commit: str | None = None) -
         if not isinstance(config, dict) or not isinstance(config.get("imports"), dict):
             raise ValueError(f"{page}: invalid import map")
         config["imports"] = {
-            key: rebase_url(value) if isinstance(value, str) else value for key, value in config["imports"].items()
+            rebase_url(key): rebase_url(value) if isinstance(value, str) else value
+            for key, value in config["imports"].items()
         }
-        return f"{match[1]}\n{json.dumps(config, indent=2)}\n{match[3]}"
+        return f"{match[1]}{json.dumps(config)}{match[3]}"
 
     return IMPORT_BLOCK.sub(rewrite_importmap, content)
 
@@ -748,10 +798,16 @@ def assemble(stage: Path, maps: list, assets: dict[str, Path], commit: str | Non
         target = stage / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-    # (each page preloads the modules its entry loads as it starts; render_page rebases the links)
+    # (each page loads its modules joined into one script, or preloads them one by one when it is not
+    # bundled; render_page rebases the links)
     graph = ModuleGraph(ROOT / "static")
+    for name, content in bundle_files(bundler().current()).items():
+        target = stage / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
     for page in PAGES:
-        source = graph.add_hints(read_text(ROOT / "static" / page))
+        source = read_text(ROOT / "static" / page)
+        source = bundle.use_bundle(source, bundler()) if page in bundle.PAGES else graph.add_hints(source)
         (stage / page).write_text(render_page(source, page, len(maps), commit), encoding="utf-8")
     for name, text in SITE_FILE_TEXT.items():
         (stage / name).write_text(text(), encoding="utf-8")
@@ -855,11 +911,13 @@ def module_closure(output: Path, entries: list[Path], pattern: re.Pattern | None
 
 
 def page_weights(output: Path) -> list[dict]:
-    """What each page loads before it can run: its entry module's static imports and its stylesheets.
+    """What each page loads before it can run: its scripts and its stylesheets.
 
-    `lazy_*` counts what the page may load later through literal dynamic imports.
+    `modules` are the entry's static imports and `lazy_modules` what it may run later through literal
+    dynamic imports. A bundled page gets them all in one script of `bundle_bytes`.
     """
     weights = []
+    joined = next(iter(output.glob(f"{bundle.PREFIX}/*/{bundle.NAME}")))
     for page, (module, *styles) in PAGES.items():
         entry = output / module
         eager = module_closure(output, [entry])
@@ -869,6 +927,7 @@ def page_weights(output: Path) -> list[dict]:
             {
                 "page": page,
                 "html_bytes": (output / page).stat().st_size,
+                "bundle_bytes": joined.stat().st_size if page in bundle.PAGES else 0,
                 "modules": len(eager),
                 "module_bytes": sum(path.stat().st_size for path in eager),
                 "style_bytes": sum((output / style).stat().st_size for style in styles),

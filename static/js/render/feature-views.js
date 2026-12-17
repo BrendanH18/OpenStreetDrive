@@ -41,6 +41,7 @@ import {
   createCarMesh,
   syncCar,
   buildParkedCars,
+  parkedCarSteps,
   parkedSteer,
   createBikeMesh,
   syncBike,
@@ -276,10 +277,15 @@ function walkingPose(actor, previous, alpha, next, replayAlpha) {
 }
 
 const cameraAt = new Vector3();
-export function mountActorViews(view, world, fleet) {
-  // (a parked car a feature draws itself gets a mesh each, below)
-  const batched = world.parked.list.filter((car) => !hasIndividualMesh(car));
-  const batch = buildParkedCars(batched);
+// (a parked car a feature draws itself gets a mesh each, in mountActorViews)
+const batchedCars = (world) => world.parked.list.filter((car) => !hasIndividualMesh(car));
+
+// The parked cars mountActorViews takes ready made, in steps (slices.js).
+export const parkedActorSteps = (world) => parkedCarSteps(batchedCars(world));
+
+export function mountActorViews(view, world, fleet, batch = null) {
+  const batched = batchedCars(world);
+  batch ??= buildParkedCars(batched);
   view.addScenery(batch);
   const initialInstances = new Map(
     batched.map((car) => [

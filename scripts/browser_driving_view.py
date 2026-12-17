@@ -1,4 +1,4 @@
-"""Check the drive picker, the instruments, the school bus sightline and a crossing replay."""
+"""Check the drive picker, the menu before the street, the instruments, the school bus sightline and a crossing replay."""
 
 import json
 from pathlib import Path
@@ -144,6 +144,54 @@ def check_compact_turn(page):
     page.evaluate("() => window.__jev.hud.updateNav(null, false, false)")
 
 
+def check_menu_first(browser, url):
+    """Drive Lab takes a choice while the street is still being built, and a street behind a menu isn't redrawn."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    errors, held = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route("**/api/map*", lambda route: held.append(route))
+    try:
+        page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
+        lab = page.locator(".lab-dialog")
+        scenic = lab.get_by_role("button", name="Take a scenic drive")
+        watch = lab.get_by_role("button", name="Watch the AI drive")
+        scenic.click()
+        assert scenic.get_attribute("aria-busy") == "true" and "when the street is ready" in scenic.inner_text()
+        height = scenic.bounding_box()["height"]
+        # The last choice wins, and the first card reads as it did.
+        watch.click()
+        assert watch.get_attribute("aria-busy") == "true" and scenic.get_attribute("aria-busy") is None
+        assert "golden hour" in scenic.inner_text() and scenic.bounding_box()["height"] == height
+        assert lab.get_by_role("progressbar", name="Preparing the street").is_visible()
+        assert page.evaluate("!window.__jev")
+        while not held:
+            page.wait_for_timeout(50)
+        for route in held:
+            route.continue_()
+        page.wait_for_function(
+            "!!window.__jev?.autopilot?.enabled && !document.querySelector('dialog[open]')",
+            polling=100,
+            timeout=240_000,
+        )
+        assert page.evaluate("!window.__jev.world.paused && document.querySelector('#loading').hidden")
+        # Count frames instead of drawing them: software rendering would take most of a second each.
+        page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
+        page.evaluate("window.__jev.lab.home()")
+        page.wait_for_function("window.__draws > 0", polling=50)
+        page.wait_for_timeout(400)
+        still = page.evaluate("window.__draws")
+        page.wait_for_timeout(400)
+        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the menu"
+        page.set_viewport_size({"width": 1200, "height": 800})
+        page.wait_for_function("n => window.__draws > n", arg=still, polling=50)
+        lab.get_by_role("button", name="Back to street").click()
+        moving = page.evaluate("window.__draws")
+        page.wait_for_function("n => window.__draws > n + 3", arg=moving, polling=50)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
 def check_drive_picker(browser, url):
     """A first drive and the library are usable from small phones through desktop."""
     page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, bypass_csp=True)
@@ -250,7 +298,9 @@ def check_drive_picker(browser, url):
                 sheet.scrollWidth <= sheet.clientWidth + 1;
             }"""), (width, height)
             page.locator("#settings-close").tap(trial=True)
+            page.locator("#settings-tab-world").tap()
             page.locator("#restart-world").tap(trial=True)
+            page.locator("#settings-tab-controls").tap()
         page.locator("#settings-close").tap()
         assert page.locator("#settings").is_hidden()
         if page.locator("#compact-menu").get_attribute("aria-expanded") == "true":
