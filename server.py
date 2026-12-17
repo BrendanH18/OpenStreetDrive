@@ -1842,7 +1842,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_joined(self, path, query):
         bundler = _app_bundler()
-        if found := bundler.asset(path):
+        # (an address with a query names a copy of its own, as it does without the bundle)
+        if not query and (found := bundler.asset(path)):
             return self._send_named(*found)
         file = bundler.outside(path)
         if file is None:

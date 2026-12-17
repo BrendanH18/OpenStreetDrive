@@ -14,7 +14,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from pathlib import Path
 from unittest.mock import patch
 
@@ -46,6 +46,9 @@ def _start_test_server(test_case: unittest.TestCase):
     class QuietHandler(_QuietHandler):
         pass
 
+    # (as the real server does when it starts: joining takes a second or more, and a page waits for it)
+    with suppress(OSError, ValueError):
+        server._app_bundler().current()
     httpd = server.LocalServer(("127.0.0.1", 0), QuietHandler)
     QuietHandler.port = httpd.server_port
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})

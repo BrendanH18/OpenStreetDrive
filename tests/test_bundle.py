@@ -111,6 +111,8 @@ class ModuleTests(unittest.TestCase):
             "let a = 1;\nexport { a };\n",
             "let a, b;\nexport { c as a, b as d };\nconst c = 1;\n",
             "export const a = import.meta.resolve('./b.js');\n",
+            "export const a = () => import('./b.json', { with: { type: 'json' } });\n",
+            "export const a = {\n  import(b) {\n    return b;\n  },\n};\n",
         ):
             with self.subTest(source=source), self.assertRaises(bundle.BundleError):
                 bundle.Module(source)
@@ -126,7 +128,7 @@ class BundlerTests(unittest.TestCase):
             'import "./effect.js";\n'
             "export const out = { area: lib.area(2), even: even(10), ready, order: globalThis.order, "
             "url: import.meta.url };\n"
-            'export const later = () => import("./later.js");\n'
+            'export const later = () =>\n  import(\n    "./later.js"\n  );\nexport const after = 1;\n'
             "export default function named() { return 1; }\n"
         ),
         # (two modules that import each other)
@@ -167,7 +169,7 @@ class BundlerTests(unittest.TestCase):
         self.assertEqual((out["area"], out["even"], out["ready"], out["fn"]), (12, True, 7, 1))
         self.assertEqual(out["before"], ["effect"])  # (a lazy import runs when it is asked for)
         self.assertEqual(out["order"], ["effect", "later"])  # (and once)
-        self.assertEqual(out["names"], ["default", "later", "out"])
+        self.assertEqual(out["names"], ["after", "default", "later", "out"])
         self.assertEqual((out["late"], out["pi"], out["same"]), (["even", "pi"], 3, True))
         self.assertTrue(out["url"].endswith("/site/js/main.js"))
 
@@ -286,6 +288,10 @@ class BundlerTests(unittest.TestCase):
         with self.assertRaisesRegex(bundle.BundleError, r"/js/even.js imports \./gone.js, which is not a file"):
             self.bundler.current()
 
+        write(self.root, {"js/even.js": self.FILES["js/even.js"], "js/waits.js": 'import "./waits.js";\nawait 1;\n'})
+        with self.assertRaisesRegex(bundle.BundleError, "/js/waits.js: a top-level await inside an import cycle"):
+            self.bundler.current()
+
     def test_the_page_names_the_script_and_maps_the_modules_to_it(self):
         page = bundle.use_bundle(self.PAGE, self.bundler)
         joined = self.bundler.current()
@@ -319,7 +325,8 @@ class BundlerTests(unittest.TestCase):
                     if original.startswith("export") and original.partition(" ")[2] == text:
                         self.assertEqual(rows[at], (f"../..{url}", number))
                         rows[at] = "found"
-        self.assertGreaterEqual(rows.count("found"), 3)
+        # (one of them after a call that the joined script has on a single line)
+        self.assertGreaterEqual(rows.count("found"), 4)
 
 
 class AppBundleTests(unittest.TestCase):
@@ -416,6 +423,7 @@ class ServedBundleTests(unittest.TestCase):
                 for address, target in (
                     ("/js/agents/mine.js", "/js/agents/mine.js"),
                     ("/js/agents/mine.js?v=2", "/js/agents/mine.js?v=2"),
+                    ("/js/main.js?v=2", "/js/main.js?v=2"),  # (in the bundle, but asked for as another copy)
                     ("//js/agents/mine.js", "/js/agents/mine.js"),
                 ):
                     response, _ = self.get(folder + address)

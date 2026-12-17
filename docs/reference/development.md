@@ -363,7 +363,8 @@ modules cannot be joined.
 - **Importing a module by its address** (a custom agent, or `await import("/js/...")` in the console)
   gives the copy the page is already running. The page's import map does this. A module that isn't in
   the script, such as an agent saved since the page loaded, or a new version of one asked for with
-  `?v=2`, comes from its own file.
+  `?v=2`, comes from its own file. So does a module of the app asked for with a query, as a copy of its
+  own.
 - **Syntax.** The joiner reads the import and export forms this code uses, with exports that are
   constants, functions or classes. It raises `BundleError` for an export that can change, a name that
   isn't exported, import attributes and other forms it can't carry, and the page falls back to its

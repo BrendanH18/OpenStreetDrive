@@ -1682,6 +1682,7 @@ export async function boot() {
       overlays.setCandidates(autopilot.lastDecision?.candidates, autopilot.lastDecision?.chosenId);
     },
   });
+  if (graphicsLost) lab.replay.inert = true; // (lost before there was a replay to stop)
   $("#drive-lab").addEventListener("click", () => lab.home());
   // The drive lab builds its own parts of the HUD (ui/lab.js); each goes to its docked region: agent
   // controls to the Agents settings tab, AI eyes to its insights tab, drive tools behind More and

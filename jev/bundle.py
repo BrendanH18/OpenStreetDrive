@@ -213,6 +213,20 @@ def _class_end(masked: str, at: int) -> int | None:
     return None
 
 
+def _plain_import(masked: str, at: int) -> bool:
+    """Whether the `import(` whose arguments start at `at` is a call with one of them, rather than one
+    with options or a method of that name."""
+    depth = 0
+    for match in _STRUCTURE.finditer(masked, at):
+        rest = masked[match.end() : match.end() + 400].lstrip()
+        depth += (match[0] in "([{") - (match[0] in ")]}")
+        if depth < 0:
+            return not rest.startswith("{")
+        if depth == 0 and match[0] == "," and not rest.startswith(")"):
+            return False
+    return False
+
+
 def _waits(masked: str) -> bool:
     """Whether running the module waits for something: an `await` that is in none of its functions."""
     if "await" not in masked:
@@ -294,6 +308,8 @@ class Module:
             raise BundleError("an import or export statement it cannot read")
         if any(match[1] is None for match in _META.finditer(self.masked)):
             raise BundleError("import.meta for something other than its url")
+        if not all(_plain_import(self.masked, match.end()) for match in _LATE.finditer(self.masked)):
+            raise BundleError("an import() with options, or a method named import")
 
     def targets(self) -> list[str]:
         """The specifiers of its static imports and re-exports, in the order they are written."""
@@ -450,7 +466,7 @@ const __a = (id) => {
   m.run ||= __defs[id](m.ns).then(() => { __end(m); return m.ns; });
   return m.run;
 };
-const __i = (id, to) => import(/^\\.\\.?\\//.test(to) ? new URL(to, __u(id)).href : to);
+const __i = async (id, to) => import(/^\\.\\.?\\//.test(to = `${to}`) ? new URL(to, __u(id)).href : to);
 const __s = (id) => { for (const fill of __mods[id].late) fill(); };
 const __l = (id, set) => {
   __r(id);
@@ -519,7 +535,7 @@ class Bundle:
             if url in found:
                 continue
             found.add(url)
-            if any(self.group[url] == self.group[other] and url != other for other in graph[url]):
+            if any(self.group[url] == self.group[other] for other in graph[url]):
                 raise BundleError(f"{url}: a top-level await inside an import cycle")
             pending += importers.get(url, [])
         return found
@@ -653,6 +669,8 @@ class Bundle:
         for match in _LATE.finditer(module.masked):
             if match.start() not in ran:
                 edits.append((match.start(), match.end(), f"__i({name}, "))
+        # (what is replaced keeps its line breaks, for the source map)
+        edits = [(begin, end, new + "\n" * module.text.count("\n", begin, end)) for begin, end, new in edits]
         if self.group[url] in self.cycles:
             edits += [(end, end, f" __s({name});") for end in module.settles()]
         return _edited(module.text, edits)
