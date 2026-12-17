@@ -128,6 +128,10 @@
 body.large-targets .hud :is(button, select, [role="tab"], [role="switch"], input[type="checkbox"], summary) { min-height: 44px; min-width: 44px; }
 body.large-targets .hud input[type="checkbox"] { min-width: 24px; min-height: 24px; width: 24px; height: 24px; }
 body.large-targets .hud label.check { min-height: 44px; display: flex; align-items: center; gap: 8px; }
+body.large-targets .settings-sheet label.check { --switch: 24px; display: grid; }
+@media (forced-colors: none) {
+  body.large-targets .settings-sheet .check input[type="checkbox"] { width: calc(var(--switch) * 1.7); }
+}
 body.strong-focus :is(button, a, input, select, summary, canvas, [tabindex]):focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 0 7px var(--bg); }
 
 /* Sound captions at the top. */

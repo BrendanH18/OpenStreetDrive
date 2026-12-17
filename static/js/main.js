@@ -1460,7 +1460,7 @@ export async function boot() {
     },
     canInstall: () => !simulationError && !graphicsLost && !lab?.reviewing && !photo.active,
   });
-  canvas.addEventListener("webglcontextlost", () => {
+  const onGraphicsLost = () => {
     graphicsLost = true;
     world.paused = true;
     try {
@@ -1482,7 +1482,10 @@ export async function boot() {
       if (dialog) dialog.addEventListener("close", focusReload, { once: true });
       else focusReload();
     }
-  });
+  };
+  canvas.addEventListener("webglcontextlost", onGraphicsLost);
+  // (building the street lets the browser in between its steps, so they can be lost before this point)
+  if (view.renderer.getContext().isContextLost()) onGraphicsLost();
   function replaceDriveRoute(route, destination) {
     autopilot.parker.clear(world);
     world.route = route;
@@ -1864,6 +1867,7 @@ export async function boot() {
       stillStreet = null;
       return false;
     }
+    view.adaptExposure(10); // (or the light would still be changing when the menu closes)
     const { innerWidth, innerHeight, devicePixelRatio } = window;
     const street = [innerWidth, innerHeight, devicePixelRatio, world.t, clock.hour, drive?.finished, egoMesh.id];
     street.push(view.quality, view.mode, weatherView.name, graphicsLost, autopilot.brainName);

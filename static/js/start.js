@@ -26,6 +26,8 @@ import("./main.js")
   .then(() => stopFollowing())
   .catch(async (error) => {
     console.error(error);
+    // (the modules come as one script, so a mistake in one of them is reported against that script)
+    if (error instanceof SyntaxError) console.info("Open the page with ?modules=1 to see which file this is in.");
     stopFollowing();
     document.querySelector("#loading-meter").hidden = true;
     document.querySelector("#loading-step").hidden = true;

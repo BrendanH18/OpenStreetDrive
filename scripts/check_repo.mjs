@@ -786,7 +786,7 @@ rule("doc-url-flags", "URL parameters the docs give (`?geese=0`) are ones the ap
     }
   }
   if (r.tracked().includes("server.py"))
-    for (const m of r.read("server.py").matchAll(/\bquery\.get\("([a-z][a-z0-9_-]*)"\)/g)) known.add(m[1]);
+    for (const m of r.read("server.py").matchAll(/\bquery\.get\(\s*"([a-z][a-z0-9_-]*)"\s*,?\s*\)/g)) known.add(m[1]);
   for (const file of docFiles(r)) {
     const { prose } = markdownParts(r.read(file));
     for (const span of prose.matchAll(/`([^`\n]*[?&][a-z][a-z0-9_-]*=[^`\n]*)`/g)) {

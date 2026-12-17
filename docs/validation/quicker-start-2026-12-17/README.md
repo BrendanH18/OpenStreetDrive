@@ -38,7 +38,8 @@ wait out, and the JSON file includes it in `menu`. Blocked time adds up the part
 
 **The street is the same.** The scenery of the 12 bundled maps (156 pieces: geometry, instances,
 matrices and materials) and 47 generated textures hash the same as in the previous version. In Node,
-building every map's roads took 2.8 s instead of 12.0 s, and its buildings 4.4 s instead of 22.7 s.
+building the roads of all 12 took 4.9 s instead of 5.9 s, and their buildings 7.3 s instead of 10.1 s
+(medians of five runs each, alternating, textures included).
 
 ## Menus
 

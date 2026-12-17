@@ -418,13 +418,13 @@ await test("doc-url-flags: a URL parameter no browser code reads", async () => {
     "static/js/main.js": 'params.get("challenge");\n',
     "static/js/sim/features/geese.js": 'export default {\n  key: "geese",\n};\n',
     "static/js/sim/features/scrambles.js": 'export default {\n  key: "scrambles",\n  flag: "scramble",\n};\n',
-    "server.py": 'plain = query.get("modules") == ["1"]\n',
+    "server.py": 'plain = query.get("modules") == ["1"]\nother = query.get(\n    "plain",\n)\n',
   };
   await fires("doc-url-flags", { ...app, "docs/x.md": "Open `/?geeze=0`.\n" }, /no URL parameter geeze/);
   await quiet("doc-url-flags", {
     ...app,
     "docs/x.md":
-      "`/?challenge=zipper&geese=0&scramble=0&modules=1`, `https://example.com/?q=1` and `GET /api/v1/models?output_modalities=x`\n",
+      "`/?challenge=zipper&geese=0&scramble=0&modules=1&plain=1`, `https://example.com/?q=1` and `GET /api/v1/models?output_modalities=x`\n",
   });
 });
 

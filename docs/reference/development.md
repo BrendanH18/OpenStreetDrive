@@ -353,15 +353,23 @@ The app's 470-odd modules stay separate files with no build step. When the serve
 joins them in memory into one script, `/b/<hash>/app.js`
 ([`jev/bundle.py`](../../jev/bundle.py)). The hash comes from their content, so a browser keeps the
 script until a module changes, and an edited file is in the next page load. Nothing is written to
-the checkout. `scripts/build_demo.py` writes the same script into the packaged demo.
+the checkout. `scripts/build_demo.py` writes the same script into the packaged demo, and stops if the
+modules cannot be joined.
 
 - **Debugging.** The script has a source map, so stack traces, breakpoints and the console name the
-  original files and lines. Add `?modules=1` to a page's address to load the separate modules.
+  original files and lines. Add `?modules=1` to a page's address to load the separate modules. Do that
+  when a page reports a syntax error: one in any module stops the whole script, and only the separate
+  modules say which file it is in.
 - **Importing a module by its address** (a custom agent, or `await import("/js/...")` in the console)
-  gives the copy the page is already running. The page's import map does this.
+  gives the copy the page is already running. The page's import map does this. A module that isn't in
+  the script, such as an agent saved since the page loaded, or a new version of one asked for with
+  `?v=2`, comes from its own file.
 - **Syntax.** The joiner reads the import and export forms this code uses, with exports that are
-  constants, functions or classes. Anything else raises `BundleError`, and the page falls back to its
+  constants, functions or classes. It raises `BundleError` for an export that can change, a name that
+  isn't exported, import attributes and other forms it can't carry, and the page falls back to its
   separate modules. `tests/test_bundle.py` joins the real modules, so CI catches it.
+- **Import cycles.** A module that reads another's constant too early gets `undefined` from the joined
+  script, where separate modules throw. The Node checks load the separate modules, so they catch it.
 - **Running Node checks against the joined script.** Use `scripts/bundled_modules.mjs` after a change
   to the joiner:
 

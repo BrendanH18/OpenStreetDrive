@@ -39,7 +39,7 @@ from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from jev import (
     VERSION,
@@ -1830,20 +1830,28 @@ class Handler(BaseHTTPRequestHandler):
             data = html.encode()
             return self._send_named(data, serving.gzip_bytes(data), "text/html; charset=utf-8", nonce=nonce, cache=None)
         if path.startswith(f"/{bundle.PREFIX}/"):
-            return self._send_joined(path)
+            return self._send_joined(path, urlsplit(self.path).query)
         file = DOC_ASSETS.get(path) or self._static_file(path.lstrip("/"))
         if file is None or not file.is_file():
             return self._send(404, {"error": "Not found"})
-        if file.suffix == ".css" and query.get("v") == [_asset_version(file)]:
+        if file.suffix == ".css" and "v" in query:
             data = file.read_bytes()
-            return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
+            if query["v"] == [_asset_version(file)]:  # (once read, so that the bytes are that version's)
+                return self._send_named(data, serving.gzip_bytes(data), "text/css; charset=utf-8")
         return self._send_asset(file)
 
-    def _send_joined(self, path):
-        found = _app_bundler().asset(path)
-        if found is None:
+    def _send_joined(self, path, query):
+        bundler = _app_bundler()
+        if found := bundler.asset(path):
+            return self._send_named(*found)
+        file = bundler.outside(path)
+        if file is None:
             return self._send(404, {"error": "Not found"})
-        return self._send_named(*found)
+        # (to its own address, so that what it imports is found from there)
+        address = "/" + quote(file.relative_to(bundler.graph.root).as_posix())
+        if query:
+            address += "?" + quote(query, safe="%/?:@!$&'()*+,;=")
+        self._send_headers(307, 0, "text/plain; charset=utf-8", extra=[("Location", address)])
 
     def _send_named(self, data, gzipped, content_type, *, nonce="", cache=IMMUTABLE):
         """Send bytes, compressed for a browser that accepts it. The default `cache` is for a reply whose

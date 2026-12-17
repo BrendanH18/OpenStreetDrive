@@ -10,10 +10,11 @@ How a module is joined:
 
 - Its source becomes a function that runs once, when something first imports it, after its own
   imports and in the order a browser would run them. Comments go; line numbers stay (source_map).
-- An import becomes a constant. Every export in this code base is a constant, a class or a function,
-  so a copy taken once the other module has run is the live binding. Modules in an import cycle
-  take theirs as soon as it exists.
-- `import("./x.js")` runs the bundled module; `import.meta.url` is the module's own address.
+- An import becomes a constant. Every export is a constant, a class or a function (one that can
+  change is refused), so a copy taken once the other module has run is the live binding. Modules in
+  an import cycle take theirs as soon as it exists.
+- `import("./x.js")` runs the bundled module; `import.meta.url` is the module's own address, and an
+  import of a computed address starts from there too.
 
 Anything else that imports a module by its address (a custom agent from the Agents settings, a
 report module from the console, a browser check) must get the bundle's copy, not a second one with
@@ -34,6 +35,7 @@ import os
 import posixpath
 import re
 import threading
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -53,15 +55,23 @@ _TOKEN = re.compile(
 _TEMPLATE_TEXT = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))*", re.DOTALL)
 # What can stand before a regular expression; after anything else a slash divides.
 _REGEX_BEFORE = re.compile(
-    r"(?:^|[(,=:\[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do|await|yield))\s*\Z"
+    r"(?:^|[(,=:\[!&|?{};+\-*%~^<>]|(?<![\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|else|do|await|yield))\s*\Z"
 )
 _IMPORT = re.compile(STATIC_IMPORT.pattern + r"[ \t]*;?", re.MULTILINE)
-_LAZY = re.compile(r"""\bimport\(\s*(["'])([^"'\n]+)\1\s*,?\s*\)""")
+# (what stands before `import` is checked after it: a pattern that starts with a word is found much faster)
+_WORD = r"import(?:(?<=\.\.\.import)|(?<![\w$.]import))"
+_LAZY = re.compile(_WORD + r"""\(\s*(["'])([^"'\n]+)\1\s*,?\s*\)""")
 _EXPORT = re.compile(r"^export\b[ \t]*", re.MULTILINE)
 _DECLARED = re.compile(r"(?:async\s+)?function\s*\*?\s*([\w$]+)|class\s+([\w$]+)")
 _VARIABLE = re.compile(r"(const|let|var)\s+")
-_TOP_AWAIT = re.compile(r"^(?:(?:export\s+)?(?:const|let|var)\s+[^=\n]+=\s*)?await\b", re.MULTILINE)
+_LATE = re.compile(_WORD + r"\s*\(")
+_META = re.compile(_WORD + r"\s*\.\s*meta\b(\s*\.\s*url\b)?")
+_CHANGES = re.compile(r"^(?:let|var)\s+", re.MULTILINE)
+_SETTLES = re.compile(r"^(?:const|class)\s+", re.MULTILINE)
 _STRUCTURE = re.compile(r"[()\[\]{},;]")
+_NESTING = re.compile(r"[()\[\]{},;]|=>|\bawait\b")
+# A parenthesis after one of these holds a condition, not the parameters of a function.
+_CONDITION = re.compile(r"\b(?:if|for|while|switch|catch|with|await)\s*\Z")
 
 
 class BundleError(ValueError):
@@ -88,6 +98,25 @@ def clean(source: str) -> tuple[str, str]:
         masked.append(re.sub(r"[^\n]", " ", text))
         start = end
 
+    def divides(at: int) -> bool:
+        """Whether a slash at `at` divides, rather than starting a regular expression: what the code
+        before it, without comments, ends with."""
+        before, piece = source[start:at].rstrip(), len(masked)
+        while not before and piece:
+            piece -= 1
+            before = masked[piece].rstrip()
+        if before.endswith(("++", "--")):
+            return True
+        if before.endswith(")"):
+            before = ("".join(masked[max(0, piece - 40) : piece]) + before)[-4000:]
+            closed = 0
+            for open_at in range(len(before) - 1, -1, -1):
+                closed += (before[open_at] == ")") - (before[open_at] == "(")
+                if not closed:
+                    return not _CONDITION.search(before, 0, open_at)
+            return True
+        return not _REGEX_BEFORE.search(before[-24:])
+
     def template(begin: int) -> int:
         """Blank a template's text from `begin`, up to its closing backtick or its next `${`."""
         keep(begin)
@@ -112,7 +141,7 @@ def clean(source: str) -> tuple[str, str]:
             keep(match.start() + 1)
             blank(at - 1)
         elif token[0] == "/":
-            if len(token) > 1 and _REGEX_BEFORE.search(source, max(0, match.start() - 24), match.start()):
+            if len(token) > 1 and not divides(match.start()):
                 keep(match.start())
                 blank(at)
             else:
@@ -144,9 +173,10 @@ def _names(clause: str) -> list[tuple[str, str]]:
     return found
 
 
-def _declarators(masked: str, at: int) -> list[str]:
-    """The names `const a = 1, b = 2;` declares, from just after `const`."""
-    names, depth, begin = [], 0, at
+def _declared(masked: str, at: int) -> tuple[list[str], int] | None:
+    """What `const a = 1, { b } = c;` declares, from just after `const`: each declarator up to its
+    equals sign, and where the statement ends. None without a closing semicolon."""
+    found, depth, begin = [], 0, at
     for match in _STRUCTURE.finditer(masked, at):
         mark = match[0]
         if mark in "([{":
@@ -154,16 +184,70 @@ def _declarators(masked: str, at: int) -> list[str]:
         elif mark in ")]}":
             depth -= 1
         elif depth == 0:
-            name = re.match(r"\s*([\w$]+)\s*=", masked[begin : match.start()])
-            if name is None:
-                raise BundleError("an exported declaration that is not a plain name")
-            names.append(name[1])
+            found.append(masked[begin : match.start()].partition("=")[0].strip())
             begin = match.end()
             if mark == ";":
-                return names
+                return found, begin
         if depth < 0:
             break
-    raise BundleError("an exported declaration without its closing semicolon")
+    return None
+
+
+def _declarators(masked: str, at: int) -> list[str]:
+    """The names `const a = 1, b = 2;` declares, from just after `const`."""
+    declared = _declared(masked, at)
+    if declared is None:
+        raise BundleError("an exported declaration without its closing semicolon")
+    if not all(re.fullmatch(r"[\w$]+", name) for name in declared[0]):
+        raise BundleError("an exported declaration that is not a plain name")
+    return declared[0]
+
+
+def _class_end(masked: str, at: int) -> int | None:
+    """Where the class declared at `at` ends."""
+    depth = 0
+    for match in _STRUCTURE.finditer(masked, at):
+        depth += (match[0] in "([{") - (match[0] in ")]}")
+        if match[0] == "}" and depth == 0:
+            return match.end()
+    return None
+
+
+def _waits(masked: str) -> bool:
+    """Whether running the module waits for something: an `await` that is in none of its functions."""
+    if "await" not in masked:
+        return False
+    inside = [False]  # for each open bracket, outermost first: whether it is in a function
+    arrow = [False]  # and whether an arrow function's body, one without braces, has begun in it
+    opened, group = [], 0  # where each one opened, and the last to close
+    for match in _NESTING.finditer(masked, 0, masked.rindex("await") + len("await")):
+        mark, at = match[0], match.start()
+        if mark in ("(", "["):
+            inside.append(inside[-1] or arrow[-1])
+            arrow.append(False)
+            opened.append(at)
+        elif mark == "{":
+            before = masked[max(0, at - 400) : at].rstrip()
+            body = before.endswith("=>")
+            if body:
+                arrow[-1] = False
+            elif before.endswith(")"):
+                body = not _CONDITION.search(masked, max(0, group - 24), group)
+            inside.append(inside[-1] or arrow[-1] or body)
+            arrow.append(False)
+            opened.append(at)
+        elif mark in (")", "]", "}"):
+            if opened:
+                group = opened.pop()
+                inside.pop()
+                arrow.pop()
+        elif mark == "=>":
+            arrow[-1] = True
+        elif mark in (",", ";"):
+            arrow[-1] = False
+        elif not inside[-1] and not arrow[-1]:
+            return True
+    return False
 
 
 class Module:
@@ -174,7 +258,8 @@ class Module:
         self.imports: list[dict] = []  # {"from", "names": [(theirs, ours)], "all": a namespace's name or None}
         self.exports: dict[str, str] = {}  # exported name -> the local name it reads
         self.reexports: list[tuple[str, list[tuple[str, str]] | str | None]] = []
-        self.awaits = bool(_TOP_AWAIT.search(masked))
+        self.sources: list[tuple[str, dict | tuple]] = []  # both of them, in the order they are written
+        self.awaits = _waits(masked)
         edits: list[tuple[int, int, str]] = []
         for match in _IMPORT.finditer(text):
             if not masked.startswith(("import", "export"), match.start()):
@@ -186,19 +271,50 @@ class Module:
             edits.append((match.start(), match.end(), "\n" * statement.count("\n")))
             if statement.startswith("export"):
                 self._reexport(clause, target)
+                self.sources.append(("export", self.reexports[-1]))
             else:
                 self._import(clause, target)
+                self.sources.append(("import", self.imports[-1]))
         taken = {begin for begin, _, _ in edits}
         for match in _EXPORT.finditer(masked):
             if match.start() not in taken:
                 edits.append(self._export(text, masked, match))
+        for match in _CHANGES.finditer(masked):
+            for declared in (_declared(masked, match.end()) or ([masked[match.end() :].partition("\n")[0]], 0))[0]:
+                if set(re.findall(r"[\w$]+", declared)) & set(self.exports.values()):
+                    raise BundleError("an exported variable that can change")
         self.namespaces = {}
         for item in self.imports:
             if item["all"]:
-                self.namespaces[item["all"]] = self._members(masked, item["all"], edits)
+                whole = item["all"] in self.exports.values()
+                self.namespaces[item["all"]] = None if whole else self._members(masked, item["all"], edits)
         self.text = _edited(text, edits)
-        if re.search(r"^(?:import|export)\b(?!\()", clean(self.text)[1], re.MULTILINE):
+        self.masked = _edited(masked, edits)
+        if re.search(r"^(?:import|export)\b(?!\()", self.masked, re.MULTILINE):
             raise BundleError("an import or export statement it cannot read")
+        if any(match[1] is None for match in _META.finditer(self.masked)):
+            raise BundleError("import.meta for something other than its url")
+
+    def targets(self) -> list[str]:
+        """The specifiers of its static imports and re-exports, in the order they are written."""
+        return [source["from"] if kind == "import" else source[0] for kind, source in self.sources]
+
+    def lazy(self) -> list[re.Match]:
+        """Its `import("./x.js")` calls: those in the code, not in a string or a template."""
+        return [match for match in _LAZY.finditer(self.text) if self.masked.startswith("import", match.start())]
+
+    def settles(self) -> list[int]:
+        """Where its top-level constants and classes have just been given their values."""
+        found = []
+        for match in _SETTLES.finditer(self.masked):
+            if match[0].startswith("class"):
+                end = _class_end(self.masked, match.end())
+            else:
+                declared = _declared(self.masked, match.end())
+                end = declared and declared[1]
+            if end:
+                found.append(end)
+        return found
 
     def _import(self, clause: str, target: str) -> None:
         clause = clause.removeprefix("import").strip()
@@ -311,6 +427,8 @@ def _cycles(graph: dict[str, list[str]]) -> dict[str, int]:
 
 # The bundle's own code. `__r` runs a module once and returns its exports. Exports are getters while a
 # module runs, so a module in a cycle can already call its functions, and plain values from then on.
+# `__l` fills in what a module takes from one that is still running: what there is of it, then each
+# constant and class as the other reaches it (`__s`), as a browser's live bindings would.
 _RUNTIME = """\
 const __root = new URL("../../", import.meta.url).href, __defs = {}, __mods = {};
 const __u = (id) => __root + id;
@@ -323,7 +441,8 @@ const __end = (m) => {
 const __new = (id) => (__mods[id] = { ns: { __proto__: null, [Symbol.toStringTag]: "Module" }, done: false, late: [], run: null });
 const __r = (id) => {
   let m = __mods[id];
-  if (!m) { m = __new(id); try { __defs[id](m.ns); } catch (error) { delete __mods[id]; throw error; } __end(m); }
+  if (!m) { m = __new(id); try { __defs[id](m.ns); __end(m); } catch (error) { m.failed = { error }; } }
+  if (m.failed) throw m.failed.error;
   return m.ns;
 };
 const __a = (id) => {
@@ -331,13 +450,14 @@ const __a = (id) => {
   m.run ||= __defs[id](m.ns).then(() => { __end(m); return m.ns; });
   return m.run;
 };
+const __i = (id, to) => import(/^\\.\\.?\\//.test(to) ? new URL(to, __u(id)).href : to);
+const __s = (id) => { for (const fill of __mods[id].late) fill(); };
 const __l = (id, set) => {
   __r(id);
   const m = __mods[id];
-  const fill = () => { for (const k in set) set[k](m.ns[k]); };
-  if (m.done) return fill();
-  for (const k in set) try { set[k](m.ns[k]); } catch {}
-  m.late.push(fill);
+  const fill = () => { for (const k in set) try { set[k](m.ns[k]); } catch {} };
+  fill();
+  if (!m.done) m.late.push(fill);
 };
 """
 
@@ -350,8 +470,10 @@ class Bundle:
         self.links = links  # url -> {specifier as written: url}
         graph = {url: list(dict.fromkeys(self._static(url))) for url in modules}
         self.group = _cycles(graph)
+        self.cycles = {number for number, size in Counter(self.group.values()).items() if size > 1}
         self.waits = self._waiting(graph)
         self.exports = {url: self._exports(url, ()) for url in modules}
+        self._check_names()
         self.order = list(modules)
         parts = [_RUNTIME]
         self._first_line = {}
@@ -363,7 +485,10 @@ class Bundle:
             line += block.count("\n")
         parts.append("export { __r, __a };\n//# sourceMappingURL=%s.map\n" % NAME)
         self.code = "".join(parts).encode()
-        self.hash = hashlib.sha256(self.code).hexdigest()[:16]
+        named = hashlib.sha256(self.code)  # (and its shims, which a browser keeps under the same name)
+        for url in self.order:
+            named.update(self.shim(url).encode())
+        self.hash = named.hexdigest()[:16]
         self._gzipped: bytes | None = None
         self._lock = threading.Lock()
 
@@ -378,9 +503,8 @@ class Bundle:
             return self._gzipped
 
     def _static(self, url: str) -> list[str]:
-        module, links = self.modules[url], self.links[url]
         # (imports run in source order; a re-export is an import too)
-        return [links[item["from"]] for item in module.imports] + [links[target] for target, _ in module.reexports]
+        return [self.links[url][target] for target in self.modules[url].targets()]
 
     def _waiting(self, graph: dict[str, list[str]]) -> set[str]:
         """Modules that finish running asynchronously: those with a top-level await and all that import them."""
@@ -414,67 +538,124 @@ class Bundle:
                 names += [name for name in self._exports(source, (*seen, url)) if name != "default"]
         return list(dict.fromkeys(names))
 
+    def _find(self, url: str, name: str, seen: frozenset = frozenset()) -> tuple[str, str] | None:
+        """The module an exported name comes from and its name there, or None when there is no such export."""
+        if (url, name) in seen:
+            return None
+        seen |= {(url, name)}
+        module, links = self.modules[url], self.links[url]
+        if name in module.exports:
+            return url, module.exports[name]
+        for target, taken in module.reexports:
+            for ours, theirs in taken if isinstance(taken, list) else ():
+                if theirs == name:
+                    return self._find(links[target], ours, seen)
+            if taken == name:
+                return links[target], "*"
+        everything = [links[target] for target, taken in module.reexports if taken is None and name != "default"]
+        found = {self._find(source, name, seen) for source in everything} - {None}
+        if len(found) > 1:
+            raise BundleError(f"{url}: two export * statements that both give {name}")
+        return found.pop() if found else None
+
+    def _check_names(self) -> None:
+        """Refuse a name that is imported or passed on but not there, as a browser would."""
+        for url, module in self.modules.items():
+            for name in self.exports[url]:
+                if self._find(url, name) is None:
+                    raise BundleError(f"{url} passes on {name}, which is not exported")
+            for item in module.imports:
+                for name, _ in item["names"]:
+                    if name not in self.exports[self.links[url][item["from"]]]:
+                        raise BundleError(f"{url} imports {name}, which {item['from']} does not export")
+
     def _run(self, url: str) -> str:
         return ("await __a(%s)" if url in self.waits else "__r(%s)") % json.dumps(url[1:])
 
     def _block(self, url: str) -> str:
         """One module as a function: a header line with its exports and imports, then its own lines."""
         module, links = self.modules[url], self.links[url]
-        getters = [f"{json.dumps(name)}: () => {local}" for name, local in module.exports.items()]
+        name_of = json.dumps
+        # (a name taken from a module of its own cycle and exported again is read there, where it may be new)
+        passed = {
+            ours: f"__mods[{name_of(links[item['from']][1:])}].ns[{name_of(theirs)}]"
+            for item in module.imports
+            if self.group[links[item["from"]]] == self.group[url]
+            for theirs, ours in item["names"]
+        }
+        getters = [f"{name_of(name)}: () => {passed.get(local, local)}" for name, local in module.exports.items()]
         head = []
-        for at, (target, taken) in enumerate(module.reexports):
-            source = links[target]
-            head.append(f"const __e{at} = {self._run(source)};")
+        if url in self.waits and len(module.sources) > 1:
+            # (start them all, then wait: one may be waiting for what the next one does)
+            started = [
+                f"{'__a' if source in self.waits else '__r'}({name_of(source[1:])})" for source in self._static(url)
+            ]
+            head.append(f"await Promise.all([{', '.join(started)}]);")
+        own = {"default", *module.exports}
+        for _, taken in module.reexports:
+            own.update([theirs for _, theirs in taken] if isinstance(taken, list) else [taken] if taken else [])
+        for at, (kind, source) in enumerate(module.sources):
+            if kind == "import":
+                head += self._taken(url, at, source)
+                continue
+            target, taken = links[source[0]], source[1]
+            head.append(f"const __e{at} = {self._run(target)};")
             if isinstance(taken, list):
-                getters += [f"{json.dumps(theirs)}: () => __e{at}[{json.dumps(ours)}]" for ours, theirs in taken]
+                getters += [f"{name_of(theirs)}: () => __e{at}[{name_of(ours)}]" for ours, theirs in taken]
             elif taken:
-                getters.append(f"{json.dumps(taken)}: () => __e{at}")
+                getters.append(f"{name_of(taken)}: () => __e{at}")
             else:
-                own = {*module.exports, "default"}
                 getters += [
-                    f"{json.dumps(name)}: () => __e{at}[{json.dumps(name)}]"
-                    for name in self.exports[source]
+                    f"{name_of(name)}: () => __e{at}[{name_of(name)}]"
+                    for name in self.exports[target]
                     if name not in own
                 ]
-        for at, item in enumerate(module.imports):
-            source = links[item["from"]]
-            in_cycle = self.group[source] == self.group[url]
-            if item["all"]:
-                members = module.namespaces[item["all"]]
-                if members is None or in_cycle:
-                    head.append(f"const {item['all']} = {self._run(source)};")
-                else:
-                    # (only the members it reads, as a plain object: faster than 400 exports' worth)
-                    picked = ", ".join(f"{name}: __i{at}.{name}" for name in members)
-                    head.append(f"const __i{at} = {self._run(source)}, {item['all']} = {{ {picked} }};")
-                if item["names"]:
-                    taken = ", ".join(f"{json.dumps(theirs)}: {ours}" for theirs, ours in item["names"])
-                    head.append(f"const {{ {taken} }} = {self._run(source)};")
-            elif not item["names"]:
-                head.append(f"{self._run(source)};")
-            elif in_cycle:
-                ours = ", ".join(name for _, name in item["names"])
-                setters = ", ".join(f"{json.dumps(theirs)}: (v) => ({name} = v)" for theirs, name in item["names"])
-                head.append(f"let {ours}; __l({json.dumps(source[1:])}, {{ {setters} }});")
-            else:
-                taken = ", ".join(
-                    theirs if theirs == ours else f"{json.dumps(theirs)}: {ours}" for theirs, ours in item["names"]
-                )
-                head.append(f"const {{ {taken} }} = {self._run(source)};")
-        text = module.text.replace("import.meta.url", f"__u({json.dumps(url[1:])})")
-        text = _LAZY.sub(lambda match: self._lazy(url, match), text)
         opening = "(async function" if url in self.waits else "(function"
         return (
-            f"__defs[{json.dumps(url[1:])}] = {opening} (__ns) {{ __x(__ns, {{ {', '.join(getters)} }}); "
-            f"{' '.join(head)}\n{text}\n}});\n"
+            f"__defs[{name_of(url[1:])}] = {opening} (__ns) {{ __x(__ns, {{ {', '.join(getters)} }}); "
+            f"{' '.join(head)}\n{self._body(url)}\n}});\n"
         )
 
-    def _lazy(self, url: str, match) -> str:
-        target = self.links[url].get(match[2])
-        if target is None:
-            return match[0]  # (not a module of this bundle: the browser loads it as it would have)
-        call = "__a" if target in self.waits else "__r"
-        return f"Promise.resolve().then(() => {call}({json.dumps(target[1:])}))"
+    def _taken(self, url: str, at: int, item: dict) -> list[str]:
+        """The statements that run one import and name what it takes."""
+        source = self.links[url][item["from"]]
+        in_cycle = self.group[source] == self.group[url]
+        names, head = item["names"], []
+        if item["all"]:
+            members = self.modules[url].namespaces[item["all"]]
+            if members is None or in_cycle:
+                head.append(f"const {item['all']} = {self._run(source)};")
+            else:
+                # (only the members it reads, as a plain object: faster than 400 exports' worth)
+                picked = ", ".join(f"{name}: __i{at}.{name}" for name in members)
+                head.append(f"const __i{at} = {self._run(source)}, {item['all']} = {{ {picked} }};")
+        if names and in_cycle:
+            ours = ", ".join(name for _, name in names)
+            setters = ", ".join(f"{json.dumps(theirs)}: (v) => ({name} = v)" for theirs, name in names)
+            head.append(f"let {ours}; __l({json.dumps(source[1:])}, {{ {setters} }});")
+        elif names:
+            taken = ", ".join(theirs if theirs == ours else f"{json.dumps(theirs)}: {ours}" for theirs, ours in names)
+            head.append(f"const {{ {taken} }} = {self._run(source)};")
+        return head or [f"{self._run(source)};"]
+
+    def _body(self, url: str) -> str:
+        """The module's own lines, with what the browser would have told it about itself written in."""
+        module, name = self.modules[url], json.dumps(url[1:])
+        edits = [(match.start(), match.end(), f"__u({name})") for match in _META.finditer(module.masked)]
+        ran = set()
+        for match in module.lazy():
+            target = self.links[url].get(match[2])
+            if target is not None:
+                ran.add(match.start())
+                call = "__a" if target in self.waits else "__r"
+                run = f"Promise.resolve().then(() => {call}({json.dumps(target[1:])}))"
+                edits.append((match.start(), match.end(), run))
+        for match in _LATE.finditer(module.masked):
+            if match.start() not in ran:
+                edits.append((match.start(), match.end(), f"__i({name}, "))
+        if self.group[url] in self.cycles:
+            edits += [(end, end, f" __s({name});") for end in module.settles()]
+        return _edited(module.text, edits)
 
     def shim(self, url: str) -> str | None:
         """The module served at /b/<hash><url>: the bundle's copy of `url`, for whoever imports it by address."""
@@ -582,8 +763,7 @@ class Bundler:
                 module = Module(file.read_text(encoding="utf-8"))
             except BundleError as error:
                 raise BundleError(f"{url}: {error}") from None
-            static = [item["from"] for item in module.imports] + [target for target, _ in module.reexports]
-            cached = key, module, {"static": static, "lazy": [m[2] for m in _LAZY.finditer(module.text)]}
+            cached = key, module, {"static": module.targets(), "lazy": [match[2] for match in module.lazy()]}
             self._files[url] = cached
         return cached
 
@@ -591,7 +771,7 @@ class Bundler:
         """The bundle for the files as they are now."""
         with self._lock:
             if self._bundle is None or any(_state(file) != key for file, key in self._seen.items()):
-                self._seen = {}
+                # (a build that fails leaves both as they were, so the next page tries again)
                 self._bundle = self._build()
                 self._recent[self._bundle.hash] = self._bundle
                 while len(self._recent) > self.KEPT:
@@ -639,6 +819,14 @@ class Bundler:
                 base = path[len(root) :].replace(os.sep, "/")
                 found += [f"{base}/{name}" for name in names if name.endswith(".js")]
         return sorted(url for url in found if url not in bundle.modules)
+
+    def outside(self, path: str) -> Path | None:
+        """The file behind an address in a bundle's folder that the bundle does not have: the page's import
+        map sends every module there, also one saved since the page loaded or asked for with a query."""
+        parts = path.strip("/").split("/", 2)
+        with self._lock:
+            known = len(parts) == 3 and parts[0] == PREFIX and parts[1] in self._recent
+        return self.graph.file("/" + parts[2]) if known else None
 
     def asset(self, path: str) -> tuple[bytes, bytes | None, str] | None:
         """What /b/<hash>/... serves: (bytes, their gzip form or None, content type), or None when there is nothing."""

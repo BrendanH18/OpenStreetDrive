@@ -108,6 +108,9 @@ class ModuleTests(unittest.TestCase):
             "export let changes = 1;\n",
             "export const { a } = b;\n",
             'import a from "./a.js" with { type: "json" };\n',
+            "let a = 1;\nexport { a };\n",
+            "let a, b;\nexport { c as a, b as d };\nconst c = 1;\n",
+            "export const a = import.meta.resolve('./b.js');\n",
         ):
             with self.subTest(source=source), self.assertRaises(bundle.BundleError):
                 bundle.Module(source)
@@ -167,6 +170,102 @@ class BundlerTests(unittest.TestCase):
         self.assertEqual(out["names"], ["default", "later", "out"])
         self.assertEqual((out["late"], out["pi"], out["same"]), (["even", "pi"], 3, True))
         self.assertTrue(out["url"].endswith("/site/js/main.js"))
+
+    @needs_node
+    def test_what_is_easy_to_get_wrong_runs_as_it_does_apart(self):
+        """The same modules as files and joined: Node says what the right answer is."""
+        files = {
+            "index.html": '<head></head><script type="module" src="/js/main.js"></script>',
+            "js/main.js": (
+                'import "./order.js";\nimport { late, early } from "./cycle-a.js";\nimport * as lib from "./lib.js";\n'
+                'import { slashes } from "./slashes.js";\nimport { awaited } from "./awaits.js";\n'
+                'import { passed } from "./passes.js";\nimport { picked } from "./picks.js";\n'
+                "const failures = [];\n"
+                'for (let i = 0; i < 2; i++) await import("./fails.js").catch((error) => failures.push(error.message));\n'
+                'const name = "./lib.js";\nconst computed = await import(name), queried = await import("./lib.js?v=1");\n'
+                "export const out = { order: globalThis.order, late, early, slashes, awaited, failures, picked,\n"
+                '  lib: Object.keys(passed), computed: computed.one, queried: queried.one, text: "import.meta.url",\n'
+                '  template: `import("./gone.js")`, one: lib.one };\n'
+            ),
+            # (an import and then a re-export run in that order)
+            "js/order.js": 'import "./first.js";\nexport { second } from "./second.js";\n',
+            "js/first.js": '(globalThis.order ??= []).push("first");\n',
+            "js/second.js": '(globalThis.order ??= []).push("second");\nexport const second = 2;\n',
+            # (two modules in a cycle: b reads a's constants and class while a is still running)
+            "js/cycle-a.js": (
+                'import { read, Again } from "./cycle-b.js";\nexport const base = 20;\nexport class Kept { size = 2; }\n'
+                "const hidden = 5;\nexport { hidden as shown };\nexport default [1, 2, 3];\n"
+                "export const early = read();\nexport const late = new Again().base;\n"
+            ),
+            "js/cycle-b.js": (
+                'import list, { base, Kept, shown } from "./cycle-a.js";\nexport { base };\n'
+                "export const read = () => base + new Kept().size + shown + list.length;\n"
+                "export class Again { base = base; }\n"
+            ),
+            "js/lib.js": "export const one = 1;\nexport const two = 2;\n",
+            "js/passes.js": 'import * as passed from "./lib.js";\nexport { passed };\n',
+            "js/picks.js": 'export { picked } from "./pick-a.js";\nexport * from "./pick-b.js";\n',
+            "js/pick-a.js": 'export const picked = "named";\n',
+            "js/pick-b.js": 'export const picked = "starred";\n',
+            "js/slashes.js": (
+                "const a = 8, b = 2; let i = 4;\n"
+                "const seen = /* a note */ /[//]/.test('/');\nlet after = 0;\n"
+                "if (seen) /[/*]'/.test(\"/'\") && after++;\n"
+                "const far =                              /\"\\/\\//.test('\"//');\n"
+                "export const slashes = [seen, after, far, a /* over */ / b / 2, (a + b) / 5 / 2, i++ / 2 / 1, `${a / b}` / 2];\n"
+            ),
+            "js/awaits.js": (
+                'import { tell } from "./waits.js";\nimport "./signal.js";\n'
+                "const later = async (n) => await n;\nfunction* steps() { yield 1; }\n"
+                "let found;\ntry {\n  found = await later(3);\n} catch {\n  found = 0;\n}\n"
+                "for await (const n of steps()) found += n;\n"
+                "export const awaited = [found, Math.max(await later(1), 2), tell];\n"
+            ),
+            # (waits for what the module imported after it does)
+            "js/waits.js": "export const tell = await new Promise((done) => { globalThis.signal = done; });\n",
+            "js/signal.js": 'globalThis.signal("told");\n',
+            "js/fails.js": '(globalThis.order ??= []).push("fails");\nthrow new Error("fixture");\n',
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root, site = Path(temp) / "static", Path(temp) / "site"
+            write(root, files)
+            joined = bundle.Bundler(root, ("index.html",)).current()
+            write(site, {name: data.decode() for name, data in joined.files().items()})
+            write(site, {"js/lib.js": files["js/lib.js"]})  # (for the addresses that are not the bundle's)
+            show = "console.log(JSON.stringify((await import(process.argv[1])).out));"
+            apart = json.loads(run_node(show, (root / "js/main.js").as_uri()))
+            together = json.loads(run_node(show, ((site / joined.path).parent / "js/main.js").as_uri()))
+        self.assertEqual(apart["early"], 30)
+        self.assertEqual(apart["failures"], ["fixture", "fixture"])
+        self.assertEqual(together, apart)
+
+    def test_a_name_that_is_not_there_is_refused(self):
+        for changed, said in (
+            ({"js/even.js": "export const evens = 1;\n"}, "/js/main.js imports even, which ./even.js does not export"),
+            (
+                {"js/later.js": 'export { gone } from "lib";\n'},
+                "/js/later.js passes on gone, which is not exported",
+            ),
+            (
+                {
+                    "js/later.js": 'export * from "lib";\nexport * from "./waits.js";\n',
+                    "js/waits.js": "export const ready = 1, PI = 4;\n",
+                },
+                "/js/later.js: two export \\* statements that both give PI",
+            ),
+        ):
+            with self.subTest(said=said), self.assertRaisesRegex(bundle.BundleError, said):
+                write(self.root, {**self.FILES, **changed})
+                self.bundler.current()
+
+    def test_a_failed_join_does_not_bring_back_the_old_script(self):
+        first = self.bundler.current()
+        write(self.root, {"js/later.js": "export let changes = 1;\n"})
+        for _ in range(2):
+            with self.assertRaises(bundle.BundleError):
+                self.bundler.current()
+        write(self.root, {"js/later.js": "export const mended = 1;\n"})
+        self.assertNotEqual(self.bundler.current().hash, first.hash)
 
     def test_an_edit_changes_the_address_and_the_old_one_still_answers(self):
         first = self.bundler.current()
@@ -305,6 +404,26 @@ class ServedBundleTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertIn(b'from "./../app.js"', data)
         self.assertEqual(self.get(script.replace("app.js", "js/nothing.js"))[0].status, 404)
+
+    def test_a_module_saved_after_the_page_loaded_is_found(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "static"
+            write(root, {**BundlerTests.FILES, "js/agents/mine.js": "export default {};\n"})
+            fresh = bundle.Bundler(root, ("index.html",))
+            folder = f"/b/{fresh.current().hash}"
+            with patch.object(server, "_app_bundler", return_value=fresh):
+                # (the page's import map sends /js/ to the bundle's folder; a redirect is not mapped again)
+                for address, target in (
+                    ("/js/agents/mine.js", "/js/agents/mine.js"),
+                    ("/js/agents/mine.js?v=2", "/js/agents/mine.js?v=2"),
+                    ("//js/agents/mine.js", "/js/agents/mine.js"),
+                ):
+                    response, _ = self.get(folder + address)
+                    self.assertEqual((response.status, response.getheader("Location")), (307, target))
+                    self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                for address in ("//example.com/x.js", "/js/agents/../../../server.js", "/index.html", "/js/gone.js"):
+                    self.assertEqual(self.get(folder + address)[0].status, 404, address)
+                self.assertEqual(self.get("/b/0000000000000000/js/agents/mine.js")[0].status, 404)
 
     def test_the_page_is_compressed_and_its_stylesheets_are_kept(self):
         response, packed = self.get("/", Accept_Encoding="gzip", Sec_Fetch_Dest="document")
