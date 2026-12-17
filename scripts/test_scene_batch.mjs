@@ -1,3 +1,4 @@
+// node --experimental-default-type=module scripts/test_scene_batch.mjs
 // SceneBatch's draw lists (static/js/render/scene-batch.js): the two patches they rely on are in place,
 // one instanced entry covers each shape, and culling by shared ground cells gives what culling each
 // instance does.
@@ -196,5 +197,21 @@ const drawn = (batch) => {
   const once = listed();
   assert.equal(once.length, COUNT - 1);
   assert.deepEqual(listed(), once);
+}
+
+// 8. A batch with a deleted instance gets no site, and still draws every other instance in view.
+{
+  const { batch } = build([box]);
+  look(2);
+  const before = drawn(batch);
+  const gone = before[0];
+  batch.deleteInstance(gone);
+  assert.equal(batch.instanceCount >= SITE_MIN, true);
+  assert.equal(shareSites([batch]).length, 0);
+  assert.equal(batch.site, null);
+  assert.deepEqual(
+    drawn(batch),
+    before.filter((id) => id !== gone),
+  );
 }
 console.log("scene batch: patches, runs, shared culling, blending order and uploads ok");

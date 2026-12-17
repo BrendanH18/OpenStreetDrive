@@ -185,11 +185,12 @@ export class BatchSite {
   }
 }
 
-// Give each large unmoving batch a site, shared by the batches whose instances have the same poses.
+// Give each large unmoving batch a site, shared by the batches whose instances have the same poses. A
+// site counts ids from zero, so a batch with a deleted instance goes without and tests each on its own.
 export function shareSites(batches) {
   const groups = [];
   for (const batch of batches) {
-    if (!batch || batch.instanceCount < SITE_MIN) continue;
+    if (!batch || batch.instanceCount < SITE_MIN || batch.instanceCount !== batch._instanceInfo.length) continue;
     const poses = batch._matricesTexture.image.data;
     const group = groups.find(
       ([first]) =>

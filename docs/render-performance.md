@@ -454,8 +454,7 @@ The draw counts in this file count calls from JavaScript. A multi-draw is one ca
 entries it holds, and Three gives it one entry per visible instance. A driver without native
 multi-draw issues every entry as a draw of its own. We expect that of Safari and of Chrome on a Mac
 (Metal) and on Windows (Direct3D), but have not traced it there. The dry Kitsilano
-frame was a few hundred calls and over 9,000 of those draws. That would explain why
-[Low was no faster than High](validation/webkit-mac-2026-12-14/README.md) on the M5 MacBook Pro.
+frame was a few hundred calls and over 9,000 of those draws.
 
 - **One entry per shape.** [`SceneBatch`](../static/js/render/scene-batch.js) sends an instanced entry
   for each shape in view, not one for each instance. Two small patches carry it: one to Three's
@@ -482,8 +481,29 @@ Measured in headless Chromium on Boat (SwiftShader), Kitsilano, seed 1, 40 vehic
 
 Script times come from 1,200 frames a side in alternating slices on a shared host, with the GPU work
 skipped, so compare the ratios and not the milliseconds. SwiftShader rasterises on the CPU and cannot
-show what fewer draws save a real driver. **The frame rate on Safari, Metal and Direct3D is not yet
-measured.** Use [Drive timing](#timing-on-the-device) for that.
+show what fewer draws save a real driver.
+
+**In Safari the gain is small.** One-minute [timed drives](#timing-on-the-device) on an M5 MacBook Pro
+on mains power, Safari 27.3, 1512 × 830, Kitsilano, seed 1, 40 vehicles, dry, 16 December:
+
+| | High before → after | Low before → after |
+|---|---:|---:|
+| Frames per second | 57.8 → 59.0 | 57.0 → 59.6 |
+| Frame interval, p95 | 22 → 21 ms | 23 → 19 ms |
+| Render script time, mean | 3.1 → 2.4 ms | 3.2 → 2.2 ms |
+| Worst interval | 34 → 73 ms | 54 → 143 ms |
+| Stalls over 50 ms | 0 → 4 | 1 → 3 |
+
+Safari appears to cap the page at 60 frames a second, so these runs had little room to improve. That cap
+is also the likely reason [Low was no faster than High](validation/webkit-mac-2026-12-14/README.md) on
+14 December. Read the table as a first look, because the runs do not match: the ones after the change
+ran at 18:18 and the ones before at 15:30, on different streets, and one used Rules where the rest used
+Jev. The High run before the change carried no note, and is identified by how it counted uploads.
+
+**The longer stalls are unexplained.** The 143 ms frame first drew 17 new geometries; others slowed the
+simulation and the render together. Ten-minute High drives on both versions, with the same hour, route
+and driver, would show whether the change causes them and what it gains where High used to slow down.
+Chrome on Metal and Direct3D is not measured.
 
 The picture is the same. Each revision drove the same route, and 34 stills were compared pixel by pixel at
 640 × 400: High in six mixes of weather and light, Low, Ultra, Calgary, and High without multi-draw.

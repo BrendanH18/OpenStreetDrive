@@ -1,3 +1,4 @@
+// node --experimental-default-type=module scripts/test_frame_scene.mjs
 // FrameScene (static/js/render/frame-scene.js) lists what Three's own walk of the scene would reach, in
 // the same order, with the world matrices Object3D.updateMatrixWorld gives, and puts the scene back.
 import "./render_actor_test_support.mjs";
