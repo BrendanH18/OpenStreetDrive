@@ -35,13 +35,21 @@ export function bufferCallBytes(name, args) {
   return { upload: args[4] ? args[4] * size : source.byteLength - (args[3] ?? 0) * size, allocation: 0 };
 }
 
-// Bytes in one texture call, roughly: an array's length, or four bytes a pixel of an image, canvas,
-// bitmap or video. A size without data (render targets, storage) counts as no bytes.
-export function textureCallBytes(args) {
+// Numbers a texel holds in the formats with fewer than four (WebGL constants).
+const CHANNELS = { 6403: 1, 36244: 1, 33319: 2, 33320: 2, 6407: 3, 36248: 3 };
+
+// Bytes in one texture call, roughly: an array's length (only the rectangle a texSubImage2D sends of
+// it), or four bytes a pixel of an image, canvas, bitmap or video. A size without data (render
+// targets, storage) counts as no bytes.
+export function textureCallBytes(args, name = "") {
   for (let i = 2; i < args.length; i++) {
     const source = args[i];
     if (!source || typeof source !== "object") continue;
-    if (ArrayBuffer.isView(source)) return source.byteLength;
+    if (ArrayBuffer.isView(source)) {
+      if (name !== "texSubImage2D" || args.length < 9) return source.byteLength;
+      const texel = (CHANNELS[args[6]] ?? 4) * (source.BYTES_PER_ELEMENT ?? 1);
+      return Math.min(source.byteLength, args[4] * args[5] * texel);
+    }
     const width = source.videoWidth || source.naturalWidth || source.displayWidth || source.width;
     const height = source.videoHeight || source.naturalHeight || source.displayHeight || source.height;
     return Number.isFinite(width * height) ? width * height * 4 : 0;
@@ -185,10 +193,10 @@ export class FrameWork {
       const undoTextures = wrapMethods(
         gl,
         TEXTURE_CALLS,
-        (call) =>
+        (call, name) =>
           function (...args) {
             totals.texture_calls++;
-            totals.texture_bytes += textureCallBytes(args);
+            totals.texture_bytes += textureCallBytes(args, name);
             return call.apply(this, args);
           },
       );

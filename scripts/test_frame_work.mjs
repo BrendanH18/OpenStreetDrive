@@ -47,6 +47,15 @@ function fakeRenderer(gl = fakeGL()) {
   };
 }
 
+test("a partial texture update counts the rectangle it sends, not the array it reads", () => {
+  const RED_INTEGER = 0x8d94,
+    RGBA = 0x1908;
+  const ids = new Uint32Array(2048 * 4);
+  assert.equal(work.textureCallBytes([0, 0, 0, 0, 100, 1, RED_INTEGER, 0, ids], "texSubImage2D"), 400);
+  assert.equal(work.textureCallBytes([0, 0, 0, 0, 10, 2, RGBA, 0, new Float32Array(400)], "texSubImage2D"), 320);
+  assert.equal(work.textureCallBytes([0, 0, 0, 2048, 4, 0, RED_INTEGER, 0, ids], "texImage2D"), ids.byteLength);
+});
+
 test("one frame's record counts its uploads, builds, programs, steps and cascades", () => {
   const renderer = fakeRenderer();
   const { gl, info } = renderer;

@@ -8,6 +8,8 @@ import { MIRROR_SKIP_LAYER } from "../js/render/reflection.js";
 import { lighting } from "../js/render/atmosphere.js";
 import { profileDrawCalls } from "./render-profile.js";
 import { AO_FADE_M } from "../js/render/post.js";
+import { SceneBatch } from "../js/render/scene-batch.js";
+import { FrameScene, posed } from "../js/render/frame-scene.js";
 
 const drainErrors = (gl) => {
   for (let i = 0; i < 10 && gl.getError() !== gl.NO_ERROR; i++) {
@@ -77,6 +79,103 @@ export function checkBloomHighlights(check, view) {
     source.dispose();
     target.dispose();
   }
+}
+
+// A batch's instanced entries must put every instance in its own place with its own colour, which only
+// the GPU can show: draw two shapes' instances as one batch, then as a mesh each, and compare.
+export function checkBatchedInstances(check, view) {
+  const { renderer } = view;
+  const SIZE = 96,
+    COUNT = 24;
+  const shapes = [new THREE.PlaneGeometry(1.4, 1.4), new THREE.CircleGeometry(0.8, 5)];
+  const camera = new THREE.OrthographicCamera(-6, 6, 6, -6, 0.1, 50);
+  camera.position.z = 20;
+  const target = new THREE.WebGLRenderTarget(SIZE, SIZE);
+  const previous = renderer.getRenderTarget(),
+    tone = renderer.toneMapping;
+  const read = (scene) => {
+    renderer.setRenderTarget(target);
+    renderer.clear();
+    renderer.render(scene, camera);
+    const pixels = new Uint8Array(SIZE * SIZE * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, SIZE, SIZE, pixels);
+    return pixels;
+  };
+  const owned = [];
+  try {
+    renderer.toneMapping = THREE.NoToneMapping;
+    for (const transparent of [false, true]) {
+      const look = { transparent, opacity: transparent ? 0.5 : 1, depthWrite: !transparent };
+      const batch = new SceneBatch(COUNT, 64, 256, new THREE.MeshBasicMaterial(look));
+      const ids = shapes.map((shape) => batch.addGeometry(shape));
+      const together = new THREE.Scene(),
+        apart = new THREE.Scene();
+      together.add(batch);
+      for (let i = 0; i < COUNT; i++) {
+        // (a grid whose neighbours overlap, so the blended ones show their order)
+        const matrix = new THREE.Matrix4()
+          .makeRotationZ(i)
+          .setPosition(((i % 6) - 2.5) * 1.2, (Math.floor(i / 6) - 1.5) * 1.2, i * 0.1);
+        const color = new THREE.Color().setHSL(i / COUNT, 0.8, 0.5);
+        const shape = (i * 5) % 7 > 3 ? 1 : 0;
+        batch.addInstance(ids[shape]);
+        batch.setMatrixAt(i, matrix);
+        batch.setColorAt(i, color);
+        const mesh = new THREE.Mesh(shapes[shape], new THREE.MeshBasicMaterial({ ...look, color }));
+        mesh.applyMatrix4(matrix);
+        mesh.renderOrder = i;
+        apart.add(mesh);
+        owned.push(mesh.material);
+      }
+      owned.push(batch, batch.material);
+      const got = read(together),
+        want = read(apart);
+      let off = 0,
+        covered = 0;
+      for (let i = 0; i < got.length; i++) {
+        if (Math.abs(got[i] - want[i]) > 2) off++;
+        if (i % 4 === 0 && want[i] + want[i + 1] + want[i + 2] > 30) covered++;
+      }
+      check(
+        `${transparent ? "blended" : "opaque"} batch instances draw like separate meshes`,
+        off === 0 && covered > SIZE * SIZE * 0.2 && batch.drawnInstances === COUNT,
+        { off, covered, entries: batch._multiDrawCount },
+      );
+      if (!transparent) check("a batch sends one entry for each shape", batch._multiDrawCount === shapes.length);
+    }
+  } finally {
+    renderer.toneMapping = tone;
+    renderer.setRenderTarget(previous);
+    for (const item of [...owned, ...shapes, target]) item.dispose();
+  }
+}
+
+// The cars and bicycles the batches have placed are not placed again for the frame, so nothing may
+// move them in between. Compare each with a fresh update as the render begins.
+export function checkPosedActors(check, app) {
+  const { view } = app;
+  if (!app.advance || !view.frameScene) return;
+  let placed = 0;
+  const moved = [];
+  view.frameScene.enter = function (scene) {
+    for (const root of posed) {
+      const before = [];
+      root.traverseVisible((o) => before.push([o, o.matrixWorld.clone()]));
+      root.updateMatrixWorld(true);
+      for (const [o, matrix] of before) if (!o.matrixWorld.equals(matrix)) moved.push(o.name || o.type);
+      placed += before.length;
+    }
+    return FrameScene.prototype.enter.call(this, scene);
+  };
+  try {
+    app.advance(1 / 60);
+  } finally {
+    delete view.frameScene.enter;
+  }
+  check("nothing moves a batched car or bicycle between its batch and the frame", placed > 0 && moved.length === 0, {
+    placed,
+    moved: moved.slice(0, 5),
+  });
 }
 
 export function runRenderPipelineTests(check, app = window.__jev) {
@@ -256,6 +355,10 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       const paints = [];
       view.scene.traverse((o) => o.isBatchedMesh && o.material.userData?.batchTinted === "car-paint" && paints.push(o));
       check("every colour of moving traffic's paint draws through one batch", paints.length <= 1);
+    }
+    if (hasMultiDraw) {
+      checkBatchedInstances(check, view);
+      checkPosedActors(check, app);
     }
     check(
       "the road furniture's sign faces share one atlas mesh",

@@ -25,6 +25,15 @@ repository root.
 pass downsamples. A bilinear fetch can combine adjacent source texels, so the
 same-size passes retain the upstream paired taps.
 
+`build/three.module.js` draws a `BatchedMesh` that sets `_multiDrawInstances`
+(an instance count per multi-draw entry) with `multiDrawElementsInstancedWEBGL` or
+`multiDrawArraysInstancedWEBGL`, and counts its triangles per instance. Without
+`WEBGL_multi_draw` it issues an instanced draw for each entry instead. A batch without
+that array draws as upstream. `SceneBatch`
+(`static/js/render/scene-batch.js`) is the only user. Verify the patch with
+`node --experimental-default-type=module scripts/test_scene_batch.mjs`, and what it draws
+with the renderer tests (`runRenderTests` in `static/tests/render-tests.js`).
+
 Only the simulator runtime dependency closure is included: the WebGL build and
 its core, BufferGeometryUtils, and the dependencies of GTAO, bloom, output and
 SMAA postprocessing passes. Import paths mirror the upstream package.

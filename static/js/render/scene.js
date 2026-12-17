@@ -17,6 +17,7 @@ import { OrbitCamera } from "./orbit-camera.js";
 import { setMultiDraw } from "./batching.js";
 import { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } from "./lod.js";
 import { FramePasses } from "./frame-passes.js";
+import { FrameScene } from "./frame-scene.js";
 import { compileFrame } from "./precompile.js";
 import { CinematicCamera } from "./cinematic-camera.js";
 import { ChaseCamera } from "./chase-camera.js";
@@ -1195,7 +1196,14 @@ export class SceneView {
     this.lastFrame = null;
     const frame =
       this.renderer.info?.autoReset === false ? new FramePasses(this.renderer, this.frameId, this.cascades) : null;
+    // Every pass below draws from one list, gathered and placed here (frame-scene.js).
+    const place = this.scene?.matrixWorldAutoUpdate;
+    this.frameScene ??= new FrameScene();
     try {
+      if (place) {
+        this.frameScene.enter(this.scene);
+        this.scene.matrixWorldAutoUpdate = false;
+      }
       // Wet frames update shadows in the first scene pass (the reflection), then reuse those same
       // fresh maps in the main pass. Dry frames update them in the main pass as usual.
       if (this.reflection.render()) this.renderer.shadowMap.autoUpdate = false;
@@ -1208,6 +1216,10 @@ export class SceneView {
       }
       if (frame) this.lastFrame = frame.result();
     } finally {
+      if (place) {
+        this.frameScene.exit();
+        this.scene.matrixWorldAutoUpdate = true;
+      }
       frame?.restore();
       this.renderer.shadowMap.autoUpdate = shadows;
     }

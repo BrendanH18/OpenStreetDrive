@@ -1,126 +1,17 @@
 // Scenery and traffic drawn through BatchedMesh: every instance of every shape that shares a
 // material, across a wide cell (BatchCells) and every detail level, in one multi-draw call per pass.
-// BatchedMesh culls each instance against the camera's frustum on its own, and BatchLOD swaps an
-// instance's shape with its distance from the camera, so a batch needs no THREE.LOD per chunk.
+// SceneBatch (scene-batch.js) culls each instance against the camera's frustum on its own, and BatchLOD
+// swaps an instance's shape with its distance from the camera, so a batch needs no THREE.LOD per chunk.
 //
 // Without WEBGL_multi_draw Three draws a BatchedMesh one instance at a time, which is far more draw
 // calls than the instanced chunks it replaces. SceneView records whether the extension exists
 // (setMultiDraw) before the scenery is built, and builders keep their instanced layout without it.
 import * as THREE from "three";
 import { detailLevel } from "./lod.js";
-import { usesSceneFog } from "./pass-culling.js";
+import { SceneBatch, shareSites } from "./scene-batch.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
-// A mirror's oblique projection clips at the road, but loses the normal
-// far plane. Use the same view with a fog-limited frustum for the instance
-// list only. Three still draws with the real camera, and onBeforeShadow
-// builds a separate list for the light.
-export class SceneBatch extends THREE.BatchedMesh {
-  // Each instance's bounding sphere in the batch's own space (x, y, z, radius), worked out when its
-  // matrix or shape changes rather than again for every camera.
-  bounds = null;
-  bounded = null; // 1 where an instance's entry in `bounds` is up to date
-
-  onBeforeRender(renderer, scene, camera, geometry, material, group) {
-    const frustum = camera.instanceCamera && usesSceneFog(material) ? camera.instanceCamera : camera;
-    super.onBeforeRender(renderer, scene, frustum, geometry, material, group);
-  }
-
-  // Three's own version of this culls each instance through shared Matrix4, Vector3 and Sphere objects.
-  // Their fields hold boxed numbers, so it leaves megabytes of garbage a frame at a city's instance
-  // counts. This one gives the same draws in the same order from typed arrays. What the app does not use
-  // (sorting, array cameras, wireframes) still goes to Three.
-  _updateDrawParameters(camera, geometry, material, drawFormat = "multiDraw") {
-    if (
-      drawFormat !== "multiDraw" ||
-      this.sortObjects ||
-      !this.perObjectFrustumCulled ||
-      camera.isArrayCamera ||
-      material.wireframe
-    )
-      return super._updateDrawParameters(camera, geometry, material, drawFormat);
-    clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(this.matrixWorld);
-    frustumOf.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth);
-    for (let p = 0; p < 6; p++) {
-      const { normal, constant } = frustumOf.planes[p];
-      planes[p * 4] = normal.x;
-      planes[p * 4 + 1] = normal.y;
-      planes[p * 4 + 2] = normal.z;
-      planes[p * 4 + 3] = constant;
-    }
-    const instances = this._instanceInfo,
-      shapes = this._geometryInfo,
-      starts = this._multiDrawStarts,
-      counts = this._multiDrawCounts,
-      indirect = this._indirectTexture.image.data,
-      index = geometry.getIndex(),
-      bytes = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
-    if (this.bounded?.length !== this.maxInstanceCount) {
-      this.bounds = new Float64Array(this.maxInstanceCount * 4);
-      this.bounded = new Uint8Array(this.maxInstanceCount);
-    }
-    const { bounds, bounded } = this;
-    let drawn = 0;
-    for (let i = 0; i < instances.length; i++) {
-      const instance = instances[i];
-      if (!instance.visible || !instance.active) continue;
-      if (bounded[i] === 0) this.boundInstance(i, instance.geometryIndex);
-      const x = bounds[i * 4],
-        y = bounds[i * 4 + 1],
-        z = bounds[i * 4 + 2],
-        outside = -bounds[i * 4 + 3];
-      let seen = true;
-      for (let p = 0; p < 24 && seen; p += 4)
-        seen = !(planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] < outside);
-      if (!seen) continue;
-      const shape = shapes[instance.geometryIndex];
-      starts[drawn] = shape.start * bytes;
-      counts[drawn] = shape.count;
-      indirect[drawn++] = i;
-    }
-    this._indirectTexture.needsUpdate = true;
-    this._multiDrawCount = drawn;
-    this._mergedDrawCount = 0;
-    this._multiDrawBytesPerElement = bytes;
-    this._visibilityChanged = false;
-  }
-
-  boundInstance(i, shape) {
-    this.getMatrixAt(i, clip);
-    const { center, radius } = this.getBoundingSphereAt(shape, sphere).applyMatrix4(clip);
-    this.bounds[i * 4] = center.x;
-    this.bounds[i * 4 + 1] = center.y;
-    this.bounds[i * 4 + 2] = center.z;
-    this.bounds[i * 4 + 3] = radius;
-    this.bounded[i] = 1;
-  }
-
-  addInstance(shape) {
-    const i = super.addInstance(shape);
-    if (this.bounded) this.bounded[i] = 0;
-    return i;
-  }
-
-  setMatrixAt(i, matrix) {
-    if (this.bounded) this.bounded[i] = 0;
-    return super.setMatrixAt(i, matrix);
-  }
-
-  setGeometryIdAt(i, shape) {
-    if (this.bounded) this.bounded[i] = 0;
-    return super.setGeometryIdAt(i, shape);
-  }
-
-  setGeometryAt(shape, geometry) {
-    this.bounded = null; // (any instance may draw it)
-    return super.setGeometryAt(shape, geometry);
-  }
-}
-
-const clip = new THREE.Matrix4(),
-  frustumOf = new THREE.Frustum(),
-  sphere = new THREE.Sphere(),
-  planes = new Float64Array(24);
+export { SceneBatch, shareSites };
 
 let multiDraw = false;
 
@@ -310,6 +201,7 @@ export class BatchCells {
       group.add(batch);
       batches.push(batch);
     }
+    shareSites(batches);
     return batches;
   }
 }
@@ -434,6 +326,7 @@ export function batchStaticMeshes(group) {
     });
     for (const mesh of meshes) builder.add(mesh.geometry, IDENTITY);
     const batch = builder.build();
+    shareSites([batch]);
     batch.renderOrder = first.renderOrder;
     batch.layers.mask = first.layers.mask;
     batch.frustumCulled = first.frustumCulled;

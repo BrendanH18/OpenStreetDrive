@@ -51,7 +51,7 @@ import { snowable } from "./weather.js";
 import { buildStreetLights } from "./citylights.js";
 import { wetReflective } from "./reflection.js";
 import { SignalBatch, signalGlowMaterial, signalLensMaterial } from "./signal-lamps.js";
-import { BatchBuilder, multiDrawAvailable, shadowGeometry } from "./batching.js";
+import { BatchBuilder, multiDrawAvailable, shadowGeometry, shareSites } from "./batching.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
 
 import { GUTTER, CURB, streetOf } from "../map/streets.js";
@@ -470,6 +470,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
   const streetLights = buildStreetLights(map, group, shadows);
   const caster = shadows?.build();
   if (caster) {
+    shareSites([caster]);
     caster.layers.set(SHADOW_ONLY_LAYER);
     caster.userData.geometryIds.clear();
     group.add(caster);

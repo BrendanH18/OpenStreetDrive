@@ -606,6 +606,17 @@ view.addScenery(scenery);
 assert.equal(view.sceneryLODs.size, 1);
 view.sky.material = { uniforms: { cloudTime: { value: 0 } } };
 const frameStages = [];
+// Every pass draws from the frame's own flat list (frame-scene.js), and the scene comes back whole.
+const actor = new THREE.Group();
+const actorBody = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+const actorLamp = new THREE.Mesh(actorBody.geometry, actorBody.material);
+view.scene.add(actor.add(actorBody.add(actorLamp)));
+const sceneRoots = view.scene.children;
+const sceneWhole = () =>
+  view.scene.children === sceneRoots &&
+  view.scene.matrixWorldAutoUpdate === true &&
+  actorBody.children.length === 1 &&
+  actorBody.children[0] === actorLamp;
 view.reflection.render = () => {
   frameStages.push("mirror");
   return true;
@@ -613,6 +624,9 @@ view.reflection.render = () => {
 view.post.render = () => {
   frameStages.push("main");
   assert.equal(gl.shadowMap.autoUpdate, false);
+  const list = view.scene.children;
+  assert.equal(list.includes(actorBody) && list.includes(actorLamp) && !list.includes(actor), true);
+  assert.equal(actorBody.children.length === 0 && view.scene.matrixWorldAutoUpdate === false, true);
 };
 const skyTime = lighting.time.value;
 view.render(Infinity);
@@ -621,6 +635,7 @@ assert.equal(lodCalls, 1);
 assert.equal(chosenCamera, true);
 assert.equal(frameStages.join(","), "mirror,main");
 assert.equal(gl.shadowMap.autoUpdate, true);
+assert.equal(sceneWhole(), true, "the scene is put back after a frame");
 scenery.removeFromParent();
 view.render(0.125);
 assert.equal(lodCalls, 1);
@@ -635,6 +650,8 @@ view.post.render = () => {
 };
 assert.throws(() => view.render(0), /composite failed/);
 assert.equal(gl.shadowMap.autoUpdate, true);
+assert.equal(sceneWhole(), true, "the scene is put back after a frame that fails");
+actor.removeFromParent();
 
 const high = view.post;
 high.render = PostFX.prototype.render;

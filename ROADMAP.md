@@ -74,6 +74,11 @@ Each slow frame in a Drive timing export now lists what it did, so the next Safa
 say why a frame stalled. Most of the longest stalls left in Chromium are garbage collections, and most of
 that garbage comes from the simulation and the replay recorder. Look there next if the device runs agree.
 
+Multi-draw batches now send [an entry per shape, not per instance](docs/render-performance.md#draws-behind-a-multi-draw-2026-12-16):
+at most 659 draws for the graphics driver in a dry Kitsilano frame, down from 9,146. One-minute
+Safari runs on an M5 gained 1 to 3 frames a second against a 60 fps cap, with longer single stalls that are not explained yet.
+Next, time ten minutes on High before and after, with the same hour, route and driver.
+
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
 documents visual quality, performance, accessibility, replay and public demo results.
 
