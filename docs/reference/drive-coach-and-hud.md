@@ -133,7 +133,7 @@ for full control tables and validation notes.
 | **Explore cities** / **Explore drives** | Pick a city or suggested route |
 | **Finish & review** / **History** | Review the current drive / saved drives |
 | **Inspect JSON** | Open the decision inspector, from the Pilot tab or the Settings header |
-| **Settings** | A tabbed sheet beside the trip card: **World** (weather, time, graphics, daylight clock, traffic cars, world seed), **Garage** (6 vehicles, 6 paint colours), **Controls** (volume, dead zone, shortcuts, touch, wipers, camera motion, **Reset HUD layout**), **Agents** (**Active agent**, **Connect a model**, **Local agent module**) and **Features** (free-drive switches), with **Start new world** in its footer |
+| **Settings** | A tabbed sheet beside the trip card: **World** (weather, time, graphics, daylight clock, traffic cars, world seed), **Garage** (6 vehicles, 6 paint colours), **Controls** (sound and input, display, notices and captions, voice and driving aids, back up and reset), **Agents** (**Active agent**, **Connect a model**, **Local agent module**) and **Features** (free-drive switches). **World** has **Start new world** in its footer |
 | **Sound** | Toggle procedural driving audio |
 
 **Touch controls** (`?touch=1` to show on desktop, `?touch=0` to hide): a slide-to-steer pad on

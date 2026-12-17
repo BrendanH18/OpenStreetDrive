@@ -523,6 +523,31 @@ Two rules follow for new render code:
 - Nothing may move a fleet car or bicycle after `updateVehicles` has added it to its batch, until the
   frame is drawn. `FrameScene` takes those as already placed (`posed`).
 
+## Opening the app and its menus (2026-12-17)
+
+- **One script.** The page's modules arrive as [one script](reference/development.md#joined-modules)
+  that the browser keeps, instead of 400-odd requests on every visit.
+- **The menu comes first.** A plain visit opens Drive Lab as soon as the app's code runs, over the
+  street being built behind it. A line across the top of the menu shows how far the street has got.
+  Pick a drive early and the card says **Starts when the street is ready…**. A challenge opens
+  without waiting.
+- **The street is built in slices.** A builder that takes long is a generator that yields between
+  streets, houses or parked car styles, and [`inSlices`](../static/js/slices.js) lets the page handle
+  input and draw every 8 ms. `buildRoads` and the other plain functions still build everything at once.
+- **The builders do less.** Window and wall textures, merged geometry and house fronts are made with
+  fewer canvas operations, copies and lookups. The 12 bundled maps' scenery (156 pieces) and 47
+  generated textures hash the same as before.
+- **Nothing is drawn behind a menu.** While a dialog is open over a paused world, the app skips
+  frames until something in view changes, such as the window's size, the weather, the hour or the
+  camera.
+
+When you add a builder that takes more than a few milliseconds, write it as a generator and run it
+with `inSlices`. `scripts/test_slices.mjs` checks the helpers, and **Drive Lab before the street** in
+`scripts/test_browser_pages.py` holds the map back and picks a drive before it arrives.
+
+The [measurements](validation/quicker-start-2026-12-17/README.md) compare startup before and after,
+with the menus side by side.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
@@ -786,13 +811,10 @@ The app does not force a GPU readback or measure input latency. For a live sampl
 use a direct drive link and keep the tab visible. A hidden tab, a paused start
 or a manual frame step is flagged in the [breakdown](validation/startup-2026-12-13/README.md).
 
-**Page and modules** runs until the app's code starts: the page and the 400-odd
-modules it loads first. Over a slow link, such as a port forward to Boat, it is
-mostly round trips. The server keeps its connections open, and each page lists
-its modules in `modulepreload` hints so the browser requests them together
-instead of one import level at a time. [Module loading over a slow
-link](validation/steady-frames-2026-12-14/module-loading/README.md) measures the
-effect and what still costs time.
+**Page and modules** runs until the app's code starts. The page loads its modules
+as [one script](reference/development.md#joined-modules), which the browser keeps
+for the next visit. With `?modules=1` it loads the 400-odd separate files, and over
+a slow link that is mostly [round trips](validation/steady-frames-2026-12-14/module-loading/README.md).
 
 You can hide the live frame statistics while warming up.
 For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.

@@ -771,7 +771,8 @@ rule("doc-constants", "a constant's value the docs give (`NAME` (20 MiB)) is the
 });
 
 // `?flag=` and `&flag=` in the docs are URL parameters the app reads: a string the browser code
-// names, or a registered feature's flag (its key in lowercase unless the record says otherwise).
+// names, one server.py reads, or a registered feature's flag (its key in lowercase unless the
+// record says otherwise).
 rule("doc-url-flags", "URL parameters the docs give (`?geese=0`) are ones the app reads", (r) => {
   const out = [];
   const known = new Set();
@@ -784,6 +785,8 @@ rule("doc-url-flags", "URL parameters the docs give (`?geese=0`) are ones the ap
       for (const m of text.matchAll(/^\s{2}flag:\s*"(\w+)"/gm)) known.add(m[1]);
     }
   }
+  if (r.tracked().includes("server.py"))
+    for (const m of r.read("server.py").matchAll(/\bquery\.get\("([a-z][a-z0-9_-]*)"\)/g)) known.add(m[1]);
   for (const file of docFiles(r)) {
     const { prose } = markdownParts(r.read(file));
     for (const span of prose.matchAll(/`([^`\n]*[?&][a-z][a-z0-9_-]*=[^`\n]*)`/g)) {

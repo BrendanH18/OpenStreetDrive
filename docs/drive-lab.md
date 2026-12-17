@@ -117,7 +117,8 @@ branch keeps its event text but shows **Replay unavailable**. Saved reports do n
 Open **More → Drive library** during a drive. Choose **Challenges**, **Road tests**,
 **Compound drives** or **Practice**. The driver you select stays the same as you move
 between tabs. Use the arrow keys, Home or End on the tabs. Press `/` outside a field to
-go straight to challenge search. On a phone, **Filters** opens the filters and sort order.
+go straight to challenge search. **Sort** is beside the search box. **Filters** opens the rest,
+and its button counts the filters in use.
 
 On **Challenges**, search by title, street, place, authored conditions or the challenge ID from
 a drive link. Exclude a term with a leading minus, as in `snow -night`. The library remembers the

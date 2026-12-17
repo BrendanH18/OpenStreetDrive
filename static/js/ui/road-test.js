@@ -37,7 +37,7 @@ export class ExaminerPrompt {
       "div",
       { class: "challenge-banner road-test-banner" },
       h("strong", {}, `${test.title} · ${test.style}`),
-      h("span", { class: "label" }, "EXAMINER"),
+      h("span", { class: "label" }, "Examiner"),
       (this.text = h(
         "p",
         { class: "examiner-instruction", role: "status", "aria-live": "polite" },

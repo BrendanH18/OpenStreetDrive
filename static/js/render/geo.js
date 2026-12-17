@@ -4,24 +4,61 @@
 
 import * as THREE from "three";
 
+// The numbers of one vertex attribute in a buffer that grows fourfold when it fills: a street has millions,
+// and pushing them onto arrays was the largest part of building one. They stay doubles until
+// toGeometry, as callers read back what they drew.
+class Numbers {
+  length = 0;
+  buffer = new Float64Array(384);
+  // Make room for `n` more and return the index of the first.
+  grow(n) {
+    const at = this.length;
+    this.length = at + n;
+    if (this.length > this.buffer.length) {
+      const wider = new Float64Array(Math.max(this.length, this.buffer.length * 4));
+      wider.set(this.buffer);
+      this.buffer = wider;
+    }
+    return at;
+  }
+  // What is in it now, to read or to change in place (until the next vertex, which may move the buffer).
+  get view() {
+    return this.buffer.subarray(0, this.length);
+  }
+  attribute(size) {
+    return new THREE.Float32BufferAttribute(this.view, size);
+  }
+}
+
 export class GeoBuilder {
   // `attributes` declares extra per-vertex attributes as { name: size } (or { name: [default] }).
   // A vertex takes its value from the per-vertex extras a primitive passes, else from the value
   // set with `use(name, value)`, else from the declared default (zeros).
   // Omit texture coordinates for solid colours and world-space shading only.
   constructor({ colors = false, attributes = null, uvs = true } = {}) {
-    this.pos = [];
-    this.nrm = [];
-    this.uv = uvs ? [] : null;
-    this.col = colors ? [] : null;
+    this.positions = new Numbers();
+    this.normals = new Numbers();
+    this.coordinates = uvs ? new Numbers() : null;
+    this.colors = colors ? new Numbers() : null;
     this.uvScale = 1; // applied to automatic (planar) texture coordinates
     this.extra = {};
     for (const [name, spec] of Object.entries(attributes ?? {})) {
       const fallback = Array.isArray(spec) ? spec.map(Number) : new Array(Math.max(1, Math.floor(spec) || 1)).fill(0);
       if (!/^[A-Za-z_]\w*$/.test(name) || fallback.length > 4 || !fallback.every(Number.isFinite))
         throw new Error(`GeoBuilder: invalid attribute ${name}`);
-      this.extra[name] = { size: fallback.length, data: [], fallback, current: fallback };
+      const numbers = new Numbers();
+      this.extra[name] = {
+        name,
+        size: fallback.length,
+        numbers,
+        fallback,
+        current: fallback,
+        get data() {
+          return numbers.view;
+        },
+      };
     }
+    this.extras = Object.values(this.extra);
   }
 
   // Set the value later vertices take for a declared attribute (null restores its default).
@@ -34,32 +71,65 @@ export class GeoBuilder {
     return this;
   }
 
+  // The numbers so far, three a vertex (two for uv): see Numbers.view.
+  get pos() {
+    return this.positions.view;
+  }
+  get nrm() {
+    return this.normals.view;
+  }
+  get uv() {
+    return this.coordinates?.view ?? null;
+  }
+  get col() {
+    return this.colors?.view ?? null;
+  }
+
   get vertexCount() {
-    return this.pos.length / 3;
+    return this.positions.length / 3;
   }
 
   get empty() {
-    return this.pos.length === 0;
+    return this.positions.length === 0;
   }
 
   // One vertex. p = [x, y, z] in sim coordinates, n likewise.
   vert(p, n, uv, color, extras = null) {
-    this.pos.push(p[0], p[2], -p[1]);
-    this.nrm.push(n[0], n[2], -n[1]);
-    if (this.uv) {
-      if (uv) this.uv.push(uv[0], uv[1]);
-      else {
+    let at = this.positions.grow(3);
+    const pos = this.positions.buffer;
+    pos[at] = p[0];
+    pos[at + 1] = p[2];
+    pos[at + 2] = -p[1];
+    this.normals.grow(3);
+    const nrm = this.normals.buffer;
+    nrm[at] = n[0];
+    nrm[at + 1] = n[2];
+    nrm[at + 2] = -n[1];
+    if (this.coordinates) {
+      at = this.coordinates.grow(2);
+      const data = this.coordinates.buffer;
+      if (uv) {
+        data[at] = uv[0];
+        data[at + 1] = uv[1];
+      } else {
         const [u, v] = planarUV(p, n);
-        this.uv.push(u * this.uvScale, v * this.uvScale);
+        data[at] = u * this.uvScale;
+        data[at + 1] = v * this.uvScale;
       }
     }
-    if (this.col) this.col.push(color?.r ?? 1, color?.g ?? 1, color?.b ?? 1);
-    for (const name in this.extra) {
-      const a = this.extra[name],
-        own = extras?.[name];
+    if (this.colors) {
+      at = this.colors.grow(3);
+      const data = this.colors.buffer;
+      data[at] = color?.r ?? 1;
+      data[at + 1] = color?.g ?? 1;
+      data[at + 2] = color?.b ?? 1;
+    }
+    for (const a of this.extras) {
+      const own = extras?.[a.name];
       // A corrupt value (from a damaged pack) falls back to the default rather than poisoning the buffer.
       const v = (own != null && validValue(a, own)) || a.current;
-      for (let k = 0; k < a.size; k++) a.data.push(v[k]);
+      at = a.numbers.grow(a.size);
+      for (let k = 0; k < a.size; k++) a.numbers.buffer[at + k] = v[k];
     }
   }
 
@@ -67,7 +137,7 @@ export class GeoBuilder {
   // `extras`: optional per-vertex attribute values, [{ name: value }, ...] in a, b, c order.
   tri(a, b, c, uvs, color, flipTo = null, extras = null) {
     let n = normalOf(a, b, c);
-    if (!n.every(Number.isFinite) || (n[0] === 0 && n[1] === 0 && n[2] === 0)) return;
+    if (!Number.isFinite(n[0] + n[1] + n[2]) || (n[0] === 0 && n[1] === 0 && n[2] === 0)) return;
     if (facesAway(n, flipTo)) {
       [b, c] = [c, b];
       uvs = uvs && [uvs[0], uvs[2], uvs[1]];
@@ -244,12 +314,11 @@ export class GeoBuilder {
 
   toGeometry() {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    geo.setAttribute("normal", new THREE.Float32BufferAttribute(this.nrm, 3));
-    if (this.uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.col) geo.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
-    for (const [name, a] of Object.entries(this.extra))
-      geo.setAttribute(name, new THREE.Float32BufferAttribute(a.data, a.size));
+    geo.setAttribute("position", this.positions.attribute(3));
+    geo.setAttribute("normal", this.normals.attribute(3));
+    if (this.coordinates) geo.setAttribute("uv", this.coordinates.attribute(2));
+    if (this.colors) geo.setAttribute("color", this.colors.attribute(3));
+    for (const a of this.extras) geo.setAttribute(a.name, a.numbers.attribute(a.size));
     geo.computeBoundingSphere();
     return geo;
   }
@@ -296,7 +365,7 @@ export class IndexedGeoBuilder extends GeoBuilder {
       n = [-n[0], -n[1], -n[2]];
       m = [-m[0], -m[1], -m[2]];
     }
-    if (flip !== otherFlip || !sameFace(n, m, a, c, uvs, this.uv ? this.uvScale : null)) {
+    if (flip !== otherFlip || !sameFace(n, m, a, c, uvs, this.coordinates ? this.uvScale : null)) {
       super.quad(a, b, c, d, uvs, color, flipTo, extras);
       return;
     }

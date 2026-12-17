@@ -30,12 +30,13 @@ function* bays(wall, margin, footprints) {
 
 // x across the wall, z up, d out towards the street.
 function panel(builder, P, x, half, z0, z1, d, color) {
-  const first = builder.pos.length;
+  const first = builder.vertexCount * 3;
   builder.quad(P(x - half, z0, d), P(x + half, z0, d), P(x + half, z1, d), P(x - half, z1, d), null, color);
   // Pick up a strip of sky near the top like the neighbouring windows.
   if (color === PANE) {
-    for (let i = first; i < builder.pos.length; i += 3) {
-      if (builder.pos[i + 1] === z0) for (let j = 0; j < 3; j++) builder.col[i + j] *= 0.12;
+    const { pos, col } = builder;
+    for (let i = first; i < pos.length; i += 3) {
+      if (pos[i + 1] === z0) for (let j = 0; j < 3; j++) col[i + j] *= 0.12;
     }
   }
 }

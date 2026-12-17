@@ -12,6 +12,7 @@ only the checks that cover it.
 | Sensing, candidates or Jev wording | `node --experimental-default-type=module scripts/build_jev_fixtures.mjs --check` and `uv run scripts/verify_jev.py --offline` |
 | Docs | `uv run --locked python -m unittest discover -s tests -p "test_doc_links.py"` and `node scripts/check_repo.mjs` |
 | Imports, a moved or renamed module | `node scripts/import_graph.mjs --check` |
+| How pages load their modules (`jev/bundle.py`, `jev/preload.py`) | `tests/test_bundle.py`, `tests/test_module_preload.py` and `tests/test_demo_artifact.py` |
 | Physics, traffic, planner or router | the seeded benchmark against the committed baseline ([before-and-after runs](benchmarks.md#before-and-after-runs)) |
 
 ```sh
@@ -345,6 +346,29 @@ To add a driver, follow the [agent adapter guide](../agents.md): implement
 register its factory with `registerAgent` in `static/js/brain/registry.js` or load its module
 through the simulator and arena. Before contributing, run the tests that cover the change (CI
 runs the full suite) and include a baseline comparison when a change affects driving.
+
+## Joined modules
+
+The app's 470-odd modules stay separate files with no build step. When the server sends a page, it
+joins them in memory into one script, `/b/<hash>/app.js`
+([`jev/bundle.py`](../../jev/bundle.py)). The hash comes from their content, so a browser keeps the
+script until a module changes, and an edited file is in the next page load. Nothing is written to
+the checkout. `scripts/build_demo.py` writes the same script into the packaged demo.
+
+- **Debugging.** The script has a source map, so stack traces, breakpoints and the console name the
+  original files and lines. Add `?modules=1` to a page's address to load the separate modules.
+- **Importing a module by its address** (a custom agent, or `await import("/js/...")` in the console)
+  gives the copy the page is already running. The page's import map does this.
+- **Syntax.** The joiner reads the import and export forms this code uses, with exports that are
+  constants, functions or classes. Anything else raises `BundleError`, and the page falls back to its
+  separate modules. `tests/test_bundle.py` joins the real modules, so CI catches it.
+- **Running Node checks against the joined script.** Use `scripts/bundled_modules.mjs` after a change
+  to the joiner:
+
+  ```sh
+  python3 -c "import sys; sys.path.insert(0, '.'); from jev.bundle import write_site; write_site('/tmp/site')"
+  BUNDLED_SITE=/tmp/site node --experimental-default-type=module --import ./scripts/bundled_modules.mjs scripts/test_replay.mjs
+  ```
 
 ## Routing parity check
 

@@ -122,6 +122,10 @@ directory (`by_directory`), what each page loads before it can run (`page_weight
 modules its entry imports statically, its stylesheets, and the modules it may import later) and the
 project modules no page reaches (`unreachable_modules`).
 
+The app, the arena, the benchmark and the results page load their modules as one script, as they do
+from the local server ([joined modules](reference/development.md#joined-modules)). The build writes
+it to `b/<hash>/app.js` beside the separate files, which `--check` compares with it.
+
 The build and `--check` print the file count and size. Both refuse a file over 100 MB or a site
 over 1 GB, which are GitHub's limits. `--max-total-bytes BYTES` sets a smaller budget for a build,
 `--check` or `--report`; a build over its budget leaves no output.

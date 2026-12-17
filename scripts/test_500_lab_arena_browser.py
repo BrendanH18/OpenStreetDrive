@@ -136,6 +136,7 @@ def check_app(page, url):
     expect(library.locator('[data-challenge="door-zone"] .beat-ai-badge')).to_have_count(0)
     expect(library.locator('[data-challenge="flagger"]')).to_contain_text("3 attempts")
     expect(library.get_by_role("button", name="Surprise me")).to_be_enabled()
+    library.get_by_role("button", name="Filters", exact=True).click()
     library.get_by_role("combobox", name="Filter by weather").select_option("rain")
     page.evaluate("() => window.__jev.lab.dialog.close()")
 
@@ -178,6 +179,8 @@ def check_app(page, url):
     # time a click needs, so draw nothing and hold the world still again, as at the start.
     page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
     page.evaluate("() => window.__jev.lab.challenges()")
+    # (a filter in use is named on the toggle and as a chip while the list is closed)
+    page.get_by_role("button", name="Filters · 1").click()
     expect(page.get_by_role("combobox", name="Filter by weather")).to_have_value("rain")
     check_backup_preview(page)
     page.evaluate("() => window.__jev.lab.home()")
@@ -785,6 +788,7 @@ def check_k2_app(page, url):
     expect(library.locator(".library-progress-text")).to_contain_text("1 of 60 challenges completed cleanly")
     expect(library.locator(".library-progress-text")).to_contain_text("road tests passed")
     expect(library.locator('[data-challenge="flagger"] .challenge-last-tried')).to_have_text("Last tried today")
+    library.get_by_role("button", name=re.compile(r"^Filters")).click()
     city = library.get_by_role("combobox", name="Filter by city")
     assert any("(" in text for text in city.locator("option").all_text_contents())
     library.get_by_role("combobox", name="Sort challenges").select_option("recent")

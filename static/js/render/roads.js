@@ -16,6 +16,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
+import { atOnce } from "../slices.js";
 import { GeoBuilder, RibbonPath } from "./geo.js";
 import { fixedScenery, streetOpenings } from "./street-space.js";
 import { coverSpace, tally } from "./fixture-spacing.js";
@@ -192,7 +193,11 @@ function crossingTreads(builder, e, path, lo, hi, attrs, stations) {
   }
 }
 
-export function buildRoads(map, { stopText = "STOP" } = {}) {
+export const buildRoads = (map, options) => atOnce(roadSteps(map, options));
+
+// The same roads a few at a time (slices.js): a step is one street's surface or curbs, or the geometry of
+// one chunk's layer.
+export function* roadSteps(map, { stopText = "STOP" } = {}) {
   const group = new THREE.Group();
   const { streets, legs, nodeR } = analyzeStreets(map);
   const chunks = new Map();
@@ -214,9 +219,11 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
       });
     return chunks.get(key);
   }
+  yield;
   const openings = streetOpenings(map, streets);
   const fixed = fixedScenery(map);
   const coverClear = coverSpace(map);
+  yield;
   const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
@@ -265,6 +272,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
           st.twin.cum[st.twin.cum.length - 1] - from,
         );
     }
+    yield;
   }
 
   // raised curbs: a 15 cm face along each side of the street between junctions (the flat curb
@@ -328,6 +336,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
         prev = { a, b, height };
       }
     }
+    yield;
   }
 
   // roundabouts: a disc of asphalt out to the ring's outer edge; the island is painted over it
@@ -417,6 +426,7 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
       if (builders[surface].empty) continue;
       materials[surface] ??= make();
       add(group, builders[surface], materials[surface], layer);
+      yield;
     }
     if (!builders.curbFace.empty) {
       materials.curbFace ??= curbMaterial(0xbdbcb6);
@@ -452,7 +462,9 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
         receiveShadow: false,
       })
     : null;
+  yield;
   const signals = buildSignals(map, group, shadows);
+  yield;
   // Every regulatory sign's post is the same galvanised steel and every back the same grey, so all
   // of them merge into one post mesh and one back mesh for the map (a draw each, not one per kind).
   // Their printed faces (stop, crosswalk and each zone kind) share one atlas and one mesh.
@@ -461,13 +473,16 @@ export function buildRoads(map, { stopText = "STOP" } = {}) {
   buildYieldSigns(map, group, hardware);
   buildCrosswalkSigns(map, group, hardware);
   buildZoneSigns(map, group, hardware);
+  yield;
   if (shadows) {
     hardware.posts.forEach((post, i) => shadows.add(shadowGeometry([post, hardware.backs[i]]), IDENTITY));
   }
   addMerged(group, hardware.posts, signPostMaterial(), "Sign posts", shadows);
   addMerged(group, hardware.backs, signBackMaterial(), "Sign backs", shadows);
   addSignFaces(group, hardware.faces);
+  yield;
   const streetLights = buildStreetLights(map, group, shadows);
+  yield;
   const caster = shadows?.build();
   if (caster) {
     shareSites([caster]);

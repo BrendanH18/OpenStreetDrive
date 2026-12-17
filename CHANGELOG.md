@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- [Quicker start and calmer menus](docs/validation/quicker-start-2026-12-17/README.md): Drive Lab opens
+  before the street behind it is built, and you can pick a drive straight away. The app's modules load as
+  one script that the browser keeps for the next visit. Menus no longer compete with the 3D view for the
+  graphics card. Drive Lab, Settings, the garage, Explore cities and the trip card share one plainer look,
+  with related settings grouped together.
+- On a phone, **Menu** puts Insights away instead of opening underneath it.
 - [Fewer draws behind each frame](docs/render-performance.md#draws-behind-a-multi-draw-2026-12-16): the
   graphics driver can be handed 11 to 14 times fewer draws for the same picture, and each frame walks
   the scene once. The first Safari runs on a Mac gained 1 to 3 frames a second, close to the 60 fps cap.

@@ -63,42 +63,43 @@
 .badge-repeat { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 
 /* Keep all six tabs visible, including the counts on Incidents and Log. */
-.insights-tabs { display: grid; grid-template-columns: 1fr 1.4fr 1fr; }
-.insights-tabs [role="tab"] { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; min-width: 0; min-height: 32px; padding-inline: 2px; font-size: 12px; }
-.insights-tabs [aria-selected="true"] { background: var(--accent-tint); }
-.tab-count { display: inline-block; min-width: 15px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-pill); font-size: 9px; line-height: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent-ink); background: var(--accent); }
+.insights-tabs { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 1px; padding: 2px; border: 1px solid var(--border); border-radius: 9px; background: var(--fill); }
+.insights-tabs [role="tab"] { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; min-width: 0; min-height: 28px; padding: 3px 0; border: 0; border-radius: 7px; font-size: 12px; }
+.insights-tabs [aria-selected="true"] { background: var(--fill-selected); }
+.tab-count { display: inline-block; min-width: 15px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-pill); font-size: 10px; line-height: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent-ink); background: var(--accent); }
 .tab-count.bad { background: var(--warn); }
 .notice-log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .notice-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .notice-entry { display: grid; grid-template-columns: 3.6em 1fr auto; gap: 6px; align-items: baseline; padding: 3px 6px; border-radius: var(--radius-sm); font-size: 11px; line-height: 1.4; color: var(--text-soft); background: var(--fill-faint); border-left: 2px solid var(--accent-line); }
-.notice-entry time { font-family: var(--mono); font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.notice-entry time { font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .notice-entry span { overflow-wrap: anywhere; }
-.notice-entry b { font-size: 10px; font-weight: 600; color: var(--muted); }
+.notice-entry b { font-size: 11px; font-weight: 600; color: var(--muted); }
 .notice-entry.alert { border-left-color: var(--bad); color: var(--text); }
 .notice-entry.safety { border-left-color: var(--warn); }
 .notice-entry.stop { border-left-color: var(--good); }
 
 /* Pilot tab: how long ago the pilot decided. */
-.decision-age { margin-left: auto; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.decision-age { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .decision-age.stale { color: var(--warn); }
 
 /* Settings > Features: groups with counts, a filter, and marks on switches waiting to be applied. */
 .feature-filter { width: 100%; margin: 4px 0 2px; font: inherit; font-size: 12px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
 .feature-filter:focus-visible { border-color: var(--accent-line); }
 .feature-switches-list { display: flex; flex-direction: column; gap: 12px; }
-.feature-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
-.feature-group-title { grid-column: 1 / -1; font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-soft); padding-bottom: 3px; border-bottom: 1px solid var(--border); }
-.feature-group-count { color: var(--muted); text-transform: none; letter-spacing: 0; }
+.feature-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
+.feature-group-title { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; color: var(--text); padding-bottom: 5px; border-bottom: 1px solid var(--border); }
+.feature-group-count { color: var(--muted); font-weight: 400; }
 .feature-switches-list .check.changed { color: var(--text); }
-.feature-switches-list .check.changed::after { content: ""; width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--warn); flex: 0 0 6px; }
+/* (a switch waiting to be applied keeps a dot beside its name) */
+.feature-switches-list .check.changed { box-shadow: inset 2px 0 0 var(--warn); padding-left: 8px; }
 .feature-no-match { font-size: 11.5px; }
 [data-settings-tab][data-pending="true"]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; vertical-align: middle; border-radius: 50%; background: var(--warn); }
 @media (max-width: 760px) { .feature-group { grid-template-columns: minmax(0, 1fr); } }
 
 /* Garage previews, the Settings subtitle and the drive link. */
 .vehicle-spec.previewing { color: var(--text-soft); }
-.settings-subtitle { display: block; margin-top: 2px; font-size: 10.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-share { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }
+.settings-subtitle { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-share { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
 
 /* Display: HUD size (Large only on wide screens, where the columns have room), solid panels. */
 :root[data-hud-scale="compact"] { --hud-zoom: 0.88; }
@@ -153,18 +154,7 @@
   --bad-strong: rgba(179, 38, 30, 0.2);
   --bad-line: rgba(179, 38, 30, 0.55);
   --alert-surface: rgba(255, 228, 226, 0.95);
-  --lab: #17725f;
-  --lab-tint: rgba(23, 114, 95, 0.06);
-  --lab-tint-strong: rgba(23, 114, 95, 0.1);
-  --lab-line: rgba(23, 114, 95, 0.3);
-  --lab-line-strong: rgba(23, 114, 95, 0.55);
-  --lab-text: #2c4250;
-  --lab-dim: #4a6170;
-  --lab-border: #a8c2c7;
-  --lab-field: #edf4f5;
-  --lab-glow: #cfeee5;
-  --lab-deep: #e5eff1;
-  --lab-deepest: #dbe7ea;
+  --lab-line: rgba(10, 111, 168, 0.3);
   --gold: #7b5a12;
   --gold-tint: rgba(123, 90, 18, 0.05);
   --gold-line: rgba(123, 90, 18, 0.35);
@@ -206,7 +196,7 @@
 :root { --map-halo: rgba(11, 14, 19, 0.85); }
 :root[data-hud-theme="light"] { --map-halo: rgba(255, 255, 255, 0.9); }
 .map-north[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); }
-.minimap-footer .chip-button { min-height: 28px; padding-inline: 7px; border-radius: var(--radius-sm); color: var(--text-soft); }
+.minimap-footer .chip-button { min-height: 28px; padding-inline: 7px; }
 .minimap-footer .note { display: block; padding: 1px; font-size: 10.5px; color: var(--text-soft); overflow-wrap: anywhere; }
 [data-map-view="follow"] :is(#map-view-toggle, #map-collapse) { flex-grow: 1; }
 [data-map-view="follow"] #clear-route:not([hidden]) + .note { flex: 1 1 auto; text-align: right; }
@@ -217,7 +207,7 @@
 [data-map-hidden="true"] :is(.map-zoom, #map-north-up) { display: none; }
 [data-map-hidden="true"] .minimap-picker { display: none; }
 .map-hover { display: block; padding: 4px 2px 0; font-size: 11px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-legend { display: none; list-style: none; margin: 6px 0 0; padding: 0; flex-wrap: wrap; gap: 4px 12px; font-size: 10px; color: var(--muted); }
+.map-legend { display: none; list-style: none; margin: 6px 0 0; padding: 0; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); }
 [data-map-view="overview"] .map-legend { display: flex; }
 [data-map-view="follow"] .map-hover { display: none; }
 .map-legend li { display: inline-flex; align-items: center; gap: 5px; }
@@ -251,7 +241,7 @@
 .decision-options .chip-button { align-self: flex-start; margin-top: 6px; }
 
 /* Trip card: the direction of travel beside the street; the log's actions. */
-.street-heading { flex-shrink: 0; margin-left: auto; font-size: 10px; letter-spacing: 0.06em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.street-heading { flex-shrink: 0; margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .notice-log-actions { display: inline-flex; gap: 4px; }
 
 /* Responsive layout. Notched phones: the HUD keeps clear of the display cut-outs and the home bar
@@ -287,7 +277,7 @@
   #hud[data-insights="open"] .insights { padding-top: 14px; box-shadow: var(--shadow-dialog); }
   #hud[data-insights="open"] .insights::before { content: ""; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--radius-pill); background: var(--border-strong); }
 }
-.trip-arrival { margin: 6px 0 0; font-size: 10.5px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.trip-arrival { margin: 0 2px; font-size: 11px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
 /* Only present with ?stats=1. Keep timing controls off the road itself. */
 #hud[data-settings="open"] ~ .frame-stats { display: none; }
 .drive-timing { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; border-top: 1px solid var(--border); padding-top: 12px; color: var(--text-soft); font-size: 12px; line-height: 1.45; }
@@ -387,7 +377,7 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   [data-map-view="overview"] .minimap-footer {
     order: -1; position: sticky; top: 0; z-index: 1; margin: 0 0 6px; background: var(--panel-solid);
   }
-  [data-map-view="overview"] #map-view-toggle { min-height: 44px; }
+  [data-map-view="overview"] .minimap-footer .chip-button { min-height: 44px; }
   .hud-top-right[data-map-view="overview"] #minimap { width: 100%; }
   .hud-top-right[data-map-view="overview"] .note { display: block; }
   #hud[data-insights="open"] .insights {

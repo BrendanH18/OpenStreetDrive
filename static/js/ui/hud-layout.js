@@ -74,7 +74,8 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
   const toggleMap = () => find("#map-view-toggle").click();
   compact.addEventListener("change", () => store.set({ tools: false }));
   menu.addEventListener("click", () => {
-    store.set(({ tools }) => ({ tools: !tools }));
+    // (Insights is a sheet over the menu: opening the menu puts it away)
+    store.set(({ tools }) => (tools ? { tools: false } : { tools: true, insights: false }));
     find("#hud-left").scrollTop = 0;
     menu.focus({ preventScroll: true });
   });

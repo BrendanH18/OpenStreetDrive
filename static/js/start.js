@@ -30,6 +30,8 @@ import("./main.js")
     document.querySelector("#loading-meter").hidden = true;
     document.querySelector("#loading-step").hidden = true;
     loading.hidden = false;
+    // (the menu opens before the street is built: what went wrong is on the page under it)
+    for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
     mark.hidden = true;
     document.querySelector("#hud").hidden = true;
     document.querySelector("#view").inert = true;
