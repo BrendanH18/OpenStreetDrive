@@ -125,6 +125,10 @@ function auditCyclistPasses(world, road) {
   }
 }
 
+// Whether `b` is a cyclist near enough to `n` for it to decide on passing it.
+const mayPass = (n, b) =>
+  b.kind === "bike" && !(Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10);
+
 // Passing a cyclist riding in the driver's lane ahead, on a two-way street with one lane each way
 // (sim/cyclist-pass.js). Once its front is within DECIDE_M of the cyclist's rear, with nobody between
 // them, it starts over if the pass is on, it is where the pass would start easing over, and the way is
@@ -137,6 +141,7 @@ function auditCyclistPasses(world, road) {
 function passInTraffic(world, n, pe, all, dt, held, driver) {
   const { map } = world;
   if (n.cycWait > 0) n.cycWait -= dt;
+  if (!n.cyc && !all.some((b) => mayPass(n, b))) return null;
   const e = map.edges.get(pe.id),
     street = passStreet(map, pe.id),
     on = street ? onStreet(e, n) : null;
@@ -158,8 +163,7 @@ function passInTraffic(world, n, pe, all, dt, held, driver) {
     if (!on?.same || n.cycWait > 0 || held) return null;
     let best = Infinity;
     for (const b of all) {
-      if (b.kind !== "bike" || Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10)
-        continue;
+      if (!mayPass(n, b)) continue;
       const q = ridingIn(e, b),
         g = q ? q.s - (b.spec || BIKE).rearOverhang - front : Infinity;
       if (g > -0.5 && g < CP_DECIDE_M && g < best) {

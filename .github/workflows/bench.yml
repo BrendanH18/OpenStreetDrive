@@ -6,7 +6,7 @@ name: Seeded benchmark
 # also lists, report-only, the routes that differ from the newest committed run under the same
 # conditions in data/runs/ (--baseline newest), so a change that moves results shows where.
 # The runner has 4 vCPUs and each drive uses one, so a leg drives 4 routes at a time (--jobs 4, each
-# route in its own process) and the hard slice runs 4 of its configurations at a time. Every drive
+# route on its own thread) and the hard slice runs 4 of its configurations at a time. Every drive
 # starts from a fresh world, so the results are the ones a one-at-a-time run gives; the --baseline
 # comparison in each leg's summary would show any route that moved.
 on:

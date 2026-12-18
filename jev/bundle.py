@@ -15,11 +15,15 @@ How a module is joined:
   an import cycle take theirs as soon as it exists.
 - `import("./x.js")` runs the bundled module; `import.meta.url` is the module's own address, and an
   import of a computed address starts from there too.
+- `import.meta.resolve("./x.js")` names a module something else starts, such as a worker: it joins
+  the bundle, and the address is the one the page's import map gives it.
 
 Anything else that imports a module by its address (a custom agent from the Agents settings, a
 report module from the console, a browser check) must get the bundle's copy, not a second one with
 its own state. The page's import map sends each bundled module's address to a module of two or three
-lines (shim) that re-exports it.
+lines (shim) that re-exports it. A worker has no import map, so it starts from a shim's address
+(import.meta.resolve) and takes everything it loads from the joined script, which the browser has kept:
+the server's reply for it does not vary by what asks (server.py, _send_named).
 
 Syntax this does not know raises BundleError, and the page is served with plain modules. Only the
 standard library is used: the demo build runs without the project's dependencies.
@@ -65,7 +69,8 @@ _EXPORT = re.compile(r"^export\b[ \t]*", re.MULTILINE)
 _DECLARED = re.compile(r"(?:async\s+)?function\s*\*?\s*([\w$]+)|class\s+([\w$]+)")
 _VARIABLE = re.compile(r"(const|let|var)\s+")
 _LATE = re.compile(_WORD + r"\s*\(")
-_META = re.compile(_WORD + r"\s*\.\s*meta\b(\s*\.\s*url\b)?")
+_META = re.compile(_WORD + r"\s*\.\s*meta\b(?:\s*\.\s*(url|resolve)\b)?")
+_RESOLVED = re.compile(_WORD + r"""\s*\.\s*meta\s*\.\s*resolve\s*\(\s*(["'])([^"'\n]+)\1\s*,?\s*\)""")
 _CHANGES = re.compile(r"^(?:let|var)\s+", re.MULTILINE)
 _SETTLES = re.compile(r"^(?:const|class)\s+", re.MULTILINE)
 _STRUCTURE = re.compile(r"[()\[\]{},;]")
@@ -307,7 +312,7 @@ class Module:
         if re.search(r"^(?:import|export)\b(?!\()", self.masked, re.MULTILINE):
             raise BundleError("an import or export statement it cannot read")
         if any(match[1] is None for match in _META.finditer(self.masked)):
-            raise BundleError("import.meta for something other than its url")
+            raise BundleError("import.meta for something other than its url or resolve")
         if not all(_plain_import(self.masked, match.end()) for match in _LATE.finditer(self.masked)):
             raise BundleError("an import() with options, or a method named import")
 
@@ -318,6 +323,10 @@ class Module:
     def lazy(self) -> list[re.Match]:
         """Its `import("./x.js")` calls: those in the code, not in a string or a template."""
         return [match for match in _LAZY.finditer(self.text) if self.masked.startswith("import", match.start())]
+
+    def resolved(self) -> list[str]:
+        """The modules its `import.meta.resolve("./x.js")` calls name, as written."""
+        return [match[2] for match in _RESOLVED.finditer(self.text) if self.masked.startswith("import", match.start())]
 
     def settles(self) -> list[int]:
         """Where its top-level constants and classes have just been given their values."""
@@ -443,6 +452,7 @@ def _cycles(graph: dict[str, list[str]]) -> dict[str, int]:
 
 # The bundle's own code. `__r` runs a module once and returns its exports. Exports are getters while a
 # module runs, so a module in a cycle can already call its functions, and plain values from then on.
+# `__v` is a module's `import.meta.resolve`: from its own address, through the page's import map.
 # `__l` fills in what a module takes from one that is still running: what there is of it, then each
 # constant and class as the other reaches it (`__s`), as a browser's live bindings would.
 _RUNTIME = """\
@@ -467,6 +477,7 @@ const __a = (id) => {
   return m.run;
 };
 const __i = async (id, to) => import(/^\\.\\.?\\//.test(to = `${to}`) ? new URL(to, __u(id)).href : to);
+const __v = (id) => (to) => import.meta.resolve(/^\\.\\.?\\//.test(to = `${to}`) ? new URL(to, __u(id)).href : to);
 const __s = (id) => { for (const fill of __mods[id].late) fill(); };
 const __l = (id, set) => {
   __r(id);
@@ -657,7 +668,10 @@ class Bundle:
     def _body(self, url: str) -> str:
         """The module's own lines, with what the browser would have told it about itself written in."""
         module, name = self.modules[url], json.dumps(url[1:])
-        edits = [(match.start(), match.end(), f"__u({name})") for match in _META.finditer(module.masked)]
+        edits = [
+            (match.start(), match.end(), f"{'__v' if match[1] == 'resolve' else '__u'}({name})")
+            for match in _META.finditer(module.masked)
+        ]
         ran = set()
         for match in module.lazy():
             target = self.links[url].get(match[2])
@@ -781,7 +795,9 @@ class Bundler:
                 module = Module(file.read_text(encoding="utf-8"))
             except BundleError as error:
                 raise BundleError(f"{url}: {error}") from None
-            cached = key, module, {"static": module.targets(), "lazy": [match[2] for match in module.lazy()]}
+            # (a module named for something else to start joins the bundle as a lazy import's does)
+            lazy = [match[2] for match in module.lazy()] + module.resolved()
+            cached = key, module, {"static": module.targets(), "lazy": lazy}
             self._files[url] = cached
         return cached
 

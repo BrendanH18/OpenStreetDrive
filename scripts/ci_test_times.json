@@ -1,5 +1,5 @@
 {
-  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. The estimates for test_fixture_spacing.mjs, test_viewer_check.mjs, test_k2_render-world_conifers.mjs, test_building_clearance.mjs, test_k2_render-world_facades.mjs and test_harbour.mjs come from targeted Boat runs on 2026-12-13, the estimates for test_shader_precompile.mjs and test_warm_up.mjs from runs on 2026-12-14, and the estimates for test_frame_scene.mjs and test_scene_batch.mjs from runs on 2026-12-16. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
+  "about": "Seconds each scripts/test_*.mjs took in CI (.github/workflows/demo.yml), one at a time under Node 22 on GitHub's ubuntu-24.04 runner, from the six node-checks reports of a passing run on main (2026-12-02, 336 files, 1,200 s in all). scripts/ci_shard.mjs balances the CI shards with them; only their proportions matter. The estimates for test_graphics_drives.mjs and test_k2_render-world_surfaces.mjs were updated from targeted Boat runs on 2026-12-12. The estimates for test_fixture_spacing.mjs, test_viewer_check.mjs, test_k2_render-world_conifers.mjs, test_building_clearance.mjs, test_k2_render-world_facades.mjs and test_harbour.mjs come from targeted Boat runs on 2026-12-13, the estimates for test_shader_precompile.mjs and test_warm_up.mjs from runs on 2026-12-14, the estimates for test_frame_scene.mjs and test_scene_batch.mjs from runs on 2026-12-16, and the estimates for test_drive_pool.mjs and test_polyline_index.mjs from runs on 2026-12-17. A file not listed counts as the median. Remeasure when a check gets much slower or faster: merge the reports' checks into one file and pass it to `node scripts/ci_shard.mjs --shards 6 --from-run FILE --timings`.",
   "seconds": {
     "test_500_hud_layout.mjs": 0.04,
     "test_500_hud_tokens.mjs": 0.03,
@@ -149,6 +149,7 @@
     "test_double_parked.mjs": 4.18,
     "test_drive_controls.mjs": 0.02,
     "test_drive_lab.mjs": 94.33,
+    "test_drive_pool.mjs": 10.2,
     "test_drive_score.mjs": 0.18,
     "test_driveway_reversers.mjs": 5.99,
     "test_emergency.mjs": 4.41,
@@ -334,6 +335,7 @@
     "test_pedestrian_standoff.mjs": 0.13,
     "test_pedestrian_stopped_car.mjs": 0.1,
     "test_plow_main_streets.mjs": 0.3,
+    "test_polyline_index.mjs": 0.45,
     "test_pothole_brake_line.mjs": 0.1,
     "test_pothole_margin.mjs": 0.1,
     "test_pothole_traffic_clearance.mjs": 0.14,

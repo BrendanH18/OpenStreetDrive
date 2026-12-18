@@ -754,10 +754,18 @@ export class Crowd {
 // cleared of the path. Returns { s, ped } or null.
 export function crosswalkConflict(pts, cum, sFrom, sTo, crowd, laneHalf = 1.8) {
   if (!crowd) return null;
-  let best = null;
+  let best = null,
+    start = null;
   for (const ped of crowd.list) {
     const c = ped.crossing;
     if (!c || !Number.isFinite(ped.x) || !Number.isFinite(ped.y)) continue;
+    // (a crossing further from where the stretch starts than the stretch and the crossing are long does not
+    // meet it)
+    start ??= pointAt(pts, cum, sFrom);
+    if (start && crossingPoint(c.from) && crossingPoint(c.to)) {
+      const far = sTo - sFrom + 1 + Math.abs(c.to[0] - c.from[0]) + Math.abs(c.to[1] - c.from[1]);
+      if (Math.abs(c.from[0] - start[0]) > far || Math.abs(c.from[1] - start[1]) > far) continue;
+    }
     const hit = segmentCrossing(pts, cum, sFrom, sTo, c.from, c.to);
     if (!hit || (best && hit.s >= best.s)) continue;
     // how far the pedestrian still is from the path's crossing point, along the crosswalk

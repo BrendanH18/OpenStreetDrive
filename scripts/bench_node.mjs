@@ -21,11 +21,6 @@
 // result; --replay rec.json drives again from those answers with no model call and no key, taking the
 // driver, map and suite from the recording, and reports whether each drive played out as recorded
 // (--check 1 also checks verdicts; --check replay checks replay fidelity alone).
-import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   ROUTE_ORDERS,
   routeCoverage,
@@ -130,7 +125,7 @@ const USAGE = [
   "  --fail-fast               stop after the first failed route (the report is marked stopped)",
   "  --max-failures <N>        stop after N failed routes (the report is marked stopped)",
   "  --max-minutes <N>         start no new route after N minutes of driving (the report is marked stopped)",
-  "  --jobs <N>                drive up to N routes at once, each in its own process (default: 1)",
+  "  --jobs <N>                drive up to N routes at once, each on its own thread (default: 1)",
   "  --start-at <id>           start from this scenario, inclusive",
   "  --limit <N>              drive at most N selected scenarios",
   "  --min-length / --max-length <m>  select routes by length in metres",
@@ -292,8 +287,8 @@ if (args["fail-fast"] && args["max-failures"]) fail("Choose either --fail-fast o
 if ((args["max-failures"] || args["max-minutes"]) && (args.trace || args.list))
   fail("--max-failures and --max-minutes need a suite to drive: drop --trace and --list.");
 if (args["trace-from"] && !args.trace) fail("--trace-from needs --trace.");
-// (--jobs drives each route in a fresh bench_node process with --only; a recording, trace, checkpoint,
-// budget reserve or --fail-fast follows one drive after another, so those keep to one process)
+// (--jobs drives the routes on worker threads; a recording, trace, checkpoint, budget reserve or
+// --fail-fast follows one drive after another, so those keep to one thread)
 const serialOnly = [
   "record",
   "replay",
@@ -307,7 +302,7 @@ const serialOnly = [
 ];
 const serialGiven = serialOnly.filter((name) => args[name] !== undefined).map((name) => `--${name}`);
 if (jobs > 1 && !args.list && serialGiven.length)
-  fail(`--jobs drives routes in separate processes: drop it or ${serialGiven.join(", ")}.`);
+  fail(`--jobs drives routes on separate threads: drop it or ${serialGiven.join(", ")}.`);
 if (args["trace-from"] && args["require-count"]) fail("--require-count requires suite generation.");
 if (args.trace && args.checkpoint) fail("--checkpoint is unavailable with --trace.");
 if (
@@ -458,7 +453,8 @@ try {
 const heldout = args.heldout === "1";
 // (a held-out run records its seeds; `seed` and `count` are the first seed and the number of routes)
 const plan = heldout ? heldoutPlan(preset) : null;
-const map = new MapData(await api(`/api/map?bbox=${encodeURIComponent(preset)}`));
+const mapPath = `/api/map?bbox=${encodeURIComponent(preset)}`;
+const map = new MapData(await api(mapPath));
 if (
   map.routingBbox.length !== 4 ||
   map.routingBbox.some((v, i) => !Number.isFinite(v) || Math.abs(v - wanted[i]) > 1e-6)
@@ -670,79 +666,65 @@ const routeLine = (r) => {
     .join(" ");
   return `${r.id} ${r.pass ? "PASS" : "FAIL"} arrived=${r.arrived} t=${r.time_s} coll=${r.collisions}/${r.at_fault} off=${r.off_road_s} dl=${r.deadlocks} safety=${r.safety_brakes} lc=${r.lane_changes ?? "-"} ${hits}${r.pass ? "" : ` failures=${r.failures.join(",")}`}${r.simulation_error ? ` error=${JSON.stringify(r.simulation_error)}` : ""}${r.model_recording ? ` model=${JSON.stringify(r.model_recording)}` : ""} score=${driveScores(r).score}`;
 };
-// --jobs: each route in a fresh bench_node process under the same conditions with --only, up to `jobs`
-// at a time, longest route first (or in --order's order) so the processes finish together. Each drive starts from a fresh
-// world either way, so a route's result is the one a single run gives; they come back in suite order.
-async function driveInProcesses(routes) {
-  const directory = await mkdtemp(join(tmpdir(), "jev-bench-jobs-"));
-  const shared = [...SUITE_OPTIONS, "diagnostics"]
-    .filter((name) => args[name] !== undefined)
-    .map((name) => `--${name}=${args[name]}`);
+// --jobs: up to `jobs` routes at a time, each on a worker thread (scripts/drive_threads.mjs) that drives as
+// a browser's drive worker does (static/js/bench/drive-pool.js), longest route first (or in --order's order)
+// so the threads finish together. Each drive starts from a fresh world either way, so a route's result
+// is the one a single run gives; they come back in suite order.
+async function driveOnThreads(routes) {
+  const { DrivePool } = await import("../static/js/bench/drive-pool.js");
+  const { startDriveThread } = await import("./drive_threads.mjs");
   const queue = routes.map((sc, index) => ({ sc, index }));
   if (!args.order) queue.sort((a, b) => (b.sc.tags?.length_m ?? 0) - (a.sc.tags?.length_m ?? 0) || a.index - b.index);
+  const pool = new DrivePool(Math.min(jobs, routes.length), { start: () => startDriveThread({ base, token }) });
+  const drive = {
+    kind: "scenario",
+    // (a thread asks for the map itself, and drives only on the map data this run planned its routes on)
+    map: mapPath,
+    sha: mapSha,
+    options: {
+      brain: config.brain,
+      npcs: config.npcs,
+      mode: config.mode,
+      weather: config.weather,
+      ...options,
+      diagnostics: args.diagnostics === "1",
+    },
+  };
   const driven = new Array(routes.length);
   let started = 0,
-    finished = 0,
-    error = null;
-  const drive = async ({ sc, index }) => {
-    const path = join(directory, `${index}.json`);
-    const command = [
-      ...process.execArgv,
-      fileURLToPath(import.meta.url),
-      ...shared,
-      `--port=${port}`,
-      `--only=${sc.id}`,
-      `--json=${path}`,
-      "--quiet",
-    ];
-    if (args.progress)
-      console.error(
-        `[${++started}/${routes.length}] Starting ${sc.id} · ${progressText(finished, routes.length, Date.now() - drivingSince)}`,
-      );
-    const stderr = await new Promise((resolve, reject) => {
-      const child = spawn(process.execPath, command, { stdio: ["ignore", "ignore", "pipe"] });
-      let tail = "";
-      child.stderr.on("data", (chunk) => {
-        tail = (tail + chunk).slice(-4000);
-      });
-      child.on("error", reject);
-      child.on("close", (code, signal) =>
-        code === 0 ? resolve(tail) : reject(new Error(`${sc.id}: bench_node exited ${signal ?? code}. ${tail.trim()}`)),
-      );
-    });
-    const report = JSON.parse(await readFile(path, "utf8"));
-    if (report.results?.length !== 1 || report.results[0].id !== sc.id)
-      throw new Error(`${sc.id}: its process reported ${report.results?.length ?? 0} drives. ${stderr.trim()}`);
-    // (a process that loaded another map, such as the real pack after this run fell back to the synthetic grid)
-    if (report.manifest?.maps?.[preset]?.fingerprint !== mapSha)
-      throw new Error(`${sc.id}: its process drove a different map from this run's. ${stderr.trim()}`);
-    driven[index] = report.results[0];
-    finished++;
-    if (args["progress-finish"])
-      console.error(
-        `[${finished}/${routes.length}] Finished ${sc.id} (${driven[index].pass ? "pass" : "fail"} in ${driven[index].time_s}s)`,
-      );
-  };
-  // (after a failure no new drive starts; the ones under way finish before the error is reported)
-  const worker = async () => {
-    while (!error && queue.length)
-      await drive(queue.shift()).catch((e) => {
-        error ??= e;
-      });
-  };
+    finished = 0;
   try {
-    await Promise.all(Array.from({ length: Math.min(jobs, routes.length) }, worker));
+    await Promise.all(
+      queue.map(async ({ sc, index }) => {
+        const onStart = () => {
+          if (args.progress)
+            console.error(
+              `[${++started}/${routes.length}] Starting ${sc.id} · ${progressText(finished, routes.length, Date.now() - drivingSince)}`,
+            );
+        };
+        const result = await pool.run({ ...drive, scenario: sc }, { onStart }).catch((error) => {
+          throw new Error(`${sc.id}: ${error.message}`, { cause: error });
+        });
+        if (result?.id !== sc.id) throw new Error(`${sc.id}: its thread reported no drive.`);
+        driven[index] = result;
+        finished++;
+        if (args["progress-finish"])
+          console.error(
+            `[${finished}/${routes.length}] Finished ${sc.id} (${result.pass ? "pass" : "fail"} in ${result.time_s}s)`,
+          );
+      }),
+    );
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    // (after a failure the drives under way are dropped with their threads)
+    pool.close();
   }
-  if (error) throw error;
   return driven;
 }
 const parallel = jobs > 1 && selected.length > 1;
 if (parallel) {
   let driven;
   try {
-    driven = await driveInProcesses(selected);
+    driven = await driveOnThreads(selected);
   } catch (error) {
     fail(`--jobs: ${error.message}`);
   }

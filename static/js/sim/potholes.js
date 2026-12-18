@@ -121,6 +121,17 @@ export function wheelRoom(dl, h, laneW, spec) {
   return Math.round(options[0] * 100) / 100;
 }
 
+// The same for the pothole where it lies in its lane, worked out once for each kind of vehicle: a pothole
+// stays as it was placed.
+const rooms = new WeakMap();
+function roomInLane(h, spec) {
+  let bySpec = rooms.get(h);
+  if (!bySpec) rooms.set(h, (bySpec = new Map()));
+  let room = bySpec.get(spec);
+  if (room === undefined) bySpec.set(spec, (room = wheelRoom(h.offset, h, h.lane_w, spec)));
+  return room;
+}
+
 // Whether a vehicle (`spec`) whose centre is `lat` metres right of a line crosses a pothole `dl`
 // metres right of it with a wheel (`pad`: a margin either side).
 export function wheelsCross(lat, dl, h, spec, pad = 0) {
@@ -431,7 +442,7 @@ export function npcPothole(world, n, front) {
       const at = pe.sStart + h.s * k;
       if (at + h.a < s - 0.5) continue;
       if (at - h.a > front + NPC_LOOK_M) break;
-      let room = wheelRoom(h.offset, h, h.lane_w, spec);
+      let room = roomInLane(h, spec);
       const ahead = at - h.a - (s + wb);
       // Staying inside the paint is not enough: a shift toward the kerb can leave the car
       // waiting forever behind a parked car. Keep the usual traffic clearance, and slow over

@@ -83,6 +83,11 @@ Next, time ten minutes on High before and after, with the same hour, route and d
 load as one script the browser keeps, and the menus have a plainer design. Those timings use software
 rendering too. Take a cold start in Safari and on a phone next.
 
+[A simulation step now takes about 40% less time](docs/validation/speed-2026-12-17/README.md) and leaves
+half the garbage, with the same results, and `/bench` and `/arena` drive offline suites on every core.
+Those timings are Chromium's and Node's on Boat. Time a `/bench` run with drive workers in Safari on the
+Mac next, and see whether the smaller step shows in a ten-minute drive's frame times.
+
 We'll revisit the rest of the roadmap once the [completion checklist](graphicsoverhaul.md#completion-checklist)
 documents visual quality, performance, accessibility, replay and public demo results.
 

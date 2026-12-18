@@ -365,10 +365,23 @@ modules cannot be joined.
   the script, such as an agent saved since the page loaded, or a new version of one asked for with
   `?v=2`, comes from its own file. So does a module of the app asked for with a query, as a copy of its
   own.
+- **Starting a worker.** A worker has no import map, so name its module with
+  `new Worker(import.meta.resolve("./x.js"), { type: "module" })`. The joiner puts a module named
+  that way in the script, and the address is the one the page's import map gives it: the script's
+  copy. The worker then takes the joined script from the browser's cache, and everything it imports
+  comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
+  requested one by one. The [drive workers](benchmarks.md#drive-workers) start this way.
+- **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
+  for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's
+  reply for the joined script therefore says `Vary: Accept-Encoding` alone. When it also varied by
+  `Sec-Fetch-Dest`, the first worker downloaded the script again, and that copy replaced the page's.
+  Chromium and Firefox now ask the server for the script once, however many workers start and pages
+  load. Playwright's WebKit asks again for each worker; Safari itself has not been measured.
 - **Syntax.** The joiner reads the import and export forms this code uses, with exports that are
   constants, functions or classes. It raises `BundleError` for an export that can change, a name that
-  isn't exported, import attributes and other forms it can't carry, and the page falls back to its
-  separate modules. `tests/test_bundle.py` joins the real modules, so CI catches it.
+  isn't exported, import attributes, a property of `import.meta` other than `url` and `resolve`, and
+  other forms it can't carry, and the page falls back to its separate modules. `tests/test_bundle.py`
+  joins the real modules, so CI catches it.
 - **Import cycles.** A module that reads another's constant too early gets `undefined` from the joined
   script, where separate modules throw. The Node checks load the separate modules, so they catch it.
 - **Running Node checks against the joined script.** Use `scripts/bundled_modules.mjs` after a change

@@ -37,8 +37,11 @@ have spent half, 80% and all of `JEV_FSD_BUDGET_USD`.
   401, 402, 403, 422, 429 and 504; anything else from a provider is 502.
 - **Compression.** The pages, the joined script, the stylesheets and a JSON reply of 1 KiB or more
   are sent gzip-compressed to a browser (a request with `Sec-Fetch-Dest`) when `Accept-Encoding`
-  allows gzip (`gzip;q=0` refuses it; a malformed header means no compression), with `Vary:
-  Accept-Encoding, Sec-Fetch-Dest`. Scripts get plain JSON whatever they accept. Node's built-in
+  allows gzip (`gzip;q=0` refuses it; a malformed header means no compression). A JSON reply says
+  `Vary: Accept-Encoding, Sec-Fetch-Dest`. The others say `Vary: Accept-Encoding` alone: a page asks
+  for the joined script as a `script` and its [drive workers](benchmarks.md#drive-workers) as a
+  `worker`, and a browser keeps one copy for an address, so a reply that varied by the kind would be
+  downloaded again for each in turn. Scripts get plain JSON whatever they accept. Node's built-in
   `fetch` (undici), which the benchmark and arena runners use, asks for gzip and sends
   `Sec-Fetch-Mode` but no `Sec-Fetch-Dest`, and it failed an internal assertion
   (`assert(!this.paused)`) on a compressed map pack when this server closed every connection after

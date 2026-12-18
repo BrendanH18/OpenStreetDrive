@@ -524,8 +524,10 @@ function integrate(vehicle, dt, steer, accel, reverse, mu) {
   if (Math.abs(vehicle.v) < KINEMATIC_BELOW || !P.mass) kinematic(vehicle, dt, mu);
   else {
     const n = Math.max(1, Math.ceil(dt / SUBSTEP - 1e-9));
-    const h = dt / n;
-    for (let i = 0; i < n; i++) dynamic(vehicle, h, mu);
+    const h = dt / n,
+      cd = Math.cos(vehicle.delta),
+      sd = Math.sin(vehicle.delta);
+    for (let i = 0; i < n; i++) dynamic(vehicle, h, mu, cd, sd);
   }
   if (!Number.isFinite(vehicle.v)) throw new RangeError("Vehicle integration produced non-finite speed");
   // braking never reverses the car on its own; reversing is an explicit choice
@@ -562,7 +564,8 @@ function kinematic(vehicle, dt, mu) {
   vehicle.v += a * dt;
 }
 
-function dynamic(vehicle, h, mu) {
+// (`cd`, `sd`: the cosine and sine of the wheel angle, which holds for the whole tick)
+function dynamic(vehicle, h, mu, cd, sd) {
   const P = vehicle.spec;
   const L = P.wheelbase,
     lf = P.cgToFront,
@@ -585,6 +588,8 @@ function dynamic(vehicle, h, mu) {
     d = vehicle.delta;
   const alphaF = Math.atan2(vy + lf * r, vx) - d;
   const alphaR = Math.atan2(vy - lr * r, vx);
+  const tanF = Math.tan(alphaF),
+    tanR = Math.tan(alphaR);
   // longitudinal forces, capped per axle by anti-lock brakes, traction control, and stability
   // control, which leave each axle the grip its cornering needs so braking in a bend does not
   // spin the car
@@ -597,14 +602,12 @@ function dynamic(vehicle, h, mu) {
     Fxf = Fx * P.brakeFront;
     Fxr = Fx * (1 - P.brakeFront);
   }
-  Fxf = clampAbs(Fxf, longCap(muF * Fzf, P.frontStiffness * Fzf * Math.abs(Math.tan(alphaF))));
-  Fxr = clampAbs(Fxr, longCap(muR * Fzr, P.rearStiffness * Fzr * Math.abs(Math.tan(alphaR))));
+  Fxf = clampAbs(Fxf, longCap(muF * Fzf, P.frontStiffness * Fzf * Math.abs(tanF)));
+  Fxr = clampAbs(Fxr, longCap(muR * Fzr, P.rearStiffness * Fzr * Math.abs(tanR)));
   const FyMaxF = Math.sqrt(Math.max(0, (muF * Fzf) ** 2 - Fxf * Fxf));
   const FyMaxR = Math.sqrt(Math.max(0, (muR * Fzr) ** 2 - Fxr * Fxr));
-  const Fyf = fiala(alphaF, P.frontStiffness * Fzf, FyMaxF);
-  const Fyr = fiala(alphaR, P.rearStiffness * Fzr, FyMaxR);
-  const cd = Math.cos(d),
-    sd = Math.sin(d);
+  const Fyf = fiala(alphaF, tanF, P.frontStiffness * Fzf, FyMaxF);
+  const Fyr = fiala(alphaR, tanR, P.rearStiffness * Fzr, FyMaxR);
   const fx = Fxf * cd - Fyf * sd + Fxr;
   const fy = Fxf * sd + Fyf * cd + Fyr;
   const ax = fx / m,
@@ -624,8 +627,8 @@ function dynamic(vehicle, h, mu) {
   vehicle.r += dr * h;
   vehicle.ax = ax;
   vehicle.latAccel = ay;
-  const useF = FyMaxF > 1 ? Math.abs(alphaF) / Math.max(1e-6, slideAngle(P.frontStiffness * Fzf, FyMaxF)) : 1;
-  const useR = FyMaxR > 1 ? Math.abs(alphaR) / Math.max(1e-6, slideAngle(P.rearStiffness * Fzr, FyMaxR)) : 1;
+  const useF = FyMaxF > 1 ? gripUse(alphaF, tanF, P.frontStiffness * Fzf, FyMaxF) : 1;
+  const useR = FyMaxR > 1 ? gripUse(alphaR, tanR, P.rearStiffness * Fzr, FyMaxR) : 1;
   vehicle.slipping = Math.max(0, Math.min(1, Math.max(useF, useR) - 1));
 }
 
@@ -689,11 +692,10 @@ function axleMu(mu, Fz, dFz, Fz0) {
   return ((half + t) * tireMu(half + t) + (half - t) * tireMu(half - t)) / Fz;
 }
 
-// Fiala brush tire: lateral force (N) for slip angle alpha, cornering stiffness C (N/rad), and the
-// grip available for cornering Fmax (N). Opposes the slip.
-function fiala(alpha, C, Fmax) {
+// Fiala brush tire: lateral force (N) for slip angle alpha (`t`: its tangent), cornering stiffness C
+// (N/rad), and the grip available for cornering Fmax (N). Opposes the slip.
+function fiala(alpha, t, C, Fmax) {
   if (Fmax <= 0 || C <= 0) return 0;
-  const t = Math.tan(alpha);
   const tSl = (3 * Fmax) / C;
   if (Math.abs(t) >= tSl) return -Fmax * Math.sign(alpha);
   const a = Math.abs(t);
@@ -708,6 +710,13 @@ function fiala(alpha, C, Fmax) {
 // Slip angle at which the Fiala tire is fully sliding.
 function slideAngle(C, Fmax) {
   return C > 0 ? Math.atan((3 * Fmax) / C) : 0;
+}
+
+// The share of that angle the tire's slip angle takes (`t`: its tangent): only from 1 up does it matter, so
+// a tire clearly short of sliding counts as none.
+function gripUse(alpha, t, C, Fmax) {
+  if (Math.abs(t) * C < 2.99 * Fmax && Math.abs(alpha) < 1.5) return 0;
+  return Math.abs(alpha) / Math.max(1e-6, slideAngle(C, Fmax));
 }
 
 // Comfortable limits a sensible driver keeps to on this surface: cornering and braking scale down

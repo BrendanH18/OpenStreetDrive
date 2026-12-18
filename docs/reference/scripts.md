@@ -63,6 +63,8 @@ fails the Lint job when it is out of date.
 | `scripts/doc_tools.mjs` | Questions about the Markdown docs that come up before an edit: who links to this page or heading, which pages nothing links to, what a page's heading anchors are, and how big the docs are. |
 | `scripts/drive_lab_arena.mjs` | A worker thread for scripts/test_drive_lab.mjs: given a challenge's index in CHALLENGES, drives it with Rules and then the cautious agent on one freshly loaded map, as that test's arena loop did, and posts back {… |
 | `scripts/drive_lab_maps.mjs` | The bundled maps used by the drive-lab tests and their arena workers. |
+| `scripts/drive_threads.mjs` | Worker threads for a Node runner's drives: what static/js/bench/drive-pool.js starts in a page, so that --jobs N drives N routes at once in one process. |
+| `scripts/drive_worker.mjs` | A worker thread that drives for a Node runner (scripts/drive_threads.mjs starts them): the Node side of static/js/bench/drive-worker.js. workerData brings what a page would have: the server's address and its session… |
 | `scripts/driver_comparison.mjs` | Keep published benchmarks comparable to the version and street pack used for the driver check. |
 | `scripts/driver_conformance.mjs` | Offline conformance for a trusted local driver module: no server, no map and no drive. |
 | `scripts/driver_latitude.mjs` | How much is left to the driver (ROADMAP 4.1): for each challenge, count the decisions at which the safety filter leaves the driver a manoeuvre that leads to a failure. |
