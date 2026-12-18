@@ -6,6 +6,7 @@ Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
 import argparse
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -18,8 +19,12 @@ def check(url, chromium=None, output=None):
         page = browser.new_page(viewport={"width": 1440, "height": 1050})
         errors = []
         map_requests = []
+        workers = []
+        undriven = []
         page.on("request", lambda request: map_requests.append(request.url) if "/api/map?" in request.url else None)
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("worker", lambda worker: workers.append(worker.url))
+        page.on("console", lambda said: undriven.append(said.text) if "No drive worker drove" in said.text else None)
         page.goto(url)
         expect(page.locator("#arena-status")).to_contain_text("Ready")
         # every challenge, once for each of the two drivers the arena starts with
@@ -34,6 +39,12 @@ def check(url, chromium=None, output=None):
         assert page.evaluate("localStorage.getItem('jev-fsd-evaluations-v2')") is None, "saved runs belong in IndexedDB"
         expect(page.locator("#arena-results tr")).to_have_count(n)
         expect(page.locator("#arena-results .pass")).to_have_count(n)
+        # The attempts are driven by workers, a few at once (bench/drive-pool.js). A worker has no import
+        # map, so each starts from the joined script's copy of its module: the script the page already has.
+        if page.evaluate("navigator.hardwareConcurrency") > 1:
+            shim = re.compile(r"/b/[0-9a-f]{16}/js/bench/drive-worker\.js$")
+            assert workers and all(shim.search(worker) for worker in workers), workers
+            assert not undriven, undriven
         # Lab item: Fetch each map once per Arena evaluation even when several drives share it.
         if not page.locator('meta[name="jev-demo"]').count():
             assert map_requests and len(map_requests) == len(set(map_requests)), map_requests

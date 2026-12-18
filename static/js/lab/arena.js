@@ -3,6 +3,7 @@ import { downloadCsv, downloadJson } from "../ui/export.js";
 import { MapData } from "../map/mapdata.js";
 import { challengeById, CHALLENGES, CHALLENGE_VERSION, COMPOUND_DRIVES } from "./challenges.js";
 import { evaluateChallenge } from "./evaluation.js";
+import { DrivePool, driveAll, drivesAnywhere, poolSize } from "../bench/drive-pool.js";
 import { agentDefinitions, registerAgent, agentOptionLabel, setAgentAvailability } from "../brain/registry.js";
 import { registerLlmAgents, checkLlmEndpoints, llmSummary } from "../brain/llm.js";
 import { registerDecisionAgents, checkDecisionEndpoints, decisionSummary } from "../brain/decision.js";
@@ -112,6 +113,7 @@ let running = false,
   loadingAgent = false,
   editingHistory = false,
   stop = false,
+  drivePool = null, // the workers driving this evaluation's offline attempts, if any (bench/drive-pool.js)
   targetedPlan = null,
   results = [],
   current = null,
@@ -1361,6 +1363,7 @@ async function run() {
   if (editingHistory || loadingAgent) return;
   if (running) {
     stop = true;
+    drivePool?.stop();
     $("#arena-run").disabled = true;
     $("#arena-status").textContent = "Stopping after the current decision…";
     return;
@@ -1417,47 +1420,83 @@ async function run() {
   progress.max = total;
   progress.value = 0;
   progress.hidden = false;
+  // (each map is asked for once in an evaluation, whoever drives on it: this page or its workers)
   const packs = new Map();
+  const mapPath = (challenge) => `/api/map?map=${encodeURIComponent(challenge.map)}`;
+  const pack = (path) => {
+    if (!packs.has(path)) packs.set(path, api(path));
+    return packs.get(path);
+  };
   const startedAt = performance.now();
   let previousChallenge = null;
   let map;
+  // Attempts that go the same anywhere are driven a few at once by workers, and their results taken in
+  // the plan's order (bench/drive-pool.js). The rest, and any no worker can give, are driven here.
+  const handed = attempts.flatMap(([challengeId, brain], index) =>
+    drivesAnywhere(brain, mode) && challengeById(challengeId) ? [index] : [],
+  );
+  const atOnce = poolSize(handed.length);
+  const driven = new Map();
+  if (atOnce > 1) {
+    drivePool = new DrivePool(atOnce, { load: pack });
+    const outcomes = driveAll(
+      drivePool,
+      handed.map((index) => {
+        const [challenge, brain] = attempts[index];
+        return {
+          kind: "challenge",
+          map: mapPath(challengeById(challenge)),
+          challenge,
+          options: { brain, mode, track },
+        };
+      }),
+    );
+    handed.forEach((index, n) => driven.set(index, outcomes[n]));
+  }
   try {
-    for (const [challengeId, brain] of attempts) {
+    for (const [index, [challengeId, brain]] of attempts.entries()) {
       if (stop) break;
       const challenge = challengeById(challengeId);
-      if (!packs.has(challenge.map)) {
+      const eta = evaluationEta(results.length, total, performance.now() - startedAt);
+      const passedSoFar = results.filter((r) => r.pass).length;
+      const attemptStatus = `${challenge.title} · ${agentLabel(brain)} · ${results.length + 1}/${total}${results.length ? ` · ${passedSoFar} passed so far` : ""}${eta ? ` · ${durationText(eta.elapsed_s)} elapsed, about ${durationText(eta.remaining_s)} left` : ""}`;
+      const outcome = driven.get(index);
+      $("#arena-status").textContent = outcome ? `${attemptStatus} · ${atOnce} drives at once` : attemptStatus;
+      document.title = `${results.length}/${total} · ${PAGE_TITLE}`;
+      const given = await outcome;
+      // (null: the evaluation was stopped before a worker took this attempt)
+      if (given?.result === null) break;
+      if (given?.error) console.warn(`No drive worker drove ${challengeId}; driving it here.`, given.error);
+      let result = given?.result;
+      if (!result) {
+        let served;
         try {
-          packs.set(challenge.map, await api(`/api/map?map=${encodeURIComponent(challenge.map)}`));
+          served = await pack(mapPath(challenge));
         } catch (error) {
           throw new Error(`could not load the ${challenge.map} map for ${challenge.title} (${error.message})`, {
             cause: error,
           });
         }
+        if (stop) break;
+        if (previousChallenge !== challenge) {
+          map = new MapData(served);
+          previousChallenge = challenge;
+        }
+        // (how far into the drive the attempt under way is, every few simulated seconds)
+        let reported = -Infinity;
+        result = await evaluateChallenge(map, challenge, {
+          brain,
+          mode,
+          track,
+          shouldStop: () => stop,
+          onProgress: ({ time_s, limit_s }) => {
+            if (stop || time_s - reported < 5) return;
+            reported = time_s;
+            $("#arena-status").textContent =
+              `${attemptStatus} · ${Math.round(time_s)} s into the drive (limit ${limit_s} s)`;
+          },
+        });
       }
-      if (stop) break;
-      if (previousChallenge !== challenge) {
-        map = new MapData(packs.get(challenge.map));
-        previousChallenge = challenge;
-      }
-      const eta = evaluationEta(results.length, total, performance.now() - startedAt);
-      const passedSoFar = results.filter((r) => r.pass).length;
-      const attemptStatus = `${challenge.title} · ${agentLabel(brain)} · ${results.length + 1}/${total}${results.length ? ` · ${passedSoFar} passed so far` : ""}${eta ? ` · ${durationText(eta.elapsed_s)} elapsed, about ${durationText(eta.remaining_s)} left` : ""}`;
-      $("#arena-status").textContent = attemptStatus;
-      document.title = `${results.length}/${total} · ${PAGE_TITLE}`;
-      // (how far into the drive the attempt under way is, every few simulated seconds)
-      let reported = -Infinity;
-      const result = await evaluateChallenge(map, challenge, {
-        brain,
-        mode,
-        track,
-        shouldStop: () => stop,
-        onProgress: ({ time_s, limit_s }) => {
-          if (stop || time_s - reported < 5) return;
-          reported = time_s;
-          $("#arena-status").textContent =
-            `${attemptStatus} · ${Math.round(time_s)} s into the drive (limit ${limit_s} s)`;
-        },
-      });
       results.push({ ...result, engine_version: HISTORY_ENGINE_VERSION, suite_version: current.suite_version });
       progress.value = results.length;
       render();
@@ -1470,6 +1509,8 @@ async function run() {
     current.status = "error";
     $("#arena-status").textContent = `Evaluation failed: ${error.message}. Completed attempts are retained.`;
   } finally {
+    drivePool?.close();
+    drivePool = null;
     editingHistory = true;
     busy(true);
     $("#arena-run").textContent = "Saving evaluation…";

@@ -11,7 +11,7 @@
 // with their sirens on do not. Junctions without a signal, and roundabouts, are left out.
 
 import { pathLine } from "./traffic-geometry.js";
-import { projectPoint } from "../map/mapdata.js";
+import { polylineIndex } from "../map/polyline-index.js";
 import { QUEUE_MPS, ROOM_M as SPARE_M } from "./rail.js";
 import { isEmergency } from "./emergency.js";
 
@@ -47,7 +47,8 @@ export const boxStart = (map, edgeId, centreS) => centreS - map.crossingHalfWidt
 // `sees(o)`, when given, is whether the driver sees `o` (checked last, as it costs most).
 export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, centre = null, sees = null) {
   const need = far + spec.length + ROOM_M;
-  let best = null;
+  let best = null,
+    index = null;
   for (const o of vehicles) {
     if (
       o === self ||
@@ -64,10 +65,12 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
     const os = o.spec || o;
     const rearX = o.x - Math.cos(o.psi) * (os.rearOverhang || 0),
       rearY = o.y - Math.sin(o.psi) * (os.rearOverhang || 0);
-    const q = projectPoint(pts, cum, [rearX, rearY], null);
-    if (!q || q.s < line + PAST_LINE_M || q.s > need || q.distance > STAY_M + (os.width || 1.9) / 2) continue;
-    if (Math.abs(wrap(o.psi - q.heading)) > SAME_WAY) continue;
-    if ((!best || q.s < best.s) && (!sees || sees(o))) best = { vehicle: o, s: q.s };
+    index ??= polylineIndex(pts, cum);
+    index.find(rearX, rearY);
+    const { at, s, distance } = index;
+    if (at < 0 || !(s >= line + PAST_LINE_M) || s > need || distance > STAY_M + (os.width || 1.9) / 2) continue;
+    if (Math.abs(wrap(o.psi - index.headings[at])) > SAME_WAY) continue;
+    if ((!best || s < best.s) && (!sees || sees(o))) best = { vehicle: o, s };
   }
   return best ? { vehicle: best.vehicle, rear_m: best.s - far } : null;
 }

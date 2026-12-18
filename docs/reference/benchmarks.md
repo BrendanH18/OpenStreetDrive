@@ -91,6 +91,52 @@ The project notes on the benchmark code, moved here verbatim from `AGENTS.md`, w
 
 **Benchmark** (`static/js/bench/`): `scenarios.buildSuite` (seeded, routes via `/api/route`), `runner.runScenario` / `setupScenario` (also used by the app's `/?replay=1`), and `metrics.DriveMetrics`. Pass/fail rules live in `failures()` (collisions, red lights, stop signs, failures to yield, off road). Who made the decisions is counted in the autopilot (`Autopilot.decidedBy`, classified where `fire` applies each decision) and reported by `decidedBy` in `metrics.js` for every driver but Rules (`model_decisions`, `partial_decisions`, `local_decisions`, `fallback_decisions` and their shares); Rules results never get these fields, so earlier records compare. Bench runs take a `weather` option. They also take `features`: `bare` (the default: every opt-in feature off, so earlier records compare) or `city` (the free drive's features from `freeDriveOptions` in `sim/free-drive.js`, without parking at the destination, on the app's 15:30 Monday clock, with routes that keep to turn restrictions). `freeDriveOptions` is the one definition of a free drive: the app builds its world from it, so a new opt-in feature is added there, never inline in `main.js` (`scripts/test_free_drive.mjs` checks every `World` option is in it). `node --experimental-default-type=module scripts/bench_node.mjs --features city` runs the city suite. A drive's deadline is its route length at 2.5 m/s (divided by the weather's speed for city snow); when a road closure re-plans the route (`autopilot.detourRouting`), it becomes the distance driven plus the new route at the same pace, while other re-plans keep theirs. Both presets accept `--park 1` (the challenge parking verdict, except that an arrival with no space ever planned near the destination, where the car stops in its lane as a free drive does, records `no_space` and is no failure; a space given up still fails) and `--hour 23.5` (local Monday time, including darkness and time-dependent populations); defaults keep earlier records unchanged. City accepts `--without geese,ice` (World/fleet option names) and `--cover 0` through `12`, the seeded binary pairwise array in `bench/features.js`, including destination parking and respecting `stepOuts`/`hazards`. `scripts/soak.mjs --port 8381 --maps kitsilano,toronto,calgary,victoria --seeds 1,2,3 --count 2 --shard 0 --shards 8 --json soak.json` runs city map/seed samples plus all covering rows on the first map/seed; `--mode city` or `pairs` selects one part. Throws, deadlocks/timeouts and collisions fail it; other audits are reported separately while city triage is open. `.github/workflows/soak.yml` runs the eight shards, eight more over the other eight maps (`other-maps`: Mount Pleasant, Montréal, Ottawa, Québec City, Halifax, Winnipeg, Edmonton and Saskatoon, seeds 1 and 2, with the covering rows on Mount Pleasant) and four parking/night suites weekly and manually, report-only, on GitHub-hosted runners; its `Soak summary` job (`scripts/soak_summary.py`) lists each leg's failed routes in the run summary and as warning annotations, since the run itself stays green, and keeps the same verdicts as JSON (`--json`, format `jev-soak-summary/1`) in a `soak-summary` artifact for 90 days, so weekly soaks can be compared. The summary also counts the failure reasons over all legs (each failing route counts a reason once, harness errors apart), and the JSON gives them per leg and in all. Runs are stored by `server.py` under `data/runs/`, which is gitignored, so a baseline has to be added with `git add -f`. Model recordings (`static/js/brain/recording.js`: `bench_node.mjs --record PATH` / `--replay PATH`, `window.__bench.run({ record | replay })`, the `tape` option of `runScenario` and `evaluateChallenge`, lockstep only) wrap a model brain's `transport` and are saved under `data/recordings/`, which is committed; with no tape every result is exactly as before.
 
+## Drive workers
+
+`/bench` and `/arena` drive offline suites on the machine's other cores. A drive that goes the same
+anywhere is handed to a Web Worker with a simulation of its own, and the page takes each result as
+it would have computed it, in the suite's order (`bench/drive-pool.js`, `bench/drive-worker.js`,
+`bench/drive-host.js`). The table, the summary and the saved run are those of a run that drives one
+route at a time, apart from the wall-clock fields (`wall_ms`, and an arena report's `started_at`).
+A suite then takes about as long as its slowest drives rather than their sum, and the page stays
+free to show it. [The speed record](../validation/speed-2026-12-17/README.md#benchmark-and-arena-runs)
+has the measured times.
+
+- **Which drives.** Those by a bundled offline driver (Rules, the cautious starter) on the lockstep
+  clock, with no recording. A model driver stays on the page, because its calls are paced and paid
+  for. So do realtime runs, recordings and replays, and an agent loaded by hand, which no worker
+  has.
+- **How many at once.** One for each core the browser reports, at most 12 and never more than there
+  are drives. A device with little memory gets fewer: two for each gigabyte Chromium reports, and at
+  most four on a phone or tablet, because every worker holds a map and a world of its own.
+  `?jobs=N` in the address (1 to 64) sets it, and so does `jobs` in
+  `window.__bench.run({ jobs })`; `jobs=1` drives everything on the page, as before. The status
+  line says how many drive at once, and each route a worker has taken shows as under way.
+- **Order.** The page reads results in the suite's order, so the drive it waits for is always under
+  way. The other workers take the longest routes first, so no long route starts last and finishes
+  alone.
+- **Maps.** The page asks the server for each map once, as it always did, and hands a worker the
+  map before the first drive it gives it there. A `/bench` route is driven only on map data with
+  the fingerprint of the map the page planned it on.
+- **Stop.** The drives under way end where they are and the rest are dropped, as on the page.
+- **When a worker cannot.** A drive no worker can give is driven on the page instead, with a
+  console warning that says why: a browser without module workers, a worker that fails to load
+  or stops, a map the page could not get. A worker that fails under way has its drive tried once
+  more on another.
+- **Where a worker's modules come from.** The [joined script](development.md#joined-modules), on
+  the local server and in the demo: a worker has no import map, so the page starts it from the
+  address its own map gives the worker's module (`import.meta.resolve`). Chromium and Firefox take
+  the script from the cache the page's load filled, and ask the server only for the worker's own
+  few lines, once. Playwright's WebKit asks for the script again for each worker. With
+  `?modules=1` a worker loads the separate files. Nothing a worker loads may name Three.js, the
+  renderer or the page's UI: `node scripts/import_graph.mjs --check` holds the worker's modules to
+  the headless layer.
+- **Node.** `bench_node.mjs --jobs N` uses the same pool with worker threads
+  (`scripts/drive_threads.mjs`); each thread asks the server for the map itself.
+
+`scripts/test_drive_pool.mjs` checks the pool with stand-in workers, and that a worker's route and
+challenge results are the page's own.
+
 ## Before-and-after runs
 
 A comparison is only as good as its before tree. Build it from a fresh `git archive <commit>` in its
@@ -709,10 +755,12 @@ route or drive; the report keeps what was driven and is marked stopped, as a bud
 they are driven in. `--min-score N` fails the run when its mean score is below N, and
 `--score-breakdown` prints how the scores are distributed and each route's weakest part. A suite of
 held-out routes, by `--heldout` or by its seed, takes none of these options but `--min-score`.
-`bench_node.mjs --jobs N` drives up to N routes at once, each in its own `bench_node.mjs` process
-with `--only`, longest route first, and puts the results back in suite order before the summary,
-`--baseline`, `--json` and `--check`. Every drive starts from a fresh world, so the report is the one
-a run of one route at a time gives, timings aside. It drives offline drivers only, and refuses
+`bench_node.mjs --jobs N` drives up to N routes at once, each on its own worker thread, longest route
+first, and puts the results back in suite order before the summary, `--baseline`, `--json` and
+`--check`. The threads are the page's [drive workers](#drive-workers) under Node: each loads the
+simulation and the map once and takes one drive after another. Every drive starts from a fresh world,
+so the report is the one a run of one route at a time gives, timings aside. It drives offline drivers
+only, and refuses
 `--record`, `--replay`, `--trace`, `--checkpoint`, `--reserve`, `--prompt-audit`, `--fail-fast`,
 `--max-failures` and `--max-minutes`, which follow one drive after another. `soak.mjs --jobs N` runs up to N configurations at once and
 prints each one's output whole when it ends; it refuses `--fail-fast`. CI's benchmark legs and the

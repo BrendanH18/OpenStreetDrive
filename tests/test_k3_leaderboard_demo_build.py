@@ -247,6 +247,9 @@ class BuiltDemoTests(unittest.TestCase):
         self.assertTrue(all(name.startswith("js/") and name.endswith(".js") for name in report["unreachable_modules"]))
         self.assertNotIn("js/ui/results.js", report["unreachable_modules"])
         self.assertNotIn("js/lab/results-stats.js", report["unreachable_modules"])
+        # (the benchmark and arena pages start their drive workers by name, import.meta.resolve, not by import)
+        self.assertNotIn("js/bench/drive-worker.js", report["unreachable_modules"])
+        self.assertNotIn("js/bench/drive-host.js", report["unreachable_modules"])
 
     def test_an_unreached_module_is_reported(self):
         site = self.copy()

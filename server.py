@@ -1857,7 +1857,10 @@ class Handler(BaseHTTPRequestHandler):
     def _send_named(self, data, gzipped, content_type, *, nonce="", cache=IMMUTABLE):
         """Send bytes, compressed for a browser that accepts it. The default `cache` is for a reply whose
         address names its content: a browser keeps it and never asks again."""
-        extra = [("Vary", "Accept-Encoding, Sec-Fetch-Dest")] if gzipped else []
+        # (not Sec-Fetch-Dest too: a page asks for the joined script as a script and its drive workers as
+        # a worker, and a browser keeps one copy for an address, so it would download the script again for
+        # each kind in turn. Whoever is served the compressed bytes from a cache asked for gzip.)
+        extra = [("Vary", "Accept-Encoding")] if gzipped else []
         if (
             gzipped
             and serving.accepts_gzip(self._header_values("Accept-Encoding"))

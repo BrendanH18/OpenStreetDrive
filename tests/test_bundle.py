@@ -110,7 +110,8 @@ class ModuleTests(unittest.TestCase):
             'import a from "./a.js" with { type: "json" };\n',
             "let a = 1;\nexport { a };\n",
             "let a, b;\nexport { c as a, b as d };\nconst c = 1;\n",
-            "export const a = import.meta.resolve('./b.js');\n",
+            "export const a = import.meta.dirname;\n",
+            "export const a = import.meta;\n",
             "export const a = () => import('./b.json', { with: { type: 'json' } });\n",
             "export const a = {\n  import(b) {\n    return b;\n  },\n};\n",
         ):
@@ -127,7 +128,7 @@ class BundlerTests(unittest.TestCase):
             'import * as lib from "lib";\nimport { even } from "./even.js";\nimport { ready } from "./waits.js";\n'
             'import "./effect.js";\n'
             "export const out = { area: lib.area(2), even: even(10), ready, order: globalThis.order, "
-            "url: import.meta.url };\n"
+            'url: import.meta.url, worker: import.meta.resolve("./worker.js") };\n'
             'export const later = () =>\n  import(\n    "./later.js"\n  );\nexport const after = 1;\n'
             "export default function named() { return 1; }\n"
         ),
@@ -137,6 +138,8 @@ class BundlerTests(unittest.TestCase):
         "js/waits.js": "export const ready = await Promise.resolve(7);\n",
         "js/effect.js": '(globalThis.order ??= []).push("effect");\nexport {};\n',
         "js/later.js": '(globalThis.order ??= []).push("later");\nexport { PI as pi } from "lib";\nexport * from "./even.js";\n',
+        # (started by something else, as a page starts a worker: named, never imported)
+        "js/worker.js": '(globalThis.order ??= []).push("worker");\nexport {};\n',
         "js/loose.js": "export const loose = 1;\n",
     }
 
@@ -172,6 +175,12 @@ class BundlerTests(unittest.TestCase):
         self.assertEqual(out["names"], ["after", "default", "later", "out"])
         self.assertEqual((out["late"], out["pi"], out["same"]), (["even", "pi"], 3, True))
         self.assertTrue(out["url"].endswith("/site/js/main.js"))
+        # A module named with import.meta.resolve is joined too, so that a worker started from its shim
+        # loads the one script. Its address is the module's own (which a page's import map sends to the
+        # shim: Node has no such map), and naming it does not run it.
+        self.assertIn("/js/worker.js", joined.modules)
+        self.assertIn(f"b/{joined.hash}/js/worker.js", joined.files())
+        self.assertTrue(out["worker"].endswith("/site/js/worker.js"))
 
     @needs_node
     def test_what_is_easy_to_get_wrong_runs_as_it_does_apart(self):
@@ -343,6 +352,9 @@ class AppBundleTests(unittest.TestCase):
         self.assertGreater(len(self.bundle.order), 400)
         for entry in ("/js/start.js", "/js/main.js", "/js/bench/main.js", "/js/lab/arena.js", "/js/ui/results.js"):
             self.assertIn(entry, self.bundle.modules)
+        # (a drive worker starts from the joined script too: the page names its module, bench/drive-pool.js)
+        for started in ("/js/bench/drive-worker.js", "/js/bench/drive-host.js"):
+            self.assertIn(started, self.bundle.modules)
 
     @needs_node
     def test_the_joined_modules_export_what_the_files_do(self):
@@ -403,7 +415,10 @@ class ServedBundleTests(unittest.TestCase):
         self.assertIsNone(response.getheader("Content-Encoding"))
         response, packed = self.get(script, **browser)
         self.assertEqual(response.getheader("Content-Encoding"), "gzip")
-        self.assertEqual(response.getheader("Vary"), "Accept-Encoding, Sec-Fetch-Dest")
+        # (a drive worker asks for the script as a worker: the copy a browser kept for the page must do,
+        # so the reply does not vary by what asks)
+        self.assertEqual(response.getheader("Vary"), "Accept-Encoding")
+        self.assertEqual(self.get(script, **{**browser, "Sec_Fetch_Dest": "worker"})[1], packed)
         self.assertEqual(gzip.decompress(packed), plain)
         self.assertLess(len(packed), len(plain) / 3)
         shim = script.replace("app.js", "js/main.js")

@@ -8,6 +8,7 @@ import { downloadBlob, downloadCsv, downloadJson } from "../ui/export.js";
 import { MapData } from "../map/mapdata.js";
 import { buildSuite } from "./scenarios.js";
 import { runScenario, yieldNow, suiteOptions, benchmarkConfig } from "./runner.js";
+import { DrivePool, driveAll, drivesAnywhere, poolSize } from "./drive-pool.js";
 import { aggregate } from "./metrics.js";
 import { driveScores, driverScores, scorePartsText, scoresText } from "./scores.js";
 import { meanScoreDelta, meanScoreDeltaText, pacePartsText, scoreDeltaText, scoreLossText } from "./score-display.js";
@@ -49,6 +50,7 @@ import {
 // (the columns, cards and their formats are shared with the offline tools: bench/columns.js)
 
 let map = null,
+  mapPath = null, // the API path that served it, which names the map to the drive workers
   status = null,
   stopRequested = false,
   running = false,
@@ -74,7 +76,8 @@ async function boot() {
     selection = params.get("bbox") || params.get("map");
   const query = selection ? `?bbox=${encodeURIComponent(selection)}` : "";
   status = await api(`/api/status${query}`);
-  map = new MapData(await api(`/api/map${query}`));
+  mapPath = `/api/map${query}`;
+  map = new MapData(await api(mapPath));
   const mapSelect = $("#bench-map");
   const { maps } = await api("/api/maps").catch(() => ({ maps: [] }));
   // (a run saved by this page names its map by the pack, which only the loaded map's entry can match)
@@ -513,9 +516,13 @@ async function runBenchmark({
   record = false,
   replay = null,
   confirmReplace = null,
+  jobs = undefined,
 } = {}) {
   for (const [name, value] of Object.entries({ heldout, diagnostics, save, record }))
     if (typeof value !== "boolean") throw new Error(`${name} must be true or false.`);
+  // (how many drives at once, bench/drive-pool.js: the machine's cores unless a script or ?jobs= says)
+  if (jobs !== undefined && !(Number.isInteger(jobs) && jobs >= 1 && jobs <= 64))
+    throw new Error("jobs must be a whole number from 1 to 64.");
   if (record && replay) throw new Error("Choose recording or replay for this benchmark.");
   // A replay takes its driver and suite from the recording (a saved name, its JSON, or a ModelRecording).
   const replaying = replay ? await loadRecording(replay) : null;
@@ -607,36 +614,64 @@ async function runBenchmark({
   render(state);
   // (wall time, for the status line's estimate only: nothing timed here enters a result)
   const drivingSince = performance.now();
-  for (let i = 0; i < suite.length && !stopRequested; i++) {
-    state.current = i;
-    // (so a run in a background tab can be followed from the tab bar)
-    document.title = `${i + 1}/${suite.length} ${PAGE_TITLE}`;
-    setStatus(
-      `running ${i + 1} / ${suite.length}: ${suite[i].tags.length_m} m, ${suite[i].tags.signals} signals, ${suite[i].tags.stops} stops · ${progressText(i, suite.length, performance.now() - drivingSince)}`,
-    );
-    render(state);
-    await yieldNow();
-    if (stopRequested) break;
-    const tape = recording ? recording.tape(suite[i].id, replaying ? "replay" : "record") : null;
-    const r = await runScenario(map, suite[i], {
-      brain,
-      npcs,
-      mode,
-      weather,
-      ...options,
-      signal,
-      diagnostics,
-      tape,
-    });
-    if (r.stopped) break;
-    if (record && !replaying) recording.keepResult(suite[i].id, r, suite[i]);
-    if (replaying)
-      r.model_recording.same_result = replaying.results[suite[i].id]
-        ? sameResult(r, replaying.results[suite[i].id])
-        : null;
-    state.results.push(r);
-    state.summary = aggregate(state.results);
-    render(state);
+  const drive = { brain, npcs, mode, weather, ...options, diagnostics };
+  // Drives that go the same anywhere are driven a few at once by workers, and their results taken in
+  // the suite's order (bench/drive-pool.js). A drive no worker can give is driven here.
+  const atOnce =
+    !recording && drivesAnywhere(brain, mode) && !stopRequested
+      ? poolSize(suite.length, jobs === undefined ? {} : { asked: jobs })
+      : 1;
+  // (the workers drive on the pack this page was served: no worker asks the server for it again)
+  const pool = atOnce > 1 ? new DrivePool(atOnce, { load: () => map.servedPack }) : null;
+  const stopPool = () => pool?.stop();
+  signal.addEventListener("abort", stopPool, { once: true });
+  state.driving = new Set(); // the routes a worker has taken
+  const sha = pool ? mapFingerprint(map) : null;
+  const driven = pool
+    ? driveAll(
+        pool,
+        suite.map((scenario) => ({ kind: "scenario", map: mapPath, sha, scenario, options: drive })),
+        (i) => ({
+          // (the longest routes start first, so none is left to finish alone at the end)
+          weight: suite[i].tags?.length_m ?? 0,
+          onStart: () => {
+            state.driving.add(i);
+            render(state);
+          },
+        }),
+      )
+    : null;
+  try {
+    for (let i = 0; i < suite.length && !stopRequested; i++) {
+      state.current = i;
+      // (so a run in a background tab can be followed from the tab bar)
+      document.title = `${i + 1}/${suite.length} ${PAGE_TITLE}`;
+      setStatus(
+        `running ${i + 1} / ${suite.length}: ${suite[i].tags.length_m} m, ${suite[i].tags.signals} signals, ${suite[i].tags.stops} stops · ${progressText(i, suite.length, performance.now() - drivingSince)}${pool ? ` · ${atOnce} drives at once` : ""}`,
+      );
+      render(state);
+      await yieldNow();
+      if (stopRequested) break;
+      const tape = recording ? recording.tape(suite[i].id, replaying ? "replay" : "record") : null;
+      const outcome = await driven?.[i];
+      // (null: the run was stopped before a worker took this route)
+      if (outcome?.result === null) break;
+      if (outcome?.error) console.warn(`No drive worker drove ${suite[i].id}; driving it here.`, outcome.error);
+      const r = outcome?.result ?? (await runScenario(map, suite[i], { ...drive, signal, tape }));
+      if (r.stopped) break;
+      if (record && !replaying) recording.keepResult(suite[i].id, r, suite[i]);
+      if (replaying)
+        r.model_recording.same_result = replaying.results[suite[i].id]
+          ? sameResult(r, replaying.results[suite[i].id])
+          : null;
+      state.results.push(r);
+      state.summary = aggregate(state.results);
+      render(state);
+    }
+  } finally {
+    signal.removeEventListener("abort", stopPool);
+    pool?.close();
+    state.driving = null;
   }
   state.current = null;
   state.summary = aggregate(state.results);
@@ -1059,15 +1094,17 @@ function render(state) {
   $("#results thead").replaceChildren(head);
   const visible = tableRows(state, changes);
   const width = columns.length + 4 + (changes ? 1 : 0);
+  // (the route this page waits for, and those a drive worker has taken)
+  const underWay = (i) => state.current === i || !!state.driving?.has(i);
   const rows = visible.map(({ scenario: sc, index: i, result: r, scored, change }) => {
     const route = routeLabel(sc.id, sc.tags);
     if (!r) {
       return h(
         "tr",
-        { class: state.current === i ? "running" : "", id: `route-${sc.id}`, tabindex: "-1" },
+        { class: underWay(i) ? "running" : "", id: `route-${sc.id}`, tabindex: "-1" },
         h("td", {}, i + 1),
         h("td", { class: "left" }, route),
-        h("td", { class: "left muted" }, state.current === i ? "running…" : state.stopped ? "skipped" : "queued"),
+        h("td", { class: "left muted" }, underWay(i) ? "running…" : state.stopped ? "skipped" : "queued"),
         ...(changes ? [h("td", {}, "")] : []),
         ...columns.map(() => h("td", {}, "")),
         h("td", {}, ""),

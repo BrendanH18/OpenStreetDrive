@@ -54,6 +54,10 @@ export const HEADLESS_ROOTS = [
   "static/js/bench/runner.js",
   "static/js/bench/metrics.js",
   "static/js/bench/scenarios.js",
+  // (a drive worker has no import map, so nothing it loads may name Three.js)
+  "static/js/bench/drive-host.js",
+  "static/js/bench/drive-pool.js",
+  "static/js/bench/drive-worker.js",
   "static/js/lab/evaluation.js",
   "static/js/lab/challenges.js",
   "static/js/lab/challenges/",

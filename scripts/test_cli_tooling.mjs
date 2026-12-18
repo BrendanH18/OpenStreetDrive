@@ -102,7 +102,7 @@ try {
   for (const serial of [["--fail-fast"], ["--checkpoint", join(directory, "checkpoint.json")], ["--reserve", "1"]]) {
     const refused = run("bench_node.mjs", "--jobs=2", "--port=1", ...serial);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, new RegExp(`--jobs drives routes in separate processes: drop it or ${serial[0]}\\.`));
+    assert.match(refused.stderr, new RegExp(`--jobs drives routes on separate threads: drop it or ${serial[0]}\\.`));
   }
   assert.match(run("soak.mjs", "--jobs=2", "--fail-fast", "--port=1").stderr, /--fail-fast runs one configuration/);
   const parallelPlan = run("soak.mjs", "--dry-run", "--mode=hard", "--jobs=4");

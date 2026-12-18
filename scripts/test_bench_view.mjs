@@ -181,7 +181,10 @@ assert.match(source, /A benchmark is already running/);
 assert.match(source, /results\.length === suite\.length/);
 assert.match(source, /state\.stopped \? "skipped"/);
 assert.match(source, /Could not prepare the scenario to watch/);
-assert.match(source, /const r = await runScenario[\s\S]*?if \(r\.stopped\) break;[\s\S]*?state\.results\.push/);
+// (a route is driven here or its result taken from a drive worker; a stopped drive is never kept, and
+// neither is a route the run was stopped before any worker took)
+assert.match(source, /const r =[^;]*?await runScenario[\s\S]*?if \(r\.stopped\) break;[\s\S]*?state\.results\.push/);
+assert.match(source, /if \(outcome\?\.result === null\) break;[\s\S]*?const r =/);
 assert.match(source, /save: \$\("#bench-save"\)\.checked/);
 assert.match(source, /diagnostics: \$\("#bench-diagnostics"\)\.checked/);
 assert.match(source, /cover:.*valueAsNumber/);

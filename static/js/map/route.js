@@ -3,6 +3,7 @@
 // same-direction lanes beside the route for lane changes.
 
 import { cumulative, pointAt, headingAt, projectPoint, dist } from "./mapdata.js";
+import { polylineIndex } from "./polyline-index.js";
 import { secondsToGreen as secondsToGreenFor } from "../sim/signals.js";
 import { hooks } from "../sim/features/index.js";
 import { CAR } from "../sim/vehicle.js";
@@ -243,7 +244,13 @@ export class Route {
     // silently and the whole polyline searched: say so instead)
     if (hint !== null && !(Number.isInteger(hint) && hint >= 0))
       throw new TypeError("Route.project hint must be a whole segment index, or null to track the ego");
-    const p = projectPoint(this.pts, this.cum, [x, y], hint === null ? this.hint : hint);
+    const from = hint === null ? this.hint : hint;
+    let p;
+    if (this.pts.length > 1 && Number.isFinite(x) && Number.isFinite(y)) {
+      const index = polylineIndex(this.pts, this.cum);
+      index.findFrom(x, y, from);
+      p = index.found();
+    } else p = projectPoint(this.pts, this.cum, [x, y], from);
     if (p && hint === null) this.hint = p.index;
     return p;
   }

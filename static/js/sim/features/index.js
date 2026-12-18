@@ -870,9 +870,10 @@ export function hookOwners(name, slot = "end") {
 }
 
 // Return the first result when a feature takes over a core decision.
-export function firstHookResult(list, ...args) {
-  for (const run of list) {
-    const result = run(...args);
+// (Named arguments rather than a rest array: traffic calls this for every driver, many times a step.)
+export function firstHookResult(list, a, b, c, d, e, f, g, h) {
+  for (let i = 0; i < list.length; i++) {
+    const result = list[i](a, b, c, d, e, f, g, h);
     if (result) return result;
   }
   return null;
@@ -1005,9 +1006,12 @@ export const FEATURE_INITIAL_COUNTERS = Object.freeze(
 );
 
 // The obstacle descriptor of the feature `o` belongs to, or null.
+// (What an object is does not change while it exists, as far as `long`, `heavy` and the other fields traffic
+// reads go: sim/npc.js asks once a step, sim/parked-beside.js once for as long as a car stays parked.)
 const OBSTACLES = FEATURES.filter((f) => f.obstacle).map((f) => f.obstacle);
+const OBSTACLE_TESTS = OBSTACLES.map((d) => d.test);
 export function featureObstacle(o) {
-  for (const d of OBSTACLES) if (d.test(o)) return d;
+  for (let i = 0; i < OBSTACLE_TESTS.length; i++) if (OBSTACLE_TESTS[i](o)) return OBSTACLES[i];
   return null;
 }
 

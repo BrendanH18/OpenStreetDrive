@@ -174,8 +174,9 @@ def build_commit(value: str | None) -> str | None:
 
 
 ALIASES = {"three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/"}
-# The project uses static import/export declarations (STATIC_IMPORT) and literal lazy imports.
-LAZY_IMPORT = re.compile(r"""\bimport\(\s*['"]([^'"\n]+)['"]\s*\)""")
+# The project uses static import/export declarations (STATIC_IMPORT) and literal lazy imports. A module
+# that something else starts, as a page starts a worker, is named the same way: import.meta.resolve("./x.js").
+LAZY_IMPORT = re.compile(r"""\bimport(?:\.meta\.resolve)?\(\s*['"]([^'"\n]+)['"]\s*\)""")
 ASSET_URL = re.compile(r"""url\(\s*(?:'([^']*)'|"([^"]*)"|([^\s)]+))\s*\)""", re.I)
 CSS_IMPORT = re.compile(r"""@import\s*['"]([^'"\n]+)['"]""", re.I)
 URL_ATTR = re.compile(r"""(\b(?:src|href|action|poster)\s*=\s*)(["'])(.*?)\2""", re.I)
@@ -939,7 +940,8 @@ def page_weights(output: Path) -> list[dict]:
 
 
 def unreachable_modules(output: Path) -> list[str]:
-    """The demo's own modules (not vendored ones) that no page reaches by a static or literal lazy import."""
+    """The demo's own modules (not vendored ones) that no page reaches by a static or literal lazy import,
+    or starts by name (LAZY_IMPORT)."""
     reached = module_closure(output, [output / module for module, *_ in PAGES.values()], LAZY_IMPORT)
     own = (path.resolve() for path in paths_in(output / "js") if path.suffix == ".js")
     return sorted(path.relative_to(output.resolve()).as_posix() for path in own if path not in reached)

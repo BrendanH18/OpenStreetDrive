@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- [Benchmark runs on every core, and a faster simulation step](docs/validation/speed-2026-12-17/README.md):
+  `/bench` and `/arena` drive their offline suites on the machine's other cores. On 16 cores, twelve city
+  routes take 40 s instead of 7 minutes and the arena's 120 attempts take 14 s instead of 95 s, with the
+  same results. A simulation step takes about 40% less time and gives the same drive.
+  `bench_node.mjs --jobs N` drives on worker threads.
 - [Quicker start and calmer menus](docs/validation/quicker-start-2026-12-17/README.md): Drive Lab opens
   before the street behind it is built, and you can pick a drive straight away. The app's modules load as
   one script that the browser keeps for the next visit. Menus no longer compete with the 3D view for the

@@ -74,6 +74,10 @@ registerAgent({
   description: "A free example agent that favours clearance and gentle acceleration.",
   create: () => new CautiousAgent(),
 });
+// The agents registered above, which every page and worker that loads this module has: a drive by one of
+// them goes the same wherever it runs (bench/drive-pool.js). An agent a page registered later is not one.
+const bundled = new Map(definitions);
+export const isBundledAgent = (id) => definitions.has(id) && bundled.get(id) === definitions.get(id);
 
 export function validAgentChoice(result, eligible) {
   return (

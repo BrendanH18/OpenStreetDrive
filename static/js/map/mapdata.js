@@ -7,6 +7,7 @@ import { zoneAt, zoneSpans } from "../sim/speed-zones.js";
 import { calmingSpans } from "../sim/traffic-calming.js";
 import { withClearBuildings } from "./building-clearance.js";
 import { requireMapGraph } from "./pack-issues.js";
+import { SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
 
 export { inspectMapPack } from "./pack-issues.js";
 
@@ -121,7 +122,8 @@ export function headingAt(pts, cum, s) {
   return headingOf(pts[i], pts[i + 1]);
 }
 
-// Closest point on a polyline. lateral > 0 means right of travel.
+// Closest point on a polyline. lateral > 0 means right of travel. (For many projections onto one line, a
+// PolylineIndex gives the same answers faster: map/polyline-index.js.)
 export function projectPoint(pts, cum, p, hint = null) {
   if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || !pts.length) return null;
   if (cum.length !== pts.length) return null;
@@ -129,38 +131,63 @@ export function projectPoint(pts, cum, p, hint = null) {
     const point = pts[0];
     return { distance: dist(p, point), s: cum[0], lateral: 0, index: 0, point, heading: 0 };
   }
-  if (!Number.isInteger(hint) || hint < 0 || hint >= pts.length - 1) hint = null;
-  let best = null;
+  const px = p[0],
+    py = p[1],
+    last = pts.length - 1;
+  if (!Number.isInteger(hint) || hint < 0 || hint >= last) hint = null;
   const lo = hint === null ? 0 : Math.max(0, hint - 5);
-  const hi = hint === null ? pts.length - 1 : Math.min(pts.length - 1, hint + 25);
+  const hi = hint === null ? last : Math.min(last, hint + 25);
+  let index = -1,
+    distance = 0,
+    limit = Infinity,
+    along = 0;
   for (let pass = 0; pass < 2; pass++) {
-    const a0 = pass === 0 ? lo : 0,
-      a1 = pass === 0 ? hi : pts.length - 1;
-    for (let i = a0; i < a1; i++) {
-      const a = pts[i],
-        b = pts[i + 1];
-      const dx = b[0] - a[0],
-        dy = b[1] - a[1];
+    const to = pass === 0 ? hi : last;
+    let i = pass === 0 ? lo : 0,
+      ax = pts[i][0],
+      ay = pts[i][1];
+    for (; i < to; i++) {
+      const b = pts[i + 1],
+        bx = b[0],
+        by = b[1];
+      const dx = bx - ax,
+        dy = by - ay;
       const seg2 = dx * dx + dy * dy;
-      const t = seg2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / seg2));
-      const qx = a[0] + dx * t,
-        qy = a[1] + dy * t;
-      const dxPoint = p[0] - qx;
-      const dyPoint = p[1] - qy;
-      // Either component alone rules out a point this far from the current best.
-      if (best && (Math.abs(dxPoint) > best.distance * 2 || Math.abs(dyPoint) > best.distance * 2)) continue;
-      const d = Math.hypot(dxPoint, dyPoint);
-      if (best === null || d < best.distance) {
-        const segLen = Math.sqrt(seg2);
-        const lateral = segLen > 0 ? ((p[0] - qx) * dy - (p[1] - qy) * dx) / segLen : 0;
-        best = { distance: d, s: cum[i] + t * segLen, lateral, index: i, point: [qx, qy], heading: Math.atan2(dy, dx) };
+      const t = seg2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / seg2));
+      const ex = px - (ax + dx * t),
+        ey = py - (ay + dy * t);
+      const square = ex * ex + ey * ey;
+      if (!(square > limit)) {
+        const d = Math.hypot(ex, ey);
+        if (index < 0 || d < distance) {
+          index = i;
+          distance = d;
+          along = t;
+          limit = square * SURELY_FURTHER + SQUARE_FLOOR;
+        }
       }
+      ax = bx;
+      ay = by;
     }
     // a hit on the edge of the hinted window may just be the nearest point inside it: search it all
-    const atEdge = best && ((best.index === lo && lo > 0) || (best.index === hi - 1 && hi < pts.length - 1));
-    if (hint === null || (best && best.distance < 6 && !atEdge)) break;
+    const atEdge = (index === lo && lo > 0) || (index === hi - 1 && hi < last);
+    if (hint === null || (distance < 6 && !atEdge)) break;
   }
-  return best;
+  const a = pts[index],
+    dx = pts[index + 1][0] - a[0],
+    dy = pts[index + 1][1] - a[1];
+  const segLen = Math.sqrt(dx * dx + dy * dy),
+    qx = a[0] + dx * along,
+    qy = a[1] + dy * along;
+  const lateral = segLen > 0 ? ((px - qx) * dy - (py - qy) * dx) / segLen : 0;
+  return {
+    distance,
+    s: cum[index] + along * segLen,
+    lateral,
+    index,
+    point: [qx, qy],
+    heading: Math.atan2(dy, dx),
+  };
 }
 
 // Join two lane polylines where one street meets the next (mirrors build_route, _round_corner and
@@ -236,6 +263,8 @@ export function joinLanes(before, after, { radius = 6, blend = 4, turn = null } 
       after.filter((_, i) => ca[i] > skip + 0.05),
     );
 }
+
+const halfWidths = new WeakMap(); // edge -> MapData.crossingHalfWidth
 
 export class MapData {
   // `clearBuildings: false` keeps the footprints as given, for synthetic scenes that put a building on
@@ -511,16 +540,19 @@ export class MapData {
   }
 
   // Half the asphalt width of the widest other road meeting this edge's end (as in
-  // jev/osm/controls.py).
+  // jev/osm/controls.py). Worked out once: every driver asks at each junction ahead.
   crossingHalfWidth(edgeId) {
     const e = this.edges.get(edgeId);
     if (!e) return 0;
+    const known = halfWidths.get(e);
+    if (known !== undefined) return known;
     let widest = 0;
     for (const id of [...(this.inn.get(e.to) || []), ...(this.out.get(e.to) || [])]) {
       const o = this.edges.get(id);
       if ((o.from === e.from && o.to === e.to) || (o.from === e.to && o.to === e.from)) continue;
       widest = Math.max(widest, Math.abs(o.asphalt[0]), Math.abs(o.asphalt[1]));
     }
+    halfWidths.set(e, widest);
     return widest;
   }
 
