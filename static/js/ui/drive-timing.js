@@ -3,7 +3,7 @@
 import { copyText, h, ms as elapsed } from "../common.js";
 import { downloadJson } from "./export.js";
 
-function describeStartup(timing) {
+export function describeStartup(timing) {
   const labels = {
     page: "Page and modules",
     status: "Simulator status",
@@ -66,7 +66,7 @@ function describeStartup(timing) {
 }
 
 // The likely causes of the recorded stalls (render/frame-work.js spikeCause), most frequent first.
-function describeCauses(spikes) {
+export function describeCauses(spikes) {
   const causes = Object.entries(spikes?.causes ?? {}).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
   if (!causes.length) return null;
   const counted = causes.reduce((sum, [, count]) => sum + count, 0);

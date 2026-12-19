@@ -16,8 +16,9 @@
 //
 // The reader masks comments, strings, template literals and regular expressions before it looks
 // for `import` and `export`, so an example in a comment or a string is not an import. Dynamic
-// imports count when their specifier is a literal; `view: () => import(...)` render modules are
-// dynamic, so they never break the headless layer.
+// imports count when their specifier is a literal, or the name of a constant the same file sets to
+// one (which keeps the module out of the joined script, jev/bundle.py); `view: () => import(...)`
+// render modules are dynamic, so they never break the headless layer.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -316,6 +317,12 @@ export function parseModule(source) {
           .filter((p) => /^[\w$]+$/.test(p))
       : [];
     add("dynamic", at, names);
+  }
+  // import(NAME), where this module has `const NAME = "x"`
+  const namedRe = /(?:^|[^\w$.])import\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/g;
+  while ((m = namedRe.exec(code))) {
+    const constant = new RegExp(`(?:^|[^\\w$.])const\\s+${m[1].replaceAll("$", "\\$")}\\s*=\\s*["']`).exec(code);
+    if (constant) add("dynamic", constant.index + constant[0].length - 1, []);
   }
   // local exports
   for (const re of [

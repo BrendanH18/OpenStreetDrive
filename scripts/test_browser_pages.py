@@ -31,6 +31,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from browser_driving_view import (
     check_bus_view,
+    check_device_check,
     check_drive_picker,
     check_drive_replay,
     check_drive_timing,
@@ -1404,6 +1405,19 @@ def check_public_demo(browser):
                     "detail": json.dumps(shared),
                 }
             )
+            # The address to open on a phone: the check loads apart from the joined script, from this site alone.
+            page.goto(base + "?check=1", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            check = page.get_by_role("dialog", name="Check this device")
+            check.get_by_role("button", name="Start", exact=True).wait_for(timeout=TIMEOUT_MS)
+            text = check.inner_text()
+            results.append(
+                {
+                    "name": "The device check opens on the public demo",
+                    "ok": "Low graphics, 1 minute\nHigh graphics, 1 minute\nHigh graphics, 10 minutes" in text
+                    and "about 13 minutes" in text,
+                    "detail": text,
+                }
+            )
             results.append(
                 {
                     "name": "No page error, WebGL error, failed request or request outside the demo",
@@ -2075,6 +2089,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
                 ("Drive Lab before the street", check_menu_first),
                 ("Drive Lab and keyboard navigation", check_drive_picker),
                 ("Drive timing and export", check_drive_timing),
+                ("device check", check_device_check),
                 ("school bus visibility", check_bus_view),
                 ("crossing replay", check_drive_replay),
                 ("photo export", check_photos),

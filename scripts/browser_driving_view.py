@@ -1,7 +1,10 @@
 """Check the drive picker, the menu before the street, the instruments, the school bus sightline and a crossing replay."""
 
+import argparse
 import json
 from pathlib import Path
+
+import frame_spikes
 
 BUS_URL = "/?challenge=school-bus&drive=rules&seed=1&quality=high&touch=1"
 
@@ -424,6 +427,11 @@ def check_drive_timing(browser, url):
           return gl.bufferData === WebGL2RenderingContext.prototype.bufferData &&
             gl.bufferSubData === WebGL2RenderingContext.prototype.bufferSubData;
         }""")
+        # An ordinary drive offers the device check and loads none of it.
+        link = page.get_by_role("link", name="Check this device")
+        assert link.is_visible() and link.get_attribute("href") == "?check=1"
+        loaded = page.evaluate("performance.getEntriesByType('resource').map(entry => entry.name)")
+        assert loaded and not [name for name in loaded if "device-check" in name]
         start.tap()
         assert "resume" in timing.get_by_role("status").inner_text()
         assert not page.evaluate("!!window.__jev.view.frameStats.measurement")
@@ -794,6 +802,128 @@ def check_bus_view(browser, url, shots=None):
         page.get_by_role("button", name="Return to drive").click()
         assert not page.locator("#slider").is_visible()
         assert page.locator("#touch-controls").is_visible()
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+# Short drives, a screen that stays on only at the second request, and a share sheet. A page that says it is
+# hidden stands in for a locked screen. (Only a script like this one can shorten the check, and it says so.)
+DEVICE_CHECK = """{
+  globalThis.__deviceCheckSeconds = { warm: 1, short: 3, long: 4 };
+  const asked = (globalThis.__asked = { locks: 0, released: 0, shared: [], refuseShare: true });
+  const request = async () => {
+    if (asked.locks++ === 0) throw new DOMException('Low battery', 'NotAllowedError');
+    return Object.assign(new EventTarget(), { release: async () => { asked.released++; } });
+  };
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+  navigator.canShare = ({ files }) => files[0].name.endsWith('.txt');
+  navigator.share = async ({ files: [file] }) => {
+    if (asked.refuseShare) throw new DOMException('Permission denied', 'NotAllowedError');
+    asked.shared.push([file.name, file.type, await file.text()]);
+  };
+}"""
+
+LOCK_SCREEN = """() => new Promise(resolve => {
+  const wait = () => {
+    const title = document.querySelector('#device-check-title').textContent;
+    if (!title.startsWith('2 of 3') || window.__jev.world.paused) return requestAnimationFrame(wait);
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    resolve();
+  };
+  wait();
+})"""
+
+
+def check_device_check(browser, url):
+    """The device check on a phone: a refused screen lock, a locked screen, a reload, and the result it shares."""
+    page = browser.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, accept_downloads=True, bypass_csp=True
+    )
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(DEVICE_CHECK)
+    check = page.get_by_role("dialog")
+    button = lambda name: check.get_by_role("button", name=name, exact=True)  # noqa: E731
+
+    def ready():
+        page.wait_for_selector(".device-check[open]", timeout=240_000)
+        page.wait_for_function("!!window.__jev.view.frameStats.startup", polling=100, timeout=240_000)
+        page.evaluate("() => { window.__jev.view.render = () => {}; }")
+
+    def state(name):
+        page.wait_for_selector(f'.device-check[data-state="{name}"]', timeout=120_000)
+        for width, height in [(320, 568), (390, 844)] if name != "driving" else []:
+            page.set_viewport_size({"width": width, "height": height})
+            assert check.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (name, width)
+        return check.inner_text()
+
+    try:
+        # Whatever else the address asks for, the drive is the same one.
+        page.goto(
+            url.rstrip("/") + "/?check=1&map=victoria&seed=9&traffic=0&weather=snow&quality=ultra&adaptive=1",
+            wait_until="domcontentloaded",
+        )
+        ready()
+        assert page.evaluate("""() => {
+          const { world, fleet, view, autopilot } = window.__jev;
+          return [document.querySelector('#current-city').textContent, Number(world.seed), world.weather,
+            fleet.vehicles.length > 0, view.quality, view.mode, autopilot.brainName, world.paused, world.t];
+        }""") == ["Kitsilano, Vancouver", 1, "dry", True, "low", "chase", "rules", True, 0]
+        first = state("start")
+        assert "30 frames a second on Low" in first and "Nothing is uploaded" in first, first
+        assert page.evaluate("document.activeElement.id") == "device-check-title"
+        page.keyboard.press("Tab")
+        assert button("Start").evaluate("el => el === document.activeElement")
+        page.keyboard.press("Enter")
+        assert "would not keep the screen on" in state("refused")
+        assert check.get_by_role("alert").count() == 1 and page.evaluate("window.__jev.world.t") == 0
+        button("Ask again").tap()
+        assert "1 of 3" in state("driving") and not page.evaluate("window.__jev.view.frameStats.visible")
+
+        page.evaluate(LOCK_SCREEN)
+        text = state("interrupted")
+        assert "screen locked" in text and "Kept: Low graphics" in text, text
+        assert page.evaluate("window.__jev.world.paused && window.__asked.released === 1")
+        button("Try this drive again").tap()
+        page.wait_for_function("window.__jev.world.t > 0.5 && !window.__jev.world.paused", timeout=120_000)
+        page.reload(wait_until="domcontentloaded")
+        ready()
+        text = state("interrupted")
+        assert "High graphics" in text and "Kept: Low graphics" in text, text
+        button("Try this drive again").tap()
+        state("refused")
+        button("Start anyway").tap()
+        text = state("result")
+        assert text.startswith("Not valid evidence") and text.count("not valid evidence") == 3, text
+        assert "shortened for a test" in text and "Nothing is uploaded" in text, text
+        check.get_by_role("textbox").fill("Test phone, plugged in")
+        with page.expect_download() as download:
+            button("Save").tap()
+        saved = Path(download.value.path())
+        document = json.loads(saved.read_text())
+        assert document["format"] == "openstreetdrive-timing/1" and document["summary"][0] == "Not valid evidence"
+        about = document["check"]
+        assert (about["device"], about["verdict"], about["page_loads"]) == ("mobile", "invalid", 2), about
+        assert document["startup"]["timing"]["first_frame_ms"] > 0
+        runs = document["runs"]
+        assert [run["timing"]["quality"]["quality"] for run in runs] == ["low", "high", "low"]
+        assert all(run["shortened"] and run["notes"] == "Test phone, plugged in" for run in runs)
+        assert all((run["seed"], run["traffic"], run["driver"]) == (1, 40, "rules") for run in runs)
+        # (the same simulated start, however many frames each setting took to reach it)
+        starts = [run["drive"]["from_t"] for run in runs]
+        assert max(starts) - min(starts) < 0.1 and min(starts) >= 1, starts
+        frame_spikes.rank(argparse.Namespace(files=[saved]))
+
+        button("Share").tap()
+        check.get_by_text("Sharing did not work.", exact=False).wait_for()
+        page.evaluate("window.__asked.refuseShare = false")
+        button("Share").tap()
+        check.get_by_text("Shared.", exact=True).wait_for()
+        [[name, kind, body]] = page.evaluate("window.__asked.shared")
+        assert (name, kind) == ("openstreetdrive-device-check.txt", "text/plain") and json.loads(body) == document
         assert not errors, errors
     finally:
         page.close()
