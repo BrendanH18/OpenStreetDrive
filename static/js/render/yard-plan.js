@@ -1,0 +1,1708 @@
+// Where the gardens, fences, low walls and parking lots beside the streets go. Render-only: the simulation
+// knows nothing of them, so every piece stays off the pavement and low enough not to hide what the driver is
+// judged on (see TALL_M and sightSteps). The same map gives the same plan: every choice hashes a street or
+// building id. yards.js draws the plan.
+import { boxPolygon } from "../map/building-scenery.js";
+import { junctionFills } from "../map/junctions.js";
+import { analyzeStreets, sceneryFor, trimAt } from "../map/scenery.js";
+import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
+import { CAR } from "../sim/vehicle.js";
+import { RibbonPath, hash01 } from "./geo.js";
+import { streetFurniture } from "./furniture.js";
+import { apronSites } from "./street-space.js";
+import { BLOCKED, BUILT, GroundGrid, KEEP, Nearby, PAVED, SIM, STOP, USED, WALK } from "./yard-grid.js";
+import { LOW_EDGE, yardStyle } from "./yard-styles.js";
+
+// The pieces a yard is made of: half length along the street, half width, and height, in metres. No
+// piece is taller than YARD_TOP_M.
+export const PIECES = {
+  picket: { hl: 1, hw: 0.07, top: 0.95 },
+  iron: { hl: 1, hw: 0.05, top: 1 },
+  slat: { hl: 1, hw: 0.07, top: 0.95 },
+  chain: { hl: 1, hw: 0.05, top: 1 },
+  rail: { hl: 1, hw: 0.08, top: 0.85 },
+  granite: { hl: 1, hw: 0.17, top: 0.45 },
+  brick: { hl: 1, hw: 0.14, top: 0.48 },
+  timber: { hl: 1, hw: 0.1, top: 0.3 },
+  box: { hl: 1, hw: 0.24, top: 0.46 },
+  post: { hl: 0.07, hw: 0.07, top: 1 },
+  pier: { hl: 0.2, hw: 0.2, top: 0.95 },
+  border: { hl: 0.7, hw: 0.42, top: 0.5 },
+  low: { hl: 0.7, hw: 0.42, top: 0.34 },
+  wild: { hl: 0.7, hw: 0.45, top: 0.5 },
+  bush: { hl: 0.6, hw: 0.6, top: 0.95 },
+  ball: { hl: 0.42, hw: 0.42, top: 0.8 },
+  grass: { hl: 0.45, hw: 0.45, top: 0.9 },
+  rock: { hl: 0.5, hw: 0.4, top: 0.42 },
+  veg: { hl: 1.2, hw: 0.55, top: 0.8 },
+  planter: { hl: 0.45, hw: 0.45, top: 0.95 },
+  bench: { hl: 0.8, hw: 0.25, top: 0.8 },
+  stop: { hl: 0.9, hw: 0.08, top: 0.13 },
+};
+export const YARD_TOP_M = 1;
+// Anything taller than this stays out of the sight lines into side streets, and away from crossings,
+// driveways, signs and signals.
+export const TALL_M = 0.52;
+const TRUNK_M = 0.9; // from the middle of a trunk to the middle of the first plant
+const VERGE_GAP_M = 0.8;
+const VERGE_TOP_M = 0.42; // beds between the curb and the sidewalk
+const FENCES = { picket: 0, iron: 1, slat: 2, chain: 3, rail: 4 }; // and the post each one ends on
+
+// What covers the ground, in the order yards.js shades them.
+export const SURFACES = ["mulch", "gravel", "paver", "ivy", "meadow", "stone", "asphalt", "paint"];
+
+// The parts of a street's width (across), from the outside in.
+const CLEAR = 0,
+  VERGE = 1,
+  SIDEWALK = 2,
+  ROAD = 3;
+const REACH_M = 40; // how far behind a sidewalk a yard is measured
+const FRINGE_M = 180; // streets running on past the buildings are planted this far
+const ARTERIAL_FRINGE_M = 620;
+const LOT_STALL_M = 2.7;
+const LOT_CAR_COLORS = [0xd9dbdd, 0x2a2d31, 0x8d9299, 0x3b4a63, 0x7d2a2a, 0xf0f0ec, 0x5c6a58, 0xb7a88f, 0x1d2126];
+const SIGHT_M = 80; // how far the car sees (sim/visibility.js)
+const COMMERCIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"]);
+
+const pick = (weights, r) => {
+  const entries = Object.entries(weights);
+  let at = r * entries.reduce((n, [, w]) => n + w, 0);
+  for (const [name, w] of entries) if ((at -= w) < 0) return name;
+  return entries.at(-1)[0];
+};
+
+// Building numbers instead of flags, so a wall can be traced back to its building.
+class OwnerGrid extends GroundGrid {
+  open(i, j, create) {
+    const tile = super.open(i, j, false);
+    if (tile || !create) return tile;
+    this.tiles.set(this.key, (this.tile = new Uint16Array(128 * 128)));
+    return this.tile;
+  }
+  set(i, j, value) {
+    this.open(i, j, true)[((j & 127) << 7) | (i & 127)] = value;
+  }
+}
+
+// One side of a street, measured from the back of its sidewalk: `s` along the street, `d` away from it.
+class Side {
+  constructor(edge, sign) {
+    this.edge = edge;
+    this.sign = sign;
+    this.id = `${edge.id}:${sign}`;
+    this.rows = new RibbonPath(edge.pts).rows;
+    this.length = this.rows.at(-1)?.s ?? 0;
+    this.base = sidewalkOffset(edge, sign) + (sign * streetOf(edge)[1]) / 2;
+    this.commercial = COMMERCIAL.has(edge.cls);
+    this.k = 0;
+  }
+
+  frame(s) {
+    const { rows } = this;
+    s = Math.max(0, Math.min(this.length, s));
+    while (this.k > 0 && rows[this.k].s > s) this.k--;
+    while (this.k < rows.length - 2 && rows[this.k + 1].s < s) this.k++;
+    const a = rows[this.k],
+      b = rows[this.k + 1];
+    const t = (s - a.s) / Math.max(1e-6, b.s - a.s);
+    return {
+      x: a.x + (b.x - a.x) * t,
+      y: a.y + (b.y - a.y) * t,
+      nx: a.nx + (b.nx - a.nx) * t,
+      ny: a.ny + (b.ny - a.ny) * t,
+    };
+  }
+
+  at(s, d) {
+    const f = this.frame(s),
+      lat = this.base + this.sign * d;
+    return [f.x + f.nx * lat, f.y + f.ny * lat];
+  }
+
+  // The way a piece on this side faces: its own right-hand side is away from the street.
+  heading(s) {
+    const { nx, ny } = this.frame(s);
+    return Math.atan2(this.sign * nx, -this.sign * ny);
+  }
+}
+
+export class YardPlanner {
+  // `shapes`: every building drawn (buildings.js), `doors`: the shop fronts and lobby doors among them,
+  // `keep`: polygons of the walks and paving already drawn, `water(x, y)`: wet or harbour ground.
+  constructor(map, { id = null, shapes, doors = [], keep = [], water = () => false }) {
+    this.map = map;
+    this.style = yardStyle(id);
+    this.shapes = shapes;
+    this.doors = doors;
+    this.keep = keep;
+    this.water = water;
+    this.grid = new GroundGrid();
+    this.owner = new OwnerGrid(1);
+    this.low = new GroundGrid(2);
+    this.drives = new GroundGrid();
+    this.streets = new Nearby();
+    this.walls = new Nearby();
+    this.posts = new Nearby();
+    this.pieces = [];
+    this.ground = [];
+    this.cars = [];
+    this.lots = [];
+    this.anchor = { x: 0, y: 0 };
+    this.counts = { yards: 0, lots: 0, open: 0, forecourts: 0, verges: 0 };
+    this.sides = [];
+    this.shops = new Set(doors.filter((d) => d.shop).map((d) => d.i));
+    this.roads = analyzeStreets(map);
+  }
+
+  *steps() {
+    yield* this.paint();
+    yield* this.sightSteps();
+    yield* this.measure();
+    if (this.style.lots)
+      for (const side of this.sides) {
+        this.lotsAlong(side);
+        yield;
+      }
+    for (const side of this.sides) {
+      this.frontsAlong(side);
+      yield;
+    }
+    for (const side of this.sides) {
+      this.openAlong(side);
+      yield;
+    }
+    if (this.style.verge) yield* this.verges();
+    yield* this.sweep();
+    const { pieces, ground, cars, lots, counts } = this;
+    return { pieces, ground, cars, lots, counts };
+  }
+
+  // --- what is already there ---
+
+  *paint() {
+    const { map, grid } = this;
+    for (const { edge: e } of this.roads.streets) {
+      const rows = new RibbonPath(e.pts).rows;
+      const [verge, walk] = streetOf(e);
+      const out = GUTTER + CURB + verge + walk;
+      const lo = e.asphalt[0] - out,
+        hi = e.asphalt[1] + out;
+      for (let k = 1; k < rows.length; k++) {
+        const a = rows[k - 1],
+          b = rows[k];
+        const at = (r, lat) => [r.x + r.nx * lat, r.y + r.ny * lat];
+        grid.polygon([at(a, lo), at(b, lo), at(b, hi), at(a, hi)], PAVED);
+      }
+      for (let k = 1; k < e.pts.length; k++) {
+        const [a, b] = [e.pts[k - 1], e.pts[k]];
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L < 1e-6) continue;
+        const ux = (b[0] - a[0]) / L,
+          uy = (b[1] - a[1]) / L;
+        this.streets.add({ a, ux, uy, L, lo: e.asphalt[0], hi: e.asphalt[1], verge, walk }, [a, b], Math.max(-lo, hi));
+      }
+      yield;
+    }
+    for (const { poly } of junctionFills(map)) grid.polygon(poly, PAVED, 0.3);
+    for (const rb of map.roundabouts?.values?.() ?? []) grid.disc(rb.x, rb.y, rb.outer_r + GUTTER + 2.5, PAVED);
+    yield;
+    for (const [k, b] of this.shapes.entries()) {
+      // (houses and shops past the building survey are drawn but unknown to the simulation)
+      grid.polygon(b.pts, BUILT | (typeof b.i === "number" ? SIM : 0));
+      this.owner.polygon(b.pts, k + 1);
+      this.addWall(b.pts);
+      for (const box of b.boxes ?? [])
+        if (["porch", "porch_step", "hedge"].includes(box.part)) grid.polygon(boxPolygon(box), KEEP, 0.3);
+      if (k % 64 === 63) yield;
+    }
+    const drawn = new Set(this.shapes.map((b) => b.pts));
+    for (const { pts } of map.pack?.buildings ?? []) {
+      if (!pts?.length || drawn.has(pts)) continue;
+      grid.polygon(pts, BUILT | SIM);
+      this.addWall(pts);
+    }
+    for (const { x, y, nx, ny, half, shop } of this.doors) {
+      const deep = shop ? 0.9 : 2.4;
+      grid.polygon(
+        boxPolygon({ cx: x + nx * deep, cy: y + ny * deep, ux: nx, uy: ny, hl: deep, hw: half + 0.2 }),
+        KEEP,
+      );
+    }
+    for (const poly of this.keep) grid.polygon(poly, WALK, 0.3);
+    yield;
+    for (const area of map.parks ?? []) if (area.closed) for (const ring of area.rings ?? []) grid.polygon(ring, STOP);
+    for (const { pts = [] } of map.rail?.tracks ?? [])
+      for (let k = 1; k < pts.length; k++) grid.stroke(pts[k - 1][0], pts[k - 1][1], pts[k][0], pts[k][1], 4.5, STOP);
+    for (const site of apronSites(map)) {
+      grid.polygon(boxPolygon(site), KEEP, 0.5);
+      this.drives.polygon(boxPolygon(site), 1, 0.5);
+      // (the sidewalk end of the driveway too, which the car's own rectangle stops short of)
+      const reach = { ...site, cx: site.cx - site.ux * 1, cy: site.cy - site.uy * 1 };
+      grid.polygon(boxPolygon(reach), KEEP, 0.5);
+      this.drives.polygon(boxPolygon(reach), 1, 0.5);
+      const along = { cx: site.cx, cy: site.cy, ux: -site.uy, uy: site.ux, hl: 11, hw: 3.6 };
+      this.low.polygon(boxPolygon(along), 1, 1);
+    }
+    yield;
+    const scenery = sceneryFor(map);
+    for (const c of scenery.circles) {
+      grid.disc(c.x, c.y, c.radius + 0.4, KEEP);
+      this.posts.add(c, [[c.x, c.y]], 1.5);
+      if (c.kind !== "tree" && c.kind !== "lamp_post") this.low.disc(c.x, c.y, 4, 1);
+    }
+    for (const c of map.crosswalks ?? []) {
+      const e = map.edges.get(c.edge);
+      if (!e) continue;
+      for (const sign of [-1, 1]) {
+        const p = new Side(e, sign).at(c.s, 0);
+        this.low.disc(p[0], p[1], 8, 1);
+      }
+    }
+  }
+
+  // The ground a driver looks across into a side street: every line from a lane within SIGHT_M of a
+  // junction to the sidewalks of the streets that meet there, and along the inside of a bend, unless a
+  // building the simulation knows is in the way. Only low pieces stand on it, and no parked cars.
+  *sightSteps() {
+    const { map } = this;
+    const { legs } = this.roads;
+    const points = (edge, sign, from, to, step) => {
+      const side = new Side(edge, sign);
+      const inner = -streetOf(edge)[1] / 2;
+      const out = [];
+      for (let s = from; s <= to; s += step) out.push(side.at(s, inner));
+      return out;
+    };
+    for (const [id, list] of legs) {
+      if (list.length < 2 && !list.some(({ st }) => st.twin)) continue;
+      const targets = list.map(({ st, out }) => {
+        const L = st.edge.cum.at(-1);
+        const reach = Math.min(L, 76);
+        const found = [-1, 1].flatMap((sign) =>
+          out ? points(st.edge, sign, 2, reach, 2.5) : points(st.edge, sign, L - reach, L - 2, 2.5),
+        );
+        return { st, found };
+      });
+      for (const into of map.inn?.get(id) ?? []) {
+        const e = map.edges.get(into);
+        if (!e) continue;
+        const L = e.cum.at(-1);
+        const rows = new Side(e, 1);
+        const lanes = [...new Set([e.lane_offsets[0], e.lane_offsets.at(-1)])];
+        for (let back = 4; back < Math.min(L, 70); back += back < 22 ? 3.5 : 7) {
+          const f = rows.frame(L - back);
+          for (const lat of lanes) {
+            const eye = [f.x + f.nx * lat, f.y + f.ny * lat];
+            for (const { st, found } of targets) {
+              if (st.edge === e || st.twin === e) continue;
+              for (const p of found) if (Math.hypot(p[0] - eye[0], p[1] - eye[1]) < SIGHT_M + 2) this.look(eye, p);
+            }
+          }
+        }
+      }
+      yield;
+    }
+    for (const { edge: e } of this.roads.streets) {
+      const L = e.cum.at(-1);
+      if (L < 24 || e.pts.length < 3) continue;
+      const side = new Side(e, 1);
+      const mid = -side.base; // (the centreline)
+      for (let s = 0; s < L - 16; s += 6) {
+        const eye = side.at(s, mid);
+        for (let far = 18; far < SIGHT_M && s + far < L; far += 6) {
+          // (on a straight street the line never leaves the pavement)
+          const half = side.at(s + far / 2, mid);
+          const end = side.at(s + far, mid);
+          if (Math.hypot(half[0] - (eye[0] + end[0]) / 2, half[1] - (eye[1] + end[1]) / 2) < 0.6) continue;
+          for (const sign of [-1, 1]) this.look(eye, new Side(e, sign).at(s + far, -streetOf(e)[1] / 2));
+        }
+      }
+      yield;
+    }
+  }
+
+  look([ax, ay], [bx, by]) {
+    const { grid } = this;
+    const n = Math.ceil(Math.hypot(bx - ax, by - ay) / 1.4);
+    if (n < 4) return;
+    const dx = (bx - ax) / n,
+      dy = (by - ay) / n;
+    let off = false,
+      wall = 0;
+    for (let k = 1, x = ax, y = ay; k < n; k++) {
+      const flags = grid.at((x += dx), (y += dy));
+      wall = flags & SIM ? wall + 1 : 0;
+      if (wall > 2) return; // (a line that only grazes a corner may be clear)
+      if (!(flags & PAVED)) off = true;
+    }
+    if (!off) return;
+    for (let k = 1, x = ax, y = ay; k < n; k++) if (!(grid.at((x += dx), (y += dy)) & PAVED)) this.low.mark(x, y, 1);
+  }
+
+  // For each metre of each side of each street: the first wall behind the sidewalk, whose it is, and how
+  // much open ground there is before anything at all.
+  *measure() {
+    const { map, grid, owner, shapes } = this;
+    const [left, bottom, right, top] = map.extent ?? [-Infinity, -Infinity, Infinity, Infinity];
+    const bridges = new Map();
+    for (const span of map.bridges ?? []) {
+      if (!bridges.has(span.edge)) bridges.set(span.edge, []);
+      bridges.get(span.edge).push([Math.min(span.from, span.to) - 14, Math.max(span.from, span.to) + 14]);
+    }
+    for (const { edge: e, twin } of this.roads.streets) {
+      const L = e.cum.at(-1);
+      const spans = [
+        ...(bridges.get(e.id) ?? []),
+        ...(twin ? (bridges.get(twin.id) ?? []).map(([a, b]) => [L - b, L - a]) : []),
+      ];
+      for (const sign of [1, -1]) {
+        const side = new Side(e, sign);
+        if (side.rows.length < 2 || L < 8) continue;
+        const n = Math.floor(L) + 1;
+        const past = side.commercial ? ARTERIAL_FRINGE_M : FRINGE_M;
+        side.n = n;
+        side.wall = new Float32Array(n).fill(Infinity);
+        side.open = new Float32Array(n);
+        side.who = new Int32Array(n).fill(-2); // a shape, -1 for none within reach, -2 for no yard here
+        for (let k = 0; k < n; k++) {
+          const f = side.frame(k);
+          const ux = sign * f.nx,
+            uy = sign * f.ny;
+          const [x0, y0] = side.at(k, 0);
+          if (x0 < left - past || x0 > right + past || y0 < bottom - past || y0 > top + past) continue;
+          if (spans.some(([a, b]) => k > a && k < b) || grid.at(x0 + ux * 0.7, y0 + uy * 0.7) & (PAVED | STOP))
+            continue;
+          if (this.water(x0 + ux, y0 + uy)) continue;
+          let d = 0.6,
+            open = 0,
+            paved = false;
+          let flags = 0;
+          for (; d < REACH_M; d += 0.5) {
+            const x = x0 + ux * d,
+              y = y0 + uy * d;
+            flags = grid.at(x, y);
+            if (!open && flags & BLOCKED && !this.drives.at(x, y)) open = d;
+            if (flags & (BUILT | STOP)) break;
+            if (flags & PAVED) {
+              paved = true;
+              break;
+            }
+          }
+          if (this.water(x0 + ux * Math.min(d, 14), y0 + uy * Math.min(d, 14))) continue;
+          // (a traffic island or the sliver between two streets is not a yard)
+          if (paved && d < 13) continue;
+          side.open[k] = open || d;
+          side.who[k] = -1;
+          if (!(flags & BUILT)) continue;
+          let who = 0;
+          for (let more = 0; more <= 1.5 && !who; more += 0.5)
+            who = owner.at(x0 + ux * (d + more), y0 + uy * (d + more));
+          if (!who) continue;
+          const wall = hitWall(shapes[who - 1].pts, x0, y0, ux, uy);
+          if (wall > d + 1.5 || wall < d - 1.5) continue;
+          side.wall[k] = wall;
+          side.who[k] = who - 1;
+        }
+        this.sides.push(side);
+        yield;
+      }
+    }
+  }
+
+  // What part of a street's width a point is on: its asphalt, its sidewalk, the grass between, or none.
+  across(x, y) {
+    let part = CLEAR;
+    for (const { a, ux, uy, L, lo, hi, verge, walk } of this.streets.at(x, y)) {
+      const t = (x - a[0]) * ux + (y - a[1]) * uy;
+      if (t < 0 || t > L) continue;
+      const lat = (x - a[0]) * uy - (y - a[1]) * ux;
+      const out = Math.max(lo - lat, lat - hi) - GUTTER - CURB;
+      if (out < 0) return ROAD;
+      if (out < verge) part = Math.max(part, VERGE);
+      else if (out < verge + walk) part = SIDEWALK;
+    }
+    return part;
+  }
+
+  addWall(pts) {
+    const xs = pts.map((p) => p[0]),
+      ys = pts.map((p) => p[1]);
+    const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    this.walls.add({ pts, box }, pts);
+  }
+
+  inWall(x, y) {
+    for (const { pts, box } of this.walls.at(x, y))
+      if (x > box[0] && x < box[2] && y > box[1] && y < box[3] && inPolygon(x, y, pts)) return true;
+    return false;
+  }
+
+  // A last look at every piece by the map's own outlines: the grid is half a metre coarse, and a straight
+  // panel cuts a corner on a bend. A panel goes with its post.
+  *sweep() {
+    const { pieces, grid } = this;
+    const kept = [];
+    for (let k = 0; k < pieces.length; k++) {
+      const { kind, x, y, h, sx, size } = pieces[k];
+      const ux = Math.cos(h),
+        uy = Math.sin(h);
+      const hl = PIECES[kind].hl * sx,
+        hw = PIECES[kind].hw * size;
+      // (leaves may brush a wall)
+      const l = Math.max(0, hl - 0.1),
+        w = Math.max(0, hw - 0.1);
+      const near = grid.under(x, y, ux, uy, hl + 0.4, hw + 0.4);
+      let clear = true;
+      for (let a = -1; a <= 1 && clear; a++)
+        for (let b = -1; b <= 1 && clear; b++) {
+          if (near & PAVED && b)
+            clear = this.across(x + ux * a * hl - uy * b * hw, y + uy * a * hl + ux * b * hw) < SIDEWALK;
+          if (near & BUILT && clear) clear = !this.inWall(x + ux * a * l - uy * b * w, y + uy * a * l + ux * b * w);
+        }
+      for (const post of clear ? this.posts.at(x, y) : []) {
+        const dx = post.x - x,
+          dy = post.y - y;
+        const long = Math.max(0, Math.abs(dx * ux + dy * uy) - hl),
+          wide = Math.max(0, Math.abs(dy * ux - dx * uy) - hw);
+        if (long * long + wide * wide < post.radius * post.radius) clear = false;
+      }
+      if (clear) kept.push(pieces[k]);
+      else if (kind in FENCES && pieces[k + 1]?.kind === "post") k++;
+      if (k % 4096 === 4095) yield;
+    }
+    this.pieces = kept;
+  }
+
+  // --- placing ---
+
+  // Whether a piece of this size may stand at (x, y), and if only a low one may, how far to shrink it.
+  // `clear` is what it has to stay off.
+  fit(kind, x, y, h, sx = 1, size = 1, clear = BLOCKED) {
+    const { hl, hw, top } = PIECES[kind];
+    const ux = Math.cos(h),
+      uy = Math.sin(h);
+    if (this.grid.hits(x, y, ux, uy, hl * sx * size, hw * size, clear)) return 0;
+    if (top * size <= TALL_M || !this.low.hits(x, y, ux, uy, hl * sx * size + 0.5, hw * size + 0.5, 1)) return size;
+    return -1;
+  }
+
+  place(kind, x, y, h, { v = 0, tint = null, sx = 1, size = 1, shrink = false, clear } = {}) {
+    const fit = this.fit(kind, x, y, h, sx, size, clear);
+    if (!fit) return false;
+    if (fit < 0) {
+      if (!shrink) return false;
+      size = 0.5 / PIECES[kind].top;
+    }
+    this.pieces.push({ kind, x, y, h, v, tint, sx: sx * size, size });
+    return true;
+  }
+
+  // A shade either side of plain for each plant, so no two in a row match.
+  shade(key, spread = 0.16) {
+    const k = 1 - spread / 2 + spread * hash01(key, 71);
+    return [k * (0.96 + 0.08 * hash01(key, 72)), k, k * (0.94 + 0.1 * hash01(key, 73))];
+  }
+
+  plant(kind, side, s, d, key, options = {}) {
+    const [x, y] = side.at(s, d);
+    const turn = (hash01(key, 74) < 0.5 ? Math.PI : 0) + (hash01(key, 75) - 0.5) * 0.35;
+    return this.place(kind, x, y, side.heading(s) + turn, {
+      v: Math.floor(hash01(key, 76) * 12),
+      tint: this.shade(key),
+      size: 0.9 + 0.2 * hash01(key, 77) > 1 ? 1 : 0.9 + 0.1 * hash01(key, 78),
+      ...options,
+    });
+  }
+
+  // Panels along a line, broken wherever something is in the way, with a post at every loose end.
+  // `at(t)` gives the point at `t` metres, and `turn` is half a turn where the street is on the other hand
+  // (a fence shows it its good side); returns the number of panels.
+  line(kind, at, from, to, { tint = null, key = "", min = 0.8, turn = 0 } = {}) {
+    const spec = PIECES[kind];
+    const tall = spec.top > TALL_M;
+    const step = 0.25;
+    const ok = (t) => {
+      const [x, y] = at(t);
+      if (this.grid.at(x, y) & BLOCKED || (tall && this.low.hits(x, y, 1, 0, 0.6, 0.6, 1))) return false;
+      if (!this.grid.hits(x, y, 1, 0, 0.5, 0.5, BUILT)) return true;
+      return ![-0.12, 0.12].some((dx) => [-0.12, 0.12].some((dy) => this.inWall(x + dx, y + dy)));
+    };
+    let panels = 0,
+      start = null;
+    const close = (end) => {
+      const a = start + 0.08,
+        b = end - 0.08;
+      start = null;
+      if (b - a < min) return;
+      const n = Math.max(1, Math.round((b - a) / 2));
+      let p = at(a);
+      for (let k = 1; k <= n; k++) {
+        const q = at(a + ((b - a) * k) / n);
+        const h = Math.atan2(q[1] - p[1], q[0] - p[0]);
+        const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        this.pieces.push({
+          kind,
+          x: (p[0] + q[0]) / 2,
+          y: (p[1] + q[1]) / 2,
+          h: h + turn,
+          v: Math.floor(hash01(`${key}:${k}`, 79) * 4),
+          tint,
+          sx: long / 2,
+          size: 1,
+        });
+        panels++;
+        // (each panel brings the post at its own start)
+        if (k === (turn ? 1 : n) && kind in FENCES) {
+          const [x, y] = turn ? p : q;
+          this.pieces.push({ kind: "post", x, y, h, v: FENCES[kind], tint, sx: 1, size: 1 });
+        }
+        p = q;
+      }
+    };
+    for (let t = from; t <= to + 1e-6; t += step) {
+      if (ok(t)) start ??= t;
+      else if (start !== null) close(t - step);
+    }
+    if (start !== null) close(to);
+    return panels;
+  }
+
+  // --- ground ---
+
+  // Everything laid since the last `stand` belongs together, so later sheets always cover earlier ones.
+  stand(side, s) {
+    const [x, y] = side.at(s, 4);
+    this.anchor = { x, y };
+  }
+
+  sheet(surface, color, quads) {
+    if (quads.length) this.ground.push({ surface, color, quads, ...this.anchor });
+  }
+
+  // A strip along the street between two depths (functions of the station), in short pieces so that its
+  // edges can wave. `d0`, `d1` return NaN where the strip stops.
+  strip(side, surface, color, from, to, d0, d1, step = 1) {
+    const quads = [];
+    const n = Math.max(1, Math.ceil((to - from) / step));
+    let run = [];
+    const close = () => {
+      const rows = straightened(run);
+      for (let k = 1; k < rows.length; k++) quads.push([rows[k - 1][0], rows[k][0], rows[k][1], rows[k - 1][1]]);
+      run = [];
+    };
+    for (let k = 0; k <= n; k++) {
+      const s = from + ((to - from) * k) / n;
+      const a = d0(s),
+        b = d1(s);
+      if (b - a > 0.04) run.push([corner(side, s, a), corner(side, s, b)]);
+      else close();
+    }
+    close();
+    this.sheet(surface, color, quads);
+  }
+
+  // An island bed: a rounded, slightly uneven outline with a stone or turf edge.
+  island(side, s, d, along, deep, key, surface = "mulch", color = MULCH) {
+    const n = 14;
+    const ring = (grow) => {
+      const pts = [];
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const r = 0.88 + 0.2 * hash01(`${key}:${k >> 1}`, 81);
+        pts.push(corner(side, s + Math.cos(a) * (along * r + grow), d + Math.sin(a) * (deep * r + grow)));
+      }
+      return pts;
+    };
+    const fan = (pts) => {
+      const middle = corner(side, s, d);
+      return pts.map((p, k) => [middle, p, pts[(k + 1) % n], pts[(k + 1) % n]]);
+    };
+    this.sheet("stone", this.style.stone, fan(ring(0.12)));
+    this.sheet(surface, color, fan(ring(0)));
+  }
+
+  clearArea(side, s0, s1, d0, d1) {
+    const s = (s0 + s1) / 2,
+      [x, y] = side.at(s, (d0 + d1) / 2),
+      h = side.heading(s);
+    return !this.grid.hits(x, y, Math.cos(h), Math.sin(h), (s1 - s0) / 2, (d1 - d0) / 2, BLOCKED);
+  }
+
+  use(side, s0, s1, depth) {
+    const n = Math.max(1, Math.ceil((s1 - s0) / 6));
+    for (let k = 0; k < n; k++) {
+      const a = s0 + ((s1 - s0) * k) / n,
+        b = s0 + ((s1 - s0) * (k + 1)) / n;
+      this.grid.polygon(
+        [side.at(a, 0.2), side.at(b, 0.2), side.at(b, depth((a + b) / 2)), side.at(a, depth((a + b) / 2))],
+        USED,
+      );
+    }
+  }
+
+  // --- yards in front of buildings ---
+
+  frontsAlong(side) {
+    const { who, wall, n } = side;
+    const fronts = [];
+    for (let k = 0; k < n; k++) {
+      if (who[k] < 0 || wall[k] > 24) continue;
+      const last = fronts.at(-1);
+      if (last && last.b === who[k] && k - last.k1 <= 3) last.k1 = k;
+      else fronts.push({ b: who[k], k0: k, k1: k });
+    }
+    const real = fronts.filter((f) => f.k1 - f.k0 >= 2);
+    for (const [i, f] of real.entries()) {
+      const before = real[i - 1],
+        after = real[i + 1];
+      // A lot runs to halfway between neighbours, or a few metres past the last house of a row.
+      f.s0 = before && f.k0 - before.k1 < 12 ? (before.k1 + f.k0) / 2 : f.k0 - 4;
+      f.s1 = after && after.k0 - f.k1 < 12 ? (f.k1 + after.k0) / 2 : f.k1 + 4;
+      while (f.s0 < f.k0 && who[Math.max(0, Math.floor(f.s0))] === -2) f.s0 += 1;
+      while (f.s1 > f.k1 && who[Math.min(n - 1, Math.ceil(f.s1))] === -2) f.s1 -= 1;
+      f.s0 = Math.max(0, f.s0);
+      f.s1 = Math.min(side.length, f.s1);
+    }
+    for (const [i, f] of real.entries()) {
+      const b = this.shapes[f.b];
+      const depths = [];
+      for (let k = f.k0; k <= f.k1; k++) if (who[k] === f.b) depths.push(wall[k]);
+      depths.sort((a, c) => a - c);
+      f.near = depths[0];
+      f.depth = depths[depths.length >> 1];
+      f.wall = (s) => {
+        const k = Math.max(f.k0, Math.min(f.k1, s));
+        const a = Math.floor(k),
+          c = Math.min(f.k1, a + 1);
+        const w0 = who[a] === f.b ? wall[a] : f.depth,
+          w1 = who[c] === f.b ? wall[c] : f.depth;
+        // (a jog in the wall belongs to its nearer part, so nothing is planted inside the building)
+        return Math.abs(w0 - w1) > 0.7 ? Math.min(w0, w1) : w0 + (w1 - w0) * (k - a);
+      };
+      if (f.near < 0.3) continue;
+      this.stand(side, (f.k0 + f.k1) / 2);
+      if (b.kind === "house") this.house(side, f, b, real[i + 1]);
+      else this.block(side, f, b);
+    }
+  }
+
+  recipe(b) {
+    const { style } = this;
+    const key = `yard:${b.i}`;
+    return {
+      key,
+      edge: pick(style.edges, hash01(key, 1)),
+      cover: pick(style.cover, hash01(key, 2)),
+      paint: style.paint[Math.floor(hash01(key, 3) * style.paint.length)],
+      veg: hash01(key, 4) < style.veg,
+      feature: hash01(key, 5) < 0.75,
+      lush: hash01(key, 6),
+    };
+  }
+
+  coverColor(cover, key) {
+    const { style } = this;
+    const k = 0.92 + 0.16 * hash01(key, 8);
+    if (cover === "gravel") return shadeHex(mixHex(style.stone, 0xb8ab97, 0.5), k);
+    if (cover === "paver") return shadeHex(style.paving, k);
+    if (cover === "ivy") return shadeHex(style.greens[Math.floor(hash01(key, 9) * style.greens.length)], 0.8 * k);
+    return shadeHex(MULCH, k);
+  }
+
+  house(side, f, b, next) {
+    const r = this.recipe(b);
+    const { s0, s1 } = f;
+    const key = `${r.key}:${side.id}`;
+    const { style } = this;
+    this.counts.yards++;
+    if (f.depth < 2.1) {
+      this.tight(side, f, key);
+      this.use(side, f.k0, f.k1, () => f.depth);
+      return;
+    }
+    const low = this.low.hits(...mid(side, (s0 + s1) / 2, 1.4), (s1 - s0) / 2, 1.2, 1);
+    const edge = low ? (LOW_EDGE[r.edge] ?? r.edge) : r.edge;
+    const back = (s) => (s < f.k0 || s > f.k1 ? Math.min(f.depth, f.wall(s)) : f.wall(s)) - 0.03;
+    const deep = Math.min(f.depth, 9);
+
+    if (r.cover !== "lawn") {
+      const surface = r.cover === "garden" ? "mulch" : r.cover;
+      const color = this.coverColor(r.cover, key);
+      this.strip(
+        side,
+        "stone",
+        style.stone,
+        s0 + 0.12,
+        s1 - 0.12,
+        () => 0.05,
+        (s) => Math.min(back(s), 9.1),
+        1.5,
+      );
+      this.strip(
+        side,
+        surface,
+        color,
+        s0 + 0.24,
+        s1 - 0.24,
+        () => 0.18,
+        (s) => Math.min(back(s), 8.98),
+        1.5,
+      );
+    }
+    this.frontEdge(side, f, r, edge, key, low);
+
+    // beds against the house, either side of the steps and the walk
+    if (f.depth > 2.6) {
+      const front = f.depth > 4.2; // room for flowers before the shrubs
+      const wide = (s) => (front ? 1.75 : 1.05) + 0.2 * Math.sin(s * 1.1 + hash01(key, 21) * 6);
+      if (r.cover === "lawn") {
+        for (const [a, c] of this.gaps(side, f.k0, f.k1, (s) => back(s) - 0.55)) {
+          const ease = (s) => Math.min(1, (s - a) / 0.6 + 0.35, (c - s) / 0.6 + 0.35);
+          this.strip(side, "stone", style.stone, a, c, (s) => back(s) - wide(s) * ease(s) - 0.1, back, 0.7);
+          this.strip(side, "mulch", MULCH, a, c, (s) => back(s) - wide(s) * ease(s), back, 0.7);
+        }
+      }
+      let n = 0;
+      for (let s = f.k0 + 0.8; s < f.k1 - 0.5; n++) {
+        const id = `${key}:f${n}`;
+        const roll = hash01(id, 22);
+        const kind = roll < (front ? 0.5 : 0.3) ? "bush" : roll < 0.6 ? "ball" : roll < 0.7 ? "grass" : "border";
+        const d = back(s) - (kind === "bush" ? 0.68 : 0.55);
+        if (!this.plant(kind, side, s, d, id, { shrink: true })) this.plant("low", side, s, d, id);
+        s += kind === "border" ? 1.3 : 1.1;
+      }
+      if (front)
+        for (let s = f.k0 + 1; s < f.k1 - 0.7; s += 1.45)
+          this.plant("low", side, s, back(s) - 1.45, `${key}:w${Math.round(s * 4)}`, { size: 0.85 });
+    }
+    // the yard itself
+    if (r.cover === "garden" || r.cover === "gravel") {
+      const rows = Math.floor((deep - 2.3) / 1.15);
+      for (let j = 0; j < rows; j++)
+        for (
+          let s = s0 + 0.9 + hash01(`${key}:${j}`, 31);
+          s < s1 - 0.8;
+          s += 1.3 + 0.7 * hash01(`${key}:${j}:${s}`, 32)
+        ) {
+          const id = `${key}:g${j}:${Math.round(s * 4)}`;
+          const roll = hash01(id, 33);
+          const gravel = r.cover === "gravel";
+          if (roll > (gravel ? 0.5 : 0.92)) continue;
+          const kind = gravel
+            ? roll < 0.12
+              ? "rock"
+              : roll < 0.29
+                ? "grass"
+                : "wild"
+            : roll < 0.17
+              ? "bush"
+              : roll < 0.25
+                ? "grass"
+                : roll < 0.68
+                  ? "border"
+                  : "low";
+          this.plant(kind, side, s, 1.7 + j * 1.15, id, { shrink: true });
+        }
+    } else {
+      if (r.cover === "ivy")
+        // clumps of broader leaves in the ground cover
+        for (let d = 1.6; d < deep - 1.3; d += 1.5)
+          for (
+            let s = s0 + 0.9 + 1.6 * hash01(`${key}:${d}`, 34);
+            s < s1 - 0.8;
+            s += 1.7 + 2.2 * hash01(`${key}:${d}:${s}`, 35)
+          )
+            this.plant("low", side, s, d, `${key}:c${Math.round(d * 10)}:${Math.round(s * 4)}`);
+      if (f.depth > 4.4) this.lawnFeature(side, f, r, key);
+    }
+    this.gate(side, f, next, key);
+    this.use(side, s0, s1, (s) => Math.min(back(s), f.depth));
+  }
+
+  // Runs of the lines d(s) between two stations with nothing in the way of any of them.
+  gaps(side, from, to, ...lines) {
+    const out = [];
+    let start = null;
+    const free = (s) =>
+      lines.every((d) => {
+        const [x, y] = side.at(s, d(s));
+        return !(this.grid.at(x, y) & BLOCKED);
+      });
+    for (let s = from; s <= to + 1e-6; s += 0.25) {
+      if (free(s)) start ??= s;
+      else if (start !== null) {
+        if (s - 0.25 - start > 0.9) out.push([start, s - 0.25]);
+        start = null;
+      }
+    }
+    if (start !== null && to - start > 0.9) out.push([start, to]);
+    return out;
+  }
+
+  frontEdge(side, f, r, edge, key, low) {
+    const { style } = this;
+    const { s0, s1 } = f;
+    const from = s0 + 0.12,
+      to = s1 - 0.12;
+    const bed = (d0, d1, kinds, skip) => {
+      for (const [a, b] of this.gaps(side, from, to, () => (d0 + d1) / 2)) {
+        const wave = (s) => d1 + 0.14 * Math.sin(s * 1.3 + hash01(key, 41) * 6);
+        if (r.cover === "lawn") {
+          this.strip(
+            side,
+            "stone",
+            style.stone,
+            a,
+            b,
+            () => d0 - 0.1,
+            (s) => wave(s) + 0.08,
+            0.9,
+          );
+          this.strip(side, "mulch", MULCH, a + 0.08, b - 0.08, () => d0, wave, 0.9);
+        }
+        let n = 0;
+        for (let s = a + 0.75; s < b - 0.6; s += 1.32, n++) {
+          const id = `${key}:e${n}:${Math.round(a)}`;
+          if (hash01(id, 42) < skip) continue;
+          this.plant(kinds[Math.floor(hash01(id, 43) * kinds.length)], side, s, (d0 + d1) / 2, id);
+        }
+      }
+    };
+    if (edge === "none") return;
+    if (edge === "border") return bed(0.16, 1.02, ["border", "border", "low"], 0.08);
+    if (edge === "rocks") {
+      bed(0.2, 1.3, ["low", "wild"], 0.4);
+      for (let s = from + 0.6 + hash01(key, 44); s < to - 0.5; s += 1.6 + 1.8 * hash01(`${key}:${s}`, 45))
+        this.plant("rock", side, s, 0.62 + 0.6 * hash01(`${key}:${s}`, 46), `${key}:r${Math.round(s * 2)}`);
+      return;
+    }
+    const tint =
+      edge === "granite"
+        ? style.stone
+        : edge === "brick"
+          ? style.brick
+          : edge === "timber"
+            ? 0x8a6644
+            : edge === "box"
+              ? this.shade(key, 0.2)
+              : edge === "chain"
+                ? 0xa9b0b4
+                : edge === "iron"
+                  ? style.paint[0]
+                  : r.paint;
+    const setback = edge === "box" ? 0.42 : edge === "granite" ? 0.34 : 0.28;
+    const turn = side.sign > 0 ? 0 : Math.PI;
+    const panels = this.line(edge, (s) => side.at(s, setback), from, to, { tint, key, turn });
+    if (!panels) return;
+    if (edge === "brick" && !low)
+      for (const s of [from, to]) this.place("pier", ...side.at(s, setback), side.heading(s), { tint });
+    // Fences and walls turn the corner and run back to the house line. Neighbours share one.
+    if (edge !== "box") {
+      const back = edge in FENCES ? f.depth : Math.min(f.depth, 2.4);
+      for (const s of [from, to])
+        this.line(edge, (d) => side.at(s, d), setback, back - 0.1, { tint, key: `${key}:${s}` });
+    }
+    if (r.lush < 0.72)
+      bed(setback + 0.3, setback + 1.1, edge === "timber" ? ["border", "wild"] : ["border", "low"], 0.16);
+  }
+
+  // Something in the middle of a lawn: raised vegetable beds, or an island of shrubs and flowers.
+  lawnFeature(side, f, r, key) {
+    const middle = Math.min(f.depth * 0.48, 4.6);
+    if (r.veg) {
+      const n = 1 + Math.floor(hash01(key, 51) * 3);
+      for (let k = 0, s = f.s0 + 1.8 + hash01(key, 52) * 1.5; k < n && s < f.s1 - 1.4; k++, s += 3)
+        this.plant("veg", side, s, middle, `${key}:v${k}`, { size: 1 });
+      return;
+    }
+    if (!r.feature) return;
+    const span = f.s1 - f.s0;
+    const cell = 7.5;
+    for (let k = 0; k < Math.max(1, Math.round(span / cell)); k++)
+      this.lawnBed(side, f.s0 + k * cell, Math.min(span, cell), middle, `${key}:i${k}`);
+  }
+
+  // One island bed somewhere in a stretch of lawn, smaller where a walk or a porch leaves less room.
+  lawnBed(side, from, span, middle, id) {
+    for (const scale of [1, 0.7]) {
+      const along = (1.5 + hash01(id, 53) * 0.9) * scale,
+        deep = (0.85 + hash01(id, 54) * 0.4) * scale;
+      const room = span - 2 * along - 0.8;
+      if (room < 0) continue;
+      for (let n = 0; n < 5; n++) {
+        const s = from + 0.4 + along + room * ((hash01(id, 55) + n * 0.382) % 1);
+        if (!this.clearArea(side, s - along - 0.3, s + along + 0.3, middle - deep - 0.3, middle + deep + 0.3)) continue;
+        this.islandBed(side, s, middle, along, deep, id);
+        return;
+      }
+    }
+  }
+
+  islandBed(side, s, d, along, deep, id) {
+    this.island(side, s, d, along, deep, id);
+    const roll = hash01(id, 56);
+    this.plant(roll < 0.5 ? "bush" : roll < 0.75 ? "grass" : "ball", side, s, d, `${id}:c`, { shrink: true });
+    for (const t of [-1, 1]) {
+      const out = along > 2.1 ? "bush" : "border";
+      if (along > 1.35)
+        this.plant(out, side, s + t * (along - 0.72), d + 0.1, `${id}:${t}`, { size: 0.85, shrink: true });
+      for (const u of along > 1.7 ? [0.22, 0.62] : [0.3])
+        this.plant("low", side, s + t * along * u, d - deep * 0.56, `${id}:l${t}:${u}`, { size: 0.75 });
+    }
+  }
+
+  // A fence across the side yard from one house to the next, level with their fronts.
+  gate(side, f, next, key) {
+    if (!next || next.k0 - f.k1 > 8 || next.k0 - f.k1 < 1 || hash01(key, 61) < 0.35) return;
+    if (this.shapes[next.b].kind !== "house") return;
+    const d = Math.max(f.wall(f.k1), side.wall[next.k0]) + 0.5;
+    if (!(d < 22)) return;
+    const paints = this.style.paint;
+    this.line(hash01(key, 62) < 0.6 ? "slat" : "picket", (s) => side.at(s, d), f.k1 - 0.6, next.k0 + 0.6, {
+      tint: paints[Math.floor(hash01(key, 63) * paints.length)],
+      key: `${key}:gate`,
+      min: 0.6,
+    });
+  }
+
+  // The strip between a sidewalk and a wall too close for a garden.
+  tight(side, f, key) {
+    const { style } = this;
+    const cover = f.depth < 0.7 ? "paver" : style.tight;
+    const back = (s) => f.wall(s) - 0.02;
+    this.strip(
+      side,
+      cover === "garden" ? "mulch" : cover,
+      this.coverColor(cover, key),
+      f.k0,
+      f.k1,
+      () => 0.02,
+      back,
+      2,
+    );
+    if (f.depth < 1 || cover === "paver") return;
+    if (style.edges.iron > 30 && f.depth > 1.35 && hash01(key, 64) < 0.6)
+      this.line("iron", (s) => side.at(s, 0.2), f.k0 + 0.1, f.k1 - 0.1, { tint: style.paint[0], key });
+    for (let s = f.k0 + 0.8, n = 0; s < f.k1 - 0.6; s += 1.35, n++) {
+      const id = `${key}:t${n}`;
+      if (hash01(id, 65) < 0.2) continue;
+      const small = f.depth < 1.5;
+      this.plant(small || hash01(id, 66) < 0.4 ? "low" : "border", side, s, Math.max(0.5, back(s) - 0.5), id, {
+        size: small ? 0.85 : 1,
+      });
+    }
+  }
+
+  // Shops and larger buildings: paving and planters before shop windows, clipped planting elsewhere.
+  block(side, f, b) {
+    const key = `yard:${b.i}:${side.id}`;
+    const { style } = this;
+    const back = (s) => f.wall(s) - 0.02;
+    this.counts.forecourts++;
+    const shop = this.shops.has(b.i) && this.shopFront(side, f);
+    if (shop && f.depth > 5) return this.forecourt(side, f, key);
+    if (shop || (side.commercial && f.depth < 5 && hash01(key, 1) < 0.75)) {
+      const out = (s) => Math.min(back(s), 8);
+      this.strip(side, "paver", shadeHex(style.paving, 0.94 + 0.12 * hash01(key, 2)), f.k0, f.k1, () => 0.02, out, 3);
+      if (f.depth > 1.9)
+        for (let s = f.k0 + 2 + 3 * hash01(key, 3), n = 0; s < f.k1 - 1; n++) {
+          const id = `${key}:p${n}`;
+          const kind = hash01(id, 4) < 0.28 && f.depth > 2.6 ? "bench" : "planter";
+          this.plant(kind, side, s, f.depth > 2.6 ? 0.75 : 0.55, id, {
+            size: 1,
+            tint: kind === "bench" ? null : this.shade(id, 0.1),
+          });
+          s += 5 + 4 * hash01(id, 5);
+        }
+      this.use(side, f.k0, f.k1, out);
+      return;
+    }
+    if (f.depth < 2.1) {
+      this.tight(side, f, key);
+      this.use(side, f.k0, f.k1, () => f.depth);
+      return;
+    }
+    const clipped = hash01(key, 6) < 0.6;
+    const band = 1.5;
+    for (const [a, c] of this.gaps(side, f.k0, f.k1, (s) => back(s) - 0.7)) {
+      this.strip(side, "stone", style.stone, a, c, (s) => back(s) - band - 0.1, back, 2);
+      this.strip(side, "mulch", MULCH, a, c, (s) => back(s) - band, back, 2);
+      if (clipped) this.line("box", (s) => side.at(s, back(s) - band + 0.3), a, c, { tint: this.shade(key, 0.2), key });
+      for (let s = a + 0.8, n = 0; s < c - 0.6; n++) {
+        const id = `${key}:b${n}:${Math.round(a)}`;
+        const roll = hash01(id, 7);
+        const kind = roll < 0.45 ? "bush" : roll < 0.75 ? "ball" : roll < 0.9 ? "grass" : "border";
+        this.plant(kind, side, s, back(s) - 0.62, id, { shrink: true });
+        s += clipped ? 2.1 : 1.25;
+      }
+    }
+    // and on the lawn before them, either long clipped beds by the sidewalk or islands
+    if (f.depth > 6.8 && hash01(key, 15) < 0.6)
+      for (const [from, to] of this.gaps(
+        side,
+        f.k0 + 0.3,
+        f.k1 - 0.3,
+        () => 0.8,
+        () => 2,
+        () => 3.2,
+      )) {
+        const n = Math.max(1, Math.round((to - from) / 10));
+        const span = (to - from) / n;
+        for (let k = 0; k < n; k++)
+          this.raisedBed(
+            side,
+            from + span * k + 0.4,
+            from + span * (k + 1) - 0.9,
+            0.75,
+            3.2,
+            `${key}:l${Math.round(from)}:${k}`,
+          );
+      }
+    else if (f.depth > 5.2)
+      for (let s = f.k0 + 3.5, n = 0; s < f.k1 - 2.5; n++) {
+        const id = `${key}:i${n}`;
+        const along = 1.6 + hash01(id, 8) * 0.9,
+          deep = 0.8 + hash01(id, 9) * 0.4;
+        const d = Math.min(f.depth * 0.42, 5) + (hash01(id, 10) - 0.5) * 0.8;
+        if (this.clearArea(side, s - along - 0.3, s + along + 0.3, d - deep - 0.3, d + deep + 0.3))
+          this.islandBed(side, s, d, along, deep, id);
+        s += 8.5 + 5 * hash01(id, 11);
+      }
+    this.use(side, f.k0, f.k1, (s) => Math.min(back(s), 12));
+  }
+
+  // Whether a building's shop doors are on this side of it.
+  shopFront(side, f) {
+    let doors = 0;
+    for (let s = f.k0; s <= f.k1; s++) {
+      const [x, y] = side.at(s, f.wall(s) - 0.8);
+      if (this.grid.at(x, y) & KEEP) doors++;
+    }
+    return doors > 0.25 * (f.k1 - f.k0);
+  }
+
+  // The deep ground before a row of shops: paved, with planted beds and benches between the approaches.
+  forecourt(side, f, key) {
+    const { style } = this;
+    const far = (s) => Math.min(f.wall(s) - 0.02, 24);
+    this.strip(side, "paver", shadeHex(style.paving, 0.94 + 0.12 * hash01(key, 2)), f.k0, f.k1, () => 0.02, far, 4);
+    const deep = Math.min(f.near - 2.2, 12); // (the doors keep their own approaches)
+    if (deep < 2.4) return this.use(side, f.k0, f.k1, far);
+    const runs = this.gaps(
+      side,
+      f.k0 + 0.3,
+      f.k1 - 0.3,
+      () => 0.9,
+      () => deep / 2,
+      () => deep - 0.2,
+    );
+    for (const [from, to] of runs) {
+      const n = Math.max(1, Math.round((to - from) / 8.5));
+      const span = (to - from) / n;
+      if (span < 2.4) continue;
+      for (let k = 0; k < n; k++) {
+        const id = `${key}:q${Math.round(from)}:${k}`;
+        const a = from + span * k + (k ? 1 : 0.3),
+          b = from + span * (k + 1) - (k < n - 1 ? 1 : 0.3);
+        // beds in rows with a path between them
+        for (let d = 0.75, row = 0; d + 1.5 < deep + 0.2; row++) {
+          const end = Math.min(deep, d + 2.4 + 1.4 * hash01(`${id}:${row}`, 12));
+          this.raisedBed(side, a, b, d, end, `${id}:${row}`);
+          const bench = end + 0.5;
+          if (bench < deep - 0.4)
+            this.plant("bench", side, (a + b) / 2, bench, `${id}:b${row}`, { size: 1, tint: null });
+          d = end + 1.7;
+        }
+      }
+    }
+    // tubs and benches on the paving that was there already, clear of the doors
+    const clear = BLOCKED & ~WALK;
+    for (let d = 1.1, row = 0; d < f.near - 2.2; d += 4.4, row++)
+      for (let s = f.k0 + 1.2 + (row & 1) * 2.6, n = 0; s < f.k1 - 1; s += 5.2, n++) {
+        const id = `${key}:o${row}:${n}`;
+        const [x, y] = side.at(s, d);
+        if (!(this.grid.at(x, y) & WALK) || hash01(id, 17) < 0.3) continue;
+        if (hash01(id, 16) < 0.3) this.plant("bench", side, s, d, id, { size: 1, tint: null, clear });
+        else
+          for (const t of [-0.5, 0.5])
+            this.plant("planter", side, s + t, d, `${id}:${t}`, { size: 1, tint: this.shade(id, 0.1), clear });
+      }
+    this.use(side, f.k0, f.k1, far);
+  }
+
+  // A rectangle of planting in a clipped or stone edge.
+  raisedBed(side, a, b, d0, d1, key) {
+    if (b - a < 1.6 || !this.clearArea(side, a, b, d0, d1)) return;
+    const { style } = this;
+    this.strip(
+      side,
+      "stone",
+      style.stone,
+      a,
+      b,
+      () => d0,
+      () => d1,
+      3,
+    );
+    this.strip(
+      side,
+      "mulch",
+      MULCH,
+      a + 0.14,
+      b - 0.14,
+      () => d0 + 0.14,
+      () => d1 - 0.14,
+      3,
+    );
+    const boxed = hash01(key, 13) < 0.6;
+    if (boxed) {
+      const tint = this.shade(key, 0.2);
+      for (const d of [d0 + 0.42, d1 - 0.42]) this.line("box", (s) => side.at(s, d), a + 0.2, b - 0.2, { tint, key });
+    }
+    const first = d0 + (boxed ? 1.1 : 0.65),
+      last = d1 - (boxed ? 1.1 : 0.65);
+    for (let d = first, row = 0; d <= last + 0.02; d += 1, row++)
+      for (let s = a + 0.85, n = 0; s < b - 0.7; n++) {
+        const id = `${key}:${row}:${n}`;
+        const roll = hash01(id, 14);
+        const middle = d > first && d < last;
+        const kind =
+          roll < (middle ? 0.4 : 0.16)
+            ? "bush"
+            : roll < (middle ? 0.6 : 0.26)
+              ? "grass"
+              : roll < 0.72
+                ? "border"
+                : "low";
+        this.plant(kind, side, s, d, id, { shrink: true });
+        s += 1.3;
+      }
+  }
+
+  // --- beds in the boulevard ---
+
+  // Planted squares round the street trees and short beds between them, in the grass between the curb and
+  // the sidewalk. Everything in them is knee-high and well away from corners, crossings, driveways, bus
+  // stops, signs and street furniture.
+  *verges() {
+    const { map, style } = this;
+    const { nodeR, legs } = this.roads;
+    const keep = new GroundGrid(1);
+    const trees = new Map();
+    for (const c of sceneryFor(map).circles) {
+      if (c.kind !== "tree") keep.disc(c.x, c.y, c.kind === "lamp_post" ? 1.3 : 4.5, 1);
+      else {
+        const [edge, sign] = c.id.slice(5).split(":");
+        const at = `${edge}:${sign}`;
+        if (!trees.has(at)) trees.set(at, []);
+        trees.get(at).push(c);
+      }
+    }
+    for (const c of map.crosswalks ?? []) {
+      const e = map.edges.get(c.edge);
+      for (const sign of e ? [-1, 1] : []) {
+        const [x, y] = new Side(e, sign).at(c.s, -streetOf(e)[1]);
+        keep.disc(x, y, 9, 1);
+      }
+    }
+    for (const item of streetFurniture(map)) keep.disc(item.x, item.y, 1.5, 1);
+    for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
+    yield;
+    for (const { edge: e } of this.roads.streets) {
+      const [verge, walk] = streetOf(e);
+      if (verge < 1.15) continue;
+      const L = e.cum.at(-1);
+      const from = trimAt(nodeR, legs, e.from) + 9,
+        to = L - trimAt(nodeR, legs, e.to) - 9;
+      for (const sign of [1, -1]) {
+        const side = new Side(e, sign);
+        const d = -walk - verge / 2 + 0.06;
+        const half = verge / 2 - 0.24;
+        const planted = (trees.get(side.id) ?? []).map(({ x, y }) => stationOf(e, x, y)).sort((a, b) => a - b);
+        const beds = [];
+        // (a bed in the open keeps clear of every trunk, planted round or not)
+        const room = (at, along, trunk) =>
+          at - along >= from &&
+          at + along <= to &&
+          beds.every((bed) => Math.abs(at - bed.at) > along + bed.along + 1) &&
+          (trunk || planted.every((tree) => Math.abs(at - tree) > along + 1));
+        // (as long as the two or three plants either side of the middle need)
+        const add = (at, share, trunk) => {
+          const key = `verge:${side.id}:${Math.round(at)}`;
+          const along = (trunk ? TRUNK_M : 0.4) + VERGE_GAP_M * (hash01(key, 2) < 0.6 ? 1 : 2) + 0.75;
+          if (hash01(key, 3) < share && room(at, along, trunk)) beds.push({ at, along, key, trunk });
+        };
+        for (const tree of planted) add(tree, style.verge, true);
+        for (let s = from; s < to; s += 8)
+          add(s + 4 * hash01(`verge:${side.id}`, Math.round(s)), style.verge * 0.55, false);
+        for (const { at, along, key, trunk } of beds) {
+          // (where houses crowd the sidewalk, a narrower bed beside the curb)
+          if (!this.vergeBed(side, at, along, d, half, keep, key, trunk))
+            this.vergeBed(side, at, along, d - half * 0.36, half * 0.64, keep, key, trunk);
+        }
+        yield;
+      }
+    }
+  }
+
+  vergeBed(side, s, along, d, half, keep, key, tree) {
+    const [x, y] = side.at(s, d);
+    const h = side.heading(s);
+    const at = [x, y, Math.cos(h), Math.sin(h)];
+    const reach = [along + 0.3, half + 0.2];
+    if (keep.hits(...at, ...reach, 1) || this.drives.hits(...at, along + 3, half, 1)) return false;
+    if (this.grid.hits(...at, ...reach, STOP | BUILT)) return false;
+    // (where another street runs close by, the grass is not this bed's alone)
+    for (let a = -1; a <= 1; a += 0.25)
+      for (const b of [-1, 1]) if (this.across(...side.at(s + a * along, d + b * half)) !== VERGE) return false;
+    this.stand(side, s);
+    this.counts.verges++;
+    this.strip(
+      side,
+      "stone",
+      this.style.stone,
+      s - along,
+      s + along,
+      () => d - half,
+      () => d + half,
+      3,
+    );
+    this.strip(
+      side,
+      "mulch",
+      MULCH,
+      s - along + 0.1,
+      s + along - 0.1,
+      () => d - half + 0.1,
+      () => d + half - 0.1,
+      3,
+    );
+    // two rows of small plants from the middle out, leaving the trunk clear
+    const clear = tree ? TRUNK_M : 0.4;
+    for (const row of half > 0.5 ? [-1, 1] : [0])
+      for (const hand of [-1, 1])
+        for (let out = clear + (row === hand ? 0.25 : 0), n = 0; out <= along - 0.49; out += VERGE_GAP_M, n++) {
+          const id = `${key}:${row}:${hand}:${n}`;
+          const roll = hash01(id, 4);
+          const kind = roll < 0.45 ? "low" : roll < 0.85 ? "border" : "grass";
+          const size = Math.min(0.85, VERGE_TOP_M / PIECES[kind].top);
+          const a = s + hand * out;
+          const [px, py] = side.at(a, d + row * 0.27);
+          const turn = hash01(id, 6) < 0.5 ? Math.PI : 0;
+          const v = Math.floor(hash01(id, 5) * 12);
+          this.pieces.push({ kind, x: px, y: py, h: side.heading(a) + turn, v, tint: this.shade(id), sx: size, size });
+        }
+    return true;
+  }
+
+  // --- parking lots ---
+
+  lotsAlong(side) {
+    const { open, who, n } = side;
+    for (const need of [20.6, 14.8]) {
+      let from = null;
+      for (let k = 0; k <= n; k++) {
+        if (k < n && who[k] !== -2 && open[k] >= need && !this.taken(side, k)) from ??= k;
+        else if (from !== null) {
+          this.lotRun(side, from, k - 1, need);
+          from = null;
+        }
+      }
+    }
+  }
+
+  taken(side, k) {
+    const [x, y] = side.at(k, 4);
+    return (this.grid.at(x, y) & USED) !== 0;
+  }
+
+  // Whether shops or larger buildings stand along or behind a stretch of open ground.
+  amongBlocks(side, from, to) {
+    for (let k = Math.max(0, from - 32); k <= Math.min(side.n - 1, to + 32); k += 2)
+      if (side.who[k] >= 0 && this.shapes[side.who[k]].kind !== "house") return true;
+    return false;
+  }
+
+  lotRun(side, from, to, need) {
+    const blocks = this.amongBlocks(side, from, to);
+    for (let a = from + 1; to - a >= 18; ) {
+      const key = `lot:${side.id}:${Math.round(a)}`;
+      const W = Math.min(to - a - 1, 24 + 22 * hash01(key, 1));
+      const chance = this.style.lots * (side.commercial ? (blocks ? 1 : 0.7) : blocks ? 0.62 : 0.06);
+      if (hash01(key, 2) < chance && this.lot(side, a, a + W, need, key)) a += W + 4 + 10 * hash01(key, 3);
+      else a += 6;
+    }
+  }
+
+  lot(side, s0, s1, need, key) {
+    // A straight frame, u along the street and v away from it, u to the left seen from the lot.
+    const [A, B] = side.sign > 0 ? [side.at(s0, 0), side.at(s1, 0)] : [side.at(s1, 0), side.at(s0, 0)];
+    const W = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    const ux = (B[0] - A[0]) / W,
+      uy = (B[1] - A[1]) / W;
+    const vx = uy,
+      vy = -ux;
+    // (on a bend the sidewalk bulges over the straight edge or falls away from it)
+    for (let s = s0; s <= s1; s += 2) {
+      const [x, y] = side.at(s, 0);
+      if (Math.abs((x - A[0]) * vx + (y - A[1]) * vy) > 0.5) return false;
+    }
+    const P = (u, v) => [A[0] + ux * u + vx * v, A[1] + uy * u + vy * v, u, v];
+    const heading = Math.atan2(uy, ux);
+    const double = need > 20;
+    const front = double ? 3.6 : 2.6,
+      back = double ? 20 : 14.2,
+      stall = 5.2;
+    let drive = null;
+    for (let u = 0; u <= W; u += 1.5)
+      for (let v = 0.9; v <= back + 0.5; v += 0.9) {
+        const [x, y] = P(u, v);
+        if (this.drives.at(x, y)) {
+          if (v < 2) drive = drive ? [drive[0], u] : [u, u];
+        } else if (this.grid.at(x, y) & BLOCKED) return false;
+      }
+    const surveyed = drive !== null;
+    if (surveyed && drive[1] - drive[0] > 6.5) return false; // (two driveways: they are somebody's)
+    const gate = surveyed ? (drive[0] + drive[1]) / 2 : hash01(key, 4) < 0.5 ? 4.4 : W - 4.4;
+    if (gate < 3.4 || gate > W - 3.4) return false;
+    for (const u of [gate - 3, gate, gate + 3]) if (this.across(...P(u, -0.5).slice(0, 2)) !== SIDEWALK) return false;
+    const { style } = this;
+    this.stand(side, (s0 + s1) / 2);
+    const rect = (u0, v0, u1, v1) => [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)];
+    const asphalt = shadeHex(0x4b4d50, 0.92 + 0.16 * hash01(key, 5));
+    // planting along the sidewalk, a kerb round the asphalt, then the paint
+    const beds = [
+      [0, gate - 3.6],
+      [gate + 3.6, W],
+    ].filter(([a, b]) => b - a > 1);
+    for (const [a, b] of beds) this.sheet("mulch", MULCH, [rect(a, 0.12, b, front - 0.15)]);
+    this.sheet("stone", 0xb9b6ae, [
+      rect(-0.15, front - 0.15, W + 0.15, back + 0.15),
+      rect(gate - 3.25, 0, gate + 3.25, front),
+    ]);
+    this.sheet("asphalt", asphalt, [rect(0, front, W, back), rect(gate - 3.1, -0.03, gate + 3.1, front + 0.02)]);
+    const stalls = Math.floor((W - 0.6) / LOT_STALL_M);
+    const margin = (W - stalls * LOT_STALL_M) / 2;
+    const paint = [];
+    const rows = [{ v: back - 0.12, dir: 1, share: 0.5 }];
+    if (double) rows.push({ v: front + 0.12, dir: -1, share: 0.3 });
+    const number = this.lots.length,
+      parked = this.cars.length;
+    const record = {
+      x: 0,
+      y: 0,
+      u: [ux, uy],
+      v: [vx, vy],
+      at: [A[0], A[1]],
+      W,
+      front,
+      back,
+      gate,
+      surveyed,
+      side: side.id,
+    };
+    for (const { v, dir, share } of rows) {
+      const blockedRow = (u) => dir < 0 && Math.abs(u - gate) < (surveyed ? 5.2 : 4.6);
+      for (let k = 0; k <= stalls; k++) {
+        const u = margin + k * LOT_STALL_M;
+        if (blockedRow(u)) continue;
+        paint.push(rect(u - 0.05, Math.min(v, v - dir * stall), u + 0.05, Math.max(v, v - dir * stall)));
+      }
+      for (let k = 0; k < stalls; k++) {
+        const u = margin + (k + 0.5) * LOT_STALL_M;
+        if (blockedRow(u) || blockedRow(u - 1.35) || blockedRow(u + 1.35)) continue;
+        const id = `${key}:${dir}:${k}`;
+        const [sx, sy] = P(u, v - dir * 0.5);
+        if (this.drives.hits(...P(u, v - dir * 2.6).slice(0, 2), ux, uy, 1.2, 2.6, 1)) continue; // (somebody's driveway)
+        this.pieces.push({ kind: "stop", x: sx, y: sy, h: heading, v: 0, tint: null, sx: 1, size: 1 });
+        if (hash01(id, 6) > share) continue;
+        // nose in, or backed in
+        const nose = hash01(id, 7) < 0.72 ? dir : -dir;
+        const [cx, cy] = P(u + (hash01(id, 8) - 0.5) * 0.24, v - dir * (0.95 + CAR.length / 2 + 0.25 * hash01(id, 9)));
+        if (this.low.hits(cx, cy, ux, uy, CAR.width / 2 + 0.6, CAR.length / 2 + 0.6, 1)) continue;
+        const off = nose * (CAR.length / 2 - CAR.rearOverhang);
+        this.cars.push({
+          id: `yard-lot-${number}-${dir > 0 ? "b" : "a"}${k}`,
+          x: cx - vx * off,
+          y: cy - vy * off,
+          psi: Math.atan2(nose * vy, nose * vx) + (hash01(id, 10) - 0.5) * 0.05,
+          color: LOT_CAR_COLORS[Math.floor(hash01(id, 11) * LOT_CAR_COLORS.length)],
+          style: Math.floor(hash01(id, 12) * 12),
+          curb: null,
+        });
+      }
+    }
+    this.sheet("paint", 0xe4e3dc, paint);
+    // what stands in the planting
+    const railed = style.edges.rail || style.edges.chain;
+    for (const [a, b] of beds) {
+      const at = (v) => (u) => P(u, v).slice(0, 2);
+      if (railed) this.line("rail", at(0.5), a + 0.15, b - 0.15, { tint: style.edges.rail ? 0x86684a : 0x9aa3a8, key });
+      else this.line("box", at(0.55), a + 0.1, b - 0.1, { tint: this.shade(key, 0.2), key });
+      for (let u = a + 1, n = 0; u < b - 0.8; u += 1.45, n++) {
+        const id = `${key}:s${n}:${Math.round(a)}`;
+        const roll = hash01(id, 13);
+        if (roll > 0.86) continue;
+        const kind = roll < 0.2 ? "grass" : roll < 0.4 ? "wild" : roll < 0.62 ? "low" : "border";
+        const [x, y] = P(u, 1.5);
+        this.place(kind, x, y, heading + (hash01(id, 14) < 0.5 ? Math.PI : 0), {
+          v: Math.floor(hash01(id, 15) * 12),
+          tint: this.shade(id),
+          shrink: true,
+        });
+      }
+    }
+    const [x, y] = P(W / 2, back / 2);
+    this.lots.push(Object.assign(record, { x, y, cars: this.cars.slice(parked) }));
+    this.counts.lots++;
+    this.grid.polygon([P(-0.4, 0.1), P(W + 0.4, 0.1), P(W + 0.4, back + 0.5), P(-0.4, back + 0.5)], USED);
+    return true;
+  }
+
+  // --- open ground ---
+
+  openAlong(side) {
+    const { who, wall, open, n } = side;
+    let from = null;
+    for (let k = 0; k <= n; k++) {
+      const free = k < n && who[k] !== -2 && open[k] > 5 && (who[k] === -1 || wall[k] > 16) && !this.taken(side, k);
+      if (free) from ??= k;
+      else if (from !== null) {
+        for (let a = from; k - 1 - a >= 7; ) {
+          const key = `open:${side.id}:${a}`;
+          const len = Math.min(k - 1 - a, 13 + 8 * hash01(key, 1));
+          this.openGround(side, a + 0.5, a + len - 0.5, key);
+          a += len;
+        }
+        if (k - from < 8) this.pocket(side, from, k);
+        from = null;
+      }
+    }
+  }
+
+  // A bed across the lawn between two shops or larger buildings too close together for anything else.
+  pocket(side, from, to) {
+    const beside = [side.who[from - 1], side.who[to]];
+    if (to - from < 3 || !beside.every((i) => i >= 0 && this.shapes[i].kind !== "house")) return;
+    const key = `pocket:${side.id}:${from}`;
+    this.stand(side, (from + to) / 2);
+    this.raisedBed(side, from + 0.1, to - 0.9, 0.5, 2.8, key);
+    this.use(side, from, to - 1, () => 3);
+  }
+
+  openGround(side, s0, s1, key) {
+    const { style } = this;
+    const room = Math.min(...[s0, (s0 + s1) / 2, s1].map((s) => side.open[Math.round(s)] ?? 0));
+    const picked = pick(style.open, hash01(key, 2));
+    // (vegetable beds are too tall for a corner or a crossing, and their gravel would stand empty)
+    const low = this.low.hits(...mid(side, (s0 + s1) / 2, 2.6), (s1 - s0) / 2, 2.6, 1);
+    const kind = picked === "plots" && low ? "beds" : picked;
+    this.counts.open++;
+    this.stand(side, (s0 + s1) / 2);
+    const phase = hash01(key, 3) * 6;
+    if (kind === "meadow") {
+      const deep = Math.min(room - 1, 3 + 1.6 * hash01(key, 4));
+      const ends = (s) => Math.sqrt(Math.max(0, 1 - ((2 * (s - s0)) / (s1 - s0) - 1) ** 4));
+      const far = (s) => 0.5 + (deep + 0.5 * Math.sin(s * 0.7 + phase)) * ends(s);
+      this.strip(side, "meadow", shadeHex(style.greens[2], 0.95), s0, s1, () => 0.5, far, 1);
+      for (let d = 1; d < deep; d += 1.05)
+        for (
+          let s = s0 + 0.9 + hash01(`${key}:${d}`, 5);
+          s < s1 - 0.8;
+          s += 1.5 + 0.6 * hash01(`${key}:${d}:${s}`, 6)
+        ) {
+          const id = `${key}:${Math.round(d * 10)}:${Math.round(s * 4)}`;
+          if (d > far(s) - 0.4 || hash01(id, 7) < 0.2) continue;
+          this.plant(hash01(id, 8) < 0.16 ? "grass" : "wild", side, s, d, id, { shrink: true });
+        }
+      if (style.edges.rail && hash01(key, 9) < 0.5)
+        this.line("rail", (s) => side.at(s, 0.36), s0, s1, { tint: 0x8b6c4d, key });
+    } else if (kind === "plots" && room > 5) {
+      const rows = room > 7.8 ? 2 : 1;
+      const deep = 1 + rows * 2.2;
+      if (!this.clearArea(side, s0, s1, 0.7, deep + 0.4)) return;
+      this.strip(
+        side,
+        "stone",
+        style.stone,
+        s0 + 0.2,
+        s1 - 0.2,
+        () => 0.5,
+        () => deep + 0.1,
+        2,
+      );
+      this.strip(
+        side,
+        "gravel",
+        this.coverColor("gravel", key),
+        s0 + 0.35,
+        s1 - 0.35,
+        () => 0.62,
+        () => deep,
+        2,
+      );
+      for (let j = 0; j < rows; j++)
+        for (let s = s0 + 1.9; s < s1 - 1.6; s += 3.15)
+          this.plant("veg", side, s, 1.65 + j * 2.1, `${key}:${j}:${Math.round(s)}`, { size: 1 });
+    } else if (kind === "box") {
+      this.line("box", (s) => side.at(s, 0.6), s0, s1, { tint: this.shade(key, 0.2), key });
+      for (let s = s0 + 1.5, n = 0; s < s1 - 1; s += 3.2, n++)
+        this.plant("ball", side, s, 1.6, `${key}:${n}`, { shrink: true });
+    } else if (kind === "rocks") {
+      const deep = Math.min(room - 1, 2.4);
+      const s = (s0 + s1) / 2;
+      this.island(side, s, 0.7 + deep / 2, (s1 - s0) / 2 - 1, deep / 2, key, "gravel", this.coverColor("gravel", key));
+      for (let a = s0 + 1.8, n = 0; a < s1 - 1.5; a += 1.2 + 0.8 * hash01(`${key}:${n}`, 11), n++) {
+        const id = `${key}:${n}`;
+        const roll = hash01(id, 12);
+        this.plant(
+          roll < 0.36 ? "rock" : roll < 0.6 ? "grass" : "wild",
+          side,
+          a,
+          1 + hash01(id, 13) * (deep - 0.8),
+          id,
+          {
+            shrink: true,
+          },
+        );
+      }
+    } else {
+      const border = hash01(key, 14) < 0.45;
+      if (border) {
+        this.strip(
+          side,
+          "stone",
+          style.stone,
+          s0,
+          s1,
+          () => 0.14,
+          (s) => 1.24 + 0.16 * Math.sin(s * 1.2 + phase),
+          1,
+        );
+        this.strip(
+          side,
+          "mulch",
+          MULCH,
+          s0 + 0.1,
+          s1 - 0.1,
+          () => 0.22,
+          (s) => 1.14 + 0.16 * Math.sin(s * 1.2 + phase),
+          1,
+        );
+        for (let s = s0 + 0.9, n = 0; s < s1 - 0.7; s += 1.35, n++)
+          if (hash01(`${key}:${n}`, 15) > 0.1)
+            this.plant(hash01(`${key}:${n}`, 16) < 0.65 ? "border" : "low", side, s, 0.7, `${key}:${n}`);
+      }
+      const along = Math.min(2.6, (s1 - s0) / 2 - 1),
+        deep = 1.05;
+      const d = Math.min(room - 1.8, 3.6 + hash01(key, 17) * 1.4);
+      const s = (s0 + s1) / 2 + (hash01(key, 18) - 0.5) * 3;
+      if (
+        d > (border ? 2.7 : 1.8) &&
+        this.clearArea(side, s - along - 0.3, s + along + 0.3, d - deep - 0.3, d + deep + 0.3)
+      )
+        this.islandBed(side, s, d, along, deep, key);
+    }
+    // and further back, shrubs in groups
+    for (let d = 9, row = 0; d < Math.min(room - 2, 24); d += 6.5, row++) {
+      const id = `${key}:far${row}`;
+      if (hash01(id, 19) < 0.4) continue;
+      const along = Math.min(2.5, (s1 - s0) / 2 - 1.2),
+        at = (s0 + s1) / 2 + (hash01(id, 20) - 0.5) * 4,
+        away = d + (hash01(id, 21) - 0.5) * 2;
+      if (along > 1.2 && this.clearArea(side, at - along - 0.3, at + along + 0.3, away - 1.5, away + 1.5))
+        this.islandBed(side, at, away, along, 1.15, id);
+    }
+    this.use(side, s0, s1, () => Math.min(room, 6));
+  }
+}
+
+const MULCH = 0x4c3524;
+
+const corner = (side, s, d) => {
+  const [x, y] = side.at(s, d);
+  return [x, y, s, d];
+};
+
+// The arguments GroundGrid.hits takes for a box centred at (s, d) along a side.
+// The rows of a strip without those that lie on the straight line between their neighbours.
+function straightened(rows) {
+  const onLine = (a, b, p) => {
+    const t = (p[2] - a[2]) / (b[2] - a[2]);
+    return Math.abs(a[0] + (b[0] - a[0]) * t - p[0]) < 0.03 && Math.abs(a[1] + (b[1] - a[1]) * t - p[1]) < 0.03;
+  };
+  const kept = rows.slice(0, 1);
+  for (let from = 0; from < rows.length - 1; ) {
+    let to = from + 1;
+    const fits = (k) => {
+      for (let m = from + 1; m < k; m++)
+        for (const edge of [0, 1]) if (!onLine(rows[from][edge], rows[k][edge], rows[m][edge])) return false;
+      return true;
+    };
+    while (to + 1 < rows.length && fits(to + 1)) to++;
+    kept.push(rows[to]);
+    from = to;
+  }
+  return kept;
+}
+
+function inPolygon(x, y, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [ax, ay] = pts[i],
+      [bx, by] = pts[j];
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+  }
+  return inside;
+}
+
+function mid(side, s, d) {
+  const h = side.heading(s);
+  return [...side.at(s, d), Math.cos(h), Math.sin(h)];
+}
+
+// How far along a street the point nearest (x, y) is.
+function stationOf(e, x, y) {
+  let best = Infinity,
+    at = 0;
+  for (let k = 1; k < e.pts.length; k++) {
+    const [ax, ay] = e.pts[k - 1],
+      dx = e.pts[k][0] - ax,
+      dy = e.pts[k][1] - ay,
+      l2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
+    const away = (x - ax - dx * t) ** 2 + (y - ay - dy * t) ** 2;
+    if (away < best) {
+      best = away;
+      at = e.cum[k - 1] + Math.sqrt(l2) * t;
+    }
+  }
+  return at;
+}
+
+// Distance along a ray to the nearest edge of a footprint.
+function hitWall(pts, x, y, ux, uy) {
+  let best = Infinity;
+  for (let k = 0, p = pts.length - 1; k < pts.length; p = k++) {
+    const ax = pts[p][0] - x,
+      ay = pts[p][1] - y,
+      ex = pts[k][0] - pts[p][0],
+      ey = pts[k][1] - pts[p][1];
+    const den = ux * ey - uy * ex;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = (ax * ey - ay * ex) / den,
+      w = (ax * uy - ay * ux) / den;
+    if (t > 0 && w >= 0 && w <= 1 && t < best) best = t;
+  }
+  return best;
+}
+
+const parts = (hex) => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+const join = (c) => c.reduce((n, v) => (n << 8) | Math.max(0, Math.min(255, Math.round(v))), 0);
+const shadeHex = (hex, k) => join(parts(hex).map((v) => v * k));
+const mixHex = (a, b, t) => join(parts(a).map((v, i) => v + (parts(b)[i] - v) * t));
+
+// The whole plan in steps (slices.js).
+export function* yardPlanSteps(map, options) {
+  return yield* new YardPlanner(map, options).steps();
+}

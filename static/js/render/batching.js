@@ -97,7 +97,7 @@ export function conform(target, geometry) {
 }
 
 // The same for a shape made to join a batch later: an indexed one gives up its index to an unindexed batch.
-const joinable = (target, geometry) =>
+export const joinable = (target, geometry) =>
   conform(target, geometry.getIndex() && !target.getIndex() ? geometry.toNonIndexed() : geometry);
 
 // One opaque caster per street fixture. The colour passes need separate

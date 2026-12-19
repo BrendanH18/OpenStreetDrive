@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { LAYER, groundLayer, toThree } from "./scene.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
+import { BatchBuilder, joinable, multiDrawAvailable, shareSites } from "./batching.js";
 import { MeshSwap } from "./far-detail.js";
 import { hash01 } from "./geo.js";
 import { streetFringe } from "./street-fronts.js";
@@ -69,6 +70,7 @@ const isPark = (x, y) => ((x - 1450) / 1400) ** 2 + ((y - 4050) / 900) ** 2 < 0.
 // Window patterns, as instance attributes (facadeA, facadeB, facadeC): bay width, floor height,
 // ground-floor height and glass tint; the window's extent within its bay and floor; the share of
 // windows lit after dark, their glow, and the wall's roughness and metalness.
+const FACADE_ATTRIBUTES = ["facadeA", "facadeB", "facadeC"];
 const FACADES = {
   house: [3, 3, 0.9, 0.85, 0.25, 0.75, 0.3, 0.75, 0.62, 0.9, 0.85, 0],
   apartment: [3, 3, 0.5, 0.85, 0.15, 0.85, 0.3, 0.8, 0.55, 1.0, 0.85, 0],
@@ -95,6 +97,10 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
         #ifdef USE_INSTANCING
           wp = instanceMatrix * wp;
           wn = mat3( instanceMatrix ) * wn;
+        #endif
+        #ifdef USE_BATCHING
+          wp = batchingMatrix * wp;
+          wn = mat3( batchingMatrix ) * wn;
         #endif
         vWP = ( modelMatrix * wp ).xyz;
         vWN = normalize( mat3( modelMatrix ) * wn );${facade ? "\n        vFacadeA = facadeA;\n        vFacadeB = facadeB;\n        vFacadeC = facadeC;" : ""}`,
@@ -297,6 +303,65 @@ function plainCrown() {
   return crown;
 }
 
+// `sets`: [{ shape, items, name, far? }, ...] sharing a material, `far` making a lighter preset's shape from
+// the set's own. With multi-draw the whole backdrop is one draw per material, each house culled on its own;
+// without it, an instanced mesh per set and 1.2 km cell.
+function scatter(group, mat, sets, options) {
+  if (multiDrawAvailable()) batched(group, mat, sets, options);
+  else for (const { shape, items, name, far } of sets) instanced(group, shape, mat, items, { ...options, name, far });
+}
+
+// The box with one window pattern on every vertex, for a batch (which has no instance attributes).
+function facadeBox(box, facade) {
+  const geometry = box.clone();
+  const count = geometry.getAttribute("position").count;
+  for (const [k, name] of FACADE_ATTRIBUTES.entries()) {
+    const data = new Float32Array(count * 4);
+    for (let i = 0; i < count; i++) data.set(FACADES[facade].slice(k * 4, k * 4 + 4), i * 4);
+    geometry.setAttribute(name, new THREE.BufferAttribute(data, 4));
+  }
+  return geometry;
+}
+
+function batched(group, mat, sets, { shadow = false, swap }) {
+  const builder = new BatchBuilder(mat, { name: sets[0].name, castShadow: shadow });
+  const lighter = []; // [shape, what makes its cheaper one]
+  const Y = new THREE.Vector3(0, 1, 0),
+    q = new THREE.Quaternion(),
+    position = new THREE.Vector3(),
+    scale = new THREE.Vector3();
+  for (const { shape: own, items, far } of sets) {
+    const facades = new Map();
+    const shape = ({ facade }) => {
+      if (!facades.has(facade)) {
+        const geometry = facade === undefined ? own : facadeBox(own, facade);
+        facades.set(facade, geometry);
+        if (far) lighter.push([geometry, far]);
+      }
+      return facades.get(facade);
+    };
+    for (const it of items)
+      builder.add(
+        shape(it),
+        new THREE.Matrix4().compose(
+          position.set(it.x, it.z || 0, -it.y),
+          q.setFromAxisAngle(Y, it.rot || 0),
+          scale.set(it.sx, it.sy, it.sz),
+        ),
+        it.color === undefined ? null : new THREE.Color(it.color),
+      );
+  }
+  const batch = builder.build();
+  if (!batch) return;
+  shareSites([batch]);
+  group.add(batch);
+  const { geometryIds } = batch.userData;
+  swap.swapBatch(
+    batch,
+    lighter.map(([geometry, far]) => [geometryIds.get(geometry), () => joinable(batch.geometry, far(geometry))]),
+  );
+}
+
 function instanced(group, geo, mat, items, { shadow = false, name = "", swap = null, far = null } = {}) {
   // chunked so the camera can skip what is behind it
   if (!items.length) return;
@@ -318,7 +383,7 @@ function instanced(group, geo, mat, items, { shadow = false, name = "", swap = n
     const facades = list[0].facade !== undefined;
     const mesh = new SceneryCell(facades ? geo.clone() : geo, mat, list.length);
     if (facades) {
-      for (const [k, name] of ["facadeA", "facadeB", "facadeC"].entries()) {
+      for (const [k, name] of FACADE_ATTRIBUTES.entries()) {
         const data = new Float32Array(list.length * 4);
         list.forEach((it, i) => data.set(FACADES[it.facade].slice(k * 4, k * 4 + 4), i * 4));
         mesh.geometry.setAttribute(name, new THREE.InstancedBufferAttribute(data, 4));
@@ -630,26 +695,28 @@ export function buildSurroundings(map) {
     ...blocks.map((it) => ({ ...it, facade: "apartment" })),
     ...towers.map((it) => ({ ...it, facade: "tower" })),
   ];
-  instanced(group, box, sceneryMaterial({ facade: true }), buildings, {
-    shadow: true,
-    name: "Surrounding buildings",
-    swap,
-    far: noUnderside,
-  });
-  instanced(group, prism, sceneryMaterial(), roofs, {
-    shadow: true,
-    name: "Surrounding roofs",
-    swap,
-    far: noUnderside,
-  });
-  const leaves = sceneryMaterial({ roughness: 0.9 });
-  instanced(group, blob, leaves, trees, { name: "Surrounding trees" });
+  scatter(
+    group,
+    sceneryMaterial({ facade: true }),
+    [{ shape: box, items: buildings, name: "Surrounding buildings", far: noUnderside }],
+    { shadow: true, swap },
+  );
+  scatter(
+    group,
+    sceneryMaterial(),
+    [{ shape: prism, items: roofs, name: "Surrounding roofs", far: noUnderside }],
+    { shadow: true, swap },
+  );
   let crown;
-  instanced(group, distant, leaves, remoteTrees, {
-    name: "Distant trees",
-    swap,
-    far: () => (crown ??= plainCrown()),
-  });
+  scatter(
+    group,
+    sceneryMaterial({ roughness: 0.9 }),
+    [
+      { shape: blob, items: trees, name: "Surrounding trees" },
+      { shape: distant, items: remoteTrees, name: "Distant trees", far: () => (crown ??= plainCrown()) },
+    ],
+    { swap },
+  );
   instanced(group, cone, sceneryMaterial({ roughness: 0.95 }), forest, { name: "Stanley Park forest" });
 
   const bay = vancouver ? anchoredShips(fromK) : { ships: 0, boxes: [], lights: [] };

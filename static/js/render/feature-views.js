@@ -280,8 +280,9 @@ const cameraAt = new Vector3();
 // (a parked car a feature draws itself gets a mesh each, in mountActorViews)
 const batchedCars = (world) => world.parked.list.filter((car) => !hasIndividualMesh(car));
 
-// The parked cars mountActorViews takes ready made, in steps (slices.js).
-export const parkedActorSteps = (world) => parkedCarSteps(batchedCars(world));
+// The parked cars mountActorViews takes ready made, in steps (slices.js), and with them any that are only
+// scenery (the cars in the lots of yards.js).
+export const parkedActorSteps = (world, scenery = []) => parkedCarSteps(batchedCars(world).concat(scenery));
 
 export function mountActorViews(view, world, fleet, batch = null) {
   const batched = batchedCars(world);

@@ -391,6 +391,43 @@ paths, buildings and water (`parkGrounds`). Ponds have patches of reeds and catt
 (`reedBeds`) and ducks paddling on them, and by day gulls wheel over the coastal cities (`birds.js`).
 Everything here is render-only.
 
+### Yards and parking lots
+
+Between the sidewalk and the buildings, `static/js/render/yards.js` draws planted beds, clipped
+hedges, fences, low walls, gravel and paved yards, vegetable beds, planted strips along the curb and
+parking lots. `yard-plan.js` decides what goes where, `yard-kit.js` makes the shapes and
+`yard-styles.js` says what suits each city. For example, Halifax has coloured pickets, Calgary has
+gravel and boulders, and Montréal has iron rails and red and white flowers. A map a player built gets
+a plain mix. Compare [each neighbourhood before and after](../validation/livelier-streets-2026-12-19/README.md).
+
+**Surveyed or made up.** Building outlines, streets, sidewalks, driveways and parks come from the
+map pack. The yards, fences and lots are invented to fit the space left over. A yard is as wide
+as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
+porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
+an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+
+**Agent rules**
+
+- The simulation never sees any of this. It is drawn from the map pack and the buildings' outlines,
+  and placed by hashes of the positions, so a street is the same on every load and no simulation
+  stream is touched.
+- Nothing stands on a road, sidewalk, crossing, curb ramp, driveway, garden walk, building, trunk or
+  post. Only tubs and benches stand on the paving before a shop.
+- Nothing is over 1 m tall. Plants between the curb and the sidewalk stay under 0.45 m. Near
+  corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
+- From a driver's eye (1.2 m) nothing may cover the chest of a child (0.7 m) on a sidewalk the simulation treats
+  as visible. The planner removes a piece that would.
+- The cars in a lot are scenery. They are parked inside it, clear of its entrance and its edges, and
+  never move.
+- `scripts/test_yard_plan.mjs` measures all of this again on the 12 bundled maps, without the
+  planner's own grid. Run it after changing sidewalks, driveways, signs, furniture or buildings.
+
+**Cost.** With `WEBGL_multi_draw`, a map's yards are two batches, one for the ground and one for
+everything on it, plus a draw for the nearest shadow map. Pieces get plainer at 25 and 72 m and stop at 200 m.
+Low draws them 0.42 times as far out. The distant city is now batched too, which saves more draws than
+the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
+behind it, and the lots have no cars. The plan is built in slices while the street loads.
+
 ### Harbour edges
 
 The coast layer (`map.coast`, `jev/osm/coast.py`) adds the sea outside Vancouver and dresses the
