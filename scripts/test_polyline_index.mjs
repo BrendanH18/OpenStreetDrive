@@ -2,7 +2,7 @@
 // (map/mapdata.js), a PolylineIndex (map/polyline-index.js), and the parked cars measured once along a
 // driver's path (sim/parked-beside.js). Seeded traffic depends on every bit of them.
 import assert from "./safe_assert.mjs";
-import { cumulative, headingAt, projectPoint } from "../static/js/map/mapdata.js";
+import { cumulative, headingAt, pointAt, projectPoint } from "../static/js/map/mapdata.js";
 import { PolylineIndex, polylineIndex } from "../static/js/map/polyline-index.js";
 import { parkedBeside } from "../static/js/sim/parked-beside.js";
 
@@ -81,7 +81,17 @@ function line(k) {
   return { pts, grid };
 }
 
-const differ = { projectPoint: 0, hinted: 0, index: 0, seeded: 0, indexHinted: 0, window: 0, heading: 0 };
+const differ = {
+  projectPoint: 0,
+  hinted: 0,
+  index: 0,
+  seeded: 0,
+  indexHinted: 0,
+  window: 0,
+  heading: 0,
+  within: 0,
+  offset: 0,
+};
 let projections = 0;
 for (let k = 0; k < 6000; k++) {
   const { pts, grid } = line(k);
@@ -119,14 +129,28 @@ for (let k = 0; k < 6000; k++) {
       last = index.segmentAt(to + 1e-6, first) + 1;
     index.find(p[0], p[1], first, last);
     if (whole.s > from && whole.s <= to && !same(index.found(), whole)) differ.window++;
+    // Within a distance: what is nearer is found as ever, and nothing is reported that is surely further away.
+    const reach = whole.distance * (0.5 + random());
+    index.findWithin(p[0], p[1], reach * reach);
+    if (index.at >= 0 ? !same(index.found(), whole) : whole.distance < reach) differ.within++;
     for (const s of [from, 0, cum.at(-1), cum[Math.floor(random() * count)], -1]) {
       const at = Math.max(0, Math.min(s, cum.at(-1)));
       const segment = index.segmentAt(at, Math.floor(random() * index.segments));
       if (!Object.is(index.headings[segment], headingAt(pts, cum, s))) differ.heading++;
+      // (so many metres to the right of there)
+      const right = random() * 8 - 4,
+        out = [NaN, NaN, NaN, NaN],
+        h = headingAt(pts, cum, s),
+        [x, y] = pointAt(pts, cum, s);
+      index.offsetPoint(s, right, out, 2, Math.floor(random() * index.segments));
+      if (out[2] !== x + Math.sin(h) * right || out[3] !== y - Math.cos(h) * right) differ.offset++;
     }
   }
 }
-assert.deepEqual(differ, { projectPoint: 0, hinted: 0, index: 0, seeded: 0, indexHinted: 0, window: 0, heading: 0 });
+assert.deepEqual(
+  Object.entries(differ).filter(([, count]) => count),
+  [],
+);
 console.log(
   `✓ ${projections} projections onto 6000 lines: projectPoint and a PolylineIndex give the plain search's answers`,
 );

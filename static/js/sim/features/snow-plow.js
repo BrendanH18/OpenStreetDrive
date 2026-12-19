@@ -1,6 +1,7 @@
 import { r1, rng } from "../../common.js";
 import { pointAt, headingAt, projectPoint } from "../../map/mapdata.js";
-import { Vehicle, SNOW_PLOW } from "../vehicle.js";
+import { TrafficVehicle } from "../traffic-vehicle.js";
+import { SNOW_PLOW } from "../vehicle.js";
 import { StopMemory } from "../signals.js";
 import { cornerWait } from "../corner-sweep.js";
 import { current as weather } from "../weather.js";
@@ -113,7 +114,7 @@ class Plows {
   // edges it takes next, before it picks its own turns).
   addPlow(lane, s, v = 0, planned = []) {
     const p = pointAt(lane.pts, lane.cum, s),
-      plow = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, SNOW_PLOW);
+      plow = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, SNOW_PLOW);
     Object.assign(plow, {
       id: `plow_${++this.plowCount}`,
       kind: SNOW_PLOW.kind,

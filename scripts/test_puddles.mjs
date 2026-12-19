@@ -604,7 +604,7 @@ await test("off: nothing placed, drawn, computed or reported, and the world step
   assert.equal(sig(a), sig(b));
   assert.equal(sig(a), sig(c));
   assert.equal(
-    a.fleet.vehicles.some((n) => "pdShift" in n),
+    a.fleet.vehicles.some((n) => n.pdShift !== undefined),
     false,
   );
   assert.equal(c.world.puddles.list.length > 0, true);

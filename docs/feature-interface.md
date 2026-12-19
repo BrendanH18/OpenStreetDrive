@@ -216,14 +216,14 @@ fails when it is out of date and rewrites it with `--write`.
 
 <!-- hook-table:start -->
 
-41 features; registry fingerprint `5956630ce6a57cce`; 0 declared slots have no feature (`idleSlots()`).
+41 features; registry fingerprint `c35bbe3132dfba57`; 0 declared slots have no feature (`idleSlots()`).
 
 | Hook | Slot | Features, in run order |
 |---|---|---|
 | `routeOptions` | `end` | restrictions, roadClosures |
 | `requestReroute` | `beforeOffRoute` | restrictions |
 | `requestReroute` | `afterOffRoute` | roadClosures |
-| `checkpointShare` | `end` | potholes, ice, snowbanks, puddles |
+| `checkpointShare` | `end` | potholes, ice, snowbanks, puddles, roadside |
 | `rulesStop` | `beforeSignal` | restrictions, roadClosures |
 | `rulesStop` | `end` | guards, pxo, contraflow, redRunners, driveways, geese, officers, snowbanks, parkers, vans, workZones, closures |
 | `notice` (data) | `first` | emergency, buses |
@@ -725,7 +725,7 @@ feature has at that stage.
 | `trains` | 2 | 5 |  | 4 | 6 | 2 | 3 |  | 1 |  | 3 |  |
 | `collection` | 1 | 1 |  |  | 1 |  | 3 |  | 2 | 1 | 1 |  |
 | `vans` | 2 | 7 |  | 4 | 6 | 3 | 5 |  | 1 | 1 | 5 |  |
-| `roadside` | 2 | 5 |  | 2 | 6 | 1 | 1 |  |  | 1 | 4 |  |
+| `roadside` | 3 | 5 |  | 2 | 6 | 1 | 1 |  |  | 1 | 4 |  |
 | `followingDistance` |  | 2 |  | 1 | 3 |  | 2 |  |  | 1 | 2 |  |
 | `redTurnSigns` |  |  | 2 |  | 2 |  |  | 1 |  |  |  |  |
 | `scrambles` | 1 |  | 2 |  | 4 |  |  |  | 1 | 1 | 2 |  |

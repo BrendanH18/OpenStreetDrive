@@ -239,7 +239,7 @@ await test("off: nothing placed, drawn, computed or reported, and the world step
     JSON.stringify(b.fleet.vehicles.map((n) => [n.id, n.x, n.y, n.v])),
   );
   assert.equal(
-    a.fleet.vehicles.some((n) => "phShift" in n),
+    a.fleet.vehicles.some((n) => n.phShift !== undefined),
     false,
   );
 });

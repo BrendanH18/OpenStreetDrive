@@ -608,7 +608,9 @@ export class Crowd {
   threat(ped, ux, uy) {
     // (`standing`: the vehicle standing in the way, when that is what it waits for)
     this.standing = null;
-    for (const o of [this.world.ego, ...this.world.npcs]) {
+    const { ego, npcs } = this.world;
+    for (let i = -1; i < npcs.length; i++) {
+      const o = i < 0 ? ego : npcs[i];
       // A stopped car has no arrival time, but still occupies the crosswalk. Wait short of its
       // body; someone already caught beside/in it can continue out instead of being trapped.
       // A boarding rider deliberately enters their own streetcar through its open door.
@@ -706,7 +708,9 @@ export class Crowd {
     if (!crossingPoint(cross?.from) || !crossingPoint(cross?.to)) return false;
     const mid = [(cross.from[0] + cross.to[0]) / 2, (cross.from[1] + cross.to[1]) / 2];
     const half = dist(cross.from, cross.to) / 2;
-    for (const o of [this.world.ego, ...this.world.npcs]) {
+    const { ego, npcs } = this.world;
+    for (let i = -1; i < npcs.length; i++) {
+      const o = i < 0 ? ego : npcs[i];
       const dx = mid[0] - o.x,
         dy = mid[1] - o.y;
       if (Math.abs(dx) > 80 || Math.abs(dy) > 80) continue;
@@ -729,7 +733,9 @@ export class Crowd {
     if (!crossingPoint(cross?.from) || !crossingPoint(cross?.to) || !(gap >= 0) || !(range >= 0)) return false;
     const mid = [(cross.from[0] + cross.to[0]) / 2, (cross.from[1] + cross.to[1]) / 2];
     const half = dist(cross.from, cross.to) / 2 + 2;
-    for (const o of [this.world.ego, ...this.world.npcs]) {
+    const { ego, npcs } = this.world;
+    for (let i = -1; i < npcs.length; i++) {
+      const o = i < 0 ? ego : npcs[i];
       if (Math.abs(o.v) < 0.5) continue;
       const dx = mid[0] - o.x,
         dy = mid[1] - o.y;

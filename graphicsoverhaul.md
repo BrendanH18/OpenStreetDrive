@@ -295,6 +295,8 @@ in the browser and exports each viewer's answers for tabulation.
   High, then ten minutes on the judged setting. Keep this open until a result from each is linked.
   Since those runs, the [loading, shader and frame-spike fixes](docs/validation/steady-frames-2026-12-14/README.md)
   have landed, so repeat the cold start as well. Exports now record the work in each slow frame.
+  [Garbage collections are shorter](docs/validation/less-garbage-2026-12-19/README.md) too, which only the
+  ten-minute drive can show.
 - [ ] **Calibrate quality.** Start with 60 fps desktop High and 30 fps mobile Low as goals,
   with p95 frame intervals at or below 20 ms and 35 ms respectively. Tune Low's distant
   geometry and shadows first. Protect road-user visibility and explicit quality choices.

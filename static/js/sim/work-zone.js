@@ -33,7 +33,8 @@ import { reserveSlot } from "./parking.js";
 // section (WorkZones; `?workzones=0` takes them off). Zones go only on straight blocks without a
 // marked crosswalk, a bus or streetcar route, or a level crossing, clear of the junctions at each end.
 
-import { Vehicle, CAR } from "./vehicle.js";
+import { ParkedVehicle } from "./traffic-vehicle.js";
+import { CAR } from "./vehicle.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
 import { railIndex } from "./rail.js";
@@ -318,7 +319,7 @@ export class WorkZones {
       mass: 0,
     };
     const [x, y] = at(e, r, (lo + hi) / 2);
-    const closure = new Vehicle(x, y, h, 0, spec);
+    const closure = new ParkedVehicle(x, y, h, 0, spec);
     const id = `workzone_${n}`;
     Object.assign(closure, { id, kind: "work_zone", workzone: true, stay: true, edge: closed, curb: "right" });
     const [cx, cy] = at(e, (r + f) / 2, 0);

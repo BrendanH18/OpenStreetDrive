@@ -13,7 +13,8 @@ const BOX_SLACK_M = 1e-6;
 
 // A point whose squared distance is over the nearest so far's times this is further away, whatever the
 // rounding of the squares and of Math.hypot (a few parts in 2^52): only the others need Math.hypot, whose
-// value decides. (The term added covers distances so small that their squares vanish.)
+// value decides. (The term added covers distances so small that their squares vanish.) Math.hypot is worth
+// leaving out: it is slow, and leaves an array behind each time.
 export const SURELY_FURTHER = 1 + 1e-9;
 export const SQUARE_FLOOR = 1e-300;
 
@@ -54,23 +55,31 @@ export class PolylineIndex {
     for (let i = 0; i < segments; i++)
       this.headings[i] = Math.atan2(this.y[i + 1] - this.y[i], this.x[i + 1] - this.x[i]);
 
-    // What `find` found last: the segment (-1: none), how far along it from 0 to 1, how far away it is, and
-    // where that is along the line and to its right.
+    // The point being looked for, and the squared distance beyond which a segment is surely further from it
+    // than the nearest so far.
+    this.px = this.py = this.limit = NaN;
+    // What `find` found last: the segment (-1: none), how far along it from 0 to 1, the way from there to the
+    // point and its square, and where that is along the line and to its right.
     this.at = -1;
-    this.along = 0;
-    this.distance = 0;
-    this.s = 0;
-    this.lateral = 0;
+    this.along = this.ex = this.ey = this.square = NaN;
+    this.s = this.lateral = NaN;
     // For the line's owner: the segment it was on last, and what it has worked out along the line.
     this.own = 0;
     this.beside = null;
   }
 
+  // How far away what was found is.
+  get distance() {
+    return Math.hypot(this.ex, this.ey);
+  }
+
   // Find the segment nearest to (px, py) among those from `from` up to `to`, the first of any as near.
   // `seed`, a segment there that is probably near, only saves time.
   find(px, py, from = 0, to = this.segments, seed = -1) {
+    this.px = px;
+    this.py = py;
     this.at = -1;
-    let limit = Infinity;
+    this.limit = Infinity;
     if (seed >= from && seed < to) {
       const { x, y } = this,
         ax = x[seed],
@@ -81,10 +90,21 @@ export class PolylineIndex {
       const t = seg2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / seg2));
       const ex = px - (ax + dx * t),
         ey = py - (ay + dy * t);
-      limit = (ex * ex + ey * ey) * SURELY_FURTHER + SQUARE_FLOOR;
+      this.limit = (ex * ex + ey * ey) * SURELY_FURTHER + SQUARE_FLOOR;
     }
-    this.search(px, py, from, to, limit);
-    this.place(px, py);
+    this.search(from, to);
+    this.place();
+  }
+
+  // Find the segment nearest to (px, py) of them all, or none when every one is surely further away than the
+  // squared distance `limit` allows (the `limit` another line's index was left with, say).
+  findWithin(px, py, limit) {
+    this.px = px;
+    this.py = py;
+    this.at = -1;
+    this.limit = limit;
+    this.search(0, this.segments);
+    this.place();
   }
 
   // projectPoint with a hint: the segments around `hint` first, and all of them if the nearest of those is
@@ -94,18 +114,20 @@ export class PolylineIndex {
     if (!Number.isInteger(hint) || hint < 0 || hint >= last) return this.find(px, py);
     const lo = Math.max(0, hint - 5),
       hi = Math.min(last, hint + 25);
+    this.px = px;
+    this.py = py;
     this.at = -1;
-    const limit = this.search(px, py, lo, hi, Infinity);
+    this.limit = Infinity;
+    this.search(lo, hi);
     const atEdge = (this.at === lo && lo > 0) || (this.at === hi - 1 && hi < last);
-    if (!(this.distance < 6) || atEdge) this.search(px, py, 0, last, limit);
-    this.place(px, py);
+    if (!(this.distance < 6) || atEdge) this.search(0, last);
+    this.place();
   }
 
-  // Look for a segment nearer to (px, py) than the one found so far. Returns the limit on the squared
-  // distance of a nearer one still.
-  search(px, py, from, to, limit) {
-    const { x, y, boxes } = this;
-    let { at, along, distance } = this;
+  // Look for a segment nearer than the one found so far, and within `limit`.
+  search(from, to) {
+    const { x, y, boxes, px, py } = this;
+    let { at, along, ex: nearX, ey: nearY, square: least, limit } = this;
     for (let i = from; i < to; ) {
       const b = (i / BLOCK) | 0,
         end = Math.min(to, (b + 1) * BLOCK);
@@ -128,12 +150,15 @@ export class PolylineIndex {
           ey = py - (ay + dy * t),
           square = ex * ex + ey * ey;
         if (!(square > limit)) {
-          const d = Math.hypot(ex, ey);
-          if (at < 0 || d < distance) {
+          const further = square * SURELY_FURTHER + SQUARE_FLOOR;
+          // (surely nearer, or nearer by what Math.hypot makes of the two)
+          if (at < 0 || further < least || Math.hypot(ex, ey) < Math.hypot(nearX, nearY)) {
             at = i;
             along = t;
-            distance = d;
-            limit = square * SURELY_FURTHER + SQUARE_FLOOR;
+            nearX = ex;
+            nearY = ey;
+            least = square;
+            limit = further;
           }
         }
         ax = nx;
@@ -142,13 +167,15 @@ export class PolylineIndex {
     }
     this.at = at;
     this.along = along;
-    this.distance = distance;
-    return limit;
+    this.ex = nearX;
+    this.ey = nearY;
+    this.square = least;
+    this.limit = limit;
   }
 
-  // Where the point of the segment found is along the line, and (px, py) to the right of it.
-  place(px, py) {
-    const { x, y, at, along } = this;
+  // Where the point of the segment found is along the line, and the point looked for to the right of it.
+  place() {
+    const { x, y, at, along, px, py } = this;
     if (at < 0) {
       this.s = this.lateral = NaN;
       return;
@@ -173,6 +200,30 @@ export class PolylineIndex {
       point: [x[at] + (x[at + 1] - x[at]) * along, y[at] + (y[at + 1] - y[at]) * along],
       heading: this.headings[at],
     };
+  }
+
+  // The point `d` metres to the right of the line at arc length `s`, put into `out` at `k` and `k + 1`: what
+  // pointAt and headingAt make of it, without an array for each. Returns the segment it is on, from which to look
+  // for one further along.
+  offsetPoint(s, d, out, k, from = 0) {
+    const { x, y, cum, segments } = this,
+      total = cum[segments];
+    const at = this.segmentAt(Math.max(0, Math.min(s, total)), from),
+      h = this.headings[at];
+    let px = x[0],
+      py = y[0];
+    if (s >= total) {
+      px = x[segments];
+      py = y[segments];
+    } else if (s > 0) {
+      const length = cum[at + 1] - cum[at],
+        t = length > 0 ? (s - cum[at]) / length : 0;
+      px = x[at] + (x[at + 1] - x[at]) * t;
+      py = y[at] + (y[at + 1] - y[at]) * t;
+    }
+    out[k] = px + Math.sin(h) * d;
+    out[k + 1] = py - Math.cos(h) * d;
+    return at;
   }
 
   // The segment that pointAt and headingAt take for arc length s, looked for onward from segment `from`

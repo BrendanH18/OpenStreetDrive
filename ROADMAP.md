@@ -71,8 +71,12 @@ Software rendering cannot establish a hardware frame rate.
 The [follow-up to those runs](docs/validation/steady-frames-2026-12-14/README.md) halves module
 loading over a slow link, compiles shaders before the drive and cuts the work of drawing traffic.
 Each slow frame in a Drive timing export now lists what it did, so the next Safari and phone runs can
-say why a frame stalled. Most of the longest stalls left in Chromium are garbage collections, and most of
-that garbage comes from the simulation and the replay recorder. Look there next if the device runs agree.
+say why a frame stalled. Most of the longest stalls left in Chromium were garbage collections, and most of
+that garbage came from the simulation and the replay recorder.
+[Both now leave less](docs/validation/less-garbage-2026-12-19/README.md): 1.2 MB a step instead of 2.7 MB, and
+74 MB for a full rewind recording instead of 1.1 GB. In headless Chromium the longest full collection in ten
+minutes fell from 216–292 ms to 16–62 ms, though they come almost as often. The device check's ten minutes
+show whether Safari and a phone agree.
 
 Multi-draw batches now send [an entry per shape, not per instance](docs/render-performance.md#draws-behind-a-multi-draw-2026-12-16):
 at most 659 draws for the graphics driver in a dry Kitsilano frame, down from 9,146. One-minute

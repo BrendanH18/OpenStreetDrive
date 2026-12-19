@@ -373,6 +373,22 @@ export function wrapHeading(angle) {
   return angle;
 }
 
+// The vehicle being stepped: its motion (as a Vehicle's fields), the road's grip under it and the substep's
+// length and wheel angle. A step is worked out here and then put into the vehicle. Vehicles have many shapes,
+// each feature adding fields of its own, and V8 makes an object of every number it reads from or writes to a
+// field of an object whose shape it cannot foresee: a step has hundreds of those, and this has one shape.
+class Motion {
+  constructor() {
+    this.spec = null;
+    this.x = this.y = this.psi = this.v = NaN;
+    this.delta = this.a = this.vy = this.r = NaN;
+    this.ax = this.latAccel = this.slipping = NaN;
+    this.mu = this.muFront = this.muRear = NaN;
+    this.h = this.cosDelta = this.sinDelta = NaN;
+  }
+}
+const motion = new Motion();
+
 export class Vehicle {
   constructor(x = 0, y = 0, psi = 0, v = 0, spec = CAR) {
     this.spec = spec;
@@ -410,40 +426,57 @@ export class Vehicle {
     const { steer = 0, accel = 0, reverse = false } = command;
     if (!Number.isFinite(steer) || !Number.isFinite(accel)) throw new RangeError("Non-finite vehicle command");
     if (typeof reverse !== "boolean") throw new TypeError("Vehicle reverse command must be a boolean");
-    if (!Number.isFinite(this.x) || !Number.isFinite(this.y) || !Number.isFinite(this.psi) || !Number.isFinite(this.v))
+    const m = motion;
+    m.spec = this.spec;
+    m.x = this.x;
+    m.y = this.y;
+    m.psi = this.psi;
+    m.v = this.v;
+    m.delta = this.delta;
+    m.a = this.a;
+    m.vy = this.vy;
+    m.r = this.r;
+    m.ax = this.ax;
+    m.latAccel = this.latAccel;
+    m.slipping = this.slipping;
+    if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || !Number.isFinite(m.psi) || !Number.isFinite(m.v))
       throw new RangeError("Invalid vehicle pose");
-    if (!Number.isFinite(this.delta) || !Number.isFinite(this.a))
-      throw new RangeError("Invalid vehicle actuator state");
-    if (!Number.isFinite(this.vy) || !Number.isFinite(this.r)) throw new RangeError("Invalid vehicle lateral motion");
-    if (!Number.isFinite(this.ax) || !Number.isFinite(this.latAccel))
+    if (!Number.isFinite(m.delta) || !Number.isFinite(m.a)) throw new RangeError("Invalid vehicle actuator state");
+    if (!Number.isFinite(m.vy) || !Number.isFinite(m.r)) throw new RangeError("Invalid vehicle lateral motion");
+    if (!Number.isFinite(m.ax) || !Number.isFinite(m.latAccel))
       throw new RangeError("Invalid vehicle load-transfer acceleration");
-    const mu = roadGrip();
+    m.mu = roadGrip();
     if (ROAD.gripAt != null && typeof ROAD.gripAt !== "function")
       throw new TypeError("ROAD.gripAt must be a function or null");
-    if (!validatedSpecs.has(this.spec)) validateMotionSpec(this.spec);
+    if (!validatedSpecs.has(m.spec)) validateMotionSpec(m.spec);
 
-    const { x, y, psi, v, delta, a, vy, r, ax, latAccel, slipping } = this;
-    try {
-      integrate(this, dt, steer, accel, reverse, mu);
-      if (
-        !Number.isFinite(this.x) ||
-        !Number.isFinite(this.y) ||
-        !Number.isFinite(this.psi) ||
-        !Number.isFinite(this.v) ||
-        !Number.isFinite(this.delta) ||
-        !Number.isFinite(this.a) ||
-        !Number.isFinite(this.vy) ||
-        !Number.isFinite(this.r) ||
-        !Number.isFinite(this.ax) ||
-        !Number.isFinite(this.latAccel) ||
-        !Number.isFinite(this.slipping)
-      )
-        throw new RangeError("Vehicle integration produced non-finite state");
-    } catch (error) {
-      // This also handles errors raised by a surface hook partway through a dynamic tick.
-      Object.assign(this, { x, y, psi, v, delta, a, vy, r, ax, latAccel, slipping });
-      throw error;
-    }
+    // (an error here, a surface hook's say, leaves the vehicle as it was)
+    integrate(m, dt, steer, accel, reverse);
+    if (
+      !Number.isFinite(m.x) ||
+      !Number.isFinite(m.y) ||
+      !Number.isFinite(m.psi) ||
+      !Number.isFinite(m.v) ||
+      !Number.isFinite(m.delta) ||
+      !Number.isFinite(m.a) ||
+      !Number.isFinite(m.vy) ||
+      !Number.isFinite(m.r) ||
+      !Number.isFinite(m.ax) ||
+      !Number.isFinite(m.latAccel) ||
+      !Number.isFinite(m.slipping)
+    )
+      throw new RangeError("Vehicle integration produced non-finite state");
+    this.x = m.x;
+    this.y = m.y;
+    this.psi = m.psi;
+    this.v = m.v;
+    this.delta = m.delta;
+    this.a = m.a;
+    this.vy = m.vy;
+    this.r = m.r;
+    this.ax = m.ax;
+    this.latAccel = m.latAccel;
+    this.slipping = m.slipping;
   }
 
   // Sideslip angle of the body at the CG (rad): how far the car is moving sideways to its heading.
@@ -504,9 +537,8 @@ export class Vehicle {
   }
 }
 
-// Restored replay objects keep the Vehicle prototype and ordinary motion fields. Module helpers
-// let those objects and new instances use the same integration and projection paths.
-function integrate(vehicle, dt, steer, accel, reverse, mu) {
+// (`vehicle` here and in the two models below is a Motion)
+function integrate(vehicle, dt, steer, accel, reverse) {
   const P = vehicle.spec;
   const target = Math.max(-P.maxSteer, Math.min(P.maxSteer, steer));
   const maxDelta = P.steerRate * dt;
@@ -521,13 +553,13 @@ function integrate(vehicle, dt, steer, accel, reverse, mu) {
   vehicle.a += Math.max(-P.jerkMax * dt, Math.min(P.jerkMax * dt, da));
 
   const v0 = vehicle.v;
-  if (Math.abs(vehicle.v) < KINEMATIC_BELOW || !P.mass) kinematic(vehicle, dt, mu);
+  if (Math.abs(vehicle.v) < KINEMATIC_BELOW || !P.mass) kinematic(vehicle, dt);
   else {
     const n = Math.max(1, Math.ceil(dt / SUBSTEP - 1e-9));
-    const h = dt / n,
-      cd = Math.cos(vehicle.delta),
-      sd = Math.sin(vehicle.delta);
-    for (let i = 0; i < n; i++) dynamic(vehicle, h, mu, cd, sd);
+    vehicle.h = dt / n;
+    vehicle.cosDelta = Math.cos(vehicle.delta);
+    vehicle.sinDelta = Math.sin(vehicle.delta);
+    for (let i = 0; i < n; i++) dynamic(vehicle);
   }
   if (!Number.isFinite(vehicle.v)) throw new RangeError("Vehicle integration produced non-finite speed");
   // braking never reverses the car on its own; reversing is an explicit choice
@@ -544,10 +576,11 @@ function integrate(vehicle, dt, steer, accel, reverse, mu) {
 }
 
 // Walking pace: the car goes where its wheels point, limited by the friction circle.
-function kinematic(vehicle, dt, mu) {
+function kinematic(vehicle, dt) {
   const P = vehicle.spec;
   // (where grip varies, the slipperier axle's: ROAD.gripAt)
-  const grip = (ROAD.gripAt ? Math.min(...axleGrip(vehicle, mu)) : mu) * G;
+  axleGrip(vehicle);
+  const grip = Math.min(vehicle.muFront, vehicle.muRear) * G;
   const a = Math.max(-grip, Math.min(grip, vehicle.a));
   let curvature = Math.tan(vehicle.delta) / P.wheelbase;
   const latMax = Math.sqrt(Math.max(0, grip * grip - a * a));
@@ -564,9 +597,9 @@ function kinematic(vehicle, dt, mu) {
   vehicle.v += a * dt;
 }
 
-// (`cd`, `sd`: the cosine and sine of the wheel angle, which holds for the whole tick)
-function dynamic(vehicle, h, mu, cd, sd) {
-  const P = vehicle.spec;
+// (the wheel angle holds for the whole tick)
+function dynamic(vehicle) {
+  const { spec: P, h, cosDelta: cd, sinDelta: sd } = vehicle;
   const L = P.wheelbase,
     lf = P.cgToFront,
     lr = L - lf,
@@ -576,12 +609,9 @@ function dynamic(vehicle, h, mu, cd, sd) {
   const Fzr = Math.max(0, (m * (G * lf + vehicle.ax * P.cgHeight)) / L);
   // lateral transfer: the axle's grip falls because the outside tire is over its static load
   const dFz = (m * Math.abs(vehicle.latAccel) * P.cgHeight) / P.track;
-  // (where grip varies, each axle's own: ROAD.gripAt; elsewhere both are ROAD.mu, untouched)
-  let muFront = mu,
-    muRear = mu;
-  if (ROAD.gripAt) [muFront, muRear] = axleGrip(vehicle, mu);
-  const muF = axleMu(muFront, Fzf, dFz * P.rollFront, (m * G * lr) / L);
-  const muR = axleMu(muRear, Fzr, dFz * (1 - P.rollFront), (m * G * lf) / L);
+  axleGrip(vehicle);
+  const muF = axleMu(vehicle.muFront, Fzf, dFz * P.rollFront, (m * G * lr) / L);
+  const muR = axleMu(vehicle.muRear, Fzr, dFz * (1 - P.rollFront), (m * G * lf) / L);
   const vx = vehicle.v,
     vy = vehicle.vy,
     r = vehicle.r,
@@ -640,6 +670,21 @@ function pointAhead(vehicle, metres) {
   return [x, y];
 }
 
+// Whether the middle of a vehicle's body (Vehicle.center) is within `r` metres of (x, y).
+export function bodyWithin(vehicle, x, y, r) {
+  const { spec, psi } = vehicle,
+    metres = bodyLength(spec) / 2 - spec.rearOverhang;
+  if (!Number.isFinite(psi)) throw new RangeError("Invalid heading for vehicle body projection");
+  const dx = vehicle.x - x;
+  // (further off than that along either axis, however it stands: most are)
+  const far = r + Math.abs(metres) + 1e-6;
+  if (Math.abs(dx) > far) return false;
+  const cx = vehicle.x + Math.cos(psi) * metres,
+    cy = vehicle.y + Math.sin(psi) * metres;
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) throw new RangeError("Invalid projected vehicle position");
+  return (cx - x) ** 2 + (cy - y) ** 2 <= r * r;
+}
+
 function bodyLength(spec) {
   const length = spec?.length;
   if (!Number.isFinite(length) || length <= 0) throw new RangeError("Vehicle body length must be positive");
@@ -656,14 +701,21 @@ function halfWidth(spec) {
 
 const clampAbs = (x, lim) => Math.max(-lim, Math.min(lim, x));
 
-// The road's grip under a vehicle's front and rear axles, where it varies (ROAD.gripAt): [front, rear].
-function axleGrip(v, fallback) {
-  const at = ROAD.gripAt,
-    P = v.spec,
+// The road's grip under a vehicle's front and rear axles: each one's own where it varies (ROAD.gripAt), and
+// elsewhere ROAD.mu, untouched.
+function axleGrip(vehicle) {
+  const { mu } = vehicle,
+    at = ROAD.gripAt;
+  vehicle.muFront = mu;
+  vehicle.muRear = mu;
+  if (!at) return;
+  const P = vehicle.spec,
     wb = P.wheelbase;
-  const front = at(v.x + Math.cos(v.psi) * wb, v.y + Math.sin(v.psi) * wb, P),
-    rear = at(v.x, v.y, P);
-  return [validGrip(front, fallback), validGrip(rear, fallback)];
+  vehicle.muFront = validGrip(
+    at(vehicle.x + Math.cos(vehicle.psi) * wb, vehicle.y + Math.sin(vehicle.psi) * wb, P),
+    mu,
+  );
+  vehicle.muRear = validGrip(at(vehicle.x, vehicle.y, P), mu);
 }
 
 const validGrip = (mu, fallback) => (Number.isFinite(mu) && mu >= 0 ? mu : fallback);
@@ -688,9 +740,9 @@ function axleMu(mu, Fz, dFz, Fz0) {
   const half = Fz / 2,
     nominal = Fz0 / 2;
   const t = Math.min(dFz, half);
-  const tireMu = (load) => mu * Math.max(0.5, 1 - LOAD_SENSITIVITY * (load / nominal - 1));
-  return ((half + t) * tireMu(half + t) + (half - t) * tireMu(half - t)) / Fz;
+  return ((half + t) * tireMu(mu, half + t, nominal) + (half - t) * tireMu(mu, half - t, nominal)) / Fz;
 }
+const tireMu = (mu, load, nominal) => mu * Math.max(0.5, 1 - LOAD_SENSITIVITY * (load / nominal - 1));
 
 // Fiala brush tire: lateral force (N) for slip angle alpha (`t`: its tangent), cornering stiffness C
 // (N/rad), and the grip available for cornering Fmax (N). Opposes the slip.

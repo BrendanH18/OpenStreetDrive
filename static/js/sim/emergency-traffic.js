@@ -4,7 +4,8 @@
 
 import { rng } from "../common.js";
 import { headingAt, pointAt, projectPoint } from "../map/mapdata.js";
-import { CAR, Vehicle, comfort } from "./vehicle.js";
+import { TrafficVehicle } from "./traffic-vehicle.js";
+import { CAR, comfort } from "./vehicle.js";
 import { purePursuit } from "./controller.js";
 import { StopMemory, approachPhase, movementSignal } from "./signals.js";
 import { obbOverlap } from "./collision.js";
@@ -124,7 +125,7 @@ export class EmergencyTraffic {
         y = p[1] - Math.cos(psi) * side;
       // (not on top of anything)
       if ([ego, ...fleet.vehicles].some((o) => Math.hypot(o.x - x, o.y - y) < spec.length + 2)) continue;
-      const v = new Vehicle(x, y, psi, Math.min(10, lane.edgeRef.limit), spec);
+      const v = new TrafficVehicle(x, y, psi, Math.min(10, lane.edgeRef.limit), spec);
       Object.assign(v, {
         id: `${k}_${++this.dispatched}`,
         kind: k,

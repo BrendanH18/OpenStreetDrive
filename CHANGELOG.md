@@ -6,6 +6,8 @@
   **Start** and leave it for 13 minutes. It drives the same streets on Low and High, then says whether the
   device met its frame-rate goal, with a result to share. Find it in **Settings → World**.
 - Phones and tablets start on [Low graphics](docs/reference/graphics.md). A setting you have picked stays.
+- [Shorter pauses on long drives](docs/validation/less-garbage-2026-12-19/README.md): the rewind recording keeps
+  about 15 times less memory and a simulation step takes about a third less time, with the same drives.
 - [Benchmark runs on every core, and a faster simulation step](docs/validation/speed-2026-12-17/README.md):
   `/bench` and `/arena` drive their offline suites on the machine's other cores. On 16 cores, twelve city
   routes take 40 s instead of 7 minutes and the arena's 120 attempts take 14 s instead of 95 s, with the
