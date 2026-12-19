@@ -13,6 +13,7 @@ import { LAYER, groundLayer } from "./scene.js";
 import { asphaltTexture } from "./textures.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
+import { NearGround } from "./far-detail.js";
 import { dipAt, wheelPoints } from "../sim/potholes.js";
 
 const POINTS = 18;
@@ -71,7 +72,9 @@ export function buildPotholes(world) {
     g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
     g.setIndex(I);
     g.computeVertexNormals();
-    group.add(groundLayer(new THREE.Mesh(g, material), order));
+    const drawn = groundLayer(new THREE.Mesh(g, material), order);
+    new NearGround(drawn, POINTS * 3);
+    group.add(drawn);
   };
   // (the rim: crumbled asphalt, lighter and rougher than the road; the weather wets and snows it as it
   // does the road)
@@ -150,9 +153,9 @@ export function potholeJolt(world, mesh, vehicle, dt, calmed = false) {
 export const view = {
   mount: {
     order: 7,
-    run({ scene, world }) {
+    run({ view, world }) {
       if (!world.potholes.enabled) return null;
-      scene.add(buildPotholes(world));
+      view.addScenery(buildPotholes(world));
       return true;
     },
   },

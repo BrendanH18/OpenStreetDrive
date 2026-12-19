@@ -269,7 +269,7 @@ On both rendering paths, a shadow camera can skip an entire block of distant sce
 when it sees only the gaps between buildings.
 
 `__jev.view.setDetailScale(2)` doubles every transition distance on either rendering
-path. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
+path, but Low's cheaper shapes stay beyond 40 m at any scale. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
 lists the controller count (`chunks`) and logical instances per level (`levels`). The
 four slots hold full detail, flat spokes, simplified shells and silhouettes. A tree
 uses only the first and last slots. Each object counts once before camera culling.
@@ -351,7 +351,7 @@ reduce DOM work while physics and pilot decisions keep their existing cadence.
 
 | Preset | Rendering |
 |---|---|
-| Low | Direct rendering at 1× pixel ratio, three 1024² shadow cascades, half the rain and snow, no post-processing or wet reflections |
+| Low | Direct rendering at 1× pixel ratio, three 1024² shadow cascades, half the rain and snow, no post-processing or wet reflections, [cheaper shapes in the distance](../render-performance.md#a-lighter-distance-on-low-2026-12-19) |
 | High | 1× pixel ratio, 4× MSAA, three 2048² shadow cascades, bloom, SMAA and quarter-size wet reflections |
 | Ultra | Up to 2× pixel ratio, 4× MSAA, three 2048² shadow cascades, more rain and snow, ambient occlusion from a half-size depth prepass and half-size wet reflections |
 

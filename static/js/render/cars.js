@@ -33,7 +33,7 @@ import { hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { createPersonMesh } from "./people.js";
 import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_H, PEDAL_Z, poseRider } from "./bike-rig.js";
-import { parkedShell } from "./parked-shell.js";
+import { parkedHull, parkedShell } from "./parked-shell.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
 import { multiDrawAvailable } from "./batching.js";
 import { atOnce } from "../slices.js";
@@ -245,7 +245,7 @@ const roofRows = (k) => Array.from({ length: k + 7 }, (_, i) => k + 4 + k / 2 + 
 
 // The lofted surfaces of a style: the lower body and the greenhouse, and where each panel is, so
 // trim placed on them sits on the metal or the glass. `k` is the corner detail of each section.
-function bodySurfaces(st, { driver = false, shell = false, far = false } = {}) {
+function bodySurfaces(st, { driver = false, shell = false, far = false, hull = false } = {}) {
   const step = 0.08,
     k = 4;
   const { name, xr, width: w } = st;
@@ -278,6 +278,7 @@ function bodySurfaces(st, { driver = false, shell = false, far = false } = {}) {
   const glassHalf = (x) => planHalfWidth(x, w * 0.43, gmin, gmax, 0.035, 0.3, 0.3);
   const glassRing = { rb: 0.012, rt: 0.11, tumble: utility ? 0.12 : 0.16, top: roof + 0.05, crown: 0.03, k };
   const header = clipAbove(glassPoly, roof).map((p) => p[0]);
+  if (hull) return parkedHull(st, { min, max, poly, half, glassPoly, glassHalf, glassRing });
   if (shell) return parkedShell(st, { min, max, poly, half, glassPoly, glassHalf, glassRing, roof, header }, far);
   const sectionAt = (x) => {
     const span = outlineSpan(poly, x);
@@ -1024,6 +1025,8 @@ export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null) {
     stop,
     exhaust: geo.exhaust,
     seat: geo.seat,
+    // (a car of the fleet's own make: the driven car and the garage's models are never far)
+    farShapes: model || id === "ego" ? null : () => farBody(style),
     rimRadius: st.tire * st.rimFraction,
     windshield: { base: st.glass[1], top: st.glass[2], width: w },
     hoodCamera: { x: st.glass[1][0] + 0.28, y: st.belt + 0.2 },
@@ -1289,6 +1292,30 @@ function parkedGeometry(style, far) {
   return geo;
 }
 
+// What a moving car's parts become past a lighter preset's range (traffic-cars.js setFarBody): the parked
+// cars' middle level, by the names createCarMesh gives the parts.
+const farBodies = new Map();
+function farBody(style) {
+  if (!farBodies.has(style)) {
+    const { paint: body, glass, trim, wheels } = parkedGeometry(style, false);
+    farBodies.set(style, { bodywork: body, windows: glass, "trim-and-interior": trim, wheels });
+  }
+  return farBodies.get(style);
+}
+
+// A parked car's cheapest shape, on a lighter preset (far-detail.js), with its four wheels in place.
+function parkedFar(style) {
+  const key = `parked-${style}-hull`;
+  if (geoCache.has(key)) return geoCache.get(key);
+  const { paint: body, glass, trim, rim } = bodySurfaces(STYLES[style], { hull: true });
+  const geo = { paint: merge(body), glass, trim, rim };
+  geo.shadow = mergeGeometries([geo.paint, geo.glass]);
+  geo.shadow.deleteAttribute("normal");
+  geo.shadow.deleteAttribute("uv");
+  geoCache.set(key, geo);
+  return geo;
+}
+
 const STYLE_NAMES = ["sedan", "sedan", "hatch", "suv", "suv", "sport", "wagon", "pickup"];
 
 function streetCarStyle(id, styleIndex) {
@@ -1333,6 +1360,7 @@ function parkedKit() {
         near: styleGeometry(name),
         shell: parkedGeometry(name, false),
         distant: parkedGeometry(name, true),
+        far: () => parkedFar(name),
         wheels: wheelGeometry(st.tire, name),
         tire: st.tire,
       };

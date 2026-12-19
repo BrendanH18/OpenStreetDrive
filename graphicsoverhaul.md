@@ -298,8 +298,9 @@ in the browser and exports each viewer's answers for tabulation.
   [Garbage collections are shorter](docs/validation/less-garbage-2026-12-19/README.md) too, which only the
   ten-minute drive can show.
 - [ ] **Calibrate quality.** Start with 60 fps desktop High and 30 fps mobile Low as goals,
-  with p95 frame intervals at or below 20 ms and 35 ms respectively. Tune Low's distant
-  geometry and shadows first. Protect road-user visibility and explicit quality choices.
+  with p95 frame intervals at or below 20 ms and 35 ms respectively. Protect road-user visibility and
+  explicit quality choices. Low's [distant geometry and shadows](docs/validation/low-detail-2026-12-19/README.md)
+  now cost about half as many triangles, with the first 40 m unchanged. No device has timed the difference yet.
   Phones and tablets with no saved choice start on Low (owner, 19 December 2026).
   Document any revised targets with measurements from the reference devices.
 - [x] **Exercise recovery and accessibility.** Rotate the phone, enlarge text, use touch,

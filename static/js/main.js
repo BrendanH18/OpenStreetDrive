@@ -277,7 +277,7 @@ export async function boot() {
   await pause();
   const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText }));
   // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.scene.add(batchStaticMeshes(roads.group));
+  view.addScenery(batchStaticMeshes(roads.group));
   await pause();
   // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
   const signs = mergeInstancedChunks(
@@ -289,19 +289,20 @@ export async function boot() {
     buildingSteps(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage }),
   );
   await pause();
-  view.scene.add(batchStaticMeshes(buildings));
+  view.addScenery(batchStaticMeshes(buildings));
   await pause();
   const trees = buildTrees(map);
   view.addScenery(trees);
   await pause();
-  view.scene.add(buildTreeGround(map));
+  view.addScenery(buildTreeGround(map));
   await pause();
   mountFeatureScenery(view, map);
   view.scene.add(buildParks(map));
   await pause();
-  view.scene.add(batchStaticMeshes(buildStreetFurniture(map)), buildBridges(map));
+  view.addScenery(batchStaticMeshes(buildStreetFurniture(map)));
+  view.scene.add(buildBridges(map));
   await pause();
-  view.scene.add(buildSurroundings(map));
+  view.addScenery(buildSurroundings(map));
   await pause();
   view.scene.add(buildHarbour(map, { sea: !inVancouver(pack.origin) }));
   view.scene.add(buildCityIdentity(map, status.map.id));

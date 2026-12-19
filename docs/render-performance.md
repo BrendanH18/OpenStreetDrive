@@ -548,6 +548,31 @@ with `inSlices`. `scripts/test_slices.mjs` checks the helpers, and **Drive Lab b
 The [measurements](validation/quicker-start-2026-12-17/README.md) compare startup before and after,
 with the menus side by side.
 
+## A lighter distance on Low (2026-12-19)
+
+Low and High submitted the same geometry. Low now draws cheaper shapes at the far end of the street, and at the
+dry Kitsilano start it submits half the triangles it did: 1,232,756 on the first frame, down from 2,473,035. Its
+draw calls did not rise, and High and Ultra draw what they did. The [results](validation/low-detail-2026-12-19/README.md) have
+the other weathers, Ottawa, a phone-sized window and the pictures.
+
+One table, `FAR_DETAIL` in [`far-detail.js`](../static/js/render/far-detail.js), holds a distance for
+each kind of scenery. A preset without a row draws every shape as built, so High and Ultra never make the
+cheaper ones.
+
+- **The last level changes, not the number of levels.** Past its distance a parked car, tree or street light swaps its
+  farthest shape for a cheaper one. The cheaper shape joins the same batch, so it adds no draw call. The two limits
+  at each distance keep the hysteresis.
+- **Static chunks leave out their thin parts.** A builder marks them as it emits them (`thin` and `fine` in
+  [`geo.js`](../static/js/render/geo.js)), and a far chunk draws the rest with another index over the same vertices.
+- **The far sun shadow draws every caster's cheapest shape.** Its map and reach are unchanged.
+- **The first 40 m never change** (`KEEP_M`). The user's detail scale multiplies the table's distances, but no scale or window
+  size brings a cheaper shape closer than that. Photo mode ignores the table.
+- **People, cyclists, animals, signals, signs, markings, crossings and the cars' lamps have no entry.** Don't add one.
+
+To make new scenery lighter on Low, give its `BatchLOD` a `kind` and its parts a `far` shape, or pass a static group
+through `batchStaticMeshes`, and add it with `SceneView.addScenery`. `scripts/test_far_detail.mjs` checks the table and the 40 m floor,
+and that switching presets in a drive gives what a fresh load gives.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of

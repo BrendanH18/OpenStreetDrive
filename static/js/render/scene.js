@@ -15,6 +15,7 @@ import { GroundReflection, MIRROR_SKIP_LAYER } from "./reflection.js";
 import { buildBackdrop, tintBackdrop } from "./backdrop.js";
 import { OrbitCamera } from "./orbit-camera.js";
 import { setMultiDraw } from "./batching.js";
+import { detailLimits, farDetail, KEEP_M, NEVER } from "./far-detail.js";
 import { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } from "./lod.js";
 import { FramePasses } from "./frame-passes.js";
 import { FrameScene } from "./frame-scene.js";
@@ -532,6 +533,14 @@ export function presetName(name) {
   return Object.hasOwn(QUALITY, key) ? key : null;
 }
 
+// The far sun cascade draws a lighter preset's cheapest casters, and is redrawn when that changes.
+function setFarShadows(cascades, on) {
+  const far = cascades?.[2];
+  if (!far || !!far.shadow.camera.farShapes === on) return;
+  far.shadow.camera.farShapes = on;
+  far.userData.stale = true;
+}
+
 export class SceneView {
   constructor(canvas, extent, { quality = "high" } = {}) {
     this.canvas = canvas;
@@ -663,6 +672,8 @@ export class SceneView {
     this.reflection.enabled = q.post;
     this.reflection.resolutionScale = q.reflectionScale;
     this.applyCoverage();
+    this.farTable = farDetail(this.quality);
+    for (const lod of this.sceneryLODs ?? []) lod.setFarDetail?.(this.farTable);
     this.resize();
     if (this.atmosphere) {
       this.post?.setBloom(this.atmosphere.bloom.strength, this.atmosphere.bloom.threshold);
@@ -1119,19 +1130,30 @@ export class SceneView {
     return this.detailScale;
   }
 
+  // [inward, outward] metres at which the preset in use swaps a `kind` of actor for its cheaper shape
+  // (far-detail.js), under the user's own detail scale; null where it never does, as in photo mode.
+  farRange(kind) {
+    const preset = this.stillFrame ? null : this.farTable?.[kind];
+    if (!preset) return null;
+    const size = this.projection ?? 1;
+    return detailLimits([NEVER], this.detailScale ?? 1, preset, KEEP_M / size)[0].map((m) => m * size);
+  }
+
   // Align both layouts to full detail, simple wheels, shell and silhouette.
   // Trees go straight to a silhouette. They never count as simplified cars.
   lodReport() {
     const levels = [0, 0, 0, 0];
+    let chunks = 0;
     for (const lod of this.sceneryLODs) {
       const counts = levelCounts(lod);
-      if (!counts.length) continue;
+      if (!counts.length) continue; // (scenery that only a lighter preset simplifies)
+      chunks++;
       levels[0] += counts[0];
       for (let i = 1; i < counts.length - 1; i++) levels[i] += counts[i];
       if (counts.length > 1) levels[3] += counts.at(-1);
     }
     return {
-      chunks: this.sceneryLODs.size,
+      chunks,
       levels,
       near: levels[0] + levels[1] + levels[2],
       far: levels[3],
@@ -1180,6 +1202,9 @@ export class SceneView {
     // Select detail once from the viewing camera. A mirrored camera must not change the meshes
     // between the reflection, shadow and main passes within the same frame.
     const projection = projectionScale(this.camera, this.drawingBufferSize?.y);
+    this.projection = projection;
+    this.stillFrame = photoMode;
+    setFarShadows(this.cascades, !!this.farTable?.farShadows && !photoMode);
     for (const lod of this.sceneryLODs) {
       let root = lod;
       while (root.parent) root = root.parent;
@@ -1273,6 +1298,7 @@ export class SceneView {
         child.autoUpdate = false;
         this.sceneryLODs.add(child);
         setLodScale(child, this.detailScale ?? 1);
+        child.setFarDetail?.(this.farTable ?? null);
       }
     });
     this.scene.add(object);

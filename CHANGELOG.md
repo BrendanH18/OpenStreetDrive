@@ -6,6 +6,8 @@
   **Start** and leave it for 13 minutes. It drives the same streets on Low and High, then says whether the
   device met its frame-rate goal, with a result to share. Find it in **Settings → World**.
 - Phones and tablets start on [Low graphics](docs/reference/graphics.md). A setting you have picked stays.
+- [Low graphics draws about half as much](docs/validation/low-detail-2026-12-19/README.md): cars, trees and buildings
+  at the far end of the street use plainer shapes. The first 40 metres look the same, and so do High and Ultra.
 - [Shorter pauses on long drives](docs/validation/less-garbage-2026-12-19/README.md): the rewind recording keeps
   about 15 times less memory and a simulation step takes about a third less time, with the same drives.
 - [Benchmark runs on every core, and a faster simulation step](docs/validation/speed-2026-12-17/README.md):
