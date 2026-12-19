@@ -796,7 +796,60 @@ record any stops. Keep the browser bars in the same position throughout the samp
 
 #### Timing on the device
 
-With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
+##### Device check
+
+One tap times a phone, tablet or computer and says whether it met its goal. It takes about 13 minutes.
+
+1. Open the link on the device.
+   - Phone or tablet: <https://brendanh18.github.io/OpenStreetDrive/?check=1>
+   - Computer running the simulator: <http://localhost:8322/?check=1>
+   - In the app: **Settings → World → Check this device**
+2. Plug it in, turn off Low Power Mode or battery saver, and put it down the way it will stay.
+3. Tap **Start**. If the browser will not keep the screen on, the page says so before it drives.
+   Change the screen's own timeout, then start.
+4. Leave it alone. A card shows which drive is running and the time left.
+5. Read the result, then **Share**, **Save** or **Copy** it. Nothing is uploaded.
+
+The car drives itself with Rules around a 2 km loop of Kitsilano: one minute on Low, one minute
+on High, then ten minutes on the setting this kind of device is judged on. It is a dry
+afternoon with 40 traffic cars, seed 1, the chase camera and adaptive resolution off. Anything else in
+the address is ignored.
+
+| Device | Judged on | Goal |
+| --- | --- | --- |
+| Phone or tablet | Low | 30 fps, p95 at or below 35 ms |
+| Computer | High | 60 fps, p95 at or below 20 ms |
+
+A rate counts once it rounds to the goal, because a 60 Hz display delivers about 59.9 frames a second.
+
+**The drives can be compared.** Each one starts by rewinding to the same moment, then drives for 10
+simulated seconds before the timing begins. Low and High see the same streets and the same traffic for
+as long as the device keeps up with real time. The result says when it could not. Two browsers can part
+ways slowly, because their maths differs in the last digits.
+
+**The car never arrives.** With 230 m of its route left it is given the next lap, so it does not look for
+a parking space and no arrival report opens. Closed roads are off, because one would send it around the
+block. Every other street feature of a free drive is on.
+
+**If a drive is interrupted** by a locked screen, another app, a call or a turned phone, the page says
+what happened and offers that drive again. Finished drives are kept, also after a reload, for a day.
+
+**What does not count.** The result reads "Not valid evidence" when the browser draws without a graphics
+chip or the car hardly moved. Safari hides the name of the graphics chip, so the first of these cannot be
+told there. An unfinished drive reads "not finished", never as a pass.
+
+The file is the same `openstreetdrive-timing/1` export as below, with a `summary` in plain words and a
+`check` record. `uv run --locked python scripts/frame_spikes.py rank FILE` reads it. Each run also holds where its drive
+began and how far the car went. The startup record is of a load that opens paused, on the judged
+setting. Chromium shares it as a `.txt` file, because it refuses to share `.json`.
+
+The drives run in one page. Reloading between them would start each the same way, but Safari
+keeps the screen on only after a tap on the page that asks, so an iPhone would lock during the second drive.
+[What was checked](validation/device-check-2026-12-19/README.md), and what only a real device can show.
+
+##### Drive timing
+
+Use this to time a drive of your own. With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
 phone, tap **Menu** first. Expand **Startup** to see what took time on this load.
 You can **Save JSON** or **Copy JSON** as soon as the app submits its first frame,
 before timing a drive. If graphics are lost before the first draw or the draw

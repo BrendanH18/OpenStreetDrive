@@ -462,7 +462,7 @@ targeted rerun report.
 `scripts/import_graph.mjs` reads every module under `static/js/`, `static/tests/` and `scripts/`
 without running it: comments, strings, template literals and regular expressions are masked, so
 an example in a comment is never an import, and a dynamic import counts when its specifier is a
-literal.
+literal, or a constant the same file sets to one.
 
 ```sh
 node scripts/import_graph.mjs --check                 # broken imports and the headless layer; exit 1 on a finding
