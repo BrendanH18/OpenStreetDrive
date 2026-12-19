@@ -307,7 +307,10 @@ export function mountActorViews(view, world, fleet, batch = null) {
   };
   world.crowd.list.forEach(pedMesh);
   const npcMeshes = new Map();
-  const trafficBatches = new TrafficCarBatches(view.scene, { camera: view.camera });
+  const trafficBatches = new TrafficCarBatches(view.scene, {
+    camera: view.camera,
+    farRange: () => view.farRange?.("traffic") ?? null,
+  });
   const parkedMeshes = new Map();
   const parkedMesh = (car) => parkedMeshes.get(car.id)?.mesh;
   // A departing car gets a new traffic ID. Most bays carry an explicit

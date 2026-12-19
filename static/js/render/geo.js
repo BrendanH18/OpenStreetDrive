@@ -59,6 +59,25 @@ export class GeoBuilder {
       };
     }
     this.extras = Object.values(this.extra);
+    // What a far chunk leaves out on a lighter preset (far-detail.js): everything emitted while `fine` is
+    // set, and every quad whose short side is under `thin` metres. toGeometry hands on the ranges of
+    // drawn corners as `userData.near`; every preset still draws them up close.
+    this.fine = false;
+    this.thin = 0;
+    this.near = [];
+  }
+
+  // Corners drawn so far, as the ranges in `near` count them.
+  get corners() {
+    return this.vertexCount;
+  }
+
+  nearOnly(from) {
+    const to = this.corners,
+      last = this.near.at(-1);
+    if (to === from || last?.[1] === to) return;
+    if (last?.[1] === from) last[1] = to;
+    else this.near.push([from, to]);
   }
 
   // Set the value later vertices take for a declared attribute (null restores its default).
@@ -144,14 +163,18 @@ export class GeoBuilder {
       extras = extras && [extras[0], extras[2], extras[1]];
       n = [-n[0], -n[1], -n[2]];
     }
+    const from = this.corners;
     this.vert(a, n, uvs?.[0], color, extras?.[0]);
     this.vert(b, n, uvs?.[1], color, extras?.[1]);
     this.vert(c, n, uvs?.[2], color, extras?.[2]);
+    if (this.fine) this.nearOnly(from);
   }
 
   quad(a, b, c, d, uvs, color, flipTo = null, extras = null) {
+    const from = this.corners;
     this.tri(a, b, c, uvs && [uvs[0], uvs[1], uvs[2]], color, flipTo, extras && [extras[0], extras[1], extras[2]]);
     this.tri(a, c, d, uvs && [uvs[0], uvs[2], uvs[3]], color, flipTo, extras && [extras[0], extras[2], extras[3]]);
+    if (this.thin > 0 && shortSide(a, b, c, d) < this.thin) this.nearOnly(from);
   }
 
   // An oriented box standing on the ground plan: centred at (cx, cy), long axis (ux, uy), half
@@ -320,8 +343,16 @@ export class GeoBuilder {
     if (this.colors) geo.setAttribute("color", this.colors.attribute(3));
     for (const a of this.extras) geo.setAttribute(a.name, a.numbers.attribute(a.size));
     geo.computeBoundingSphere();
+    if (this.near.length) geo.userData.near = this.near;
     return geo;
   }
+}
+
+// The shorter way across a quad. (The longer of each pair of opposite sides counts, so a quad that
+// tapers to a point is as wide as its base.)
+function shortSide(a, b, c, d) {
+  const across = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  return Math.min(Math.max(across(a, b), across(c, d)), Math.max(across(b, c), across(d, a)));
 }
 
 // Compare what the GPU reads. Sloping roofs often differ only below the
@@ -351,6 +382,10 @@ export class IndexedGeoBuilder extends GeoBuilder {
   // Primitives other than shared quads must emit each corner through vert().
   indices = [];
 
+  get corners() {
+    return this.indices.length;
+  }
+
   vert(p, n, uv, color, extras) {
     this.indices.push(this.vertexCount);
     super.vert(p, n, uv, color, extras);
@@ -369,11 +404,13 @@ export class IndexedGeoBuilder extends GeoBuilder {
       super.quad(a, b, c, d, uvs, color, flipTo, extras);
       return;
     }
-    const first = this.vertexCount;
+    const first = this.vertexCount,
+      from = this.corners;
     const points = [a, b, c, d];
     for (let i = 0; i < 4; i++) super.vert(points[i], i === 3 ? m : n, uvs?.[i], color, extras?.[i]);
     if (flip) this.indices.push(first, first + 2, first + 1, first, first + 3, first + 2);
     else this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    if (this.fine || (this.thin > 0 && shortSide(a, b, c, d) < this.thin)) this.nearOnly(from);
   }
 
   toGeometry() {

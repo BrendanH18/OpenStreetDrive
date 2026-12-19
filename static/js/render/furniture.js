@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { analyzeStreets, sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, streetOf } from "../map/streets.js";
-import { GeoBuilder, hash01 } from "./geo.js";
+import { IndexedGeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { streetOpenings } from "./street-space.js";
 import { TALL, curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
@@ -51,12 +51,20 @@ const HYDRANT = new THREE.Color(0xb3261e),
   PAY = new THREE.Color(0x2b3035),
   SCREEN = new THREE.Color(0x3f6f8c);
 
+// Parts of a piece a pixel or so wide past the first streets: a lighter preset leaves them out of its far
+// chunks (far-detail.js).
+function fine(b, draw) {
+  b.fine = true;
+  draw();
+  b.fine = false;
+}
+
 // Each piece at (x, y) facing `h` (the street's heading), z up from the ground.
 const PIECES = {
   hydrant(b, { x, y, h }) {
-    prism(b, x, y, 0.16, 0, 0.08, HYDRANT, 8); // flange
+    fine(b, () => prism(b, x, y, 0.16, 0, 0.08, HYDRANT, 8)); // flange
     prism(b, x, y, 0.12, 0.08, 0.62, HYDRANT, 8);
-    prism(b, x, y, 0.135, 0.62, 0.7, HYDRANT, 8);
+    fine(b, () => prism(b, x, y, 0.135, 0.62, 0.7, HYDRANT, 8));
     prism(b, x, y, 0.11, 0.7, 0.8, BONNET, 8, 0.05); // the white bonnet
     const c = Math.cos(h),
       s = Math.sin(h);
@@ -66,7 +74,7 @@ const PIECES = {
       [-c, -s, 0.11],
       [-s, c, 0.13],
     ])
-      b.box(x + dx * 0.15, y + dy * 0.15, dx, dy, len / 2 + 0.02, 0.045, 0.36, 0.46, BONNET);
+      fine(b, () => b.box(x + dx * 0.15, y + dy * 0.15, dx, dy, len / 2 + 0.02, 0.045, 0.36, 0.46, BONNET));
   },
   pole(b, { x, y, h, transformer }) {
     prism(b, x, y, 0.15, 0, POLE_H, WOOD, 6, 0.12);
@@ -74,13 +82,14 @@ const PIECES = {
     const c = Math.cos(h),
       s = Math.sin(h);
     b.box(x, y, s, -c, 1.1, 0.05, POLE_H - 0.55, POLE_H - 0.43, WOOD);
-    for (const k of [-0.9, 0, 0.9]) prism(b, x + s * k, y - c * k, 0.04, POLE_H - 0.43, POLE_H - 0.3, BONNET, 5);
+    for (const k of [-0.9, 0, 0.9])
+      fine(b, () => prism(b, x + s * k, y - c * k, 0.04, POLE_H - 0.43, POLE_H - 0.3, BONNET, 5));
     if (transformer) {
       prism(b, x + c * 0.38, y + s * 0.38, 0.24, POLE_H - 3.4, POLE_H - 2.3, CAN, 8);
-      b.box(x + c * 0.2, y + s * 0.2, c, s, 0.14, 0.04, POLE_H - 2.9, POLE_H - 2.75, STEEL);
+      fine(b, () => b.box(x + c * 0.2, y + s * 0.2, c, s, 0.14, 0.04, POLE_H - 2.9, POLE_H - 2.75, STEEL));
     }
     // a telephone cable lower down on its own bracket
-    b.box(x + s * 0.18, y - c * 0.18, s, -c, 0.18, 0.03, POLE_H - 2.05, POLE_H - 1.98, STEEL);
+    fine(b, () => b.box(x + s * 0.18, y - c * 0.18, s, -c, 0.18, 0.03, POLE_H - 2.05, POLE_H - 1.98, STEEL));
   },
   mailbox(b, { x, y, h }) {
     const c = Math.cos(h),
@@ -94,7 +103,7 @@ const PIECES = {
       s = Math.sin(h);
     prism(b, x, y, 0.27, 0, 0.92, BIN, 8);
     prism(b, x, y, 0.3, 0.92, 1.0, STEEL, 8, 0.22);
-    b.box(x + s * 0.27, y - c * 0.27, c, s, 0.12, 0.02, 0.62, 0.78, STEEL); // the slot's hood
+    fine(b, () => b.box(x + s * 0.27, y - c * 0.27, c, s, 0.12, 0.02, 0.62, 0.78, STEEL)); // the slot's hood
   },
   paystation(b, { x, y, h }) {
     const c = Math.cos(h),
@@ -158,7 +167,7 @@ Object.assign(PIECES, {
     b.box(x, y, c, s, 0.42, 0.29, 1.5, 1.56, CABINET);
     // its door toward the sidewalk: a seam, a handle and the vents
     const door = (a, half, z0, z1) =>
-      b.box(x + s * 0.255 + c * a, y - c * 0.255 + s * a, c, s, half, 0.008, z0, z1, SEAM);
+      fine(b, () => b.box(x + s * 0.255 + c * a, y - c * 0.255 + s * a, c, s, half, 0.008, z0, z1, SEAM));
     door(0, 0.012, 0.22, 1.44);
     door(0.06, 0.02, 0.78, 0.94);
     for (const z of [0.34, 0.42, 0.5]) door(-0.2, 0.11, z, z + 0.03);
@@ -478,7 +487,7 @@ export function buildStreetFurniture(map) {
   const chunks = new Map();
   const chunk = (x, y) => {
     const k = `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
-    if (!chunks.has(k)) chunks.set(k, new GeoBuilder({ colors: true }));
+    if (!chunks.has(k)) chunks.set(k, new IndexedGeoBuilder({ colors: true }));
     return chunks.get(k);
   };
   const spans = wireSpans(items),

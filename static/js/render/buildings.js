@@ -402,6 +402,11 @@ function beaconMaterial() {
   return material;
 }
 
+// Trim narrower than this is about a pixel wide from where a lighter preset leaves it out of a chunk
+// (far-detail.js): gutters' undersides, downspouts, railings, posts, antennas and the edges of slabs. The
+// eaves' white line (20 cm), soffits, porches, balcony slabs and fronts, awnings and cornices stay.
+const FINE_M = 0.18;
+
 class Chunk {
   constructor(retail) {
     const facade = () => {
@@ -416,7 +421,7 @@ class Chunk {
     this.flat = new IndexedGeoBuilder({ colors: true });
     // Untextured trim, porch lights and beacons use vertex colour and world position.
     const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false });
-    this.detail = solid();
+    this.detail = Object.assign(solid(), { thin: FINE_M });
     this.hedge = new IndexedGeoBuilder({ colors: true });
     this.hedge.uvScale = 1 / 3;
     this.glow = new IndexedGeoBuilder({ colors: true, uvs: retail });

@@ -26,9 +26,10 @@ function wheelSet(part, offsets, tire, steer = 0) {
   );
 }
 
-// `kit`: { styleOf(car), steerOf(car)?, style(name) -> { near, shell, distant, wheels, tire }, wheelOffsets,
-//   materials }
+// `kit`: { styleOf(car), steerOf(car)?, style(name) -> { near, shell, distant, far(), wheels, tire },
+//   wheelOffsets, materials }
 //   near: { paint, glass, trim, chrome, plate, head, tail }, distant: { paint, glass, trim, wheels }
+//   far(): a lighter preset's { paint, glass, trim, rim, shadow }, its four wheels in place
 //   wheels: the detailed wheel (tire and rim groups); materials: { paint, glass, trim, chrome, plate,
 //   head, tail, tire, rim }.
 // In steps (slices.js): one for each body style that has to be shaped first.
@@ -40,13 +41,13 @@ export function* batchedParkedCarSteps(cars, kit) {
   group.userData.batched = true;
   if (!cars.length) return group;
   const cells = new BatchCells();
-  const lod = new BatchLOD(PARKED_LIMITS, { projected: true });
+  const lod = new BatchLOD(PARKED_LIMITS, { projected: true, kind: "parked" });
   lod.name = "Parked car detail";
   const styles = new Map();
   const styleParts = (name, steer = 0) => {
     const key = `${name}|${steer}`;
     if (styles.has(key)) return styles.get(key);
-    const { near, shell, distant, wheels, tire } = kit.style(name);
+    const { near, shell, distant, far, wheels, tire } = kit.style(name);
     const [detailedTire, detailedRim] = splitGroups(wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
     const [plainTire, plainRim] = splitGroups(shell.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
     const [farTire, farRim] = splitGroups(distant.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
@@ -58,8 +59,13 @@ export function* batchedParkedCarSteps(cars, kit) {
     parts.tire = [detailedTire, plainTire, farTire, farTire];
     parts.rim = [detailedRim, plainRim, farRim, farRim];
     parts.shadow = [shell.shadow, shell.shadow, shell.shadow, distant.shadow];
-    styles.set(key, parts);
-    return parts;
+    const shapes = Object.entries(parts).map(([part, levels]) => ({
+      part,
+      levels,
+      far: levels.at(-1) && (() => far()[part]),
+    }));
+    styles.set(key, shapes);
+    return shapes;
   };
   const Y = new THREE.Vector3(0, 1, 0),
     one = new THREE.Vector3(1, 1, 1);
@@ -75,7 +81,7 @@ export function* batchedParkedCarSteps(cars, kit) {
     );
     const color = new THREE.Color(car.color);
     const handles = [];
-    for (const [part, levels] of Object.entries(parts)) {
+    for (const { part, levels, far } of parts) {
       const shadow = part === "shadow";
       const builder = cells.at(part, shadow ? kit.materials.trim : kit.materials[part], car.x, -car.y, {
         name: `Parked cars ${part}`,
@@ -84,7 +90,7 @@ export function* batchedParkedCarSteps(cars, kit) {
       });
       for (const shape of levels) builder.shape(shape);
       const id = builder.add(levels[0], matrix, part === "paint" ? color : null);
-      handles.push({ builder, id, levels });
+      handles.push({ builder, id, levels, far });
     }
     pending.push([car, handles]);
   }

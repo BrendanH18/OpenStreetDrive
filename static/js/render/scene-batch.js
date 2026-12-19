@@ -209,7 +209,62 @@ export class SceneBatch extends THREE.BatchedMesh {
     super(maxInstances, maxVertices, maxIndices, material);
     this.sortObjects = false;
     this.site = null;
+    // A preset's cheapest shape for each shape (or -1 to draw nothing), for a camera marked `farShapes`:
+    // the far sun cascade on Low (far-detail.js). Null when no preset has asked for it.
+    this.farOf = null;
     this.allocate();
+  }
+
+  // Let shapes join a finished batch, growing its buffers once for all of them. Each is a geometry that
+  // conforms to the batch's, or { shape, corners }: other triangles over the vertices `shape` already has,
+  // counted from its first one, which cost only their indices. Returns their ids.
+  addShapes(shapes) {
+    let vertices = 0,
+      indices = 0;
+    for (const item of shapes) {
+      if (!item.corners) vertices += item.getAttribute("position").count;
+      indices += item.corners?.length ?? item.getIndex()?.count ?? 0;
+    }
+    this.setGeometrySize(this._maxVertexCount + vertices, this._maxIndexCount + indices);
+    const site = this.site;
+    const ids = shapes.map((item) =>
+      item.corners ? this.addCorners(item.shape, item.corners) : this.addGeometry(item),
+    );
+    this.site = site; // (nothing draws the new shapes yet, so the shared spheres still hold)
+    // (the grown buffers upload whole, so the ranges each shape marked would only send them again)
+    for (const attribute of Object.values(this.geometry.attributes)) attribute.clearUpdateRanges();
+    this.geometry.index?.clearUpdateRanges();
+    return ids;
+  }
+
+  addCorners(shape, corners) {
+    const source = this._geometryInfo[shape],
+      index = this.geometry.getIndex(),
+      start = this._nextIndexStart,
+      count = corners.length;
+    for (let i = 0; i < count; i++) index.setX(start + i, source.vertexStart + corners[i]);
+    index.needsUpdate = true;
+    this._nextIndexStart += count;
+    this._geometryCount++;
+    return (
+      this._geometryInfo.push({
+        ...source,
+        indexStart: start,
+        indexCount: count,
+        reservedIndexCount: count,
+        start,
+        count,
+      }) - 1
+    );
+  }
+
+  // Give `shape` the sphere of the shape it stands in for (widened if it reaches outside), so an
+  // instance is culled the same whichever of the two it draws.
+  boundAs(shape, other) {
+    const own = this.getBoundingSphereAt(shape, new THREE.Sphere()),
+      bound = this.getBoundingSphereAt(other, new THREE.Sphere());
+    bound.radius = Math.max(bound.radius, bound.center.distanceTo(own.center) + own.radius);
+    this._geometryInfo[shape].boundingSphere = bound;
   }
 
   allocate() {
@@ -270,7 +325,7 @@ export class SceneBatch extends THREE.BatchedMesh {
       } else n = this.cull();
     } else for (let i = 0; i < this._instanceInfo.length; i++) if (this.shapeOf[i] >= 0) seen[n++] = i;
     if (material.transparent) this.runsInOrder(seen, n, bytes);
-    else this.runsByShape(seen, n, bytes);
+    else this.runsByShape(seen, n, bytes, camera.farShapes ? this.farOf : null);
     this._multiDrawBytesPerElement = bytes;
     this._mergedDrawCount = 0;
     this._visibilityChanged = false;
@@ -291,8 +346,8 @@ export class SceneBatch extends THREE.BatchedMesh {
   }
 
   // One entry per shape in view, in the order the shapes joined. Opaque instances look the same in
-  // any order.
-  runsByShape(seen, n, bytes) {
+  // any order. `farOf` swaps each shape for a preset's cheapest one.
+  runsByShape(seen, n, bytes, farOf = null) {
     const { shapeOf } = this;
     const shapes = this._geometryInfo;
     if (this.tally.length < shapes.length) {
@@ -304,7 +359,8 @@ export class SceneBatch extends THREE.BatchedMesh {
     let entries = 0,
       drawn = 0;
     for (let k = 0; k < n; k++) {
-      const shape = shapeOf[seen[k]];
+      let shape = shapeOf[seen[k]];
+      if (farOf !== null && shape >= 0) shape = farOf[shape];
       if (shape < 0) continue;
       if (tally[shape]++ === 0) entries++;
       drawn++;
@@ -320,7 +376,8 @@ export class SceneBatch extends THREE.BatchedMesh {
       entry++;
     }
     for (let k = 0; k < n; k++) {
-      const shape = shapeOf[seen[k]];
+      let shape = shapeOf[seen[k]];
+      if (farOf !== null && shape >= 0) shape = farOf[shape];
       if (shape >= 0) ids[next[shape]++] = seen[k];
     }
     this.finish(entries, drawn);

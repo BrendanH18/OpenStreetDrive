@@ -431,6 +431,9 @@ export function* roadSteps(map, { stopText = "STOP" } = {}) {
     if (!builders.curbFace.empty) {
       materials.curbFace ??= curbMaterial(0xbdbcb6);
       const faces = new THREE.Mesh(builders.curbFace.toGeometry(), materials.curbFace);
+      // (15 cm high, over a flat curb strip of the same stone: a lighter preset draws only the strip in
+      // its far chunks, far-detail.js)
+      faces.geometry.userData.near = true;
       faces.receiveShadow = true;
       faces.matrixAutoUpdate = false;
       group.add(faces);
