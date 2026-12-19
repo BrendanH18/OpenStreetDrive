@@ -199,8 +199,9 @@ def check_drive_picker(browser, url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script(MANUAL_FRAMES)
     try:
-        page.goto(url.rstrip("/") + "/?quality=low&touch=1", wait_until="domcontentloaded")
+        page.goto(url.rstrip("/") + "/?touch=1", wait_until="domcontentloaded")
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
+        assert page.evaluate("window.__jev.view.quality") == "low"  # a touch device's first visit
         page.evaluate("window.__jev.view.render = () => {}")
         assert page.locator(".drive-timing").count() == 0
         lab = page.locator(".lab-dialog")

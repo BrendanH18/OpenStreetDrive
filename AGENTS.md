@@ -120,6 +120,7 @@ For the full 41-feature table (`option`, `flag`, `module`, `shared test`, `metri
 ## Decisions
 
 - Have Opus review graphics overhaul changes (owner, 2026-12-11).
+- Phones and tablets (a coarse main pointer) start on Low graphics and computers on High; a saved choice or a link that names a setting wins (owner, 2026-12-19).
 - Ask before adding any dependency, tool or service.
 - Live model test runs (recordings, published results, the arena and benchmark runs that call a model) use Jev and Claude Haiku 5.5 (`claude-haiku-5-5`, through the Claude Platform, `ANTHROPIC_API_KEY`) only. Don't use Claude Sonnet.
 - New maps are Canadian cities. LLM drivers use a generic OpenAI-compatible endpoint, or Anthropic's Messages API for Claude models (`"api": "anthropic"`, the Claude Platform preset in `jev/llm_setup.py`).

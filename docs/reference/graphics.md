@@ -355,7 +355,8 @@ reduce DOM work while physics and pilot decisions keep their existing cadence.
 | High | 1× pixel ratio, 4× MSAA, three 2048² shadow cascades, bloom, SMAA and quarter-size wet reflections |
 | Ultra | Up to 2× pixel ratio, 4× MSAA, three 2048² shadow cascades, more rain and snow, ambient occlusion from a half-size depth prepass and half-size wet reflections |
 
-High is the default. URL options also work, for example
+High is the default on a computer and Low on a phone or tablet. The browser remembers the setting
+you pick. URL options also work, for example
 [Victoria in rain at night](http://localhost:8322/?map=victoria&weather=rain&time=night&quality=high).
 Time accepts presets or a clock value such as `?time=17:45`.
 

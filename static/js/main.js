@@ -206,7 +206,9 @@ export async function boot() {
   $("#current-city").textContent = pack.synthetic ? "Practice grid" : status.map.label;
   // (a tab says which drive it holds: the challenge, or the city)
   document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
-  const qualitySetting = preference("quality", "high", undefined, {
+  // (a touch device starts on Low; a saved choice or a link that names a setting wins)
+  const coarsePointer = window.matchMedia?.("(pointer: coarse)");
+  const qualitySetting = preference("quality", coarsePointer?.matches ? "low" : "high", undefined, {
     legacy: true,
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
   });
@@ -1206,7 +1208,6 @@ export async function boot() {
     captions: assists.captions,
   });
   let touch = null;
-  const coarsePointer = window.matchMedia?.("(pointer: coarse)");
   const touchSetting = $("#touch-setting");
   const touchPreference = preference("touch", "auto", undefined, {
     valid: (v) => ["auto", "show", "hide"].includes(v),
