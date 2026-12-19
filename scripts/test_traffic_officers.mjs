@@ -752,7 +752,7 @@ await test("with the option off nothing is built, drawn or reported, and traffic
   metrics.record(off.w, snap, off.w.roadInfo(), DT);
   assert.equal("officer_violations" in metrics.summary(off.w, { totals: {} }, false), false);
   assert.equal(
-    off.w.npcs.some((n) => "officerHeld" in n),
+    off.w.npcs.some((n) => n.officerHeld !== undefined),
     false,
   );
   // (on, but never placing one: the other streams draw the same, since the officers have their own)

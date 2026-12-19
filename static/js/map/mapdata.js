@@ -7,11 +7,12 @@ import { zoneAt, zoneSpans } from "../sim/speed-zones.js";
 import { calmingSpans } from "../sim/traffic-calming.js";
 import { withClearBuildings } from "./building-clearance.js";
 import { requireMapGraph } from "./pack-issues.js";
-import { SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
+import { polylineIndex, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
 
 export { inspectMapPack } from "./pack-issues.js";
 
 const CELL = 50;
+const NO_LANES = Object.freeze([]);
 const JUNCTION_LINK_M = 20; // an edge this short after a junction is a link inside it (a junction mapped as several nodes)
 // As where jev/osm/controls.py puts a stop sign's line: just short of the widest crossing road's
 // curb, leaving room for a crosswalk, and at least 4 m before the junction.
@@ -390,6 +391,8 @@ export class MapData {
         this.grid.get(key).push(lane);
       }
     }
+    // the lanes around each cell asked for so far, by how many cells each way: lanesAround
+    this.lanesKept = new Map();
     this.nodes = new Map(pack.nodes.map((n) => [n.id, n]));
   }
 
@@ -464,10 +467,26 @@ export class MapData {
   }
 
   lanesNear(x, y, radius = 60) {
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius < 0) return [];
+    return this.lanesAround(x, y, radius).slice();
+  }
+
+  // The same, not to be changed: the list is kept for the next query from that cell (the driving checks ask for
+  // the road under the car many times a step, and the lanes never change).
+  lanesAround(x, y, radius) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(radius) || radius < 0) return NO_LANES;
     const cx = Math.floor(x / CELL),
       cy = Math.floor(y / CELL),
       r = Math.ceil(radius / CELL);
+    let reach = this.lanesKept.get(r);
+    if (!reach) this.lanesKept.set(r, (reach = new Map()));
+    let column = reach.get(cx);
+    if (!column) reach.set(cx, (column = new Map()));
+    let lanes = column.get(cy);
+    if (!lanes) column.set(cy, (lanes = this.lanesInCells(cx, cy, r)));
+    return lanes;
+  }
+
+  lanesInCells(cx, cy, r) {
     const seen = new Set();
     const out = [];
     // The ordinary 3×3 road query is cheap even on a small challenge map.
@@ -496,22 +515,28 @@ export class MapData {
   nearestLane(x, y, heading = null, radius = 60, tolerance = Math.PI / 3) {
     if (heading !== null && !Number.isFinite(heading)) return null;
     if (!Number.isFinite(tolerance) || tolerance < 0) return null;
-    const lanes = this.lanesNear(x, y, radius);
-    let best = null,
-      fallback = null;
-    for (const lane of lanes) {
-      const proj = projectPoint(lane.pts, lane.cum, [x, y]);
-      if (!proj || proj.distance > radius) continue;
-      if (!fallback || proj.distance < fallback.distance) fallback = { ...proj, lane };
-      if (
-        heading !== null &&
-        (!best || proj.distance < best.distance) &&
-        Math.abs(wrapAngle(proj.heading - heading)) <= tolerance
-      ) {
-        best = { ...proj, lane };
-      }
+    let lane = null,
+      nearest = Infinity,
+      headed = false,
+      // (a lane surely further away than the one to beat is passed over without measuring how far)
+      limit = Infinity;
+    for (const other of this.lanesAround(x, y, radius)) {
+      const index = polylineIndex(other.pts, other.cum);
+      index.findWithin(x, y, limit);
+      if (index.at < 0) continue;
+      const { distance } = index;
+      if (distance > radius) continue;
+      const along = heading !== null && Math.abs(wrapAngle(index.headings[index.at] - heading)) <= tolerance;
+      if (along ? headed && !(distance < nearest) : headed || (lane && !(distance < nearest))) continue;
+      lane = other;
+      nearest = distance;
+      headed = along;
+      if (along || heading === null) ({ limit } = index);
     }
-    return best ?? fallback;
+    if (!lane) return null;
+    const index = polylineIndex(lane.pts, lane.cum);
+    index.find(x, y);
+    return { ...index.found(), lane };
   }
 
   // Meters outside the asphalt (0 when on the road) plus the edge it measured against.

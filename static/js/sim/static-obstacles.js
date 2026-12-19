@@ -28,6 +28,13 @@ function boxAt(pose, spec) {
   };
 }
 
+// The cells a box [least x, least y, greatest x, greatest y] reaches into, as the box's own four numbers are
+// ordered, or null for one too far out to have any.
+function cellsOf(bounds) {
+  const cells = bounds.map((n) => Math.floor(n / CELL));
+  return cells.every(Number.isSafeInteger) ? cells : null;
+}
+
 function circleSeparation(box, circle, margin = 0) {
   const c = Math.cos(box.heading),
     s = Math.sin(box.heading);
@@ -124,6 +131,7 @@ function rotatingCircleHit(from, to, spec, circle, margin, travelBound) {
 
 export class StaticObstacles {
   constructor(map) {
+    // the obstacles by the cells they reach into: column, then row
     this.grid = new Map();
     this.list = [];
     for (const [i, building] of (map.pack?.buildings || []).entries()) {
@@ -136,62 +144,58 @@ export class StaticObstacles {
       }, 0);
       if (Math.abs(area) < 1e-6) continue;
       const obstacle = { id: `building:${building.id ?? i}`, kind: "building", pts, bounds };
-      this.list.push(obstacle);
-      this.forCells(bounds, (key) => {
-        if (!this.grid.has(key)) this.grid.set(key, []);
-        this.grid.get(key).push(obstacle);
-      });
+      this.add(obstacle);
     }
     const scenery = sceneryFor(map);
     for (const circle of scenery.circles) {
       const r = circle.radius;
       const obstacle = { ...circle, bounds: [circle.x - r, circle.y - r, circle.x + r, circle.y + r] };
-      this.list.push(obstacle);
-      this.forCells(obstacle.bounds, (key) => {
-        if (!this.grid.has(key)) this.grid.set(key, []);
-        this.grid.get(key).push(obstacle);
-      });
+      this.add(obstacle);
     }
     for (const polygon of scenery.polygons) {
       const bounds = polygonBounds(polygon.pts);
       if (!bounds) continue;
       const obstacle = { ...polygon, bounds };
-      this.list.push(obstacle);
-      this.forCells(obstacle.bounds, (key) => {
-        if (!this.grid.has(key)) this.grid.set(key, []);
-        this.grid.get(key).push(obstacle);
-      });
+      this.add(obstacle);
     }
   }
 
-  forCells(bounds, visit) {
-    const x0 = Math.floor(bounds[0] / CELL),
-      y0 = Math.floor(bounds[1] / CELL),
-      x1 = Math.floor(bounds[2] / CELL),
-      y1 = Math.floor(bounds[3] / CELL);
-    if (
-      !Number.isSafeInteger(x0) ||
-      !Number.isSafeInteger(y0) ||
-      !Number.isSafeInteger(x1) ||
-      !Number.isSafeInteger(y1)
-    )
-      return;
+  add(obstacle) {
+    this.list.push(obstacle);
+    const cells = cellsOf(obstacle.bounds);
+    if (!cells) return;
+    const [x0, y0, x1, y1] = cells;
+    const standing = { obstacle, x0, y0 };
     for (let x = x0; x <= x1; x++) {
-      for (let y = y0; y <= y1; y++) visit(`${x},${y}`);
+      if (!this.grid.has(x)) this.grid.set(x, new Map());
+      const column = this.grid.get(x);
+      for (let y = y0; y <= y1; y++) {
+        if (!column.has(y)) column.set(y, []);
+        column.get(y).push(standing);
+      }
     }
   }
 
   query(bounds) {
-    const seen = new Set(),
-      out = [];
-    this.forCells(bounds, (key) => {
-      for (const obstacle of this.grid.get(key) || []) {
-        if (seen.has(obstacle)) continue;
-        seen.add(obstacle);
-        const b = obstacle.bounds;
-        if (b[0] <= bounds[2] && b[2] >= bounds[0] && b[1] <= bounds[3] && b[3] >= bounds[1]) out.push(obstacle);
+    const out = [],
+      cells = cellsOf(bounds);
+    if (!cells) return out;
+    const [x0, y0, x1, y1] = cells;
+    for (let x = x0; x <= x1; x++) {
+      const column = this.grid.get(x);
+      if (!column) continue;
+      for (let y = y0; y <= y1; y++) {
+        const cell = column.get(y);
+        if (!cell) continue;
+        for (const standing of cell) {
+          // (once each: in the first of these cells it reaches into)
+          if (x !== Math.max(x0, standing.x0) || y !== Math.max(y0, standing.y0)) continue;
+          const { obstacle } = standing,
+            b = obstacle.bounds;
+          if (b[0] <= bounds[2] && b[2] >= bounds[0] && b[1] <= bounds[3] && b[3] >= bounds[1]) out.push(obstacle);
+        }
       }
-    });
+    }
     return out;
   }
 

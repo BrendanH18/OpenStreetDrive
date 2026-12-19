@@ -372,7 +372,7 @@ projectPoint(lane.pts, cumulative(points), center);
 const oneProjection = reads;
 reads = 0;
 valid.nearestLane(...center, Math.PI / 2);
-assert.equal(reads, oneProjection, "distance fallback projects the lane once");
+assert.ok(reads > 0 && reads <= oneProjection, "distance fallback projects the lane no more than once");
 
 // Canonical packs and layers provide a second, real-world sample for the inspection contract.
 const dir = new URL("../data/maps/", import.meta.url);

@@ -3,7 +3,8 @@ import { headingAt, pointAt, projectPoint } from "../../map/mapdata.js";
 import { CORNER_STILL_MPS, cornerSpeed, cornerWait, turnSweeps } from "../corner-sweep.js";
 import { isEmergency } from "../emergency.js";
 import { StopMemory } from "../signals.js";
-import { SCHOOL_BUS, Vehicle } from "../vehicle.js";
+import { TrafficVehicle } from "../traffic-vehicle.js";
+import { SCHOOL_BUS } from "../vehicle.js";
 import {
   AMBER_M,
   BEHIND_M,
@@ -143,7 +144,7 @@ class SchoolBuses {
   // One on `lane`, its rear axle `s` along it, at `v`, driving on as traffic.
   add(lane, s, v = 0, planned = []) {
     const p = pointAt(lane.pts, lane.cum, s),
-      bus = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, SCHOOL_BUS);
+      bus = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, SCHOOL_BUS);
     Object.assign(bus, {
       id: `school_bus_${++this.count}`,
       kind: SCHOOL_BUS.kind,

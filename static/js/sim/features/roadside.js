@@ -197,6 +197,10 @@ export default {
       world.roadside.step(dt);
     },
   },
+  // (the pairs of bays a stop can stand in: sim/roadside.js bayPairs)
+  checkpointShare(world, shared) {
+    if (world.roadside?.pairs) shared.add(world.roadside.pairs);
+  },
   checkpoint(world) {
     if (world.roadside) world.roadside.world = world;
   },

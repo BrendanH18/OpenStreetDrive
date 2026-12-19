@@ -3,6 +3,7 @@
 // measured once, and again only when the path, the car or the set of parked cars changes.
 
 import { featureObstacle } from "./features/index.js";
+import { CAR } from "./vehicle.js";
 
 // Cars this much further away than asked for are kept too, so that the same list does until the driver has
 // moved that far.
@@ -10,13 +11,14 @@ const SLACK_M = 12;
 const STILL_NEAR2 = (SLACK_M - 0.01) ** 2;
 
 // `s` and `lateral`: where the car's rear axle is along the path and to the right of it, as projectPoint has
-// it; `cx`, `cy`: its centre; `kind`: its registered feature's obstacle record, or null.
+// it; `width`: how wide it is; `cx`, `cy`: its centre; `kind`: its registered feature's obstacle record, or null.
 function measure(index, beside) {
   const { car } = beside;
   beside.x = car.x;
   beside.y = car.y;
   beside.psi = car.psi;
   beside.spec = car.spec;
+  beside.width = (car.spec || CAR).width;
   [beside.cx, beside.cy] = car.center;
   index.find(car.x, car.y);
   beside.s = index.s;
@@ -42,6 +44,7 @@ export function parkedBeside(index, parked, x, y, r) {
         y: 0,
         psi: 0,
         spec: null,
+        width: 0,
         cx: 0,
         cy: 0,
         s: 0,

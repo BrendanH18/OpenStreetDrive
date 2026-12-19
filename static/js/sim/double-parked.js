@@ -31,7 +31,8 @@
 // streetcar route, or a level crossing, clear of the junctions at each end, and never on the block of
 // a work zone or a vehicle stopped at the roadside.
 
-import { Vehicle, CAR, DELIVERY_VAN } from "./vehicle.js";
+import { ParkedVehicle } from "./traffic-vehicle.js";
+import { CAR, DELIVERY_VAN } from "./vehicle.js";
 import { pointAt, headingAt, onStreet, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
 import { railIndex } from "./rail.js";
@@ -352,7 +353,7 @@ export class DoubleParked {
     const s = rear + spec.rearOverhang,
       h = headingAt(e.pts, e.cum, s),
       [x, y] = at(e, s, laneC + LANE_SIDE_M);
-    const van = new Vehicle(x, y, h, 0, spec);
+    const van = new ParkedVehicle(x, y, h, 0, spec);
     const id = `van_${n}`;
     Object.assign(van, {
       id,

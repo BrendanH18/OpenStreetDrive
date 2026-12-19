@@ -27,7 +27,8 @@
 //     come near one (World.potholesSeen).
 
 import { rng } from "../common.js";
-import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { pointAt, headingAt } from "../map/mapdata.js";
+import { polylineIndex } from "../map/polyline-index.js";
 import { comfort, CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
 import { CELL, MAIN, QUIET, marksAlong } from "./lane-hazards.js";
@@ -419,6 +420,18 @@ export function slowCap(slow, s) {
 // target speed then takes off as it does anywhere else.
 export const potholeLimit = (a, s) => slowCap({ ...a.slow, mps: a.safe_mps * PLAN_SHARE }, s);
 
+// Whether any of `o`, between arc lengths `from` and `to` of a driver's path, is within the usual clearance of a
+// body `half` wide to each side that keeps `right` metres right of it.
+function besideWay(path, o, from, to, right, half) {
+  const box = o.obb(),
+    index = polylineIndex(path.pts, path.cum);
+  index.find(box.center[0], box.center[1]);
+  if (index.s + box.halfLength < from || index.s - box.halfLength > to) return false;
+  const angle = box.heading - index.headings[index.at];
+  const across = Math.abs(Math.sin(angle)) * box.halfLength + Math.abs(Math.cos(angle)) * box.halfWidth;
+  return Math.abs(index.lateral - right) < half + across + 0.3;
+}
+
 // What traffic does for the potholes on its path (sim/npc.js): { shift (metres right of its lane's
 // centre to ease to now), limit (the speed to keep to), hits (the potholes its wheels will cross,
 // slowing) } or null with none. `n.path` is an NpcPath; `front`, its front's arc length along it.
@@ -448,20 +461,10 @@ export function npcPothole(world, n, front) {
       // waiting forever behind a parked car. Keep the usual traffic clearance, and slow over
       // the hole instead when the way across is occupied.
       if (room && ahead < NPC_EASE_M) {
-        const reach = Math.max(0, at - s) + spec.length + 5;
-        const blocked = world
-          .obstaclesNear(n.x, n.y, reach)
-          .concat(world.ego)
-          .some((o) => {
-            if (o === n) return false;
-            const box = o.obb(),
-              p = projectPoint(path.pts, path.cum, box.center);
-            if (p.s + box.halfLength < s - spec.rearOverhang || p.s - box.halfLength > at + h.a + 5) return false;
-            const angle = box.heading - p.heading;
-            const half = Math.abs(Math.sin(angle)) * box.halfLength + Math.abs(Math.cos(angle)) * box.halfWidth;
-            return Math.abs(p.lateral - room) < spec.width / 2 + half + 0.3;
-          });
-        if (blocked) room = null;
+        const reach = Math.max(0, at - s) + spec.length + 5,
+          end = at + h.a + 5;
+        const inTheWay = (o) => o !== n && besideWay(path, o, s - spec.rearOverhang, end, room, spec.width / 2);
+        if (inTheWay(world.ego) || world.obstaclesNear(n.x, n.y, reach).some(inTheWay)) room = null;
       }
       npcEaseOrSlow(plan, h, {
         at,

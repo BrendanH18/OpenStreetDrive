@@ -621,9 +621,17 @@ export function simulateAll(candidates, snap, world) {
         Number.isFinite(n.psi) &&
         n.v > 0.5 &&
         behindInLane(world.ego, n, 60) !== null;
+      const feature = featureObstacle(n);
+      // (its box in the predictions, its own, moved along from where it is now: `fromX` and `fromY`, from its
+      // position to the middle of it)
+      const now = feature?.predict ? null : n.obb(),
+        box = now && { ...now, center: [...now.center] };
       return {
         n,
-        feature: featureObstacle(n),
+        feature,
+        box,
+        fromX: box ? box.center[0] - n.x : 0,
+        fromY: box ? box.center[1] - n.y : 0,
         x: n.x,
         y: n.y,
         vx: Math.cos(n.psi) * v,
@@ -819,8 +827,11 @@ export function simulateAll(candidates, snap, world) {
           sn = Math.sin(car.psi);
         for (const o of npcs) {
           const predict = o.feature?.predict;
-          const ob = predict ? predict(o.n, t) : o.n.obb();
-          if (!predict) ob.center = [o.x + o.vx * t + (ob.center[0] - o.n.x), o.y + o.vy * t + (ob.center[1] - o.n.y)];
+          const ob = predict ? predict(o.n, t) : o.box;
+          if (!predict) {
+            ob.center[0] = o.x + o.vx * t + o.fromX;
+            ob.center[1] = o.y + o.vy * t + o.fromY;
+          }
           // gap to a vehicle in the car's path (one alongside, like a parked car, does not count)
           const dx = ob.center[0] - box.center[0],
             dy = ob.center[1] - box.center[1];

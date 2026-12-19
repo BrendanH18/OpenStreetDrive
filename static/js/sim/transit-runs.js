@@ -10,7 +10,8 @@
 import { rng } from "../common.js";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { StopMemory } from "./signals.js";
-import { BUS, STREETCAR, Vehicle } from "./vehicle.js";
+import { TrafficVehicle } from "./traffic-vehicle.js";
+import { BUS, STREETCAR } from "./vehicle.js";
 import { busStopFront, isBus } from "./bus.js";
 import { isStreetcar } from "./streetcar.js";
 
@@ -96,7 +97,7 @@ export class TransitRuns {
         if (pick) return null;
         continue;
       }
-      const v = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), Math.min(8, e.limit * 0.6), spec);
+      const v = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), Math.min(8, e.limit * 0.6), spec);
       Object.assign(v, {
         id: tram ? `streetcar_${++this.count}` : `bus_${++this.count}`,
         kind: spec.kind,

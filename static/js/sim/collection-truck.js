@@ -22,7 +22,8 @@
 // crossing, and clear of the junctions at each end; never by a work zone, a lane closure, a van or a
 // vehicle stopped at the roadside.
 
-import { Vehicle, COLLECTION_TRUCK, DELIVERY_VAN } from "./vehicle.js";
+import { TrafficVehicle } from "./traffic-vehicle.js";
+import { COLLECTION_TRUCK, DELIVERY_VAN } from "./vehicle.js";
 import { StopMemory } from "./signals.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { Pedestrian } from "./pedestrians.js";
@@ -127,7 +128,7 @@ export class CollectionTrucks {
   add(lane, s, v = 0, planned = [], { color = null, path = null } = {}) {
     const p = pointAt(lane.pts, lane.cum, s),
       n = ++this.made;
-    const truck = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, COLLECTION_TRUCK);
+    const truck = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), v, COLLECTION_TRUCK);
     Object.assign(truck, {
       id: `truck_${n}`,
       kind: "collection_truck",

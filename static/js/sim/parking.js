@@ -5,7 +5,8 @@
 // zone (`zones`, see sim/bus.js busZones): its bays are left out. A car that `stay`s (at a roadside
 // stop, sim/roadside.js) neither opens a door nor pulls out.
 
-import { Vehicle, CAR } from "./vehicle.js";
+import { ParkedVehicle } from "./traffic-vehicle.js";
+import { CAR, bodyWithin } from "./vehicle.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
 
@@ -78,11 +79,6 @@ export function reserveAvailableSlots(map, slots, owner) {
     for (const slot of claimed) releaseSlot(slot, owner);
     throw error;
   }
-}
-
-function nearbyCenter(car, x, y, radius2) {
-  const [cx, cy] = car.center;
-  return (cx - x) ** 2 + (cy - y) ** 2 <= radius2;
 }
 
 // How far (metres) a car parked square in the bay centred at `s`, `lat` metres right of edge e's
@@ -241,7 +237,7 @@ export class ParkedCars {
             continue;
           }
           // Vehicle positions are at the rear axle
-          const car = new Vehicle(
+          const car = new ParkedVehicle(
             cx - Math.cos(psi) * PARKED_REAR_AXLE_OFFSET,
             cy - Math.sin(psi) * PARKED_REAR_AXLE_OFFSET,
             psi,
@@ -411,7 +407,6 @@ export class ParkedCars {
       !Number.isSafeInteger(d1)
     )
       return out;
-    const radius2 = r * r;
     // A map-wide query should scale with populated cells and preserve the normal scan order.
     if ((c1 - c0 + 1) * (d1 - d0 + 1) > this.grid.size + 64) {
       const cells = [];
@@ -420,14 +415,14 @@ export class ParkedCars {
         if (i >= c0 && i <= c1 && j >= d0 && j <= d1) cells.push({ i, j, cell });
       }
       cells.sort((a, b) => a.i - b.i || a.j - b.j);
-      for (const { cell } of cells) for (const car of cell) if (nearbyCenter(car, x, y, radius2)) out.push(car);
+      for (const { cell } of cells) for (const car of cell) if (bodyWithin(car, x, y, r)) out.push(car);
       return out;
     }
     for (let i = c0; i <= c1; i++)
       for (let j = d0; j <= d1; j++) {
         const cell = this.grid.get(`${i},${j}`);
         if (!cell) continue;
-        for (const car of cell) if (nearbyCenter(car, x, y, radius2)) out.push(car);
+        for (const car of cell) if (bodyWithin(car, x, y, r)) out.push(car);
       }
     return out;
   }

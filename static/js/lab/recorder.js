@@ -1,10 +1,13 @@
 import { FEATURE_METRICS, hooks } from "../sim/features/index.js";
+import { CheckpointCopier, emptyCopy } from "./checkpoint-copier.js";
 
 const CHECKPOINT = hooks("checkpoint");
 const CHECKPOINT_SHARE = hooks("checkpointShare");
 
 // In-memory checkpoints preserve prototypes, object identity, and seeded random streams.
-// Immutable map/render resources are shared; mutable driving state is copied.
+// Immutable map/render resources are shared; mutable driving state is copied. The recorder takes its
+// checkpoints with a CheckpointCopier, which makes the same copy but keeps what has not changed since the
+// checkpoint before; this makes a whole one, to drive on from.
 export function cloneState(value, shared = new Set(), seen = new Map()) {
   if (value === null || !["object", "function"].includes(typeof value) || shared.has(value)) return value;
   if (seen.has(value)) return seen.get(value);
@@ -25,10 +28,15 @@ export function cloneState(value, shared = new Set(), seen = new Map()) {
     for (const entry of value) copy.add(cloneState(entry, shared, seen));
     return copy;
   }
-  const copy = Array.isArray(value) ? new Array(value.length) : Object.create(Object.getPrototypeOf(value));
+  const keys = Object.keys(value),
+    descriptors = keys.map((key) => Object.getOwnPropertyDescriptor(value, key));
+  const copy = emptyCopy(
+    value,
+    descriptors.some((d) => d.get || d.set),
+  );
   seen.set(value, copy);
-  for (const key of Object.keys(value)) {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  for (const [i, key] of keys.entries()) {
+    const descriptor = descriptors[i];
     if (descriptor.get || descriptor.set) {
       Object.defineProperty(copy, key, descriptor);
       continue;
@@ -53,9 +61,11 @@ export class DriveRecorder {
     this.branched = false;
     this.spend = { cost: 0, tokens: 0, calls: 0 };
     this.recordingId = crypto.randomUUID();
+    this.copier = new CheckpointCopier();
   }
   reset() {
     this.frames = [];
+    this.copier.reset();
     this.markers = [];
     this.at = -Infinity;
     this.branched = false;
@@ -63,7 +73,7 @@ export class DriveRecorder {
     this.indexedMap = null;
     this.recordingId = crypto.randomUUID();
   }
-  sharedFor({ world, autopilot }) {
+  sharedFor({ world, fleet, autopilot }) {
     const shared = (this.baseShared ||= new Set([
       world.map,
       world.staticObstacles,
@@ -81,6 +91,7 @@ export class DriveRecorder {
         for (const value of collection.values()) shared.add(value);
       this.indexedMap = world.map;
     }
+    if (fleet?.bays) shared.add(fleet.bays); // (which bays a street has, by their place in world.parked.slots)
     for (const street of world.crowd.streets) shared.add(street);
     shared.add(world.crowd.marked);
     for (const cw of world.crowd.marked) shared.add(cw);
@@ -111,19 +122,19 @@ export class DriveRecorder {
     if (!force && t - this.at < this.interval - 1e-9) return;
     const shared = this.sharedFor(context);
     // Pending API operations must never be resurrected by a checkpoint.
+    // (and the clone's pilot, a shallow shell to leave them out, points at the clone's world)
     const pilot = {
       ...context.autopilot,
+      world: context.world,
       inFlight: null,
       firing: null,
       rerouting: false,
       ...(context.autopilot.detourRouting !== undefined ? { detourRouting: null } : {}),
     };
-    const state = cloneState(
+    const state = this.copier.copy(
       { world: context.world, fleet: context.fleet, drive: context.drive, clock: context.clock, pilot },
       shared,
     );
-    // The clone's fleet/crowd point at its world. The pilot uses a shallow shell to exclude promises.
-    state.pilot.world = state.world;
     const frame = {
       t,
       state,
@@ -169,6 +180,7 @@ export class DriveRecorder {
     for (const key of Object.keys(this.spend))
       this.spend[key] = Math.max(this.spend[key], target.autopilot.totals[key] || 0);
     target.autopilot.bumpEpoch();
+    this.copier.reset(); // (nothing of the drive so far goes on: the next checkpoint is copied whole)
     const state = cloneState(frame.state, frame.shared);
     const epoch = target.autopilot.epoch;
     const callbacks = {
