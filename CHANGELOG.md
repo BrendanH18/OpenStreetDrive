@@ -5,6 +5,7 @@
 - [Device check](docs/render-performance.md#device-check): open `?check=1` on a phone or a computer, tap
   **Start** and leave it for 13 minutes. It drives the same streets on Low and High, then says whether the
   device met its frame-rate goal, with a result to share. Find it in **Settings → World**.
+- Phones and tablets start on [Low graphics](docs/reference/graphics.md). A setting you have picked stays.
 - [Benchmark runs on every core, and a faster simulation step](docs/validation/speed-2026-12-17/README.md):
   `/bench` and `/arena` drive their offline suites on the machine's other cores. On 16 cores, twelve city
   routes take 40 s instead of 7 minutes and the arena's 120 attempts take 14 s instead of 95 s, with the

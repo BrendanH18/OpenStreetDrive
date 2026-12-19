@@ -253,7 +253,9 @@ Keep the hardware check open until the target devices have comparable runs.
   through repeated weather and camera changes.
 - [ ] **Check startup on the target hardware.** Time the first controllable frame, shader
   preparation and uploads. Prioritise the street, controls and actors. Stage distant
-  decoration only where profiling shows a stall.
+  decoration only where profiling shows a stall. The
+  [device check](docs/render-performance.md#device-check) (`?check=1`) records the startup of the page it
+  runs on, which opens paused. Keep this open until a result from a phone and one from a Mac are linked.
 - [x] **Review every [bundled map](docs/maps.md).** Record a residential street and a
   demanding local view per map. Include downtown, waterfront, bridge, park and boundary
   cases where present. Save the location, screenshots, peak estimate and any follow-up.
@@ -288,12 +290,15 @@ in the browser and exports each viewer's answers for tabulation.
   Record median, p95 and p99 frame intervals, stalls over 50 ms, GPU time where available,
   memory and simulated seconds per wall second. Include WebKit on Mac and a physical phone.
   The [Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
-  cover the Mac on battery. A mains-power repeat and a physical phone remain.
+  cover the Mac on battery. A mains-power repeat and a physical phone remain. Use the
+  [device check](docs/render-performance.md#device-check) for both: one tap drives the same streets on Low and
+  High, then ten minutes on the judged setting. Keep this open until a result from each is linked.
   Since those runs, the [loading, shader and frame-spike fixes](docs/validation/steady-frames-2026-12-14/README.md)
   have landed, so repeat the cold start as well. Exports now record the work in each slow frame.
 - [ ] **Calibrate quality.** Start with 60 fps desktop High and 30 fps mobile Low as goals,
   with p95 frame intervals at or below 20 ms and 35 ms respectively. Tune Low's distant
   geometry and shadows first. Protect road-user visibility and explicit quality choices.
+  Phones and tablets with no saved choice start on Low (owner, 19 December 2026).
   Document any revised targets with measurements from the reference devices.
 - [x] **Exercise recovery and accessibility.** Rotate the phone, enlarge text, use touch,
   keyboard and gamepad, enable reduced motion and high contrast, pause, seek, change
