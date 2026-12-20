@@ -899,31 +899,43 @@ export class YardKit {
 
 export const KIT_KINDS = Object.keys(PIECES);
 
-// Cut-out leaves keep the light of their clump on both faces (as the tree crowns do), and snow presses
-// soft plants down before it covers them.
+// Replaces text in a shader. Three and the other patches own that text, so an edit that no longer finds it
+// says so (and scripts/test_yards.mjs fails).
+export function shaderEdits(source, edits) {
+  for (const [from, to] of edits) {
+    if (!source.includes(from)) console.warn(`yards: no "${from}" in the shader to edit`);
+    source = source.replace(from, () => to);
+  }
+  return source;
+}
+
+// Snow presses soft plants down before it covers them, in the picture and in their shadows.
+const pressed = (source) =>
+  shaderEdits(source, [
+    ["#include <common>", "#include <common>\nattribute float soft;\nuniform float uSnow;"],
+    ["#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y *= 1.0 - 0.95 * min( uSnow, 0.8 ) * soft;"],
+  ]);
+
+// Cut-out leaves keep the light of their clump on both faces (as the tree crowns do).
 function yardShader(material, snow) {
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
     shader.uniforms.uSnow = snow;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float soft;\nuniform float uSnow;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\ntransformed.y *= 1.0 - 0.95 * min( uSnow, 0.8 ) * soft;",
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= vColor.rgb;")
-      .replace("#include <color_fragment>", "")
-      .replace(
+    shader.vertexShader = pressed(shader.vertexShader);
+    shader.fragmentShader = shaderEdits(shader.fragmentShader, [
+      ["#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= vColor.rgb;"],
+      ["#include <color_fragment>", ""],
+      [
         "#include <normal_fragment_begin>",
         `#include <normal_fragment_begin>
         #ifdef DOUBLE_SIDED
           normal *= faceDirection;
           nonPerturbedNormal = normal;
         #endif`,
-      );
+      ],
+    ]);
   };
   material.customProgramCacheKey = () => `yard-${prevKey}`;
   material.needsUpdate = true;
@@ -958,12 +970,7 @@ export function* yardMaterialSteps() {
   const depth = new THREE.MeshDepthMaterial({ ...cut, depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (shader) => {
     shader.uniforms.uSnow = snow;
-    shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float soft;\nuniform float uSnow;")
-      .replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\ntransformed.y *= 1.0 - 0.95 * min( uSnow, 0.8 ) * soft;",
-      );
+    shader.vertexShader = pressed(shader.vertexShader);
   };
   depth.customProgramCacheKey = () => "yard-depth";
   return { material, depth };

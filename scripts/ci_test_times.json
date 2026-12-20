@@ -426,7 +426,7 @@
     "test_warm_up.mjs": 0.4,
     "test_work_zones.mjs": 18.67,
     "test_world_conditions.mjs": 0.11,
-    "test_yard_plan.mjs": 26.0,
-    "test_yards.mjs": 9.0
+    "test_yard_plan.mjs": 60.0,
+    "test_yards.mjs": 46.0
   }
 }

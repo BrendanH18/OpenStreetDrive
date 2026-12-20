@@ -55,6 +55,7 @@ const LAYERS = [
   "driveways",
   "parks",
   "bridges",
+  "coast",
 ];
 // A bundled map by its key, with every layer beside it (crossings v2 where present).
 export function loadMap(key) {

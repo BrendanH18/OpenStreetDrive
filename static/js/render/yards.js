@@ -1,6 +1,6 @@
 // Gardens, fences, low walls and parking lots between the sidewalks and the buildings: yard-plan.js decides
 // what goes where, yard-kit.js makes the shapes, and this draws them. Render-only: the simulation never sees
-// any of it. With multi-draw a whole map is two draws (the ground and everything standing on it) and one per
+// any of it. With multi-draw the yards are two draws (the ground and everything standing on it) and one per
 // nearby shadow cascade.
 import * as THREE from "three";
 import { BatchBuilder, BatchLOD, multiDrawAvailable, shareSites } from "./batching.js";
@@ -9,7 +9,7 @@ import { MIRROR_SKIP_LAYER, wetReflective } from "./reflection.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { outskirtsOf } from "./surroundings.js";
 import { snowable } from "./weather.js";
-import { YardKit, yardMaterialSteps } from "./yard-kit.js";
+import { YardKit, shaderEdits, yardMaterialSteps } from "./yard-kit.js";
 import { SURFACES, yardPlanSteps } from "./yard-plan.js";
 import { yardStyle } from "./yard-styles.js";
 
@@ -54,15 +54,18 @@ const uint = (n) => new Uint8Array(n);
 const channel = (byte) =>
   Math.round(255 * Math.sqrt(new THREE.Color().setRGB(byte / 255, 0, 0, THREE.SRGBColorSpace).r));
 
-// Ground vertices are kept to 16 bytes: half-centimetre steps from the middle of the chunk, and two-centimetre
-// steps along and across the street, which start again every PAVING_M (whole pavers).
+// Ground vertices are kept to 16 bytes: half-centimetre steps from the middle of the chunk (which reach 163 m;
+// a wider one takes longer steps), and two-centimetre steps along and across the street, which start again
+// every PAVING_M (whole pavers).
 const STEP_M = 0.005;
+const STEPS = 32767;
 const PAVING_STEP_M = 0.02;
 const PAVING_M = 40;
 
-// One buffer of flat quads round (cx, cy): position, the station and depth along the street, and the colour
-// with the surface's number as its fourth byte. (The shader knows which way is up, so there are no normals.)
-function groundGeometry(sheets, cx, cy) {
+// One buffer of flat quads in steps of `step` metres from (cx, cy): position, the station and depth along the
+// street, and the colour with the surface's number as its fourth byte. (The shader knows which way is up, so
+// there are no normals.)
+function groundGeometry(sheets, cx, cy, step) {
   let quads = 0;
   for (const sheet of sheets) quads += sheet.quads.length;
   const position = new Int16Array(quads * 16),
@@ -79,8 +82,8 @@ function groundGeometry(sheets, cx, cy) {
     const vertex = (corner) => {
       if (shared.has(corner)) return shared.get(corner);
       const [x, y, s, d] = corner;
-      position[v * 4] = Math.round((x - cx) / STEP_M);
-      position[v * 4 + 2] = Math.round((cy - y) / STEP_M);
+      position[v * 4] = Math.round((x - cx) / step);
+      position[v * 4 + 2] = Math.round((cy - y) / step);
       uv[v * 2] = Math.round((s - start) / PAVING_STEP_M);
       uv[v * 2 + 1] = Math.round(d / PAVING_STEP_M);
       color.set([...tone, kind], v * 4);
@@ -153,7 +156,7 @@ const GROUND_SHADE = `
     yardHard = 0.9;
     yardTrack = 0.62;
   }
-  diffuseColor.rgb = yardTone;`;
+  diffuseColor.rgb *= yardTone; // (the weather's wet colour is the material's own)`;
 
 export function yardGroundMaterial() {
   const material = wetReflective(
@@ -166,13 +169,13 @@ export function yardGroundMaterial() {
   const prevKey = material.customProgramCacheKey();
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
-    shader.vertexShader = shader.vertexShader
-      .replace(
+    shader.vertexShader = shaderEdits(shader.vertexShader, [
+      [
         "#include <common>",
         "#include <common>\nattribute vec4 yard;\nvarying vec4 vYard;\nvarying vec2 vYardUv, vYardXZ;",
-      )
-      .replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );")
-      .replace(
+      ],
+      ["#include <beginnormal_vertex>", "vec3 objectNormal = vec3( 0.0, 1.0, 0.0 );"],
+      [
         "#include <begin_vertex>",
         `#include <begin_vertex>
         vYard = yard;
@@ -182,19 +185,17 @@ export function yardGroundMaterial() {
           yardAt = batchingMatrix * yardAt;
         #endif
         vYardXZ = ( modelMatrix * yardAt ).xz;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec4 vYard;\nvarying vec2 vYardUv, vYardXZ;")
-      // (the weather's wet colour is the material's own, so it multiplies the surface)
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>\n${GROUND_SHADE.replace("diffuseColor.rgb = yardTone;", "diffuseColor.rgb *= yardTone;")}`,
-      )
-      .replace(
+      ],
+    ]);
+    shader.fragmentShader = shaderEdits(shader.fragmentShader, [
+      ["#include <common>", "#include <common>\nvarying vec4 vYard;\nvarying vec2 vYardUv, vYardXZ;"],
+      ["#include <map_fragment>", `#include <map_fragment>\n${GROUND_SHADE}`],
+      [
         "#include <roughnessmap_fragment>",
         "#include <roughnessmap_fragment>\nroughnessFactor = mix( max( roughnessFactor, 0.84 ), roughnessFactor, yardHard );",
-      )
-      .replace("float k = border * reflStrength *", "float k = yardHard * border * reflStrength *");
+      ],
+      ["float k = border * reflStrength *", "float k = yardHard * border * reflStrength *"],
+    ]);
   };
   material.customProgramCacheKey = () => `yard-ground-${prevKey}`;
   material.needsUpdate = true;
@@ -249,7 +250,25 @@ class NearGround extends THREE.Object3D {
   }
 }
 
-function* groundSteps(root, sheets, low) {
+// The middle of a chunk's corners (a long walk reaches far past the middles of its neighbours), and the steps
+// that reach all of them.
+function frameOf(sheets) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const { quads } of sheets)
+    for (const quad of quads)
+      for (const [x, y] of quad) {
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x);
+        y1 = Math.max(y1, y);
+      }
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, step: Math.max(STEP_M, Math.max(x1 - x0, y1 - y0) / 2 / STEPS) };
+}
+
+export function* groundSteps(root, sheets, low) {
   if (!sheets.length) return;
   const material = yardGroundMaterial();
   const batch = multiDrawAvailable();
@@ -259,10 +278,9 @@ function* groundSteps(root, sheets, low) {
   const builder = new BatchBuilder(material, { name: "Yard ground" });
   const parts = [];
   for (const list of chunks.values()) {
-    const x = list.reduce((sum, sheet) => sum + sheet.x, 0) / list.length,
-      y = list.reduce((sum, sheet) => sum + sheet.y, 0) / list.length;
-    const geometry = groundGeometry(list, x, y);
-    const matrix = new THREE.Matrix4().makeScale(STEP_M, STEP_M, STEP_M).setPosition(x, 0, -y);
+    const { x, y, step } = frameOf(list);
+    const geometry = groundGeometry(list, x, y, step);
+    const matrix = new THREE.Matrix4().makeScale(step, step, step).setPosition(x, 0, -y);
     if (batch) {
       parts.push({ x, z: -y, builder, id: builder.add(geometry, matrix), levels: [geometry, null] });
     } else {
@@ -294,6 +312,9 @@ function* groundSteps(root, sheets, low) {
 const tintOf = (tint) =>
   tint === null ? null : Array.isArray(tint) ? new THREE.Color(...tint) : new THREE.Color(tint);
 
+const PLAIN = new THREE.Color(1, 1, 1);
+const PLACES = 512; // (a batch of pieces grows by this many at least)
+
 const Y = new THREE.Vector3(0, 1, 0);
 function poseOf({ x, y, h, sx, size }) {
   return new THREE.Matrix4().compose(
@@ -312,34 +333,115 @@ function nearShadowsOnly(mesh) {
   };
 }
 
+const NONE = PIECE_LIMITS.length; // (the level that draws nothing)
+
+// With multi-draw: every shape is in one batch, and a group's pieces take places in it as the car comes near
+// and give them back behind it. A whole map of places would be 7 MB, most of it never in view. A change of
+// setting only changes how far out the groups are placed.
+class BatchedYards extends YardLOD {
+  // `groups`: [{ x, z, list, shapes }], each piece with the shape of every level.
+  constructor(batch, groups, low) {
+    super(PIECE_LIMITS, low);
+    this.name = "Yard detail";
+    this.batch = batch;
+    this.free = [0]; // (the place the batch was built with)
+    this.arriving = [];
+    const { geometryIds } = batch.userData;
+    const known = new Map();
+    const idsOf = (levels) => {
+      if (!known.has(levels))
+        known.set(
+          levels,
+          levels.map((shape) => (shape ? geometryIds.get(shape) : -1)),
+        );
+      return known.get(levels);
+    };
+    // (level -1: not looked at yet)
+    for (const { x, z, list, shapes } of groups)
+      this.objects.push({ x, z, list, shapes: shapes.map(idsOf), places: [], level: -1 });
+  }
+
+  update(camera, photoMode = false, projection = 1) {
+    super.update(camera, photoMode, projection);
+    if (!this.arriving.length) return;
+    // (after the groups left behind have given theirs back)
+    this.makeRoom(this.arriving.reduce((n, { list }) => n + list.length, 0) - this.free.length);
+    for (const object of this.arriving) {
+      object.places = object.list.map((piece) => {
+        const place = this.free.pop();
+        this.batch.setMatrixAt(place, poseOf(piece));
+        this.batch.setColorAt(place, tintOf(piece.tint) ?? PLAIN);
+        return place;
+      });
+      this.show(object);
+    }
+    this.arriving.length = 0;
+  }
+
+  makeRoom(more) {
+    if (more <= 0) return;
+    const { batch } = this;
+    const used = batch.instanceCount;
+    if (used + more > batch.maxInstanceCount)
+      batch.setInstanceCount(Math.ceil((1.2 * (used + more)) / PLACES) * PLACES);
+    for (let k = 0; k < more; k++) {
+      const place = batch.addInstance(0);
+      batch.setVisibleAt(place, false);
+      this.free.push(place);
+    }
+  }
+
+  apply(object) {
+    if (object.level === NONE) {
+      for (const place of object.places) {
+        this.batch.setVisibleAt(place, false);
+        this.free.push(place);
+      }
+      object.places = [];
+    } else if (object.places.length) this.show(object);
+    else this.arriving.push(object);
+  }
+
+  show({ level, shapes, places }) {
+    for (const [k, place] of places.entries()) {
+      const shape = shapes[k][level];
+      if (shape >= 0) this.batch.setGeometryIdAt(place, shape);
+      this.batch.setVisibleAt(place, shape >= 0);
+    }
+  }
+}
+
 function* batchedPieces(root, pieces, kit, { material, depth }, low) {
   const builder = new BatchBuilder(material, { name: "Yards", castShadow: true });
   const groups = [];
+  const all = new THREE.Box3();
+  const at = new THREE.Vector3();
   for (const list of group(pieces, GROUP_M).values()) {
     let x = 0,
       z = 0;
-    const parts = list.map((piece) => {
+    const shapes = list.map((piece) => {
       x += piece.x / list.length;
       z -= piece.y / list.length;
-      const levels = [...kit.levels(piece.kind, piece.v), null];
-      // (the shape a piece starts with does not matter: the first frame picks its level)
-      const first = levels.find(Boolean);
+      all.expandByPoint(at.set(piece.x, 0, -piece.y));
+      const levels = kit.levels(piece.kind, piece.v);
       for (const shape of levels) builder.shape(shape);
-      return { builder, id: builder.add(first, poseOf(piece), tintOf(piece.tint)), levels };
+      return levels;
     });
-    groups.push({ x, z, parts });
+    groups.push({ x, z, list, shapes });
     yield;
   }
+  const [first] = builder.shapes.keys();
+  builder.add(first, new THREE.Matrix4(), PLAIN);
   const batch = builder.build();
+  batch.setVisibleAt(0, false);
+  // (its pieces come and go, so its bounds hold all there are)
+  batch.boundingBox = all.expandByScalar(2);
+  batch.boundingSphere = all.getBoundingSphere(new THREE.Sphere());
   batch.customDepthMaterial = depth;
   batch.layers.set(MIRROR_SKIP_LAYER); // (a wet road never shows anything this low so far from the curb)
   nearShadowsOnly(batch);
-  shareSites([batch]);
+  root.add(batch, new BatchedYards(batch, groups, low));
   yield;
-  const lod = new YardLOD(PIECE_LIMITS, low);
-  lod.name = "Yard detail";
-  for (const { x, z, parts } of groups) lod.addObject(x, z, parts);
-  root.add(batch, lod);
 }
 
 // Without multi-draw: each square of the map is merged into one mesh of the plainer shapes as the car comes

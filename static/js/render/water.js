@@ -153,6 +153,39 @@ export function inWater(bodies, x, y) {
   return bodies.some((b) => inside(b.outer, x, y) && !b.holes.some((h) => inside(h, x, y)));
 }
 
+// The same answers as inWater for thousands of questions: each outline's edges by the strips of the map they
+// cross, so a question only looks at the few beside it.
+const STRIP_M = 16;
+export function waterFinder(bodies) {
+  const strips = new Map(); // strip -> [{ outer, holes }], each a list of edges
+  for (const body of bodies) {
+    const own = new Map();
+    for (const [h, ring] of [body.outer, ...body.holes].entries())
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const first = Math.floor(Math.min(ring[i][1], ring[j][1]) / STRIP_M),
+          last = Math.floor(Math.max(ring[i][1], ring[j][1]) / STRIP_M);
+        for (let k = first; k <= last; k++) {
+          if (!own.has(k)) own.set(k, { outer: [], holes: body.holes.map(() => []) });
+          (h ? own.get(k).holes[h - 1] : own.get(k).outer).push([ring[i], ring[j]]);
+        }
+      }
+    for (const [k, part] of own) {
+      if (!strips.has(k)) strips.set(k, []);
+      strips.get(k).push(part);
+    }
+  }
+  const within = (edges, x, y) => {
+    let c = false;
+    for (const [[xi, yi], [xj, yj]] of edges)
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    return c;
+  };
+  return (x, y) =>
+    (strips.get(Math.floor(y / STRIP_M)) ?? []).some(
+      ({ outer, holes }) => within(outer, x, y) && !holes.some((hole) => within(hole, x, y)),
+    );
+}
+
 // The sea from a map's coast layer (jev/osm/coast.py; map.coast), as water bodies with `shores`: the
 // coastline (land on its left), where the shallows are, so the edge of the box the sea was cut to
 // stays deep. Rings are open.

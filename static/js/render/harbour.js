@@ -17,7 +17,7 @@ import * as THREE from "three";
 import { glowsAtNight } from "./atmosphere.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
-import { seaBodies, waterGeometry, waterMask, waterMaterial } from "./water.js";
+import { seaBodies, waterFinder, waterGeometry, waterMask, waterMaterial } from "./water.js";
 import { snowable } from "./weather.js";
 
 export const COPING_M = 0.7; // the granite edge of a quay
@@ -606,6 +606,7 @@ export function harbourGround(map, pad = 10) {
     rows.get(run.y0).push(run);
   }
   if (!grid.size && !piers.length && !rows.size) return () => false;
+  const onPier = waterFinder(piers.map((ring) => ({ outer: ring, holes: [] })));
   return (x, y) => {
     const gx = Math.floor(x / cell),
       gy = Math.floor(y / cell);
@@ -614,7 +615,7 @@ export function harbourGround(map, pad = 10) {
         for (const r of grid.get(`${i},${j}`) ?? []) if (Math.hypot(x - r.x, y - r.y) < pad + r.w) return true;
     const y0 = Math.floor(y / APRON_ROW_M) * APRON_ROW_M;
     if ((rows.get(y0) ?? []).some((run) => x >= run.x0 && x <= run.x1)) return true;
-    return piers.some((ring) => insideRing(ring, x, y));
+    return onPier(x, y);
   };
 }
 

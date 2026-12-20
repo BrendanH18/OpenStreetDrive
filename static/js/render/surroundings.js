@@ -11,7 +11,7 @@ import { MeshSwap } from "./far-detail.js";
 import { hash01 } from "./geo.js";
 import { streetFringe } from "./street-fronts.js";
 import { harbourGround } from "./harbour.js";
-import { inWater, seaBodies, waterBodies, waterMask, waterMaterial } from "./water.js";
+import { seaBodies, waterBodies, waterFinder, waterMask, waterMaterial } from "./water.js";
 
 const CITY_RADIUS = 2600;
 // The building and its roof stay in the same cell. Split distant sprawl
@@ -451,15 +451,11 @@ export function outskirtsOf(map) {
   if (!outskirts.has(map)) {
     const vancouver = inVancouver(map.pack?.origin);
     const { toK } = frames(map.pack?.origin);
-    const mapped = waterBodies(map);
+    const mapped = waterFinder(waterBodies(map));
     // (outside Vancouver, the sea from the coast layer and the quays and wharves along it: harbour.js)
     const sea = vancouver ? () => false : waterMask(seaBodies(map), 4);
     const harbour = harbourGround(map);
-    const water = (x, y) =>
-      (vancouver && isWater(...toK(x, y))) ||
-      (mapped.length > 0 && inWater(mapped, x, y)) ||
-      sea(x, y) ||
-      harbour(x, y);
+    const water = (x, y) => (vancouver && isWater(...toK(x, y))) || mapped(x, y) || sea(x, y) || harbour(x, y);
     outskirts.set(map, { ...streetFringe(map), water });
   }
   return outskirts.get(map);
