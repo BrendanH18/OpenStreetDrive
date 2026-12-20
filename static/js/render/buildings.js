@@ -1324,6 +1324,7 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
   counts.streetHouses = fringe.length;
   counts.gardenWalks = 0;
   const shapes = mapped.concat(fringe, row);
+  const doors = []; // shop fronts and lobby doors, which the yards leave clear (yards.js)
   const index = new FootprintIndex(shapes.map((b) => b.pts));
   const drawBuilding = ({ pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow }) => {
     const chunk = chunkAt(cx, cy);
@@ -1403,6 +1404,7 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
         const shops = shopAwnings(map, pts, i, h >= 3.5 ? commercial : null, shopRow ? r : null);
         const striped = hash01(i, 83) < STRIPED_SHARE;
         shops.forEach((a, n) => {
+          doors.push({ i, x: a.x, y: a.y, nx: a.nx, ny: a.ny, half: a.half, shop: true });
           if (a.sign !== undefined) {
             dressShop(chunk, paths, a, map, sites, awning);
             counts.shopfronts++;
@@ -1419,6 +1421,7 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
           const { x, y, ux, uy, nx, ny } = lobby;
           chunk.glow.box(x + nx * 0.04, y + ny * 0.04, ux, uy, 0.9, 0.04, 0.05, 2.5, LOBBY);
           chunk.detail.box(x + nx * 0.8, y + ny * 0.8, ux, uy, 1.4, 0.8, 2.75, 2.9, DARK_METAL, { bottom: true });
+          doors.push({ i, x, y, nx, ny, half: 1.4 });
           counts.lobbies++;
         }
         const ledges = shopRow ? [] : balconies(map, pts, i, top, style);
@@ -1534,6 +1537,8 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
     group.add(groundLayer(mesh, LAYER.sidewalk - 1));
   }
   group.userData.index = index;
+  group.userData.shapes = shapes;
+  group.userData.doors = doors;
   group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;

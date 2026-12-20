@@ -22,6 +22,9 @@ export const FAR_DETAIL = {
     trim: [120, 135], // a chunk's railings, gutters, curb faces and other parts a pixel or two wide
     bank: [80, 95], // a snowbank: every third step along the kerb and across it
     ground: [85, 100], // mulch rings, fallen leaves and potholes, whose far side is a fraction of a pixel deep
+    yard: [80, 92], // fences, walls and plants (yards.js): none past it
+    yardGround: [110, 125], // beds, paving and parking lots: plain lawn past it
+    lotCars: [85, 95], // the cars parked in those lots: none past it
     backdrop: [0, 0], // the filler houses and trees past the map, never near the road
     farShadows: true, // the far sun cascade draws every caster's cheapest shape
   },
@@ -47,10 +50,10 @@ export function detailLimits(base, scale = 1, preset = null, keep = KEEP_M) {
   return limits;
 }
 
-// Meshes drawn with one of two geometries, for scenery without a level per object: the backdrop, and
-// the far trees where there is no multi-draw. `far` makes the cheaper geometry the first time a preset
-// asks for it. `around` is the sphere of a mesh the camera can come near to: it swaps by the distance to
-// the sphere's edge, under the same limits as a BatchLOD. A mesh without one swaps at once.
+// Meshes and batches drawn with one of two geometries, for scenery without a level per object: the
+// backdrop, and the far trees where there is no multi-draw. `far` makes the cheaper geometry the first time
+// a preset asks for it. `around` is the sphere of a mesh the camera can come near to: it swaps by the distance to
+// the sphere's edge, under the same limits as a BatchLOD. A mesh without one swaps at once, and so does a batch.
 export class MeshSwap extends THREE.Object3D {
   constructor(kind) {
     super();
@@ -58,6 +61,7 @@ export class MeshSwap extends THREE.Object3D {
     this.isLOD = true; // SceneView updates it once a frame (addScenery)
     this.autoUpdate = false;
     this.meshes = [];
+    this.batches = [];
     this.row = null;
     this.cheap = false;
     this.detailScale = 1;
@@ -66,6 +70,11 @@ export class MeshSwap extends THREE.Object3D {
   swap(mesh, far, around = null) {
     this.meshes.push({ mesh, far, around, near: mesh.geometry, swapped: false });
     this.moves ||= !!around;
+  }
+
+  // The same for every instance of a SceneBatch. `shapes`: [[id, far], ...] for the ones with a cheaper shape.
+  swapBatch(batch, shapes) {
+    if (shapes.length) this.batches.push({ batch, shapes, other: null });
   }
 
   setDetailScale(scale) {
@@ -82,7 +91,8 @@ export class MeshSwap extends THREE.Object3D {
 
   update(camera, photoMode = false, projection = 1) {
     const cheap = !!this.row && !photoMode;
-    if (cheap === this.cheap && !(cheap && this.moves)) return;
+    const switched = cheap !== this.cheap;
+    if (!switched && !(cheap && this.moves)) return;
     this.cheap = cheap;
     const [[inward, outward]] = detailLimits([NEVER], this.detailScale, this.row, KEEP_M / projection);
     for (const item of this.meshes) {
@@ -95,6 +105,22 @@ export class MeshSwap extends THREE.Object3D {
       item.swapped = swapped;
       if (swapped) item.cheap ??= item.far(item.near);
       mesh.geometry = swapped ? item.cheap : item.near;
+    }
+    if (!switched) return;
+    for (const item of this.batches) {
+      const { batch, shapes } = item;
+      if (!item.other) {
+        const ids = batch.addShapes(shapes.map(([, far]) => far()));
+        item.other = new Map(); // each shape's stand-in, both ways
+        for (const [i, [own]] of shapes.entries()) {
+          batch.boundAs(ids[i], own);
+          item.other.set(own, ids[i]).set(ids[i], own);
+        }
+      }
+      for (let i = 0; i < batch.instanceCount; i++) {
+        const shape = item.other.get(batch.getGeometryIdAt(i));
+        if (shape !== undefined) batch.setGeometryIdAt(i, shape);
+      }
     }
   }
 }

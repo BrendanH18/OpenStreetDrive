@@ -120,7 +120,8 @@ per-car detail, snowbank sections and backdrop cells. Rain uses more calls, incl
 the cost of keeping shadow casters in the scene during reflections. The
 [Kitsilano start](docs/validation/driving-cost-2026-12-13/README.md) now shares tree and
 car batches across the map centre and skips empty areas around the neighbourhood.
-The first dry High frame took 299 calls with multi-draw, including all three shadow maps.
+The first dry High frame took 299 calls with multi-draw, including all three shadow maps. Batching the
+distant city brought it to 275 on 19 December, with the [yards](docs/validation/livelier-streets-2026-12-19/README.md) included.
 The traced CPU times vary between runs with identical geometry. Check those costs in Step 7.
 The [parked pickup](docs/validation/graphics-2026-12-12/README.md#changing-parked-detail)
 shows all three distance changes on a dry afternoon and in wet night reflections.
@@ -185,6 +186,8 @@ checks how the leaf edges look in motion and when exported.
 - [x] **Vary [vegetation](static/js/render/trees.js) by block.** Vary trunk angles, crown
   height, spacing and planted edges. Keep ramps, doorways and sightlines clear. Match leaf
   coverage across detail changes and inspect a slow pan for shimmering wires and foliage.
+  The ground between the sidewalk and the buildings is [planted per city](docs/reference/graphics.md#yards-and-parking-lots)
+  and stays under 1 m and out of drivers' sight lines.
 
 **Pass when** the pilot drive stays readable through light and weather transitions on all
 three quality settings. Compare a stopped frame and a moving clip. Recheck Step 3's budgets.

@@ -30,6 +30,7 @@ import {
 import { roadSteps } from "./render/roads.js";
 import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
+import { LotCars, yardSteps } from "./render/yards.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
 import { buildHarbour } from "./render/harbour.js";
@@ -266,7 +267,7 @@ export async function boot() {
   hud.setQuality(view.quality);
   // Each piece of the street lets the page handle input and draw before the next (slices.js), so the menu
   // and the loading page stay responsive.
-  const PIECES = 12;
+  const PIECES = 13;
   let pieces = 0;
   const pause = () => {
     menu?.setProgress(0.15 + (0.6 * ++pieces) / PIECES);
@@ -288,6 +289,10 @@ export async function boot() {
   const buildings = await inSlices(
     buildingSteps(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage }),
   );
+  await pause();
+  // (before the buildings are batched: it reads the garden walks they drew)
+  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings }));
+  view.addScenery(yards);
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
   await pause();
@@ -397,9 +402,10 @@ export async function boot() {
   view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
   const featureViews = mountFeatureViews(view, world);
   await breathe();
-  const parkedCars = await inSlices(parkedActorSteps(world));
+  const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
   await breathe();
   const actors = mountActorViews(view, world, fleet, parkedCars);
+  view.addScenery(new LotCars(yards.userData.lots, parkedCars));
   menu?.setProgress(0.88);
   await breathe();
   const previousEgo = {};

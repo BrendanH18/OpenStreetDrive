@@ -923,6 +923,26 @@ export const LEAF_CUTOFF = 0.5;
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const linearByByte = Float32Array.from({ length: 256 }, (_, i) => toLinear(i / 255));
 const toSRGB = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+// The sRGB byte of a linear value from 0 to 1, without a power for every texel: the lowest byte of its 4096th,
+// then up past each value where the rounding turns.
+const byteOf = (c) => Math.round(toSRGB(c) * 255);
+const lowestByte = Uint8Array.from({ length: 4097 }, (_, i) => byteOf(i / 4096));
+const turns = Float64Array.from({ length: 256 }, (_, byte) => {
+  // (the first value of the next byte, to the last bit of a double)
+  let low = 0,
+    high = 2;
+  for (let k = 0; k < 64; k++) {
+    const mid = (low + high) / 2;
+    if (byteOf(mid) > byte) high = mid;
+    else low = mid;
+  }
+  return high;
+});
+const srgbByte = (c) => {
+  let byte = lowestByte[Math.floor(c * 4096)];
+  while (c >= turns[byte]) byte++;
+  return byte;
+};
 
 // Mip levels for an alpha-tested texture, built by hand because the GPU's own chain fails it in two
 // ways. Transparent canvas texels are black, so filtering darkens every leaf edge and whole distant
@@ -1019,7 +1039,7 @@ export function cutoutTexture(image, cutoff) {
     }
     const data = new Uint8Array(lw * lh * 4);
     for (let i = 0; i < lw * lh; i++) {
-      for (let k = 0; k < 3; k++) data[i * 4 + k] = Math.round(toSRGB(Math.min(1, color[i * 3 + k])) * 255);
+      for (let k = 0; k < 3; k++) data[i * 4 + k] = srgbByte(Math.min(1, color[i * 3 + k]));
       data[i * 4 + 3] = Math.round(Math.min(1, la[i] * hi) * 255);
     }
     levels[l] = { data, width: lw, height: lh };

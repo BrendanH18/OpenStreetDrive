@@ -144,6 +144,7 @@ fails the Lint job when it is out of date.
 | `scripts/soak.mjs` | Weekly interaction probe. |
 | `scripts/soak_history.mjs` | Compare raw City interaction soak shards without rerunning any routes. |
 | `scripts/soak_summary.py` | Summarise the weekly city soak (.github/workflows/soak.yml) from its downloaded artifacts. |
+| `scripts/street_views.py` | Photograph and measure the two recorded views of each neighbourhood, from one or more servers. |
 | `scripts/submission_bundle.mjs` | Submission files contain recorded data only. |
 | `scripts/submission_tools.mjs` | Offline helpers around a submission bundle (scripts/driver_submission.mjs): what it will add to the repository, how two bundles differ, a summary to paste into a pull request, a readiness checklist, a scan for things… |
 | `scripts/suite_artifact_matrix.mjs` | Reviews one saved run report or recording against the suite definition it declares, and lists what disagrees. |
@@ -152,4 +153,6 @@ fails the Lint job when it is out of date.
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |
 | `scripts/viewer_check_tally.mjs` | Tabulates viewer-check answers (files downloaded from /viewer-check) against the recorded key: pairs matched and the version preferred per moment, keyword cues per clip, unclear fields and brake-light times. |
 | `scripts/workflow_tools.mjs` | Reads the GitHub Actions workflows without running them: a small YAML reader for the subset the workflows and dependabot.yml use, the jobs' matrix legs, schedules and pinned actions, and the reports built from them. |
+| `scripts/yard_ground_check.mjs` | Unpacks the ground that yards.js draws and compares it with the plan it was made from: every corner where the plan put it, every triangle of every quad in its place and facing up, and the same area, with and without… |
+| `scripts/yard_plan_check.mjs` | The gardens, fences, low walls and parking lots beside the streets (render/yard-plan.js), measured from the map itself and not with the planner's own grid. test_yard_plan.mjs and test_yard_plan_east.mjs share the… |
 <!-- scripts:end -->

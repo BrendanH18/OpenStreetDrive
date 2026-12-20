@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Front yards, fences and parking lots](docs/validation/livelier-streets-2026-12-19/README.md) fill the blank lawns in
+  all 12 neighbourhoods, in a mix that suits each city: pickets in Halifax, gravel and boulders in Calgary, iron rails
+  in Montréal. Drives are the same. A street takes about a second longer to open behind the menu.
 - [Device check](docs/render-performance.md#device-check): open `?check=1` on a phone or a computer, tap
   **Start** and leave it for 13 minutes. It drives the same streets on Low and High, then says whether the
   device met its frame-rate goal, with a result to share. Find it in **Settings → World**.

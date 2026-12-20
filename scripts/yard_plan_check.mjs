@@ -1,0 +1,729 @@
+// The gardens, fences, low walls and parking lots beside the streets (render/yard-plan.js), measured from the map
+// itself and not with the planner's own grid. test_yard_plan.mjs and test_yard_plan_east.mjs share the bundled maps:
+// - nothing stands on a road, sidewalk, crossing, curb ramp, driveway, bridge, rail line, park or water, or
+//   overlaps a building, porch, step, hedge, shop door, trunk, post, bench or bus stop, and the painted
+//   ground keeps off the pavement, bridges and water too;
+// - only knee-high plants stand between a curb and a sidewalk, each in a painted bed, nothing is taller than a
+//   metre, and nothing near a driveway, crosswalk, sign or signal is taller than about half;
+// - from a lane, no piece and no car in a lot covers a child on the sidewalk that the simulation counts as
+//   visible;
+// - a parking lot reaches the street and covers nothing that was there before it, and its cars stay inside
+//   it, apart from each other and away from the sidewalk and the entrance;
+// - no fence or wall runs beside another, or stands alone as a stub;
+// - the ground is drawn where the plan has it (yard_ground_check.mjs);
+// - the same map gives the same plan without Math.random, and leaves the map as it was.
+import { isDeepStrictEqual } from "node:util";
+import assert from "./safe_assert.mjs";
+import { loadMap } from "./k2_render_world_env.mjs";
+import { checkGround } from "./yard_ground_check.mjs";
+
+const { buildingSteps } = await import("../static/js/render/buildings.js");
+const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
+const { outskirtsOf } = await import("../static/js/render/surroundings.js");
+const { streetFurniture } = await import("../static/js/render/furniture.js");
+const { LETDOWN_M, apronSites } = await import("../static/js/render/street-space.js");
+const { PIECES, TALL_M, YARD_TOP_M, yardPlanSteps } = await import("../static/js/render/yard-plan.js");
+const { YARD_STYLES } = await import("../static/js/render/yard-styles.js");
+const { walksOf } = await import("../static/js/render/yards.js");
+const { atOnce } = await import("../static/js/slices.js");
+const { junctionFills } = await import("../static/js/map/junctions.js");
+const { boxPolygon } = await import("../static/js/map/building-scenery.js");
+const { sceneryFor } = await import("../static/js/map/scenery.js");
+const { CURB, GUTTER, sidewalkOffset, streetOf } = await import("../static/js/map/streets.js");
+const { Visibility } = await import("../static/js/sim/visibility.js");
+const { CAR } = await import("../static/js/sim/vehicle.js");
+
+export const MAPS = {
+  winnipeg: "19bb885c9cae",
+  edmonton: "3e794edbefcb",
+  halifax: "49db0d437c8c",
+  toronto: "4a96d42cb3f2",
+  kitsilano: "623b012bc8b5",
+  mount_pleasant: "7165f1c807a8",
+  quebec_city: "8e99888cb743",
+  calgary: "a53c5bcf6438",
+  montreal: "bb9df59633e0",
+  saskatoon: "ca5573a8d934",
+  ottawa: "d25b07def0d2",
+  victoria: "d7454a9751b7",
+};
+const VERGE_TOP_M = 0.45; // between the curb and the sidewalk
+const SLACK_M = 0.06; // the planner works on half-metre cells and leaves room, so this only absorbs rounding
+const EYE_M = 1.2; // the driver's eyes
+const CHILD_M = 0.7; // the chest of a child of about 1.1 m
+const SEEN_M = 80; // how far the simulation sees (sim/visibility.js)
+
+// Things by the 20 m squares they touch.
+class Near {
+  constructor(size = 20) {
+    this.size = size;
+    this.cells = new Map();
+  }
+  add(item, x0, y0, x1, y1) {
+    const at = (n) => Math.floor(n / this.size);
+    for (let i = at(x0); i <= at(x1); i++)
+      for (let j = at(y0); j <= at(y1); j++) {
+        const key = i * 65536 + j;
+        if (!this.cells.has(key)) this.cells.set(key, []);
+        this.cells.get(key).push(item);
+      }
+  }
+  at(x, y) {
+    return this.cells.get(Math.floor(x / this.size) * 65536 + Math.floor(y / this.size)) ?? NONE;
+  }
+}
+const NONE = [];
+const bounds = (pts) => [
+  Math.min(...pts.map((p) => p[0])),
+  Math.min(...pts.map((p) => p[1])),
+  Math.max(...pts.map((p) => p[0])),
+  Math.max(...pts.map((p) => p[1])),
+];
+const inside = (x, y, pts) => {
+  let yes = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const a = pts[i],
+      b = pts[j];
+    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) yes = !yes;
+  }
+  return yes;
+};
+// Polygons by where they are.
+class Rings extends Near {
+  add(pts) {
+    const box = bounds(pts);
+    super.add({ pts, box }, ...box);
+  }
+  holds(x, y) {
+    for (const { pts, box } of this.at(x, y))
+      if (x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3] && inside(x, y, pts)) return true;
+    return false;
+  }
+  // Those that may reach within `r` of a point, which is nearly always none.
+  near(x, y, r) {
+    let found = NONE;
+    const i1 = Math.floor((x + r) / this.size),
+      j1 = Math.floor((y + r) / this.size);
+    for (let i = Math.floor((x - r) / this.size); i <= i1; i++)
+      for (let j = Math.floor((y - r) / this.size); j <= j1; j++)
+        for (const ring of this.cells.get(i * 65536 + j) ?? NONE) {
+          const [x0, y0, x1, y1] = ring.box;
+          if (x + r >= x0 && y + r >= y0 && x - r <= x1 && y - r <= y1) found = [...found, ring];
+        }
+    return found;
+  }
+}
+const anyIn = (rings, points) => rings.some(({ pts }) => points.some(([x, y]) => inside(x, y, pts)));
+// A point of an edge `s` metres along and `lat` to the right of travel.
+function pointOn(e, s, lat) {
+  let k = 0;
+  while (k < e.pts.length - 2 && e.cum[k + 1] < s) k++;
+  const [a, b] = [e.pts[k], e.pts[k + 1]];
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const ux = (b[0] - a[0]) / L,
+    uy = (b[1] - a[1]) / L,
+    t = s - e.cum[k];
+  return [a[0] + ux * t + uy * lat, a[1] + uy * t - ux * lat];
+}
+
+const footprint = ({ kind, x, y, h, sx, size }) => {
+  const { hl, hw } = PIECES[kind];
+  return { x, y, ux: Math.cos(h), uy: Math.sin(h), hl: hl * sx, hw: hw * size };
+};
+const outline = ({ x, y, ux, uy, hl, hw }) =>
+  [
+    [0, 0],
+    [1, 1],
+    [1, 0],
+    [1, -1],
+    [0, -1],
+    [-1, -1],
+    [-1, 0],
+    [-1, 1],
+    [0, 1],
+  ].map(([a, b]) => [x + ux * hl * a - uy * hw * b, y + uy * hl * a + ux * hw * b]);
+const topOf = ({ kind, size }) => PIECES[kind].top * size;
+// How far two oriented boxes reach into each other, or a negative number when they are apart.
+function overlap(a, b) {
+  let least = Infinity;
+  for (const [x, y] of [
+    [a.ux, a.uy],
+    [-a.uy, a.ux],
+    [b.ux, b.uy],
+    [-b.uy, b.ux],
+  ]) {
+    const half = (o) => o.hl * Math.abs(o.ux * x + o.uy * y) + o.hw * Math.abs(o.ux * y - o.uy * x);
+    least = Math.min(least, half(a) + half(b) - Math.abs((b.x - a.x) * x + (b.y - a.y) * y));
+  }
+  return least;
+}
+const carBox = ({ x, y, psi }) => {
+  const ux = Math.cos(psi),
+    uy = Math.sin(psi),
+    off = CAR.length / 2 - CAR.rearOverhang;
+  return { x: x + ux * off, y: y + uy * off, ux, uy, hl: CAR.length / 2, hw: CAR.width / 2 };
+};
+const boxAt = ({ cx, cy, ux, uy, hl, hw }) => ({ x: cx, y: cy, ux, uy, hl, hw });
+const WALLS = new Set(["picket", "iron", "slat", "chain", "rail", "granite", "brick", "timber"]);
+
+// Where a point is across the street it is nearest to: on the road, in the grass, on the sidewalk or clear.
+function streetBands(map) {
+  const near = new Near(),
+    wide = new Near(40);
+  for (const e of map.edges.values()) {
+    if (e.ring) continue;
+    const [verge, walk] = streetOf(e);
+    for (let k = 1; k < e.pts.length; k++) {
+      const a = e.pts[k - 1],
+        b = e.pts[k];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 1e-6) continue;
+      const item = {
+        a,
+        ux: (b[0] - a[0]) / L,
+        uy: (b[1] - a[1]) / L,
+        L,
+        lo: e.asphalt[0],
+        hi: e.asphalt[1],
+        verge,
+        walk,
+      };
+      const r = Math.max(-item.lo, item.hi) + 6;
+      const [x0, y0, x1, y1] = bounds([a, b]);
+      near.add(item, x0 - r, y0 - r, x1 + r, y1 + r);
+      wide.add(item, x0 - r - 20, y0 - r - 20, x1 + r + 20, y1 + r + 20);
+    }
+  }
+  // (`under`: how far into the sidewalk still counts as beside it)
+  const band = (x, y, under = SLACK_M) => {
+    let where = "clear";
+    for (const { a, ux, uy, L, lo, hi, verge, walk } of near.at(x, y)) {
+      const t = (x - a[0]) * ux + (y - a[1]) * uy;
+      if (t < 0 || t > L) continue;
+      const lat = (x - a[0]) * uy - (y - a[1]) * ux;
+      const out = Math.max(lo - lat, lat - hi) - GUTTER - CURB;
+      if (out < -SLACK_M) return "road";
+      if (out > verge + SLACK_M && out < verge + walk - under) where = "sidewalk";
+      else if (out <= verge + SLACK_M && where === "clear") where = "verge";
+    }
+    return where;
+  };
+  // Whether any of a street's width is within `r` (at most 20 m) of a point.
+  band.near = (x, y, r) =>
+    wide.at(x, y).some(({ a, ux, uy, L, lo, hi, verge, walk }) => {
+      const t = (x - a[0]) * ux + (y - a[1]) * uy,
+        lat = (x - a[0]) * uy - (y - a[1]) * ux;
+      const out = Math.max(lo - lat, lat - hi) - GUTTER - CURB;
+      return t >= -r && t <= L + r && out <= verge + walk + SLACK_M + r;
+    });
+  // Whether a line at a point runs along one of the streets beside it.
+  band.along = (x, y, dx, dy) => wide.at(x, y).some(({ ux, uy }) => Math.abs(ux * dx + uy * dy) > 0.8);
+  return band;
+}
+
+// Whether a point is on the deck of a bridge.
+function bridgeDecks(map) {
+  const near = new Near();
+  for (const { edge, from, to } of map.bridges) {
+    const e = map.edges.get(edge);
+    const [verge, walk] = streetOf(e);
+    for (let k = 1; k < e.pts.length; k++) {
+      const a = e.pts[k - 1],
+        b = e.pts[k];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const t0 = Math.max(0, Math.min(from, to) - e.cum[k - 1]),
+        t1 = Math.min(L, Math.max(from, to) - e.cum[k - 1]);
+      if (t1 <= t0) continue;
+      const out = GUTTER + CURB + verge + walk;
+      const item = { a, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L, t0, t1, lo: e.asphalt[0] - out };
+      item.hi = e.asphalt[1] + out;
+      const r = Math.max(-item.lo, item.hi);
+      const [x0, y0, x1, y1] = bounds([a, b]);
+      near.add(item, x0 - r, y0 - r, x1 + r, y1 + r);
+    }
+  }
+  return (x, y) =>
+    near.at(x, y).some(({ a, ux, uy, t0, t1, lo, hi }) => {
+      const t = (x - a[0]) * ux + (y - a[1]) * uy,
+        lat = (x - a[0]) * uy - (y - a[1]) * ux;
+      return t > t0 && t < t1 && lat > lo && lat < hi;
+    });
+}
+
+function checkPlan(id, key) {
+  const map = loadMap(key);
+  const before = JSON.stringify(map.pack);
+  const style = CITY_STYLES[id];
+  const buildings = atOnce(buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage }));
+  const { shapes, doors } = buildings.userData;
+  const walks = walksOf(buildings);
+  const { water } = outskirtsOf(map);
+  const options = { id, shapes, doors, keep: walks, water };
+  const { random } = Math;
+  Math.random = () => assert.fail("a plan must not draw random numbers");
+  const plan = atOnce(yardPlanSteps(map, options));
+  Math.random = random;
+  assert.ok(JSON.stringify(map.pack) === before, `${id}: planning leaves the map alone`);
+  const { pieces, ground, cars, lots, counts } = plan;
+  checkGround(id, ground);
+  assert.ok(pieces.length > 10000 && counts.yards > 300 && lots.length > 30, `${id}: ${JSON.stringify(counts)}`);
+
+  // --- off the pavement, the buildings, the trunks and the posts ---
+  const band = streetBands(map);
+  const solid = new Rings();
+  for (const { pts } of shapes) solid.add(pts);
+  for (const b of map.pack.buildings ?? []) if (b?.pts?.length) solid.add(b.pts);
+  const fills = new Rings();
+  for (const { poly } of junctionFills(map)) fills.add(poly);
+  const posts = new Near();
+  for (const c of sceneryFor(map).circles) posts.add(c, c.x - 2, c.y - 2, c.x + 2, c.y + 2);
+  const bridge = bridgeDecks(map);
+  // parks and rail lines
+  const closed = new Rings(),
+    tracks = new Near();
+  for (const area of map.parks ?? []) if (area.closed) for (const ring of area.rings ?? []) closed.add(ring);
+  for (const { pts = [] } of map.rail?.tracks ?? [])
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const box = { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, ux: (b[0] - a[0]) / L, uy: (b[1] - a[1]) / L };
+      tracks.add({ ...box, hl: L / 2, hw: 1.5, rail: true }, ...bounds([a, b]));
+    }
+  // a house's porch, steps and hedge, and the way in to a shop or lobby
+  const fittings = new Near();
+  for (const { boxes = [] } of shapes)
+    for (const box of boxes)
+      if (["porch", "porch_step", "hedge"].includes(box.part))
+        fittings.add({ ...boxAt(box), what: "fitting" }, ...bounds(boxPolygon(box)));
+  for (const { x, y, nx, ny, half } of doors) {
+    const box = { cx: x + nx * 0.8, cy: y + ny * 0.8, ux: nx, uy: ny, hl: 0.8, hw: half };
+    fittings.add({ ...boxAt(box), what: "door" }, ...bounds(boxPolygon(box)));
+  }
+  const things = new Near();
+  for (const { x, y } of streetFurniture(map)) things.add({ x, y, r: 0.3 }, x - 2, y - 2, x + 2, y + 2);
+  for (const { x, y } of map.transit?.stops ?? []) things.add({ x, y, r: 8, stop: true }, x - 9, y - 9, x + 9, y + 9);
+  const crosswalks = new Near();
+  for (const c of map.crosswalks) {
+    const e = map.edges.get(c.edge);
+    for (const side of [-1, 1]) {
+      const [x, y] = pointOn(e, c.s, sidewalkOffset(e, side));
+      crosswalks.add([x, y], x - 8, y - 8, x + 8, y + 8);
+    }
+  }
+  const aprons = new Near();
+  for (const s of apronSites(map)) aprons.add(s, s.cx - 14, s.cy - 14, s.cx + 14, s.cy + 14);
+  // where each driveway crosses the grass between the curb and the sidewalk
+  const letdowns = new Rings();
+  for (const d of map.driveways) {
+    const e = map.edges.get(d.edge);
+    const [verge] = streetOf(e);
+    const s = (d.s * e.cum.at(-1)) / e.length,
+      sign = d.side === "left" ? -1 : 1;
+    const curb = (sign > 0 ? e.asphalt[1] : e.asphalt[0]) + sign * (GUTTER + CURB);
+    const corner = (along, out) => pointOn(e, s + along * LETDOWN_M, curb + sign * out);
+    if (verge) letdowns.add([corner(-1, 0), corner(1, 0), corner(1, verge), corner(-1, verge)]);
+  }
+  const paths = new Rings(4);
+  for (const poly of walks) paths.add(poly);
+  const wrong = {
+    path: 0,
+    road: 0,
+    sidewalk: 0,
+    junction: 0,
+    building: 0,
+    post: 0,
+    driveway: 0,
+    letdown: 0,
+    sparse: 0,
+    trunk: 0,
+    tall: 0,
+    verge: 0,
+    bare: 0,
+    high: 0,
+    water: 0,
+    bridge: 0,
+    park: 0,
+    fitting: 0,
+    door: 0,
+    furniture: 0,
+    stop: 0,
+    crosswalk: 0,
+    ground: 0,
+    lot: 0,
+    twin: 0,
+    stub: 0,
+  };
+  const painted = new Rings();
+  for (const { quads } of ground) for (const quad of quads) painted.add(quad);
+  let low = 0;
+  const first = {};
+  const fault = (what, piece) => {
+    wrong[what]++;
+    first[what] ??= `${piece.kind} at ${piece.x.toFixed(1)}, ${piece.y.toFixed(1)}`;
+  };
+  const roundabouts = [...map.roundabouts.values()];
+  const onRoundabout = ({ x, y }) => roundabouts.some((rb) => Math.hypot(rb.x - x, rb.y - y) < rb.outer_r);
+  const nearCrosswalk = (x, y) => crosswalks.at(x, y).some((c) => Math.hypot(c[0] - x, c[1] - y) < 5.5);
+  for (const piece of pieces) {
+    const top = topOf(piece);
+    const box = footprint(piece);
+    const points = outline(box);
+    if (![piece.x, piece.y, piece.h, top].every(Number.isFinite) || top > YARD_TOP_M) fault("high", piece);
+    const r = Math.hypot(box.hl, box.hw) + 0.01;
+    const at = band.near(piece.x, piece.y, r) ? points.map(([x, y]) => band(x, y)) : NONE;
+    if (at.includes("road") || onRoundabout(piece)) fault("road", piece);
+    else if (at.includes("sidewalk")) fault("sidewalk", piece);
+    else if (at.includes("verge")) {
+      low++;
+      if (top > VERGE_TOP_M) fault("verge", piece);
+      if (!painted.holds(piece.x, piece.y)) fault("bare", piece);
+      if (anyIn(letdowns.near(piece.x, piece.y, r), points)) fault("letdown", piece);
+    }
+    if (anyIn(fills.near(piece.x, piece.y, r), points)) fault("junction", piece);
+    const walls = solid.near(piece.x, piece.y, r),
+      paving = paths.near(piece.x, piece.y, r);
+    if (walls.length || paving.length) {
+      // (a plant against a wall may brush it)
+      const core = outline({ ...box, hl: Math.max(0, box.hl - 0.12), hw: Math.max(0, box.hw - 0.12) });
+      if (anyIn(walls, core)) fault("building", piece);
+      // (tubs and benches may stand on the paving before a shop)
+      if (!["planter", "bench"].includes(piece.kind) && anyIn(paving, core)) fault("path", piece);
+    }
+    for (const c of posts.at(piece.x, piece.y)) {
+      const dx = c.x - box.x,
+        dy = c.y - box.y;
+      const a = Math.max(0, Math.abs(dx * box.ux + dy * box.uy) - box.hl),
+        b = Math.max(0, Math.abs(dy * box.ux - dx * box.uy) - box.hw);
+      if (Math.hypot(a, b) < c.radius) fault("post", piece);
+    }
+    if (points.some(([x, y]) => water(x, y))) fault("water", piece);
+    if (points.some(([x, y]) => bridge(x, y))) fault("bridge", piece);
+    if (
+      // (the last post of a fence may stand on the line)
+      closed
+        .at(piece.x, piece.y)
+        .some(({ pts }) =>
+          [-0.3, 0.3].every((d) => inside(piece.x + d, piece.y, pts) && inside(piece.x, piece.y + d, pts)),
+        ) ||
+      tracks.at(piece.x, piece.y).some((track) => overlap(box, track) > 0)
+    )
+      fault("park", piece);
+    // (a bed by the curb has the sidewalk between it and a door)
+    for (const other of fittings.at(piece.x, piece.y))
+      if (overlap(box, other) > 0.03 && !(other.what === "door" && at.includes("verge"))) fault(other.what, piece);
+    for (const { x, y, r, stop } of things.at(piece.x, piece.y)) {
+      const on = overlap(box, { x, y, ux: 1, uy: 0, hl: 0, hw: 0 });
+      if (stop ? at.includes("verge") && Math.hypot(x - piece.x, y - piece.y) < r : on > -r)
+        fault(stop ? "stop" : "furniture", piece);
+    }
+    if (top > TALL_M && nearCrosswalk(piece.x, piece.y)) fault("crosswalk", piece);
+    for (const { cx, cy, ux, uy, hl, hw } of aprons.at(piece.x, piece.y)) {
+      const deep = (piece.x - cx) * ux + (piece.y - cy) * uy + hl,
+        wide = Math.abs((piece.y - cy) * ux - (piece.x - cx) * uy);
+      if (
+        points.some(
+          ([x, y]) => Math.abs((x - cx) * ux + (y - cy) * uy) < hl && Math.abs((y - cy) * ux - (x - cx) * uy) < hw,
+        )
+      )
+        fault("driveway", piece);
+      // either side of a driveway a driver looks along the sidewalk
+      else if (top > TALL_M && deep > 0 && deep < 3 && wide < 9) fault("tall", piece);
+    }
+    if (top > TALL_M)
+      for (const c of posts.at(piece.x, piece.y))
+        if (!["tree", "lamp_post"].includes(c.kind) && Math.hypot(c.x - piece.x, c.y - piece.y) < 3)
+          fault("tall", piece);
+  }
+  assert.ok(low > 500, `${id}: ${low} plants beside the curb`);
+  // a bed beside the curb has plants in it, and room in its middle only for the tree that stands there
+  const standing = new Near(4),
+    trunks = new Near(4);
+  for (const { x, y } of pieces) standing.add([x, y], x, y, x, y);
+  for (const c of sceneryFor(map).circles) if (c.kind === "tree") trunks.add([c.x, c.y], c.x, c.y, c.x, c.y);
+  let beds = 0;
+  for (const { surface, quads } of ground) {
+    if (surface !== "mulch") continue;
+    const middle = (pts) => [0, 1].map((k) => pts.reduce((sum, p) => sum + p[k], 0) / pts.length);
+    if (!quads.map(middle).every(([x, y]) => band.near(x, y, 1) && band(x, y) === "verge")) continue;
+    const [x, y] = middle([quads[0][0], quads[0][3], quads.at(-1)[1], quads.at(-1)[2]]);
+    beds++;
+    const around = (near) => new Set([-3, 0, 3].flatMap((a) => [-3, 0, 3].flatMap((b) => near.at(x + a, y + b))));
+    const away = ([px, py]) => Math.hypot(px - x, py - y);
+    const inBed = [...around(standing)].filter(([px, py]) => quads.some((quad) => inside(px, py, quad)));
+    if (inBed.length < 2) fault("sparse", { kind: `bed of ${inBed.length}`, x, y });
+    else if (Math.min(...inBed.map(away)) > 0.8 && ![...around(trunks)].some((trunk) => away(trunk) < 0.8))
+      fault("trunk", { kind: "bed", x, y });
+  }
+  assert.ok(beds > 300, `${id}: ${beds} beds beside the curb`);
+
+  // --- the painted ground ---
+  // (a bed or a lot starts right behind the sidewalk, and a lot's entrance meets it)
+  for (const { surface, quads } of ground)
+    for (const [a, b, c, d] of quads) {
+      const n = Math.max(2, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]))),
+        m = Math.max(2, Math.ceil(Math.hypot(d[0] - a[0], d[1] - a[1]) / 2));
+      // (most of it is nowhere near a street or a junction)
+      const cx = (a[0] + c[0]) / 2,
+        cy = (a[1] + c[1]) / 2,
+        r = Math.max(...[a, b, c, d].map((p) => Math.hypot(p[0] - cx, p[1] - cy)));
+      const street = r > 19 || band.near(cx, cy, r),
+        junction = fills.near(cx, cy, r).length > 0;
+      for (let i = 0; i <= n; i++)
+        for (let j = 0; j <= m; j++) {
+          const u = i / n,
+            v = j / m;
+          const x = (a[0] * (1 - u) + b[0] * u) * (1 - v) + (d[0] * (1 - u) + c[0] * u) * v,
+            y = (a[1] * (1 - u) + b[1] * u) * (1 - v) + (d[1] * (1 - u) + c[1] * u) * v;
+          const spot = { kind: surface, x, y };
+          const where = street ? band(x, y, 1) : "clear";
+          assert.ok(Number.isFinite(x + y + a[2] + a[3]), `${id}: ${surface} without a place`);
+          if (where === "road" || where === "sidewalk" || (junction && fills.holds(x, y))) fault("ground", spot);
+          if (where === "verge" && letdowns.holds(x, y)) fault("letdown", spot);
+          if (water(x, y)) fault("water", spot);
+          if (bridge(x, y)) fault("bridge", spot);
+        }
+    }
+
+  // --- fences and walls ---
+  const panels = pieces.filter(({ kind }) => WALLS.has(kind)).map((piece) => ({ ...footprint(piece), piece }));
+  const beside = new Near(4);
+  for (const panel of panels) beside.add(panel, ...bounds(outline(panel)));
+  const ends = ({ x, y, ux, uy, hl }) => [
+    [x - ux * hl, y - uy * hl],
+    [x + ux * hl, y + uy * hl],
+  ];
+  const away = ([x, y], { x: cx, y: cy, ux, uy, hl }) =>
+    Math.hypot(Math.max(0, Math.abs((x - cx) * ux + (y - cy) * uy) - hl), Math.abs((y - cy) * ux - (x - cx) * uy));
+  const run = new Map(panels.map((panel) => [panel, panel])); // (each stretch of touching panels by one of them)
+  const root = (panel) => {
+    while (run.get(panel) !== panel) panel = run.get(panel);
+    return panel;
+  };
+  for (const panel of panels) {
+    const { x, y, ux, uy, hl } = panel;
+    const near = new Set(
+      [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((j) => beside.at(x + i * (hl + 0.6), y + j * (hl + 0.6)))),
+    );
+    for (const other of near) {
+      if (other === panel) continue;
+      const along = Math.abs((other.x - x) * ux + (other.y - y) * uy),
+        aside = Math.abs((other.y - y) * ux - (other.x - x) * uy);
+      const parallel = Math.abs(ux * other.uy - uy * other.ux) < 0.2;
+      if (parallel && aside < 0.6 && hl + other.hl - along > 0.5) fault("twin", panel.piece);
+      if (ends(panel).some((end) => away(end, other) < 0.6)) run.set(root(panel), root(other));
+    }
+  }
+  // (a side wall belongs to a front one, so a short stretch that only runs away from the street is a stub)
+  const stretches = new Map();
+  for (const panel of panels) {
+    const stretch = stretches.get(root(panel)) ?? { length: 0, front: false };
+    stretches.set(root(panel), stretch);
+    stretch.length += 2 * panel.hl;
+    stretch.front ||= band.along(panel.x, panel.y, panel.ux, panel.uy);
+  }
+  for (const [panel, { length, front }] of stretches)
+    if (length < 0.6 || (length < 3 && !front)) fault("stub", panel.piece);
+
+  // --- what a driver sees ---
+  const tall = new Near(10);
+  for (const piece of pieces)
+    if (topOf(piece) > TALL_M)
+      tall.add({ ...footprint(piece), top: topOf(piece), kind: piece.kind }, ...bounds(outline(footprint(piece))));
+  for (const car of cars) {
+    const box = { ...carBox(car), top: 1.4, kind: "car" };
+    tall.add(box, ...bounds(outline(box)));
+    if (nearCrosswalk(box.x, box.y)) fault("crosswalk", box);
+  }
+  const visibility = new Visibility(map);
+  const covers = (eye, child) => {
+    const L = Math.hypot(child[0] - eye[0], child[1] - eye[1]);
+    const ux = (child[0] - eye[0]) / L,
+      uy = (child[1] - eye[1]) / L;
+    const seen = new Set();
+    for (let t = 2; t < L; t += 4)
+      for (const piece of tall.at(eye[0] + ux * t, eye[1] + uy * t)) {
+        if (seen.has(piece)) continue;
+        seen.add(piece);
+        const { x, y, ux: bx, uy: by, hl, hw, top } = piece;
+        const along = (x - eye[0]) * ux + (y - eye[1]) * uy,
+          aside = Math.abs((y - eye[1]) * ux - (x - eye[0]) * uy);
+        const reach = hl * Math.abs(bx * uy - by * ux) + hw * Math.abs(bx * ux + by * uy);
+        if (along < 0 || along > L || aside > reach) continue;
+        if (EYE_M + ((CHILD_M - EYE_M) * along) / L < top) return piece;
+      }
+    return null;
+  };
+  const meeting = new Map();
+  for (const e of map.edges.values())
+    for (const [node, out] of [
+      [e.from, true],
+      [e.to, false],
+    ]) {
+      if (!meeting.has(node)) meeting.set(node, []);
+      meeting.get(node).push({ e, out });
+    }
+  let looks = 0,
+    open = 0,
+    hidden = 0;
+  const look = (eye, child, where) => {
+    if (Math.hypot(child[0] - eye[0], child[1] - eye[1]) > SEEN_M) return;
+    const piece = covers(eye, child);
+    // (asking the simulation about every line would take longer than the rest of this check)
+    if (!piece && looks++ % 16) return;
+    if (visibility.occluded(eye, child)) return;
+    open++;
+    if (piece && !hidden++)
+      first.hidden = `${piece.kind} at ${piece.x.toFixed(1)}, ${piece.y.toFixed(1)} seen from ${where}`;
+  };
+  let k = 0;
+  for (const e of map.edges.values()) {
+    const L = e.cum.at(-1);
+    if (e.ring || L < 12) continue;
+    const lane = e.lane_offsets[k++ % e.lane_offsets.length];
+    // into the streets that meet ahead
+    for (const back of [5, 9, 13, 18, 24, 32, 41, 55])
+      if (back < L - 1)
+        // (the same street the other way is behind the driver)
+        for (const { e: f, out } of meeting.get(e.to) ?? [])
+          if (f !== e && !f.ring && !(f.from === e.to && f.to === e.from))
+            for (const far of [4, 7, 11, 16, 23, 30, 37, 46, 55, 66]) {
+              const M = f.cum.at(-1);
+              if (far > M - 1) continue;
+              for (const side of [-1, 1])
+                look(
+                  pointOn(e, L - back, lane),
+                  pointOn(f, out ? far : M - far, sidewalkOffset(f, side)),
+                  `${e.id} ${back} m before ${f.id}, ${far} m along it on side ${side}`,
+                );
+            }
+    // and along the street itself, round its bends
+    if (e.pts.length > 2)
+      for (let s = 2; s < L - 20; s += 5)
+        for (const ahead of [19, 29, 38, 49, 61, 74])
+          if (s + ahead < L)
+            for (const side of [-1, 1])
+              look(
+                pointOn(e, s, lane),
+                pointOn(e, s + ahead, sidewalkOffset(e, side)),
+                `${e.id} at ${s}, ${ahead} m ahead on side ${side}`,
+              );
+  }
+  assert.ok(looks > 30000 && open > looks / 64, `${id}: ${looks} sight lines, ${open} of every 16th open`);
+
+  // --- parking lots ---
+  const pavedOf = ({ at, u, v, W, front, back }) => {
+    const b = (front + back) / 2;
+    const [x, y] = [0, 1].map((i) => at[i] + (u[i] * W) / 2 + v[i] * b);
+    return { x, y, ux: u[0], uy: u[1], hl: W / 2, hw: (back - front) / 2 };
+  };
+  let parked = 0;
+  for (const lot of lots) {
+    const where = `${id}: lot at ${lot.x.toFixed(0)}, ${lot.y.toFixed(0)}`;
+    const local = ([x, y]) => {
+      const dx = x - lot.at[0],
+        dy = y - lot.at[1];
+      return [dx * lot.u[0] + dy * lot.u[1], dx * lot.v[0] + dy * lot.v[1]];
+    };
+    // the entrance starts at a sidewalk
+    const entrance = { ux: lot.u[0], uy: lot.u[1], hl: 2.6, hw: lot.front + 2 };
+    [entrance.x, entrance.y] = [0, 1].map((k) => lot.at[k] + lot.u[k] * lot.gate);
+    const mouth = [lot.at[0] + lot.u[0] * lot.gate - lot.v[0] * 0.5, lot.at[1] + lot.u[1] * lot.gate - lot.v[1] * 0.5];
+    assert.equal(band(...mouth), "sidewalk", `${where} opens onto a sidewalk`);
+    // it covers nothing that was there before
+    const { u, v, at: from, W, front, back } = lot;
+    const spot = (a, b) => [from[0] + u[0] * a + v[0] * b, from[1] + u[1] * a + v[1] * b];
+    const paved = { ux: u[0], uy: u[1], hl: W / 2, hw: (back - front) / 2 };
+    [paved.x, paved.y] = spot(W / 2, (front + back) / 2);
+    const taken = { ...paved, kind: "lot" };
+    const around = new Set();
+    for (let a = 0; a <= W; a += 0.5)
+      for (let b = 0.1; b <= back; b += 0.5) {
+        const [x, y] = spot(Math.min(a, W), b);
+        if (b > 0.5 && band(x, y) !== "clear") fault("lot", taken);
+        if (closed.holds(x, y)) fault("lot", taken);
+        if (solid.holds(x, y)) fault("building", taken);
+        if (paths.holds(x, y)) fault("path", taken);
+        for (const other of [...posts.at(x, y), ...fittings.at(x, y), ...solid.at(x, y), ...tracks.at(x, y)])
+          around.add(other);
+      }
+    for (const other of around)
+      if (other.pts) {
+        if (
+          other.pts.some(
+            (p) => local(p)[0] > 0.1 && local(p)[0] < W - 0.1 && local(p)[1] > 0.2 && local(p)[1] < back - 0.1,
+          )
+        )
+          fault("building", taken);
+      } else if (other.what || other.rail) {
+        if (overlap(paved, other) > 0.03) fault("lot", taken);
+      } else if (overlap(paved, { x: other.x, y: other.y, ux: 1, uy: 0, hl: 0, hw: 0 }) > -other.radius)
+        fault("post", taken);
+    for (const other of lots) if (other !== lot && overlap(paved, pavedOf(other)) > 0) fault("lot", taken);
+    const boxes = lot.cars.map(carBox);
+    parked += boxes.length;
+    for (const [i, box] of boxes.entries()) {
+      for (const point of outline(box)) {
+        const [u, v] = local(point);
+        assert.ok(u > 0 && u < lot.W && v > lot.front && v < lot.back + 0.3, `${where}: a car sticks out`);
+        assert.ok(v > 2.5, `${where}: a car stands by the sidewalk`);
+        assert.ok(!solid.holds(...point), `${where}: a car stands in a building`);
+      }
+      if (overlap(box, entrance) > 0) fault("lot", { ...box, kind: "car in the entrance" });
+      for (const other of boxes.slice(i + 1))
+        assert.ok(Math.hypot(box.x - other.x, box.y - other.y) > CAR.width + 0.2, `${where}: two cars overlap`);
+    }
+  }
+  assert.equal(cars.length, parked, `${id}: every car belongs to a lot`);
+  assert.ok(parked > lots.length, `${id}: ${parked} cars in ${lots.length} lots`);
+  // only wheel stops stand on a lot's asphalt
+  const asphalt = new Near();
+  for (const lot of lots) {
+    const box = pavedOf(lot);
+    asphalt.add(box, ...bounds(outline(box)));
+  }
+  for (const piece of pieces)
+    if (piece.kind !== "stop" && asphalt.at(piece.x, piece.y).some((lot) => overlap(footprint(piece), lot) > 0.25))
+      fault("lot", piece);
+  // (the street is drawn over the ground, so the odd corner of a sheet may lie under a sidewalk or a junction)
+  if (wrong.ground <= 10) wrong.ground = 0;
+  const faults = Object.fromEntries(Object.entries({ ...wrong, hidden }).filter(([, n]) => n));
+  assert.deepEqual(
+    faults,
+    {},
+    `${id}: ${JSON.stringify(faults)}, first ${JSON.stringify(first)} (${looks} sight lines)`,
+  );
+  return { plan, again: () => atOnce(yardPlanSteps(loadMap(key), options)), looks };
+}
+
+// The share each kind of front edge has of the fences, walls and hedges.
+const EDGES = ["picket", "iron", "slat", "chain", "rail", "granite", "brick", "timber", "box"];
+const shares = (amounts) => {
+  const total = amounts.reduce((a, b) => a + b, 0);
+  return amounts.map((v) => v / total);
+};
+const apart = (p, q) => p.reduce((sum, v, k) => sum + Math.abs(v - q[k]), 0) / 2;
+function checkMixes(mixes, what) {
+  for (const [i, [a, p]] of mixes.entries())
+    for (const [b, q] of mixes.slice(i + 1))
+      assert.ok(apart(p, q) > 0.08, `${a} and ${b} have nearly the same ${what} (${apart(p, q).toFixed(2)} apart)`);
+}
+
+// Checks the plans of these neighbourhoods, and that no two of them look alike. `twice`: the ones planned again.
+export function checkPlans(ids, twice = []) {
+  assert.deepEqual(Object.keys(YARD_STYLES).sort(), Object.keys(MAPS).sort(), "every neighbourhood has its own yards");
+  checkMixes(
+    Object.entries(YARD_STYLES).map(([id, { edges }]) => [id, shares(EDGES.map((kind) => edges[kind] ?? 0))]),
+    "choice of fences and walls",
+  );
+  const mixes = [];
+  for (const id of ids) {
+    const { plan, again, looks } = checkPlan(id, MAPS[id]);
+    // (a boolean: a failure must not print two plans)
+    if (twice.includes(id)) assert.ok(isDeepStrictEqual(plan, again()), `${id}: the same map gives the same yards`);
+    mixes.push([id, shares(EDGES.map((kind) => plan.pieces.filter((piece) => piece.kind === kind).length))]);
+    console.log(
+      `${id}: ${plan.pieces.length} pieces, ${plan.lots.length} lots, ${plan.cars.length} cars, ${looks} sight lines clear`,
+    );
+  }
+  checkMixes(mixes, "fences and walls");
+}

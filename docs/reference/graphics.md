@@ -391,6 +391,56 @@ paths, buildings and water (`parkGrounds`). Ponds have patches of reeds and catt
 (`reedBeds`) and ducks paddling on them, and by day gulls wheel over the coastal cities (`birds.js`).
 Everything here is render-only.
 
+### Yards and parking lots
+
+Between the sidewalk and the buildings, `static/js/render/yards.js` draws planted beds, clipped
+hedges, fences, low walls, gravel and paved yards, vegetable beds, planted strips along the curb and
+parking lots. `yard-plan.js` decides what goes where, `yard-kit.js` makes the shapes and
+`yard-styles.js` says what suits each city. For example, Halifax has coloured pickets, Calgary has
+gravel and boulders, and Montréal has iron rails and red and white flowers. A map a player built gets
+a plain mix. Compare [each neighbourhood before and after](../validation/livelier-streets-2026-12-19/README.md).
+
+**Surveyed or made up.** Building outlines, streets, sidewalks, driveways and parks come from the
+map pack. The yards, fences and lots are invented to fit the space left over. A yard is as wide
+as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
+porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
+an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+
+**Agent rules**
+
+- The simulation never sees any of this. It is drawn from the map pack and the buildings' outlines,
+  and placed by hashes of the positions, so a street is the same on every load and no simulation
+  stream is touched.
+- Nothing stands on a road, sidewalk, crossing, curb ramp, driveway, garden walk, building, trunk or
+  post, over water, or on a bridge or within 14 m of its ends. Only tubs and benches stand on the paving before a shop.
+  `apronSites` has a driveway from the back of the sidewalk only. Where it crosses the grass at the curb is in `streetOpenings`.
+- Nothing is over 1 m tall. Plants between the curb and the sidewalk stay under 0.45 m and stand in a painted bed, which
+  is not laid where most of them would not fit. Near
+  corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
+- From a driver's eye (1.2 m) nothing may cover the chest of a child (0.7 m) on a sidewalk the simulation treats
+  as visible. The planner looks along a sample of those lines and keeps tall pieces and lot cars off them. A new kind of
+  piece over 0.52 m must go through the same test (`fit` and `line`).
+- The cars in a lot are scenery. They are parked inside it, clear of its entrance and its edges, and
+  never move.
+- Nothing is drawn without the paving or the bed it stands on. After changing a distance, run
+  `scripts/test_yards.mjs`: it looks from points along the road, in three sizes of window, on Low and High.
+- `scripts/test_yard_plan.mjs` and `scripts/test_yard_plan_east.mjs` measure all of this again without the
+  planner's own grid, on the 12 bundled maps between them. Run both after changing sidewalks, driveways, signs,
+  furniture, buildings, bridges or water.
+- The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
+  warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
+
+**Cost.** With `WEBGL_multi_draw`, a map's yards are two batches, one for the ground and one for
+everything on it, plus a draw for the nearest shadow map. Pieces get plainer at 25 and 72 m and stop at 200 m.
+On Low they stop at 80 m, the painted ground at 110 m and the cars in lots at 85 m
+([the table](../render-performance.md#a-lighter-distance-on-low-2026-12-19)); nearer the car every setting draws
+the same. These distances are for a window 900 px high and shrink in a smaller one. Ground is drawn in squares of 60 m, measured from their nearest edge
+where everything else is measured from its middle, so nothing stands on bare lawn. The second batch holds only the pieces that near the car, in places
+they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
+only moves the edge. The distant city is now batched too, which saves more draws than
+the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
+behind it, and the lots have no cars. The plan is built in slices while the street loads.
+
 ### Harbour edges
 
 The coast layer (`map.coast`, `jev/osm/coast.py`) adds the sea outside Vancouver and dresses the
