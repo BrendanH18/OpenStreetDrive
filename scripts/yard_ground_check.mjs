@@ -1,6 +1,6 @@
 // Unpacks the ground that yards.js draws and compares it with the plan it was made from: every corner where
-// the plan put it, every triangle facing up, and the same area, with and without WEBGL_multi_draw. Used by
-// yard_plan_check.mjs (every bundled map) and test_yards.mjs.
+// the plan put it and none left out, every triangle facing up, and the same area, with and without
+// WEBGL_multi_draw. Used by yard_plan_check.mjs (every bundled map) and test_yards.mjs.
 import assert from "./safe_assert.mjs";
 import { THREE } from "./k2_render_world_env.mjs";
 
@@ -35,16 +35,17 @@ export function checkGround(id, sheets) {
       area += Math.abs((c[0] - a[0]) * (d[1] - b[1]) - (d[0] - b[0]) * (c[1] - a[1])) / 2;
     }
   // (a corner can round to the next spot)
-  const near = (x, y) => {
+  const near = (spots, x, y) => {
     for (const m of [0, -1, 1])
-      for (const n of [0, -1, 1]) if (planned.has(spot(x + m * NEAR, y + n * NEAR))) return true;
+      for (const n of [0, -1, 1]) if (spots.has(spot(x + m * NEAR, y + n * NEAR))) return true;
     return false;
   };
   for (const multiDraw of [true, false]) {
     setMultiDraw(multiDraw);
     const root = new THREE.Group();
     atOnce(groundSteps(root, sheets));
-    const wrong = { stray: 0, down: 0, high: 0 };
+    const wrong = { stray: 0, missing: 0, down: 0, high: 0 };
+    const met = new Set();
     let drawn = 0,
       first = "";
     for (const [geometry, start, count, pose] of chunksOf(root)) {
@@ -57,7 +58,8 @@ export function checkGround(id, sheets) {
           const { x, y, z } = p.fromBufferAttribute(position, v).applyMatrix4(pose);
           at.set(v, [x, -z]);
           if (Math.abs(y) > 1e-6) wrong.high++;
-          if (!near(x, -z) && !wrong.stray++) first = `${x.toFixed(1)}, ${(-z).toFixed(1)}`;
+          met.add(spot(x, -z));
+          if (!near(planned, x, -z) && !wrong.stray++) first = `${x.toFixed(1)}, ${(-z).toFixed(1)}`;
         }
         return at.get(v);
       };
@@ -68,8 +70,16 @@ export function checkGround(id, sheets) {
         drawn += twice / 2;
       }
     }
+    for (const { quads } of sheets)
+      for (const quad of quads)
+        for (const [x, y] of quad)
+          if (!near(met, x, y) && !wrong.missing++) first ||= `${x.toFixed(1)}, ${y.toFixed(1)}`;
     const how = `${id}, ${multiDraw ? "with" : "without"} multi-draw`;
-    assert.deepEqual(wrong, { stray: 0, down: 0, high: 0 }, `${how}: ${JSON.stringify(wrong)}, first at ${first}`);
+    assert.deepEqual(
+      wrong,
+      { stray: 0, missing: 0, down: 0, high: 0 },
+      `${how}: ${JSON.stringify(wrong)}, first at ${first}`,
+    );
     assert.ok(Math.abs(drawn / area - 1) < 0.005, `${how}: ${drawn.toFixed(0)} of ${area.toFixed(0)} m² is drawn`);
   }
 }

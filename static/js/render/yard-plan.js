@@ -9,7 +9,7 @@ import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
 import { CAR } from "../sim/vehicle.js";
 import { RibbonPath, hash01 } from "./geo.js";
 import { streetFurniture } from "./furniture.js";
-import { apronSites } from "./street-space.js";
+import { apronSites, streetOpenings } from "./street-space.js";
 import {
   BLOCKED,
   BUILT,
@@ -1396,6 +1396,7 @@ export class YardPlanner {
     }
     for (const item of streetFurniture(map)) keep.disc(item.x, item.y, 1.5, 1);
     for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
+    const openings = streetOpenings(map, this.roads.streets);
     yield;
     for (const { edge: e } of this.roads.streets) {
       const [verge, walk] = streetOf(e);
@@ -1409,10 +1410,12 @@ export class YardPlanner {
         const half = verge / 2 - 0.24;
         const planted = (trees.get(side.id) ?? []).map(({ x, y }) => stationOf(e, x, y)).sort((a, b) => a - b);
         const beds = [];
+        const cuts = openings.get(e.id)[sign]; // where driveways and curb ramps cross the grass
         // (a bed in the open keeps clear of every trunk, planted round or not)
         const room = (at, along, trunk) =>
           at - along >= from &&
           at + along <= to &&
+          cuts.every((cut) => Math.abs(at - cut.s) > along + cut.half + 1) &&
           beds.every((bed) => Math.abs(at - bed.at) > along + bed.along + 1) &&
           (trunk || planted.every((tree) => Math.abs(at - tree) > along + 1));
         // (as long as the two or three plants either side of the middle need)

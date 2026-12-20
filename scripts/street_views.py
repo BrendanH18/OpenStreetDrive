@@ -4,8 +4,8 @@ uv run --with playwright python scripts/street_views.py \\
     --url before=http://127.0.0.1:8323 --url after=http://127.0.0.1:8322 --out shots
 
 The poses come from docs/validation/graphics-2026-12-12/cities/<map>.json, so every server is seen
-from the same cameras: the residential street and the second view of each of the 12 maps. Each
-picture is a fresh page held at simulation time zero, as that folder's README describes. Next to the
+from the same cameras: the residential street and the second view of each of the 12 maps. Each map
+opens on a fresh page held at simulation time zero, and its views are taken one after the other. Next to the
 JPEGs, views.json records each frame's draw calls, triangles and passes and the estimated GPU memory.
 --jobs takes several maps at once. A page or WebGL error fails the run (exit 1).
 
@@ -125,6 +125,7 @@ def shoot_map(job):
                 path=Path(options["out"]) / f"{stem}.jpg", type="jpeg", quality=90, style=CLEAN, timeout=TIMEOUT_MS
             )
             record.update(server=server, map=name, view=view, pose=pose, file=f"{stem}.jpg", problems=list(problems))
+            problems.clear()
             records.append(record)
         browser.close()
     return records
@@ -171,6 +172,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=1, help="maps photographed at the same time")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.only_at and not args.at:
+        parser.error("--only-at needs at least one --at")
     servers = args.url or [("after", "http://127.0.0.1:8322")]
     maps = args.map or ([name for name, _ in args.at] if args.only_at else MAPS)
     suffix = [
@@ -181,6 +184,8 @@ def main():
             (args.quality, "high"),
             (args.camera, "chase"),
             ("fallback" if args.no_multi_draw else "", ""),
+            ("x".join(map(str, args.size)), "864x540"),
+            ("poses" if args.only_at else "", ""),
         )
         if part != usual
     ]

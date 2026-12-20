@@ -21,7 +21,7 @@ const { buildingSteps } = await import("../static/js/render/buildings.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { streetFurniture } = await import("../static/js/render/furniture.js");
-const { apronSites } = await import("../static/js/render/street-space.js");
+const { LETDOWN_M, apronSites } = await import("../static/js/render/street-space.js");
 const { PIECES, TALL_M, YARD_TOP_M, yardPlanSteps } = await import("../static/js/render/yard-plan.js");
 const { YARD_STYLES } = await import("../static/js/render/yard-styles.js");
 const { walksOf } = await import("../static/js/render/yards.js");
@@ -252,7 +252,7 @@ function bridgeDecks(map) {
 
 function checkPlan(id, key) {
   const map = loadMap(key);
-  const before = JSON.stringify(map.pack).length;
+  const before = JSON.stringify(map.pack);
   const style = CITY_STYLES[id];
   const buildings = atOnce(buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage }));
   const { shapes, doors } = buildings.userData;
@@ -263,7 +263,7 @@ function checkPlan(id, key) {
   Math.random = () => assert.fail("a plan must not draw random numbers");
   const plan = atOnce(yardPlanSteps(map, options));
   Math.random = random;
-  assert.equal(JSON.stringify(map.pack).length, before, `${id}: planning leaves the map alone`);
+  assert.ok(JSON.stringify(map.pack) === before, `${id}: planning leaves the map alone`);
   const { pieces, ground, cars, lots, counts } = plan;
   checkGround(id, ground);
   assert.ok(pieces.length > 10000 && counts.yards > 300 && lots.length > 30, `${id}: ${JSON.stringify(counts)}`);
@@ -312,6 +312,17 @@ function checkPlan(id, key) {
   }
   const aprons = new Near();
   for (const s of apronSites(map)) aprons.add(s, s.cx - 14, s.cy - 14, s.cx + 14, s.cy + 14);
+  // where each driveway crosses the grass between the curb and the sidewalk
+  const letdowns = new Rings();
+  for (const d of map.driveways) {
+    const e = map.edges.get(d.edge);
+    const [verge] = streetOf(e);
+    const s = (d.s * e.cum.at(-1)) / e.length,
+      sign = d.side === "left" ? -1 : 1;
+    const curb = (sign > 0 ? e.asphalt[1] : e.asphalt[0]) + sign * (GUTTER + CURB);
+    const corner = (along, out) => pointOn(e, s + along * LETDOWN_M, curb + sign * out);
+    if (verge) letdowns.add([corner(-1, 0), corner(1, 0), corner(1, verge), corner(-1, verge)]);
+  }
   const paths = new Rings(4);
   for (const poly of walks) paths.add(poly);
   const wrong = {
@@ -322,6 +333,7 @@ function checkPlan(id, key) {
     building: 0,
     post: 0,
     driveway: 0,
+    letdown: 0,
     tall: 0,
     verge: 0,
     bare: 0,
@@ -361,6 +373,7 @@ function checkPlan(id, key) {
       low++;
       if (top > VERGE_TOP_M) fault("verge", piece);
       if (!painted.holds(piece.x, piece.y)) fault("bare", piece);
+      if (anyIn(letdowns.near(piece.x, piece.y, r), points)) fault("letdown", piece);
     }
     if (anyIn(fills.near(piece.x, piece.y, r), points)) fault("junction", piece);
     const walls = solid.near(piece.x, piece.y, r),
@@ -439,8 +452,9 @@ function checkPlan(id, key) {
             y = (a[1] * (1 - u) + b[1] * u) * (1 - v) + (d[1] * (1 - u) + c[1] * u) * v;
           const spot = { kind: surface, x, y };
           const where = street ? band(x, y, 1) : "clear";
-          if (!Number.isFinite(x + y + a[2] + a[3]) || where === "road" || where === "sidewalk") fault("ground", spot);
-          else if (junction && fills.holds(x, y)) fault("ground", spot);
+          assert.ok(Number.isFinite(x + y + a[2] + a[3]), `${id}: ${surface} without a place`);
+          if (where === "road" || where === "sidewalk" || (junction && fills.holds(x, y))) fault("ground", spot);
+          if (where === "verge" && letdowns.holds(x, y)) fault("letdown", spot);
           if (water(x, y)) fault("water", spot);
           if (bridge(x, y)) fault("bridge", spot);
         }
@@ -646,7 +660,7 @@ function checkPlan(id, key) {
   for (const piece of pieces)
     if (piece.kind !== "stop" && asphalt.at(piece.x, piece.y).some((lot) => overlap(footprint(piece), lot) > 0.25))
       fault("lot", piece);
-  // (the street is drawn over the ground, so the odd corner of a sheet may lie under a junction)
+  // (the street is drawn over the ground, so the odd corner of a sheet may lie under a sidewalk or a junction)
   if (wrong.ground <= 10) wrong.ground = 0;
   const faults = Object.fromEntries(Object.entries({ ...wrong, hidden }).filter(([, n]) => n));
   assert.deepEqual(
