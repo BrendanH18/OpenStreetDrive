@@ -319,7 +319,7 @@ export function parseModule(source) {
     add("dynamic", at, names);
   }
   // import(NAME), where this module has `const NAME = "x"`
-  const namedRe = /(?:^|[^\w$.])import\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/g;
+  const namedRe = /(?:^|[^\w$.])import\s*\(\s*([A-Za-z_$][\w$]*)\s*,?\s*\)/g;
   while ((m = namedRe.exec(code))) {
     const constant = new RegExp(`(?:^|[^\\w$.])const\\s+${m[1].replaceAll("$", "\\$")}\\s*=\\s*["']`).exec(code);
     if (constant) add("dynamic", constant.index + constant[0].length - 1, []);

@@ -202,8 +202,15 @@ for (const multi of [true, false]) {
     lod.setFarDetail(farDetail("low"));
     const item = lod.objects?.[0] ?? lod.meshes[0];
     const { x, z, radius = 0 } = item.around ? { ...item.around, ...item.around.center } : item;
-    const swapped = (d, projection) => {
-      camera.position.set(x + radius + d, item.around?.center.y ?? 0, z);
+    // (a chunk's height is its shape's own, not what the object was given)
+    const chunk = radius > 0 && item.parts?.[0];
+    const bound =
+      chunk &&
+      (chunk.batch.mesh?.geometry.boundingSphere ?? chunk.batch.getBoundingSphereAt(chunk.ids[0], new THREE.Sphere()));
+    const y = item.around?.center.y ?? (bound ? bound.center.y : 0);
+    const swapped = (d, projection, above = false) => {
+      const away = radius + d;
+      camera.position.set(above ? x : x + away, above ? y + away : y, z);
       lod.update(camera, false, projection);
       return lod.objects ? item.level === lod.limits.length : item.swapped;
     };
@@ -220,6 +227,12 @@ for (const multi of [true, false]) {
     // (and a camera that zooms where it stands brings its own shape back)
     const past = FAR_DETAIL.low[kind][1] + 2;
     assert.ok(swapped(past, 1) && !swapped(past, 2.5), `${layout}: a ${kind} follows a zoom on the spot`);
+    // (a tall roof is as near to the overhead camera above it as a wall is to one beside it)
+    const limit = FAR_DETAIL.low[kind][1];
+    assert.ok(
+      !swapped(0, 1) && !swapped(limit - 0.5, 1, true) && swapped(limit + 0.5, 1, true),
+      `${layout}: a ${kind} swaps as far off from above`,
+    );
   }
 }
 

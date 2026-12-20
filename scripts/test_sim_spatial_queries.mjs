@@ -300,7 +300,8 @@ test("An obstacle query gives every obstacle whose bounds meet it once, in the o
     if (new Set(ids).size !== ids.length || ids.length !== meets.length || meets.some((o) => !ids.includes(o.id)))
       wrong++;
     // (and again: nothing is left over from one query for the next)
-    if (obstacles.query(bounds).some((o, k) => o.id !== ids[k])) wrong++;
+    const again = obstacles.query(bounds);
+    if (again.length !== ids.length || again.some((o, k) => o.id !== ids[k])) wrong++;
   }
   assert.equal(wrong, 0);
   assert.ok(found > 2000, `${found} found`);

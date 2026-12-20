@@ -95,6 +95,7 @@ class DeviceCheck {
     readout.setVisible(false);
     document.title = "Device check · OpenStreetDrive";
     const gl = view.renderer.getContext();
+    this.graphicsLost = gl.isContextLost(); // (while the street was built, before anything here could hear of it)
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     this.graphics = gl.getParameter(debug ? debug.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
     this.loop = new CheckLoop(map);
@@ -229,7 +230,12 @@ class DeviceCheck {
       return false;
     }
     try {
-      this.lock = await Promise.race([asking, new Promise((_, reject) => setTimeout(reject, 3000))]);
+      const lock = await Promise.race([asking, new Promise((_, reject) => setTimeout(reject, 3000))]);
+      if (!this.starting && !this.run) {
+        lock.release().catch(() => {}); // (asked for again during a drive that has ended since)
+        return false;
+      }
+      this.lock = lock;
       this.lockState = "held";
       this.lock.addEventListener("release", () => {
         if (!this.run || document.hidden) return;
@@ -548,6 +554,7 @@ class DeviceCheck {
         open &&
           button("Finish the missing drives", () => {
             this.skipped.clear();
+            this.save();
             if (this.broken) location.reload();
             else this.go();
           }),

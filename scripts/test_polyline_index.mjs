@@ -132,7 +132,8 @@ for (let k = 0; k < 6000; k++) {
     // Within a distance: what is nearer is found as ever, and nothing is reported that is surely further away.
     const reach = whole.distance * (0.5 + random());
     index.findWithin(p[0], p[1], reach * reach);
-    if (index.at >= 0 ? !same(index.found(), whole) : whole.distance < reach) differ.within++;
+    const beyond = whole.distance > reach * (1 + 1e-6);
+    if (index.at >= 0 ? beyond || !same(index.found(), whole) : whole.distance < reach) differ.within++;
     for (const s of [from, 0, cum.at(-1), cum[Math.floor(random() * count)], -1]) {
       const at = Math.max(0, Math.min(s, cum.at(-1)));
       const segment = index.segmentAt(at, Math.floor(random() * index.segments));

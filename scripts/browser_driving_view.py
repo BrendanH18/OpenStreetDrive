@@ -825,9 +825,11 @@ DEVICE_CHECK = """{
   };
 }"""
 
-LOCK_SCREEN = """() => new Promise(resolve => {
+LOCK_SCREEN = """() => new Promise((resolve, reject) => {
+  const giveUp = performance.now() + 120_000;
   const wait = () => {
     const title = document.querySelector('#device-check-title').textContent;
+    if (performance.now() > giveUp) return reject(new Error(`No second drive to interrupt: ${title}`));
     if (!title.startsWith('2 of 3') || window.__jev.world.paused) return requestAnimationFrame(wait);
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));

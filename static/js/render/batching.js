@@ -262,8 +262,8 @@ export class BatchLOD extends THREE.Object3D {
   // { builder, id, levels } once the builder has built its batch. `far(batch, shape)` makes the part's
   // cheapest shape from the one of its last level, the first time a preset asks: a geometry, the corners
   // to draw of that shape's own vertices, or null for nothing. `radius` is how far the object reaches from
-  // its point (a chunk of street): its distance is to the nearest edge.
-  addObject(x, z, parts, radius = 0) {
+  // its point, `y` up (a chunk of street): its distance is to the nearest edge.
+  addObject(x, z, parts, radius = 0, y = 0) {
     for (const part of parts) {
       part.batch ??= part.builder.batch;
       delete part.builder;
@@ -272,7 +272,7 @@ export class BatchLOD extends THREE.Object3D {
       part.farId = part.ids.at(-1);
     }
     this.lastPhoto = null;
-    return this.objects.push({ x, z, parts, radius, level: 0, hidden: false }) - 1;
+    return this.objects.push({ x, y, z, parts, radius, level: 0, hidden: false }) - 1;
   }
 
   // Add every part's cheapest shape to its batch, once for all objects that share one.
@@ -354,10 +354,11 @@ export class BatchLOD extends THREE.Object3D {
     const limits = cheap ? detailLimits(this.baseLimits, this.detailScale, preset, KEEP_M / scale) : this.limits;
     for (const object of this.objects) {
       const dx = object.x - p.x,
+        dy = object.y - p.y,
         dz = object.z - p.z;
-      let d2 = dx * dx + dz * dz;
+      let d2 = dx * dx + dz * dz + dy * dy;
       if (object.radius > 0) d2 = Math.max(0, Math.sqrt(d2) - object.radius) ** 2;
-      const level = detailLevel(swapped ? 0 : object.level, (d2 + p.y * p.y) / (scale * scale), limits, photoMode);
+      const level = detailLevel(swapped ? 0 : object.level, d2 / (scale * scale), limits, photoMode);
       if (level === object.level && !swapped) continue;
       object.level = level;
       if (!object.hidden) this.apply(object);
@@ -441,7 +442,7 @@ export function batchStaticMeshes(group, kind = "trim") {
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     const { center, radius } = geometry.boundingSphere;
     const part = { batch, id, levels: [geometry, geometry], far };
-    chunks.addObject(center.x, center.z, [part], radius);
+    chunks.addObject(center.x, center.z, [part], radius, center.y);
     delete part.levels; // (a batch releases its sources, so nothing may hold on to one)
   };
   const register = () => {

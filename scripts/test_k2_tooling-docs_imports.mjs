@@ -72,7 +72,7 @@ test("a dynamic import by the name of a constant path is read where the path is 
     [
       'const LATER = "./later.js";',
       'const address = new URL("./other.js", import.meta.url);',
-      "export const load = () => import(LATER);",
+      "export const load = () =>\n  import(\n    LATER,\n  );",
       "export const agent = (url) => import(url);",
       "export const other = () => import(address);",
     ].join("\n"),

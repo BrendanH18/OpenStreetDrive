@@ -176,7 +176,7 @@ export class CheckpointCopier {
   learnKeys(part) {
     const { value } = part,
       keys = Object.keys(value),
-      shape = keys.join("\n");
+      shape = JSON.stringify(keys);
     if (!this.shapes.has(shape)) this.shapes.set(shape, keys);
     part.keys = this.shapes.get(shape);
     part.getters = false;

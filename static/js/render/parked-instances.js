@@ -141,7 +141,7 @@ class ParkedCarLOD extends BatchLOD {
     this.discs.part(distant.wheels, wheelMaterial, wheelMats);
     this.sets = [this.full, this.shell, this.distant, this.spokes, this.plain, this.discs, shade];
     this.add(...this.sets);
-    this.objects = cars.map((car, index) => ({ x: car.x, z: -car.y, level: 0, hidden: false, index }));
+    this.objects = cars.map((car, index) => ({ x: car.x, y: 0, z: -car.y, level: 0, hidden: false, index }));
     for (const object of this.objects) this.apply(object);
     this.prepareFar = () => {
       const shapes = far();
