@@ -481,7 +481,11 @@ function* batchedPieces(root, pieces, kit, { material, depth }) {
 
 // Without multi-draw: each square of the map is merged into one mesh of the plainer shapes as the car comes
 // near and dropped again behind it, because a whole map of them would take 100 MB.
+const CORNER = { position: 3, normal: 3, color: 3, uv: 2, soft: 1 };
+// (with a merged square's attributes, so the startup precompile picks the program a full one draws with)
 const NO_GEOMETRY = new THREE.BufferGeometry();
+for (const [name, size] of Object.entries(CORNER))
+  NO_GEOMETRY.setAttribute(name, new THREE.BufferAttribute(new Float32Array(0), size));
 
 class PieceSquares extends Within {
   constructor(pieces, kit, { material, depth }) {
@@ -492,6 +496,7 @@ class PieceSquares extends Within {
       const mesh = new THREE.Mesh(NO_GEOMETRY, material);
       mesh.name = "Yards";
       mesh.visible = false;
+      mesh.castShadow = true; // (until the first update, for the precompile)
       mesh.receiveShadow = true;
       mesh.customDepthMaterial = depth;
       mesh.layers.set(MIRROR_SKIP_LAYER);
@@ -536,13 +541,9 @@ function mergedGeometry(list, kit) {
     vertices += shape.getAttribute("position").count;
     indices += shape.index.count;
   }
-  const data = {
-    position: new Float32Array(vertices * 3),
-    normal: new Float32Array(vertices * 3),
-    color: new Float32Array(vertices * 3),
-    uv: new Float32Array(vertices * 2),
-    soft: new Float32Array(vertices),
-  };
+  const data = Object.fromEntries(
+    Object.entries(CORNER).map(([name, size]) => [name, new Float32Array(vertices * size)]),
+  );
   const index = vertices < 65536 ? new Uint16Array(indices) : new Uint32Array(indices);
   let v = 0,
     i = 0;
@@ -567,7 +568,7 @@ function mergedGeometry(list, kit) {
   }
   const geometry = new THREE.BufferGeometry();
   for (const [name, array] of Object.entries(data))
-    geometry.setAttribute(name, new THREE.BufferAttribute(array, array.length / vertices));
+    geometry.setAttribute(name, new THREE.BufferAttribute(array, CORNER[name]));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
   return geometry;
 }

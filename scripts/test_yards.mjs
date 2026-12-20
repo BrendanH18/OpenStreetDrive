@@ -361,7 +361,7 @@ for (let k = 1; k <= 40; k++) {
 squares.update(camera(cx + 1e5, 2, -cy));
 assert.equal(filled().length, 0);
 assert.ok(
-  squares.children.every((mesh) => !mesh.geometry.getAttribute("position")),
+  squares.children.every((mesh) => mesh.geometry.getAttribute("position").count === 0),
   "and dropped behind it",
 );
 assert.ok(merged > first && freed === merged, `${freed} of ${merged} merged squares are freed`);
