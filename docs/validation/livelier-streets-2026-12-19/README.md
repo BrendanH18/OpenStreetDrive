@@ -162,6 +162,11 @@ work aimed for. It stays under 3% of that path's total. Its lots have no cars.
 frame, and batching the distant city takes away more. Drawing them in full out to 40 m therefore fits. Low's first frame there has
 49.4% of High's triangles.
 
+**Fewer triangles is not a faster frame.** In software WebGL on 4 vCPUs, a frame at the Kitsilano start took longer with the
+yards: 9.0 s against 8.5 s on Low (+6%) and 12.1 s against 10.6 s on High (+15%). These are medians of four visits each, with the
+two versions taking turns, and single visits differed by up to a third. Software rendering pays for every pixel a plant or a fence
+covers in a way a graphics card does not, so this says nothing about a phone's frame rate. Only a device can.
+
 **Changing the setting during a drive.** In Kitsilano and Montréal, Low after High and High after Low gave the same
 picture as a fresh page, pixel for pixel. Low after High holds 0.1 to 0.2 MiB more than a fresh Low. High after Low holds 2.9 to
 3.3 MiB more than a fresh High and submits 0.1 to 0.2% more triangles.
