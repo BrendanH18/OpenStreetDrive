@@ -747,12 +747,13 @@ export class YardPlanner {
   }
 
   // A strip along the street between two depths (functions of the station), in short pieces so that its
-  // edges can wave. `d0`, `d1` return NaN where the strip stops.
-  strip(side, surface, color, from, to, d0, d1, step = 1) {
+  // edges can wave. `d0`, `d1` return NaN where the strip stops. It also stops at ground marked `off`, which a bed
+  // beside the curb turns off: the grid marks a street's whole width as paved, and vergeBed has checked its own.
+  strip(side, surface, color, from, to, d0, d1, step = 1, off = PAVED) {
     const quads = [];
     const pavedAt = (s, d) => {
       const at = side.at(s, d);
-      return (this.grid.at(at[0], at[1]) & PAVED) !== 0;
+      return (this.grid.at(at[0], at[1]) & off) !== 0;
     };
     const n = Math.max(1, Math.ceil((to - from) / step));
     let run = [];
@@ -1459,6 +1460,7 @@ export class YardPlanner {
       () => d - half,
       () => d + half,
       3,
+      0,
     );
     this.strip(
       side,
@@ -1469,6 +1471,7 @@ export class YardPlanner {
       () => d - half + 0.1,
       () => d + half - 0.1,
       3,
+      0,
     );
     // two rows of small plants from the middle out, leaving the trunk clear
     const clear = tree ? TRUNK_M : 0.4;

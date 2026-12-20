@@ -3,8 +3,8 @@
 // - nothing stands on a road, sidewalk, crossing, curb ramp, driveway, bridge, rail line, park or water, or
 //   overlaps a building, porch, step, hedge, shop door, trunk, post, bench or bus stop, and the painted
 //   ground keeps off the pavement, bridges and water too;
-// - only knee-high plants stand between a curb and a sidewalk, nothing is taller than a metre, and nothing
-//   near a driveway, crosswalk, sign or signal is taller than about half;
+// - only knee-high plants stand between a curb and a sidewalk, each in a painted bed, nothing is taller than a
+//   metre, and nothing near a driveway, crosswalk, sign or signal is taller than about half;
 // - from a lane, no piece and no car in a lot covers a child on the sidewalk that the simulation counts as
 //   visible;
 // - a parking lot reaches the street and covers nothing that was there before it, and its cars stay inside
@@ -324,6 +324,7 @@ function checkPlan(id, key) {
     driveway: 0,
     tall: 0,
     verge: 0,
+    bare: 0,
     high: 0,
     water: 0,
     bridge: 0,
@@ -338,6 +339,8 @@ function checkPlan(id, key) {
     twin: 0,
     stub: 0,
   };
+  const painted = new Rings();
+  for (const { quads } of ground) for (const quad of quads) painted.add(quad);
   let low = 0;
   const first = {};
   const fault = (what, piece) => {
@@ -357,6 +360,7 @@ function checkPlan(id, key) {
     else if (at.includes("verge")) {
       low++;
       if (top > VERGE_TOP_M) fault("verge", piece);
+      if (!painted.holds(piece.x, piece.y)) fault("bare", piece);
     }
     if (anyIn(fills.near(piece.x, piece.y, r), points)) fault("junction", piece);
     const walls = solid.near(piece.x, piece.y, r),
