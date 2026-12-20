@@ -10,6 +10,7 @@ import { GeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { lighting } from "./atmosphere.js";
 import { leafTexture, coniferTexture, barkTexture, mulchTexture, LEAF_CUTOFF } from "./textures.js";
+import { MeshSwap, NearGround } from "./far-detail.js";
 import { chunkLOD } from "./lod.js";
 import { BatchCells, BatchLOD, multiDrawAvailable } from "./batching.js";
 import { LAYER, groundLayer } from "./scene.js";
@@ -172,11 +173,12 @@ export const LEAF_GLOW = 0.32;
 // as its crown, where the shader keeps only scattered leaf shapes, thickest near the trunk. It lies
 // over the grass, sidewalks and gutters, under the lane markings, as one mesh for the whole map.
 export const LITTER_LAYER = -21; // (scene.js LAYER: above asphalt -30, below markings -20)
+const LITTER_SIDES = 14;
 export function leafLitter(spots, forms) {
   const pos = [],
     col = [],
     centre = [];
-  const SEG = 14;
+  const SEG = LITTER_SIDES;
   for (const t of spots) {
     if (t.kind === "conifer") continue;
     const { color, turned } = crownTint(t);
@@ -264,12 +266,13 @@ export function leafLitter(spots, forms) {
 // one disc per tree, as one ground mesh for the map under the sidewalks.
 export const TREE_BASE_LAYER = LAYER.water + 3;
 export const isStreetTree = (t) => typeof t.key === "string" && t.key.split(":").length === 3;
+const BASE_SIDES = 12;
 export function treeBases(spots) {
   const b = new GeoBuilder({ colors: true });
   for (const t of spots) {
     if (!isStreetTree(t) || t.kind === "conifer") continue;
     b.disc(t.x, t.y, 0.55 + 0.15 * t.size, 0, {
-      segments: 12,
+      segments: BASE_SIDES,
       color: new THREE.Color().setScalar(0.86 + 0.26 * hash01(t.key, 31)),
     });
   }
@@ -290,7 +293,14 @@ export function buildTreeGround(map) {
   const group = new THREE.Group();
   group.name = "Under the trees";
   const spots = drawnTrees(map);
-  for (const mesh of [leafLitter(spots, broadleaves(map, spots)), treeBases(spots)]) if (mesh) group.add(mesh);
+  for (const [mesh, sides] of [
+    [leafLitter(spots, broadleaves(map, spots)), LITTER_SIDES],
+    [treeBases(spots), BASE_SIDES],
+  ])
+    if (mesh) {
+      new NearGround(mesh, sides * 3);
+      group.add(mesh);
+    }
   return group;
 }
 
@@ -460,6 +470,17 @@ function withWind(material, amount) {
   material.customProgramCacheKey = () => `wind-${amount}-${prevKey()}`;
   return material;
 }
+
+// A lighter preset's distant trees (far-detail.js): the same crown on about half the leaf cards, each
+// larger again so they cover as much, round a core with a quarter of the faces, on a three-sided trunk.
+// The conifer's distant shape is already this plain.
+const farShapes = {
+  crown: () => crownGeometry(1, 22, 2.15),
+  core: () => coreGeometry(1, 0).scale(1.12, 1.12, 1.12),
+  trunk: () => new THREE.CylinderGeometry(0.1, 0.17, 1, 3, 1, true).translate(0, 0.5, 0).applyMatrix4(trunkLean),
+};
+const madeFar = {};
+const farShape = (kind) => (madeFar[kind] ??= farShapes[kind]());
 
 // The trees the map's scenery places, less those standing in mapped water: the scenery plants open
 // ground without knowing the parks layer's ponds and rivers, which water.js draws. Render-only, so
@@ -666,6 +687,7 @@ export function buildTrees(map) {
     mesh.computeBoundingSphere();
     level.add(mesh);
   };
+  const swap = new MeshSwap("tree");
   for (const c of chunks.values()) {
     const near = new THREE.Group(),
       far = new THREE.Group();
@@ -684,10 +706,18 @@ export function buildTrees(map) {
     emit(far, distantCore, coreMat, c.core.flat());
     emit(far, distantCrown, leafMat, c.crown.flat(), leafDepth);
     emit(far, distantConifer, needleMat, c.conifer.flat());
+    for (const mesh of far.children) {
+      const kind = { [distantTrunk.id]: "trunk", [distantCore?.id]: "core", [distantCrown?.id]: "crown" }[
+        mesh.geometry.id
+      ];
+      // (the instances' matrices are in world space, and so is the sphere round them)
+      if (kind) swap.swap(mesh, () => farShape(kind), mesh.boundingSphere);
+    }
     const lod = chunkLOD(near, far);
     lod.sceneryCount = c.trunk.reduce((n, list) => n + list.length, 0);
     group.add(lod);
   }
+  group.add(swap);
   return group;
 }
 
@@ -697,7 +727,7 @@ export function buildTrees(map) {
 export const TREE_DETAIL_M = [180, 200];
 function buildBatchedTrees(group, spots, { geometry, materials, distant, depth, forms }) {
   const cells = new BatchCells();
-  const lod = new BatchLOD([TREE_DETAIL_M]);
+  const lod = new BatchLOD([TREE_DETAIL_M], { kind: "tree" });
   lod.name = "Street tree detail";
   const q = new THREE.Quaternion(),
     Y = new THREE.Vector3(0, 1, 0),
@@ -713,7 +743,8 @@ function buildBatchedTrees(group, spots, { geometry, materials, distant, depth, 
       q.setFromAxisAngle(Y, rot),
       scale.set(sx, sy, sz),
     );
-    return { builder, id: builder.add(near, matrix, color), levels: [near, distant[kind]] };
+    const far = farShapes[kind] && (() => farShape(kind));
+    return { builder, id: builder.add(near, matrix, color), levels: [near, distant[kind]], far };
   };
   for (const t of spots) {
     const rot = hash01(t.key, 20) * Math.PI * 2;

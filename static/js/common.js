@@ -4,17 +4,19 @@
 const TOKEN = globalThis.document?.querySelector('meta[name="jev-csrf"]')?.content || "";
 
 // `timeoutMs` (optional) gives up on a request that has not answered in time, with an error that says so;
-// the caller's own `signal` still cancels it silently.
+// the caller's own `signal` still cancels it silently. The time is counted in steps: a page that was frozen
+// (its first frame can take longer than the limit on a slow device) loses one, then hears the answer.
+const TIMEOUT_STEPS = 20;
 export async function api(path, body, { signal, timeoutMs = 0 } = {}) {
   if (!(timeoutMs > 0)) return request(path, body, signal);
   const controller = new AbortController();
   const forward = () => controller.abort(signal.reason);
   if (signal?.aborted) forward();
   else signal?.addEventListener("abort", forward, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new DOMException("The request timed out.", "TimeoutError")),
-    timeoutMs,
-  );
+  let steps = 0;
+  const timer = setInterval(() => {
+    if (++steps === TIMEOUT_STEPS) controller.abort(new DOMException("The request timed out.", "TimeoutError"));
+  }, timeoutMs / TIMEOUT_STEPS);
   try {
     return await request(path, body, controller.signal);
   } catch (error) {
@@ -22,7 +24,7 @@ export async function api(path, body, { signal, timeoutMs = 0 } = {}) {
       throw new Error("The simulator took too long to answer. Try again.", { cause: error });
     throw error;
   } finally {
-    clearTimeout(timer);
+    clearInterval(timer);
     signal?.removeEventListener("abort", forward);
   }
 }

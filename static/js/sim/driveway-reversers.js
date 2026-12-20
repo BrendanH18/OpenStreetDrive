@@ -30,6 +30,7 @@ import { reserveSlot } from "./parking.js";
 // With the option off nothing here is built, stepped or drawn from a random stream: no cars back out,
 // and `world.obstaclesNear`, sensing and traffic see nothing new.
 
+import { TrafficVehicle } from "./traffic-vehicle.js";
 import { Vehicle, CAR, comfort } from "./vehicle.js";
 import { pointAt, headingAt, cumulative, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
@@ -631,7 +632,7 @@ export class DrivewayReversers {
       g = r.geo,
       lane = g.lane;
     const s = projectPoint(lane.pts, lane.cum, [r.x, r.y], null).s;
-    const car = new Vehicle(r.x, r.y, r.psi, 0, CAR);
+    const car = new TrafficVehicle(r.x, r.y, r.psi, 0, CAR);
     Object.assign(car, {
       id: `${r.id}_away`,
       color: r.color,

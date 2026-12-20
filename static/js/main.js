@@ -131,13 +131,24 @@ import { sampleCandidates, simulateAll } from "./brain/candidates.js";
 import { mapFingerprint } from "./brain/recording.js";
 
 const FIXED_DT = 1 / 60;
+// `?check=1`, the device check: it drives this whatever else the address says. Its code is imported by a name
+// the joined script does not follow (jev/bundle.py), so an ordinary visit never downloads it. A closed road
+// would send the car off the check's route.
+const CHECK_MODULE = "./ui/device-check.js";
+const CHECK_DRIVE =
+  "drive=rules&stats=1&map=kitsilano&seed=1&traffic=40&weather=dry&time=afternoon&clock=0&roadclosures=0";
 const loadingText = $("#loading-text");
 
 export async function boot() {
   loadingText.textContent = "Checking simulator status…";
   let simulationError = null;
   let graphicsLost = false;
-  const params = new URLSearchParams(location.search);
+  let params = new URLSearchParams(location.search);
+  const checkModule = params.get("check") === "1" ? import(CHECK_MODULE) : null;
+  if (checkModule) {
+    params = new URLSearchParams(CHECK_DRIVE);
+    checkModule.catch(() => {}); // (awaited once the map is here)
+  }
   let startup = params.get("stats") === "1" ? new StartupStats() : null;
   const challenge = challengeById(params.get("challenge"));
   if (params.has("challenge") && !challenge) throw new Error("Unknown challenge.");
@@ -190,6 +201,8 @@ export async function boot() {
   const pack = await packRequest;
   menu?.setProgress(0.1);
   if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
+  // (it arrives beside the map, so a check's startup is timed like any other)
+  const check = checkModule && (await checkModule).deviceCheck(params);
   startup?.endPhase("map_load");
   loadingText.textContent = `Building ${pack.edges.length} road segments…`;
   await breathe();
@@ -206,7 +219,9 @@ export async function boot() {
   $("#current-city").textContent = pack.synthetic ? "Practice grid" : status.map.label;
   // (a tab says which drive it holds: the challenge, or the city)
   document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
-  const qualitySetting = preference("quality", "high", undefined, {
+  // (a touch device starts on Low; a saved choice or a link that names a setting wins)
+  const coarsePointer = window.matchMedia?.("(pointer: coarse)");
+  const qualitySetting = preference("quality", coarsePointer?.matches ? "low" : "high", undefined, {
     legacy: true,
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
   });
@@ -262,7 +277,7 @@ export async function boot() {
   await pause();
   const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText }));
   // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.scene.add(batchStaticMeshes(roads.group));
+  view.addScenery(batchStaticMeshes(roads.group));
   await pause();
   // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
   const signs = mergeInstancedChunks(
@@ -274,19 +289,20 @@ export async function boot() {
     buildingSteps(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage }),
   );
   await pause();
-  view.scene.add(batchStaticMeshes(buildings));
+  view.addScenery(batchStaticMeshes(buildings));
   await pause();
   const trees = buildTrees(map);
   view.addScenery(trees);
   await pause();
-  view.scene.add(buildTreeGround(map));
+  view.addScenery(buildTreeGround(map));
   await pause();
   mountFeatureScenery(view, map);
   view.scene.add(buildParks(map));
   await pause();
-  view.scene.add(batchStaticMeshes(buildStreetFurniture(map)), buildBridges(map));
+  view.addScenery(batchStaticMeshes(buildStreetFurniture(map)));
+  view.scene.add(buildBridges(map));
   await pause();
-  view.scene.add(buildSurroundings(map));
+  view.addScenery(buildSurroundings(map));
   await pause();
   view.scene.add(buildHarbour(map, { sea: !inVancouver(pack.origin) }));
   view.scene.add(buildCityIdentity(map, status.map.id));
@@ -1206,7 +1222,6 @@ export async function boot() {
     captions: assists.captions,
   });
   let touch = null;
-  const coarsePointer = window.matchMedia?.("(pointer: coarse)");
   const touchSetting = $("#touch-setting");
   const touchPreference = preference("touch", "auto", undefined, {
     valid: (v) => ["auto", "show", "hide"].includes(v),
@@ -1537,9 +1552,9 @@ export async function boot() {
     },
   };
   let lastReplayTime = null;
-  function restoreFrame(index, continuous = false) {
+  function restoreFrame(index, continuous = false, source = recorder) {
     routeRequests.cancel();
-    recorder.restore(index, replayTarget);
+    source.restore(index, replayTarget);
     input.clearKeys();
     arrivalPending = false;
     capturePose(world.ego, previousEgo);
@@ -1774,18 +1789,19 @@ export async function boot() {
   checkEndpoints();
   hud.noticeTime = () => world.t; // (the insights log stamps notices in drive time)
   let timing;
+  const timingContext = () => ({
+    neighbourhood: $("#current-city").textContent,
+    challenge: challenge?.id ?? null,
+    seed: Number(runningWorld.seed),
+    traffic: trafficCount,
+    driver: autopilot.enabled ? autopilot.brainName : "manual",
+    adaptive: !!adaptive,
+  });
   if (frameStats) {
     const { driveTiming } = await import("./ui/drive-timing.js");
     timing = driveTiming({
       readout: frameStats,
-      context: () => ({
-        neighbourhood: $("#current-city").textContent,
-        challenge: challenge?.id ?? null,
-        seed: Number(runningWorld.seed),
-        traffic: trafficCount,
-        driver: autopilot.enabled ? autopilot.brainName : "manual",
-        adaptive: !!adaptive,
-      }),
+      context: timingContext,
       paused: () =>
         world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive),
       start() {
@@ -1842,6 +1858,17 @@ export async function boot() {
     finishDrive,
     setTime: setHour,
   };
+  check?.mount({
+    app: window.__jev,
+    readout: frameStats,
+    context: timingContext,
+    begin: (data) => installRoute(data, data.polyline.at(-1), "Device check"),
+    extend: (data) => replaceDriveRoute(new Route(data, map, world.ego.spec), data.polyline.at(-1)),
+    rewind: (start) => {
+      restoreFrame(0, false, start);
+      recorder.reset();
+    },
+  });
   $("#loading").hidden = true;
   canvas.inert = false;
   hud.show();
@@ -1917,6 +1944,7 @@ export async function boot() {
           const driver = autopilot.enabled ? autopilot.brainName : "manual";
           if (driver !== drive.driver) drive.driver = "mixed";
         }
+        check?.step();
         capturePose(world.ego, previousEgo);
         actors.capture();
         let road;

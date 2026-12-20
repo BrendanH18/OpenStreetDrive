@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { LAYER, groundLayer, toThree } from "./scene.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
+import { MeshSwap } from "./far-detail.js";
 import { hash01 } from "./geo.js";
 import { streetFringe } from "./street-fronts.js";
 import { harbourGround } from "./harbour.js";
@@ -181,7 +182,122 @@ class SceneryCell extends THREE.InstancedMesh {
   }
 }
 
-function instanced(group, geo, mat, items, { shadow = false, name = "" } = {}) {
+// The same vertices drawn by another index.
+function overVertices(geometry, corners) {
+  const view = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(geometry.attributes)) view.setAttribute(name, attribute);
+  view.setIndex(corners);
+  view.boundingBox = geometry.boundingBox;
+  view.boundingSphere = geometry.boundingSphere;
+  return view;
+}
+
+// On a lighter preset (far-detail.js) these shapes lose the faces that always look at the ground, and the
+// distant crowns a few more. `plain` draws fewer of a geometry's own triangles, so the facade each instance
+// carries stays with it.
+const plain = (keep) => (geometry) => {
+  const index = geometry.getIndex(),
+    normal = geometry.getAttribute("normal"),
+    corners = [];
+  const count = index?.count ?? normal.count;
+  for (let i = 0; i < count; i += 3) {
+    const at = [0, 1, 2].map((k) => (index ? index.getX(i + k) : i + k));
+    if (keep(at.map((k) => normal.getY(k)))) corners.push(...at);
+  }
+  return overVertices(geometry, corners);
+};
+const noUnderside = plain((up) => up.some((y) => y > -0.99));
+
+// The sea's squares over fewer triangles: a block of open water, all past the shallows, is one fan round its
+// middle that still uses every vertex on its rim, so it meets the squares beside it without a crack. The
+// water is flat and shaded by its position, so it looks the same.
+function openWater(geometry, squares) {
+  const shore = geometry.getAttribute("aShore"),
+    corners = [];
+  const open = (first) => first !== undefined && [0, 1, 2, 5].every((k) => shore.getX(first + k) === 1);
+  const at = (i, j) => squares.get(`${i},${j}`);
+  const block = (i0, j0, size) => {
+    let wet = 0,
+      whole = true;
+    for (let i = i0; i < i0 + size; i++)
+      for (let j = j0; j < j0 + size; j++) {
+        if (at(i, j) !== undefined) wet++;
+        whole &&= open(at(i, j));
+      }
+    if (!wet) return;
+    if (size === 1) {
+      for (let k = 0; k < 6; k++) corners.push(at(i0, j0) + k);
+      return;
+    }
+    const half = size / 2;
+    if (!whole || size === 2) {
+      for (const [i, j] of [
+        [0, 0],
+        [half, 0],
+        [0, half],
+        [half, half],
+      ])
+        block(i0 + i, j0 + j, half);
+      return;
+    }
+    // (a square's vertices run a, b, c, a, c, d round it from its low corner)
+    const vertex = (i, j) => {
+      const [u, v] = [i === size ? 1 : 0, j === size ? 1 : 0];
+      return at(i0 + i - u, j0 + j - v) + (v ? (u ? 2 : 5) : u);
+    };
+    const rim = [];
+    for (let k = 0; k < size; k++) rim.push([k, 0]);
+    for (let k = 0; k < size; k++) rim.push([size, k]);
+    for (let k = size; k > 0; k--) rim.push([k, size]);
+    for (let k = size; k > 0; k--) rim.push([0, k]);
+    const middle = vertex(half, half);
+    rim.forEach(([i, j], k) => corners.push(middle, vertex(i, j), vertex(...rim[(k + 1) % rim.length])));
+  };
+  const BLOCK = 16;
+  const blocks = new Set(
+    [...squares.keys()].map((key) =>
+      key
+        .split(",")
+        .map((n) => Math.floor(n / BLOCK))
+        .join(),
+    ),
+  );
+  for (const key of blocks) {
+    const [i, j] = key.split(",").map((n) => n * BLOCK);
+    block(i, j, BLOCK);
+  }
+  return overVertices(geometry, corners);
+}
+
+// A crown far past the map: a six-sided outline from any side, open where it meets the houses below.
+function plainCrown() {
+  const rings = [
+    [-0.62, 0.8],
+    [0.42, 0.92],
+  ];
+  const position = [],
+    index = [];
+  for (const [y, r] of rings)
+    for (let i = 0; i < 4; i++) {
+      const a = ((i + 0.5) * Math.PI) / 2;
+      position.push(Math.cos(a) * r, y, Math.sin(a) * r);
+    }
+  position.push(0, 1, 0);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    index.push(i, 4 + i, j, j, 4 + i, 4 + j, 4 + i, 8, 4 + j);
+  }
+  const crown = new THREE.BufferGeometry();
+  crown.setAttribute("position", new THREE.Float32BufferAttribute(position, 3));
+  crown.setAttribute("normal", new THREE.Float32BufferAttribute(position, 3));
+  crown.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(18), 2));
+  crown.setIndex(index);
+  crown.computeBoundingBox();
+  crown.computeBoundingSphere();
+  return crown;
+}
+
+function instanced(group, geo, mat, items, { shadow = false, name = "", swap = null, far = null } = {}) {
   // chunked so the camera can skip what is behind it
   if (!items.length) return;
   const chunks = new Map();
@@ -222,6 +338,7 @@ function instanced(group, geo, mat, items, { shadow = false, name = "" } = {}) {
     mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new THREE.Sphere());
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
+    if (far) swap.swap(mesh, far);
   }
 }
 
@@ -296,13 +413,18 @@ export function buildSurroundings(map) {
   const downtown = (x, y) => vancouver && isDowntown(...toK(x, y));
   const park = (x, y) => vancouver && isPark(...toK(x, y));
 
+  const swap = new MeshSwap("backdrop");
+  swap.name = "Backdrop detail";
+
   // Water grid, merged where wet.
   const cell = 50,
     R = 6000;
-  const wpos = [];
+  const wpos = [],
+    squares = new Map(); // "column,row" of each wet square -> its first vertex
   for (let x = -R; vancouver && x < R; x += cell)
     for (let y = -2000; y < R; y += cell) {
       if (!water(x + cell / 2, y + cell / 2)) continue;
+      squares.set(`${(x + R) / cell},${(y + 2000) / cell}`, wpos.length / 3);
       const a = toThree(x, y),
         b = toThree(x + cell, y),
         c = toThree(x + cell, y + cell),
@@ -351,6 +473,7 @@ export function buildSurroundings(map) {
     sea.name = "Sea";
     groundLayer(sea, LAYER.water);
     group.add(sea);
+    swap.swap(sea, (geometry) => openWater(geometry, squares));
   }
 
   // Filler street grid and houses on the land around the map.
@@ -510,11 +633,23 @@ export function buildSurroundings(map) {
   instanced(group, box, sceneryMaterial({ facade: true }), buildings, {
     shadow: true,
     name: "Surrounding buildings",
+    swap,
+    far: noUnderside,
   });
-  instanced(group, prism, sceneryMaterial(), roofs, { shadow: true, name: "Surrounding roofs" });
+  instanced(group, prism, sceneryMaterial(), roofs, {
+    shadow: true,
+    name: "Surrounding roofs",
+    swap,
+    far: noUnderside,
+  });
   const leaves = sceneryMaterial({ roughness: 0.9 });
   instanced(group, blob, leaves, trees, { name: "Surrounding trees" });
-  instanced(group, distant, leaves, remoteTrees, { name: "Distant trees" });
+  let crown;
+  instanced(group, distant, leaves, remoteTrees, {
+    name: "Distant trees",
+    swap,
+    far: () => (crown ??= plainCrown()),
+  });
   instanced(group, cone, sceneryMaterial({ roughness: 0.95 }), forest, { name: "Stanley Park forest" });
 
   const bay = vancouver ? anchoredShips(fromK) : { ships: 0, boxes: [], lights: [] };
@@ -550,6 +685,7 @@ export function buildSurroundings(map) {
     groundLayer(streetMesh, LAYER.water + 1);
     group.add(streetMesh);
   }
+  group.add(swap);
   group.userData.counts = { houses: houses.length, towers: towers.length, forest: forest.length, ships: bay.ships };
   return group;
 }

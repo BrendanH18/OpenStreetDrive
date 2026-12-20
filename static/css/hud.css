@@ -100,6 +100,7 @@
 .vehicle-spec.previewing { color: var(--text-soft); }
 .settings-subtitle { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-share { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
+.settings-share a.chip-button { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; text-decoration: none; }
 
 /* Display: HUD size (Large only on wide screens, where the columns have room), solid panels. */
 :root[data-hud-scale="compact"] { --hud-zoom: 0.88; }

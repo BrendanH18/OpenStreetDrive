@@ -196,6 +196,18 @@ globalThis.fetch = async () => {
   throw new TypeError("offline");
 };
 await assert.rejects(api("/api/map"), /Could not reach the simulator server/);
+// A page frozen past the limit (a slow device's first frame) hears the answer that came meanwhile.
+let answer;
+globalThis.fetch = (_path, { signal }) =>
+  new Promise((resolve, reject) => {
+    answer = () => resolve({ ok: true, json: async () => ({ ok: true }) });
+    signal.addEventListener("abort", () => reject(signal.reason));
+  });
+const frozen = api("/api/drives", {}, { timeoutMs: 200 });
+for (const end = performance.now() + 300; performance.now() < end; );
+setTimeout(answer);
+assert.equal((await frozen).ok, true);
+await assert.rejects(api("/api/drives", {}, { timeoutMs: 40 }), /took too long to answer/);
 const abort = new DOMException("cancelled", "AbortError");
 globalThis.fetch = async () => {
   throw abort;

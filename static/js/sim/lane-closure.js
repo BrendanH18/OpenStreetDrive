@@ -41,7 +41,8 @@ import { reserveSlot } from "./parking.js";
 // `?closures=0` takes them off). They go only on straight blocks with two lanes going the same way, with
 // no marked crosswalk, bus or streetcar route or level crossing, clear of the junctions at each end.
 
-import { Vehicle, CAR } from "./vehicle.js";
+import { ParkedVehicle } from "./traffic-vehicle.js";
+import { CAR } from "./vehicle.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
 import { railIndex } from "./rail.js";
@@ -421,7 +422,7 @@ export class LaneClosures {
       mass: 0,
     };
     const [x, y] = at(e, r, (lo + hi) / 2);
-    const closure = new Vehicle(x, y, h, 0, spec);
+    const closure = new ParkedVehicle(x, y, h, 0, spec);
     const id = `closure_${n}`;
     Object.assign(closure, { id, kind: "lane_closure", closure: true, stay: true, edge, curb: "right" });
     const [cx, cy] = at(e, (m + to) / 2, (co + oo) / 2);

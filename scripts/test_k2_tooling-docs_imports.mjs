@@ -67,6 +67,22 @@ test("comments, strings, template text and regular expressions hide what looks l
   assert.equal(code.split("\n").length, source.split("\n").length, "masking keeps every line");
 });
 
+test("a dynamic import by the name of a constant path is read where the path is set", () => {
+  const parsed = parseModule(
+    [
+      'const LATER = "./later.js";',
+      'const address = new URL("./other.js", import.meta.url);',
+      "export const load = () =>\n  import(\n    LATER,\n  );",
+      "export const agent = (url) => import(url);",
+      "export const other = () => import(address);",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    parsed.imports.map(({ kind, specifier, line }) => [kind, specifier, line]),
+    [["dynamic", "./later.js", 1]],
+  );
+});
+
 test("every import and export form is read", () => {
   const parsed = parseModule(
     [
@@ -315,6 +331,8 @@ test("the repository: every import resolves, every imported name exists and the 
 
 test("the repository: every module under static/js is reached from a page, a test or a script", () => {
   assert.deepEqual(orphans(graph), []);
+  const named = graph.modules.get("static/js/main.js").imports.map((i) => i.target.file);
+  assert.ok(named.includes("static/js/ui/device-check.js"), "the device check is imported by a constant's name");
 });
 
 test("the repository: the simulation reaches the benchmark runner's World, and a vehicle change reaches the replay check", () => {

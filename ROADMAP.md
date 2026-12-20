@@ -57,27 +57,34 @@ cars and trees across the map centre. Each camera can skip empty areas in the di
 scenery. Signals, sign hardware and street lamps share a shadow draw. Even with all
 three shadow maps empty, the first dry frame took 283 calls on Low and 299 on High
 with multi-draw. The first 40 metres retain the same detail.
+Low submitted as many triangles as High until 19 December. It now draws
+[plainer shapes past the first streets](docs/validation/low-detail-2026-12-19/README.md) and submits half as many at the dry
+Kitsilano start (1.23 million in the first frame), and 46–58% in the other cases measured there.
 
-The next decision is how to tune Low and High on real devices. With `?stats=1`,
-[Settings → World → Drive timing](docs/render-performance.md#timing-on-the-device)
-can save [startup](docs/validation/startup-2026-12-13/README.md) before the drive begins,
-then add one-minute and ten-minute samples on the same device. Compare cold starts and
-sustained driving in WebKit on the Mac and on a physical phone before revising the
-quality defaults or the 6–10 week estimate. The [first Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
+Phones and tablets start on Low since 19 December 2026 (owner), ahead of any timing on a phone. The next
+decision is how to tune Low and High on real devices. Open the
+[device check](docs/render-performance.md#device-check) on a phone and on a Mac on mains power, and attach
+both results. It drives the same streets on Low and High, then ten minutes on the setting that device is
+judged on. To time another drive or a cold start, use
+[Drive timing](docs/render-performance.md#timing-on-the-device) with `?stats=1`. Compare both devices before
+tuning either setting further or revising the 6–10 week estimate. The [first Safari runs on an M5 MacBook Pro](docs/validation/webkit-mac-2026-12-14/README.md)
 missed the 20 ms p95 desktop goal on battery on both settings, and Low was no faster than High.
-Repeat them on mains power and add a phone before changing a default. Software rendering cannot establish a
-hardware frame rate.
+Software rendering cannot establish a hardware frame rate.
 
 The [follow-up to those runs](docs/validation/steady-frames-2026-12-14/README.md) halves module
 loading over a slow link, compiles shaders before the drive and cuts the work of drawing traffic.
 Each slow frame in a Drive timing export now lists what it did, so the next Safari and phone runs can
-say why a frame stalled. Most of the longest stalls left in Chromium are garbage collections, and most of
-that garbage comes from the simulation and the replay recorder. Look there next if the device runs agree.
+say why a frame stalled. Most of the longest stalls left in Chromium were garbage collections, and most of
+that garbage came from the simulation and the replay recorder.
+[Both now leave less](docs/validation/less-garbage-2026-12-19/README.md): 1.2 MB a step instead of 2.7 MB, and
+74 MB for a full rewind recording instead of 1.1 GB. In headless Chromium the longest full collection in ten
+minutes fell from 216–292 ms to 16–62 ms, though they come almost as often. The device check's ten minutes
+show whether Safari and a phone agree.
 
 Multi-draw batches now send [an entry per shape, not per instance](docs/render-performance.md#draws-behind-a-multi-draw-2026-12-16):
 at most 659 draws for the graphics driver in a dry Kitsilano frame, down from 9,146. One-minute
 Safari runs on an M5 gained 1 to 3 frames a second against a 60 fps cap, with longer single stalls that are not explained yet.
-Next, time ten minutes on High before and after, with the same hour, route and driver.
+The device check's ten minutes on High cover the sustained drive that comparison still lacks.
 
 [Drive Lab now opens before the street](docs/validation/quicker-start-2026-12-17/README.md), the modules
 load as one script the browser keeps, and the menus have a plainer design. Those timings use software

@@ -18,9 +18,30 @@ const DETAIL_PARTS = new Set(["plates", "brightwork"]);
 const BIKE_DETAIL_PARTS = new Set(["hub-and-spokes", "mudguards-and-rack"]);
 const bikeDetail = (part) => BIKE_DETAIL_PARTS.has(part.name) || part.parent?.name === "crankset";
 
+// Swap a moving car's body, windows, trim and wheels for the shapes of a parked car's middle level (on a
+// lighter preset, past FAR_DETAIL's `traffic`), or put its own back. Its lamps and their glows stay as they
+// are at every distance. The animated meshes keep their poses, so the batches and the shadows follow.
+export function setFarBody(car, far) {
+  const { farShapes, body, wheels } = car.userData;
+  if (!farShapes || !!car.userData.farBody === far) return;
+  car.userData.farBody = far;
+  const shapes = farShapes();
+  const swap = (mesh, shape) => {
+    if (!mesh || !shape) return;
+    mesh.userData.ownShape ??= mesh.geometry;
+    mesh.geometry = far ? shape : mesh.userData.ownShape;
+  };
+  for (const part of body.children) swap(part, shapes[part.name]);
+  for (const { wheel } of wheels) swap(wheel, shapes.wheels);
+}
+
 export class TrafficCarBatches {
-  constructor(scene, { multiDraw = multiDrawAvailable(), camera = null } = {}) {
+  // `farRange()`: [inward, outward] metres at which a lighter preset gives a car its cheaper body
+  // (SceneView.farRange), or null.
+  constructor(scene, { multiDraw = multiDrawAvailable(), camera = null, farRange = null } = {}) {
     this.scene = scene;
+    this.camera = camera;
+    this.farRange = farRange;
     this.buckets = new Map();
     this.multi = multiDraw ? new MultiDrawTraffic(scene, camera) : null;
     this.brakes = new BrakeGlows(scene);
@@ -45,6 +66,11 @@ export class TrafficCarBatches {
 
   add(car) {
     this.brakes.add(car);
+    if (this.camera && this.farRange) {
+      const range = (this.range ??= { now: this.farRange() }).now; // (one for every car until the flush)
+      const limit = range?.[car.userData.farBody ? 0 : 1];
+      setFarBody(car, !!range && car.position.distanceToSquared(this.camera.position) > limit ** 2);
+    }
     if (this.multi) return this.multi.add(car);
     const { x, z } = car.position;
     const cell = `${Math.floor(x / BATCH_CELL)},${Math.floor(z / BATCH_CELL)}`;
@@ -74,6 +100,7 @@ export class TrafficCarBatches {
   }
 
   flush() {
+    this.range = null;
     this.brakes.flush();
     if (this.multi) return this.multi.flush();
     for (const [key, bucket] of this.buckets) {
@@ -276,7 +303,8 @@ class MultiDrawTraffic {
     const far = !!this.camera && car.position.distanceToSquared(this.camera.position) > TRAFFIC_DETAIL_M ** 2;
     for (const part of body.children) {
       if (!part.isMesh || part.material.transparent) continue;
-      if (far && DETAIL_PARTS.has(part.name)) {
+      // (the plates' draw also holds the unlit lamps' lenses, so a lighter preset's far body keeps it)
+      if ((far && DETAIL_PARTS.has(part.name)) || (car.userData.farBody && part.name === "brightwork")) {
         this.restore(part);
         this.hide(part); // drawn by neither the batch nor itself this frame
         continue;

@@ -248,9 +248,10 @@ export function runRenderTests() {
     roadDistance: () => ({ distance: 20 }),
   });
   check("tree fixture contains foliage", trees.userData.count > 0);
+  const treeChunks = trees.children.filter((tree) => tree.levels); // (and Low's switch, far-detail.js)
   check(
     "distant tree batches reduce triangles and draw calls",
-    trees.children.every(
+    treeChunks.every(
       (tree) =>
         triangles(tree.levels[1].object) < triangles(tree.levels[0].object) / 2 &&
         tree.levels[1].object.children.length <= tree.levels[0].object.children.length,
@@ -258,7 +259,7 @@ export function runRenderTests() {
   );
   check(
     "only detailed trees cast shadows",
-    trees.children.every(
+    treeChunks.every(
       (tree) =>
         tree.levels[0].object.children.some((o) => o.castShadow) &&
         tree.levels[1].object.children.every((o) => !o.castShadow),
@@ -512,7 +513,7 @@ export function runRenderTests() {
       !planarShadow.includes("interleavedGradientNoise") &&
       planarShadow.includes("shadow /= 16.0"),
   );
-  const leafMesh = trees.children.flatMap((lod) => lod.levels[0].object.children).find((o) => o.material.alphaTest > 0);
+  const leafMesh = treeChunks.flatMap((lod) => lod.levels[0].object.children).find((o) => o.material.alphaTest > 0);
   const leafMap = leafMesh.material.map,
     chain = leafMap.mipmaps;
   const cover = (m) => {

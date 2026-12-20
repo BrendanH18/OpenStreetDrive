@@ -47,6 +47,7 @@ CI is the gate: it runs the full suite once, on the pushed commit, and `main` ta
 - A plain or `--full` run is for reproducing a CI failure, for heavy checks that must not run on the Pi or the Mac (see the Node `assert` gotcha below), or for checks CI doesn't run.
 - CI doesn't run these, so they stay required before hand-off when the change calls for them:
   - **Baseline comparison.** After a change to physics, traffic, planner or router, the seeded benchmark compared with the newest committed run in `data/runs/` (`/bench` above). `Benchmark passed` only fails a failed route on Kitsilano, seed 1, `bare` and `city` in dry weather (`bench_node.mjs --check 1`); it compares nothing with the committed run, and its fog, rain and snow legs run weekly. Run it under Node on Boat with `-- CMD` (server and `scripts/bench_node.mjs` in one command) and copy the run back.
+  - **Device check drive.** After changing Kitsilano's map, the routers or Rules, `DEVICE_CHECK_FULL=1 node --experimental-default-type=module scripts/test_device_check.mjs` on Boat (about 3 minutes): ten minutes round the [device check](docs/render-performance.md#device-check)'s loop without arriving or stalling. CI drives a shorter one.
   - **Feature registry moves.** The before-and-after comparison of the bare and city suites, every challenge and both road tests (Registered features, below).
   - **WebKit.** WebKit `/bench` runs and `scripts/shot.swift` screenshots, on the Mac.
   - **Live Jev verification.** `scripts/verify_jev.py` without `--offline` after wording changes, only when the owner asks (paid; see Boat).
@@ -120,6 +121,7 @@ For the full 41-feature table (`option`, `flag`, `module`, `shared test`, `metri
 ## Decisions
 
 - Have Opus review graphics overhaul changes (owner, 2026-12-11).
+- Phones and tablets (a coarse main pointer) start on Low graphics and computers on High; a saved choice or a link that names a setting wins (owner, 2026-12-19).
 - Ask before adding any dependency, tool or service.
 - Live model test runs (recordings, published results, the arena and benchmark runs that call a model) use Jev and Claude Haiku 5.5 (`claude-haiku-5-5`, through the Claude Platform, `ANTHROPIC_API_KEY`) only. Don't use Claude Sonnet.
 - New maps are Canadian cities. LLM drivers use a generic OpenAI-compatible endpoint, or Anthropic's Messages API for Claude models (`"api": "anthropic"`, the Claude Platform preset in `jev/llm_setup.py`).

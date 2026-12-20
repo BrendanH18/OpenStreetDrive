@@ -38,7 +38,8 @@ import { reserveSlot } from "./parking.js";
 // (`World.officersSeen`). With the option off nothing here is computed and no random number is drawn.
 
 import { rng } from "../common.js";
-import { CAR, POLICE_CAR, Vehicle } from "./vehicle.js";
+import { ParkedVehicle } from "./traffic-vehicle.js";
+import { CAR, POLICE_CAR } from "./vehicle.js";
 import { amberStoppingDistance } from "./amber.js";
 import { approachTo } from "./priority.js";
 import { railIndex } from "./rail.js";
@@ -290,7 +291,7 @@ function parkCruiser(world, o, inter) {
   if (best) {
     const { slot } = best;
     if (slot.occupant) world.parked.remove(slot.occupant);
-    const car = new Vehicle(slot.x, slot.y, slot.psi, 0, POLICE_CAR);
+    const car = new ParkedVehicle(slot.x, slot.y, slot.psi, 0, POLICE_CAR);
     Object.assign(car, {
       id,
       kind: "police",
@@ -326,7 +327,7 @@ function parkCruiser(world, o, inter) {
         )
       )
         continue;
-      const car = new Vehicle(x - Math.cos(h) * back, y - Math.sin(h) * back, h, 0, POLICE_CAR);
+      const car = new ParkedVehicle(x - Math.cos(h) * back, y - Math.sin(h) * back, h, 0, POLICE_CAR);
       Object.assign(car, {
         id,
         kind: "police",

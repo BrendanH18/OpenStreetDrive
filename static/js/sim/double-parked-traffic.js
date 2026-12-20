@@ -4,7 +4,8 @@ import { detourAt, lookahead } from "./controller.js";
 import { DECIDE_M, PASS_DECEL, PASS_MPS, VAN_LOOK_M, goingRound, queuedAhead, wayRound } from "./double-parked.js";
 import { NpcPath } from "./npc.js";
 import { StopMemory } from "./signals.js";
-import { CAR, DELIVERY_VAN, Vehicle } from "./vehicle.js";
+import { TrafficVehicle } from "./traffic-vehicle.js";
+import { CAR, DELIVERY_VAN } from "./vehicle.js";
 import { current as weather } from "./weather.js";
 
 // A driver this far past its waiting point is too close to pull out round the van.
@@ -120,7 +121,7 @@ export const doubleParkedTraffic = {
         vans.retire(d);
         if (!lane) continue;
         const s = projectPoint(lane.pts, lane.cum, [old.x, old.y], null).s;
-        const v = new Vehicle(old.x, old.y, old.psi, 0, DELIVERY_VAN);
+        const v = new TrafficVehicle(old.x, old.y, old.psi, 0, DELIVERY_VAN);
         Object.assign(v, {
           id: `${old.id}_away`,
           kind: "delivery_van",

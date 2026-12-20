@@ -183,7 +183,7 @@ the output.
 | A request for `catalog.json` returns HTML | Check that the host serves static files before any HTML fallback and that you are under the deployed project path. |
 | Thumbnails or styles work on the domain root only | Use the nested local preview and run `--check`. Template and import URLs must resolve beneath the project path. |
 | A custom bounding box is rejected | Use an exact bundled bounds tuple or select a map ID. For a different extract, open it through the local Python app. |
-| Driving looks choppy | Open **Settings** and lower graphics quality. The first visit defaults to High, then the browser remembers quality. A `?quality=low` link makes the starting choice explicit. |
+| Driving looks choppy | Open **Settings** and lower graphics quality. The first visit starts on High, or on Low with a touch screen, then the browser remembers quality. A `?quality=low` link makes the starting choice explicit. |
 | Touch input is missing during a desktop preview | Add `?touch=1` to expose the input controls, or use a WebGL browser with an actual touch device. [Gamepad and touch](drive-experience.md#gamepad-and-touch) |
 
 The application has no offline-install service worker. A reload after losing the connection

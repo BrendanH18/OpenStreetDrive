@@ -598,7 +598,7 @@ await test("off: no posts, nothing computed and no random stream drawn, nothing 
   assert.equal(ctx.world.crossingGuards.random.getState(), state, "no random draws");
   assert.deepEqual(counts, {}, `nothing computed: ${JSON.stringify(counts)}`);
   assert.ok(!ctx.world.crowd.list.some((p) => p.crossingGuard || p.guard), "nobody in the crowd");
-  assert.ok(!ctx.fleet.vehicles.some((n) => "guardStop" in n), "traffic never looked");
+  assert.ok(!ctx.fleet.vehicles.some((n) => n.guardStop !== undefined), "traffic never looked");
   assert.ok(!ctx.world.guardsSeen && !("guard_violations" in ctx.world.violations));
   assert.ok(
     !("guard_violations" in metrics.summary(ctx.world, { totals: { decisions: 0 } }, false)) &&

@@ -19,7 +19,8 @@ import { reserveSlot } from "./parking.js";
 // Traffic keeps to the speed; the driven car's sensing reports it (brain/sensors.js), Rules keeps to
 // the speed and moves over where it can, and the coaching score counts both (sim/drive-score.js).
 
-import { Vehicle, CAR, TOW_TRUCK, POLICE_CAR } from "./vehicle.js";
+import { ParkedVehicle } from "./traffic-vehicle.js";
+import { CAR, TOW_TRUCK, POLICE_CAR } from "./vehicle.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
 import { rng } from "../common.js";
 
@@ -137,13 +138,14 @@ export class RoadsideStops {
       const mid = pointAt(pair.edge.pts, pair.edge.cum, (pair.from + pair.to) / 2),
         d = Math.hypot(mid[0] - ego.x, mid[1] - ego.y);
       if (d < SPAWN_M[0] || d > SPAWN_M[1] || world.visibility.canSee(ego, mid[0], mid[1])) continue;
-      if (pair.bays.some((b) => b.reserved || b.occupant?.door)) continue;
+      const bays = pair.bays.map((i) => world.parked.slots[i]);
+      if (bays.some((b) => b.reserved || b.occupant?.door)) continue;
       if ((map.crosswalks || []).some((c) => Math.hypot(c.x - mid[0], c.y - mid[1]) < CROSSWALK_CLEAR_M + 7)) continue;
-      for (const b of pair.bays) if (b.occupant) world.parked.remove(b.occupant);
+      for (const b of bays) if (b.occupant) world.parked.remove(b.occupant);
       const kind = this.random() < 0.6 ? "tow_truck" : "police";
       const stop = this.place({ edge: pair.edge.id, from: pair.from, to: pair.to, kind });
-      stop.bays = pair.bays;
-      for (const b of pair.bays) reserveSlot(map, b, stop.vehicle);
+      stop.bays = bays;
+      for (const b of bays) reserveSlot(map, b, stop.vehicle);
       stop.left = STAY_S[0] + this.random() * (STAY_S[1] - STAY_S[0]);
       return stop;
     }
@@ -163,7 +165,7 @@ export class RoadsideStops {
       const at = sRear + vspec.rearOverhang,
         p = pointAt(e.pts, e.cum, at),
         h = headingAt(e.pts, e.cum, at);
-      return new Vehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0, vspec);
+      return new ParkedVehicle(p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, 0, vspec);
     };
     const room = to - from - spec.length - CAR.length,
       between = gap ?? Math.max(0.6, room - 0.4);
@@ -264,16 +266,17 @@ function roomLeft(o, vehicles, width) {
   return true;
 }
 
-// Every two bays in a row on the right curb of the same street: { edge, from, to, bays }.
+// Every two bays in a row on the right curb of the same street: { edge, from, to, bays }, the bays by their
+// place in world.parked.slots. The list never changes, so replay checkpoints share it.
 function bayPairs(world) {
   const map = world.map,
     byEdge = new Map();
-  for (const slot of world.parked.slots) {
+  for (const [i, slot] of world.parked.slots.entries()) {
     const e = map.edges.get(slot.edge);
     if (slot.curb !== "right" || !e || e.ring) continue;
     const s = projectPoint(e.pts, e.cum, [slot.x, slot.y], null).s - CAR.rearOverhang;
     if (!byEdge.has(e.id)) byEdge.set(e.id, []);
-    byEdge.get(e.id).push({ slot, s });
+    byEdge.get(e.id).push({ slot: i, s });
   }
   const pairs = [];
   for (const [id, list] of byEdge) {

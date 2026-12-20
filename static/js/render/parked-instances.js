@@ -7,6 +7,7 @@ import { freezeScenery, SHADOW_ONLY_LAYER } from "./lod.js";
 import { PARKED_LIMITS } from "./parked-batch.js";
 
 const CELL_M = 720;
+const FAR = 4; // the slots of a lighter preset's shapes, which stand in for level 3 (far-detail.js)
 
 // Keep one pending range even if an invisible mesh goes many frames between
 // uploads. The first upload always sends the whole buffer.
@@ -38,7 +39,8 @@ class Slots extends THREE.Group {
     const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
     // The distant set covers almost the whole cell. Keep its bounds fixed.
     // Smaller sets are tightly bounded over their current members below.
-    if (this.levels.includes(3)) {
+    this.wide = this.levels.includes(3) || this.levels.includes(FAR);
+    if (this.wide) {
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.computeBoundingSphere();
     }
@@ -80,7 +82,7 @@ class Slots extends THREE.Group {
       mesh.visible = this.visible;
       // Three computes this once, lazily, from the new active prefix. This
       // also catches a replay adding a car outside the old frozen bounds.
-      if (!this.levels.includes(3)) mesh.boundingSphere = null;
+      if (!this.wide) mesh.boundingSphere = null;
       if (!write) continue;
       for (let j = 0; j < per; j++) mesh.setMatrixAt(slot * per + j, matrices[index * per + j]);
       changed(mesh.instanceMatrix, slot * per, per);
@@ -96,8 +98,8 @@ class Slots extends THREE.Group {
 // counts verbatim. Only the way a level reaches the GPU differs.
 class ParkedCarLOD extends BatchLOD {
   constructor(cars, kit, style) {
-    super(PARKED_LIMITS, { projected: true });
-    const { near, shell, distant, wheels, tire } = kit.style(style);
+    super(PARKED_LIMITS, { projected: true, kind: "parked" });
+    const { near, shell, distant, far, wheels, tire } = kit.style(style);
     const materials = kit.materials;
     const mats = cars.map((c) => new THREE.Matrix4().makeRotationY(c.psi).setPosition(c.x, 0, -c.y));
     const colors = cars.map((c) => new THREE.Color(c.color));
@@ -126,26 +128,36 @@ class ParkedCarLOD extends BatchLOD {
     this.plain = new Slots(cars.length, [1]);
     this.plain.part(shell.wheels, wheelMaterial, wheelMats);
     const shade = new Slots(cars.length, [0, 1, 2]);
-    for (const [slots, shape, name] of [
-      [shade, shell, "Parked car shadow"],
-      [this.distant, distant, "Distant parked car shadow"],
-    ]) {
+    const shadowPart = (slots, shape, name) => {
       const shadow = slots.part(shape.shadow, materials.trim, mats);
       shadow.name = name;
       shadow.castShadow = true;
       shadow.receiveShadow = false;
       shadow.layers.set(SHADOW_ONLY_LAYER);
-    }
+    };
+    shadowPart(shade, shell, "Parked car shadow");
+    shadowPart(this.distant, distant, "Distant parked car shadow");
     this.discs = new Slots(cars.length, [2, 3]);
     this.discs.part(distant.wheels, wheelMaterial, wheelMats);
     this.sets = [this.full, this.shell, this.distant, this.spokes, this.plain, this.discs, shade];
     this.add(...this.sets);
-    this.objects = cars.map((car, index) => ({ x: car.x, z: -car.y, level: 0, hidden: false, index }));
+    this.objects = cars.map((car, index) => ({ x: car.x, y: 0, z: -car.y, level: 0, hidden: false, index }));
     for (const object of this.objects) this.apply(object);
+    this.prepareFar = () => {
+      const shapes = far();
+      const slots = new Slots(cars.length, [FAR]);
+      for (const part of ["paint", "glass", "trim", "rim"])
+        slots.part(shapes[part], materials[part], mats, part === "paint" ? colors : null);
+      shadowPart(slots, shapes, "Far parked car shadow");
+      this.sets.push(slots);
+      this.add(slots);
+      freezeScenery(this);
+    };
   }
 
   apply({ index, level, hidden }) {
-    for (const slots of this.sets) slots.select(index, hidden ? -1 : level);
+    const shown = this.cheap && level === this.limits.length ? FAR : level;
+    for (const slots of this.sets) slots.select(index, hidden ? -1 : shown);
   }
 }
 

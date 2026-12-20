@@ -15,7 +15,8 @@ import { lampPoolTexture } from "./textures.js";
 import { skipInMirror } from "./reflection.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { LAMP_COLOR, LAMP_SLOTS, nightLights } from "./night-lights.js";
-import { BatchBuilder, multiDrawAvailable, shadowGeometry, shareSites } from "./batching.js";
+import { BatchBuilder, BatchLOD, multiDrawAvailable, shadowGeometry, shareSites } from "./batching.js";
+import { NEVER } from "./far-detail.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const REAL_LIGHTS = 6;
@@ -55,6 +56,32 @@ function design(tall) {
         .translate(0, h + 0.02, -reach - 0.1)
     : new THREE.BoxGeometry(0.28, 0.1, 0.62).translate(0, h, -reach - 0.1);
   const lens = new THREE.CircleGeometry(0.2, 12)
+    .rotateX(Math.PI / 2)
+    .scale(tall ? 1.1 : 0.8, 1, tall ? 1.7 : 1.4)
+    .translate(0, h - 0.07, -reach - 0.1);
+  return { pole, head, lens };
+}
+
+// The same light for a lighter preset's distance (far-detail.js): a four-sided pole, a three-sided arm,
+// a wedge of a head with the same outline, and a lens of the same area on fewer triangles.
+function farDesign(tall) {
+  const h = tall ? 8.4 : 7.0,
+    reach = tall ? 2.3 : 1.5;
+  const open = (top, bottom, height, sides) => new THREE.CylinderGeometry(top, bottom, height, sides, 1, true);
+  const pole = mergeGeometries([
+    open(tall ? 0.08 : 0.07, tall ? 0.13 : 0.11, h, 4).translate(0, h / 2, 0),
+    open(0.045, 0.05, reach + 0.2, 3)
+      .rotateX(Math.PI / 2)
+      .rotateX(-0.12)
+      .translate(0, h + 0.05, -reach / 2),
+  ]);
+  const head = tall
+    ? open(0.12, 0.36, 0.13, 4)
+        .rotateY(Math.PI / 4)
+        .scale(0.8, 1, 1.4)
+        .translate(0, h + 0.085, -reach - 0.1)
+    : new THREE.BoxGeometry(0.28, 0.1, 0.62).translate(0, h, -reach - 0.1);
+  const lens = new THREE.CircleGeometry(0.2 * 1.074, 6)
     .rotateX(Math.PI / 2)
     .scale(tall ? 1.1 : 0.8, 1, tall ? 1.7 : 1.4)
     .translate(0, h - 0.07, -reach - 0.1);
@@ -112,6 +139,10 @@ export function buildStreetLights(map, group, shadows = null) {
     if (shadows) {
       for (const d of Object.values(designs)) d.shadow = shadowGeometry([d.pole, d.head]);
     }
+    const far = {};
+    const detail = new BatchLOD([NEVER], { kind: "lamp" });
+    detail.name = "Street light detail";
+    const placed = [];
     const builders = parts.map(
       ([, mat, shadow, , name]) => new BatchBuilder(mat, { name, castShadow: shadow && !shadows }),
     );
@@ -119,10 +150,20 @@ export function buildStreetLights(map, group, shadows = null) {
       q.setFromAxisAngle(Y_AXIS, l.heading);
       const transform = new THREE.Matrix4().compose(position.set(l.x, 0, -l.y), q, scale);
       const d = designs[l.tall];
-      parts.forEach(([part], k) => builders[k].add(d[part], transform));
+      placed.push([
+        l,
+        parts.map(([part], k) => ({
+          builder: builders[k],
+          id: builders[k].add(d[part], transform),
+          levels: [d[part], d[part]],
+          far: () => (far[l.tall] ??= farDesign(l.tall))[part],
+        })),
+      ]);
       shadows?.add(d.shadow, transform);
     }
     parts.forEach(([, , , parent], k) => parent.add(builders[k].build()));
+    for (const [l, lamp] of placed) detail.addObject(l.x, -l.y, lamp);
+    group.add(detail);
     shareSites(builders.map((builder) => builder.batch));
     for (const d of Object.values(designs)) for (const g of Object.values(d)) g.dispose();
   }

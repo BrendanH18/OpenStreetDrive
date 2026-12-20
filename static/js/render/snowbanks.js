@@ -41,6 +41,28 @@ function heightAt(run, s) {
   return h * (0.35 + 0.65 * taper);
 }
 
+// What a far cell draws on a lighter preset (far-detail.js): the foot, ridge and back of the bank on every
+// third cross-section, over the vertices the cell already has. A strip keeps its first and last section, so
+// it still meets the next cell's.
+const FAR_STEP = 3;
+function farBank(spans) {
+  const corners = [];
+  let first = 0;
+  for (const { length, side } of spans) {
+    for (let i = 0; i < length; i += FAR_STEP) {
+      const a = first + i * ACROSS,
+        b = first + Math.min(length, i + FAR_STEP) * ACROSS;
+      for (let j = 0; j < ACROSS - 1; j += FAR_STEP) {
+        const k = j + FAR_STEP;
+        if (side > 0) corners.push(a + j, b + j, a + k, a + k, b + j, b + k);
+        else corners.push(a + j, a + k, b + j, a + k, b + k, b + j);
+      }
+    }
+    first += (length + 1) * ACROSS;
+  }
+  return new Uint32Array(corners);
+}
+
 // A cell owns complete strips between consecutive cross-sections. Copy the
 // shared end row from the original mesh *after* computing the normals of the
 // whole bank. This preserves the exact narrowing edge, colours and lighting.
@@ -66,6 +88,7 @@ function cellGeometry(source, spans) {
   }
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
+  geometry.userData.far = () => farBank(spans);
   return geometry;
 }
 
@@ -110,7 +133,7 @@ export function buildSnowbanks(world, cellSize = multiDrawAvailable() ? BATCH_CE
       const middle = (start + 3) * 3;
       const key = `${Math.floor(pos[middle] / cellSize)},${Math.floor(pos[middle + 2] / cellSize)}`;
       if (previous !== key) {
-        span = { start, index: idx.length, length: 0 };
+        span = { start, index: idx.length, length: 0, side: run.side };
         if (!cells.has(key)) cells.set(key, []);
         cells.get(key).push(span);
         previous = key;
@@ -146,15 +169,15 @@ export function buildSnowbanks(world, cellSize = multiDrawAvailable() ? BATCH_CE
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }
-  return batchStaticMeshes(group);
+  return batchStaticMeshes(group, "bank");
 }
 
 export const view = {
   mount: {
     order: 14,
-    run({ scene, world }) {
+    run({ view, world }) {
       if (!world.snowbanks?.geo.runs.length) return null;
-      scene.add(buildSnowbanks(world));
+      view.addScenery(buildSnowbanks(world));
       return true;
     },
   },

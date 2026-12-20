@@ -269,7 +269,7 @@ On both rendering paths, a shadow camera can skip an entire block of distant sce
 when it sees only the gaps between buildings.
 
 `__jev.view.setDetailScale(2)` doubles every transition distance on either rendering
-path. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
+path, but Low's cheaper shapes stay beyond 40 m at any scale. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
 lists the controller count (`chunks`) and logical instances per level (`levels`). The
 four slots hold full detail, flat spokes, simplified shells and silhouettes. A tree
 uses only the first and last slots. Each object counts once before camera culling.
@@ -351,15 +351,18 @@ reduce DOM work while physics and pilot decisions keep their existing cadence.
 
 | Preset | Rendering |
 |---|---|
-| Low | Direct rendering at 1× pixel ratio, three 1024² shadow cascades, half the rain and snow, no post-processing or wet reflections |
+| Low | Direct rendering at 1× pixel ratio, three 1024² shadow cascades, half the rain and snow, no post-processing or wet reflections, [cheaper shapes in the distance](../render-performance.md#a-lighter-distance-on-low-2026-12-19) |
 | High | 1× pixel ratio, 4× MSAA, three 2048² shadow cascades, bloom, SMAA and quarter-size wet reflections |
 | Ultra | Up to 2× pixel ratio, 4× MSAA, three 2048² shadow cascades, more rain and snow, ambient occlusion from a half-size depth prepass and half-size wet reflections |
 
-High is the default. URL options also work, for example
+High is the default on a computer and Low on a phone or tablet. The browser remembers the setting
+you pick. URL options also work, for example
 [Victoria in rain at night](http://localhost:8322/?map=victoria&weather=rain&time=night&quality=high).
 Time accepts presets or a clock value such as `?time=17:45`.
 
-For a local performance report, add `?stats=1` and open **Settings → World → Drive timing**.
+To see whether a device meets its frame-rate goal, open
+[the device check](../render-performance.md#device-check) (`?check=1`) and tap **Start**.
+For a performance report on a drive of your own, add `?stats=1` and open **Settings → World → Drive timing**.
 Expand [Startup](../validation/startup-2026-12-13/README.md) to compare loading the streets,
 building the scene and submitting the first frame. Save the report before leaving the page.
 

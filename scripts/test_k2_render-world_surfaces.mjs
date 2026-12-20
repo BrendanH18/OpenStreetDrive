@@ -288,7 +288,8 @@ assert.ok(letdowns >= kits.driveways.length * 0.8, `letdowns at ${letdowns} of $
   for (const size of [50, 100, 200])
     for (const multi of [false, true]) {
       setMultiDraw(multi);
-      const { children } = buildSnowbanks(world, size);
+      // (beside the meshes, the group holds the node that thins them on a lighter preset)
+      const children = buildSnowbanks(world, size).children.filter((o) => o.isMesh);
       setMultiDraw(false);
       assert.equal(multi ? children.length === 1 && children[0].isBatchedMesh : children.length >= 2, true);
       const remaining = new Set(triangles);
@@ -777,7 +778,7 @@ assert.equal(buildBridges({ bridges: [], edges: new Map() }).children.length, 0)
     for (const multi of [false, true]) {
       setMultiDraw(multi);
       const totals = new Map();
-      for (const { geometry: g, material } of batchStaticMeshes(district).children) {
+      for (const { geometry: g, material } of batchStaticMeshes(district).children.filter((o) => o.isMesh)) {
         const actual = Object.values(g.attributes).reduce((sum, a) => sum + a.array.byteLength, 0);
         const vertices = g.attributes.position.count;
         const corners = g.index?.count ?? vertices;

@@ -9,7 +9,8 @@ import { reserveSlot } from "./parking.js";
 // closes one of two lanes, drivers zipper merge: both lanes up to the merge point, then one from each
 // in turn.
 
-import { Vehicle, CAR, BIKE, comfort } from "./vehicle.js";
+import { TrafficVehicle } from "./traffic-vehicle.js";
+import { CAR, BIKE, comfort } from "./vehicle.js";
 import { lookahead, purePursuit, speedControl } from "./controller.js";
 import { cumulative, pointAt, headingAt, projectPoint, joinLanes } from "../map/mapdata.js";
 import { polylineIndex } from "../map/polyline-index.js";
@@ -115,7 +116,7 @@ export const IDM = { aMax: 1.5, b: 2.0, s0: 2.0, T: 1.2 };
 
 export function featureTrafficSpeed(world, n, front, speeds = TRAFFIC_SPEED, context) {
   let limit = Infinity;
-  for (const speed of speeds) limit = Math.min(limit, speed(world, n, front, context));
+  for (let i = 0; i < speeds.length; i++) limit = Math.min(limit, speeds[i](world, n, front, context));
   return limit;
 }
 const UNSIGNED_NEAR_M = 15;
@@ -225,37 +226,72 @@ function looseCars({ list, revision }) {
   }
   return kept.cars;
 }
+// Where each vehicle of the scene was when it was last stepped. Every driver looks at all the others several
+// times a step, most of them far off: those are passed over on this, and only the rest looked at themselves.
+let placesX = new Float64Array(64),
+  placesY = new Float64Array(64);
+function note(i, o) {
+  if (i >= placesX.length) {
+    const x = new Float64Array(2 * i),
+      y = new Float64Array(2 * i);
+    x.set(placesX);
+    y.set(placesY);
+    placesX = x;
+    placesY = y;
+  }
+  placesX[i] = o.x;
+  placesY[i] = o.y;
+}
+const MOVED_M = 10; // more than a vehicle goes in a step
+// Whether the scene's vehicle `i` is further than `far` from (x, y) along either axis, wherever this step took it.
+const wellAway = (i, x, y, far) => Math.abs(placesX[i] - x) > far + MOVED_M || Math.abs(placesY[i] - y) > far + MOVED_M;
+// Whether `o` is further than `far` from (x, y) along either axis.
+const apart = (o, x, y, far) => Math.abs(o.x - x) > far || Math.abs(o.y - y) > far;
+
 // (a long one is looked for all along its body)
 const isLong = (o) => !!featureObstacle(o)?.long;
 
 // Where a cyclist is about to ride: its own body, and the points every half metre along the next 8 m of
 // its path, where it is `from` metres right of its path now and heads for `side` metres right of it over
-// those 8 m, with the box round them.
+// those 8 m, with the box round them. (There is one, for the cyclist looked at last: bodyOnPath is asked about it
+// before any other is.)
+const ride = {
+  own: null,
+  ux: NaN,
+  uy: NaN,
+  m: NaN,
+  points: new Float64Array(2 * (BODY_LOOK_M / 0.5 + 1)), // x and y in turn
+  minX: NaN,
+  minY: NaN,
+  maxX: NaN,
+  maxY: NaN,
+};
 function rideAhead(n, front, from, side) {
-  const points = [];
+  const { path, psi } = n,
+    { points } = ride,
+    index = polylineIndex(path.pts, path.cum);
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
-    maxY = -Infinity;
-  for (let d = 0; d <= BODY_LOOK_M; d += 0.5) {
-    const p = n.path.offsetPointAt(Math.min(n.path.length, front + d), from + ((side - from) * d) / BODY_LOOK_M);
-    points.push(p);
-    minX = Math.min(minX, p[0]);
-    minY = Math.min(minY, p[1]);
-    maxX = Math.max(maxX, p[0]);
-    maxY = Math.max(maxY, p[1]);
+    maxY = -Infinity,
+    at = index.own;
+  for (let d = 0, k = 0; d <= BODY_LOOK_M; d += 0.5, k += 2) {
+    const right = from + ((side - from) * d) / BODY_LOOK_M;
+    at = index.offsetPoint(Math.min(path.length, front + d), right, points, k, at);
+    minX = Math.min(minX, points[k]);
+    minY = Math.min(minY, points[k + 1]);
+    maxX = Math.max(maxX, points[k]);
+    maxY = Math.max(maxY, points[k + 1]);
   }
-  return {
-    own: n.obb(),
-    ux: Math.cos(n.psi),
-    uy: Math.sin(n.psi),
-    m: n.spec.width / 2 + 0.1,
-    points,
-    minX,
-    minY,
-    maxX,
-    maxY,
-  };
+  ride.own = n.obb();
+  ride.ux = Math.cos(psi);
+  ride.uy = Math.sin(psi);
+  ride.m = n.spec.width / 2 + 0.1;
+  ride.minX = minX;
+  ride.minY = minY;
+  ride.maxX = maxX;
+  ride.maxY = maxY;
+  return ride;
 }
 
 // How far ahead of a cyclist's front wheel any part of another vehicle's body is in its way (`ride`:
@@ -274,10 +310,10 @@ function bodyOnPath(ride, o) {
   if (bx < ride.minX - near || bx > ride.maxX + near || by < ride.minY - near || by > ride.maxY + near) return null;
   const c = Math.cos(b.heading),
     s = Math.sin(b.heading);
-  for (let i = 0; i < points.length; i++) {
-    const dx = points[i][0] - bx,
-      dy = points[i][1] - by;
-    if (Math.abs(dx * c + dy * s) <= b.halfLength + m && Math.abs(dy * c - dx * s) <= b.halfWidth + m) return i * 0.5;
+  for (let k = 0; k < points.length; k += 2) {
+    const dx = points[k] - bx,
+      dy = points[k + 1] - by;
+    if (Math.abs(dx * c + dy * s) <= b.halfLength + m && Math.abs(dy * c - dx * s) <= b.halfWidth + m) return k * 0.25;
   }
   return null;
 }
@@ -476,9 +512,10 @@ export class NpcPath {
     return this.edges.find((e) => this.s < e.sEnd) || this.edges[this.edges.length - 1];
   }
   offsetPointAt(s, d) {
-    const p = pointAt(this.pts, this.cum, s),
-      h = headingAt(this.pts, this.cum, s);
-    return [p[0] + Math.sin(h) * d, p[1] - Math.cos(h) * d];
+    const out = [NaN, NaN],
+      index = polylineIndex(this.pts, this.cum);
+    index.offsetPoint(s, d, out, 0, index.own);
+    return out;
   }
   pointAt(s) {
     return pointAt(this.pts, this.cum, s);
@@ -487,6 +524,115 @@ export class NpcPath {
     return headingAt(this.pts, this.cum, s);
   }
 }
+
+// What is in a driver's way along its path (leaderOnPath), and the nearest of it found so far. There is one, for
+// each driver in turn: closures for it would be made afresh for every driver, 60 times a second.
+class PathAhead {
+  constructor() {
+    this.from = this.to = this.nudge = NaN;
+    this.gap = this.leadV = NaN;
+    this.laneChange = null;
+    this.first = this.last = 0;
+    this.hasExtra = false;
+    this.done();
+  }
+  // (nothing of a driver, nor of its world, is kept once it has been looked after)
+  done() {
+    this.n = this.t = this.index = this.leader = null;
+  }
+
+  // Start looking for `n`, along its path's `index`, within LOOK_M. `hasExtra`: there are actors outside the fleet.
+  look(n, t, index, hasExtra) {
+    this.n = n;
+    this.t = t;
+    this.index = index;
+    this.hasExtra = hasExtra;
+    this.gap = Infinity;
+    this.leadV = n.v0;
+    this.leader = null;
+    this.nudge = n.nudge || 0;
+    this.laneChange = n.lc ? n.lc.dir * n.lc.width : null;
+    this.from = t.path.s + 0.5;
+    this.to = t.path.s + LOOK_M;
+    this.first = index.segmentAt(this.from - ROUNDING_M, index.own);
+    this.last = index.segmentAt(this.to + ROUNDING_M, this.first) + 1;
+  }
+
+  // Whether what `index` found last is ahead, within LOOK_M, and in the way there: on the current lane, or on the
+  // target lane of a lane change, closer to the path than the two half-widths plus a margin (`reach`).
+  // The pursuit line moves with the corridor and kerb clearance.
+  inWay(reach) {
+    const { index, t, laneChange } = this,
+      at = index.s;
+    if (!(at > this.from && at <= this.to)) return false;
+    const { corridor, laneControl, bypass, keepMoves, keptBy, offset } = t;
+    let lat = index.lateral;
+    if (corridor?.lineAt) lat -= corridor.lineAt(at);
+    if (laneControl?.lineAt) lat -= laneControl.lineAt(at);
+    // (between snowbanks, say, the line it will keep to where `o` is)
+    for (const m of keepMoves) if (m.lineAt) lat -= m.lineAt(at);
+    // (the line for going round an obstruction moves over; what is at the curb stays there)
+    const round = bypass?.lineAt ? lat - bypass.lineAt(at) : lat;
+    if (Math.abs(round - offset) <= reach) return true;
+    if (laneChange !== null && Math.abs(lat - laneChange) <= reach) return true;
+    // (a registered feature's line, between snowbanks say, is its own: `kept`)
+    if (t.ownLine) return Math.abs(lat - offset) <= reach;
+    if (keptBy) return keptBy.kept(lat) <= reach;
+    let kept = lat - t.keepRight - this.nudge - t.bypassShift - (t.overtaking?.shift ?? 0);
+    for (const m of keepMoves) kept -= m.now;
+    return Math.abs(kept) <= reach;
+  }
+
+  // Whether (x, y) projects onto the path ahead and is in the way there: `index.s` is then where. Only the
+  // segments ahead are looked at to begin with; the nearest of them all has the last word.
+  meets(x, y, reach) {
+    const { index } = this;
+    index.find(x, y, this.first, this.last);
+    if (!this.inWay(reach)) return false;
+    index.find(x, y, 0, index.segments, index.at);
+    return this.inWay(reach);
+  }
+
+  // Follow `o` (`kind`: its registered feature's obstacle record, or null) if it is in the way and nearer than
+  // the leader so far.
+  follow(o, kind) {
+    const { n, t, index } = this,
+      { overtaking, spec } = t;
+    if (this.hasExtra && kind?.oncoming?.(o, n)) return;
+    // Obstacles bypassed by the temporary corridor.
+    if (o === t.corridor?.ignore) return;
+    // (nor, from the closed lane, the lane closure's)
+    if (o === t.laneControl?.ignore) return;
+    if (o === t.bypass?.ignore) return;
+    // (a cyclist it is passing, until it is the minimum passing distance clear of it, near enough)
+    const os = o.spec || CAR,
+      reach = (spec.width + os.width) / 2 + (o === overtaking?.vehicle ? overtaking.clearance : LEADER_MARGIN_M);
+    if (this.meets(o.x, o.y, reach)) {
+      // rear axle to rear axle, less our axle-to-front-bumper and its near end: its rear overhang, or,
+      // facing us (coming the other way in our lane, say), its axle-to-front-bumper
+      const near = Math.cos(o.psi - n.psi) < 0 ? os.length - os.rearOverhang : os.rearOverhang;
+      const g = index.s - t.path.s - (spec.length - spec.rearOverhang) - near;
+      if (g < this.gap) {
+        this.gap = g;
+        this.leadV = o.v;
+        this.leader = o;
+      }
+    }
+    // a long vehicle (a bus, say) is in the way wherever along its body it crosses the path: its middle
+    // and front are looked for too
+    if (kind?.long)
+      for (const d of [os.length / 2 - os.rearOverhang, os.length - os.rearOverhang - 1]) {
+        if (!this.meets(o.x + Math.cos(o.psi) * d, o.y + Math.sin(o.psi) * d, reach)) continue;
+        const g = index.s - t.path.s - (spec.length - spec.rearOverhang) - os.width / 2;
+        if (g < this.gap) {
+          this.gap = g;
+          this.leadV = o.v * Math.cos(o.psi - n.psi);
+          this.leader = o;
+        }
+      }
+  }
+}
+const pathAhead = new PathAhead();
 
 const smooth = (u) => {
   const x = Math.max(0, Math.min(1, u));
@@ -560,7 +706,7 @@ export class NpcFleet {
       const p = pointAt(lane.pts, lane.cum, s);
       if (Math.hypot(p[0] - this.world.ego.x, p[1] - this.world.ego.y) < 30) continue;
       if (this.vehicles.some((v) => Math.hypot(v.x - p[0], v.y - p[1]) < 10)) continue;
-      const v = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0, BIKE);
+      const v = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0, BIKE);
       v.id = `bike_${++made}`;
       v.kind = "bike";
       v.color = BIKE_COLORS[made % BIKE_COLORS.length];
@@ -589,7 +735,7 @@ export class NpcFleet {
       const p = pointAt(lane.pts, lane.cum, s);
       if (Math.hypot(p[0] - this.world.ego.x, p[1] - this.world.ego.y) < 30) continue;
       if (this.vehicles.some((v) => Math.hypot(v.x - p[0], v.y - p[1]) < 14)) continue;
-      const v = new Vehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
+      const v = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
       v.id = `car_${this.vehicles.length + 1}`;
       v.color = PALETTE[this.vehicles.length % PALETTE.length];
       v.path = new NpcPath(this.map, this.random, { world: this.world });
@@ -638,17 +784,23 @@ export class NpcFleet {
     // (what stands at the kerb that drivers ease past: buses at their stops, say)
     const standing = TRAFFIC_STANDING.flatMap((list) => list(world, this) ?? []);
     const scene = { all, kinds: all.map(featureObstacle), extraTraffic, standing };
-    for (let i = 0; i < drivers.length; i++) this.stepVehicle(drivers[i], dt, scene, scene.kinds[i + 1]);
+    for (let i = 0; i < all.length; i++) note(i, all[i]);
+    for (let i = 0; i < drivers.length; i++) {
+      this.stepVehicle(drivers[i], dt, scene, scene.kinds[i + 1]);
+      note(i + 1, drivers[i]);
+    }
   }
 
   // One driver's step, in stages that share `t`, what this step has found so far: where it is on its path,
   // the line it keeps to in its lane, what it follows, where it stops, and then the pedals and the wheel.
+  // (The hook lists are gone through by index: they are frozen, and V8 makes an object for every turn of a
+  // for...of over a frozen array.)
   // `scene` is what every driver sees this step: `all` the moving vehicles and `kinds` the obstacle record
   // of each one's registered feature (or null), `extraTraffic` the actors outside the fleet, `standing` what
   // stands at the kerb. `kind`: this driver's own obstacle record.
   stepVehicle(n, dt, scene, kind = featureObstacle(n)) {
     // (with road closures on, say, every driver's way keeps out of a closed block)
-    for (const start of TRAFFIC_START) start(this.world, n);
+    for (let i = 0; i < TRAFFIC_START.length; i++) TRAFFIC_START[i](this.world, n);
     if (this.heldInPlace(n, dt, scene)) return;
     const t = this.placeOnPath(n, kind);
     this.chooseLane(n, dt, t, scene);
@@ -737,20 +889,20 @@ export class NpcFleet {
       this.recoverPath(n);
       proj = locate();
     }
-    for (const replan of TRAFFIC_BEFORE_CORNER) if (replan(world, n)) proj = locate();
+    for (let i = 0; i < TRAFFIC_BEFORE_CORNER.length; i++) if (TRAFFIC_BEFORE_CORNER[i](world, n)) proj = locate();
     // (a long vehicle whose next turn would sweep its body over a car parked by the corner goes
     // another way: a school bus, say)
-    for (const replan of TRAFFIC_CORNER) if (replan(world, n, this)) proj = locate();
+    for (let i = 0; i < TRAFFIC_CORNER.length; i++) if (TRAFFIC_CORNER[i](world, n, this)) proj = locate();
     // (a way through a block closed for an event, say, is re-planned while there is room)
-    for (const replan of TRAFFIC_REPLAN) if (replan(world, n)) proj = locate();
+    for (let i = 0; i < TRAFFIC_REPLAN.length; i++) if (TRAFFIC_REPLAN[i](world, n)) proj = locate();
     path.extend();
     path.trim();
     const edge = path.currentEdge();
     const spec = n.spec;
     const front = path.s + (spec.length - spec.rearOverhang);
     let leaderHold = null;
-    for (const findHold of TRAFFIC_LEADER_HOLD) {
-      const hold = findHold(world, n, path, front);
+    for (let i = 0; i < TRAFFIC_LEADER_HOLD.length; i++) {
+      const hold = TRAFFIC_LEADER_HOLD[i](world, n, path, front);
       if (hold && (!leaderHold || hold.gap < leaderHold.gap)) leaderHold = hold;
     }
     return {
@@ -824,14 +976,15 @@ export class NpcFleet {
       else if (giveWay.yielding && n.kind !== "bike") this.maybeChangeLane(n, edge, front, true);
     }
     let featureStop = Infinity;
-    for (const plan of TRAFFIC_STOP)
-      featureStop = Math.min(featureStop, plan(world, this, n, front, dt, proj) ?? Infinity);
+    for (let i = 0; i < TRAFFIC_STOP.length; i++)
+      featureStop = Math.min(featureStop, TRAFFIC_STOP[i](world, this, n, front, dt, proj) ?? Infinity);
     // a cyclist rides the right-hand side of the lane, clear of the car doors, or the empty parking
     // lane beside it: `keepRight` is where it is heading, `n.side` where it is now
     const keepRight = n.kind === "bike" ? this.curbside(n, edge, front, dt) : 0;
     // pulling over to give way
     let pullShift = 0;
-    for (const shift of TRAFFIC_PULL_OVER) pullShift += shift(world, this, n, edge, front, dt, giveWay);
+    for (let i = 0; i < TRAFFIC_PULL_OVER.length; i++)
+      pullShift += TRAFFIC_PULL_OVER[i](world, this, n, edge, front, dt, giveWay);
     // Ease left to pass vehicles standing at the kerb (buses at their stops, say) and leave room beside
     // the kerb when needed.
     const parkedClearance = kind?.parkedClearance?.(n);
@@ -879,8 +1032,8 @@ export class NpcFleet {
       controlledShift;
     if (overtaking) offset += overtaking.shift;
     const earlyMoves = [];
-    for (const run of BEFORE_LANE_MOVES) {
-      const move = run(world, n, front, false, dt, { offset, moves: earlyMoves });
+    for (let i = 0; i < BEFORE_LANE_MOVES.length; i++) {
+      const move = BEFORE_LANE_MOVES[i](world, n, front, false, dt, { offset, moves: earlyMoves });
       if (!move) continue;
       if (move.shift !== undefined) offset += move.shift;
       earlyMoves.push(move);
@@ -891,8 +1044,8 @@ export class NpcFleet {
     const laneBusy = !!(n.lc || corridorShift || bypassShift || controlledShift || overtaking || n.pull),
       laneMoves = [];
     let featureLimit = Infinity;
-    for (const run of TRAFFIC_LANE) {
-      const r = run(world, n, front, laneBusy, dt, { offset, moves: laneMoves });
+    for (let i = 0; i < TRAFFIC_LANE.length; i++) {
+      const r = TRAFFIC_LANE[i](world, n, front, laneBusy, dt, { offset, moves: laneMoves });
       if (r.shift !== undefined) offset += r.shift;
       if (r.result?.limit != null) featureLimit = Math.min(featureLimit, r.result.limit);
       laneMoves.push(r);
@@ -900,8 +1053,8 @@ export class NpcFleet {
     const driverOverride = firstHookResult(TRAFFIC_DRIVER, world, n);
     if (driverOverride?.offset) offset += driverOverride.offset;
     let parkingPlan = null;
-    for (const plan of TRAFFIC_PARKING_PLAN) {
-      parkingPlan = plan(n, (n.driver || IDM).s0);
+    for (let i = 0; i < TRAFFIC_PARKING_PLAN.length; i++) {
+      parkingPlan = TRAFFIC_PARKING_PLAN[i](n, (n.driver || IDM).s0);
       if (parkingPlan) {
         offset += parkingPlan.shift;
         break;
@@ -911,8 +1064,8 @@ export class NpcFleet {
     // that push the parked cars out from the kerb, say: where it stops (`hold`), the move along its way
     // (`lineAt`) and the line it keeps to (`kept`) for what is in its way, and what it has moved so far
     const keepMoves = [];
-    for (const run of TRAFFIC_KEEP) {
-      const r = run(world, n, front, laneBusy, dt, {
+    for (let i = 0; i < TRAFFIC_KEEP.length; i++) {
+      const r = TRAFFIC_KEEP[i](world, n, front, laneBusy, dt, {
         offset,
         moves: keepMoves,
         pursuit: () => path.s + lookahead(n.v),
@@ -952,111 +1105,46 @@ export class NpcFleet {
   // Leader: nearest vehicle ahead on our path within LOOK_M (parked cars only when they
   // stick into the lane). Starts `t.gap`, `t.leadV` and `t.leader`.
   leaderOnPath(n, t, { all, kinds, extraTraffic }) {
-    const { path, spec, corridor, laneControl, bypass, overtaking, keepMoves, ownLine, offset, keptBy } = t;
-    const { keepRight, bypassShift } = t;
+    const { path, spec, corridor, laneControl, bypass, overtaking, keepMoves, offset, keptBy, keepRight } = t;
     const { parked } = this.world,
       index = polylineIndex(path.pts, path.cum);
-    const nudge = n.nudge || 0,
-      overtakingShift = overtaking?.shift ?? 0,
-      laneChange = n.lc ? n.lc.dir * n.lc.width : null;
-    let gap = Infinity,
-      leadV = n.v0,
-      leader = null;
-    // in the way on the current lane, or on the target lane of a lane change: closer to the
-    // path than the two half-widths plus a margin (`reach`)
-    // The pursuit line moves with the corridor and kerb clearance.
-    const inWay = (lat, at, reach) => {
-      if (corridor?.lineAt) lat -= corridor.lineAt(at);
-      if (laneControl?.lineAt) lat -= laneControl.lineAt(at);
-      // (between snowbanks, say, the line it will keep to where `o` is)
-      for (const m of keepMoves) if (m.lineAt) lat -= m.lineAt(at);
-      // (the line for going round an obstruction moves over; what is at the curb stays there)
-      const round = bypass?.lineAt ? lat - bypass.lineAt(at) : lat;
-      if (Math.abs(round - offset) <= reach) return true;
-      if (laneChange !== null && Math.abs(lat - laneChange) <= reach) return true;
-      // (a registered feature's line, between snowbanks say, is its own: `kept`)
-      if (ownLine) return Math.abs(lat - offset) <= reach;
-      if (keptBy) return keptBy.kept(lat) <= reach;
-      let kept = lat - keepRight - nudge - bypassShift - overtakingShift;
-      for (const m of keepMoves) kept -= m.now;
-      return Math.abs(kept) <= reach;
-    };
-    // Whether (x, y) projects onto the path ahead, within LOOK_M, and is in the way there: `index.s` is then
-    // where. Only the segments ahead are looked at to begin with; the nearest of them all has the last word.
-    const from = path.s + 0.5,
-      to = path.s + LOOK_M;
-    const first = index.segmentAt(from - ROUNDING_M, index.own),
-      last = index.segmentAt(to + ROUNDING_M, first) + 1;
-    const isAhead = (reach) => index.s > from && index.s <= to && inWay(index.lateral, index.s, reach);
-    const aheadInWay = (x, y, reach) => {
-      index.find(x, y, first, last);
-      if (!isAhead(reach)) return false;
-      index.find(x, y, 0, index.segments, index.at);
-      return isAhead(reach);
-    };
-    const follow = (o, kind) => {
-      if (extraTraffic.length && kind?.oncoming?.(o, n)) return;
-      // Obstacles bypassed by the temporary corridor.
-      if (o === corridor?.ignore) return;
-      // (nor, from the closed lane, the lane closure's)
-      if (o === laneControl?.ignore) return;
-      if (o === bypass?.ignore) return;
-      // (a cyclist it is passing, until it is the minimum passing distance clear of it, near enough)
-      const os = o.spec || CAR,
-        reach = (spec.width + os.width) / 2 + (o === overtaking?.vehicle ? overtaking.clearance : LEADER_MARGIN_M);
-      if (aheadInWay(o.x, o.y, reach)) {
-        // rear axle to rear axle, less our axle-to-front-bumper and its near end: its rear overhang, or,
-        // facing us (coming the other way in our lane, say), its axle-to-front-bumper
-        const near = Math.cos(o.psi - n.psi) < 0 ? os.length - os.rearOverhang : os.rearOverhang;
-        const g = index.s - path.s - (spec.length - spec.rearOverhang) - near;
-        if (g < gap) {
-          gap = g;
-          leadV = o.v;
-          leader = o;
-        }
-      }
-      // a long vehicle (a bus, say) is in the way wherever along its body it crosses the path: its middle
-      // and front are looked for too
-      if (kind?.long)
-        for (const d of [os.length / 2 - os.rearOverhang, os.length - os.rearOverhang - 1]) {
-          if (!aheadInWay(o.x + Math.cos(o.psi) * d, o.y + Math.sin(o.psi) * d, reach)) continue;
-          const g = index.s - path.s - (spec.length - spec.rearOverhang) - os.width / 2;
-          if (g < gap) {
-            gap = g;
-            leadV = o.v * Math.cos(o.psi - n.psi);
-            leader = o;
-          }
-        }
-    };
-    const tooFar = (o) => Math.abs(o.x - n.x) > LOOK_M + 5 || Math.abs(o.y - n.y) > LOOK_M + 5;
+    const { x, y } = n,
+      far = LOOK_M + 5;
+    const ahead = pathAhead;
+    ahead.look(n, t, index, extraTraffic.length > 0);
+    const { from, to, nudge, laneChange } = ahead;
     for (let i = 0; i < all.length; i++) {
+      if (wellAway(i, x, y, far)) continue;
       const o = all[i];
-      if (o !== n && !tooFar(o)) follow(o, kinds[i]);
+      if (o !== n && !apart(o, x, y, far)) ahead.follow(o, kinds[i]);
     }
     // How far from the path anything can be in the way, beyond `reach`, unless a line of its own moves over
     // along the way: what is parked further out than that is passed over on what was measured before.
     let aside = Infinity;
     if (!corridor?.lineAt && !laneControl?.lineAt && !bypass?.lineAt && !keptBy && !keepMoves.some((m) => m.lineAt)) {
-      let kept = Math.abs(keepRight) + Math.abs(nudge) + Math.abs(bypassShift) + Math.abs(overtakingShift);
+      let kept = Math.abs(keepRight) + Math.abs(nudge) + Math.abs(t.bypassShift) + Math.abs(overtaking?.shift ?? 0);
       for (const m of keepMoves) kept += Math.abs(m.now);
       aside = Math.max(kept, Math.abs(offset), Math.abs(laneChange ?? 0)) + ROUNDING_M;
     }
-    const beside = parkedBeside(index, parked, n.x, n.y, LOOK_M);
-    for (const { car, kind, s, lateral, cx, cy } of beside) {
+    const beside = parkedBeside(index, parked, x, y, LOOK_M);
+    const ownWidth = spec.width;
+    for (const { car, kind, s, lateral, width, cx, cy } of beside) {
       if (!kind?.long) {
         if (!(s > from && s <= to)) continue;
-        if (Math.abs(lateral) > (spec.width + (car.spec || CAR).width) / 2 + LEADER_MARGIN_M + aside) continue;
+        if (Math.abs(lateral) > (ownWidth + width) / 2 + LEADER_MARGIN_M + aside) continue;
       }
-      if (car === n || (cx - n.x) ** 2 + (cy - n.y) ** 2 > LOOK_M * LOOK_M || tooFar(car)) continue;
-      follow(car, kind);
+      if (car === n || (cx - x) ** 2 + (cy - y) ** 2 > LOOK_M * LOOK_M || apart(car, x, y, far)) continue;
+      ahead.follow(car, kind);
     }
     if (parked.activeDoors.length)
-      for (const door of parked.doorsNear(n.x, n.y, LOOK_M)) if (!tooFar(door)) follow(door, featureObstacle(door));
-    for (const o of extraTraffic) if (o !== n && !tooFar(o)) follow(o, featureObstacle(o));
+      for (const door of parked.doorsNear(x, y, LOOK_M))
+        if (!apart(door, x, y, far)) ahead.follow(door, featureObstacle(door));
+    for (const o of extraTraffic) if (o !== n && !apart(o, x, y, far)) ahead.follow(o, featureObstacle(o));
     t.beside = beside;
-    t.gap = gap;
-    t.leadV = leadV;
-    t.leader = leader;
+    t.gap = ahead.gap;
+    t.leadV = ahead.leadV;
+    t.leader = ahead.leader;
+    ahead.done();
   }
 
   // Any part of a body in the driver's way, not only one whose middle is on its path: for a cyclist, a
@@ -1069,10 +1157,11 @@ export class NpcFleet {
     // it, say), not only for one whose middle is in its path, along the way it will actually ride:
     // moving across, it lags the line it steers for
     if (n.kind === "bike") {
-      const near = BODY_LOOK_M + 6;
+      const near = BODY_LOOK_M + 6,
+        { x, y } = n;
       let ride = null;
       const check = (o) => {
-        if (o === n || Math.abs(o.x - n.x) > near || Math.abs(o.y - n.y) > near) return;
+        if (o === n || apart(o, x, y, near)) return;
         ride ??= rideAhead(n, front, proj.lateral, offset);
         const g = bodyOnPath(ride, o);
         if (g !== null && g < gap) {
@@ -1081,9 +1170,9 @@ export class NpcFleet {
           leader = o;
         }
       };
-      for (const o of all) check(o);
-      for (const { car, cx, cy } of beside) if ((cx - n.x) ** 2 + (cy - n.y) ** 2 <= near * near) check(car);
-      for (const door of world.parked.doorsNear(n.x, n.y, near)) check(door);
+      for (let i = 0; i < all.length; i++) if (!wellAway(i, x, y, near)) check(all[i]);
+      for (const { car, cx, cy } of beside) if ((cx - x) ** 2 + (cy - y) ** 2 <= near * near) check(car);
+      if (world.parked.activeDoors.length) for (const door of world.parked.doorsNear(x, y, near)) check(door);
       for (const o of extraTraffic) check(o);
     }
     // a registered feature's heavy vehicle (a bus, say), long and slow to stop, also stops for any part of
@@ -1144,8 +1233,8 @@ export class NpcFleet {
     let { gap, leadV, leader } = t;
     // (what a registered feature has traffic keep back from: the room the driven car reverses into
     // while it parks at its destination, say, sim/features/destination-parking.js)
-    for (const keepBack of TRAFFIC_KEEP_BACK) {
-      const hold = keepBack(world, n, path, { dt, look: LOOK_M, isLong });
+    for (let i = 0; i < TRAFFIC_KEEP_BACK.length; i++) {
+      const hold = TRAFFIC_KEEP_BACK[i](world, n, path, { dt, look: LOOK_M, isLong });
       if (hold && hold.gap < gap) {
         gap = Math.max(0.05, hold.gap);
         leadV = 0;
@@ -1183,7 +1272,7 @@ export class NpcFleet {
     const approachSpeed = featureTrafficSpeed(world, n, front, APPROACH_TRAFFIC_SPEED);
     let signalCap = featureTrafficSpeed(world, n, front, CLEARING_TRAFFIC_SPEED);
     let heldAtControl = false;
-    for (const start of TRAFFIC_CONTROL_START) start(world, n);
+    for (let i = 0; i < TRAFFIC_CONTROL_START.length; i++) TRAFFIC_CONTROL_START[i](world, n);
     for (const e of path.edges) {
       if (!e.control || e.sEnd < path.s) continue;
       const ctl = controlAt(world, e.control, e.id);
@@ -1287,8 +1376,8 @@ export class NpcFleet {
     if (n.kind === "bike" && n.stripHold != null)
       stopAt = stopAt === null ? n.stripHold - front : Math.min(stopAt, n.stripHold - front);
     // giving way: stop where it chose to when the call came
-    for (const stopFor of TRAFFIC_STOP_AT) {
-      const at = stopFor(world, this, n, front, giveWay);
+    for (let i = 0; i < TRAFFIC_STOP_AT.length; i++) {
+      const at = TRAFFIC_STOP_AT[i](world, this, n, front, giveWay);
       if (at !== null) stopAt = stopAt === null ? at : Math.min(stopAt, at);
     }
     if (parkingPlan?.stop != null) stopAt = stopAt === null ? parkingPlan.stop : Math.min(stopAt, parkingPlan.stop);
@@ -1298,8 +1387,8 @@ export class NpcFleet {
     }
     // hanging back from what it must not follow closely (an emergency vehicle ahead going its way, say),
     // as from a car nearer than it is
-    for (const hangBack of TRAFFIC_HANG_BACK) {
-      const back = hangBack(world, this, n, path, front);
+    for (let i = 0; i < TRAFFIC_HANG_BACK.length; i++) {
+      const back = TRAFFIC_HANG_BACK[i](world, this, n, path, front);
       if (back && back.gap < gap) {
         gap = Math.max(0.05, back.gap);
         leadV = back.v;
@@ -1445,8 +1534,8 @@ export class NpcFleet {
     // where a registered feature has it stop, after the checks above, which still hold on the way there:
     // behind a bus signalling to pull out from its stop, letting it out, or for a school bus with its
     // reds flashing, say
-    for (const hold of TRAFFIC_HOLD_BUSES) {
-      const at = hold(world, this, n, front, all);
+    for (let i = 0; i < TRAFFIC_HOLD_BUSES.length; i++) {
+      const at = TRAFFIC_HOLD_BUSES[i](world, this, n, front, all);
       if (at != null && at < gap) {
         gap = Math.max(0.05, at);
         leadV = 0;
@@ -1458,8 +1547,8 @@ export class NpcFleet {
     }
     // where a registered feature has it stop: not passing a streetcar with its doors open on the side its
     // riders use, or short of a level crossing's tracks for a train coming, say
-    for (const hold of TRAFFIC_HOLD) {
-      const at = hold(world, this, n, front, all);
+    for (let i = 0; i < TRAFFIC_HOLD.length; i++) {
+      const at = TRAFFIC_HOLD[i](world, this, n, front, all);
       if (at != null && at < gap) {
         gap = Math.max(0.05, at);
         leadV = 0;
@@ -1486,8 +1575,8 @@ export class NpcFleet {
       gap = Math.max(0.05, controlledStop.gap);
       leadV = controlledStop.v;
     }
-    for (const plan of AFTER_MERGE) {
-      const stop = plan(world, this, n, front, dt);
+    for (let i = 0; i < AFTER_MERGE.length; i++) {
+      const stop = AFTER_MERGE[i](world, this, n, front, dt);
       if (stop !== null && stop < gap) {
         gap = Math.max(0.05, stop);
         leadV = 0;
@@ -1495,8 +1584,8 @@ export class NpcFleet {
     }
     // where a registered feature's line has it stop: between snowbanks, say, short of the one-car stretch
     // until it is its turn (once it could stop there: otherwise it has the way)
-    earlyMoves.push(...keepMoves);
-    for (const { hold } of earlyMoves) {
+    for (let i = 0; i < earlyMoves.length + keepMoves.length; i++) {
+      const { hold } = i < earlyMoves.length ? earlyMoves[i] : keepMoves[i - earlyMoves.length];
       if (hold == null) continue;
       const g = hold - front;
       if (g > -1 && g < gap && g > (n.v * n.v) / (2 * Math.min(4, comfort().hardDecel)) - 1) {
@@ -1510,8 +1599,8 @@ export class NpcFleet {
     // across a block closed for an event, on a way that could not be changed in time; and how it has the
     // driver handle the car (`controls`)
     let featureControls = null;
-    for (const yieldTo of TRAFFIC_YIELD) {
-      const y = yieldTo(world, n, front);
+    for (let i = 0; i < TRAFFIC_YIELD.length; i++) {
+      const y = TRAFFIC_YIELD[i](world, n, front);
       if (!y) continue;
       if (y.limit != null) featureLimit = Math.min(featureLimit, y.limit);
       if (y.controls) featureControls ||= y.controls;
@@ -1609,30 +1698,34 @@ export class NpcFleet {
     const e = this.map.edges.get(pe.id),
       path = n.path,
       spec = n.spec;
-    const room = e.lane_width / 2 - spec.width / 2 - 0.1;
+    const room = e.lane_width / 2 - spec.width / 2 - 0.1,
+      index = polylineIndex(path.pts, path.cum);
     let nudge = 0;
     const reach = NUDGE_LOOK_M + 15;
     for (const o of parkedClearance ? standing.concat(this.world.parked.near(n.x, n.y, reach)) : standing) {
       if (Math.abs(o.x - n.x) > reach || Math.abs(o.y - n.y) > reach) continue;
       if (!o.parked && !featureObstacle(o)?.standing?.(o)) continue;
       const [cx, cy] = o.center,
-        p = projectPoint(path.pts, path.cum, [cx, cy], null);
+        bs = o.spec;
+      index.find(cx, cy);
       // (until the car's rear is past its front)
       if (
-        !p ||
-        p.s - path.s < -(o.spec.length / 2 + spec.rearOverhang) ||
-        p.s - path.s > NUDGE_LOOK_M + o.spec.length ||
-        p.lateral <= 0
+        index.s - path.s < -(bs.length / 2 + spec.rearOverhang) ||
+        index.s - path.s > NUDGE_LOOK_M + bs.length ||
+        index.lateral <= 0
       )
         continue;
       // (clear of it all along its body, where the leader check looks for it: it may stand at an angle)
-      const bs = o.spec,
-        lateral = Math.min(
-          ...[0, bs.length / 2 - bs.rearOverhang, bs.length - bs.rearOverhang - 1].map((d) => {
-            const q = projectPoint(path.pts, path.cum, [o.x + Math.cos(o.psi) * d, o.y + Math.sin(o.psi) * d], null);
-            return q ? q.lateral : p.lateral;
-          }),
-        );
+      const ux = Math.cos(o.psi),
+        uy = Math.sin(o.psi),
+        middle = bs.length / 2 - bs.rearOverhang,
+        nose = bs.length - bs.rearOverhang - 1;
+      index.find(o.x, o.y);
+      let { lateral } = index;
+      index.find(o.x + ux * middle, o.y + uy * middle);
+      lateral = Math.min(lateral, index.lateral);
+      index.find(o.x + ux * nose, o.y + uy * nose);
+      lateral = Math.min(lateral, index.lateral);
       const need = (spec.width + bs.width) / 2 + LEADER_MARGIN_M + 0.01 - lateral;
       if (need > 0 && need <= room) nudge = Math.min(nudge, -need);
     }
@@ -1812,7 +1905,7 @@ export class NpcFleet {
     const proj = projectPoint(lane.pts, lane.cum, [car.x, car.y], null);
     if (!proj || proj.s < 6 || proj.s > lane.length - 20 || Math.abs(proj.lateral) > 4.5) return null;
     if (!world.parked.remove(car)) return null;
-    const v = new Vehicle(car.x, car.y, car.psi, 0);
+    const v = new TrafficVehicle(car.x, car.y, car.psi, 0);
     v.id = `car_p${++this.pulled}`;
     v.color = car.color;
     v.style = car.style;
@@ -1846,7 +1939,8 @@ export class NpcFleet {
     for (const may of TRAFFIC_PULL_OUT) if (!may(this.world, n)) return false;
     const path = n.path;
     const gap = Math.max(n.pull?.T || 3.5, n.driver && n.driver.T < 1.05 ? 3.5 : 5) + 1.5;
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || Math.abs(o.x - n.x) > 70 || Math.abs(o.y - n.y) > 70) continue;
       const dx = n.x - o.x,
         dy = n.y - o.y,
@@ -1917,8 +2011,9 @@ export class NpcFleet {
   // The stretches of a street's right-hand parking lane taken by parked cars, or bays reserved by a
   // car about to park, as [start, end] along the street, in order.
   parkedAlong(e) {
+    const { slots } = this.world.parked;
     const out = this.baysAlong(e)
-      .filter((b) => b.slot.occupant || b.slot.reserved)
+      .filter((b) => slots[b.slot].occupant || slots[b.slot].reserved)
       .map((b) => [b.s, b.s + CAR.length]);
     for (const c of looseCars(this.world.parked)) {
       if (c.edge !== e.id || c.curb !== "right") continue;
@@ -1930,7 +2025,10 @@ export class NpcFleet {
 
   // Where the first of those stretches whose end `past` accepts starts, or null.
   firstParked(e, past) {
-    const bay = this.baysAlong(e).find((b) => (b.slot.occupant || b.slot.reserved) && past(b.s + CAR.length));
+    const { slots } = this.world.parked;
+    const bay = this.baysAlong(e).find(
+      (b) => (slots[b.slot].occupant || slots[b.slot].reserved) && past(b.s + CAR.length),
+    );
     let first = bay ? bay.s : null;
     for (const c of looseCars(this.world.parked)) {
       if (c.edge !== e.id || c.curb !== "right") continue;
@@ -1940,18 +2038,19 @@ export class NpcFleet {
     return first;
   }
 
-  // The bays along a street's right-hand kerb, in order, each with where a car in it starts.
+  // The bays along a street's right-hand kerb, in order, each with where a car in it starts: `slot` is the
+  // bay's place in world.parked.slots. The lists never change, so replay checkpoints share them.
   baysAlong(e) {
     const parked = this.world.parked;
     if (!this.bays) {
       this.bays = new Map();
-      for (const slot of parked.slots) {
+      for (const [i, slot] of parked.slots.entries()) {
         if (slot.curb !== "right") continue;
         const edge = this.map.edges.get(slot.edge);
         if (!edge) continue;
         const s = projectPoint(edge.pts, edge.cum, [slot.x, slot.y], null).s - CAR.rearOverhang;
         if (!this.bays.has(slot.edge)) this.bays.set(slot.edge, []);
-        this.bays.get(slot.edge).push({ slot, s });
+        this.bays.get(slot.edge).push({ slot: i, s });
       }
       for (const list of this.bays.values()) list.sort((a, b) => a.s - b.s);
     }
@@ -1963,7 +2062,8 @@ export class NpcFleet {
   laneClear(n, e) {
     const path = n.path,
       ns = n.spec;
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || Math.abs(o.x - n.x) > 60 || Math.abs(o.y - n.y) > 60) continue;
       const p = projectPoint(path.pts, path.cum, [o.x, o.y], null);
       if (!p || Math.abs(p.lateral) > e.lane_width / 2 + 0.3) continue;
@@ -2072,7 +2172,8 @@ export class NpcFleet {
     const lane = this.map.lane(edge.id, to);
     if (!lane) return;
     const me = projectPoint(lane.pts, lane.cum, [n.x, n.y], null);
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || Math.abs(o.x - n.x) > 60 || Math.abs(o.y - n.y) > 60) continue;
       const p = projectPoint(lane.pts, lane.cum, [o.x, o.y], null);
       if (!p || Math.abs(p.lateral) > 2.2) continue;
@@ -2120,7 +2221,8 @@ export class NpcFleet {
   oncoming(n, nodeId) {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || o.v < 1) continue;
       if (Math.abs(wrap(o.psi - n.psi)) < (Math.PI * 5) / 6) continue;
       const dx = node.x - o.x,
@@ -2138,7 +2240,8 @@ export class NpcFleet {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
     const gapS = crossingGap(n.driver) + extra;
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || o.v < 1) continue;
       if (Math.abs(wrap(o.psi - n.psi)) < Math.PI / 6) continue; // going our way
       const dx = node.x - o.x,
@@ -2162,7 +2265,8 @@ export class NpcFleet {
     const node = (ctl && firstHookResult(PRIORITY_JUNCTION, this.world, ctl)) || this.map.nodes.get(edge.to);
     if (!node) return false;
     const mine = toNode / Math.max(1, n.v);
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       // (anything moving counts, however slowly: the ETA below decides whether it matters)
       if (o === n || o.v < 0.2) continue;
       const dx = node.x - o.x,
@@ -2186,7 +2290,8 @@ export class NpcFleet {
       node = this.map.nodes.get(nodeId);
     if (!node) return false;
     const gapS = crossingGap(n.driver);
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || o.v < 0.3 || Math.abs(wrap(o.psi - n.psi)) < Math.PI / 6) continue;
       if (Math.abs(node.x - o.x) > 90 || Math.abs(node.y - o.y) > 90) continue;
       const a = approachTo(this.map, o, nodeId);
@@ -2203,7 +2308,8 @@ export class NpcFleet {
   allWayLeaving(n, nodeId) {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || o.v < 0.5 || Math.abs(wrap(o.psi - n.psi)) < Math.PI / 6) continue;
       if (Math.abs(node.x - o.x) > UNSIGNED_NEAR_M + 5 || Math.abs(node.y - o.y) > UNSIGNED_NEAR_M + 5) continue;
       const a = approachTo(this.map, o, nodeId);
@@ -2237,7 +2343,8 @@ export class NpcFleet {
     const junction = firstHookResult(PRIORITY_JUNCTION, this.world, e.control, true);
     const node = junction ?? this.map.nodes.get(e.to);
     if (!node) return false;
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n || Math.abs(o.x - node.x) > BOX_M || Math.hypot(o.x - node.x, o.y - node.y) > BOX_M) continue;
       if (PRIORITY_TRAFFIC_OUTSIDE.some((outside) => outside(this.world, e.control, o, null, true, junction))) continue;
       const diff = Math.abs(wrap(o.psi - n.psi));
@@ -2260,7 +2367,8 @@ export class NpcFleet {
   }
 
   blockedByVehicle(n) {
-    for (const o of [this.world.ego, ...this.vehicles]) {
+    for (let i = -1; i < this.vehicles.length; i++) {
+      const o = i < 0 ? this.world.ego : this.vehicles[i];
       if (o === n) continue;
       const local = n.toLocal(o.x, o.y);
       if (local.ahead > 0 && local.ahead < 8 && Math.abs(local.right) < 2) return true;
