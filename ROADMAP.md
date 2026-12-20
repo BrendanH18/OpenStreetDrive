@@ -49,6 +49,9 @@ are cut back to the curb for driving and drawing alike.
 [Towers](docs/validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md) now show shop
 windows on their ground storey only, and [gable ends](docs/validation/street-follow-ups-2026-12-14/gable-windows/README.md)
 no longer cut a window with the roof's slope.
+Since 19 December [yards, fences and parking lots](docs/validation/livelier-streets-2026-12-19/README.md) fill the blank
+ground beside the street in all 12 neighbourhoods. Next are the back and side lawns, curb cuts at lot entrances, and a
+shorter street build: planning the yards adds 0.8 to 0.9 s on a desktop-class sandbox, and more on a phone.
 
 In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
 submitted 62% fewer triangles in rain and 75% fewer in snow. The
@@ -56,7 +59,8 @@ submitted 62% fewer triangles in rain and 75% fewer in snow. The
 cars and trees across the map centre. Each camera can skip empty areas in the distant
 scenery. Signals, sign hardware and street lamps share a shadow draw. Even with all
 three shadow maps empty, the first dry frame took 283 calls on Low and 299 on High
-with multi-draw. The first 40 metres retain the same detail.
+with multi-draw. The first 40 metres retain the same detail. Since 19 December the distant city is batched
+too, and that frame takes 259 and 275 calls with the yards in it.
 Low submitted as many triangles as High until 19 December. It now draws
 [plainer shapes past the first streets](docs/validation/low-detail-2026-12-19/README.md) and submits half as many at the dry
 Kitsilano start (1.23 million in the first frame), and 46–58% in the other cases measured there.
