@@ -420,6 +420,8 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
   piece over 0.52 m must go through the same test (`fit` and `line`).
 - The cars in a lot are scenery. They are parked inside it, clear of its entrance and its edges, and
   never move.
+- Nothing is drawn without the paving or the bed it stands on. After changing a distance, run
+  `scripts/test_yards.mjs`: it looks from points along the road, in three sizes of window, on Low and High.
 - `scripts/test_yard_plan.mjs` and `scripts/test_yard_plan_east.mjs` measure all of this again without the
   planner's own grid, on the 12 bundled maps between them. Run both after changing sidewalks, driveways, signs,
   furniture, buildings, bridges or water.
@@ -430,7 +432,8 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
 everything on it, plus a draw for the nearest shadow map. Pieces get plainer at 25 and 72 m and stop at 200 m.
 On Low they stop at 80 m, the painted ground at 110 m and the cars in lots at 85 m
 ([the table](../render-performance.md#a-lighter-distance-on-low-2026-12-19)); nearer the car every setting draws
-the same. The second batch holds only the pieces that near the car, in places
+the same. These distances are for a window 900 px high and shrink in a smaller one. Ground is drawn in squares of 60 m, measured from their nearest edge
+where everything else is measured from its middle, so nothing stands on bare lawn. The second batch holds only the pieces that near the car, in places
 they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped

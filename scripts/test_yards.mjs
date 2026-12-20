@@ -8,6 +8,7 @@
 // - without multi-draw, squares of pieces are merged near the car only, and freed behind it;
 // - the pieces are never drawn in the wet road's mirror, and wide shadow cameras skip them;
 // - the cars of a lot far away are left out and come back, on Low too, where a parked car has another shape;
+// - no car, plant or fence is drawn without the paving or the bed under it, in any size of window;
 // - every shader edit still finds its text in Three and in the weather and reflection patches.
 // Also: with multi-draw the distant city (surroundings.js) is one batch per material, with the same
 // buildings, roofs and trees in the same places as the instanced one; and the quick water lookup gives the
@@ -317,6 +318,72 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
   assert.equal(from(FAR, all), "none");
   assert.equal(from(FAR, all, 2), "own", "a longer lens or a taller window reaches farther");
   assert.notEqual(from(KEEP_M - 2, all, 0.2), "none", "and a small one never inside 40 m");
+}
+
+// --- the ground under them ---
+// From anywhere on the road, in any window and on either setting, whatever is drawn has the ground it was planned on,
+// and no ground is left out close to the car.
+{
+  const [tiles] = named(yards, "Yard ground detail");
+  const SIZE = 4;
+  const key = (x, y) => Math.floor(x / SIZE) * 65536 + Math.floor(y / SIZE);
+  const faces = new Map(); // the triangles of ground by the 4 m squares they touch
+  const corners = []; // each chunk's
+  for (let i = 0; i < ground.instanceCount; i++) {
+    ground.getMatrixAt(i, matrix);
+    const { indexStart, indexCount } = ground.getGeometryRangeAt(ground.getGeometryIdAt(i));
+    const at = [];
+    for (let k = indexStart; k < indexStart + indexCount; k++) {
+      p.fromBufferAttribute(ground.geometry.getAttribute("position"), ground.geometry.index.getX(k));
+      p.applyMatrix4(matrix);
+      at.push([p.x, -p.z]);
+    }
+    corners.push(at);
+    for (let k = 0; k < at.length; k += 3) {
+      const face = at.slice(k, k + 3);
+      const [xs, ys] = [face.map(([x]) => x), face.map(([, y]) => y)];
+      for (let x = Math.min(...xs); x < Math.max(...xs) + SIZE; x += SIZE)
+        for (let y = Math.min(...ys); y < Math.max(...ys) + SIZE; y += SIZE) {
+          if (!faces.has(key(x, y))) faces.set(key(x, y), []);
+          faces.get(key(x, y)).push({ face, i });
+        }
+    }
+  }
+  const under = (x, y) => {
+    const found = new Set();
+    for (const { face, i } of faces.get(key(x, y)) ?? []) {
+      const side = face.map(([ax, ay], k) => {
+        const [bx, by] = face[(k + 1) % 3];
+        return (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+      });
+      if (side.every((d) => d >= 0)) found.add(i); // (they all face up)
+    }
+    return [...found];
+  };
+  const groups = lod.objects.map(({ list }) => [...new Set(list.flatMap(({ x, y }) => under(x, y)))]);
+  const paved = lotCars.lots.map(({ x, z }) => records.find((lot) => lot.x === x && lot.y === -z));
+  const stalls = paved.map((lot) => [...new Set(lot.cars.flatMap(({ x, y }) => under(x, y)))]);
+  assert.ok(stalls.every((found) => found.length) && groups.flat().length > 1000, "there is ground under them");
+  const spots = [...map.edges.values()].map(({ pts }) => pts[Math.floor(pts.length / 2)]);
+  const every = Math.ceil(spots.length / 60);
+  for (const setting of ["low", "high"]) {
+    set(setting, lod, lotCars, tiles);
+    for (const lens of [0.6, 1, 1.6]) {
+      const bare = { lots: 0, groups: 0, near: 0 };
+      for (let k = 0; k < spots.length; k += every) {
+        const [x, y] = spots[k];
+        for (const one of [lod, lotCars, tiles]) one.update(camera(x, 2, -y), false, lens);
+        const gone = (i) => !ground.getVisibleAt(i);
+        bare.lots += stalls.filter((found, i) => lotCars.lots[i].shown && found.some(gone)).length;
+        bare.groups += groups.filter((found, i) => lod.objects[i].level < 3 && found.some(gone)).length;
+        bare.near += corners.filter(
+          (at, i) => gone(i) && at.some(([a, b]) => Math.hypot(a - x, b - y) < KEEP_M),
+        ).length;
+      }
+      assert.deepEqual(bare, { lots: 0, groups: 0, near: 0 }, `${setting}, lens ${lens}: ${JSON.stringify(bare)}`);
+    }
+  }
+  set("high", lod, lotCars, tiles);
 }
 
 // --- without multi-draw ---

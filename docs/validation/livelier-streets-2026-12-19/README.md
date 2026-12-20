@@ -205,9 +205,15 @@ each. They would miss one finer change: the planner treats a line as blocked onc
 tests still pass at 6 m.
 
 [`test_yards.mjs`](../../../scripts/test_yards.mjs) checks the drawing: the size of every shape, the pieces held through a
-drive with the setting changed on the way, the same yards within 40 m on every setting, the lot cars and every shader edit.
+drive with the setting changed on the way, the same yards within 40 m on every setting, the lot cars, the ground under
+everything that is drawn, and every shader edit.
 [`test_far_detail.mjs`](../../../scripts/test_far_detail.mjs) checks that Low draws the same plainer distant city with and
-without multi-draw. Between them they failed on each of 24 breaks.
+without multi-draw. Between them they failed on each of 26 breaks.
+
+**A last look at the pictures found cars parked on grass.** In a window 540 px high or less, such as a phone held sideways, a lot's paving
+could appear after its cars. The paving was measured from the middle of a 60 m square, and on High the cars alone ignored the
+window's height. From up to 150 points along the roads of each of the 12 maps, 1,039 of 1,338 lots had cars on grass from some point on High in such a
+window, most of them far off, and Low left out ground within 40 m of the car. Now none do on either setting, at 540, 900 or 1,440 px.
 
 ## How it was measured
 

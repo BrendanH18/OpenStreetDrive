@@ -61,14 +61,14 @@ class Within extends THREE.Object3D {
   }
 
   // [inward, outward] metres for this frame: what is shown stays up to the second, and comes back within the
-  // first. A preset's distances follow the lens, as a BatchLOD's do. After a change of setting one limit holds for
-  // all, so the street is the one a load would show.
-  reach(photoMode, projection) {
+  // first. A preset's distances follow the lens, as a BatchLOD's do, and the builder's own are `scale` times as far.
+  // After a change of setting one limit holds for all, so the street is the one a load would show.
+  reach(photoMode, projection, scale = 1) {
     const row = photoMode ? null : this.row;
     const limits = detailLimits(
       this.base,
-      this.detail,
-      row?.map((m) => m * projection),
+      this.detail * scale,
+      row?.map((m) => (m * projection) / scale),
     )[0];
     if (row === this.settled) return limits;
     this.settled = row;
@@ -281,8 +281,8 @@ class GroundSquares extends Within {
   }
 }
 
-// The middle of a chunk's corners (a long walk reaches far past the middles of its neighbours), and the steps
-// that reach all of them.
+// The middle of a chunk's corners (a long walk reaches far past the middles of its neighbours), how far from it
+// they reach, and the steps that reach all of them.
 function frameOf(sheets) {
   let x0 = Infinity,
     y0 = Infinity,
@@ -298,7 +298,12 @@ function frameOf(sheets) {
         if (y < y0) y0 = y;
         if (y > y1) y1 = y;
       }
-  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, step: Math.max(STEP_M, Math.max(x1 - x0, y1 - y0) / 2 / STEPS) };
+  return {
+    x: (x0 + x1) / 2,
+    y: (y0 + y1) / 2,
+    radius: Math.hypot(x1 - x0, y1 - y0) / 2,
+    step: Math.max(STEP_M, Math.max(x1 - x0, y1 - y0) / 2 / STEPS),
+  };
 }
 
 export function* groundSteps(root, sheets) {
@@ -311,11 +316,11 @@ export function* groundSteps(root, sheets) {
   const builder = new BatchBuilder(material, { name: "Yard ground" });
   const parts = [];
   for (const list of chunks.values()) {
-    const { x, y, step } = frameOf(list);
+    const { x, y, radius, step } = frameOf(list);
     const geometry = groundGeometry(list, x, y, step);
     const matrix = new THREE.Matrix4().makeScale(step, step, step).setPosition(x, 0, -y);
     if (batch) {
-      parts.push({ x, z: -y, builder, id: builder.add(geometry, matrix), levels: [geometry, null] });
+      parts.push({ x, z: -y, radius, builder, id: builder.add(geometry, matrix), levels: [geometry, null] });
     } else {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = "Yard ground";
@@ -335,7 +340,8 @@ export function* groundSteps(root, sheets) {
   root.add(groundLayer(mesh, YARD_GROUND));
   const lod = new BatchLOD(GROUND_LIMITS, { projected: true, kind: "yardGround" });
   lod.name = "Yard ground detail";
-  for (const { x, z, ...part } of parts) lod.addObject(x, z, [part]);
+  // (by the nearest edge: cars and plants are drawn by where they stand, and need their ground under them)
+  for (const { x, z, radius, ...part } of parts) lod.addObject(x, z, [part], radius);
   root.add(lod);
   yield;
 }
@@ -596,7 +602,8 @@ export class LotCars extends Within {
 
   update(camera, photoMode = false, projection = 1) {
     const { x, y, z } = camera.position;
-    const [inward, outward] = this.reach(photoMode, projection);
+    // (in a small window the paving and the hedges stop sooner, so the cars do too)
+    const [inward, outward] = this.reach(photoMode, projection, Math.min(1, projection));
     for (const lot of this.lots) {
       const shown = Math.hypot(lot.x - x, y, lot.z - z) < (lot.shown ? outward : inward);
       if (shown === lot.shown) continue;
