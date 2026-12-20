@@ -67,7 +67,7 @@ export class TrafficCarBatches {
   add(car) {
     this.brakes.add(car);
     if (this.camera && this.farRange) {
-      const range = this.farRange();
+      const range = (this.range ??= { now: this.farRange() }).now; // (one for every car until the flush)
       const limit = range?.[car.userData.farBody ? 0 : 1];
       setFarBody(car, !!range && car.position.distanceToSquared(this.camera.position) > limit ** 2);
     }
@@ -100,6 +100,7 @@ export class TrafficCarBatches {
   }
 
   flush() {
+    this.range = null;
     this.brakes.flush();
     if (this.multi) return this.multi.flush();
     for (const [key, bucket] of this.buckets) {

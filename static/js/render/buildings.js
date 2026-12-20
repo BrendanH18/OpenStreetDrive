@@ -403,8 +403,8 @@ function beaconMaterial() {
 }
 
 // Trim narrower than this is about a pixel wide from where a lighter preset leaves it out of a chunk
-// (far-detail.js): gutters' undersides, downspouts, railings, posts, antennas and the edges of slabs. The
-// eaves' white line (20 cm), soffits, porches, balcony slabs and fronts, awnings and cornices stay.
+// (far-detail.js): gutters' undersides, downspouts, posts, antennas and the edges of slabs. The eaves' white
+// line (20 cm), soffits, porches, balcony slabs and fronts, awnings and cornices stay.
 const FINE_M = 0.18;
 
 class Chunk {
@@ -1154,7 +1154,8 @@ const RAILING = new THREE.Color(0x3a3e42),
   FIN = new THREE.Color(0xa9a59d);
 // A balcony's front across its width at distance `d` from the wall, with its sides back to the
 // wall when `sides`: steel (a top rail, a bottom rail and a few posts: thin parts that would
-// shimmer at a distance are kept few), a solid metal panel, or frosted glass.
+// shimmer at a distance are kept few), a solid metal panel, or frosted glass. A whole steel front is thin
+// parts, so a far chunk keeps the street side of its rails and of every other post.
 function balconyFront(detail, at, b, d, sides) {
   const { ux, uy, nx, ny, z, front } = b;
   const { half, rail } = BALCONY;
@@ -1170,12 +1171,13 @@ function balconyFront(detail, at, b, d, sides) {
     if (front === "panel") detail.box(fx, fy, ux, uy, half, 0.03, z + rail - 0.04, z + rail + 0.01, RAILING);
     return;
   }
-  detail.box(fx, fy, ux, uy, half, 0.03, z + rail - 0.05, z + rail, RAILING, { bottom: true });
-  detail.box(fx, fy, ux, uy, half, 0.02, z + 0.1, z + 0.14, RAILING, { bottom: true });
+  const face = [nx, ny];
+  detail.box(fx, fy, ux, uy, half, 0.03, z + rail - 0.05, z + rail, RAILING, { bottom: true, face });
+  detail.box(fx, fy, ux, uy, half, 0.02, z + 0.1, z + 0.14, RAILING, { bottom: true, face });
   // (the posts stop under the top rail, so they need no lids)
   for (let k = -2; k <= 2; k++) {
     const [px, py] = at((k / 2) * (half - 0.03), d);
-    detail.box(px, py, ux, uy, 0.02, 0.02, z, z + rail - 0.05, RAILING, { top: false });
+    detail.box(px, py, ux, uy, 0.02, 0.02, z, z + rail - 0.05, RAILING, { top: false, face: k % 2 ? null : face });
   }
   if (sides)
     for (const s of [-1, 1]) {

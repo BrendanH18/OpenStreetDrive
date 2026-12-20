@@ -551,7 +551,7 @@ with the menus side by side.
 ## A lighter distance on Low (2026-12-19)
 
 Low and High submitted the same geometry. Low now draws cheaper shapes at the far end of the street, and at the
-dry Kitsilano start it submits half the triangles it did: 1,232,756 on the first frame, down from 2,473,035. Its
+dry Kitsilano start it submits half the triangles it did: 1,234,974 on the first frame, down from 2,473,035. Its
 draw calls did not rise, and High and Ultra draw what they did. The [results](validation/low-detail-2026-12-19/README.md) have
 the other weathers, Ottawa, a phone-sized window and the pictures.
 
@@ -566,12 +566,13 @@ cheaper ones.
   [`geo.js`](../static/js/render/geo.js)), and a far chunk draws the rest with another index over the same vertices.
 - **The far sun shadow draws every caster's cheapest shape.** Its map and reach are unchanged.
 - **The first 40 m never change** (`KEEP_M`). The user's detail scale multiplies the table's distances, but no scale or window
-  size brings a cheaper shape closer than that. Photo mode ignores the table.
+  size brings a cheaper shape closer than that. The distances follow the lens and the window's height. Photo mode ignores the table.
 - **People, cyclists, animals, signals, signs, markings, crossings and the cars' lamps have no entry.** Don't add one.
 
 To make new scenery lighter on Low, give its `BatchLOD` a `kind` and its parts a `far` shape, or pass a static group
-through `batchStaticMeshes`, and add it with `SceneView.addScenery`. `scripts/test_far_detail.mjs` checks the table and the 40 m floor,
-and that switching presets in a drive gives what a fresh load gives.
+through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made only of thin pieces would vanish whole, so pass
+`box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
+presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
 
 ## Bicycles, road furniture and pass culling (2026-11-29)
 

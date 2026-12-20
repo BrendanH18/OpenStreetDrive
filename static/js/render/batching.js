@@ -229,7 +229,6 @@ export class BatchLOD extends THREE.Object3D {
     this.baseLimits = limits.map((pair) => [...pair]);
     this.preset = null;
     this.cheap = false; // the last level draws the preset's shapes now
-    this.settle = false; // the preset changed since the last update
     this.objects = [];
     this.setDetailScale(1);
     this.last = new THREE.Vector3(Infinity, Infinity, Infinity);
@@ -243,10 +242,7 @@ export class BatchLOD extends THREE.Object3D {
 
   // Take this kind's distances from a preset's table, or give up the last preset's (null).
   setFarDetail(table) {
-    const preset = table?.[this.kind] ?? null;
-    // (a change settles every level afresh, as a load with that preset would, not from this one's)
-    this.settle ||= preset !== this.preset;
-    this.preset = preset;
+    this.preset = table?.[this.kind] ?? null;
     if (this.preset && !this.prepared) {
       this.prepared = true;
       this.prepareFar();
@@ -341,29 +337,31 @@ export class BatchLOD extends THREE.Object3D {
 
   update(camera, photoMode = false, projection = 1) {
     const p = camera.position;
+    const cheap = !!this.preset && !photoMode;
     const scale = this.projected ? projection : 1;
+    const lens = cheap ? projection : scale;
     // Small camera moves cannot carry an object across a limit's hysteresis band.
-    if (this.lastPhoto === photoMode && this.lastScale === scale && p.distanceToSquared(this.last) < 0.25) return;
-    this.lastScale = scale;
+    if (this.lastPhoto === photoMode && this.lastLens === lens && p.distanceToSquared(this.last) < 0.25) return;
+    this.lastLens = lens;
     this.last.copy(p);
     this.lastPhoto = photoMode;
-    const cheap = !!this.preset && !photoMode;
+    // (a switch settles every level afresh, as a load with that preset would, not from the last one's)
     const swapped = cheap !== this.cheap;
     this.cheap = cheap;
-    this.settle ||= swapped;
-    // (the floor is in real metres, the limits in metres at the standard view)
-    const limits = cheap ? detailLimits(this.baseLimits, this.detailScale, this.preset, KEEP_M / scale) : this.limits;
+    // (a preset's distances are for the standard view whether or not the builder's own follow the lens, and
+    // its floor is in real metres)
+    const preset = cheap ? this.preset.map((m) => (m * projection) / scale) : null;
+    const limits = cheap ? detailLimits(this.baseLimits, this.detailScale, preset, KEEP_M / scale) : this.limits;
     for (const object of this.objects) {
       const dx = object.x - p.x,
         dz = object.z - p.z;
       let d2 = dx * dx + dz * dz;
       if (object.radius > 0) d2 = Math.max(0, Math.sqrt(d2) - object.radius) ** 2;
-      const level = detailLevel(this.settle ? 0 : object.level, (d2 + p.y * p.y) / (scale * scale), limits, photoMode);
+      const level = detailLevel(swapped ? 0 : object.level, (d2 + p.y * p.y) / (scale * scale), limits, photoMode);
       if (level === object.level && !swapped) continue;
       object.level = level;
       if (!object.hidden) this.apply(object);
     }
-    this.settle = false;
   }
 }
 

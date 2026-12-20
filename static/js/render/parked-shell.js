@@ -127,9 +127,11 @@ export function parkedHull(st, profile) {
   const { min, max, poly, half, glassPoly, glassHalf, glassRing } = profile;
   const wheelbase = st.spec.wheelbase;
   const [sill] = outlineSpan(poly, wheelbase / 2); // (between the arches)
+  // (a pickup's bed is filled to the top of its walls: nobody sees into it from so far)
+  const bed = st.name === "pickup" ? st.glass[0][0] : min;
+  const top = (x) => Math.max(outlineSpan(poly, x)[1], x < bed ? st.belt : 0);
   const bodyX = [min + 0.018, st.glass[0][0], st.glass[1][0], max - 0.018];
-  if (st.name === "pickup") bodyX.push(st.glass[0][0] - 0.08);
-  const body = stations(bodyX, min, max).map((x) => section(x, sill, outlineSpan(poly, x)[1], half(x), 0.05, true));
+  const body = stations(bodyX, min, max).map((x) => section(x, sill, top(x), half(x), 0.05, true));
   const xs = glassPoly.map(([x]) => x);
   const glass = stations(xs, Math.min(...xs), Math.max(...xs)).map((x) => {
     const [low, high] = outlineSpan(glassPoly, x);
@@ -139,8 +141,8 @@ export function parkedHull(st, profile) {
     const at = [foot, eave, crown, 2 * crown - eave, 2 * crown - foot];
     return { x, pts: at.map((i) => ring[i]) };
   });
-  const top = Math.max(...glass.map(({ pts }) => pts[1][1]));
-  const roof = glass.filter(({ pts }) => pts[1][1] > top - 0.08);
+  const eaves = Math.max(...glass.map(({ pts }) => pts[1][1]));
+  const roof = glass.filter(({ pts }) => pts[1][1] > eaves - 0.08);
   const skin = [roof[0], roof.at(-1)].map(({ x, pts }) => ({ x, pts: pts.slice(1, 4).map(([z, y]) => [z, y + 0.02]) }));
   const crease = Math.PI / 3;
   const panel = (x, low, high, width, out) => ({

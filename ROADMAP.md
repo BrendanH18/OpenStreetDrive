@@ -59,7 +59,7 @@ three shadow maps empty, the first dry frame took 283 calls on Low and 299 on Hi
 with multi-draw. The first 40 metres retain the same detail.
 Low submitted as many triangles as High until 19 December. It now draws
 [plainer shapes past the first streets](docs/validation/low-detail-2026-12-19/README.md) and submits half as many at the dry
-Kitsilano start (1.23 million in the first frame), and 47–58% in the other cases measured there.
+Kitsilano start (1.23 million in the first frame), and 46–58% in the other cases measured there.
 
 Phones and tablets start on Low since 19 December 2026 (owner), ahead of any timing on a phone. The next
 decision is how to tune Low and High on real devices. Open the

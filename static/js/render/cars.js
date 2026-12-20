@@ -1298,6 +1298,7 @@ const farBodies = new Map();
 function farBody(style) {
   if (!farBodies.has(style)) {
     const { paint: body, glass, trim, wheels } = parkedGeometry(style, false);
+    shareActorResources([body, glass, trim, wheels]); // (they outlive the car that leaves while it wears them)
     farBodies.set(style, { bodywork: body, windows: glass, "trim-and-interior": trim, wheels });
   }
   return farBodies.get(style);

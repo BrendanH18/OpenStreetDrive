@@ -179,8 +179,9 @@ export class GeoBuilder {
 
   // An oriented box standing on the ground plan: centred at (cx, cy), long axis (ux, uy), half
   // extents hl along it and hw across, from height z0 to z1, every side facing out. `top` adds
-  // the lid; `bottom` the underside (for parts that overhang, such as awnings and cornices).
-  box(cx, cy, ux, uy, hl, hw, z0, z1, color = null, { top = true, bottom = false } = {}) {
+  // the lid; `bottom` the underside (for parts that overhang, such as awnings and cornices). A far chunk
+  // keeps the side that looks along `face` ([x, y], a unit vector) however thin it is.
+  box(cx, cy, ux, uy, hl, hw, z0, z1, color = null, { top = true, bottom = false, face = null } = {}) {
     if (![cx, cy, ux, uy, hl, hw, z0, z1].every(Number.isFinite) || !(hl > 0 && hw > 0 && z1 > z0)) return;
     const vx = -uy,
       vy = ux;
@@ -195,7 +196,10 @@ export class GeoBuilder {
       const [a0, c0] = corners[i],
         [a1, c1] = corners[(i + 1) % 4];
       const out = [((a0 + a1) / 2) * ux + ((c0 + c1) / 2) * vx, ((a0 + a1) / 2) * uy + ((c0 + c1) / 2) * vy, 0];
+      const { thin } = this;
+      if (face && out[0] * face[0] + out[1] * face[1] > 0.9 * Math.hypot(out[0], out[1])) this.thin = 0;
       this.quad(P(a0, c0, z0), P(a1, c1, z0), P(a1, c1, z1), P(a0, c0, z1), null, color, out);
+      this.thin = thin;
     }
     if (top) this.quad(P(-hl, -hw, z1), P(hl, -hw, z1), P(hl, hw, z1), P(-hl, hw, z1), null, color, [0, 0, 1]);
     if (bottom) this.quad(P(-hl, -hw, z0), P(hl, -hw, z0), P(hl, hw, z0), P(-hl, hw, z0), null, color, [0, 0, -1]);

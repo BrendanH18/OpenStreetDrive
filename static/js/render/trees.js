@@ -710,7 +710,8 @@ export function buildTrees(map) {
       const kind = { [distantTrunk.id]: "trunk", [distantCore?.id]: "core", [distantCrown?.id]: "crown" }[
         mesh.geometry.id
       ];
-      if (kind) swap.swap(mesh, () => farShape(kind));
+      // (the instances' matrices are in world space, and so is the sphere round them)
+      if (kind) swap.swap(mesh, () => farShape(kind), mesh.boundingSphere);
     }
     const lod = chunkLOD(near, far);
     lod.sceneryCount = c.trunk.reduce((n, list) => n + list.length, 0);

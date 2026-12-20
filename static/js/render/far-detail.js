@@ -49,7 +49,8 @@ export function detailLimits(base, scale = 1, preset = null, keep = KEEP_M) {
 
 // Meshes drawn with one of two geometries, for scenery without a level per object: the backdrop, and
 // the far trees where there is no multi-draw. `far` makes the cheaper geometry the first time a preset
-// asks for it.
+// asks for it. `around` is the sphere of a mesh the camera can come near to: it swaps by the distance to
+// the sphere's edge, under the same limits as a BatchLOD. A mesh without one swaps at once.
 export class MeshSwap extends THREE.Object3D {
   constructor(kind) {
     super();
@@ -59,13 +60,17 @@ export class MeshSwap extends THREE.Object3D {
     this.meshes = [];
     this.row = null;
     this.cheap = false;
+    this.detailScale = 1;
   }
 
-  swap(mesh, far) {
-    this.meshes.push({ mesh, far, near: mesh.geometry });
+  swap(mesh, far, around = null) {
+    this.meshes.push({ mesh, far, around, near: mesh.geometry, swapped: false });
+    this.moves ||= !!around;
   }
 
-  setDetailScale() {}
+  setDetailScale(scale) {
+    this.detailScale = scale;
+  }
 
   setFarDetail(table) {
     this.row = table?.[this.kind] ?? null;
@@ -75,13 +80,21 @@ export class MeshSwap extends THREE.Object3D {
     return []; // (its meshes are no objects of their own)
   }
 
-  update(_camera, photoMode = false) {
+  update(camera, photoMode = false, projection = 1) {
     const cheap = !!this.row && !photoMode;
-    if (cheap === this.cheap) return;
+    if (cheap === this.cheap && !(cheap && this.moves)) return;
     this.cheap = cheap;
+    const [[inward, outward]] = detailLimits([NEVER], this.detailScale, this.row, KEEP_M / projection);
     for (const item of this.meshes) {
-      if (cheap) item.cheap ??= item.far(item.near);
-      item.mesh.geometry = cheap ? item.cheap : item.near;
+      const { mesh, around } = item;
+      const swapped =
+        cheap &&
+        (!around ||
+          camera.position.distanceTo(around.center) - around.radius > (item.swapped ? inward : outward) * projection);
+      if (swapped === item.swapped) continue;
+      item.swapped = swapped;
+      if (swapped) item.cheap ??= item.far(item.near);
+      mesh.geometry = swapped ? item.cheap : item.near;
     }
   }
 }
