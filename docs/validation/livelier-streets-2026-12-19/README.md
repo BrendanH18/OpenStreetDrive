@@ -209,7 +209,7 @@ tests still pass at 6 m.
 drive with the setting changed on the way, the same yards within 40 m on every setting, the lot cars, the ground under
 everything that is drawn, and every shader edit.
 [`test_far_detail.mjs`](../../../scripts/test_far_detail.mjs) checks that Low draws the same plainer distant city with and
-without multi-draw. Between them they failed on each of 26 breaks.
+without multi-draw. Between them they failed on each of 28 breaks.
 
 **A last look at the pictures found cars parked on grass.** In a window 540 px high or less, such as a phone held sideways, a lot's paving
 could appear after its cars. The paving was measured from the middle of a 60 m square, and on High the cars alone ignored the
