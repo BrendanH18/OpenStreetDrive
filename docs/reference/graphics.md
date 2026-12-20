@@ -413,7 +413,9 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
   stream is touched.
 - Nothing stands on a road, sidewalk, crossing, curb ramp, driveway, garden walk, building, trunk or
   post, over water, or on a bridge or within 14 m of its ends. Only tubs and benches stand on the paving before a shop.
-- Nothing is over 1 m tall. Plants between the curb and the sidewalk stay under 0.45 m and stand in a painted bed. Near
+  `apronSites` has a driveway from the back of the sidewalk only. Where it crosses the grass at the curb is in `streetOpenings`.
+- Nothing is over 1 m tall. Plants between the curb and the sidewalk stay under 0.45 m and stand in a painted bed, which
+  is not laid where most of them would not fit. Near
   corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
 - From a driver's eye (1.2 m) nothing may cover the chest of a child (0.7 m) on a sidewalk the simulation treats
   as visible. The planner looks along a sample of those lines and keeps tall pieces and lot cars off them. A new kind of

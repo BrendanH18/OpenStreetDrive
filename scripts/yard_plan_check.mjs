@@ -334,6 +334,8 @@ function checkPlan(id, key) {
     post: 0,
     driveway: 0,
     letdown: 0,
+    sparse: 0,
+    trunk: 0,
     tall: 0,
     verge: 0,
     bare: 0,
@@ -359,6 +361,8 @@ function checkPlan(id, key) {
     wrong[what]++;
     first[what] ??= `${piece.kind} at ${piece.x.toFixed(1)}, ${piece.y.toFixed(1)}`;
   };
+  const roundabouts = [...map.roundabouts.values()];
+  const onRoundabout = ({ x, y }) => roundabouts.some((rb) => Math.hypot(rb.x - x, rb.y - y) < rb.outer_r);
   const nearCrosswalk = (x, y) => crosswalks.at(x, y).some((c) => Math.hypot(c[0] - x, c[1] - y) < 5.5);
   for (const piece of pieces) {
     const top = topOf(piece);
@@ -367,7 +371,7 @@ function checkPlan(id, key) {
     if (![piece.x, piece.y, piece.h, top].every(Number.isFinite) || top > YARD_TOP_M) fault("high", piece);
     const r = Math.hypot(box.hl, box.hw) + 0.01;
     const at = band.near(piece.x, piece.y, r) ? points.map(([x, y]) => band(x, y)) : NONE;
-    if (at.includes("road")) fault("road", piece);
+    if (at.includes("road") || onRoundabout(piece)) fault("road", piece);
     else if (at.includes("sidewalk")) fault("sidewalk", piece);
     else if (at.includes("verge")) {
       low++;
@@ -431,6 +435,26 @@ function checkPlan(id, key) {
           fault("tall", piece);
   }
   assert.ok(low > 500, `${id}: ${low} plants beside the curb`);
+  // a bed beside the curb has plants in it, and room in its middle only for the tree that stands there
+  const standing = new Near(4),
+    trunks = new Near(4);
+  for (const { x, y } of pieces) standing.add([x, y], x, y, x, y);
+  for (const c of sceneryFor(map).circles) if (c.kind === "tree") trunks.add([c.x, c.y], c.x, c.y, c.x, c.y);
+  let beds = 0;
+  for (const { surface, quads } of ground) {
+    if (surface !== "mulch") continue;
+    const middle = (pts) => [0, 1].map((k) => pts.reduce((sum, p) => sum + p[k], 0) / pts.length);
+    if (!quads.map(middle).every(([x, y]) => band.near(x, y, 1) && band(x, y) === "verge")) continue;
+    const [x, y] = middle([quads[0][0], quads[0][3], quads.at(-1)[1], quads.at(-1)[2]]);
+    beds++;
+    const around = (near) => new Set([-3, 0, 3].flatMap((a) => [-3, 0, 3].flatMap((b) => near.at(x + a, y + b))));
+    const away = ([px, py]) => Math.hypot(px - x, py - y);
+    const inBed = [...around(standing)].filter(([px, py]) => quads.some((quad) => inside(px, py, quad)));
+    if (inBed.length < 2) fault("sparse", { kind: `bed of ${inBed.length}`, x, y });
+    else if (Math.min(...inBed.map(away)) > 0.8 && ![...around(trunks)].some((trunk) => away(trunk) < 0.8))
+      fault("trunk", { kind: "bed", x, y });
+  }
+  assert.ok(beds > 300, `${id}: ${beds} beds beside the curb`);
 
   // --- the painted ground ---
   // (a bed or a lot starts right behind the sidewalk, and a lot's entrance meets it)

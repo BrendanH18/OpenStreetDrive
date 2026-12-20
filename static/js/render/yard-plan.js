@@ -57,6 +57,7 @@ export const YARD_TOP_M = 1;
 // driveways, signs and signals.
 export const TALL_M = 0.52;
 const TRUNK_M = 0.9; // from the middle of a trunk to the middle of the first plant
+const TRUNK_OFF_M = 0.5; // a trunk farther than this from the middle of the grass gets no bed
 const VERGE_GAP_M = 0.8;
 const VERGE_TOP_M = 0.42; // beds between the curb and the sidewalk
 const CORNER_M = 0.4; // a side fence starts where the front one ends
@@ -562,41 +563,43 @@ export class YardPlanner {
     return false;
   }
 
-  // A last look at every piece by the map's own outlines: the grid is half a metre coarse, and a straight
-  // panel cuts a corner on a bend. A panel goes with its post.
+  // Whether a piece stands clear by the map's own outlines: the grid is half a metre coarse, and a straight
+  // panel cuts a corner on a bend.
+  stands({ kind, x, y, h, sx, size }) {
+    const ux = Math.cos(h),
+      uy = Math.sin(h);
+    const hl = PIECES[kind].hl * sx,
+      hw = PIECES[kind].hw * size;
+    // (leaves may brush a wall)
+    const l = Math.max(0, hl - 0.1),
+      w = Math.max(0, hw - 0.1);
+    const near = this.grid.under(x, y, ux, uy, hl + 0.4, hw + 0.4);
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++) {
+        if (near & PAVED && b && this.across(x + ux * a * hl - uy * b * hw, y + uy * a * hl + ux * b * hw) >= SIDEWALK)
+          return false;
+        if (near & BUILT && this.inWall(x + ux * a * l - uy * b * w, y + uy * a * l + ux * b * w)) return false;
+      }
+    for (const post of this.posts.at(x, y)) {
+      const dx = post.x - x,
+        dy = post.y - y;
+      const long = Math.max(0, Math.abs(dx * ux + dy * uy) - hl),
+        wide = Math.max(0, Math.abs(dy * ux - dx * uy) - hw);
+      if (long * long + wide * wide < post.radius * post.radius) return false;
+    }
+    return !(near & KEEP) || !this.boxes.at(x, y).some((box) => overlaps(box, x, y, ux, uy, hl, hw));
+  }
+
+  // A last look at every piece. A panel goes with its post.
   *sweep() {
-    const { pieces, grid, fronts } = this;
+    const { pieces, fronts } = this;
     const kept = [],
       gone = new Set();
     for (let k = 0; k < pieces.length; k++) {
-      const { kind, x, y, h, sx, size } = pieces[k];
-      const ux = Math.cos(h),
-        uy = Math.sin(h);
-      const hl = PIECES[kind].hl * sx,
-        hw = PIECES[kind].hw * size;
-      // (leaves may brush a wall)
-      const l = Math.max(0, hl - 0.1),
-        w = Math.max(0, hw - 0.1);
-      const near = grid.under(x, y, ux, uy, hl + 0.4, hw + 0.4);
-      let clear = !gone.has(fronts.get(pieces[k]));
-      for (let a = -1; a <= 1 && clear; a++)
-        for (let b = -1; b <= 1 && clear; b++) {
-          if (near & PAVED && b)
-            clear = this.across(x + ux * a * hl - uy * b * hw, y + uy * a * hl + ux * b * hw) < SIDEWALK;
-          if (near & BUILT && clear) clear = !this.inWall(x + ux * a * l - uy * b * w, y + uy * a * l + ux * b * w);
-        }
-      for (const post of clear ? this.posts.at(x, y) : []) {
-        const dx = post.x - x,
-          dy = post.y - y;
-        const long = Math.max(0, Math.abs(dx * ux + dy * uy) - hl),
-          wide = Math.max(0, Math.abs(dy * ux - dx * uy) - hw);
-        if (long * long + wide * wide < post.radius * post.radius) clear = false;
-      }
-      if (clear && near & KEEP) clear = !this.boxes.at(x, y).some((box) => overlaps(box, x, y, ux, uy, hl, hw));
-      if (clear) kept.push(pieces[k]);
+      if (!gone.has(fronts.get(pieces[k])) && this.stands(pieces[k])) kept.push(pieces[k]);
       else {
         gone.add(pieces[k]);
-        if (kind in FENCES && pieces[k + 1]?.kind === "post") k++;
+        if (pieces[k].kind in FENCES && pieces[k + 1]?.kind === "post") k++;
       }
       if (k % 4096 === 4095) yield;
     }
@@ -1396,6 +1399,7 @@ export class YardPlanner {
     }
     for (const item of streetFurniture(map)) keep.disc(item.x, item.y, 1.5, 1);
     for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
+    for (const rb of map.roundabouts?.values?.() ?? []) keep.disc(rb.x, rb.y, rb.outer_r, 1);
     const openings = streetOpenings(map, this.roads.streets);
     yield;
     for (const { edge: e } of this.roads.streets) {
@@ -1408,7 +1412,20 @@ export class YardPlanner {
         const side = new Side(e, sign);
         const d = -walk - verge / 2 + 0.06;
         const half = verge / 2 - 0.24;
-        const planted = (trees.get(side.id) ?? []).map(({ x, y }) => stationOf(e, x, y)).sort((a, b) => a - b);
+        // (where the street is drawn askew, a trunk stands `off` the middle of the grass at its station, which
+        // moves along until it no longer does)
+        const planted = (trees.get(side.id) ?? [])
+          .map(({ x, y }) => {
+            let s = stationOf(e, x, y);
+            for (let k = 0; ; k++) {
+              const [px, py] = side.at(s, d);
+              const off = Math.hypot(x - px, y - py);
+              if (off < TRUNK_OFF_M || k === 3) return { s, off };
+              const h = side.heading(s);
+              s += sign * ((x - px) * Math.cos(h) + (y - py) * Math.sin(h));
+            }
+          })
+          .sort((a, b) => a.s - b.s);
         const beds = [];
         const cuts = openings.get(e.id)[sign]; // where driveways and curb ramps cross the grass
         // (a bed in the open keeps clear of every trunk, planted round or not)
@@ -1417,14 +1434,14 @@ export class YardPlanner {
           at + along <= to &&
           cuts.every((cut) => Math.abs(at - cut.s) > along + cut.half + 1) &&
           beds.every((bed) => Math.abs(at - bed.at) > along + bed.along + 1) &&
-          (trunk || planted.every((tree) => Math.abs(at - tree) > along + 1));
+          (trunk || planted.every((tree) => Math.abs(at - tree.s) > along + tree.off + 1));
         // (as long as the two or three plants either side of the middle need)
         const add = (at, share, trunk) => {
           const key = `verge:${side.id}:${Math.round(at)}`;
           const along = (trunk ? TRUNK_M : 0.4) + VERGE_GAP_M * (hash01(key, 2) < 0.6 ? 1 : 2) + 0.75;
           if (hash01(key, 3) < share && room(at, along, trunk)) beds.push({ at, along, key, trunk });
         };
-        for (const tree of planted) add(tree, style.verge, true);
+        for (const tree of planted) if (tree.off < TRUNK_OFF_M) add(tree.s, style.verge, true);
         for (let s = from; s < to; s += 8)
           add(s + 4 * hash01(`verge:${side.id}`, Math.round(s)), style.verge * 0.55, false);
         for (const { at, along, key, trunk } of beds) {
@@ -1452,6 +1469,26 @@ export class YardPlanner {
           this.afloat(side, s + a * along, d + b * half)
         )
           return false;
+    // two rows of small plants from the middle out, leaving the trunk clear
+    const plants = [];
+    const clear = tree ? TRUNK_M : 0.4;
+    for (const row of half > 0.5 ? [-1, 1] : [0])
+      for (const hand of [-1, 1])
+        for (let out = clear + (row === hand ? 0.25 : 0), n = 0; out <= along - 0.49; out += VERGE_GAP_M, n++) {
+          const id = `${key}:${row}:${hand}:${n}`;
+          const roll = hash01(id, 4);
+          const kind = roll < 0.45 ? "low" : roll < 0.85 ? "border" : "grass";
+          const size = Math.min(0.85, VERGE_TOP_M / PIECES[kind].top);
+          const a = s + hand * out;
+          const [px, py] = side.at(a, d + row * 0.27);
+          const turn = hash01(id, 6) < 0.5 ? Math.PI : 0;
+          const v = Math.floor(hash01(id, 5) * 12);
+          plants.push({ kind, x: px, y: py, h: side.heading(a) + turn, v, tint: this.shade(id), sx: size, size });
+        }
+    // (a bed that would stay mostly bare is not laid)
+    const standing = plants.filter((plant) => this.stands(plant));
+    if (standing.length < Math.max(2, plants.length / 2)) return false;
+    this.pieces.push(...standing);
     this.stand(side, s);
     this.counts.verges++;
     this.strip(
@@ -1476,21 +1513,6 @@ export class YardPlanner {
       3,
       0,
     );
-    // two rows of small plants from the middle out, leaving the trunk clear
-    const clear = tree ? TRUNK_M : 0.4;
-    for (const row of half > 0.5 ? [-1, 1] : [0])
-      for (const hand of [-1, 1])
-        for (let out = clear + (row === hand ? 0.25 : 0), n = 0; out <= along - 0.49; out += VERGE_GAP_M, n++) {
-          const id = `${key}:${row}:${hand}:${n}`;
-          const roll = hash01(id, 4);
-          const kind = roll < 0.45 ? "low" : roll < 0.85 ? "border" : "grass";
-          const size = Math.min(0.85, VERGE_TOP_M / PIECES[kind].top);
-          const a = s + hand * out;
-          const [px, py] = side.at(a, d + row * 0.27);
-          const turn = hash01(id, 6) < 0.5 ? Math.PI : 0;
-          const v = Math.floor(hash01(id, 5) * 12);
-          this.pieces.push({ kind, x: px, y: py, h: side.heading(a) + turn, v, tint: this.shade(id), sx: size, size });
-        }
     return true;
   }
 
