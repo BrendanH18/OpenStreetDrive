@@ -10,7 +10,7 @@ changes, and High and Ultra are as they were.
 | Low, triangles per frame | First frame, before → after | Share left | Mean of 8 frames, before → after | Share left |
 | --- | ---: | ---: | ---: | ---: |
 | Kitsilano, dry | 2,473,035 → 1,234,974 | 49.9% | 2,146,954 → 1,065,324 | 49.6% |
-| Kitsilano, snow | 2,892,744 → 1,373,509 | 47.5% | 2,513,601 → 1,192,125 | 47.4% |
+| Kitsilano, snow | 2,892,744 → 1,373,589 | 47.5% | 2,513,601 → 1,192,125 | 47.4% |
 | Kitsilano, rain | 2,557,919 → 1,319,858 | 51.6% | 2,231,838 → 1,150,208 | 51.5% |
 | Ottawa, dry | 2,638,539 → 1,413,727 | 53.6% | 2,256,738 → 1,188,924 | 52.7% |
 | Kitsilano, dry, 390 × 844 | 1,785,695 → 926,045 | 51.9% | 1,474,900 → 768,644 | 52.1% |
