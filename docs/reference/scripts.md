@@ -153,4 +153,6 @@ fails the Lint job when it is out of date.
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |
 | `scripts/viewer_check_tally.mjs` | Tabulates viewer-check answers (files downloaded from /viewer-check) against the recorded key: pairs matched and the version preferred per moment, keyword cues per clip, unclear fields and brake-light times. |
 | `scripts/workflow_tools.mjs` | Reads the GitHub Actions workflows without running them: a small YAML reader for the subset the workflows and dependabot.yml use, the jobs' matrix legs, schedules and pinned actions, and the reports built from them. |
+| `scripts/yard_ground_check.mjs` | Unpacks the ground that yards.js draws and compares it with the plan it was made from: every corner where the plan put it, every triangle facing up, and the same area, with and without WEBGL_multi_draw. |
+| `scripts/yard_plan_check.mjs` | The gardens, fences, low walls and parking lots beside the streets (render/yard-plan.js), measured from the map itself and not with the planner's own grid. test_yard_plan.mjs and test_yard_plan_east.mjs share the… |
 <!-- scripts:end -->

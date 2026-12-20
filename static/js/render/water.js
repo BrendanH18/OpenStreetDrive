@@ -176,14 +176,17 @@ export function waterFinder(bodies) {
   }
   const within = (edges, x, y) => {
     let c = false;
-    for (const [[xi, yi], [xj, yj]] of edges)
-      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    for (let k = 0; k < edges.length; k++) {
+      const a = edges[k][0],
+        b = edges[k][1];
+      if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+    }
     return c;
   };
   return (x, y) =>
-    (strips.get(Math.floor(y / STRIP_M)) ?? []).some(
-      ({ outer, holes }) => within(outer, x, y) && !holes.some((hole) => within(hole, x, y)),
-    );
+    strips
+      .get(Math.floor(y / STRIP_M))
+      ?.some(({ outer, holes }) => within(outer, x, y) && !holes.some((hole) => within(hole, x, y))) ?? false;
 }
 
 // The sea from a map's coast layer (jev/osm/coast.py; map.coast), as water bodies with `shores`: the

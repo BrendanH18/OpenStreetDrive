@@ -291,8 +291,7 @@ export async function boot() {
   );
   await pause();
   // (before the buildings are batched: it reads the garden walks they drew)
-  const low = () => view.quality === "low";
-  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, low }));
+  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings }));
   view.addScenery(yards);
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
@@ -406,7 +405,7 @@ export async function boot() {
   const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
   await breathe();
   const actors = mountActorViews(view, world, fleet, parkedCars);
-  view.addScenery(new LotCars(yards.userData.lots, parkedCars, low));
+  view.addScenery(new LotCars(yards.userData.lots, parkedCars));
   menu?.setProgress(0.88);
   await breathe();
   const previousEgo = {};

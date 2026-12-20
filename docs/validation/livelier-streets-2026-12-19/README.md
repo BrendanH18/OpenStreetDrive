@@ -6,8 +6,8 @@ buildings, in a different mix for each city. [How it works](../../reference/grap
 
 ## Before and after
 
-Each picture shows the two recorded views of a map from the same cameras, with the earlier version
-(`49d45184`) on the left.
+Each picture shows the two recorded views of a map from the same cameras, with the version without yards on
+the left.
 
 **Kitsilano.** Granite walls, ground cover and shrubs on West 13th Avenue, and planting beside West Broadway.
 
@@ -78,46 +78,60 @@ clear, and the recorded drives are identical: same positions, speeds, choices an
 
 ![The West 8th crossing from both cameras, before and after](west8.jpg)
 
+### Low, and a phone
+
+Low draws the yards near the car as High does, and leaves them out past 80 to 110 m. Kitsilano, Halifax, Calgary and
+Ottawa on Low:
+
+![Four streets on Low, before and after](low.jpg)
+
+The same four at 390 × 844. A phone starts on Low.
+
+![Four streets on Low in a phone-sized window, before and after](phone-low.jpg)
+
 ## What it costs
 
-With multi-draw, every recorded view now draws with fewer calls and fewer triangles than before, but not
+With multi-draw, every recorded view draws with fewer calls and fewer triangles than before, but not
 because the yards are free. This work also draws the distant city in three batches instead of one instanced mesh per square,
 and that saves more than the yards add. Measured by taking them out of the same view, the yards
-themselves cost 0 to 9 draws, 0 to 2.7% of the triangles and 4.0 to 7.2 MiB (1.3 to 1.8%) on High.
+themselves cost 0 to 4 draws, 0 to 1.9% of the triangles and 4.0 to 7.2 MiB (1.3 to 1.9%) on High, and 0 to 4 draws,
+0 to 2.6% and 3.9 to 7.0 MiB (1.8 to 2.6%) on Low.
 
 High quality, dry, with all three shadow maps redrawn:
 
 | Map | Street: draws | Triangles | Second view: draws | Triangles | GPU memory |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kitsilano | 193 → 176 | −7.5% | 167 → 153 | −29.1% | 340 → 346 MiB (+1.9%) |
-| Mount Pleasant | 218 → 195 | −8.9% | 223 → 203 | −10.3% | 323 → 327 MiB (+1.2%) |
-| Victoria | 316 → 283 | −9.7% | 180 → 163 | −9.8% | 318 → 322 MiB (+1.3%) |
-| Toronto | 351 → 318 | −8.9% | 195 → 176 | −16.1% | 315 → 319 MiB (+1.4%) |
-| Montréal | 436 → 410 | −5.0% | 258 → 239 | −7.3% | 328 → 334 MiB (+2.0%) |
-| Calgary | 452 → 427 | −5.3% | 224 → 204 | −8.5% | 332 → 337 MiB (+1.4%) |
-| Ottawa | 273 → 255 | −4.7% | 386 → 353 | −6.0% | 406 → 413 MiB (+1.8%) |
-| Québec City | 275 → 248 | −4.8% | 316 → 301 | −4.4% | 325 → 330 MiB (+1.5%) |
-| Halifax | 201 → 187 | −9.5% | 330 → 308 | −2.7% | 324 → 329 MiB (+1.5%) |
-| Winnipeg | 226 → 201 | −10.4% | 205 → 189 | −7.6% | 323 → 327 MiB (+1.4%) |
-| Edmonton | 538 → 505 | −6.1% | 200 → 180 | −26.0% | 316 → 321 MiB (+1.6%) |
-| Saskatoon | 183 → 167 | −5.4% | 425 → 397 | −4.8% | 333 → 339 MiB (+1.7%) |
+| Kitsilano | 193 → 176 | −7.5% | 167 → 153 | −29.1% | 339 → 345 MiB (+1.9%) |
+| Mount Pleasant | 218 → 195 | −8.9% | 223 → 203 | −10.3% | 322 → 326 MiB (+1.2%) |
+| Victoria | 316 → 283 | −9.7% | 180 → 163 | −9.8% | 317 → 321 MiB (+1.3%) |
+| Toronto | 351 → 318 | −8.9% | 195 → 176 | −16.1% | 314 → 318 MiB (+1.4%) |
+| Montréal | 436 → 410 | −5.0% | 258 → 239 | −7.3% | 327 → 333 MiB (+2.0%) |
+| Calgary | 452 → 427 | −5.3% | 224 → 204 | −8.5% | 331 → 336 MiB (+1.4%) |
+| Ottawa | 273 → 255 | −4.7% | 386 → 353 | −6.0% | 404 → 411 MiB (+1.8%) |
+| Québec City | 275 → 248 | −4.8% | 316 → 301 | −4.4% | 323 → 328 MiB (+1.5%) |
+| Halifax | 201 → 187 | −9.5% | 330 → 308 | −2.7% | 323 → 328 MiB (+1.5%) |
+| Winnipeg | 226 → 201 | −10.4% | 205 → 189 | −7.6% | 321 → 326 MiB (+1.4%) |
+| Edmonton | 538 → 505 | −6.1% | 200 → 180 | −26.0% | 315 → 320 MiB (+1.6%) |
+| Saskatoon | 183 → 167 | −5.4% | 425 → 397 | −4.8% | 332 → 337 MiB (+1.7%) |
 
-Low quality, dry:
+Low quality, dry, against the [lighter Low](../low-detail-2026-12-19/README.md):
 
 | Map | Street: draws | Triangles | Second view: draws | Triangles | GPU memory |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Kitsilano | 177 → 160 | −8.2% | 151 → 137 | −29.2% | 229.5 → 235.5 MiB (+2.7%) |
-| Mount Pleasant | 202 → 179 | −10.2% | 207 → 187 | −11.0% | 212.5 → 216.3 MiB (+1.8%) |
-| Victoria | 300 → 267 | −10.6% | 164 → 141 | −10.0% | 207.2 → 211.3 MiB (+2.0%) |
-| Toronto | 335 → 302 | −10.4% | 179 → 160 | −16.7% | 204.4 → 208.7 MiB (+2.1%) |
-| Montréal | 420 → 394 | −5.2% | 242 → 223 | −7.6% | 217.4 → 223.8 MiB (+3.0%) |
-| Calgary | 436 → 411 | −5.8% | 208 → 188 | −9.3% | 222.2 → 226.7 MiB (+2.0%) |
-| Ottawa | 257 → 239 | −5.4% | 370 → 337 | −6.4% | 295.4 → 302.6 MiB (+2.5%) |
-| Québec City | 259 → 232 | −5.0% | 300 → 285 | −4.9% | 214.6 → 219.4 MiB (+2.3%) |
-| Halifax | 185 → 171 | −10.7% | 314 → 292 | −3.2% | 213.7 → 218.3 MiB (+2.1%) |
-| Winnipeg | 210 → 185 | −12.5% | 189 → 173 | −8.0% | 212.3 → 216.6 MiB (+2.0%) |
-| Edmonton | 522 → 489 | −6.4% | 184 → 164 | −26.9% | 205.4 → 210.5 MiB (+2.5%) |
-| Saskatoon | 167 → 151 | −6.1% | 409 → 381 | −4.8% | 222.6 → 228.0 MiB (+2.4%) |
+| Kitsilano | 177 → 160 | −11.0% | 150 → 136 | −36.7% | 231.7 → 237.8 MiB (+2.6%) |
+| Mount Pleasant | 202 → 179 | −12.1% | 206 → 186 | −12.6% | 214.6 → 218.4 MiB (+1.8%) |
+| Victoria | 300 → 267 | −12.0% | 164 → 141 | −10.0% | 209.2 → 213.3 MiB (+2.0%) |
+| Toronto | 335 → 302 | −13.9% | 178 → 159 | −19.2% | 206.5 → 210.7 MiB (+2.1%) |
+| Montréal | 419 → 393 | −6.5% | 242 → 223 | −8.6% | 219.2 → 225.6 MiB (+2.9%) |
+| Calgary | 436 → 411 | −7.4% | 207 → 188 | −11.8% | 224.9 → 229.4 MiB (+2.0%) |
+| Ottawa | 257 → 239 | −6.3% | 369 → 337 | −9.3% | 299.3 → 306.5 MiB (+2.4%) |
+| Québec City | 258 → 231 | −7.1% | 299 → 285 | −6.6% | 215.7 → 220.6 MiB (+2.2%) |
+| Halifax | 184 → 170 | −11.3% | 313 → 291 | −3.7% | 215.5 → 220.1 MiB (+2.1%) |
+| Winnipeg | 210 → 185 | −15.0% | 190 → 170 | −10.6% | 214.3 → 218.5 MiB (+2.0%) |
+| Edmonton | 522 → 489 | −10.2% | 184 → 164 | −28.1% | 207.0 → 212.2 MiB (+2.5%) |
+| Saskatoon | 167 → 151 | −7.9% | 410 → 382 | −6.6% | 224.5 → 229.9 MiB (+2.4%) |
+
+Low still draws 44 to 77% of High's triangles in these 24 views (median 58%). It was 46 to 78% (median 60%).
 
 The same cameras in other conditions, as the smallest and largest change over six views:
 
@@ -131,33 +145,42 @@ The same cameras in other conditions, as the smallest and largest change over si
 Without multi-draw each square of yards is its own draw, so that path gains more than the 10 draws this
 work aimed for. It stays under 3% of that path's total. Its lots have no cars.
 
-| Kitsilano's start, first frame | Draws | Triangles |
+| First frame | Draws | Triangles |
 | --- | ---: | ---: |
-| High, dry | 299 → 275 | 2,473,403 → 2,435,805 (−1.5%) |
-| Low, dry | 283 → 259 | 2,472,927 → 2,404,294 (−2.8%) |
-| High, rain | 447 → 395 | 3,283,569 → 3,167,571 (−3.5%) |
-| High, snow | 330 → 306 | 2,892,572 → 2,854,953 (−1.3%) |
+| Kitsilano, High, dry | 299 → 275 | 2,473,403 → 2,435,805 (−1.5%) |
+| Kitsilano, High, rain | 447 → 395 | 3,283,569 → 3,167,571 (−3.5%) |
+| Kitsilano, High, snow | 330 → 306 | 2,892,572 → 2,854,953 (−1.3%) |
+| Kitsilano, Low, dry | 283 → 259 | 1,234,866 → 1,202,633 (−2.6%) |
+| Kitsilano, Low, rain | 307 → 283 | 1,319,750 → 1,287,517 (−2.4%) |
+| Kitsilano, Low, snow | 314 → 290 | 1,373,401 → 1,341,164 (−2.3%) |
+| Kitsilano, Low, dry, 390 × 844 | 250 → 235 | 925,973 → 861,095 (−7.0%) |
+| Kitsilano, Low, dry, no multi-draw | 1793 → 1805 | 3,476,853 → 3,505,044 (+0.8%) |
+| Ottawa, High, dry | 272 → 250 | 2,637,291 → 2,567,265 (−2.7%) |
+| Ottawa, Low, dry | 255 → 233 | 1,412,463 → 1,350,264 (−4.4%) |
 
-**Changing the setting during a drive.** Low after High holds the same memory as Low from the start, within
-0.3 MiB (235.8 and 235.5 MiB on Kitsilano, 224.0 and 223.8 MiB in Montréal), and draws the same picture. Only the
-yards near the car hold memory for their pieces, on every setting, and Low reaches less far.
+**Low stays as light as it was.** At the dry Kitsilano start the yards themselves add 4 draws and 27,639 triangles (2.4%) on the first
+frame, and batching the distant city takes away more. Drawing them in full out to 40 m therefore fits. Low's first frame there has
+49.4% of High's triangles.
 
-**Opening a street.** Planning and building the yards takes 1.3 to 2.1 seconds here and makes the scenery step
-53 to 72% longer. It happens in slices behind the menu, so the menu opens when it did before and the longest
-block barely changes.
+**Changing the setting during a drive.** In Kitsilano and Montréal, Low after High and High after Low gave the same
+picture as a fresh page, pixel for pixel. Low after High holds 0.1 to 0.2 MiB more than a fresh Low. High after Low holds 2.9 to
+3.3 MiB more than a fresh High and submits 0.1 to 0.2% more triangles.
 
-| High, dry, median | Build scenery | Street ready | Longest block | Visits each |
-| --- | ---: | ---: | ---: | ---: |
-| Kitsilano | 2.55 → 4.38 s | 4.48 → 6.33 s | 0.26 → 0.28 s | 5 |
-| Montréal | 2.38 → 3.63 s | 4.55 → 5.68 s | 0.30 → 0.28 s | 3 |
-| Saskatoon | 2.69 → 4.13 s | 4.70 → 6.14 s | 0.27 → 0.29 s | 3 |
-| Ottawa | 3.01 → 5.12 s | 5.20 → 7.36 s | 0.31 → 0.29 s | 5 |
+**Opening a street.** Planning and building the yards adds 0.82 s to opening Kitsilano here and 0.88 s to Ottawa. The first version
+added 1.35 and 1.36 s, so this one takes 39% and 35% less, short of the half we aimed for. No large cost is left: in a profile of
+Kitsilano the costliest function takes 53 of 753 ms. The plans of all 12 maps are unchanged. The work happens in slices
+behind the menu, so the menu opens when it did before and the longest block barely changes.
+
+| High, dry, median | Build scenery: without yards | First version of the yards | Now | Street ready: without yards | Now | Longest block | Visits each |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Kitsilano | 1.85 s | 3.19 s | 2.67 s | 3.06 s | 4.01 s | 0.20 → 0.21 s | 12 |
+| Ottawa | 1.99 s | 3.34 s | 2.86 s | 3.21 s | 4.10 s | 0.18 → 0.18 s | 12 |
 
 ## What keeps drivers honest
 
 The simulation doesn't know about any of this, so nothing may hide what it judges a driver on.
-[`test_yard_plan.mjs`](../../../scripts/test_yard_plan.mjs) measures the finished plan of all 12 maps
-without the planner's own grid, and finds nothing:
+[`test_yard_plan.mjs`](../../../scripts/test_yard_plan.mjs) and [`test_yard_plan_east.mjs`](../../../scripts/test_yard_plan_east.mjs)
+measure the finished plan of all 12 maps between them, without the planner's own grid, and find nothing:
 
 - on a road, sidewalk, crossing, curb ramp, driveway, garden walk, bridge, park or rail line, or over water
 - overlapping a building, porch, step, hedge, shop door, post, trunk or bench
@@ -170,21 +193,35 @@ without the planner's own grid, and finds nothing:
 **The sight lines are a sample.** A closer look at 44.7 million lines found 4 covered. A review of the first
 version found 144 of 19.9 million.
 
-The test was itself tested: 26 rules were broken on purpose, one at a time, and it failed on each.
-[`test_yards.mjs`](../../../scripts/test_yards.mjs) checks the drawing: the size of every shape, the painted ground of all 12 maps on both renderer
-paths, the pieces held through a drive with the setting changed on the way, every shader edit, and that the
-batched distant city stands where the instanced one did. It failed on each of 15 breaks.
+They also unpack the painted ground as it is drawn, with and without multi-draw, and compare it with the plan.
+
+The tests were themselves tested. The plan's rules were broken on purpose in 30 ways, one at a time, and the tests failed on
+each. They would miss one finer change: the planner treats a line as blocked once a building covers 12 m of it, and the
+tests still pass at 6 m.
+
+[`test_yards.mjs`](../../../scripts/test_yards.mjs) checks the drawing: the size of every shape, the pieces held through a
+drive with the setting changed on the way, the same yards within 40 m on every setting, the lot cars and every shader edit.
+[`test_far_detail.mjs`](../../../scripts/test_far_detail.mjs) checks that Low draws the same plainer distant city with and
+without multi-draw. Between them they failed on each of 24 breaks.
 
 ## How it was measured
 
+"Before" has the [lighter Low](../low-detail-2026-12-19/README.md) and no yards: `772e283f`, the last commit of #228, which
+merged as `7a1eaf1a` and draws the same. The High views were counted one commit earlier, at `c343aa4b`; the commit between
+moves only Low's distances. The pictures of High were taken before the
+lighter Low. Taken again on it, all but the crossing came out the same pixel for pixel. The crossing differed in about 0.1% of its pixels,
+equally with and without the yards, so we kept the first ones.
+
 Both versions ran side by side in one Boat sandbox with 16 vCPUs. Chromium drew with software WebGL, so draws,
-triangles and the estimated memory carry over to other machines and times do not. The views are
+triangles and the estimated memory carry over to other machines and times do not. A phone will take longer to open a street. The views are
 the poses of the [12 December review](../graphics-2026-12-12/cities/README.md), each on a fresh page held at
-time zero. The startup visits ran one at a time and alternated between the versions.
+time zero. The startup visits ran one at a time, alone in the sandbox, with the three versions taking turns. They stopped short of drawing the first
+frame, which software WebGL would make slow. This version beat the first one in all 24 rounds.
 
 ```sh
 python scripts/street_views.py --url before=http://127.0.0.1:8323 --url after=http://127.0.0.1:8322 --jobs 4 --out shots
 python scripts/street_views.py --url after=http://127.0.0.1:8322 --map halifax --weather snow --out shots
+python scripts/street_views.py --url after=http://127.0.0.1:8322 --map ottawa --quality low --size 390x844 --out shots
 python scripts/street_views.py --url after=http://127.0.0.1:8322 --only-at --at saskatoon:-149,-285,1.89 --out shots
 python scripts/graphics_drive.py --drive crossing --size 864x540 --at 10.5 --out shots
 ```

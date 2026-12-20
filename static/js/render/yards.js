@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { BatchBuilder, BatchLOD, multiDrawAvailable, shareSites } from "./batching.js";
 import { hideParkedCar, restoreParkedCar } from "./cars.js";
+import { detailLimits } from "./far-detail.js";
 import { MIRROR_SKIP_LAYER, wetReflective } from "./reflection.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { outskirtsOf } from "./surroundings.js";
@@ -19,7 +20,8 @@ export const YARD_GROUND = LAYER.sidewalk - 2;
 const GROUP_M = 12;
 const GROUND_M = 60;
 const WIDE_M = GROUND_M * 3; // (a square of ground without multi-draw)
-// Full, plain and sketched pieces, then none: [nearer, farther] in metres on a 900 px view.
+// Full, plain and sketched pieces, then none: [nearer, farther] in metres on a 900 px view. A lighter preset
+// brings the last limit of each of these closer (far-detail.js).
 const PIECE_LIMITS = [
   [25, 30],
   [72, 84],
@@ -27,32 +29,65 @@ const PIECE_LIMITS = [
 ];
 const GROUND_LIMITS = [[260, 285]];
 // The cars of a lot are left out beyond this.
-const LOT_CARS_M = [200, 225];
+const LOT_LIMITS = [[200, 225]];
 // Without multi-draw, squares of yards are drawn this near the car, and cast shadows this near.
-const NEAR_M = 60;
+const NEAR_LIMITS = [[60, 69]];
 const NEAR_SHADOW_M = 8;
-// Low draws yards only this much of the way out.
-const LOW_REACH = 0.42;
 // Shadow cameras wider than this many metres skip pieces a metre high.
 const SHADOW_HALF_M = 60;
 
-// Detail by distance, nearer still on the Low setting, which can change during a drive.
-class YardLOD extends BatchLOD {
-  constructor(limits, low) {
-    super(limits, { projected: true });
-    this.low = low;
+// Scenery that is there up to one distance and gone past it, without a batch to pick shapes in. `fresh`: which
+// of its two limits a load starts from.
+class Within extends THREE.Object3D {
+  constructor(name, kind, limits, fresh = 1) {
+    super();
+    this.name = name;
+    this.kind = kind;
+    this.base = limits;
+    this.isLOD = true; // (SceneView updates it once a frame)
+    this.autoUpdate = false;
+    this.detail = 1;
+    this.row = null;
+    this.fresh = fresh;
+    this.settled = undefined; // the row it was last shown by
   }
 
-  update(camera, photoMode = false, projection = 1) {
-    super.update(camera, photoMode, this.low() ? Math.min(1, projection) * LOW_REACH : projection);
+  setDetailScale(scale) {
+    this.detail = scale;
+  }
+
+  setFarDetail(table) {
+    this.row = table?.[this.kind] ?? null;
+  }
+
+  // [inward, outward] metres for this frame: what is shown stays up to the second, and comes back within the
+  // first. A preset's distances follow the lens, as a BatchLOD's do. After a change of setting one limit holds for
+  // all, so the street is the one a load would show.
+  reach(photoMode, projection) {
+    const row = photoMode ? null : this.row;
+    const limits = detailLimits(
+      this.base,
+      this.detail,
+      row?.map((m) => m * projection),
+    )[0];
+    if (row === this.settled) return limits;
+    this.settled = row;
+    return [limits[this.fresh], limits[this.fresh]];
+  }
+
+  levelCounts() {
+    const shown = this.children.filter((mesh) => mesh.visible).length;
+    return [shown, this.children.length - shown];
   }
 }
 
 // --- ground ---
 
 const uint = (n) => new Uint8Array(n);
-const channel = (byte) =>
-  Math.round(255 * Math.sqrt(new THREE.Color().setRGB(byte / 255, 0, 0, THREE.SRGBColorSpace).r));
+const channels = uint(256).map((_, byte) =>
+  Math.round(255 * Math.sqrt(new THREE.Color().setRGB(byte / 255, 0, 0, THREE.SRGBColorSpace).r)),
+);
+const channel = (byte) => channels[byte];
 
 // Ground vertices are kept to 16 bytes: half-centimetre steps from the middle of the chunk (which reach 163 m;
 // a wider one takes longer steps), and two-centimetre steps along and across the street, which start again
@@ -71,39 +106,50 @@ function groundGeometry(sheets, cx, cy, step) {
   const position = new Int16Array(quads * 16),
     uv = new Int16Array(quads * 8),
     color = uint(quads * 16);
-  const index = [];
-  let v = 0;
+  const index = new Uint32Array(quads * 6);
+  let v = 0,
+    i = 0;
   for (const { surface, color: hex, quads: list } of sheets) {
-    const tone = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].map(channel);
+    const red = channel((hex >> 16) & 255),
+      green = channel((hex >> 8) & 255),
+      blue = channel(hex & 255);
     const kind = SURFACES.indexOf(surface);
     // (neighbouring quads of a strip share their corners)
     const shared = new Map();
     const start = Math.floor((list[0]?.[0][2] ?? 0) / PAVING_M) * PAVING_M;
     const vertex = (corner) => {
-      if (shared.has(corner)) return shared.get(corner);
-      const [x, y, s, d] = corner;
-      position[v * 4] = Math.round((x - cx) / step);
-      position[v * 4 + 2] = Math.round((cy - y) / step);
-      uv[v * 2] = Math.round((s - start) / PAVING_STEP_M);
-      uv[v * 2 + 1] = Math.round(d / PAVING_STEP_M);
-      color.set([...tone, kind], v * 4);
+      const known = shared.get(corner);
+      if (known !== undefined) return known;
+      const at = v * 4;
+      position[at] = Math.round((corner[0] - cx) / step);
+      position[at + 2] = Math.round((cy - corner[1]) / step);
+      uv[v * 2] = Math.round((corner[2] - start) / PAVING_STEP_M);
+      uv[v * 2 + 1] = Math.round(corner[3] / PAVING_STEP_M);
+      color[at] = red;
+      color[at + 1] = green;
+      color[at + 2] = blue;
+      color[at + 3] = kind;
       shared.set(corner, v);
       return v++;
     };
     const face = (a, b, c) => {
       const ccw = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0;
-      index.push(vertex(a), vertex(ccw ? b : c), vertex(ccw ? c : b)); // (facing up)
+      index[i++] = vertex(a); // (facing up)
+      index[i++] = vertex(ccw ? b : c);
+      index[i++] = vertex(ccw ? c : b);
     };
-    for (const [a, b, c, d] of list) {
-      face(a, b, c);
-      if (d !== c) face(a, c, d);
+    for (let k = 0; k < list.length; k++) {
+      const quad = list[k];
+      face(quad[0], quad[1], quad[2]);
+      if (quad[3] !== quad[2]) face(quad[0], quad[2], quad[3]);
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(position.slice(0, v * 4), 4));
   g.setAttribute("uv", new THREE.BufferAttribute(uv.slice(0, v * 2), 2));
   g.setAttribute("yard", new THREE.BufferAttribute(color.slice(0, v * 4), 4, true));
-  g.setIndex(index);
+  const size = v < 65536 ? Uint16Array : Uint32Array;
+  g.setIndex(new THREE.BufferAttribute(size.from(index.subarray(0, i)), 1));
   return g;
 }
 
@@ -202,8 +248,6 @@ export function yardGroundMaterial() {
   return material;
 }
 
-const cellOf = (x, y, size) => `${Math.floor(x / size)},${Math.floor(y / size)}`;
-
 const middleOf = ({ x, y }, size) => ({
   x: (Math.floor(x / size) + 0.5) * size,
   z: -(Math.floor(y / size) + 0.5) * size,
@@ -212,10 +256,10 @@ const middleOf = ({ x, y }, size) => ({
 function group(items, size) {
   const cells = new Map();
   for (const item of items) {
-    const { x, y } = item;
-    const key = cellOf(x, y, size);
-    if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push(item);
+    const key = Math.floor(item.x / size) * 65536 + Math.floor(item.y / size);
+    const cell = cells.get(key);
+    if (cell) cell.push(item);
+    else cells.set(key, [item]);
   }
   return cells;
 }
@@ -225,28 +269,15 @@ const awayFrom = (cell, size, { x, y, z }) =>
   Math.hypot(Math.max(0, Math.abs(cell.x - x) - size / 2), Math.max(0, Math.abs(cell.z - z) - size / 2), y);
 
 // Without multi-draw: wide squares of ground, hidden beyond the same distance.
-class NearGround extends THREE.Object3D {
-  constructor(low) {
-    super();
-    this.name = "Yard ground detail";
-    this.isLOD = true; // (SceneView updates it once a frame)
-    this.autoUpdate = false;
-    this.low = low;
-    this.detail = 1;
+class GroundSquares extends Within {
+  constructor() {
+    super("Yard ground detail", "yardGround", GROUND_LIMITS);
   }
 
-  setDetailScale(scale) {
-    this.detail = scale;
-  }
-
-  levelCounts() {
-    const shown = this.children.filter((mesh) => mesh.visible).length;
-    return [shown, this.children.length - shown];
-  }
-
-  update(camera) {
-    const reach = GROUND_LIMITS[0][0] * this.detail * (this.low() ? LOW_REACH : 1);
-    for (const mesh of this.children) mesh.visible = awayFrom(mesh.userData.cell, WIDE_M, camera.position) < reach;
+  update(camera, photoMode = false, projection = 1) {
+    const [inward, outward] = this.reach(photoMode, projection);
+    for (const mesh of this.children)
+      mesh.visible = awayFrom(mesh.userData.cell, WIDE_M, camera.position) < (mesh.visible ? outward : inward);
   }
 }
 
@@ -259,22 +290,24 @@ function frameOf(sheets) {
     y1 = -Infinity;
   for (const { quads } of sheets)
     for (const quad of quads)
-      for (const [x, y] of quad) {
-        x0 = Math.min(x0, x);
-        y0 = Math.min(y0, y);
-        x1 = Math.max(x1, x);
-        y1 = Math.max(y1, y);
+      for (let k = 0; k < quad.length; k++) {
+        const x = quad[k][0],
+          y = quad[k][1];
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
       }
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, step: Math.max(STEP_M, Math.max(x1 - x0, y1 - y0) / 2 / STEPS) };
 }
 
-export function* groundSteps(root, sheets, low) {
+export function* groundSteps(root, sheets) {
   if (!sheets.length) return;
   const material = yardGroundMaterial();
   const batch = multiDrawAvailable();
   const size = batch ? GROUND_M : WIDE_M;
   const chunks = group(sheets, size);
-  const near = batch ? null : new NearGround(low);
+  const near = batch ? null : new GroundSquares();
   const builder = new BatchBuilder(material, { name: "Yard ground" });
   const parts = [];
   for (const list of chunks.values()) {
@@ -300,7 +333,7 @@ export function* groundSteps(root, sheets, low) {
   const mesh = builder.build();
   shareSites([mesh]);
   root.add(groundLayer(mesh, YARD_GROUND));
-  const lod = new YardLOD(GROUND_LIMITS, low);
+  const lod = new BatchLOD(GROUND_LIMITS, { projected: true, kind: "yardGround" });
   lod.name = "Yard ground detail";
   for (const { x, z, ...part } of parts) lod.addObject(x, z, [part]);
   root.add(lod);
@@ -338,10 +371,10 @@ const NONE = PIECE_LIMITS.length; // (the level that draws nothing)
 // With multi-draw: every shape is in one batch, and a group's pieces take places in it as the car comes near
 // and give them back behind it. A whole map of places would be 7 MB, most of it never in view. A change of
 // setting only changes how far out the groups are placed.
-class BatchedYards extends YardLOD {
+class BatchedYards extends BatchLOD {
   // `groups`: [{ x, z, list, shapes }], each piece with the shape of every level.
-  constructor(batch, groups, low) {
-    super(PIECE_LIMITS, low);
+  constructor(batch, groups) {
+    super(PIECE_LIMITS, { projected: true, kind: "yard" });
     this.name = "Yard detail";
     this.batch = batch;
     this.free = [0]; // (the place the batch was built with)
@@ -358,8 +391,10 @@ class BatchedYards extends YardLOD {
     };
     // (level -1: not looked at yet)
     for (const { x, z, list, shapes } of groups)
-      this.objects.push({ x, z, list, shapes: shapes.map(idsOf), places: [], level: -1 });
+      this.objects.push({ x, y: 0, z, list, shapes: shapes.map(idsOf), places: [], level: -1 });
   }
+
+  prepareFar() {} // (a lighter preset draws the same shapes, less far out)
 
   update(camera, photoMode = false, projection = 1) {
     super.update(camera, photoMode, projection);
@@ -411,7 +446,7 @@ class BatchedYards extends YardLOD {
   }
 }
 
-function* batchedPieces(root, pieces, kit, { material, depth }, low) {
+function* batchedPieces(root, pieces, kit, { material, depth }) {
   const builder = new BatchBuilder(material, { name: "Yards", castShadow: true });
   const groups = [];
   const all = new THREE.Box3();
@@ -440,7 +475,7 @@ function* batchedPieces(root, pieces, kit, { material, depth }, low) {
   batch.customDepthMaterial = depth;
   batch.layers.set(MIRROR_SKIP_LAYER); // (a wet road never shows anything this low so far from the curb)
   nearShadowsOnly(batch);
-  root.add(batch, new BatchedYards(batch, groups, low));
+  root.add(batch, new BatchedYards(batch, groups));
   yield;
 }
 
@@ -448,15 +483,10 @@ function* batchedPieces(root, pieces, kit, { material, depth }, low) {
 // near and dropped again behind it, because a whole map of them would take 100 MB.
 const NO_GEOMETRY = new THREE.BufferGeometry();
 
-class NearYards extends THREE.Object3D {
-  constructor(pieces, kit, { material, depth }, low) {
-    super();
-    this.name = "Yard detail";
-    this.isLOD = true; // (SceneView updates it once a frame)
-    this.autoUpdate = false;
-    this.low = low;
+class PieceSquares extends Within {
+  constructor(pieces, kit, { material, depth }) {
+    super("Yard detail", "yard", NEAR_LIMITS, 0);
     this.kit = kit;
-    this.detail = 1;
     this.seen = null;
     this.cells = [...group(pieces, GROUND_M).values()].map((list) => {
       const mesh = new THREE.Mesh(NO_GEOMETRY, material);
@@ -471,18 +501,9 @@ class NearYards extends THREE.Object3D {
     });
   }
 
-  setDetailScale(scale) {
-    this.detail = scale;
-  }
-
-  levelCounts() {
-    const shown = this.cells.filter(({ mesh }) => mesh.visible).length;
-    return [shown, this.cells.length - shown];
-  }
-
-  update(camera) {
+  update(camera, photoMode = false, projection = 1) {
     const { x, z } = camera.position;
-    const reach = NEAR_M * this.detail * (this.low() ? LOW_REACH : 1);
+    const [inward, outward] = this.reach(photoMode, projection);
     // One square a frame while driving. A new place needs all of them at once.
     const jumped = !this.seen || Math.hypot(x - this.seen.x, z - this.seen.z) > 20;
     this.seen = { x, z };
@@ -490,11 +511,11 @@ class NearYards extends THREE.Object3D {
     for (const cell of this.cells) {
       const { mesh } = cell;
       const away = awayFrom(cell, GROUND_M, camera.position);
-      if (mesh.visible && away > reach * 1.15) {
+      if (mesh.visible && away > outward) {
         mesh.geometry.dispose();
         mesh.geometry = NO_GEOMETRY;
         mesh.visible = false;
-      } else if (!mesh.visible && away < reach && budget > 0) {
+      } else if (!mesh.visible && away < inward && budget > 0) {
         budget--;
         mesh.geometry = mergedGeometry(cell.list, this.kit);
         mesh.visible = true;
@@ -555,14 +576,9 @@ function mergedGeometry(list, kit) {
 
 // Leaves out the cars of lots a long way off, which would only be dots behind their hedges. `parked` is the
 // group parkedCarSteps made with them.
-export class LotCars extends THREE.Object3D {
-  constructor(lots, parked, low = () => false) {
-    super();
-    this.name = "Lot cars";
-    this.isLOD = true; // (SceneView updates it once a frame)
-    this.autoUpdate = false;
-    this.low = low;
-    this.scale2 = 1;
+export class LotCars extends Within {
+  constructor(lots, parked) {
+    super("Lot cars", "lotCars", LOT_LIMITS);
     this.lots = lots
       .map(({ x, y, cars }) => ({
         x,
@@ -573,20 +589,15 @@ export class LotCars extends THREE.Object3D {
       .filter(({ handles }) => handles.length);
   }
 
-  setDetailScale(scale) {
-    this.scale2 = scale * scale;
-  }
-
   levelCounts() {
     return []; // (the cars count with the other parked cars)
   }
 
-  update(camera) {
+  update(camera, photoMode = false, projection = 1) {
     const { x, y, z } = camera.position;
-    const reach = this.low() ? LOW_REACH : 1;
+    const [inward, outward] = this.reach(photoMode, projection);
     for (const lot of this.lots) {
-      const limit = LOT_CARS_M[lot.shown ? 1 : 0] * reach;
-      const shown = (lot.x - x) ** 2 + (lot.z - z) ** 2 + y * y < limit * limit * this.scale2;
+      const shown = Math.hypot(lot.x - x, y, lot.z - z) < (lot.shown ? outward : inward);
       if (shown === lot.shown) continue;
       lot.shown = shown;
       for (const handle of lot.handles) (shown ? restoreParkedCar : hideParkedCar)(handle);
@@ -614,9 +625,8 @@ export function walksOf(buildings) {
 }
 
 // Plans and draws a map's yards in steps (slices.js). `buildings` is the group buildingSteps made, before
-// its meshes are batched; `low()` says whether the view is on its Low setting now. The group's
-// userData.cars are the cars in the lots, for the parked car batches.
-export function* yardSteps(map, { id = null, buildings, low = () => false }) {
+// its meshes are batched. The group's userData.cars are the cars in the lots, for the parked car batches.
+export function* yardSteps(map, { id = null, buildings }) {
   const root = new THREE.Group();
   root.name = "Yards";
   const plan = yield* yardPlanSteps(map, {
@@ -626,13 +636,13 @@ export function* yardSteps(map, { id = null, buildings, low = () => false }) {
     keep: walksOf(buildings),
     water: outskirtsOf(map).water,
   });
-  yield* groundSteps(root, plan.ground, low);
+  yield* groundSteps(root, plan.ground);
   if (plan.pieces.length) {
     const kit = new YardKit(yardStyle(id));
     const materials = yield* yardMaterialSteps();
     yield;
-    if (multiDrawAvailable()) yield* batchedPieces(root, plan.pieces, kit, materials, low);
-    else root.add(new NearYards(plan.pieces, kit, materials, low));
+    if (multiDrawAvailable()) yield* batchedPieces(root, plan.pieces, kit, materials);
+    else root.add(new PieceSquares(plan.pieces, kit, materials));
   }
   // (the parked cars' own fallback would spend some 90 draws on them)
   root.userData.cars = multiDrawAvailable() ? plan.cars : [];

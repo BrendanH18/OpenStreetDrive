@@ -594,9 +594,10 @@ export function harbourGround(map, pad = 10) {
   const { quays, piers, apron } = harbourShore(map);
   const cell = 20,
     grid = new Map();
+  const square = (i, j) => i * 65536 + j;
   for (const quay of quays)
     for (const r of quay) {
-      const k = `${Math.floor(r.x / cell)},${Math.floor(r.y / cell)}`;
+      const k = square(Math.floor(r.x / cell), Math.floor(r.y / cell));
       if (!grid.has(k)) grid.set(k, []);
       grid.get(k).push(r);
     }
@@ -610,12 +611,13 @@ export function harbourGround(map, pad = 10) {
   return (x, y) => {
     const gx = Math.floor(x / cell),
       gy = Math.floor(y / cell);
-    for (let i = gx - 1; i <= gx + 1; i++)
-      for (let j = gy - 1; j <= gy + 1; j++)
-        for (const r of grid.get(`${i},${j}`) ?? []) if (Math.hypot(x - r.x, y - r.y) < pad + r.w) return true;
-    const y0 = Math.floor(y / APRON_ROW_M) * APRON_ROW_M;
-    if ((rows.get(y0) ?? []).some((run) => x >= run.x0 && x <= run.x1)) return true;
-    return onPier(x, y);
+    for (let i = gx - 1; grid.size && i <= gx + 1; i++)
+      for (let j = gy - 1; j <= gy + 1; j++) {
+        const near = grid.get(square(i, j));
+        if (near?.some((r) => Math.hypot(x - r.x, y - r.y) < pad + r.w)) return true;
+      }
+    const row = rows.get(Math.floor(y / APRON_ROW_M) * APRON_ROW_M);
+    return !!row?.some((run) => x >= run.x0 && x <= run.x1) || onPier(x, y);
   };
 }
 

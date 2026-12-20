@@ -54,10 +54,12 @@ function sequence(seed) {
 export function* atlasSteps() {
   const data = new Uint8ClampedArray(ATLAS * ATLAS * 4);
   const at = (name) => PICTURES[name];
-  const put = (px, py, c, a) => {
+  const put = (px, py, red, green, blue, a) => {
     const i = (py * ATLAS + px) * 4;
     const k = a / 255;
-    for (let n = 0; n < 3; n++) data[i + n] = data[i + n] * (1 - k) + c[n] * k;
+    data[i] = data[i] * (1 - k) + red * k;
+    data[i + 1] = data[i + 1] * (1 - k) + green * k;
+    data[i + 2] = data[i + 2] * (1 - k) + blue * k;
     data[i + 3] = Math.max(data[i + 3], a);
   };
   const solid = (name, fn) => {
@@ -65,7 +67,8 @@ export function* atlasSteps() {
     for (let y = 0; y < CELL; y++)
       for (let x = 0; x < CELL * cols; x++) {
         const v = fn(x, y);
-        put(col * CELL + x, row * CELL + y, typeof v === "number" ? [v, v, v] : v, 255);
+        if (typeof v === "number") put(col * CELL + x, row * CELL + y, v, v, v, 255);
+        else put(col * CELL + x, row * CELL + y, v[0], v[1], v[2], 255);
       }
   };
   // An ellipse (a leaf or petal) with a vein of shade, kept inside its own picture.
@@ -79,16 +82,11 @@ export function* atlasSteps() {
         const u = ((x - cx) * c + (y - cy) * s) / long,
           v = ((y - cy) * c - (x - cx) * s) / wide;
         // (pointed at both ends)
-        const edge = 1 - Math.abs(u) ** 2.2 - Math.abs(v) ** 1.6;
-        const a = smooth(0, 0.28, edge);
+        if (Math.abs(u) >= 1 || Math.abs(v) >= 1) continue;
+        const a = smooth(0, 0.28, 1 - Math.abs(u) ** 2.2 - Math.abs(v) ** 1.6);
         if (a <= 0) continue;
         const k = 1 - shade * Math.max(0, v) - 0.12 * (1 - smooth(0, 0.3, Math.abs(v)));
-        put(
-          col * CELL + x,
-          row * CELL + y,
-          color.map((n) => n * k),
-          a * 255,
-        );
+        put(col * CELL + x, row * CELL + y, color[0] * k, color[1] * k, color[2] * k, a * 255);
       }
   };
 
@@ -232,7 +230,7 @@ export function* atlasSteps() {
     for (let y = 0; y < CELL; y++)
       for (let x = 0; x < CELL; x++) {
         const [v, a] = fn(x, y);
-        if (a > 0) put(col * CELL + x, row * CELL + y, [v, v, v], a * 255);
+        if (a > 0) put(col * CELL + x, row * CELL + y, v, v, v, a * 255);
       }
   };
   openwork("pickets", (x, y) => {

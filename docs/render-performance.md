@@ -564,6 +564,11 @@ cheaper ones.
   at each distance keep the hysteresis.
 - **Static chunks leave out their thin parts.** A builder marks them as it emits them (`thin` and `fine` in
   [`geo.js`](../static/js/render/geo.js)), and a far chunk draws the rest with another index over the same vertices.
+- **Yards end sooner.** Past their distances the [fences, plants, painted ground and lot cars](reference/graphics.md#yards-and-parking-lots)
+  are left out instead of swapped, because their farthest shapes are already a few triangles.
+- **The backdrop changes shape inside its batches.** With multi-draw it is one batch per material, and
+  `MeshSwap.swapBatch` adds the plainer shapes to each batch the first time Low asks and switches every instance to them.
+  Without multi-draw `MeshSwap.swap` changes each mesh's geometry.
 - **The far sun shadow draws every caster's cheapest shape.** Its map and reach are unchanged.
 - **The first 40 m never change** (`KEEP_M`). The user's detail scale multiplies the table's distances, but no scale or window
   size brings a cheaper shape closer than that. The distances follow the lens and the window's height. Photo mode ignores the table.

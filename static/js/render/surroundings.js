@@ -455,7 +455,11 @@ export function outskirtsOf(map) {
     // (outside Vancouver, the sea from the coast layer and the quays and wharves along it: harbour.js)
     const sea = vancouver ? () => false : waterMask(seaBodies(map), 4);
     const harbour = harbourGround(map);
-    const water = (x, y) => (vancouver && isWater(...toK(x, y))) || mapped(x, y) || sea(x, y) || harbour(x, y);
+    const inK = (x, y) => {
+      const at = toK(x, y);
+      return isWater(at[0], at[1]);
+    };
+    const water = (x, y) => (vancouver && inK(x, y)) || mapped(x, y) || sea(x, y) || harbour(x, y);
     outskirts.set(map, { ...streetFringe(map), water });
   }
   return outskirts.get(map);
@@ -697,12 +701,10 @@ export function buildSurroundings(map) {
     [{ shape: box, items: buildings, name: "Surrounding buildings", far: noUnderside }],
     { shadow: true, swap },
   );
-  scatter(
-    group,
-    sceneryMaterial(),
-    [{ shape: prism, items: roofs, name: "Surrounding roofs", far: noUnderside }],
-    { shadow: true, swap },
-  );
+  scatter(group, sceneryMaterial(), [{ shape: prism, items: roofs, name: "Surrounding roofs", far: noUnderside }], {
+    shadow: true,
+    swap,
+  });
   let crown;
   scatter(
     group,

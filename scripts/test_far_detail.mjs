@@ -12,6 +12,7 @@ const { buildParkedCars } = await import("../static/js/render/cars.js");
 const { buildStreetFurniture } = await import("../static/js/render/furniture.js");
 const { buildStreetLights } = await import("../static/js/render/citylights.js");
 const { setLodScale } = await import("../static/js/render/lod.js");
+const { buildSurroundings } = await import("../static/js/render/surroundings.js");
 // 1. The table: only Low, and nothing a driver has to see.
 assert.equal(farDetail("high"), null);
 assert.equal(farDetail("ultra"), null);
@@ -22,7 +23,7 @@ assert.equal(farShadows, true);
 assert.deepEqual(backdrop, [0, 0], "the backdrop starts past the map's edge, so it needs no distance");
 assert.deepEqual(
   Object.keys(ranges).sort(),
-  ["bank", "ground", "lamp", "parked", "traffic", "tree", "trim"],
+  ["bank", "ground", "lamp", "lotCars", "parked", "traffic", "tree", "trim", "yard", "yardGround"],
   "people, cyclists, animals, signals, signs, markings and lamps have no entry",
 );
 for (const [kind, [inward, outward]] of Object.entries(ranges)) {
@@ -60,6 +61,7 @@ const build = () => {
     buildTreeGround(map),
     buildParkedCars(cars),
     batchStaticMeshes(buildStreetFurniture(map)),
+    buildSurroundings(map),
   ];
   const lods = [];
   for (const part of parts) part.traverse((o) => o.isLOD && lods.push(o));
@@ -108,18 +110,21 @@ const triangles = (shown) =>
   }, 0);
 const differ = (a, b) => a.filter((row, i) => row !== b[i]).length + Math.abs(a.length - b.length);
 
+const backdrops = { low: [], high: [] }; // triangles past the map's edge, with and without multi-draw
 for (const multi of [true, false]) {
   const layout = multi ? "with multi-draw" : "without multi-draw";
   setMultiDraw(multi);
   const fresh = {};
   for (const quality of ["low", "high"]) {
-    fresh[quality] = build();
-    preset(fresh[quality], quality);
-    look(fresh[quality]);
-    fresh[quality] = picture(fresh[quality]);
+    const made = build();
+    preset(made, quality);
+    look(made);
+    fresh[quality] = picture(made);
+    backdrops[quality].push(triangles(picture({ parts: made.parts.slice(-1) })));
   }
-  const full = triangles(fresh.high),
-    light = triangles(fresh.low);
+  // (the street's own; the backdrop's are compared below)
+  const full = triangles(fresh.high) - backdrops.high.at(-1),
+    light = triangles(fresh.low) - backdrops.low.at(-1);
   assert.ok(light < full * 0.6, `${layout}: Low draws ${light} of ${full} triangles`);
 
   // Low to High and back, with a drive down the street between.
@@ -174,7 +179,8 @@ for (const multi of [true, false]) {
         const away = apart(x, z) - radius;
         assert.ok(away > KEEP_M, `${layout}: ${lod.name || lod.kind} ${away.toFixed(0)} m away is cheapened`);
       }
-      for (const { mesh, cheap } of lod.meshes ?? []) {
+      // (the backdrop starts past the map's edge)
+      for (const { mesh, cheap } of (lod.kind !== "backdrop" && lod.meshes) || []) {
         if (mesh.geometry !== cheap || !mesh.parent.visible) continue;
         cheapened++;
         for (let i = 0; i < mesh.count; i++) {
@@ -234,6 +240,14 @@ for (const multi of [true, false]) {
       `${layout}: a ${kind} swaps as far off from above`,
     );
   }
+}
+
+// The city past the map's edge is one batch per material or one instanced mesh per chunk and shape. Low draws
+// the same plainer shapes from either.
+{
+  const { low, high } = backdrops;
+  assert.deepEqual([low[0], high[0]], [low[1], high[1]], "the same backdrop with and without multi-draw");
+  assert.ok(low[0] < high[0] * 0.8, `the backdrop on Low: ${low[0]} of ${high[0]} triangles`);
 }
 
 // 3. A far chunk draws its own triangles less the fine ones, so its walls keep no holes.

@@ -420,14 +420,17 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
   piece over 0.52 m must go through the same test (`fit` and `line`).
 - The cars in a lot are scenery. They are parked inside it, clear of its entrance and its edges, and
   never move.
-- `scripts/test_yard_plan.mjs` measures all of this again on the 12 bundled maps, without the
-  planner's own grid. Run it after changing sidewalks, driveways, signs, furniture, buildings, bridges or water.
+- `scripts/test_yard_plan.mjs` and `scripts/test_yard_plan_east.mjs` measure all of this again without the
+  planner's own grid, on the 12 bundled maps between them. Run both after changing sidewalks, driveways, signs,
+  furniture, buildings, bridges or water.
 - The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
   warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
 
 **Cost.** With `WEBGL_multi_draw`, a map's yards are two batches, one for the ground and one for
 everything on it, plus a draw for the nearest shadow map. Pieces get plainer at 25 and 72 m and stop at 200 m.
-Low draws them 0.42 times as far out. The second batch holds only the pieces that near the car, in places
+On Low they stop at 80 m, the painted ground at 110 m and the cars in lots at 85 m
+([the table](../render-performance.md#a-lighter-distance-on-low-2026-12-19)); nearer the car every setting draws
+the same. The second batch holds only the pieces that near the car, in places
 they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
