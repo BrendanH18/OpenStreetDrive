@@ -1130,7 +1130,10 @@ function buildSignals(map, group, shadows) {
   for (const batch of [balls, arrows, walks, hands]) batch.mount(group);
   const last = new Map();
   const pedestrians = new Map();
+  const heads = new Set([...vehicleHeads.keys(), ...pedestrianHeads.keys()].map((key) => key.split("|")[0]));
   return {
+    // whether any head stands at an intersection
+    has: (intersectionId) => heads.has(String(intersectionId)),
     // the pedestrian heads: walk, flashing hand, or a steady hand, for each group's side
     setPed(intersectionId, pedByGroup, t = 0) {
       const blink = t % 1 < 0.55;

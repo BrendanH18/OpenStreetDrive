@@ -1199,6 +1199,7 @@ export class SceneView {
     }
     this.sky.material.uniforms.cloudTime.value = lighting.time.value;
     this.camera.updateMatrixWorld();
+    this.actorsInReach?.(); // (feature-views.js: the camera may have moved since the actors were placed)
     // Select detail once from the viewing camera. A mirrored camera must not change the meshes
     // between the reflection, shadow and main passes within the same frame.
     const projection = projectionScale(this.camera, this.drawingBufferSize?.y);

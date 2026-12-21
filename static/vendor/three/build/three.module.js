@@ -8890,6 +8890,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		_depthMaterial = new MeshDepthMaterial(),
 		_distanceMaterial = new MeshDistanceMaterial(),
+		_depthMaterials = [],
 
 		_materialCache = {},
 
@@ -9275,6 +9276,19 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 	}
 
+	// A depth material per kind of object (see vendor/three/README.md).
+	function getDepthMaterialOfKind( object ) {
+
+		let kind = object.isSkinnedMesh ? 1 : 0;
+		if ( object.isBatchedMesh ) kind += object._colorsTexture === null ? 2 : 4;
+		else if ( object.isInstancedMesh ) kind += object.instanceColor === null ? 6 : 8;
+		if ( kind === 0 ) return _depthMaterial;
+
+		if ( _depthMaterials[ kind ] === undefined ) _depthMaterials[ kind ] = _depthMaterial.clone();
+		return _depthMaterials[ kind ];
+
+	}
+
 	function getDepthMaterial( object, material, light, type ) {
 
 		let result = null;
@@ -9287,7 +9301,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		} else {
 
-			result = ( light.isPointLight === true ) ? _distanceMaterial : _depthMaterial;
+			result = ( light.isPointLight === true ) ? _distanceMaterial : getDepthMaterialOfKind( object );
 
 			if ( ( renderer.localClippingEnabled && material.clipShadows === true && Array.isArray( material.clippingPlanes ) && material.clippingPlanes.length !== 0 ) ||
 				( material.displacementMap && material.displacementScale !== 0 ) ||
@@ -18547,6 +18561,7 @@ class WebGLRenderer {
 
 				p_uniforms.setOptional( _gl, object, 'batchingIdTexture' );
 				p_uniforms.setValue( _gl, 'batchingIdTexture', object._indirectTexture, textures );
+				p_uniforms.setOptional( _gl, object, 'batchingIdStart' );
 
 				p_uniforms.setOptional( _gl, object, 'batchingColorTexture' );
 				if ( object._colorsTexture !== null ) {

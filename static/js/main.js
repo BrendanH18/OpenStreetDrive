@@ -1905,6 +1905,8 @@ export async function boot() {
   // (a menu closed while the street was being built stays closed)
   lab.streetReady();
 
+  // (the junctions with a signal to light: most have none)
+  const signalled = [...map.intersections.values()].filter(({ id }) => roads.signals.has?.(id));
   let last = performance.now();
   let acc = 0;
   const announcedFeatures = new Map();
@@ -2093,7 +2095,7 @@ export async function boot() {
       : Number.isFinite(previousEgo.x)
         ? interpolatePose(world.ego, previousEgo, alpha)
         : world.ego;
-    for (const inter of map.intersections.values()) {
+    for (const inter of signalled) {
       // (with an advance green, each approach shows its own lights; a feature may put them out)
       const dark = featureSignalLamp(world, inter.id) === "dark";
       roads.signals.set(
