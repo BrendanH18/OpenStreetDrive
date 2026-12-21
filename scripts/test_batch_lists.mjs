@@ -201,17 +201,12 @@ test("nothing a camera, the wet road or a shadow map could show is out of reach"
   assert.equal(new Reach({}).sees(1e6, 1e6, 1), true, "without a camera of its own a view sees everything");
 });
 
-test("programs are read a few a frame once compiled, each once, and none that is still compiling", () => {
+test("programs are read a few a frame once linked, each once, and none that is still linking", () => {
   const read = [];
   let ready = false;
   const program = (id, isReady = () => true) => ({ isReady, getUniforms: () => read.push(id) });
   const programs = [program("a"), program("b", () => ready), program("c")];
-  let parallel = false;
-  const own = { info: { programs }, extensions: { has: () => parallel } };
-  const primer = new ProgramPrimer(own);
-  primer.update();
-  assert.deepEqual(read, [], "a browser that would wait for its compiler is left alone");
-  parallel = true;
+  const primer = new ProgramPrimer({ info: { programs }, extensions: { has: () => true } });
   primer.update(0);
   assert.deepEqual(read, [], "nothing past the budget");
   primer.update(50);
@@ -227,6 +222,35 @@ test("programs are read a few a frame once compiled, each once, and none that is
   programs.push(program("e"));
   primer.update(50);
   assert.deepEqual(read, ["a", "c", "b", "d", "e"], "or one that takes a released one's place");
+});
+
+test("a browser that cannot say whether a program has linked is asked once a fence behind them has passed", () => {
+  const read = [];
+  const program = (id) => ({ isReady: () => true, getUniforms: () => read.push(id) });
+  const programs = [program("a"), program("b")];
+  let passed = false,
+    fences = 0;
+  const gl = {
+    TIMEOUT_EXPIRED: 1,
+    fenceSync: () => ++fences,
+    clientWaitSync: () => (passed ? 2 : 1),
+    deleteSync: () => fences--,
+    flush() {},
+  };
+  const primer = new ProgramPrimer({ info: { programs }, extensions: { has: () => false }, getContext: () => gl });
+  for (let i = 0; i < 3; i++) primer.update(50);
+  assert.deepEqual([read.length, fences], [0, 1], "one fence, and no question before it has passed");
+  passed = true;
+  primer.update(50);
+  assert.deepEqual([read.join(), fences], ["a,b", 0]);
+  passed = false;
+  programs.push(program("c"));
+  primer.update(50);
+  primer.update(50);
+  assert.deepEqual([read.join(), fences], ["a,b", 1], "a new program waits for a fence of its own");
+  passed = true;
+  primer.update(50);
+  assert.deepEqual([read.join(), fences], ["a,b,c", 0]);
 });
 
 test("the vendored renderer still has the patches this relies on (vendor/three/README.md)", () => {

@@ -185,7 +185,7 @@ function patchFog() {
 export const FOG_PATCHED = patchFog();
 
 export const LAYER = {
-  sky: 900, // (after everything solid, so its clouds are worked out only where they show)
+  sky: -100,
   grass: -50,
   water: -46,
   sidewalk: -40,
@@ -241,6 +241,7 @@ export function skyMaterial() {
   return new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
+    depthTest: false,
     fog: false,
     uniforms: {
       zenith: { value: new THREE.Color() },

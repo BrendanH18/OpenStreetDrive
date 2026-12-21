@@ -156,20 +156,22 @@ function compilePrepass(renderer, scene, camera, post) {
 
 // Three reads a program's log and looks up its uniforms the first time it draws with it, a few milliseconds
 // each. The programs for the other side of dusk are all first drawn with in one frame, and the browser stood
-// still for all of them. This does it ahead, for what has finished compiling: `budgetMs` of each frame, until
-// none is left. (Without KHR_parallel_shader_compile, asking would wait for the compiler, so it is left.)
+// still for all of them. This does it ahead, for what has finished linking: `budgetMs` of each frame, until
+// none is left. Call it before a frame's draws: each question waits for what the GPU process was sent before.
 export class ProgramPrimer {
   constructor(renderer) {
     this.renderer = renderer;
     this.done = new WeakSet();
     this.count = 0; // how many programs there were when all were done, and the newest of them
     this.newest = null;
+    this.fence = null; // passed once the programs up to `fenced` are linked
+    this.fenced = null;
   }
 
   update(budgetMs = 2) {
     const programs = this.renderer.info?.programs;
-    if (!programs || (programs.length === this.count && programs.at(-1) === this.newest)) return;
-    if (!this.renderer.extensions?.has?.("KHR_parallel_shader_compile")) return;
+    if (!programs?.length || (programs.length === this.count && programs.at(-1) === this.newest)) return;
+    if (!this.linked(programs.at(-1))) return;
     const until = performance.now() + budgetMs;
     let waiting = false;
     for (const program of programs) {
@@ -185,6 +187,25 @@ export class ProgramPrimer {
     if (waiting) return;
     this.count = programs.length;
     this.newest = programs.at(-1);
+  }
+
+  // Whether asking about the programs up to `newest` would not wait for the compiler. With
+  // KHR_parallel_shader_compile each program can say so (isReady). Without it they link in the order
+  // they were sent, so a fence put after the newest has passed once they all have.
+  linked(newest) {
+    if (this.renderer.extensions.has("KHR_parallel_shader_compile") || this.fenced === newest) return true;
+    const gl = this.renderer.getContext();
+    if (this.fence?.after !== newest) {
+      if (this.fence) gl.deleteSync(this.fence.sync);
+      this.fence = { after: newest, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) };
+      gl.flush();
+      return false;
+    }
+    if (gl.clientWaitSync(this.fence.sync, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(this.fence.sync);
+    this.fence = null;
+    this.fenced = newest;
+    return true;
   }
 }
 

@@ -431,6 +431,25 @@ test("12b: a device that fewer pixels do not help gets its full resolution back,
   assert.ok(lowered < 30, `${lowered.toFixed(1)} s of 600`);
 });
 
+test("12b2: a device several times slower than its goal is judged by how long its frames really are", () => {
+  const { view } = adaptiveView();
+  const slow = new AdaptiveResolution(view, { startS: 0 });
+  chip(slow, 300, 40); // (three frames a second: every length is past the cap for a single long frame)
+  assert.equal(slow.scale, 0.6, JSON.stringify(slow.snapshot().changes));
+  chip(slow, 300, 60);
+  assert.equal(slow.scale, 0.6, "and it stays there");
+  const busy = new AdaptiveResolution(view, { startS: 0 });
+  run(busy, 200, 20);
+  assert.equal(busy.scale, 1, "one whose page is that slow still gets its pixels back");
+  // one long frame among quick ones still changes nothing
+  const once = new AdaptiveResolution(view, { startS: 0 });
+  for (let i = 0; i < 40; i++) {
+    run(once, 1000 / 60, 1);
+    once.update(900);
+  }
+  assert.deepEqual(once.snapshot().changes, []);
+});
+
 test("12c: a phone is judged by a phone's goal, and both goals are the device check's", () => {
   for (const kind of ["mobile", "desktop"]) assert.equal(GOAL_FPS[kind], DEVICES[kind].fps);
   const { view } = adaptiveView();

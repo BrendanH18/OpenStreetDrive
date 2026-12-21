@@ -734,7 +734,7 @@ Rules every view follows (`static/js/render/camera-lens.js`):
 
 `?quality=` starts the page in a graphics preset (`low`, `high`, `ultra`), whatever the capitals: `?quality=Ultra` works too.
 
-**Settings → Performance → Lower the resolution when frames run slow** draws the street with fewer pixels while a device misses its frame rate. It is on unless you turn it off, and `?adaptive=0` turns it off for one link ([how it decides](../render-performance.md#resolution-that-follows-the-device)).
+**Settings → World → Lower the resolution when frames run slow** draws the street with fewer pixels while a device misses its frame rate. It is on unless you turn it off, and `?adaptive=0` turns it off for one link ([how it decides](../render-performance.md#resolution-that-follows-the-device)).
 
 Options, set on the view (`window.__jev.view` in the console):
 

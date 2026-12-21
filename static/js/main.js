@@ -2238,6 +2238,7 @@ export async function boot() {
       // (before the street is drawn: a new size clears the canvas)
       adaptive.hold(photo.active || lab.reviewing);
       if (!first && !manual) adaptive.update(sinceLast);
+      if (!first) primer.update();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
@@ -2253,7 +2254,6 @@ export async function boot() {
         weatherView.name,
         clock.hour,
       );
-      if (!first) primer.update();
     }
     cockpit.update(
       view.mode,

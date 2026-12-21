@@ -402,6 +402,9 @@ def run_case(job):
                 record["servers"][side.name]["time"]["paired_ratio"] = statistics.median(pairs)
             for side in sides:
                 out = record["servers"][side.name]
+                # (V8 shrinks the young heap of a page left idle, and a small one is collected more often:
+                # without this the page traced second seemed to collect three times as much)
+                side.drive(options.warmup)
                 side.browser.start_tracing(
                     page=side.page, categories=["devtools.timeline", "v8", "disabled-by-default-v8.gc"]
                 )

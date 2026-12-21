@@ -71,11 +71,12 @@ export class AdaptiveResolution {
     // Another preset, or something else that set the pixel ratio itself: start again from the preset.
     const ratio = this.view.renderer.getPixelRatio();
     if (this.quality !== this.view.quality || (this.applied !== null && ratio !== this.applied)) this.reset();
-    const s = ms / 1000;
-    this.clock += s;
+    this.clock += ms / 1000;
     if (this.clock < this.quietUntil) return this.scale;
-    // (a single long frame counts as four of the goal's at most)
-    const length = Math.min(ms, o.goalMs * 4);
+    // (a single long frame counts as four of the goal's at most, or as twice the average of a device that
+    // is always slower than that: it must still show whether fewer pixels help)
+    const length = Math.min(ms, Math.max(o.goalMs * 4, (this.average ?? 0) * 2)),
+      s = length / 1000;
     this.average =
       this.average === null ? length : this.average + (length - this.average) * (1 - Math.exp(-s / o.smoothingS));
     if (this.average > o.goalMs * o.slow) {
