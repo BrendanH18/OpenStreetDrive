@@ -1224,7 +1224,8 @@ export class HudExtras {
     if (!layout?.insights) return;
     if (layout.insightsTab === "pilot") {
       const latencies = this.hud.latencies ?? [];
-      const points = sparkPoints(latencies);
+      // (Rules answers at once: a flat line at 0 ms says nothing)
+      const points = latencies.some((v) => v > 0) ? sparkPoints(latencies) : "";
       setHidden(this.el.latencyTrend, !points);
       if (points) {
         const line = this.el.latencySpark?.querySelector("polyline");

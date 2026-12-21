@@ -20,9 +20,11 @@ import {
 } from "./hud-layout.js";
 import { bindHudLook } from "./hud-look.js";
 import { driveIcon } from "./drive-icons.js";
+import { bindTooltips } from "./tooltip.js";
+import { decisionWhy } from "./decision-why.js";
 import { SWITCH_LABELS, groupCount, groupSwitches, switchMatches, switchTip } from "./feature-groups.js";
 import { NOTICE_LEVELS, NoticeLog, enqueue, formatStamp, logRows, noticeShown, takeNext } from "./notices.js";
-import { HOLD_FOREVER_MS, NOTICE_TIMES, holdFor, isShouting, sentenceCase, waitingLabel } from "./notice-tools.js";
+import { HOLD_FOREVER_MS, NOTICE_TIMES, holdFor, sentenceCase, waitingLabel } from "./notice-tools.js";
 import { preference } from "./preferences.js";
 import {
   clockPreference,
@@ -140,8 +142,10 @@ export class Hud {
     const find = (selector) => $(selector, root);
     this.layout = layout;
     this.compact = globalThis.matchMedia?.(COMPACT_HUD);
+    // (two names are the two states of one control: the stylesheet shows the one that applies)
     for (const button of root.querySelectorAll("[data-drive-icon]"))
-      button.prepend(driveIcon(button.dataset.driveIcon));
+      button.prepend(...button.dataset.driveIcon.split(" ").map(driveIcon));
+    if (root === globalThis.document) bindTooltips(root);
     this.navigate = navigate;
     this.el = {
       cluster: find(".cluster"),
@@ -150,6 +154,7 @@ export class Hud {
       speedWarning: find("#speed-warning"),
       root: find("#hud"),
       speed: find("#speed"),
+      dial: find("#speed-dial"),
       limit: find("#limit"),
       limitSign: find("#limit-sign"),
       limitLabel: find("#limit-sign small"),
@@ -194,7 +199,6 @@ export class Hud {
       featureNoMatch: find("#feature-switches-no-match"),
       featureFilterClear: find("#feature-switches-filter-clear"),
       autopilot: find("#autopilot"),
-      autopilotLabel: find("#autopilot span"),
       settingsToggle: find("#settings-toggle"),
       settings: find("#settings"),
       settingsClose: find("#settings-close"),
@@ -215,6 +219,7 @@ export class Hud {
       source: find("#source"),
       decisionAge: find("#decision-age"),
       motion: find("#decision-motion"),
+      why: find("#decision-why"),
       options: find("#decision-options"),
       collisions: find("#collisions"),
       reds: find("#reds"),
@@ -614,7 +619,7 @@ export class Hud {
     if (!open && tripMore.contains(globalThis.document?.activeElement)) tripMoreToggle.focus({ preventScroll: true });
     tripMore.hidden = !open;
     tripMoreToggle.setAttribute("aria-expanded", String(open));
-    setText(tripMoreToggle, open ? "Less" : "More");
+    setText(tripMoreToggle.querySelector("span"), open ? "Less" : "More");
     this.layout.set({ tripMore: open });
     if (remember) this.tripMorePreference?.write(open);
   }
@@ -727,7 +732,7 @@ export class Hud {
   }
   setAutopilot(on) {
     this.el.autopilot.setAttribute("aria-checked", String(on));
-    setText(this.el.autopilotLabel, on ? "Autopilot on" : "Autopilot");
+    this.el.root.dataset.driver = on ? "autopilot" : "you";
   }
 
   recordDecision(meta = {}, now = performance.now()) {
@@ -792,12 +797,13 @@ export class Hud {
     const speeding = level !== "";
     if (this.el.speedWarning.hidden === speeding) this.el.speedWarning.hidden = !speeding;
     // (how far over, so the warning says by how much to slow down)
-    if (speeding) setText(this.el.speedWarning, `Slow down · ${overBy(speed, limit, this.units)} over`);
+    if (speeding) setText(this.el.speedWarning, `${overBy(speed, limit, this.units)} over the limit`);
     this.el.speedDisplay.classList.toggle("speeding", speeding);
     this.el.cluster.classList.toggle("speeding", speeding);
     this.el.speedDisplay.classList.toggle("well-over", level === "well-over");
     this.el.cluster.classList.toggle("well-over", level === "well-over");
     this.updateLimitChange(limit, now);
+    this.updateDial(speed, limit, autopilot && !paused ? target : null);
     if (this.el.setSpeed) {
       const set = autopilot && !paused && !braking ? setSpeedIn(target, this.units) : null;
       if (this.el.setSpeed.hidden !== (set === null)) this.el.setSpeed.hidden = set === null;
@@ -875,7 +881,28 @@ export class Hud {
       this.el.incidentsClean.hidden = incidents > 0;
   }
 
-  // A new posted limit pulses the sign and shows the old one under it for a few seconds ("was 50").
+  // The arc round the speed: white up to the limit, then amber or red, with a notch at the limit and a
+  // blue mark at the pilot's set speed. Shares of the arc in half steps, written only when they change.
+  updateDial(speed, limit, target) {
+    const { dial } = this.el;
+    if (!dial) return;
+    const at = dialShare(speed);
+    const notch = dialShare(limit);
+    // (inside the grace the warning allows, the arc stays white past the notch)
+    const over = this.el.speedDisplay.classList.contains("speeding") ? Math.max(0, at - notch) : 0;
+    const shares = { "--speed": at - over, "--over": over, "--limit": notch, "--set": dialShare(target) };
+    this.dialShares ??= {};
+    for (const [name, share] of Object.entries(shares)) {
+      if (this.dialShares[name] === share) continue;
+      this.dialShares[name] = share;
+      dial.style.setProperty(name, String(share));
+    }
+    if (dial.classList.contains("no-limit") !== !notch) dial.classList.toggle("no-limit", !notch);
+    const setting = Number.isFinite(target) && target > 0;
+    if (dial.classList.contains("no-set") !== !setting) dial.classList.toggle("no-set", !setting);
+  }
+
+  // A new posted limit pulses the sign and shows the old one beside it for a few seconds ("was 50").
   updateLimitChange(limit, now) {
     const change = limitChange(this.shownLimit, limit);
     const previous = this.shownLimit;
@@ -948,7 +975,7 @@ export class Hud {
         ? restyleClock(arrivalClock(clockHour, etaSeconds(nav.remaining_m, speed, limit)), this.clockStyle)
         : "";
     const title = arrive ? `Arrive about ${arrive}` : "";
-    if (navCard.title !== title) navCard.title = title;
+    for (const el of [navCard, navRemaining]) if (el && el.title !== title) el.title = title;
     // (the trip card's More section says it in words, with the time to go)
     if (this.el.tripArrival) {
       const eta = nav && !nav.arrived ? formatEta(etaSeconds(nav.remaining_m, speed, limit)) : "";
@@ -1052,6 +1079,11 @@ export class Hud {
     this.shownAutopilot = autopilot;
     this.shownHasRoute = hasRoute;
     const { motion, options, source, latency, tokens } = this.el;
+    if (this.el.why) {
+      const why = autopilot ? decisionWhy(decision) : "";
+      setText(this.el.why, why);
+      this.el.why.hidden = !why;
+    }
     if (!autopilot || !decision) {
       motion.className = "decision-motion off";
       motion.textContent = autopilot ? "Thinking…" : "Autopilot off";
@@ -1093,7 +1125,7 @@ export class Hud {
           ? "Braking to stop"
           : "Holding still"
         : chosen
-          ? `Driving · ${describe(chosen)}`
+          ? headline(chosen)
           : decision.motion === "drive"
             ? "Driving"
             : "Waiting for a manoeuvre";
@@ -1180,12 +1212,8 @@ export class Hud {
     this.badgeText = text;
     this.badgeKind = kind;
     this.badgeRepeat = repeat;
-    // (a notice in capitals is shown as written and read to screen readers in sentence case, which
-    // they say as words instead of spelling out)
-    const body = isShouting(text)
-      ? [h("span", { "aria-hidden": "true" }, text), h("span", { class: "sr-only" }, sentenceCase(text))]
-      : [text];
-    b.replaceChildren(...body, ...(repeat > 1 ? [h("span", { class: "badge-repeat" }, ` ×${repeat}`)] : []));
+    // (a notice in capitals reads in sentence case, which screen readers say as words)
+    b.replaceChildren(sentenceCase(text), ...(repeat > 1 ? [h("span", { class: "badge-repeat" }, ` ×${repeat}`)] : []));
     setClass(b, `badge ${kind}`);
     this.showWaiting();
     // (a collision or a rule broken interrupts a screen reader; other notices wait their turn)
@@ -1350,7 +1378,7 @@ export class Hud {
           "li",
           { class: `notice-entry ${entry.kind}`.trim() },
           h("time", {}, formatStamp(entry.t)),
-          h("span", {}, entry.text),
+          h("span", {}, sentenceCase(entry.text)),
           ...(entry.count > 1 ? [h("b", {}, `×${entry.count}`)] : []),
         ),
       ),
@@ -1369,6 +1397,13 @@ export class Hud {
   }
 }
 
+// Where a speed sits on the dial, in half percent: 0 to 100 km/h, whichever unit the figure reads in.
+const DIAL_FULL_MPS = 100 / 3.6;
+export function dialShare(mps) {
+  if (!Number.isFinite(mps) || mps <= 0) return 0;
+  return Math.round(Math.min(1, mps / DIAL_FULL_MPS) * 200) / 2;
+}
+
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const SPEED_VERBS = {
   target: "Target",
@@ -1378,6 +1413,16 @@ const SPEED_VERBS = {
   limit: "Limit",
   cautious: "Cautious",
 };
+// The chosen manoeuvre as what the pilot is doing now: "Slowing to 20 km/h", not "Slow to 20 km/h".
+const DOING = { "Speed up to": "Speeding up to", "Slow to": "Slowing to", Hold: "Holding" };
+export function headline(c) {
+  return describe(c)
+    .replace(
+      /^(Target|Speed up to|Slow to|Hold|Limit|Cautious|Drive) (?=\d)/,
+      (_, verb) => `${DOING[verb] || "Driving at"} `,
+    )
+    .replace(/ · ([\d.]+ m) (left|right)$/, ", $1 to the $2");
+}
 // Candidate labels are written for the model in m/s; describe them for people in km/h.
 export function describe(c) {
   const law = c.law || {};

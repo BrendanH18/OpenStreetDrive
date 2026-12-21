@@ -29,7 +29,7 @@ shown, keeping the executed candidate visible when it has a probability. Rules p
 are deterministic choices, not model confidence. A green label (`jev`, `decision:<name>` or
 `llm:<name>`) identifies a model response; an amber fallback label identifies a Rules substitute. Local resolution and failed
 model vectors do not invent probabilities or claim that only one option passed safety checks.
-Turning autopilot off clears the current decision's latency and token fields; cost and p50
+Turning autopilot off clears the current decision's latency and token fields; cost and the median
 remain cumulative/session statistics.
 
 **Settings** is a tabbed sheet: World (weather, time, quality, clock, traffic, seed), Garage, Controls

@@ -141,6 +141,21 @@ export function routeAhead(pts, cum, s) {
   return ahead;
 }
 
+// The full map takes the shape of the neighbourhood, within a box, instead of a square with empty bands.
+export function overviewSize([x0, y0, x1, y1], [width, height] = [640, 560]) {
+  const dx = x1 - x0,
+    dy = y1 - y0;
+  if (!(dx > 0 && dy > 0)) return [height, height];
+  const scale = Math.min(width / dx, height / dy);
+  // (a very long or tall one keeps enough of the box to aim at)
+  return [Math.max(320, Math.round(dx * scale)), Math.max(280, Math.round(dy * scale))];
+}
+
+// A button's words sit beside its icon, in a span; a plain button holds them itself.
+const name = (button, text) => {
+  (button.querySelector("span") ?? button).textContent = text;
+};
+
 // The backing store follows the display's pixel ratio (capped), so the map stays sharp on HiDPI screens
 // while every coordinate stays in CSS pixels.
 export function minimapPixelRatio(ratio = globalThis.devicePixelRatio) {
@@ -316,7 +331,7 @@ export class Minimap {
     if (panel) panel.dataset.mapHidden = String(collapsed);
     if (this.collapseButton) {
       this.collapseButton.setAttribute("aria-expanded", String(!collapsed));
-      this.collapseButton.textContent = collapsed ? "Show map" : "Hide";
+      name(this.collapseButton, collapsed ? "Show map" : "Hide");
       this.collapseButton.setAttribute("aria-label", collapsed ? "Show the driving map" : "Hide the driving map");
     }
     this.lastDrawAt = -Infinity;
@@ -377,7 +392,7 @@ export class Minimap {
     this.expanded = expanded;
     this.modeButton.closest("[data-map-view]").dataset.mapView = expanded ? "overview" : "follow";
     this.modeButton.setAttribute("aria-expanded", String(expanded));
-    this.modeButton.textContent = expanded ? "Follow car" : "Full map";
+    name(this.modeButton, expanded ? "Follow car" : "Full map");
     this.canvas.setAttribute(
       "aria-label",
       expanded ? "Destination map, north up" : this.northUp ? "Route minimap, north up" : "Route minimap, heading up",
@@ -386,7 +401,8 @@ export class Minimap {
       this.describe(null);
       this.canvas.style.cursor = "";
     }
-    this.logical = expanded ? [480, 480] : [...this.compactSize];
+    this.logical = expanded ? overviewSize(this.frame) : [...this.compactSize];
+    this.canvas.style.setProperty("--overview-ratio", String(this.logical[0] / this.logical[1]));
     this.syncSize();
     this.canvas.focus({ preventScroll: true });
     this.onModeChange?.(expanded);

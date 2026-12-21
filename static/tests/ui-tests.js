@@ -1301,7 +1301,7 @@ function checkHudRegions(root, hud, check) {
   );
   check(
     "The speeding warning says how far over the limit",
-    hud.el.speedWarning.textContent === "Slow down · 22 over" && hud.el.routeProgress.hidden,
+    hud.el.speedWarning.textContent === "22 over the limit" && hud.el.routeProgress.hidden,
   );
   hud.badge("Collision", "alert");
   const assertive = hud.el.badge.getAttribute("aria-live") === "assertive";

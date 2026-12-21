@@ -390,7 +390,7 @@ K2_CHECKS = """async () => {
   app.advance(0.05);
   pads = [wheel];
   app.advance(0.05);
-  check('A wheel is announced as a wheel', $('badge').textContent.includes('STEERING WHEEL CONNECTED'), $('badge').textContent);
+  check('A wheel is announced as a wheel', $('badge').textContent.includes('Steering wheel connected'), $('badge').textContent);
   check('The gamepad source leaves the wheel alone', app.assists.gamepad.pad === null);
   wheel.axes[0] = 0.2;
   app.advance(0.05);
