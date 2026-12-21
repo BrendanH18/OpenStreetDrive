@@ -191,7 +191,7 @@ Reported as "weird artifacting, particularly for clouds and trees". Causes and f
 - **Distant trees thinning, sparkling and darkening.** The leaf texture's mip chain averaged alpha
   below the cutoff (for a leaf-like test texture, the share of texels passing it fell from 0.20 at
   full size to 0.06 at 8×8 and to zero below) and averaged black from transparent texels into the
-  leaf colour. `cutoutTexture` builds the chain by hand: alpha-weighted colour pushed into
+  leaf colour. `cutoutLevels` (`paint/cutout.js`) builds the chain by hand: alpha-weighted colour pushed into
   transparent texels, and each level's alpha rescaled to approximate full-size coverage. The real
   leaf texture holds 0.34–0.36 from 256² down to 16²; smaller levels have too few texels to match it
   (0.39 at 8², 0.31 at 4², 0.25 at 2², none at 1²), which only matters for cards about two pixels wide. Distant crowns use fewer, larger cards set slightly deeper,

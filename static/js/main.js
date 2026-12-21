@@ -315,8 +315,11 @@ export async function boot() {
   view.addScenery(yards);
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
+  view.addScenery(buildings.userData.roofSnow);
   await pause();
-  const trees = buildTrees(map);
+  // (bare trees or leafy ones first: the other season's are made if the weather changes)
+  const winter = (challenge?.weather ?? replay?.weather ?? params.get("weather")) === "snow";
+  const trees = buildTrees(map, { winter });
   view.addScenery(trees);
   await pause();
   view.addScenery(buildTreeGround(map));

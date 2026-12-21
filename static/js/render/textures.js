@@ -5,14 +5,12 @@
 import * as THREE from "three";
 import { clamp255, hash, normalMapData, paintPixels, tileNoise } from "../paint/noise.js";
 import { FACADE_STYLES, facadeDetailAtlas, grassPixels, lawnBladeData } from "../paint/pictures.js";
-import { LEAF_CUTOFF, cutoutLevels } from "../paint/cutout.js";
 import {
   asphaltPixels,
   asphaltSurfaceData,
   barkPixels,
   concretePixels,
   concreteSurfaceData,
-  coniferLevels,
   crackSealMask,
   curbPixels,
   curbSurfaceData,
@@ -24,16 +22,15 @@ import {
   shingleSurfaceData,
   waterNormalData,
 } from "../paint/surfaces.js";
+import { treeAtlasLevels } from "../paint/tree-atlas.js";
 import { painted, paintedLater } from "./paint-ahead.js";
 export { normalMapData } from "../paint/noise.js";
 export { COURSES, DETAIL_TILE, FACADE_STYLES, LAWN_TILE, facadeDetailData, lawnBladeData } from "../paint/pictures.js";
 export { LEAF_CUTOFF } from "../paint/cutout.js";
 export {
-  CONIFER_FRINGE,
   CRACK_TILE,
   CURB_TILE,
   WATER_TILE,
-  coniferNeedleData,
   crackSealMask,
   packedSurfaceData,
   waterRippleHeight,
@@ -471,63 +468,8 @@ function facadeDetailTexture(kind) {
   });
 }
 
-// A cluster of leaves on a transparent card: pale, so the per-tree tint sets the hue, with lighter
-// tops, darker undersides, and a midrib on each leaf.
-export const leafTexture = () =>
-  once("leaf", () => {
-    const size = 256,
-      c = canvas(size),
-      ctx = c.getContext("2d", { willReadFrequently: true });
-    let seed = 11;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    for (let i = 0; i < 70; i++) {
-      const a = rnd() * Math.PI * 2,
-        d = rnd() ** 0.6 * size * 0.4;
-      const x = size / 2 + Math.cos(a) * d,
-        y = size / 2 + Math.sin(a) * d;
-      const len = size * (0.07 + rnd() * 0.05),
-        w = len * (0.42 + rnd() * 0.15);
-      const rot = rnd() * Math.PI * 2;
-      const shade = 150 + rnd() * 105;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rot);
-      ctx.beginPath();
-      ctx.moveTo(-len, 0);
-      ctx.quadraticCurveTo(0, -w * 1.2, len, 0);
-      ctx.quadraticCurveTo(0, w * 1.2, -len, 0);
-      ctx.fillStyle = `rgb(${(shade * 0.86) | 0},${shade | 0},${(shade * 0.72) | 0})`;
-      ctx.fill();
-      ctx.strokeStyle = `rgba(40,50,30,${0.25 + rnd() * 0.2})`;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(-len * 0.9, 0);
-      ctx.lineTo(len * 0.9, 0);
-      ctx.stroke();
-      ctx.restore();
-    }
-    // a few twigs holding the cluster together, short enough not to read as straight scratches
-    // across the crown where cards overlap
-    ctx.strokeStyle = "rgba(70,55,40,0.9)";
-    ctx.lineWidth = 2.5;
-    for (let i = 0; i < 4; i++) {
-      const a = rnd() * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(size / 2, size / 2);
-      ctx.lineTo(size / 2 + Math.cos(a) * size * 0.16, size / 2 + Math.sin(a) * size * 0.16);
-      ctx.stroke();
-    }
-    return cutoutTexture(ctx.getImageData(0, 0, size, size), LEAF_CUTOFF);
-  });
-
-// An alpha-tested texture with its own mip chain (paint/cutout.js cutoutLevels), from `image`'s pixels.
-export function cutoutTexture(image, cutoff) {
-  return levelsTexture(cutoutLevels(image, cutoff));
-}
-// The texture of a mip chain made by hand: [{ data, width, height }] from the full size down.
+// The texture of a mip chain made by hand (paint/cutout.js cutoutLevels): [{ data, width, height }] from the full
+// size down.
 export function levelsTexture(levels) {
   const t = new THREE.DataTexture(levels[0].data, levels[0].width, levels[0].height);
   t.mipmaps = levels;
@@ -540,13 +482,8 @@ export function levelsTexture(levels) {
   return t;
 }
 
-// A conifer tier's needles (paint/surfaces.js coniferNeedleData), wrapped around the tier.
-export const coniferTexture = () =>
-  once("conifer", () => {
-    const t = levelsTexture(painted("conifer", coniferLevels));
-    t.wrapS = THREE.RepeatWrapping;
-    return t;
-  });
+// The trees' leaves, twigs and boughs (paint/tree-atlas.js).
+export const treeTexture = () => once("treeAtlas", () => levelsTexture(painted("treeAtlas", treeAtlasLevels)));
 
 // Bark: furrows running up the trunk (paint/surfaces.js).
 export const barkTexture = () => once("bark", () => toTexture(putPixels(256, painted("bark", barkPixels))));

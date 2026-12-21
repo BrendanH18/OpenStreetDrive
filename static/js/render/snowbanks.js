@@ -5,6 +5,7 @@
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { batchStaticMeshes, multiDrawAvailable } from "./batching.js";
+import { snowable } from "./weather.js";
 
 // Drawn after the ground's markings (render/scene.js LAYER.marking), like a speed hump: the banks rise
 // above the ground and write depth, so cars hide them.
@@ -92,6 +93,55 @@ function cellGeometry(source, spans) {
   return geometry;
 }
 
+// Close up a bank is old snow the plough threw: lumpy and grainy, the road's grit in it in patches rather than as
+// an even stain, and lit by the street lamps like the ground beside it.
+const SEEN_M = [18, 55]; // the grain fades between these
+function bankMaterial() {
+  const material = snowable(
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, side: THREE.DoubleSide }),
+    "bank",
+  );
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <normalmap_pars_fragment>",
+        `#include <normalmap_pars_fragment>
+        // (the lumps' height in metres at a point of the ground)
+        float bankLumps( vec2 p ) { return 0.05 * snowNoise( p * 4.3 ) + 0.018 * snowNoise( p * 15.0 + 5.0 ); }`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        vec3 bankAt = ( ( vec4( - vViewPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;
+        float bankNear = 1.0 - smoothstep( ${SEEN_M.map((m) => m.toFixed(1)).join(", ")}, vViewPosition.z );
+        #ifdef USE_COLOR
+        {
+          float stain = clamp( ( ${CLEAN[0]} - vColor.r ) / ${(CLEAN[0] - GRIT[0]).toFixed(3)}, 0.0, 1.0 );
+          vec2 grain = bankAt.xz + bankAt.y * vec2( 0.7, -0.6 );
+          float patches = 0.6 * snowNoise( grain * 6.0 ) + 0.4 * snowNoise( grain * 31.0 );
+          float grit = smoothstep( 0.25, 0.85, stain * 1.5 + ( patches - 0.5 ) * 1.1 * step( 0.01, stain ) );
+          vec3 old = mix( vec3( ${CLEAN.join(", ")} ), vec3( ${GRIT.join(", ")} ), grit );
+          diffuseColor.rgb = mix( diffuseColor.rgb, old * ( 0.95 + 0.1 * patches ), bankNear );
+        }
+        #endif`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        if ( bankNear > 0.0 ) {
+          float lump = bankLumps( bankAt.xz );
+          vec2 fall = vec2( bankLumps( bankAt.xz + vec2( 0.03, 0.0 ) ), bankLumps( bankAt.xz + vec2( 0.0, 0.03 ) ) ) - lump;
+          normal = normalize( normal - ( viewMatrix * vec4( fall.x, 0.0, fall.y, 0.0 ) ).xyz * ( bankNear * 26.0 ) );
+        }`,
+      );
+  };
+  material.customProgramCacheKey = () => `snowbank-${prevKey}`;
+  return material;
+}
+
 export function buildSnowbanks(world, cellSize = multiDrawAvailable() ? BATCH_CELL_M : FALLBACK_CELL_M) {
   const group = new THREE.Group();
   group.name = "snowbanks";
@@ -154,12 +204,7 @@ export function buildSnowbanks(world, cellSize = multiDrawAvailable() ? BATCH_CE
   g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.93,
-    metalness: 0,
-    side: THREE.DoubleSide,
-  });
+  const material = bankMaterial();
   for (const spans of cells.values()) {
     const mesh = new THREE.Mesh(cells.size === 1 ? g : cellGeometry(g, spans), material);
     mesh.name = "Snowbank cell";

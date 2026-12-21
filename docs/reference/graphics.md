@@ -332,7 +332,7 @@ when it sees only the gaps between buildings.
 path, but Low's cheaper shapes stay beyond 40 m at any scale. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
 lists the controller count (`chunks`) and logical instances per level (`levels`). The
 four slots hold full detail, flat spokes, simplified shells and silhouettes. A tree
-uses only the first and last slots. Each object counts once before camera culling.
+uses the first, the second and the last. Each object counts once before camera culling.
 Cars that have pulled out count nowhere in this report.
 
 Where the browser offers `WEBGL_multi_draw` (Chromium does), trees, parked cars, moving traffic,
@@ -477,6 +477,37 @@ fewer pixels and effects than the earlier version. Those measurements do not est
 frame-rate guarantee or an equal-quality speedup. See [rendering measurements, tradeoffs and
 profiling instructions](../render-performance.md).
 
+### Street trees
+
+`static/js/render/tree-shapes.js` holds one entry per species in `SPECIES`: maple, elm, ash, cherry, birch, spruce
+and pine. Each has its own silhouette (clumps of leaves on limbs), leaf picture, bark and share of turned leaves.
+`speciesOf` picks one by a hash of the tree's key, so a tree is the same on every load. The simulation reads only the
+mapped position and trunk, and nothing here changes them.
+
+- **Leaves** are cards in tiers, lit by where they hang in the crown and brighter with the sun behind them. The pictures come from
+  `paint/tree-atlas.js`, painted in the startup worker. The wind sways them in the vertex shader, and the shadow with them.
+- **Distance.** A tree has three levels, with switches at 46–52 m and 180–200 m. Before a switch the vertex shader
+  shrinks the cards the next level leaves out and grows the ones it keeps to their next size, so nothing pops.
+  `scripts/test_winter_scenery.mjs` checks that each level ends as the next one begins.
+- **Winter.** `treeLevels(…, winter)` gives the same tree with bare twigs and snow along them. Conifers keep their needles
+  under snow. Without multi-draw, each species has one shape instead of two, a 180 m chunk changes level together, and far
+  broadleaf trees share one shape.
+
+### Winter
+
+Snow weather changes shapes as well as colours:
+
+- **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint.
+- **An object's `userData.onWeather(name)`** runs before the materials change. The trees swap leaves for bare twigs there and the
+  roofs grow their snow (`roof-snow.js`: lips along the eaves and rakes, slabs on porch roofs and chimneys). Each season's
+  shapes are made the first time it comes, then kept. `userData.snowOnly` and `userData.noSnow` only show and hide.
+- **Yard pieces carry both seasons in one shape.** The `soft` attribute says which vertices are summer's flowers (`SUMMER`),
+  a cap of snow (`SNOW`) or a dry stem that shows above it (`STEMS`); 0 to 1 is how far the snow presses a plant down.
+
+A change of weather must look like a fresh load in that weather, both ways: `scripts/test_winter_scenery.mjs`
+compares the two, with and without multi-draw. The banks at the curb stay after a drive's snow stops, because the
+simulation keeps them.
+
 ## Parks, water, street furniture and the street's wear
 
 The parks layer beside each map pack (`map.parks`) is drawn in 3D (`static/js/render/parks.js`),
@@ -567,6 +598,9 @@ porch path meets the sidewalk. A lot needs open ground beside a shop or a larger
 an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
 Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
 grass, as at a driveway (`roads.js` takes the plan's `entrances`).
+
+**Beds.** Most street trees stand in plain grass (`VERGE_SHARE` in `yard-plan.js`: two in five of the beds a city's style asks for
+are laid). A house has a group or two of shrubs and flowers at its foundation, in a few colours, with lawn between them.
 
 **Side and back yards.** Beside and behind each house, the lot lines get a board fence, chain-link
 or a cedar hedge, with a gate or a lower fence a little behind the front of the house. The back of

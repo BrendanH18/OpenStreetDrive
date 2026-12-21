@@ -50,6 +50,7 @@ import {
   reservedSites,
   fringeObstacles,
 } from "./street-fronts.js";
+import { RoofSnow } from "./roof-snow.js";
 import { groundLayer, LAYER } from "./scene.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, facadeLit, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
@@ -582,8 +583,12 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
     roughness: 0.88,
     metalness: 0,
   });
+  // (its snow lies along the window sills: weather.js sets how much)
+  mat.userData.surface = "ledge";
+  mat.userData.snow = { value: 0 };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, nightLights);
+    shader.uniforms.uSnow = mat.userData.snow;
     shader.uniforms.tintMask = { value: mask };
     shader.uniforms.detailMap = { value: detailMap };
     shader.uniforms.uNight = lighting.night;
@@ -626,7 +631,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         uniform sampler2D detailMap;
         uniform float uNight;
         uniform float uTime;
-        uniform float uWet, uLate, uClosed;
+        uniform float uWet, uLate, uClosed, uSnow;
         uniform vec3 uSunDir;
         uniform vec3 uTrim[ ${TRIMS} ];
         varying float vFacade;
@@ -891,6 +896,14 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
           concrete *= footFine.b * 2.0 * ( 0.82 + 0.18 * smoothstep( 0.0, 0.12, wallZ ) ) * ( 1.0 - 0.3 * smoothstep( footTop - 0.03, footTop, wallZ ) );
           diffuseColor.rgb = concrete * ( 1.0 - 0.25 * uWet );
           facadeMask = vec4( 0.0 );
+        }
+        // snow along the sill of each window
+        if ( uSnow > 0.0 && hasWindow && onFoot < 0.5 && relief.y > 0.0 ) {
+          float foot = win.y - FACADE_SILL[ facadeStyle ].z, out1 = FACADE_SILL[ facadeStyle ].x;
+          float drift = 0.065 + 0.018 * sin( tileM.x * 7.0 + wallPlane * 3.0 ) + 0.01 * sin( tileM.x * 23.0 + wallPlane );
+          float lying = facadeCover( tileM, 0.5 * max( vec2( uPerPx, zPerPx ), vec2( 1e-4 ) ), vec4( win.x - out1, foot - 0.02, win.z + out1, foot + drift ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.9, 0.925, 0.96 ), lying * uSnow );
+          facadeMask *= 1.0 - lying * uSnow;
         }`,
       )
       .replace(
@@ -947,6 +960,7 @@ function roofMoss(material) {
         "#include <common>",
         `#include <common>
         varying vec3 vRoofW;
+        #define SNOW_TRACK (gl_FrontFacing ? 1.0 : 0.0) // (none under the overhang)
         float mossHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
         float mossNoise( vec2 p ) {
           vec2 i = floor( p ), f = fract( p );
@@ -1097,6 +1111,7 @@ class Chunk {
     this.glow.uvScale = 0; // white corner of the shop atlas for all unlettered lights
     this.solar = new IndexedGeoBuilder();
     this.beacon = solid();
+    this.snow = []; // what carries a depth of snow in winter (roof-snow.js)
   }
 }
 
@@ -1190,6 +1205,7 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, d
       cy = r.cy + r.uy * a + r.ux * c;
     chunk.detail.box(cx, cy, r.ux, r.uy, 0.41, 0.36, roofTop + 0.7, roofTop + 0.78, CAP_STONE);
     chunk.detail.box(cx, cy, r.ux, r.uy, 0.1, 0.1, roofTop + 0.78, roofTop + 1.02, FLUE);
+    chunk.snow.push({ key, slab: { cx, cy, ux: r.ux, uy: r.uy, hl: 0.41, hw: 0.36, z: roofTop + 0.78 }, deep: 0.1 });
     chimneys?.push([cx, cy, roofTop + 1.02]);
   }
   if (chunk && hash01(key, 150) < ANTENNA_SHARE) {
@@ -1225,6 +1241,7 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, d
     const front = part === "door" ? doors.find((d) => d.box === box) : null;
     const drawn = front?.on ? front : null;
     if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
+    if (part === "porch_roof") chunk.snow.push({ key, slab: { cx, cy, ux, uy, hl, hw, z: z1 } });
     if (part === "door" && chunk.glow) {
       // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
       const tx = -uy,
@@ -1821,6 +1838,7 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, ki
     if (chunk.solar) solarPanels(chunk.solar, r, zE, top, key, P);
   }
   roofTrim(chunk.detail, r, section, top, trim.trim, roofCol);
+  chunk.snow.push({ key, r, hip, top, zE, eave: EAVE, gutter: GUTTER.out + 0.03 });
   eaves(chunk.detail, r, zE, hip, key, trim.trim, trim.gutter, trim.front);
   return top;
 }
@@ -2561,7 +2579,12 @@ export function* buildingSteps(
     beacon: () => beaconMaterial(),
     hedge: () =>
       facadeLit(
-        snowable(new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
+        // (clipped tops hold the snow as the ground does)
+        snowable(
+          new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }),
+          "leaf",
+          1.65,
+        ),
       ),
   };
   const mats = {};
@@ -2600,6 +2623,8 @@ export function* buildingSteps(
   group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;
+  // (its own scenery, so that every mesh in here is a part of a building)
+  group.userData.roofSnow = new RoofSnow([...chunks.values()].flatMap((chunk) => chunk.snow));
   group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps ?? []);
   return group;
 }

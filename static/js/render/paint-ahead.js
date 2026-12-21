@@ -1,6 +1,6 @@
 // Pictures painted ahead. While the page fetches the map and sets up its graphics, a worker (paint-worker.js)
 // paints the pictures that need no map and no canvas (paint/pictures.js PAINTERS: the walls' finish, the roofs,
-// hedges, curbs, roads and sidewalks, the yards' atlas, the trees' bark and needles, the garden grass, the water
+// hedges, curbs, roads and sidewalks, the yards' atlas, the trees' bark and leaves, the garden grass, the water
 // and the lawn's blades), so that arithmetic is off the page's thread when it builds the street. Their pixels are
 // the same to the byte wherever they are worked out: a texture takes the worker's copy if it has come (`painted`)
 // and paints its own otherwise, so the first frame is the same either way. The lawn's blades are wanted before the

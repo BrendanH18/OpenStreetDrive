@@ -706,7 +706,8 @@ function checkPlan(id, key) {
     else if (Math.min(...inBed.map(away)) > 0.8 && ![...around(trunks)].some((trunk) => away(trunk) < 0.8))
       fault("trunk", { kind: "bed", x, y });
   }
-  assert.ok(beds > 300, `${id}: ${beds} beds beside the curb`);
+  // (some street trees have a bed; most stand in plain grass)
+  assert.ok(beds > 150, `${id}: ${beds} beds beside the curb`);
 
   // --- the painted ground ---
   // (a bed or a lot starts right behind the sidewalk, and a lot's entrance meets it)
