@@ -40,7 +40,7 @@ import { buildStreetFurniture, streetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
 import { FrameStats, StartupStats } from "./render/frame-stats.js";
-import { AdaptiveResolution } from "./render/adaptive-resolution.js";
+import { AdaptiveResolution, followsDevice, GOAL_FPS } from "./render/adaptive-resolution.js";
 import { boxNotice } from "./sim/junction-box.js";
 import { ZONE_NAMES, mapClock } from "./sim/speed-zones.js";
 import { frontTo, looked, stoppedAt } from "./sim/crosswalk.js";
@@ -247,8 +247,20 @@ export async function boot() {
   }
   // `?stats=1`: live frame rate, draw calls and triangles (render/frame-stats.js)
   const frameStats = startup ? new FrameStats(view.renderer, { view }) : null;
-  // `?adaptive=1`: the pixel ratio steps down while frames run long (render/adaptive-resolution.js)
-  const adaptive = params.get("adaptive") === "1" ? new AdaptiveResolution(view) : null;
+  // The pixel ratio steps down while frames run long (render/adaptive-resolution.js)
+  const adaptive = new AdaptiveResolution(view, {
+    goalMs: 1000 / GOAL_FPS[coarsePointer?.matches ? "mobile" : "desktop"],
+  });
+  const adaptiveSetting = preference("adaptive-resolution", true);
+  adaptive.setEnabled(
+    followsDevice({
+      link: params.get("adaptive"),
+      setting: adaptiveSetting.read(),
+      timed: !!frameStats,
+      recorded: !!showcase,
+      scripted: navigator.webdriver === true,
+    }),
+  );
   startup?.endPhase("graphics");
   loadingText.textContent = "Building the neighbourhood…";
   const graphicsNotice = h(
@@ -1006,6 +1018,17 @@ export async function boot() {
     motionOverride = cameraMotion.checked ? "on" : "off";
     motionPreference.write(motionOverride);
     applyMotion();
+  });
+  const adaptiveControl = $("#adaptive-resolution");
+  adaptiveControl.checked = adaptive.enabled;
+  adaptiveControl.addEventListener("change", () => {
+    adaptive.setEnabled(adaptiveControl.checked);
+    const saved = adaptiveSetting.write(adaptiveControl.checked);
+    // (the choice replaces the link's, on a reload too)
+    const next = new URL(location.href);
+    if (saved) next.searchParams.delete("adaptive");
+    else next.searchParams.set("adaptive", adaptiveControl.checked ? "1" : "0");
+    if (next.href !== location.href) history.replaceState(history.state, "", next);
   });
   for (const id of ["wipers", "letter-shortcuts", "left-handed-touch"]) {
     const control = $(`#${id}`);
@@ -1824,7 +1847,7 @@ export async function boot() {
     seed: Number(runningWorld.seed),
     traffic: trafficCount,
     driver: autopilot.enabled ? autopilot.brainName : "manual",
-    adaptive: !!adaptive,
+    adaptive: adaptive.enabled,
   });
   if (frameStats) {
     const { driveTiming } = await import("./ui/drive-timing.js");
@@ -1959,7 +1982,8 @@ export async function boot() {
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
-    const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
+    const sinceLast = now - last;
+    const dt = Math.max(0, Math.min(0.25, sinceLast / 1000));
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
@@ -2209,6 +2233,9 @@ export async function boot() {
     weatherView.update(dt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
+      // (before the street is drawn: a new size clears the canvas)
+      adaptive.hold(photo.active || lab.reviewing);
+      if (!first && !manual) adaptive.update(sinceLast);
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
@@ -2224,7 +2251,6 @@ export async function boot() {
         weatherView.name,
         clock.hour,
       );
-      adaptive?.update(dt * 1000);
     }
     cockpit.update(
       view.mode,

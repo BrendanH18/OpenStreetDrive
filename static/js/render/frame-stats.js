@@ -482,7 +482,7 @@ export class FrameStats {
     const timing = [`CPU ${cpu.toFixed(1)} ms`];
     if (gpu !== null) timing.push(`GPU ${gpu.toFixed(1)} ms`);
     if (this.longTasks !== null) timing.push(`${this.longTasks} long tasks`);
-    // (`?adaptive=1` has lowered the resolution: render/adaptive-resolution.js)
+    // (lowered for a slow device: render/adaptive-resolution.js)
     const scale = this.view?.resolutionScale;
     if (scale > 0 && scale < 1) timing.push(`resolution ${Math.round(scale * 100)}%`);
     const lines = [
