@@ -330,6 +330,18 @@ head boards, corner boards, soffit and fascia, and its own wear: more dirt under
 at the foot, and slightly faded paint. Both come from a hash of the building's id
 ([house detail](../validation/house-detail-2026-12-21/README.md)).
 
+A house's front door that stands on its wall is drawn by the same facade shader, not as a box: a casing
+in the trim colour with a head cap and a stone threshold that stand out of the wall, the leaf set 6 cm
+back in its opening, and one of three doors (four raised panels, a glass lite over two panels, or three
+small lites over two tall panels) in one of four door paints from its city (`doors` in
+`city-identity.js`), with a brass knob. Near the camera the panels' bevels, the jambs and the cap's
+shadow are traced like a window's; the door never glows, and after dark a lit porch lamp beside it lights
+the door and the wall around it. A door standing in front of its wall (on a porch) stays a box in the
+same paint. No window of the ground storey comes within reach of a door, its casing or its lamp, or of a
+Montréal paired entrance: the wall leaves out that bay (`aDoor`; `scripts/test_k2_render-world_doors.mjs`
+counts them on all 12 maps), and paired entrances take the bays the house's wall lays from its corners
+([doors](../validation/house-detail-2026-12-21/README.md#doors)).
+
 Behind each window the shader traces a ray into a room one bay wide and one storey deep
 (interior mapping), so windows show walls, floor, ceiling and sometimes drawn curtains with
 parallax at no geometry cost. After dark, rooms light up one by one as night deepens. The pattern

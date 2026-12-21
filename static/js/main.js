@@ -287,7 +287,12 @@ export async function boot() {
   view.addScenery(signs);
   await pause();
   const buildings = await inSlices(
-    buildingSteps(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage, trims: cityStyle?.trims }),
+    buildingSteps(map, {
+      houseColors: cityStyle?.houses,
+      frontage: cityStyle?.frontage,
+      trims: cityStyle?.trims,
+      doors: cityStyle?.doors,
+    }),
   );
   await pause();
   // (before the buildings are batched: it reads the garden walks they drew)

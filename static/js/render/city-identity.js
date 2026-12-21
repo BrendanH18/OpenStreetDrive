@@ -2,8 +2,9 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { glowsAtNight } from "./atmosphere.js";
 
-// Each city's house paint (`houses`) and window and eave trim (`trims`, one of four a house by its id's
-// hash: buildings.js trimIndex): stylised regional cues, not surveyed colours.
+// Each city's house paint (`houses`), window and eave trim (`trims`, one of four a house by its id's
+// hash: buildings.js trimIndex) and front-door paint (`doors`, buildings.js doorIndex): stylised regional
+// cues, not surveyed colours.
 export const CITY_STYLES = {
   kitsilano: {
     city: "Vancouver",
@@ -11,6 +12,7 @@ export const CITY_STYLES = {
     accent: "#6ec7a1",
     houses: [0xc6d3c0, 0xddd2b7, 0xa6bdbe, 0xe5e1d1],
     trims: [0xf4f2ec, 0xece6d6, 0x2f3b36, 0xf4f2ec],
+    doors: [0x2f6b68, 0x9a3a2c, 0x3b4148, 0x8a5a36],
     frontage: "shop-row",
   },
   mount_pleasant: {
@@ -19,6 +21,7 @@ export const CITY_STYLES = {
     accent: "#e0a778",
     houses: [0xcab39e, 0xa9b9ae, 0xd6ccc0, 0xb18f78],
     trims: [0xf4f2ec, 0xe9e0c8, 0x3a3430, 0x2f3b36],
+    doors: [0x8a5a36, 0x35557a, 0xa2432f, 0x4b5d46],
   },
   victoria: {
     city: "Victoria",
@@ -26,6 +29,7 @@ export const CITY_STYLES = {
     accent: "#deb988",
     houses: [0xd9c9a9, 0xb7c1ad, 0xc6a591, 0xe0d8c7],
     trims: [0xf1ebdb, 0x6e2a26, 0x2f4a38, 0xf4f2ec],
+    doors: [0x6e2a26, 0x2f4a38, 0x2d3e57, 0xa77a3a],
     skyline: "dome",
   },
   toronto: {
@@ -33,6 +37,7 @@ export const CITY_STYLES = {
     accent: "#8cadde",
     houses: [0xad8270, 0xc3b1a1, 0xa69384, 0xd9c9b5],
     trims: [0xf4f2ec, 0x2a2a28, 0x4a3a2e, 0xe8e0cc],
+    doors: [0x30302e, 0x6b2a26, 0x8b6038, 0x2f4a38],
     skyline: "needle",
     frontage: "arcade",
   },
@@ -41,6 +46,7 @@ export const CITY_STYLES = {
     accent: "#c29be2",
     houses: [0xb7aea7, 0xb99583, 0xd7cbbd, 0x9b9390],
     trims: [0x2c3c33, 0x232323, 0xf0eee8, 0x6c6f6a],
+    doors: [0x2f4a38, 0x7a2b26, 0x2d3f55, 0x8a6a48],
     skyline: "terraces",
     frontage: "paired",
     stopText: "ARRÊT", // Québec's stop signs
@@ -50,6 +56,7 @@ export const CITY_STYLES = {
     accent: "#dc927d",
     houses: [0xc6b89e, 0xd5cbbb, 0xb6aca3, 0xc9a18a],
     trims: [0xf4f2ec, 0xe6dcc4, 0x5a4636, 0x3a3c3e],
+    doors: [0x8b6038, 0x4f6780, 0x9a3a2c, 0x5a5f60],
     skyline: "towers",
     frontage: "market",
   },
@@ -58,6 +65,7 @@ export const CITY_STYLES = {
     accent: "#8ebbc0",
     houses: [0xb69f86, 0xb1b8a4, 0xd2c4af, 0xc1a089],
     trims: [0xf4f2ec, 0xece4cf, 0x2f4a38, 0x262626],
+    doors: [0x8e2f27, 0x2b2d2e, 0x2f4a38, 0x8b6038],
     skyline: "spire",
   },
   quebec_city: {
@@ -65,6 +73,7 @@ export const CITY_STYLES = {
     accent: "#c4b27f",
     houses: [0xd9cda9, 0xbfc1b3, 0xc8a98c, 0xe1d9c4],
     trims: [0xf4f2ec, 0x8c2b23, 0x2f4a38, 0xece4cf],
+    doors: [0x9a2f26, 0x2f5a40, 0x2f4f78, 0x8b6038],
     skyline: "roofs",
     stopText: "ARRÊT",
   },
@@ -74,6 +83,7 @@ export const CITY_STYLES = {
     accent: "#e3928a",
     houses: [0xc79a8e, 0xd8c79c, 0x9fb3bf, 0xe2dccd],
     trims: [0xf4f2ec, 0xf4f2ec, 0x263445, 0xe9e1cb],
+    doors: [0xb0392c, 0xc99a2e, 0x2f6b68, 0x263445],
     skyline: "citadel",
   },
   winnipeg: {
@@ -81,6 +91,7 @@ export const CITY_STYLES = {
     accent: "#d6c26f",
     houses: [0xa8775f, 0xc8b79a, 0x9a6a58, 0xd7cdb8],
     trims: [0xf4f2ec, 0xe6dcc4, 0x4a3a2e, 0x2a2a28],
+    doors: [0x8b6038, 0x8e2f27, 0x2e3133, 0x3f5d48],
     skyline: "prairie",
     frontage: "masonry",
   },
@@ -89,6 +100,7 @@ export const CITY_STYLES = {
     accent: "#9cc77c",
     houses: [0xb5866c, 0xcfc4ad, 0xa9b19a, 0xd9cfbd],
     trims: [0xf4f2ec, 0xe9e0c8, 0x4a3a2e, 0x3a3c3e],
+    doors: [0x8b6038, 0x35557a, 0x9a3a2c, 0x55595a],
     skyline: "valley",
   },
   saskatoon: {
@@ -96,6 +108,7 @@ export const CITY_STYLES = {
     accent: "#9b93dc",
     houses: [0xc9b79a, 0xb7a08a, 0xd4cfc0, 0xa9b3b8],
     trims: [0xf4f2ec, 0xe6dcc4, 0x5a4636, 0x2f3b36],
+    doors: [0x8b6038, 0x3f6e4e, 0x9a3a2c, 0x4f6780],
     skyline: "bridges",
   },
 };

@@ -366,7 +366,12 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
     y: 1.5,
     ux: 1,
     uy: 0,
+    entrance: { wall, at: 2.5 },
   });
+  // a house wall lays its bays from its corners (buildings.js bayOrigin), and the pair takes one of them
+  const laid = pairedEntrance(solid(), [{ ...wall, origin: 0.4 }], clear, 42, 3, path);
+  assert.equal(laid.entrance.at, 4.9);
+  assert.ok(Math.abs(laid.y - 3.9) < 1e-9);
   const blockedEnd = new B.FootprintIndex([
     [
       [0.08, 2.7],
