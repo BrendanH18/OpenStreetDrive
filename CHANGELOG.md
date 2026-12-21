@@ -20,7 +20,8 @@
 - [Residential streets at night](docs/validation/night-streets-2026-12-21/README.md): street lamps light the house
   fronts, porches, hedges, yard fences and tree trunks along the street. Porch lamps light their porches and front
   walks, lit rooms spill a little light below street-facing windows, and low cloud glows over the city on wet, foggy
-  and snowy nights. Daylight is unchanged, and a night frame adds two draws (one on Low).
+  and snowy nights. Hedges, trunks, walls and parked cars beside your low beams are lit past the edge of the headlamp
+  spots, as the ground beside them is. Daylight is unchanged, and a night frame adds two draws (one on Low).
 - [Natural lawns](docs/validation/natural-lawns-2026-12-21/README.md): grass changes from lot to lot and patch to patch
   without repeating, stays greener along curbs and hedges, wears thin beside the walks and darkens in rain. Sidewalks
   show slab-to-slab tone, stains and wear. Nothing draws more, and Low reads no more than it did.
