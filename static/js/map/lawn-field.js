@@ -203,18 +203,20 @@ export function* lawnRasterSteps(plan) {
     return true;
   };
   const { capsules, boxes, rings, polys, polyEnds, polyChannel } = plan;
+  // (a channel is a number in the plan's typed arrays; `| 0` keeps it one, since the plan reaches the worker as
+  // message data and a key such as "__proto__" must never pick the array a shape writes to)
   for (let c = 0; c < capsules.length; c += 6) {
-    const f = channels[capsules[c]];
+    const f = channels[capsules[c] | 0];
     if (done(capsule(g, f, capsules[c + 1], capsules[c + 2], capsules[c + 3], capsules[c + 4], capsules[c + 5]))) yield;
   }
   for (let c = 0; c < boxes.length; c += 7) {
-    const f = channels[boxes[c]];
+    const f = channels[boxes[c] | 0];
     if (done(box(g, f, boxes[c + 1], boxes[c + 2], boxes[c + 3], boxes[c + 4], boxes[c + 5], boxes[c + 6]))) yield;
   }
   for (let c = 0; c < rings.length; c += 4)
     if (done(ring(g, channels[CHANNEL.curb], rings[c], rings[c + 1], rings[c + 2], rings[c + 3]))) yield;
   for (let p = 0, from = 0; p < polyEnds.length; from = polyEnds[p++])
-    if (done(polygon(g, channels[polyChannel[p]], polys, from, polyEnds[p]))) yield;
+    if (done(polygon(g, channels[polyChannel[p] | 0], polys, from, polyEnds[p]))) yield;
   const owners = plan.lots;
   for (let c = 0; c < owners.length; c += 3)
     if (done(lot(g, nearest, lots, owners[c], owners[c + 1], owners[c + 2]))) yield;
