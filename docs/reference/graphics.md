@@ -115,7 +115,8 @@ further, and the road takes a beam at no less than half its head-on strength so 
 reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
 
-Building walls, their trim and porches, hedges and tree trunks take the nearest of those lamps only:
+Building walls, their trim and porches, hedges, tree trunks and everything in the yards (fences, sheds, play sets)
+take the nearest of those lamps only:
 8 on High, 10 on Ultra and 4 on Low (`FACADE_LAMPS`, through `facadeLit` in `night-lights.js`),
 fading in and out of that set as the camera moves. On an upright face a lamp reaches half as far
 again as on the ground, but it lights nothing above its head, so the house fronts across the street

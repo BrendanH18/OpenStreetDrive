@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { PIECES } from "./yard-plan.js";
 import { LEAF_CUTOFF, cutoutTexture } from "./textures.js";
 import { snowable } from "./weather.js";
+import { facadeLit } from "./night-lights.js";
 
 const CELL = 128,
   ATLAS = 512;
@@ -1269,6 +1270,8 @@ export function* yardMaterialSteps(pixels = null) {
   material.userData.coverageEdges = true;
   const snow = material.userData.snow;
   yardShader(material, snow);
+  // (fences, hedges, sheds and play sets take the nearest street lamps as the house fronts do: night-lights.js)
+  facadeLit(material);
   const depth = new THREE.MeshDepthMaterial({ ...cut, depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (shader) => {
     shader.uniforms.uSnow = snow;
