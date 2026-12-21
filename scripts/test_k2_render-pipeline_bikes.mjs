@@ -259,7 +259,7 @@ const shown = (batch) => {
   const car = { id: "npc_1", x: 30, y: -2, psi: 0, v: 5, ax: 0, steer: 0, spec: CAR, color: 0x8a1c1c };
   const drivers = mountActorViews(
     { scene: early, camera, addScenery: (group) => early.add(group) },
-    { ...world, contraflow: { riders: [] }, highBeams: { enabled: false }, potholes: { enabled: false } },
+    { ...world, contraflow: { riders: [] }, highBeams: false, potholes: { enabled: false } },
     { vehicles: [car, ...fleet.vehicles] },
   );
   const ego = createCarMesh(0x2f7cff, "ego");

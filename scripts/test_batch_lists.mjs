@@ -223,6 +223,10 @@ test("programs are read a few a frame once compiled, each once, and none that is
   programs.push(program("d"));
   primer.update(50);
   assert.deepEqual(read, ["a", "c", "b", "d"], "one made later too");
+  programs.splice(0, 1, programs.pop()); // (as Three releases one)
+  programs.push(program("e"));
+  primer.update(50);
+  assert.deepEqual(read, ["a", "c", "b", "d", "e"], "or one that takes a released one's place");
 });
 
 test("the vendored renderer still has the patches this relies on (vendor/three/README.md)", () => {

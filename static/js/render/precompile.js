@@ -162,12 +162,13 @@ export class ProgramPrimer {
   constructor(renderer) {
     this.renderer = renderer;
     this.done = new WeakSet();
-    this.count = 0; // how many programs there were when the last of them was done
+    this.count = 0; // how many programs there were when all were done, and the newest of them
+    this.newest = null;
   }
 
   update(budgetMs = 2) {
     const programs = this.renderer.info?.programs;
-    if (!programs || programs.length === this.count) return;
+    if (!programs || (programs.length === this.count && programs.at(-1) === this.newest)) return;
     if (!this.renderer.extensions?.has?.("KHR_parallel_shader_compile")) return;
     const until = performance.now() + budgetMs;
     let waiting = false;
@@ -181,7 +182,9 @@ export class ProgramPrimer {
       program.getUniforms();
       this.done.add(program);
     }
-    if (!waiting) this.count = programs.length;
+    if (waiting) return;
+    this.count = programs.length;
+    this.newest = programs.at(-1);
   }
 }
 
