@@ -1,8 +1,8 @@
 // Natural lawns (render/lawn.js): the field baked from the street plan matches the geometry the streets and
-// houses are drawn from, takes the lots' entrances as walk, holds a lot per house, is the same on every bake and
-// draws no random numbers; the lawn shader shades the grass before the snow settles on it, and Low reads three
-// textures where High reads five. Asserts compare numbers only (AGENTS.md: never pass map or scene objects to
-// assert).
+// houses are drawn from, follows the streets out past the map's extent, takes the lots' entrances as walk,
+// holds a lot per house, is the same on every bake and draws no random numbers; the lawn shader fades it out
+// before its edge, shades the grass before the snow settles on it, and Low reads three textures where High
+// reads five. Asserts compare numbers only (AGENTS.md: never pass map or scene objects to assert).
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
@@ -60,17 +60,28 @@ for (;;) {
   stepCount++;
 }
 Math.random = random;
+const [ex0, ey0, ex1, ey1] = kits.extent;
+const fx1 = field.x0 + field.width * field.cell,
+  fy1 = field.y0 + field.height * field.cell;
 console.log(
-  `Kitsilano lawn field: ${field.width} x ${field.height} texels of ${field.cell.toFixed(2)} m in ${bakeMs.toFixed(0)} ms, ${stepCount} steps, the longest ${longest.toFixed(1)} ms`,
+  `Kitsilano lawn field: ${field.width} x ${field.height} texels of ${field.cell.toFixed(2)} m, ${Math.round(ex0 - field.x0)} / ${Math.round(ey0 - field.y0)} / ${Math.round(fx1 - ex1)} / ${Math.round(fy1 - ey1)} m past the extent, in ${bakeMs.toFixed(0)} ms, ${stepCount} steps, the longest ${longest.toFixed(1)} ms`,
 );
 assert.ok(stepCount > 100, `the bake yields ${stepCount} times`);
 assert.ok(longest < 150, `the longest step takes ${longest.toFixed(1)} ms`);
 assert.equal(Buffer.compare(Buffer.from(field.data), Buffer.from(again.data)), 0, "every bake gives the same field");
-assert.ok(field.width <= L.LAWN_MAX_TEXELS + 2 && field.height <= L.LAWN_MAX_TEXELS + 2, "the field stays small");
+assert.ok(field.width * field.height <= (L.LAWN_MAX_TEXELS + 3) ** 2, "the field stays small");
 assert.ok(field.cell >= L.LAWN_CELL_M, "at least LAWN_CELL_M a texel");
-const [ex0, ey0, ex1, ey1] = kits.extent;
-assert.ok(field.x0 < ex0 && field.y0 < ey0, "the field covers the map");
-assert.ok(field.x0 + field.width * field.cell > ex1 && field.y0 + field.height * field.cell > ey1);
+// (it covers the map and a fade's width around it, so the shader's fade never reaches the map; it follows the
+// streets out past the extent, which they do on every side here, but no further than LAWN_MARGIN_M)
+const past = [ex0 - field.x0, ey0 - field.y0, fx1 - ex1, fy1 - ey1].map((d) => d - field.cell);
+assert.ok(
+  past.every((d) => d >= L.LAWN_FADE_M - 1e-6),
+  "the field covers the map and a fade's width around it",
+);
+assert.ok(
+  past.every((d) => d > 100 && d <= L.LAWN_MARGIN_M + field.cell),
+  `the field follows the streets out: ${past}`,
+);
 assert.ok(bakeMs < 1500, `the bake takes ${bakeMs.toFixed(0)} ms`);
 
 // The border is neutral, so the ground past the map edge (clamped to it) is plain lawn with no lot.
@@ -96,7 +107,8 @@ let checked = 0,
   close = 0,
   worst = 0;
 let overAsphalt = 0,
-  middles = 0;
+  middles = 0,
+  checkedBeyond = 0;
 const edgeErrors = [];
 for (const { edge: e } of streets) {
   const [blvd, side] = streetOf(e);
@@ -109,10 +121,11 @@ for (const { edge: e } of streets) {
       h = headingAt(e.pts, e.cum, s);
     const nx = Math.sin(h),
       ny = -Math.cos(h);
-    // (straight here: the heading 3 m either side within 2 degrees, and inside the map: streets run on past
-    // its extent, where the field is neutral)
+    // (straight here: the heading 3 m either side within 2 degrees, and inside the field, clear of its edge,
+    // which streets beyond the margin run on past)
     if (Math.abs(headingAt(e.pts, e.cum, s - 3) - headingAt(e.pts, e.cum, s + 3)) > 0.035) continue;
-    if (x < ex0 + 20 || x > ex1 - 20 || y < ey0 + 20 || y > ey1 - 20) continue;
+    if (x < field.x0 + 25 || x > fx1 - 25 || y < field.y0 + 25 || y > fy1 - 25) continue;
+    const beyond = x < ex0 || x > ex1 || y < ey0 || y > ey1;
     const middle = (e.asphalt[0] + e.asphalt[1]) / 2;
     middles++;
     overAsphalt += sample(x + nx * middle, y + ny * middle).curb < 0 ? 1 : 0;
@@ -123,6 +136,7 @@ for (const { edge: e } of streets) {
       // (only where nothing nearer, a driveway, landing, junction or building, sets the distances)
       if (p.wall < blvd || Math.abs(p.walk - blvd / 2) > 0.6 || Math.abs(p.curb - blvd / 2) > 0.6) continue;
       checked++;
+      if (beyond) checkedBeyond++;
       const error = Math.max(Math.abs(p.curb - blvd / 2), Math.abs(p.walk - blvd / 2));
       worst = Math.max(worst, error);
       if (error < 0.1) close++;
@@ -136,11 +150,14 @@ for (const { edge: e } of streets) {
 }
 edgeErrors.sort((a, b) => a - b);
 const quantile = (q) => edgeErrors[Math.floor(q * (edgeErrors.length - 1))];
-console.log(`boulevard centres: ${close} of ${checked} within 10 cm (worst ${worst.toFixed(2)} m)`);
+console.log(
+  `boulevard centres: ${close} of ${checked} within 10 cm (worst ${worst.toFixed(2)} m), ${checkedBeyond} past the extent`,
+);
 console.log(
   `0.2 m from a walk: error ${quantile(0.1).toFixed(2)} / ${quantile(0.5).toFixed(2)} / ${quantile(0.9).toFixed(2)} m (10th, 50th, 90th percentile of ${edgeErrors.length})`,
 );
 assert.ok(checked > 300, `boulevard centres checked: ${checked}`);
+assert.ok(checkedBeyond > 30, `boulevards past the extent have their walks and curbs: ${checkedBeyond}`);
 assert.ok(close / checked > 0.97, `boulevard distances rebuilt: ${close} of ${checked}`);
 assert.ok(
   overAsphalt / middles > 0.95,
@@ -210,11 +227,13 @@ for (let k = 0; k < field.data.length; k++)
   }
 assert.ok(changed > 0 && elsewhere === 0, "an entrance moves the walk channel only");
 
-// Saskatoon, the largest map, keeps within the texel cap: no more than 4 MiB with its mip chain.
+// Saskatoon, the largest map, keeps within the texel cap: no more than 2.6 MiB with its mip chain.
 const saskatoon = atOnce(L.lawnFieldSteps(loadMap(SASKATOON)));
 const mib = (saskatoon.width * saskatoon.height * 4 * 4) / 3 / 2 ** 20;
-console.log(`Saskatoon lawn field: ${saskatoon.width} x ${saskatoon.height} (${mib.toFixed(2)} MiB with mips)`);
-assert.ok(mib < 3, `the largest field takes ${mib.toFixed(2)} MiB`);
+console.log(
+  `Saskatoon lawn field: ${saskatoon.width} x ${saskatoon.height} of ${saskatoon.cell.toFixed(2)} m (${mib.toFixed(2)} MiB with mips)`,
+);
+assert.ok(mib < 2.6, `the largest field takes ${mib.toFixed(2)} MiB`);
 
 // The blades average exactly 1 over the tile, so the far lawn keeps the palette's colour.
 const blades = lawnBladeData(128);
@@ -239,6 +258,13 @@ const lawnAt = frag.indexOf("diffuseColor.rgb *= lawnC"),
 assert.ok(lawnAt > 0 && snowAt > lawnAt, "the lawn is shaded before the snow lies on it");
 assert.ok(frag.indexOf("snowCover )") > snowAt, "the blades' tilt reads the snow cover after it is set");
 assert.ok(frag.indexOf("nightLampCount > 0") > lawnAt, "the street lamps and headlights still light the grass");
+// (the field fades to the bake's neutral texel, plain lawn with no lot, over its last LAWN_FADE_M)
+assert.ok(
+  frag.includes(
+    `mix( vec4( 1.0, 1.0, 1.0, 0.5 ), texture2D( lawnField, lawnUV ), smoothstep( 0.0, ${L.LAWN_FADE_M.toFixed(1)}, min( lawnIn.x, lawnIn.y ) ) )`,
+  ),
+  "the field fades out before its edge",
+);
 
 // Low reads the field, the noise and the blades once each; High adds a second blade and noise sample.
 function fetches(source, detail) {
