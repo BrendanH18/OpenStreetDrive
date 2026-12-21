@@ -46,7 +46,7 @@ test("every garage body is lofted within its model's length, width and height", 
       [, y1] = extent(body, 1),
       [z0, z1] = extent(body, 2);
     assert.ok(x0 > -spec.rearOverhang - 0.25 && x1 < spec.length - spec.rearOverhang + 0.05, `${model.id}: length`);
-    assert.ok(z1 <= spec.width / 2 + 0.2 && z0 >= -spec.width / 2 - 0.2, `${model.id}: width (mirrors included)`);
+    assert.ok(z1 < spec.width / 2 + 0.135 && z0 > -spec.width / 2 - 0.135, `${model.id}: width (mirrors included)`);
     assert.ok(y1 < height + 0.1, `${model.id}: height`);
   }
 });

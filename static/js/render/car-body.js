@@ -236,7 +236,8 @@ function archLiner(radius, z, x, y, depth, side, sides) {
   return mergeGeometries([tube.rotateX(-Math.PI / 2).translate(x, y, z), wall.translate(x, y, z - (side * depth) / 2)]);
 }
 
-const MIRROR = { reach: 0.06, rise: 0.1 };
+// (a mirror reaches at most 13 cm past the body, whose width is the one the simulation uses)
+const MIRROR = { reach: 0.03, rise: 0.1 };
 function mirrors(tub, { paint, trim, chrome }, full) {
   const { d } = tub;
   const x = d.cowl - (d.name === "pickup" ? 0.2 : 0.3),

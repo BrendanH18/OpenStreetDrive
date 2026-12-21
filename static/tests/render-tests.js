@@ -90,16 +90,21 @@ export function runRenderTests() {
       u.body.children.filter((o) => o.isMesh).every((o) => o.geometry.attributes.position.array.every(Number.isFinite)),
     );
     addHeadlights(mesh);
-    const lens = mesh.getObjectByName("headlamp-lenses").geometry;
-    lens.computeBoundingBox();
-    const lampX = (lens.boundingBox.min.x + lens.boundingBox.max.x) / 2;
+    // The lenses follow a nose that curves back, so each beam is matched to the lens nearest to it.
+    const lens = mesh.getObjectByName("headlamp-lenses").geometry.attributes.position;
+    const toLens = (light) => {
+      let nearest = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < lens.count; i++)
+        nearest = Math.min(nearest, light.position.distanceTo(new THREE.Vector3().fromBufferAttribute(lens, i)));
+      return nearest;
+    };
     check(
       `${model.id} headlight beams originate at its lenses`,
-      u.headlights.every(
-        (light) =>
-          Math.abs(light.position.x - lampX) < 0.04 &&
-          Math.abs(light.position.x - (model.spec.length - model.spec.rearOverhang)) < 0.08,
-      ),
+      u.headlights.length === 2 &&
+        u.headlights[0].position.z * u.headlights[1].position.z < 0 &&
+        u.headlights.every(
+          (light) => toLens(light) < 0.12 && model.spec.length - model.spec.rearOverhang - light.position.x < 0.2,
+        ),
     );
     const blob = mesh.children.find((o) => o.isMesh && o.geometry.type === "PlaneGeometry");
     check(
@@ -130,7 +135,7 @@ export function runRenderTests() {
   );
 
   const car = { x: 1020, y: -540, psi: 0.7, color: 0x3377aa, style: 0 };
-  const neighbor = { ...car, x: 1030, style: 1 };
+  const neighbor = { ...car, x: 1030 }; // (the same look, so the two share a chunk)
   const parked = buildParkedCars([car, neighbor]);
   parked.updateMatrixWorld(true);
   const lod = parked.children[0];
@@ -196,8 +201,8 @@ export function runRenderTests() {
   );
   const styles = parkedVariants.children.filter((chunk) => chunk.isLOD);
   check(
-    "all six parked silhouettes retain instancing and cheaper distant detail",
-    styles.length === 6 &&
+    "all eight parked silhouettes retain instancing and cheaper distant detail",
+    styles.length === 8 &&
       styles.every(
         (chunk) =>
           chunk.children.every((level) => level.children.every((o) => o.isInstancedMesh)) &&
