@@ -152,8 +152,10 @@ is where it falls. Low leaves the spill out, as the night workstream does.
 ## Fixed after review
 
 The integration review found nine problems. They are fixed in `8dda562e` (the first eight) and `a581fc81` (the
-ninth). The pictures compare this branch before the fixes (`2aa097fd`) with after them. The startup times compare
-`main` (`ab6baade`), the integration tree before the fixes (`10930cd3`) and after them.
+ninth), and `d1cfbcf3` lets a paired entrance stand across a straight point (under 1). The pictures compare this
+branch before the fixes (`2aa097fd`) with after them. The startup times compare `main` (`ab6baade`), the
+integration tree before the fixes (`10930cd3`) and after them. The startup visits, the profiles and the night
+and shimmer pictures ran on `929023e7`, before `d1cfbcf3`, which changes only Montréal's paired entrances.
 
 **1. Walls split at a straight point.** Many outlines have a point in the middle of a straight wall, often
 where a neighbour's footprint added one. Each piece was its own wall: one could lay its bays from a corner while
