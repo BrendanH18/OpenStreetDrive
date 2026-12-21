@@ -66,6 +66,8 @@ export const LATER_KINDS = [
 // Anything taller than this stays out of the sight lines into side streets, and away from crossings,
 // driveways, signs and signals.
 export const TALL_M = 0.52;
+// How many pieces the last look (sweep) judges between steps: about half a millisecond's worth.
+const SWEEP_STEP = 512;
 const TRUNK_M = 0.9; // from the middle of a trunk to the middle of the first plant
 const TRUNK_OFF_M = 0.5; // a trunk farther than this from the middle of the grass gets no bed
 const VERGE_GAP_M = 0.8;
@@ -643,6 +645,7 @@ export class YardPlanner {
     // (and a fence or hedge behind the houses with the rest of it, where what is left would be a stub)
     const standing = new Map(),
       short = new Set();
+    let judged = 0;
     for (const { panels, min } of this.runs ?? []) {
       let length = 0,
         part = [];
@@ -659,6 +662,7 @@ export class YardPlanner {
           part.push(panel);
           length += 2 * PIECES[panel.kind].hl * panel.sx;
         }
+        if (++judged % SWEEP_STEP === 0) yield;
       }
       end();
     }
@@ -679,7 +683,7 @@ export class YardPlanner {
         const post = postOf(pieces[k].kind);
         if (post && pieces[k + 1]?.kind === post) k++;
       }
-      if (k % 4096 === 4095) yield;
+      if (++judged % SWEEP_STEP === 0) yield;
     }
     this.pieces = kept;
   }
@@ -1646,7 +1650,7 @@ export class YardPlanner {
     yield* this.frontLines();
     // (each house once, from the street it faces)
     const facing = new Map();
-    for (const side of this.sides)
+    for (const side of this.sides) {
       for (const f of side.fronts ?? []) {
         const b = this.shapes[f.b];
         if (b.kind !== "house" || f.near < 0.3 || f.depth > 16) continue;
@@ -1654,6 +1658,8 @@ export class YardPlanner {
         const best = facing.get(f.b);
         if (!best || score > best.score) facing.set(f.b, { side, f, score });
       }
+      yield;
+    }
     const chosen = new Set([...facing.values()].map(({ f }) => f));
     yield;
     for (const side of this.sides) {
@@ -1665,7 +1671,8 @@ export class YardPlanner {
   // The ground before the front line of each side of each street, FRONT_M deep behind it. A gap between two
   // houses takes the deeper of their fronts, and open ground the side's usual setback; each station takes the
   // deepest line of the FRONT_SPREAD either side of it, so that a lot line between a house near the street and
-  // one set far back is behind both.
+  // one set far back is behind both. It runs on round the end of a dead end (frontEnds). A street too short to
+  // measure (under 8 m) takes the least setback there is.
   *frontLines() {
     const { front } = this;
     for (const side of this.sides) {
@@ -1735,7 +1742,43 @@ export class YardPlanner {
         front.polygon([side.at(a, -1), side.at(b, -1), side.at(b, most), side.at(a, most)], 1, FRONT_EDGE_M);
         k = j + 1;
       }
+      this.frontEnds(side, open + FRONT_M, deep[0], deep[n - 1]);
       yield;
+    }
+    for (const { edge: e } of this.roads.streets) {
+      if (e.cum.at(-1) >= 8) continue;
+      const reach = FRONT_OPEN_M + FRONT_M;
+      for (const sign of [1, -1]) {
+        const side = new Side(e, sign);
+        for (let k = 1; k < side.rows.length; k++) {
+          const a = side.rows[k - 1].s,
+            b = side.rows[k].s;
+          front.polygon([side.at(a, -1), side.at(b, -1), side.at(b, reach), side.at(a, reach)], 1, FRONT_EDGE_M);
+        }
+        if (side.rows.length >= 2) this.frontEnds(side, reach, Number.NaN, Number.NaN);
+      }
+    }
+    yield;
+  }
+
+  // Past the end of a dead end (a street that meets no other there) the ground before the front runs on round
+  // it, for the yards a driver looks at down the street: from the middle of the street out to the deeper of its
+  // last line (`first` or `last`, the depth of the ground at that end) and `reach`, the side's setback and
+  // FRONT_M, and straight on past the end as far as `reach`.
+  frontEnds(side, reach, first, last) {
+    const { edge: e, rows, sign, base } = side;
+    const { legs } = this.roads;
+    for (const [node, row, out, deep] of [
+      [e.from, rows[0], -1, first],
+      [e.to, rows.at(-1), 1, last],
+    ]) {
+      if (legs.get(node)?.length !== 1) continue;
+      const { x, y, nx, ny } = row;
+      const ux = -ny * out,
+        uy = nx * out;
+      const wide = base + sign * Math.max(reach, Number.isNaN(deep) ? 0 : deep);
+      const at = (lat, ahead) => [x + nx * lat + ux * ahead, y + ny * lat + uy * ahead];
+      this.front.polygon([at(0, 0), at(wide, 0), at(wide, reach), at(0, reach)], 1, FRONT_EDGE_M);
     }
   }
 
@@ -2545,10 +2588,10 @@ const join = (c) => c.reduce((n, v) => (n << 8) | Math.max(0, Math.min(255, Math
 const shadeHex = (hex, k) => join(parts(hex).map((v) => v * k));
 const mixHex = (a, b, t) => join(parts(a).map((v, i) => v + (parts(b)[i] - v) * t));
 
-// The whole plan in steps (slices.js), the side and back yards included.
+// The whole plan in steps (slices.js), the side and back yards included (`later`: the pieces they add).
 export function* yardPlanSteps(map, options) {
   const planner = new YardPlanner(map, options);
   const plan = yield* planner.steps();
-  yield* planner.laterSteps();
-  return { ...plan, pieces: planner.pieces, ground: planner.ground };
+  const later = yield* planner.laterSteps();
+  return { ...plan, pieces: planner.pieces, ground: planner.ground, later: later.pieces };
 }

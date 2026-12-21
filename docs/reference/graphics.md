@@ -546,7 +546,9 @@ and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a 
 - Anything over 1 m keeps behind the front line of every street it is beside, 0.6 m behind the fronts of the
   houses (`frontLines`), so a corner lot's side yard is a front yard. A gap between two houses takes the deeper
   of their fronts, open ground the street's usual setback, and each metre of street the deepest line within 2 m.
-  Where a tall fence may not stand, a low one takes its place (`LOW_BACK`).
+  Past the end of a dead end the line runs on round it, as deep as that side's setback (`frontEnds`), and a
+  street under 8 m, too short to measure, takes the least setback (6 m). Where a tall fence may not stand, a low
+  one takes its place (`LOW_BACK`).
 - From a driver's eye (1.2 m) nothing may cover the chest of a child (0.7 m) on a sidewalk the simulation treats
   as visible. The planner looks along a sample of those lines and keeps tall pieces and lot cars off them. A new kind of
   piece over 0.52 m must go through the same test (`fit` and `line`).
@@ -559,8 +561,13 @@ and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a 
   heights, the sight lines and where each lot's curb cut is. Run both after changing sidewalks, driveways, signs,
   furniture, buildings, bridges or water.
 - The side and back yards are planned after the street is ready (`laterSteps`). Their shapes are in the batch
-  from the start, so every kind they use must be in `LATER_KINDS`. `scripts/test_yards.mjs` checks that, that
-  their ground is drawn and that lot entrances lower only the curb.
+  from the start, so every kind they use must be in `LATER_KINDS`. The yard plan checks hold every map to that,
+  and `scripts/test_yards.mjs` checks that their ground is drawn and that lot entrances lower only the curb.
+- They are drawn in 4 ms slices between frames, so no step of theirs may be long: a loop over thousands of
+  pieces or quads yields every few hundred or few thousand (`SWEEP_STEP`, `GROUND_STEP`). Once they are done,
+  nothing may keep the planner, which with the front yards' plan holds some 50 to 100 MiB.
+  `scripts/test_back_yard_slices.mjs` fails a step over 8 ms in Node and a planner still held after a forced
+  collection, on Kitsilano and Ottawa, with and without multi-draw.
 - The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
   warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
 
