@@ -2,12 +2,15 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { glowsAtNight } from "./atmosphere.js";
 
+// Each city's house paint (`houses`) and window and eave trim (`trims`, one of four a house by its id's
+// hash: buildings.js trimIndex): stylised regional cues, not surveyed colours.
 export const CITY_STYLES = {
   kitsilano: {
     city: "Vancouver",
     coast: true,
     accent: "#6ec7a1",
     houses: [0xc6d3c0, 0xddd2b7, 0xa6bdbe, 0xe5e1d1],
+    trims: [0xf4f2ec, 0xece6d6, 0x2f3b36, 0xf4f2ec],
     frontage: "shop-row",
   },
   mount_pleasant: {
@@ -15,18 +18,21 @@ export const CITY_STYLES = {
     coast: true,
     accent: "#e0a778",
     houses: [0xcab39e, 0xa9b9ae, 0xd6ccc0, 0xb18f78],
+    trims: [0xf4f2ec, 0xe9e0c8, 0x3a3430, 0x2f3b36],
   },
   victoria: {
     city: "Victoria",
     coast: true,
     accent: "#deb988",
     houses: [0xd9c9a9, 0xb7c1ad, 0xc6a591, 0xe0d8c7],
+    trims: [0xf1ebdb, 0x6e2a26, 0x2f4a38, 0xf4f2ec],
     skyline: "dome",
   },
   toronto: {
     city: "Toronto",
     accent: "#8cadde",
     houses: [0xad8270, 0xc3b1a1, 0xa69384, 0xd9c9b5],
+    trims: [0xf4f2ec, 0x2a2a28, 0x4a3a2e, 0xe8e0cc],
     skyline: "needle",
     frontage: "arcade",
   },
@@ -34,6 +40,7 @@ export const CITY_STYLES = {
     city: "Montréal",
     accent: "#c29be2",
     houses: [0xb7aea7, 0xb99583, 0xd7cbbd, 0x9b9390],
+    trims: [0x2c3c33, 0x232323, 0xf0eee8, 0x6c6f6a],
     skyline: "terraces",
     frontage: "paired",
     stopText: "ARRÊT", // Québec's stop signs
@@ -42,14 +49,22 @@ export const CITY_STYLES = {
     city: "Calgary",
     accent: "#dc927d",
     houses: [0xc6b89e, 0xd5cbbb, 0xb6aca3, 0xc9a18a],
+    trims: [0xf4f2ec, 0xe6dcc4, 0x5a4636, 0x3a3c3e],
     skyline: "towers",
     frontage: "market",
   },
-  ottawa: { city: "Ottawa", accent: "#8ebbc0", houses: [0xb69f86, 0xb1b8a4, 0xd2c4af, 0xc1a089], skyline: "spire" },
+  ottawa: {
+    city: "Ottawa",
+    accent: "#8ebbc0",
+    houses: [0xb69f86, 0xb1b8a4, 0xd2c4af, 0xc1a089],
+    trims: [0xf4f2ec, 0xece4cf, 0x2f4a38, 0x262626],
+    skyline: "spire",
+  },
   quebec_city: {
     city: "Québec City",
     accent: "#c4b27f",
     houses: [0xd9cda9, 0xbfc1b3, 0xc8a98c, 0xe1d9c4],
+    trims: [0xf4f2ec, 0x8c2b23, 0x2f4a38, 0xece4cf],
     skyline: "roofs",
     stopText: "ARRÊT",
   },
@@ -58,12 +73,14 @@ export const CITY_STYLES = {
     coast: true,
     accent: "#e3928a",
     houses: [0xc79a8e, 0xd8c79c, 0x9fb3bf, 0xe2dccd],
+    trims: [0xf4f2ec, 0xf4f2ec, 0x263445, 0xe9e1cb],
     skyline: "citadel",
   },
   winnipeg: {
     city: "Winnipeg",
     accent: "#d6c26f",
     houses: [0xa8775f, 0xc8b79a, 0x9a6a58, 0xd7cdb8],
+    trims: [0xf4f2ec, 0xe6dcc4, 0x4a3a2e, 0x2a2a28],
     skyline: "prairie",
     frontage: "masonry",
   },
@@ -71,12 +88,14 @@ export const CITY_STYLES = {
     city: "Edmonton",
     accent: "#9cc77c",
     houses: [0xb5866c, 0xcfc4ad, 0xa9b19a, 0xd9cfbd],
+    trims: [0xf4f2ec, 0xe9e0c8, 0x4a3a2e, 0x3a3c3e],
     skyline: "valley",
   },
   saskatoon: {
     city: "Saskatoon",
     accent: "#9b93dc",
     houses: [0xc9b79a, 0xb7a08a, 0xd4cfc0, 0xa9b3b8],
+    trims: [0xf4f2ec, 0xe6dcc4, 0x5a4636, 0x2f3b36],
     skyline: "bridges",
   },
 };

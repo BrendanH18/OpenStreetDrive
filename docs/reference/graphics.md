@@ -313,6 +313,23 @@ shows the tile's shop fronts on its ground storey only; every storey above repea
 floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md)). A fine
 1.2 m detail map adds the boards, shakes, brick coursing and mortar in the normals and colour,
 and the facade's own normal map sets glass back in its opening behind raised trim and sills.
+
+Within about 15 to 35 m of the camera (while a pixel covers less than 3.5 to 7.5 cm of wall), the facade
+shader also traces the relief the texture only paints, with no extra geometry: the glass stands back
+11 to 20 cm in its opening, so the jambs, head and stool show their sides as you pass; the sill (and a
+wood house's head board, a brick wall's lintel) stands out of the wall; and a wood house has a corner
+board at each corner of its outline. In sunshine each of them casts its shadow, sunlight reaches into an
+opening only past its head, and on lap siding and shakes the butt of every course shades the course
+below it, at any distance. A house wall lays its window bays from the corners of its outline: between
+two corners as many whole 3 m bays as fit are centred on the wall, so no corner cuts a window in two, and
+a gable end above a wall lays its bays as that wall does. (A jog or a bay narrower than 2 m is no corner,
+and a block's walls run the tile on in world space.) Every building
+stands on a concrete foundation band at grade. Each house takes one of four trim colours from its city
+(`trims` in `city-identity.js`, stylised cues rather than surveyed colours) for its casings, sills,
+head boards, corner boards, soffit and fascia, and its own wear: more dirt under the sills and splash-back
+at the foot, and slightly faded paint. Both come from a hash of the building's id
+([house detail](../validation/house-detail-2026-12-21/README.md)).
+
 Behind each window the shader traces a ray into a room one bay wide and one storey deep
 (interior mapping), so windows show walls, floor, ceiling and sometimes drawn curtains with
 parallax at no geometry cost. After dark, rooms light up one by one as night deepens. The pattern
@@ -327,8 +344,11 @@ are fictional. These details affect the view only.
 
 Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
 have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
-an awning over each ground-floor window. Pitched roofs have a ridge cap. Soffits, fascias with
-gutters and a downspout finish their eaves. A gable end keeps only the windows that fit whole
+an awning over each ground-floor window. Pitched roofs have a ridge cap and, at their gable ends,
+rake boards under the overhang. Soffits and fascias finish their eaves, with a gutter in white,
+aluminium, bronze or black; its downspout comes down at the front corner of a long side, by the front
+door where there is one, bends back to the wall and ends in a kick-out at the foot. Rake boards, ridge
+caps, gutters and downspouts are near detail that Low leaves out of the far chunks. A gable end keeps only the windows that fit whole
 under its slope; the rest of that row is plain wall ([gable windows](../validation/street-follow-ups-2026-12-14/gable-windows/README.md)). Sign faces are retroreflective and shine back in
 their own colours at night; Montréal and Québec City stop signs read ARRÊT. Skyline silhouettes
 outside the map merge into one mesh per material and light their windows at night. Behind

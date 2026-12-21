@@ -708,7 +708,7 @@ const beaconShader = patched(beacon.material).fragmentShader;
 assert.match(beaconShader, /beaconTime/, "the lamps flash");
 assert.match(beaconShader, /beaconNight/, "only after dark");
 // shader patches on walls and roofs
-const wallMesh = buildings.children.find((m) => m.material.customProgramCacheKey() === "facade-atlas-v2-block");
+const wallMesh = buildings.children.find((m) => m.material.customProgramCacheKey() === "facade-atlas-v3-block");
 const wall = patched(wallMesh.material).fragmentShader;
 for (const added of ["sillDirt", "splashBack", "wallWet", "uWet", "bulb < 0.55", "bedtime", "uLate", "uClosed"])
   assert.ok(wall.includes(added), `facade shader has ${added}`);

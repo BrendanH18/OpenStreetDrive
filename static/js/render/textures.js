@@ -591,17 +591,27 @@ const FACADE_LOOKS = {
   curtain: { wall: "#c9d2d8", trim: "#5d666d", mullion: "#4b545b", sill: null, grid: false },
 };
 
-// Paint one style's tile into the atlas canvas at column offset `ox`, and return its tint/glass
-// mask and relief fields.
+// The painted frame round each window's glass (its casing), and on a wood house (siding and shakes)
+// the head board over the casing: the trim the facade shader recolours per house and, near the
+// camera, stands proud of the wall (buildings.js wallMaterial).
+export const casingWidth = (style) => (style === "curtain" ? 0.05 : 0.09);
+export const HEAD_BOARD = 0.06;
+export const headBoard = (style) => (style === "siding" || style === "shakes" ? HEAD_BOARD : 0);
+
+// Paint one style's tile into the atlas canvas at column offset `ox`, and return its tint/glass/shop/
+// trim mask and relief fields. The foot of the wall is left plain: the shader lays each building's
+// own foundation there.
 function facadeTile(kind, style, c, ox) {
   const size = FACADE_PX,
     m = size / FACADE_TILE;
   const look = FACADE_LOOKS[style];
   const Y = (h) => size - h * m; // canvas y of a height (v = 0 is the ground)
-  // mask channels: red where the building's tint applies (wall), green on glass, blue on shop glass
+  // mask channels: red where the building's tint applies (wall), green on glass, blue on shop glass,
+  // alpha on painted trim (casings, sills and head boards, which a house can repaint)
   const tint = new Float32Array(size * size).fill(1),
     glass = new Float32Array(size * size),
     shop = new Float32Array(size * size),
+    trimmed = new Float32Array(size * size),
     relief = new Float32Array(size * size);
   c.save();
   c.translate(ox, 0);
@@ -645,10 +655,22 @@ function facadeTile(kind, style, c, ox) {
       y0 = Y(y + h),
       pw = w * m,
       ph = h * m;
-    const trim = (style === "curtain" ? 0.05 : 0.09) * m;
+    const trim = casingWidth(style) * m;
     c.fillStyle = look.trim;
     c.fillRect(x0 - trim, y0 - trim, pw + 2 * trim, ph + 2 * trim);
     fillRect(relief, size, m, x - trim / m, y - trim / m, w + (2 * trim) / m, h + (2 * trim) / m, 0.02);
+    fillRect(trimmed, size, m, x - trim / m, y - trim / m, w + (2 * trim) / m, h + (2 * trim) / m, 1);
+    const head = headBoard(style);
+    if (head && !store) {
+      // a head board over the casing, a little wider than it
+      const hx = x - trim / m - 0.03,
+        hy = y + h + trim / m,
+        hw = w + (2 * trim) / m + 0.06;
+      c.fillRect(hx * m, Y(hy + head), hw * m, head * m);
+      fillRect(relief, size, m, hx, hy, hw, head, 0.035);
+      fillRect(tint, size, m, hx, hy, hw, head, 0);
+      fillRect(trimmed, size, m, hx, hy, hw, head, 1);
+    }
     if (look.sill && !store) {
       // a sill under the window, and over it a stone lintel on brick
       c.fillStyle = look.sill;
@@ -663,6 +685,7 @@ function facadeTile(kind, style, c, ox) {
         (trim * 1.4) / m,
         0.04,
       );
+      fillRect(trimmed, size, m, x - (trim * 1.6) / m, y - (trim * 2.4) / m, w + (trim * 3.2) / m, (trim * 1.4) / m, 1);
       if (style === "brick") {
         c.fillRect(x0 - trim * 2, y0 - trim * 3, pw + trim * 4, trim * 2);
         fillRect(relief, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0.025);
@@ -697,19 +720,19 @@ function facadeTile(kind, style, c, ox) {
         c.fillRect(x0, y0 + ph * 0.21, pw, 2);
       }
     const pane = 2 / m;
-    fillRect(tint, size, m, x - (trim * 1.6) / m, y - (trim * 2.4) / m, w + (trim * 3.2) / m, h + (trim * 3.4) / m, 0);
+    // (the building's tint stays off the casing and the sill, and nowhere else: the wall beside them is
+    // the wall's own colour)
+    fillRect(tint, size, m, x - trim / m, y - trim / m, w + (2 * trim) / m, h + (2 * trim) / m, 0);
+    if (look.sill && !store)
+      fillRect(tint, size, m, x - (trim * 1.6) / m, y - (trim * 2.4) / m, w + (trim * 3.2) / m, (trim * 1.4) / m, 0);
     fillRect(glass, size, m, x + pane, y + pane, w - 2 * pane, h - 2 * pane, 1);
     if (store) fillRect(shop, size, m, x + pane, y + pane, w - 2 * pane, h - 2 * pane, 1);
+    fillRect(trimmed, size, m, x, y, w, h, 0);
     // the glass sits back in its opening
     fillRect(relief, size, m, x, y, w, h, style === "curtain" ? -0.005 : -0.03);
   }
-  // a darker foundation band at the foot of each tile
-  c.fillStyle = "rgba(40,36,32,0.35)";
-  c.fillRect(0, Y(0.35), size, 0.35 * m);
-  fillRect(tint, size, m, 0, 0, FACADE_TILE, 0.35, 0);
-  fillRect(relief, size, m, 0, 0, FACADE_TILE, 0.35, 0.03);
   c.restore();
-  return { tint, glass, shop, relief };
+  return { tint, glass, shop, trimmed, relief };
 }
 
 // The atlas for one kind: { map, mask, normalMap, detailMap, columns, styles }.
@@ -734,7 +757,7 @@ export function facadeTextures(kind) {
           mask[dst] = Math.round(tile.tint[src] * 255);
           mask[dst + 1] = Math.round(tile.glass[src] * 255);
           mask[dst + 2] = Math.round(tile.shop[src] * 255);
-          mask[dst + 3] = 255;
+          mask[dst + 3] = Math.round(tile.trimmed[src] * 255);
         }
       for (let r = 0; r < size; r++)
         normal.set(nrm.subarray(r * size * 4, (r + 1) * size * 4), (r * size * n + col * size) * 4);
@@ -753,9 +776,13 @@ export function facadeTextures(kind) {
 
 // The fine wall finish for each style, tiled every 1.2 m and sampled ten times per facade tile:
 // RGBA = normal x, normal y, colour multiplier / 2, roughness. Lap siding boards thicken to a
-// shadowed lower edge; cedar shakes of random widths; stucco; render; running-bond brick with
-// recessed mortar and odd darker bricks; smooth spandrel glass on a curtain wall.
+// shadowed lower edge, each course a shade apart; cedar shakes of random widths with thick butts and
+// open joints; stucco with a coarse dash over its trowelled grain; render; running-bond brick with
+// recessed mortar and odd darker bricks; smooth spandrel glass on a curtain wall. In sunlight the
+// facade shader adds the shadow each course's butt casts on the one below (COURSES).
 export const DETAIL_TILE = 1.2;
+// The courses of a finish whose butts stand proud of the course below: [course height, butt] in metres.
+export const COURSES = { siding: [0.2, 0.018], shakes: [0.3, 0.022] };
 // One row of cedar shakes: which shake each pixel column falls on, how far it is from a joint, and the
 // row's own grain. Six shakes of random width, starting at a random point so the joints stagger.
 function shakeRow(row, size) {
@@ -784,7 +811,8 @@ export function facadeDetailData(style, size = 256) {
   // the noise each finish samples
   const grain = style === "siding" && tileValues(size, 64, 4, 91),
     weather = style === "siding" && tileValues(size, 24, 6, 92),
-    render = style === "stucco" ? tileNoise(size, 24, 4, 97) : tileNoise(size, 32, 3, 101);
+    render = style === "stucco" ? tileNoise(size, 24, 4, 97) : tileNoise(size, 32, 3, 101),
+    dash = style === "stucco" && tileNoise(size, 96, 2, 103);
   let shakes = null;
   for (let y = 0; y < size; y++) {
     const vm = ((size - 1 - y + 0.5) / size) * DETAIL_TILE; // meters up the tile
@@ -792,28 +820,40 @@ export function facadeDetailData(style, size = 256) {
       const um = ((x + 0.5) / size) * DETAIL_TILE,
         i = y * size + x;
       if (style === "siding") {
-        const t = (vm / 0.2) % 1;
-        height[i] = (1 - t) * 0.018 + (grain(x, y) - 0.5) * 0.0006;
-        shade[i] = (t > 0.9 ? 0.8 : 1) * (0.97 + 0.06 * weather(x, y));
-        rough[i] = 0.82;
+        const [course, butt] = COURSES.siding;
+        const row = Math.floor(vm / course),
+          t = (vm / course) % 1;
+        // (the top of each board is shaded by the butt of the one above, darkest in the lap itself)
+        height[i] = (1 - t) * butt + (grain(x, y) - 0.5) * 0.0006;
+        shade[i] =
+          (t > 0.9 ? 0.72 : 1 - 0.08 * smoothstep(0.72, 0.9, t)) *
+          (0.97 + 0.04 * hash(row, 0, 90)) *
+          (0.97 + 0.06 * weather(x, y));
+        rough[i] = 0.8;
       } else if (style === "shakes") {
-        const row = Math.floor(vm / 0.3),
-          t = (vm / 0.3) % 1;
+        const [course, butt] = COURSES.shakes;
+        const row = Math.floor(vm / course),
+          t = (vm / course) % 1;
         if (shakes?.row !== row) shakes = shakeRow(row, size);
         const shake = shakes.shake[x],
           joint = shakes.joint[x];
-        const tone = hash(shake, row, 95);
-        height[i] = (1 - t) * 0.012 + (tone - 0.5) * 0.003 - (joint * m < 1.2 ? 0.004 : 0);
+        const tone = hash(shake, row, 95),
+          open = joint * m < 1.4;
+        height[i] = (1 - t) * butt + (tone - 0.5) * 0.004 - (open ? 0.006 : 0);
         shade[i] =
-          (0.82 + 0.3 * tone) *
-          (joint * m < 1.2 ? 0.55 : 1) *
-          (t > 0.92 ? 0.8 : 1) *
-          (0.94 + 0.12 * shakes.grain(x, y));
+          (0.78 + 0.36 * tone) *
+          (hash(shake, row, 89) < 0.08 ? 0.78 : 1) *
+          (open ? 0.5 : 1) *
+          (t > 0.9 ? 0.7 : 1 - 0.08 * smoothstep(0.7, 0.9, t)) *
+          (0.92 + 0.16 * shakes.grain(x, y));
         rough[i] = 0.95;
       } else if (style === "stucco") {
-        const n = render(x, y);
-        height[i] = (n - 0.5) * 0.004 + (hash(x, y, 98) - 0.5) * 0.0008;
-        shade[i] = 0.95 + 0.1 * n;
+        const n = render(x, y),
+          k = dash(x, y);
+        // the trowelled base and, over it, the coarse dash thrown on: proud lumps with darker hollows
+        const lump = smoothstep(0.52, 0.72, k);
+        height[i] = (n - 0.5) * 0.004 + lump * 0.0025 + (hash(x, y, 98) - 0.5) * 0.001;
+        shade[i] = (0.94 + 0.1 * n) * (0.93 + 0.1 * lump) * (0.97 + 0.06 * hash(x, y, 102));
         rough[i] = 1;
       } else if (style === "brick") {
         const course = Math.floor(vm / 0.075),
@@ -824,9 +864,14 @@ export function facadeDetailData(style, size = 256) {
         const mortar = tu < 0.01 || tv < 0.01;
         const tone = hash(brick, course, 99);
         const edge = Math.min(tu - 0.01, 0.2 - tu, tv - 0.01, 0.075 - tv);
-        height[i] = mortar ? -0.006 : -0.0015 * (1 - smoothstep(0, 0.02, edge));
-        shade[i] = mortar ? 1.35 : (tone < 0.08 ? 0.62 : 0.78 + 0.37 * tone) * (0.95 + 0.1 * hash(x, y, 100));
-        rough[i] = mortar ? 1 : 0.88;
+        // (recessed mortar, its top in the shadow of the brick above)
+        height[i] = mortar ? -0.007 : -0.0018 * (1 - smoothstep(0, 0.02, edge));
+        shade[i] = mortar
+          ? tv < 0.01 && tv > 0.0075
+            ? 1.05
+            : 1.35
+          : (tone < 0.08 ? 0.6 : 0.74 + 0.42 * tone) * (0.93 + 0.14 * hash(x, y, 100));
+        rough[i] = mortar ? 1 : 0.86;
       } else if (style === "curtain") {
         height[i] = 0;
         shade[i] = 1;

@@ -96,6 +96,12 @@ the cost of the index arrays. With [all the street details](validation/graphics-
 Ottawa’s building buffers after batching fell from 213.9 MiB to 163.1 MiB, including 315
 extra houses along the streets beyond the mapped buildings.
 
+The [house detail](validation/house-detail-2026-12-21/README.md) draws window reveals, siding courses
+and corner boards in the facade shader, so they add no draws. Its one extra number on each facade vertex
+(the distances to the wall's corners) and the gutters, downspouts, rake boards and ridge caps took
+Ottawa's batched building buffers from 111.9 MiB to 113.4 MiB (+1.3%). Low leaves the gutters, downspouts,
+rake boards and ridge caps out of the far chunks.
+
 ## Parked wheels and sky refreshes
 
 The following WebKit figures describe the earlier 360 m layout and its wheel-only switch.
