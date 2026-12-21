@@ -2,13 +2,26 @@
 
 Five pieces of graphics work, each checked on its own page, are now merged as `f4e41a72`. This page measures
 them together against `main` (`ab6baade`): what the first frame costs, how long a street takes to open, and
-how the streets look by day and at night.
+how the streets look by day and at night. `42762214` then made the street open sooner without changing what is
+drawn.
 
 **Summary.** By day the first frame draws one more mesh than on `main` (none more without multi-draw). At night
 it draws three more on High and two more on Low. That stays inside every draw budget. The scene holds 2 to 5 MiB
-more estimated GPU memory, and its triangles change by under 2%. The recorded West 8th drive is the same, tick for tick. **The street opens
-later than on `main`:** 0.39 s later on Ottawa and 0.12 s later on Kitsilano (paired medians of 28 visits each).
-That breaks the rule that the street opens no slower than on `main`. Nothing in the pictures looks broken.
+more estimated GPU memory, and its triangles change by under 2%. The recorded West 8th drive is the same, tick for
+tick. Nothing in the pictures looks broken. **The street opens no later than on `main`.** As first merged, it opened
+0.12 s later on Kitsilano and 0.39 s later on Ottawa. `42762214` paints the startup pictures in a worker while the
+map downloads. With it the street is ready 0.38 s sooner than on `main` on Kitsilano and 0.09 s sooner on Ottawa
+(paired medians of 20 visits each), and every recorded view is the same, pixel for pixel, as before it.
+
+**Which numbers are final.** Each number is from the latest commit it was measured on:
+
+| Section | Measured on | Holds for the final tree because |
+| --- | --- | --- |
+| [The first frame](#the-first-frame) | `f4e41a72` | The later commits add no draw to the recorded views and move their memory by under 1 MiB (below) |
+| [The recorded views](#the-recorded-views) | `42762214`, final | |
+| [Opening a street](#opening-a-street) | `42762214`, final | |
+| [Pictures](#pictures) | `f4e41a72` | The recorded views are the same, pixel for pixel, on `08bba9a2` and `42762214` |
+| [The recorded drive](#what-was-checked) | `f4e41a72`, and its ticks on `42762214` | `scripts/test_graphics_drives.mjs` gives the same ticks on both |
 
 ## What changed
 
@@ -70,25 +83,30 @@ links four programs on both versions. They are the traffic's multi-draw batches,
 ### The recorded views
 
 These are the 24 recorded street views of the [12 December review](../graphics-2026-12-12/cities/README.md), at
-864 × 540 on High in the afternoon. Each map has a street view and a second view of a notable place.
+864 × 540 on High in the afternoon, from `main` to the final tree (`42762214`). Each map has a street view and a
+second view of a notable place.
 
 | Map | Street: draws | Second view: draws | Estimated GPU memory |
 | --- | ---: | ---: | ---: |
-| Kitsilano | 176 → 177 | 153 → 153 | 345.3 → 348.3 MiB |
-| Mount Pleasant | 195 → 196 | 203 → 203 | 326.0 → 328.6 MiB |
-| Victoria | 283 → 284 | 158 → 158 | 320.9 → 324.5 MiB |
-| Toronto | 318 → 319 | 176 → 177 | 318.5 → 321.8 MiB |
-| Montréal | 410 → 411 | 239 → 240 | 333.5 → 338.3 MiB |
-| Calgary | 427 → 428 | 204 → 204 | 336.2 → 340.0 MiB |
-| Ottawa | 255 → 256 | 353 → 354 | 411.7 → 416.0 MiB |
-| Québec City | 248 → 249 | 301 → 301 | 328.5 → 331.3 MiB |
-| Halifax | 187 → 188 | 308 → 308 | 327.8 → 331.5 MiB |
-| Winnipeg | 201 → 202 | 189 → 189 | 326.0 → 328.2 MiB |
-| Edmonton | 505 → 506 | 180 → 181 | 320.1 → 324.2 MiB |
-| Saskatoon | 167 → 168 | 398 → 398 | 337.5 → 340.2 MiB |
+| Kitsilano | 176 → 177 | 153 → 153 | 345.3 → 348.8 MiB |
+| Mount Pleasant | 195 → 196 | 203 → 203 | 326.0 → 328.9 MiB |
+| Victoria | 283 → 284 | 158 → 158 | 320.9 → 324.6 MiB |
+| Toronto | 318 → 319 | 176 → 177 | 318.5 → 322.2 MiB |
+| Montréal | 410 → 411 | 239 → 240 | 333.5 → 338.9 MiB |
+| Calgary | 427 → 428 | 204 → 204 | 336.2 → 340.2 MiB |
+| Ottawa | 255 → 256 | 353 → 354 | 411.7 → 416.7 MiB |
+| Québec City | 248 → 249 | 301 → 301 | 328.5 → 331.6 MiB |
+| Halifax | 187 → 188 | 308 → 308 | 327.8 → 331.6 MiB |
+| Winnipeg | 201 → 202 | 189 → 189 | 326.0 → 328.3 MiB |
+| Edmonton | 505 → 506 | 180 → 181 | 320.1 → 324.5 MiB |
+| Saskatoon | 167 → 168 | 398 → 398 | 337.5 → 340.5 MiB |
 
-Every view gains no draw or one draw. Triangles change by −0.4% to +0.5%, and memory rises by 2.2 to 4.8 MiB
-(0.7% to 1.4%).
+Every view gains no draw or one draw. Triangles change by −0.4% to +0.5%, and memory rises by 2.3 to 5.4 MiB
+(0.7% to 1.6%). The draws and the range of triangles are as they were on `f4e41a72`. Memory is 0.1 to 0.7 MiB
+higher, from the review fixes merged after it. On High and on Low, `08bba9a2` and `42762214` give the same pictures,
+byte for byte, with the same draws, triangles and memory.
+
+The night and phone views below were measured on `f4e41a72`:
 
 | Other views | Draws | Triangles | Estimated GPU memory |
 | --- | ---: | ---: | ---: |
@@ -101,43 +119,66 @@ Every view gains no draw or one draw. Triangles change by −0.4% to +0.5%, and 
 ## Opening a street
 
 These are timed from navigation to the moment the street is ready and the controls respond, on High in dry weather
-with 40 traffic cars. Each visit used a fresh browser, and the two versions took turns (ABBA), 28 visits each in
-two batches of 14. "Paired" is the median of the differences within each turn.
+with 40 traffic cars. Each visit used a fresh browser. `main`, the overhaul as merged before the startup fix
+(`08bba9a2`) and the final tree (`42762214`, with the [paint worker](../../render-performance.md#pictures-painted-ahead-2026-12-21))
+took turns in alternating order, 20 turns per map. "Paired" is the median of the differences from `main` within each
+turn, and "later in" counts the turns where that version was slower than `main`. The CPU is the page thread's own time
+in its tasks while the scenery was built, from a Chrome trace. **The `42762214` column is final.**
 
-| High, dry | Build scenery | Street ready | Paired | After slower in | Longest task before ready |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Kitsilano | 2.50 → 2.63 s (paired +0.30 s) | 4.90 → 4.94 s | **+0.12 s** | 19 of 28 turns | 1.18 → 1.06 s |
-| Ottawa | 2.70 → 3.05 s (paired +0.37 s) | 4.93 → 5.22 s | **+0.39 s** | 23 of 28 turns | 1.13 → 1.10 s |
+| High, dry | `main` | `08bba9a2` | `42762214` (final) |
+| --- | ---: | ---: | ---: |
+| Kitsilano: street ready | 6.51 s | 6.94 s (paired +0.08 s, later in 11 of 20) | 6.69 s (paired **−0.38 s**, later in 7 of 20) |
+| Kitsilano: build scenery | 3.30 s | 3.50 s (+0.16 s, 13 of 20) | 3.27 s (−0.19 s, 6 of 20) |
+| Kitsilano: page thread CPU while building scenery | 3.36 s | 3.53 s (+0.12 s, 13 of 20) | 3.15 s (−0.17 s, 4 of 20) |
+| Kitsilano: longest task before ready | 1.58 s | 1.44 s | 1.55 s |
+| Ottawa: street ready | 7.41 s | 7.74 s (paired +0.19 s, later in 13 of 20) | 7.22 s (paired **−0.09 s**, later in 7 of 20) |
+| Ottawa: build scenery | 4.05 s | 4.18 s (+0.33 s, 16 of 20) | 3.78 s (−0.08 s, 8 of 20) |
+| Ottawa: page thread CPU while building scenery | 4.11 s | 4.14 s (+0.18 s, 14 of 20) | 3.83 s (−0.17 s, 7 of 20) |
+| Ottawa: longest task before ready | 1.40 s | 1.43 s | 1.49 s |
 
-The two batches agree on the direction of the change. The size of the street-ready delay varies between them.
+**The street opens no later than on `main`.** The paired street-ready difference favours the final tree on both maps,
+and in both halves of the run: −0.53 and −0.38 s on Kitsilano, −0.03 and −0.18 s on Ottawa. Single visits of each
+version ranged from about 5 to 11 s on this sandbox, so the size of the gain is uncertain. Building the scenery takes
+0.17 s less of the page thread's CPU than on `main` on both maps. Against `08bba9a2`, the final tree builds the scenery
+0.30 s sooner on Kitsilano and 0.33 s sooner on Ottawa (slower in 2 and 5 of 20 turns), with 0.36 and 0.33 s less
+CPU, and the street is ready 0.15 and 0.46 s sooner. The first measurement of the merged overhaul (`f4e41a72`, 28
+turns on another sandbox) had the street 0.12 s later than on `main` on Kitsilano and 0.39 s later on Ottawa.
 
-| Street ready, paired | First 14 turns | Second 14 turns |
+Other startup phases, final tree against `main`:
+
+- Waiting for the drive's status takes 3 ms more CPU, to start the worker. On `08bba9a2` it took 36 ms more in every
+  turn, painting the yards' pictures.
+- Setting up the graphics takes 17 to 21 ms less CPU (66 ms less than on `08bba9a2`, in every turn): the grass is no
+  longer painted there and the lawn's blades come from the worker. Its wall time is about the same as on `main` (+0.01
+  and +0.08 s), but 0.09 to 0.21 s longer than on `08bba9a2`. The worker paints while the graphics are set up, and
+  SwiftShader draws on the same CPU.
+- The longest task is the graphics setup, which runs as one task. Building the scenery runs in slices.
+
+**Where the time went.** Before the fix, a sampled profile of the page's thread (6 turns a map) put the extra
+scenery time of `08bba9a2` in two places:
+
+- the house detail: `buildingSteps` took 142 ms more on Kitsilano and 103 ms more on Ottawa, mostly pitched roofs,
+  eaves, downspouts and walls;
+- new pictures painted on the page's thread: the walls' detail, the lawn's blades and the yards' atlas.
+
+The fix moves those pictures, and most of the textures `main` already painted while building the street, to a worker. A profile
+of the final tree, 4 turns a map, in mean ms a visit:
+
+| Page thread while building the scenery | Kitsilano: `main` → final | Ottawa: `main` → final |
 | --- | ---: | ---: |
-| Kitsilano | +0.06 s (after slower in 10) | +0.29 s (after slower in 9) |
-| Ottawa | +0.34 s (after slower in 11) | +0.52 s (after slower in 12) |
+| Buildings (`buildingSteps`, without their textures) | 785 → 828 | 978 → 1,085 |
+| The walls' textures (`facadeTextures`) | 148 → 69 | 132 → 57 |
+| The other pictures the worker paints (conifer needles, bark, asphalt, curbs, cracks, concrete, hedges, roofs, water) | 190 → 4 | 176 → 6 |
+| Yards (`yardSteps`) | 1,207 → 1,154 | 1,405 → 1,211 |
+| Everything sampled | 4,217 → 3,877 | 4,826 → 4,399 |
 
-**This breaks the startup budget.** On Ottawa the street opens about 0.4 s later than on `main`. Kitsilano is not
-faster either. Visits of one version differ by up to 1.8 s, but building the scenery took longer on 51 of the 56 turns.
-Other startup phases:
+Two more pictures leave the graphics setup: the garden grass (41 and 34 ms on `main`) and the lawn's blades. Ottawa's
+water surface took under 5 ms on both versions and is not in its row. The remaining rows move by tens of ms between
+builders that share a cache, such as the building shapes, and are left out.
 
-- Waiting for the drive's status takes 38 ms longer in every turn: the yards' pictures are painted while the map
-  downloads.
-- Setting up the graphics is 0.10 s quicker on Kitsilano and about the same on Ottawa.
-- Building the simulation is 0.04 s quicker on Kitsilano and about the same on Ottawa.
-
-The longest task is about as long as the graphics setup, which runs as one task. Building the scenery runs in
-slices.
-
-What adds to building the scenery was not timed piece by piece in the browser. Its likely parts are:
-
-- **The lawn field.** It is baked while the roads are built. The [lawn page](../natural-lawns-2026-12-21/README.md)
-  measured 147 ms on Kitsilano and 251 ms on Ottawa.
-- **The porch lamps and lit windows** (`homeLightSteps`). They are built at the end of the scenery, before the street is
-  ready, not after the first frame. Under Node they took 118 ms on Kitsilano (212 steps, longest 7.6 ms) and
-  74 ms on Ottawa (221 steps, longest 2.7 ms).
-- **The house detail.** The [house page](../house-detail-2026-12-21/README.md) measured building the scenery at
-  2.23 → 2.39 s on Kitsilano, as a median of 5.
-- **Less work for the yards.** Moving the side and back yards after the first frame takes some of this back.
+The houses' new detail still costs 40 to 110 ms more than on `main`. It is geometry, built on the page's thread.
+Making it cheaper would mean building the houses' shapes in a worker too. The leaves, the walls' colour and the
+street signs' lettering are still painted on the page's thread, because they use a canvas's drawing calls.
 
 **After the first frame.** The side and back yards are planned and added in slices of about 4 ms between frames.
 Under Node on 4 vCPUs (`scripts/test_back_yard_slices.mjs`), they took:
@@ -265,6 +306,30 @@ All of these ran on Boat.
   programs on both versions, for example 260 → 260 programs. The lamp-lit yard material uses a program the
   page already has.
 
+**The startup fix (`42762214`).** These ran on it:
+
+- **It draws the same pictures.** The 24 recorded views on High and on Low were the same, byte for byte, on
+  `08bba9a2` and `42762214`, with the same draws, triangles and memory. The scenery's textures and the yards'
+  material gave the same bytes on both, mip chains included: 50 of 50 hashes matched.
+- **`scripts/test_paint_ahead.mjs` passed.** It is new. It checks that:
+  - the worker paints every picture the textures ask for, the same bytes each time, without random numbers;
+  - the textures use the worker's pixels;
+  - a page whose worker fails, refuses or never answers paints the same pictures itself.
+- **The Node checks passed:**
+  - `test_lawn`, `test_home_lights`, `test_yards` and `test_back_yard_slices`;
+  - the `k2_render-world` conifers, doors, facades, parks and surfaces checks;
+  - the 500 render surface maps and world, the 5k world geometry and views, and `k2_render-pipeline_extras`;
+  - `test_harbour`, `test_far_detail_draws`, `test_frame_scene`, `test_warm_up` and `test_shader_precompile`;
+  - `test_graphics_drives`, with the same ticks as above in all four weathers.
+
+  `test_back_yard_slices` failed once, when four checks shared a small sandbox. It times its slices, and it passed
+  twice on its own.
+- **`scripts/test_shader_precompile_browser.py` passed all five cases.** The second frame linked no program.
+- **`tests/test_bundle.py` passed.** The joined script holds the worker and its pictures.
+- **`scripts/build_demo.py` built and verified the demo.** It has 1,072 files, the worker included.
+- **Lint and the repository checks passed:** `npm run lint`, `scripts/import_graph.mjs --check` and
+  `scripts/check_repo.mjs`. The import check keeps the worker free of Three.js and the renderer.
+
 CI runs the full suite on the pushed commit. The full suite did not run here.
 
 ## How it was measured
@@ -278,6 +343,20 @@ waited one more second so that each page had run the same simulation ticks. With
 came and went between loads, changing the draws by 26. The script then drew the frame once and read `view.lastFrame`
 and the memory sample. **The startup visits** stopped before the first frame with the drawing stubbed out, and
 read the `?stats=1` startup record. They ran alone in the sandbox. The one-off scripts are not kept.
+
+**The startup table** ran later, on another sandbox of the same size. `main`, `08bba9a2` and `42762214` ran on three
+local servers there, under Chrome 151.0.7922.108 with SwiftShader. Each visit opened a fresh browser on
+`?drive=manual&stats=1&seed=1&traffic=40&quality=high&weather=dry&time=afternoon`, held the frame loop, stubbed the
+drawing, and read the startup record. Within a turn the versions ran in the order `main`, `08bba9a2`, `42762214`,
+reversed on every other turn. A Chrome trace of the page's thread gave the CPU time of its tasks in each phase.
+The visits ran alone in the sandbox, 20 turns on each map.
+
+The attribution came from separate runs with the trace's sampled profile:
+- 6 turns a map of `main`, `08bba9a2` and an early version of the fix;
+- 4 turns a map of `main` and the final tree.
+
+The samples were assigned to the scenery builder on the stack, with textures counted apart. These one-off scripts
+are not kept either.
 
 ```sh
 python scripts/street_views.py --url before=http://127.0.0.1:8323 --url after=http://127.0.0.1:8322 --jobs 6 --out day
@@ -296,7 +375,13 @@ node --experimental-default-type=module scripts/test_back_yard_slices.mjs kitsil
 
 - **Real hardware.** No timings were taken on a real graphics card, in Safari or WebKit, or on a phone. Everything
   here is software WebGL.
-- **Opening the street.** It is 0.1 to 0.4 s slower than on `main` (above).
+- **Opening the street.** It is no slower than on `main`, with these limits:
+  - Setting up the graphics is one task of about 1.5 s, and it is where the street now waits longest.
+  - With software WebGL, that setup takes 0.09 to 0.21 s longer than on `08bba9a2`, because the worker paints at the
+    same time. A real graphics card was not measured.
+  - The houses' detail adds 40 to 110 ms of geometry to building the scenery.
+  - The leaves, the walls' colour and the street signs are still painted on the page's thread.
+  - A page waits at most 2 s for a picture from the worker before painting it itself.
 - **The driver's seat.**
   - It has no steering wheel, because the eye sits at the car's centre line.
   - Its cost on a phone was measured only in software.
