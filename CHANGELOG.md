@@ -17,7 +17,8 @@
 - [The view from the driver's seat](docs/validation/driver-seat-2026-12-21/README.md): the hood view looks out between
   shaded A-pillars and over a dashboard with defroster grilles, joined to the hood by the cowl. In bright sun the
   dashboard is faintly reflected in the glass, a shade band tints the top, and at night the trim goes dark with a faint
-  instrument glow. High contrast drops the tints. The glass is no smaller and the scene draws the same.
+  instrument glow. High contrast drops the tints. The frame covers no more of the street than before (the cowl covers
+  only the car's own hood), and the scene draws the same.
 - [Front yards, fences and parking lots](docs/validation/livelier-streets-2026-12-19/README.md) fill the blank lawns in
   all 12 neighbourhoods, in a mix that suits each city: pickets in Halifax, gravel and boulders in Calgary, iron rails
   in Montréal. Drives are the same. A street takes about a second longer to open behind the menu.
