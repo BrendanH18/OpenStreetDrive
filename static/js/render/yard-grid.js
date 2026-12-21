@@ -8,7 +8,6 @@ export const STOP = 8; // a park, a rail line or water: not a yard
 export const USED = 16; // a yard laid out already
 export const SIM = 32; // a building the simulation sees, which hides what is behind it
 export const WALK = 64; // a garden walk or the paving before a shop
-export const SEEN = 128; // ground a driver looks across, where only low pieces stand
 export const BLOCKED = PAVED | BUILT | KEEP | STOP | USED | WALK;
 
 const SIZE = 128; // cells a side of a tile

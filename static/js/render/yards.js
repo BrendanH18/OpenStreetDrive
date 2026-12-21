@@ -1,7 +1,7 @@
 // Gardens, fences, low walls and parking lots between the sidewalks and the buildings: yard-plan.js decides
 // what goes where, yard-kit.js makes the shapes, and this draws them. Render-only: the simulation never sees
-// any of it. With multi-draw the yards are two draws (the ground and everything standing on it) and one per
-// nearby shadow cascade.
+// any of it. With multi-draw the yards are three draws (the ground, the side and back yards' ground, and everything
+// standing on them) and one per nearby shadow cascade.
 import * as THREE from "three";
 import { BatchBuilder, BatchLOD, multiDrawAvailable, shareSites } from "./batching.js";
 import { hideParkedCar, restoreParkedCar } from "./cars.js";
@@ -11,7 +11,7 @@ import { LAYER, groundLayer } from "./scene.js";
 import { outskirtsOf } from "./surroundings.js";
 import { snowable } from "./weather.js";
 import { YardKit, shaderEdits, yardMaterialSteps } from "./yard-kit.js";
-import { SURFACES, yardPlanSteps } from "./yard-plan.js";
+import { LATER_KINDS, SURFACES, YardPlanner } from "./yard-plan.js";
 import { yardStyle } from "./yard-styles.js";
 
 // Under the garden walks and the sidewalks, over the lawns, parks and water.
@@ -272,6 +272,7 @@ const awayFrom = (cell, size, { x, y, z }) =>
 class GroundSquares extends Within {
   constructor() {
     super("Yard ground detail", "yardGround", GROUND_LIMITS);
+    this.squares = new Map(); // (and the sheets of each, until the side and back yards join them)
   }
 
   update(camera, photoMode = false, projection = 1) {
@@ -306,21 +307,32 @@ function frameOf(sheets) {
   };
 }
 
-export function* groundSteps(root, sheets) {
-  if (!sheets.length) return;
-  const material = yardGroundMaterial();
+// The ground of the yards into `root`: one batch with multi-draw, wide squares without. Returns what more
+// ground needs: `more` from the first call, given to a later one, makes that one's squares again with its
+// sheets after their own (later sheets cover earlier ones), or with multi-draw a batch of its own.
+export function* groundSteps(root, sheets, more = null) {
+  const material = more?.material ?? yardGroundMaterial();
   const batch = multiDrawAvailable();
+  const near = batch ? null : (more?.near ?? new GroundSquares());
+  const done = { material, near };
+  if (!sheets.length) return done;
   const size = batch ? GROUND_M : WIDE_M;
   const chunks = group(sheets, size);
-  const near = batch ? null : new GroundSquares();
   const builder = new BatchBuilder(material, { name: "Yard ground" });
   const parts = [];
-  for (const list of chunks.values()) {
+  for (const [key, own] of chunks) {
+    const old = near?.squares.get(key);
+    const list = old ? [...old.sheets, ...own] : own;
     const { x, y, radius, step } = frameOf(list);
     const geometry = groundGeometry(list, x, y, step);
     const matrix = new THREE.Matrix4().makeScale(step, step, step).setPosition(x, 0, -y);
     if (batch) {
       parts.push({ x, z: -y, radius, builder, id: builder.add(geometry, matrix), levels: [geometry, null] });
+    } else if (old) {
+      old.mesh.geometry.dispose();
+      old.mesh.geometry = geometry;
+      old.mesh.matrix.copy(matrix);
+      old.sheets = list;
     } else {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.name = "Yard ground";
@@ -328,12 +340,13 @@ export function* groundSteps(root, sheets) {
       mesh.matrix.copy(matrix);
       mesh.userData.cell = middleOf(list[0], size);
       near.add(groundLayer(mesh, YARD_GROUND));
+      near.squares.set(key, { mesh, sheets: list });
     }
     yield;
   }
   if (!batch) {
-    root.add(near);
-    return;
+    if (!near.parent) root.add(near);
+    return done;
   }
   const mesh = builder.build();
   shareSites([mesh]);
@@ -344,6 +357,7 @@ export function* groundSteps(root, sheets) {
   for (const { x, z, radius, ...part } of parts) lod.addObject(x, z, [part], radius);
   root.add(lod);
   yield;
+  return done;
 }
 
 // --- pieces ---
@@ -385,19 +399,30 @@ class BatchedYards extends BatchLOD {
     this.batch = batch;
     this.free = [0]; // (the place the batch was built with)
     this.arriving = [];
-    const { geometryIds } = batch.userData;
-    const known = new Map();
+    this.known = new Map();
+    this.add(groups);
+  }
+
+  // More groups, whose shapes the batch was built with (the side and back yards, planned after it).
+  add(groups) {
+    const { geometryIds } = this.batch.userData;
     const idsOf = (levels) => {
-      if (!known.has(levels))
-        known.set(
+      if (!this.known.has(levels))
+        this.known.set(
           levels,
-          levels.map((shape) => (shape ? geometryIds.get(shape) : -1)),
+          levels.map((shape) => {
+            if (!shape) return -1;
+            const id = geometryIds.get(shape);
+            if (id === undefined) throw new Error("A yard piece has a shape its batch was not built with.");
+            return id;
+          }),
         );
-      return known.get(levels);
+      return this.known.get(levels);
     };
     // (level -1: not looked at yet)
     for (const { x, z, list, shapes } of groups)
       this.objects.push({ x, y: 0, z, list, shapes: shapes.map(idsOf), places: [], level: -1 });
+    this.lastPhoto = null; // (they are placed at the next frame, wherever the camera is)
   }
 
   prepareFar() {} // (a lighter preset draws the same shapes, less far out)
@@ -452,10 +477,9 @@ class BatchedYards extends BatchLOD {
   }
 }
 
-function* batchedPieces(root, pieces, kit, { material, depth }) {
-  const builder = new BatchBuilder(material, { name: "Yards", castShadow: true });
+// A batch's groups of pieces, each with the shapes of every level, and the bounds of them all.
+function* pieceGroups(pieces, kit, all = new THREE.Box3()) {
   const groups = [];
-  const all = new THREE.Box3();
   const at = new THREE.Vector3();
   for (const list of group(pieces, GROUP_M).values()) {
     let x = 0,
@@ -464,13 +488,27 @@ function* batchedPieces(root, pieces, kit, { material, depth }) {
       x += piece.x / list.length;
       z -= piece.y / list.length;
       all.expandByPoint(at.set(piece.x, 0, -piece.y));
-      const levels = kit.levels(piece.kind, piece.v);
-      for (const shape of levels) builder.shape(shape);
-      return levels;
+      return kit.levels(piece.kind, piece.v);
     });
     groups.push({ x, z, list, shapes });
     yield;
   }
+  return groups;
+}
+
+// The shapes of everything the side and back yards may place, for a batch built before they are planned.
+function laterShapes(kit) {
+  const shapes = [];
+  for (const kind of LATER_KINDS) for (let v = 0; v < kit.variants(kind); v++) shapes.push(...kit.levels(kind, v));
+  return shapes;
+}
+
+function* batchedPieces(root, pieces, kit, { material, depth }) {
+  const builder = new BatchBuilder(material, { name: "Yards", castShadow: true });
+  const all = new THREE.Box3();
+  const groups = yield* pieceGroups(pieces, kit, all);
+  for (const { shapes } of groups) for (const levels of shapes) for (const shape of levels) builder.shape(shape);
+  for (const shape of laterShapes(kit)) builder.shape(shape);
   const [first] = builder.shapes.keys();
   builder.add(first, new THREE.Matrix4(), PLAIN);
   const batch = builder.build();
@@ -481,8 +519,19 @@ function* batchedPieces(root, pieces, kit, { material, depth }) {
   batch.customDepthMaterial = depth;
   batch.layers.set(MIRROR_SKIP_LAYER); // (a wet road never shows anything this low so far from the curb)
   nearShadowsOnly(batch);
-  root.add(batch, new BatchedYards(batch, groups));
+  const yards = new BatchedYards(batch, groups);
+  root.add(batch, yards);
   yield;
+  return yards;
+}
+
+// The side and back yards into a batch built already, its bounds grown to hold them.
+function* laterPieces(yards, pieces, kit) {
+  const { batch } = yards;
+  const all = batch.boundingBox.clone();
+  yards.add(yield* pieceGroups(pieces, kit, all));
+  batch.boundingBox = all.expandByScalar(2);
+  batch.boundingSphere = all.getBoundingSphere(new THREE.Sphere());
 }
 
 // Without multi-draw: each square of the map is merged into one mesh of the plainer shapes as the car comes
@@ -497,19 +546,36 @@ class PieceSquares extends Within {
   constructor(pieces, kit, { material, depth }) {
     super("Yard detail", "yard", NEAR_LIMITS, 0);
     this.kit = kit;
+    this.material = material;
+    this.depth = depth;
     this.seen = null;
-    this.cells = [...group(pieces, GROUND_M).values()].map((list) => {
-      const mesh = new THREE.Mesh(NO_GEOMETRY, material);
+    this.cells = [];
+    this.squares = new Map();
+    this.more(pieces);
+  }
+
+  // Pieces into their squares. A square merged already is merged again with them (the side and back yards).
+  more(pieces) {
+    for (const [key, list] of group(pieces, GROUND_M)) {
+      const known = this.squares.get(key);
+      if (known) {
+        known.list.push(...list);
+        known.stale = known.mesh.visible;
+        continue;
+      }
+      const mesh = new THREE.Mesh(NO_GEOMETRY, this.material);
       mesh.name = "Yards";
       mesh.visible = false;
       mesh.castShadow = true; // (until the first update, for the precompile)
       mesh.receiveShadow = true;
-      mesh.customDepthMaterial = depth;
+      mesh.customDepthMaterial = this.depth;
       mesh.layers.set(MIRROR_SKIP_LAYER);
       mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;
       this.add(mesh);
-      return { list, mesh, ...middleOf(list[0], GROUND_M) };
-    });
+      const cell = { list, mesh, stale: false, ...middleOf(list[0], GROUND_M) };
+      this.cells.push(cell);
+      this.squares.set(key, cell);
+    }
   }
 
   update(camera, photoMode = false, projection = 1) {
@@ -530,6 +596,14 @@ class PieceSquares extends Within {
         budget--;
         mesh.geometry = mergedGeometry(cell.list, this.kit);
         mesh.visible = true;
+        cell.stale = false;
+      } else if (cell.stale && mesh.visible && budget > 0) {
+        // (the old one stays until the new one is made)
+        budget--;
+        const old = mesh.geometry;
+        mesh.geometry = mergedGeometry(cell.list, this.kit);
+        old.dispose();
+        cell.stale = false;
       }
       mesh.castShadow = away < NEAR_SHADOW_M;
     }
@@ -633,28 +707,57 @@ export function walksOf(buildings) {
 }
 
 // Plans and draws a map's yards in steps (slices.js). `buildings` is the group buildingSteps made, before
-// its meshes are batched. The group's userData.cars are the cars in the lots, for the parked car batches.
-export function* yardSteps(map, { id = null, buildings }) {
+// its meshes are batched, `furniture` streetFurniture(map) and `atlas` the pictures atlasSteps (yard-kit.js)
+// paints, if the caller has them. The group's userData.cars are the cars in the lots, for the parked car batches,
+// and its userData.entrances where their entrances cross the curbs, for roadSteps. The side and back yards come
+// later: userData.later(add) gives the steps that plan and draw them, into this group's batches where they can,
+// handing `add` anything else they make (a batch of ground, with multi-draw).
+export function* yardSteps(map, { id = null, buildings, furniture, atlas = null }) {
   const root = new THREE.Group();
   root.name = "Yards";
-  const plan = yield* yardPlanSteps(map, {
+  const planner = new YardPlanner(map, {
     id,
+    furniture,
     shapes: buildings.userData.shapes,
     doors: buildings.userData.doors,
     keep: walksOf(buildings),
     water: outskirtsOf(map).water,
   });
-  yield* groundSteps(root, plan.ground);
+  const plan = yield* planner.steps();
+  const ground = yield* groundSteps(root, plan.ground);
+  const kit = new YardKit(yardStyle(id));
+  let pieces = null;
   if (plan.pieces.length) {
-    const kit = new YardKit(yardStyle(id));
-    const materials = yield* yardMaterialSteps();
+    const materials = yield* yardMaterialSteps(atlas);
     yield;
-    if (multiDrawAvailable()) yield* batchedPieces(root, plan.pieces, kit, materials);
-    else root.add(new PieceSquares(plan.pieces, kit, materials));
+    if (multiDrawAvailable()) pieces = yield* batchedPieces(root, plan.pieces, kit, materials);
+    else root.add((pieces = new PieceSquares(plan.pieces, kit, materials)));
   }
   // (the parked cars' own fallback would spend some 90 draws on them)
   root.userData.cars = multiDrawAvailable() ? plan.cars : [];
   root.userData.lots = multiDrawAvailable() ? plan.lots : [];
   root.userData.counts = { ...plan.counts, pieces: plan.pieces.length, cars: plan.cars.length };
+  root.userData.entrances = plan.entrances; // (roads.js lowers the curb before each)
+  root.userData.later = function* (add = (object) => root.add(object)) {
+    const later = yield* planner.laterSteps();
+    if (later.ground.length) {
+      const more = new THREE.Group();
+      more.name = "Back yard ground";
+      yield* groundSteps(more, later.ground, ground);
+      if (more.children.length) add(more);
+    }
+    // (a street with no front yards at all has no batch, and no houses with yards behind them)
+    if (pieces && later.pieces.length) {
+      if (pieces instanceof PieceSquares) pieces.more(later.pieces);
+      else yield* laterPieces(pieces, later.pieces, kit);
+    }
+    root.userData.counts = {
+      ...later.counts,
+      pieces: plan.pieces.length + later.pieces.length,
+      cars: plan.cars.length,
+    };
+    // (no squares keep their sheets once the last have joined them)
+    if (ground.near) for (const square of ground.near.squares.values()) square.sheets = [];
+  };
   return root;
 }

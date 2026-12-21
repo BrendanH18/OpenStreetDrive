@@ -4,12 +4,17 @@
 //   overlaps a building, porch, step, hedge, shop door, trunk, post, bench or bus stop, and the painted
 //   ground keeps off the pavement, bridges and water too;
 // - only knee-high plants stand between a curb and a sidewalk, each in a painted bed, nothing is taller than a
-//   metre, and nothing near a driveway, crosswalk, sign or signal is taller than about half;
-// - from a lane, no piece and no car in a lot covers a child on the sidewalk that the simulation counts as
-//   visible;
+//   metre but the fences and hedges of the side and back yards (at most 2 m) and their sheds and play sets
+//   (2.3 m), and those only behind the front line of every street they are beside (the buildings' fronts,
+//   measured from the map), and nothing near a driveway, crosswalk, sign or signal is taller than about half;
+// - from a lane, no piece and no car in a lot covers a child on the sidewalk, or a car in a lane of the street
+//   ahead, that the simulation counts as visible;
+// - a lot's curb cut is in front of its entrance, clear of the junctions, crossings, driveways, bus stops and
+//   everything standing in the grass;
 // - a parking lot reaches the street and covers nothing that was there before it, and its cars stay inside
 //   it, apart from each other and away from the sidewalk and the entrance;
 // - no fence or wall runs beside another, or stands alone as a stub;
+// - each city's side and back yards have a mix of fences and things in them of their own;
 // - the ground is drawn where the plan has it (yard_ground_check.mjs);
 // - the same map gives the same plan without Math.random, and leaves the map as it was.
 import { isDeepStrictEqual } from "node:util";
@@ -21,8 +26,10 @@ const { buildingSteps } = await import("../static/js/render/buildings.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { streetFurniture } = await import("../static/js/render/furniture.js");
-const { LETDOWN_M, apronSites } = await import("../static/js/render/street-space.js");
-const { PIECES, TALL_M, YARD_TOP_M, yardPlanSteps } = await import("../static/js/render/yard-plan.js");
+const { CURB_RAMP_M, LETDOWN_M, apronSites } = await import("../static/js/render/street-space.js");
+const { BACK_KINDS, BACK_TOP_M, PIECES, TALL_M, YARD_TOP_M, yardPlanSteps } = await import(
+  "../static/js/render/yard-plan.js"
+);
 const { YARD_STYLES } = await import("../static/js/render/yard-styles.js");
 const { walksOf } = await import("../static/js/render/yards.js");
 const { atOnce } = await import("../static/js/slices.js");
@@ -52,6 +59,24 @@ const SLACK_M = 0.06; // the planner works on half-metre cells and leaves room, 
 const EYE_M = 1.2; // the driver's eyes
 const CHILD_M = 0.7; // the chest of a child of about 1.1 m
 const SEEN_M = 80; // how far the simulation sees (sim/visibility.js)
+const CAR_M = 1; // the bonnet of a car in a lane
+// The tallest a fence or hedge behind the houses may be (a Canadian back fence is about 1.8 m), and anything
+// else there (a garden shed's roof).
+const FENCE_TOP_M = 2,
+  BACK_LIMIT_M = 2.3;
+// The front line of a side of a street: the first wall within FRONT_DEEP_M of the sidewalk, where it is the face
+// of a building seen over FACE_M of the street or no deeper than those either side, across a gap the deeper of
+// the nearest ones within FRONT_REACH_M either side, and over open ground the side's usual setback but at least
+// FRONT_OPEN_M; anything taller than a metre keeps FRONT_M behind it, give or take FRONT_SLACK_M. (The planner
+// reaches a couple of metres further, as its stations, on curves, are not quite these.)
+const FRONT_DEEP_M = 24,
+  FRONT_REACH_M = 10,
+  FRONT_OPEN_M = 6,
+  FRONT_M = 0.6,
+  FRONT_SLACK_M = 0.6,
+  FACE_M = 4;
+const CORNER = -2; // (a metre of street whose sidewalk ends on another street, or on a bridge or water: no front)
+const CUT_TAPER_M = 0.8; // the slope at either end of a lowered curb (roads.js)
 
 // Things by the 20 m squares they touch.
 class Near {
@@ -95,9 +120,14 @@ class Rings extends Near {
     super.add({ pts, box }, ...box);
   }
   holds(x, y) {
-    for (const { pts, box } of this.at(x, y))
-      if (x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3] && inside(x, y, pts)) return true;
-    return false;
+    return this.which(x, y) !== null;
+  }
+  which(x, y) {
+    for (const ring of this.at(x, y)) {
+      const { pts, box } = ring;
+      if (x >= box[0] && y >= box[1] && x <= box[2] && y <= box[3] && inside(x, y, pts)) return ring;
+    }
+    return null;
   }
   // Those that may reach within `r` of a point, which is nearly always none.
   near(x, y, r) {
@@ -165,6 +195,7 @@ const carBox = ({ x, y, psi }) => {
 };
 const boxAt = ({ cx, cy, ux, uy, hl, hw }) => ({ x: cx, y: cy, ux, uy, hl, hw });
 const WALLS = new Set(["picket", "iron", "slat", "chain", "rail", "granite", "brick", "timber"]);
+for (const kind of ["board", "mesh", "gate", "cedar"]) WALLS.add(kind); // (the side and back yards')
 
 // Where a point is across the street it is nearest to: on the road, in the grass, on the sidewalk or clear.
 function streetBands(map) {
@@ -248,6 +279,175 @@ function bridgeDecks(map) {
         lat = (x - a[0]) * uy - (y - a[1]) * ux;
       return t > t0 && t < t1 && lat > lo && lat < hi;
     });
+}
+
+// Whether a point stands before the front line of a street it is beside (see FRONT_DEEP_M), worked out from the
+// map's own outlines one metre of street at a time as it is asked for: a wall is a face two metres wide at least,
+// and the shallowest line of three metres in a row counts. A line from the sidewalk stops at a park, a rail line,
+// water or another street, which are no front.
+function frontLines(map, { solid, closed, tracks, water, bridge, band }) {
+  const near = new Near(20);
+  for (const { edge: e } of sceneryFor(map).roads.streets) {
+    const L = e.cum.at(-1);
+    if (L < 8 || e.pts.length < 2) continue;
+    const walk = streetOf(e)[1];
+    for (const sign of [-1, 1]) {
+      const side = { e, sign, base: sidewalkOffset(e, sign) + (sign * walk) / 2, n: Math.floor(L) + 1 };
+      side.walls = new Float32Array(side.n).fill(-1); // (-1: not measured yet, NaN: none)
+      side.rings = new Array(side.n).fill(null); // (the building each finds)
+      side.faces = new Float32Array(side.n).fill(-1);
+      for (let k = 1; k < e.pts.length; k++) {
+        const [x0, y0, x1, y1] = bounds([e.pts[k - 1], e.pts[k]]);
+        const r = Math.abs(side.base) + FRONT_DEEP_M + 2;
+        near.add({ side, k }, x0 - r, y0 - r, x1 + r, y1 + r);
+      }
+    }
+  }
+  const stops = (x, y) =>
+    water(x, y) ||
+    closed.holds(x, y) ||
+    tracks.at(x, y).some((track) => overlap({ x, y, ux: 1, uy: 0, hl: 0, hw: 0 }, track) > 0) ||
+    (band.near(x, y, 0) && band(x, y, 1) !== "clear");
+  const rayAt = (side, k) => {
+    if (side.walls[k] !== -1) return side.walls[k];
+    const { e, sign, base } = side;
+    // (straight out from the street as it runs over a few metres: on a bend a single stretch would point
+    // across the next house)
+    const L = e.cum.at(-1);
+    const [ax, ay] = pointOn(e, Math.max(0, k - 2), 0),
+      [bx, by] = pointOn(e, Math.min(L, k + 2), 0),
+      [cx, cy] = pointOn(e, Math.min(L, k), 0);
+    const run = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = (by - ay) / run,
+      ny = -(bx - ax) / run;
+    const x0 = cx + nx * base,
+      y0 = cy + ny * base,
+      x1 = x0 + nx * sign,
+      y1 = y0 + ny * sign;
+    const at = (d) => [x0 + (x1 - x0) * d, y0 + (y1 - y0) * d];
+    const [ox, oy] = at(0.7);
+    if ((band.near(ox, oy, 0) && band(ox, oy) !== "clear") || water(ox, oy) || bridge(ox, oy)) {
+      side.walls[k] = CORNER;
+      return CORNER;
+    }
+    let found = Number.NaN;
+    for (let d = 0.5; d <= FRONT_DEEP_M; d += 0.5) {
+      if (solid.holds(...at(d))) {
+        // (to a few centimetres)
+        let [a, b] = [d - 0.5, d];
+        for (let n = 0; n < 4; n++) {
+          const m = (a + b) / 2;
+          if (solid.holds(...at(m))) b = m;
+          else a = m;
+        }
+        // (and one about as deep as a front may be is not one here: the planner may measure it a little deeper)
+        if (b < FRONT_DEEP_M - 1) {
+          found = b;
+          side.rings[k] = solid.which(...at(b));
+        }
+        break;
+      }
+      if (stops(...at(d))) break;
+    }
+    side.walls[k] = found;
+    return found;
+  };
+  // (a face: the next metre either way finds about the same depth, where a line that grazes a corner finds
+  // another; and how many metres in a row find the same building at about the same depth, up to FACE_M)
+  const faceAt = (side, k) => {
+    const d = rayAt(side, k);
+    if (d === CORNER || Number.isNaN(d)) return 0;
+    const same = (j) => j >= 0 && j < side.n && Math.abs(rayAt(side, j) - d) < 1.5;
+    if (!same(k - 1) && !same(k + 1)) return 0;
+    const ring = side.rings[k];
+    const on = (j, from) =>
+      j >= 0 &&
+      j < side.n &&
+      rayAt(side, j) >= 0 &&
+      side.rings[j] === ring &&
+      Math.abs(rayAt(side, j) - rayAt(side, from)) < 1.5;
+    let wide = 1;
+    for (let j = k - 1; wide < FACE_M && on(j, j + 1); j--) wide++;
+    for (let j = k + 1; wide < FACE_M && on(j, j - 1); j++) wide++;
+    return wide;
+  };
+  // (one through a gap between two houses sees only a little of what stands behind them)
+  const wallAt = (side, k) => {
+    if (side.faces[k] !== -1) return side.faces[k];
+    let wall = Number.NaN;
+    const wide = faceAt(side, k);
+    if (wide >= FACE_M) wall = rayAt(side, k);
+    else if (wide > 0) {
+      const d = rayAt(side, k);
+      let around = Number.NEGATIVE_INFINITY;
+      for (const step of [-1, 1])
+        for (let j = k + step, n = 0; n < FRONT_REACH_M && j >= 0 && j < side.n; j += step, n++)
+          if (faceAt(side, j) >= FACE_M) {
+            around = Math.max(around, rayAt(side, j));
+            break;
+          }
+      if (d <= around + 1.5 || around === Number.NEGATIVE_INFINITY) wall = d;
+    }
+    side.faces[k] = wall;
+    return wall;
+  };
+  const openOf = (side) => {
+    if (side.open === undefined) {
+      const walls = [];
+      for (let k = 0; k < side.n; k += 3) {
+        const d = wallAt(side, k);
+        if (!Number.isNaN(d)) walls.push(d);
+      }
+      walls.sort((a, b) => a - b);
+      // (a metre short of it: the planner takes the middle of its own measures)
+      side.open = Math.max(FRONT_OPEN_M, walls[walls.length >> 1] ?? 0) - 1;
+    }
+    return side.open;
+  };
+  const lineAt = (side, k) => {
+    if (rayAt(side, k) === CORNER) return Number.NEGATIVE_INFINITY;
+    const own = wallAt(side, k);
+    if (!Number.isNaN(own)) return own;
+    // (each the nearer of its first two metres: the first may only catch the corner of a slanting face)
+    const face = (j, step) => {
+      const next = j + step >= 0 && j + step < side.n ? wallAt(side, j + step) : Number.NaN;
+      const d = wallAt(side, j);
+      return !Number.isNaN(next) ? Math.min(d, next) : d;
+    };
+    let a = Number.NaN,
+      b = Number.NaN;
+    for (let j = 1; j <= FRONT_REACH_M && Number.isNaN(a); j++)
+      if (k - j >= 0 && !Number.isNaN(wallAt(side, k - j))) a = face(k - j, -1);
+    for (let j = 1; j <= FRONT_REACH_M && Number.isNaN(b); j++)
+      if (k + j < side.n && !Number.isNaN(wallAt(side, k + j))) b = face(k + j, 1);
+    if (Number.isNaN(a) && Number.isNaN(b)) return openOf(side);
+    return Math.max(!Number.isNaN(a) ? a : 0, !Number.isNaN(b) ? b : 0);
+  };
+  return (x, y) => {
+    for (const { side, k } of near.at(x, y)) {
+      const { e, sign, base } = side;
+      const a = e.pts[k - 1],
+        b = e.pts[k];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 1e-6) continue;
+      const ux = (b[0] - a[0]) / L,
+        uy = (b[1] - a[1]) / L;
+      const t = (x - a[0]) * ux + (y - a[1]) * uy;
+      if (t < 0 || t > L) continue;
+      const d = ((x - a[0]) * uy - (y - a[1]) * ux - base) * sign;
+      if (d < -0.3 || d > FRONT_DEEP_M + FRONT_M) continue;
+      const s = Math.min(side.n - 1, Math.max(0, Math.round(e.cum[k - 1] + t)));
+      // (the nearest metre either side as well: a line that only grazes a corner may miss it here)
+      const line = Math.min(
+        lineAt(side, s),
+        lineAt(side, Math.max(0, s - 1)),
+        lineAt(side, Math.min(side.n - 1, s + 1)),
+      );
+      if (d < line + FRONT_M - FRONT_SLACK_M)
+        return `${e.id} side ${sign} at ${s} m, ${d.toFixed(1)} m back where it is ${line.toFixed(1)} m`;
+    }
+    return null;
+  };
 }
 
 function checkPlan(id, key) {
@@ -352,6 +552,8 @@ function checkPlan(id, key) {
     lot: 0,
     twin: 0,
     stub: 0,
+    front: 0,
+    cut: 0,
   };
   const painted = new Rings();
   for (const { quads } of ground) for (const quad of quads) painted.add(quad);
@@ -364,11 +566,28 @@ function checkPlan(id, key) {
   const roundabouts = [...map.roundabouts.values()];
   const onRoundabout = ({ x, y }) => roundabouts.some((rb) => Math.hypot(rb.x - x, rb.y - y) < rb.outer_r);
   const nearCrosswalk = (x, y) => crosswalks.at(x, y).some((c) => Math.hypot(c[0] - x, c[1] - y) < 5.5);
+  // (by the buildings drawn: one the map has and the street leaves out makes no front)
+  const drawn = new Rings();
+  for (const { pts } of shapes) drawn.add(pts);
+  const beforeFront = frontLines(map, { solid: drawn, closed, tracks, water, bridge, band });
+  let back = 0;
   for (const piece of pieces) {
     const top = topOf(piece);
     const box = footprint(piece);
     const points = outline(box);
-    if (![piece.x, piece.y, piece.h, top].every(Number.isFinite) || top > YARD_TOP_M) fault("high", piece);
+    const limit = BACK_KINDS.has(piece.kind)
+      ? Math.min(BACK_TOP_M, WALLS.has(piece.kind) ? FENCE_TOP_M : BACK_LIMIT_M)
+      : YARD_TOP_M;
+    if (![piece.x, piece.y, piece.h, top].every(Number.isFinite) || top > limit) fault("high", piece);
+    if (top > YARD_TOP_M) {
+      back++;
+      for (const [x, y] of points) {
+        const street = beforeFront(x, y);
+        if (!street) continue;
+        fault("front", { ...piece, kind: `${piece.kind} before the front of ${street}` });
+        break;
+      }
+    }
     const r = Math.hypot(box.hl, box.hw) + 0.01;
     const at = band.near(piece.x, piece.y, r) ? points.map(([x, y]) => band(x, y)) : NONE;
     if (at.includes("road") || onRoundabout(piece)) fault("road", piece);
@@ -435,6 +654,7 @@ function checkPlan(id, key) {
           fault("tall", piece);
   }
   assert.ok(low > 500, `${id}: ${low} plants beside the curb`);
+  assert.ok(back > 3000, `${id}: ${back} fences, sheds and play sets taller than a metre`);
   // a bed beside the curb has plants in it, and room in its middle only for the tree that stands there
   const standing = new Near(4),
     trunks = new Near(4);
@@ -535,7 +755,7 @@ function checkPlan(id, key) {
     if (nearCrosswalk(box.x, box.y)) fault("crosswalk", box);
   }
   const visibility = new Visibility(map);
-  const covers = (eye, child) => {
+  const covers = (eye, child, height = CHILD_M) => {
     const L = Math.hypot(child[0] - eye[0], child[1] - eye[1]);
     const ux = (child[0] - eye[0]) / L,
       uy = (child[1] - eye[1]) / L;
@@ -549,7 +769,7 @@ function checkPlan(id, key) {
           aside = Math.abs((y - eye[1]) * ux - (x - eye[0]) * uy);
         const reach = hl * Math.abs(bx * uy - by * ux) + hw * Math.abs(bx * ux + by * uy);
         if (along < 0 || along > L || aside > reach) continue;
-        if (EYE_M + ((CHILD_M - EYE_M) * along) / L < top) return piece;
+        if (EYE_M + ((height - EYE_M) * along) / L < top) return piece;
       }
     return null;
   };
@@ -565,9 +785,11 @@ function checkPlan(id, key) {
   let looks = 0,
     open = 0,
     hidden = 0;
-  const look = (eye, child, where) => {
+  let lanes = 0;
+  const look = (eye, child, where, height = CHILD_M) => {
     if (Math.hypot(child[0] - eye[0], child[1] - eye[1]) > SEEN_M) return;
-    const piece = covers(eye, child);
+    if (height !== CHILD_M) lanes++;
+    const piece = covers(eye, child, height);
     // (asking the simulation about every line would take longer than the rest of this check)
     if (!piece && looks++ % 16) return;
     if (visibility.occluded(eye, child)) return;
@@ -595,6 +817,14 @@ function checkPlan(id, key) {
                   pointOn(f, out ? far : M - far, sidewalkOffset(f, side)),
                   `${e.id} ${back} m before ${f.id}, ${far} m along it on side ${side}`,
                 );
+              // (and a car in each of its lanes)
+              for (const at of f.lane_offsets)
+                look(
+                  pointOn(e, L - back, lane),
+                  pointOn(f, out ? far : M - far, at),
+                  `${e.id} ${back} m before ${f.id}, ${far} m along it in the lane at ${at}`,
+                  CAR_M,
+                );
             }
     // and along the street itself, round its bends
     if (e.pts.length > 2)
@@ -609,6 +839,7 @@ function checkPlan(id, key) {
               );
   }
   assert.ok(looks > 30000 && open > looks / 64, `${id}: ${looks} sight lines, ${open} of every 16th open`);
+  assert.ok(lanes > looks / 4, `${id}: ${lanes} of the sight lines to a car in a lane`);
 
   // --- parking lots ---
   const pavedOf = ({ at, u, v, W, front, back }) => {
@@ -674,6 +905,79 @@ function checkPlan(id, key) {
     }
   }
   assert.equal(cars.length, parked, `${id}: every car belongs to a lot`);
+  // --- the curb cut before a lot's entrance, where the map has no driveway ---
+  const curbs = [];
+  for (const c of map.crosswalks)
+    for (const side of [-1, 1])
+      curbs.push({
+        at: pointOn(map.edges.get(c.edge), c.s, sidewalkOffset(map.edges.get(c.edge), side)),
+        half: CURB_RAMP_M,
+      });
+  for (const d of map.driveways) {
+    const e = map.edges.get(d.edge);
+    const s = (d.s * e.cum.at(-1)) / e.length;
+    curbs.push({ at: pointOn(e, s, sidewalkOffset(e, d.side === "left" ? -1 : 1)), half: LETDOWN_M });
+  }
+  for (const e of map.edges.values())
+    if (e.control?.type === "signal")
+      for (const side of [-1, 1])
+        curbs.push({ at: pointOn(e, e.control.s_line + 2.5, sidewalkOffset(e, side)), half: CURB_RAMP_M });
+  const openings = new Near();
+  for (const curb of curbs) openings.add(curb, curb.at[0] - 20, curb.at[1] - 20, curb.at[0] + 20, curb.at[1] + 20);
+  let cuts = 0;
+  for (const [edgeId, bySide] of plan.entrances)
+    for (const sign of [-1, 1])
+      for (const { s, half } of bySide[sign]) {
+        cuts++;
+        const e = map.edges.get(edgeId);
+        const [verge, walk] = streetOf(e);
+        const curb = (sign > 0 ? e.asphalt[1] : e.asphalt[0]) + sign * (GUTTER + CURB);
+        const lot = lots.find((one) => one.side === `${edgeId}:${sign}` && one.entrance === s);
+        const where = { kind: `curb cut on ${edgeId} side ${sign} at ${s.toFixed(1)}`, x: 0, y: 0 };
+        [where.x, where.y] = pointOn(e, s, curb);
+        const cut = (why) => fault("cut", { ...where, kind: `${where.kind}: ${why}` });
+        if (!lot) {
+          cut("no lot");
+          continue;
+        }
+        // (in front of the entrance, which opens at the back of the sidewalk, or a little behind it where a lot's
+        // straight front meets the inside of a bend)
+        const mouth = [0, 1].map((k) => lot.at[k] + lot.u[k] * lot.gate);
+        const back = sidewalkOffset(e, sign) + (sign * walk) / 2;
+        const [bx, by] = pointOn(e, s, back),
+          [ax, ay] = pointOn(e, s - 0.5, back),
+          [cx, cy] = pointOn(e, s + 0.5, back);
+        const tl = Math.hypot(cx - ax, cy - ay) || 1;
+        const tx = (cx - ax) / tl,
+          ty = (cy - ay) / tl;
+        const along = (mouth[0] - bx) * tx + (mouth[1] - by) * ty,
+          behind = ((mouth[0] - bx) * ty - (mouth[1] - by) * tx) * sign;
+        if (Math.abs(along) > 1 || behind < -0.5 || behind > 2.5)
+          cut(`not before the entrance (${along.toFixed(2)} m along, ${behind.toFixed(2)} m behind)`);
+        const [mx, my] = pointOn(e, s, sidewalkOffset(e, sign));
+        const reach = half + CUT_TAPER_M;
+        // (no ramp or letdown runs into it, and the junction is beyond its slopes)
+        for (const other of openings.at(where.x, where.y))
+          if (Math.hypot(other.at[0] - mx, other.at[1] - my) < reach + other.half) cut("an opening");
+        for (const along of [-reach, 0, reach])
+          if (fills.holds(...pointOn(e, s + along, curb)) || s + along < 0 || s + along > e.cum.at(-1))
+            cut("a junction");
+        // (nothing stands in the grass across it, and no bus stops beside it)
+        for (const along of [-reach, -reach / 2, 0, reach / 2, reach])
+          for (const out of [0, verge / 2, verge]) {
+            const [x, y] = pointOn(e, s + along, curb + sign * out);
+            for (const c of posts.at(x, y)) if (Math.hypot(c.x - x, c.y - y) < c.radius + 0.3) cut(c.kind ?? "a post");
+            for (const thing of things.at(x, y))
+              if (Math.hypot(thing.x - x, thing.y - y) < (thing.stop ? 10 : thing.r + 0.5))
+                cut(thing.stop ? "a bus stop" : "furniture");
+          }
+      }
+  assert.equal(
+    cuts,
+    lots.filter((lot) => lot.entrance !== undefined).length,
+    `${id}: a curb cut for each lot that has one`,
+  );
+  assert.ok(cuts > 0, `${id}: ${cuts} curb cuts`);
   assert.ok(parked > lots.length, `${id}: ${parked} cars in ${lots.length} lots`);
   // only wheel stops stand on a lot's asphalt
   const asphalt = new Near();
@@ -697,6 +1001,9 @@ function checkPlan(id, key) {
 
 // The share each kind of front edge has of the fences, walls and hedges.
 const EDGES = ["picket", "iron", "slat", "chain", "rail", "granite", "brick", "timber", "box"];
+// and the side and back yards': their tall fences and hedges, and what stands in them
+const BACKS = ["board", "mesh", "cedar"];
+const ITEMS = { patio: ["table"], veg: ["veg"], shed: ["shed"], play: ["swing", "climber"] };
 const shares = (amounts) => {
   const total = amounts.reduce((a, b) => a + b, 0);
   return amounts.map((v) => v / total);
@@ -715,15 +1022,33 @@ export function checkPlans(ids, twice = []) {
     Object.entries(YARD_STYLES).map(([id, { edges }]) => [id, shares(EDGES.map((kind) => edges[kind] ?? 0))]),
     "choice of fences and walls",
   );
-  const mixes = [];
+  const backs = ({ fences, items }) => [
+    ...shares(BACKS.map((kind) => fences[kind] ?? 0)),
+    ...shares(Object.keys(ITEMS).map((item) => items[item] ?? 0)),
+  ];
+  checkMixes(
+    Object.entries(YARD_STYLES).map(([id, style]) => [id, backs(style.backs)]),
+    "choice of side and back yards",
+  );
+  const mixes = [],
+    backMixes = [];
   for (const id of ids) {
     const { plan, again, looks } = checkPlan(id, MAPS[id]);
     // (a boolean: a failure must not print two plans)
     if (twice.includes(id)) assert.ok(isDeepStrictEqual(plan, again()), `${id}: the same map gives the same yards`);
-    mixes.push([id, shares(EDGES.map((kind) => plan.pieces.filter((piece) => piece.kind === kind).length))]);
+    const count = (kinds) => plan.pieces.filter((piece) => kinds.includes(piece.kind)).length;
+    mixes.push([id, shares(EDGES.map((kind) => count([kind])))]);
+    backMixes.push([
+      id,
+      backs({
+        fences: Object.fromEntries(BACKS.map((kind) => [kind, count([kind])])),
+        items: Object.fromEntries(Object.entries(ITEMS).map(([item, kinds]) => [item, count(kinds)])),
+      }),
+    ]);
     console.log(
       `${id}: ${plan.pieces.length} pieces, ${plan.lots.length} lots, ${plan.cars.length} cars, ${looks} sight lines clear`,
     );
   }
   checkMixes(mixes, "fences and walls");
+  checkMixes(backMixes, "side and back yards");
 }
