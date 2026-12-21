@@ -5,7 +5,8 @@ and heads that cast shadows, each house wall lays its windows out from its corne
 in two, wood houses have corner boards and each course of siding shades the one below, every building stands
 on a concrete foundation, and each house has its own trim colour and wear. A front door on its wall is drawn
 with a casing, a threshold and panels or a glass lite in one of its city's door paints, and no window comes
-near it. The eaves carry a gutter and a downspout, and gable roofs a rake board and a ridge cap.
+near it. The eaves carry a gutter and a downspout, and gable roofs a rake board and a ridge cap. At night
+the light a lit room spills on the ground falls under that room's own window.
 [How it works](../../reference/graphics.md#surfaces-and-buildings)
 
 All the relief round a window, the corner boards, the window layout and the doors are drawn by the facade
@@ -65,11 +66,6 @@ and (in Montréal) three lites.
 
 ![Four front doors from the hood camera, before and after](doors.jpg)
 
-**After dark.** The door never glows. A lit porch lamp (about two houses in three) lights the door and the
-wall round it, and the glass lite stays dark. The car's headlights light the foot of the wall.
-
-![Three front doors at night, before and after](doors-night.jpg)
-
 **Windows clear of doors.** No window of a house's ground storey may come within reach of a door, its
 casing or its porch lamp: a wall leaves out the bay of each window whose frame would (the facade shader
 reads the door's place along the wall from `aDoor`). The same holds for a wall beside the door in the same
@@ -86,8 +82,10 @@ lamp and entrance:
 
 ![A Montréal paired entrance, before and after](pairs.jpg)
 
-**Light and weather.** Kitsilano's street view and the corner house in low sun, at night, in rain, fog and
-snow.
+## Light, weather and Low
+
+**Light and weather.** Kitsilano's street view and the corner house in low sun, at night (before the night
+workstream's lights were merged), in rain, fog and snow.
 
 ![Golden hour and night, before and after](light.jpg)
 
@@ -104,6 +102,51 @@ before; only the houses behind them changed.
 ![Low quality, before and after](low.jpg)
 
 ![A phone window on Low, before and after](phone-low.jpg)
+
+## At night
+
+These pictures were taken after merging the night workstream (`t3/massive-graphics-improvements`), whose
+`home-lights.js` adds the porch light and the window spill. On the left is that merge with the night
+workstream's own spill, which laid its windows on the world-space tile and seeded its rooms itself; on the
+right is this branch, whose spill takes the facade's own layout and lit rooms.
+
+**Doors.** The door never glows. A lit porch lamp (about two houses in three) lights the door and the wall
+round it, and the glass lite stays dark. The lamp's pool now lies on the face of the wall: before, beside a
+door drawn on its wall, it could stand up to 18 cm in front of the wall, or 3 cm behind it and hidden.
+`scripts/test_home_lights.mjs` finds the pool of each of the 1,113 lit lamps beside a door drawn on its wall
+in Kitsilano 5 mm in front of that wall. The car's headlights light the foot of the wall.
+
+![Three front doors at night from the hood camera, before and after](doors-night.jpg)
+
+**Window spill.** A lit ground-floor room throws a faint patch of its light on the ground below its window
+(one instanced strip a street-facing wall, in `home-lights.js`). The strips now lay out and light their
+windows with the facade shader's own code. Both shaders include `FACADE_ROOMS` from `buildings.js`: the hash,
+the wear that sets a house's first bay, the bays laid from the corners, the rule that keeps windows clear of
+corners and doors, each window's room and the hour its light goes out. Each strip carries its wall's corners,
+door and facade style from the same `facadeWalls()` that builds the facade's vertices. So a patch falls only
+under a window the wall draws, glows while that window does and goes out at the same bedtime.
+`scripts/test_home_lights.mjs` checks that both shaders take this code rather than a copy, and lays every
+strip of Kitsilano's houses and blocks out against the facade's own vertices. Of 5,514 strips (2,990 walls
+laid from two corners, 758 from one, 1,892 under a gable, 1,713 by a door and 1,299 shop rows) over 11,199
+ground-floor windows, none lays its windows otherwise than its wall or seeds its rooms in another plane. On
+the world-space tile, as before, 3,702 of these house walls would have spilled their light elsewhere than
+under their windows.
+
+The picture is the chase camera beside a Kitsilano house with the exposure raised 2.5 times, and on the right
+the difference, ten times (warm where the after picture is brighter, blue where the before one is). Before,
+the brick house's spill lay below its dark right-hand window; now it lies below the lit window on its left.
+The warm square on the left of the difference is the porch lamp's pool, now on the wall.
+
+![Window spill under a Kitsilano house from the chase camera: before, after and their difference](spill.jpg)
+
+**Streets.** Toronto's porches on High and on Low, the exposure raised twice and the difference ten times:
+the porch lamps' pools now light the walls behind them. Then the night street views of Kitsilano on High
+and Low, Toronto on High and Halifax on Low. At street distance the spill is faint by design; what changed
+is where it falls. Low leaves the spill out, as the night workstream does.
+
+![Toronto's porches at night on High and on Low: before, after and their difference](porch-night.jpg)
+
+![Night street views of Kitsilano (High and Low), Toronto (High) and Halifax (Low), before and after](night-streets.jpg)
 
 ## Cost
 
@@ -130,6 +173,10 @@ spawn pose, seed 1).
 | Montréal building buffers, batched | 55.26 MiB | 57.26 MiB (+3.6%) |
 | Kitsilano startup, scenery (median of 5) | 2.23 s | 2.39 s |
 | Kitsilano startup, first frame (median of 5) | 17.95 s | 17.58 s |
+| Night, 6 close-ups (hood and chase) and 3 street views, High, draws / triangles | | +0 / +0 in every view |
+| Night, 3 street views, Low, draws / triangles | | +0 / +0 in every view |
+| Night, estimated GPU memory | | +0.0 to +0.1 MiB |
+| Kitsilano window spill, instance data (5,514 strips) | 132 KB | 176 KB |
 
 The building buffers grow mostly by two numbers a facade vertex: each wall's distances to its corners
 (`aWall`, which replaces the gable's plain flag) and, on a house, its door (`aDoor`). A door drawn on its
@@ -138,7 +185,9 @@ Montréal's houses, most of them with a paired entrance and no door box, keep th
 number. Low has fewer triangles than before at most views because the gutters' back and the ridge caps are
 now near detail. The startup runs overlap (scenery 2.18 to 2.67 s before, 2.28 to 2.64 s after); they were
 timed before the window layout from the corners and the doors, which add only a look through each house's
-walls for the one under each gable and the one behind each door. The window counts under Corners come from
+walls for the one under each gable and the one behind each door. The night rows compare with the merge of
+the night workstream before its spill took the facade's layout: a strip now carries 32 bytes, its wall's
+corners, door and style among them, instead of 24. The window counts under Corners come from
 laying each style's second-storey windows along every house wall of the 12 maps as the shader lays them.
 
 ## How to repeat
@@ -155,7 +204,15 @@ uv run --with playwright python scripts/street_views.py --url before=http://127.
     --at montreal:63.92,-28.39,1.33 --out doors                       # add --time night for the night look
 uv run --with playwright python scripts/render_profile.py --url before=http://127.0.0.1:8323 \
     --url after=http://127.0.0.1:8322 --case high:dry --case low:dry --case high:rain --case low:rain
+uv run --with playwright python scripts/street_views.py --url before=http://127.0.0.1:8323 \
+    --url after=http://127.0.0.1:8322 --only-at --time night --camera chase --size 1280x800 \
+    --at kitsilano:-504.82,-495.03,1.86 --at kitsilano:-517.92,-512.09,-1.59 \
+    --at kitsilano:-521.5,-509.0,-1.29 --out night                    # and --camera hood for the doors
+uv run --with playwright python scripts/street_views.py --url before=http://127.0.0.1:8323 \
+    --url after=http://127.0.0.1:8322 --time night --map kitsilano --map toronto --map halifax \
+    --view street --out night-streets                                  # add --quality low for Low
 node --experimental-default-type=module scripts/test_k2_render-world_doors.mjs   # the windows by doors
+node --experimental-default-type=module scripts/test_home_lights.mjs              # the spill against the facade
 ```
 
 ## Limits

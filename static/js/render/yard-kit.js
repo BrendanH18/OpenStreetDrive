@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { PIECES } from "./yard-plan.js";
 import { LEAF_CUTOFF, cutoutTexture } from "./textures.js";
 import { snowable } from "./weather.js";
+import { facadeLit } from "./night-lights.js";
 
 const CELL = 128,
   ATLAS = 512;
@@ -302,6 +303,13 @@ class Shape {
     return this;
   }
 
+  // An upright face from x0 to x1 and y0 to y1 at depth z, facing -z (or +z, `back`), with its picture turned a
+  // quarter so that the grain runs up. (Its corners in the picture's order, so no foot is shaded.)
+  upright(x0, x1, y0, y1, z, back, look) {
+    if (back) return this.quad([x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z], { ...look, shade: 1 });
+    return this.quad([x0, y0, z], [x0, y1, z], [x1, y1, z], [x1, y0, z], { ...look, shade: 1 });
+  }
+
   // An upright picture centred at (x, z), turned by `turn`, leaning back by `lean`. Plants take the light
   // of the clump they stand in (`out`), not of the flat card.
   card(x, y, z, wide, tall, turn, { lean = 0, out = null, ...look }) {
@@ -395,7 +403,30 @@ const linear = (hex, k = 1) => {
   return [c.r * k, c.g * k, c.b * k];
 };
 const SOIL = linear(0x3a281b);
-const VARIANTS = { border: 8, low: 6, wild: 6, bush: 6, ball: 3, grass: 3, rock: 3, veg: 3, planter: 4 };
+const VARIANTS = {
+  border: 8,
+  low: 6,
+  wild: 6,
+  bush: 6,
+  ball: 3,
+  grass: 3,
+  rock: 3,
+  veg: 3,
+  planter: 4,
+  board: 4,
+  cedar: 3,
+  gate: 2,
+  tallpost: 2,
+  bins: 3,
+  shed: 4,
+  swing: 3,
+  climber: 3,
+  table: 2,
+};
+const POSTS = 5;
+const ROOF = linear(0x3c3d3f);
+const PLAY = [linear(0x2f6b3a), linear(0x2d4f8a), linear(0x9a3a2e)];
+const BACKS = { bins: [0x2b2e30, 0x2f5f9e, 0x3b7c46], sheds: [0x8a8f8c, 0xb2a690, 0x6a5040, 0x5d6b73] };
 
 // The shapes of one city: kind -> variant -> [near, middle, far], in its own flower and leaf colours.
 export class YardKit {
@@ -403,12 +434,19 @@ export class YardKit {
     this.blooms = style.blooms.map((c) => linear(c));
     this.greens = style.greens.map((c) => linear(c, 1.5));
     this.stone = linear(style.stone);
+    this.carts = (style.backs?.bins ?? BACKS.bins).map((c) => linear(c));
+    this.sheds = (style.backs?.sheds ?? BACKS.sheds).map((c) => linear(c));
     this.shapes = new Map();
   }
 
   variant(kind, v) {
     if (kind === "post") return v;
     return v % (VARIANTS[kind] ?? 1);
+  }
+
+  // How many shapes of a kind there are (a post's is the fence it ends).
+  variants(kind) {
+    return kind === "post" ? POSTS : (VARIANTS[kind] ?? 1);
   }
 
   levels(kind, v) {
@@ -559,6 +597,270 @@ export class YardKit {
         out: [0, 1, k & 1 ? 0.6 : -0.6],
       });
     }
+  }
+
+  // --- beside and behind the houses: fences 1.5 to 1.8 m high, and what stands in a back yard ---
+
+  // Upright boards, each a shade of its own, rails and a post on the back, and a cap.
+  board(s, level, v) {
+    const top = 1.78;
+    const look = { picture: "wood", soft: 0 };
+    if (level === 2) {
+      s.upright(-1, 1, 0, top, 0, false, { ...look, normal: [0, 0.3, -1] });
+      return;
+    }
+    if (level === 1) {
+      s.upright(-1, 1, 0.03, top, -0.025, false, look);
+      s.upright(-1, 1, 0.03, top, 0, true, look);
+      s.block(-1, 1, top - 0.03, top, -0.04, 0.05, { faces: "t", picture: "wood" });
+      return;
+    }
+    for (let k = 0; k < 8; k++) {
+      const x0 = -1 + k * 0.25,
+        x1 = x0 + 0.238;
+      const color = WHITE.map((c) => c * (0.86 + 0.24 * hash(k, v, 61)));
+      const part = [0, (k % 4) * 0.25, 1, (k % 4) * 0.25 + 0.25];
+      s.upright(x0, x1, 0.03, top - 0.03, -0.025, false, { ...look, color, part });
+      s.upright(x0, x1, 0.03, top - 0.03, 0, true, { ...look, color, part });
+    }
+    for (const y of [0.3, 1.38]) s.block(-1, 1, y, y + 0.09, 0, 0.055, { faces: "bt", picture: "wood", shade: 0.7 });
+    s.block(-1, 1, top - 0.03, top, -0.04, 0.05, { faces: "fbt", picture: "wood", shade: 0.8 });
+    s.block(-1.045, -0.955, 0, top, 0, 0.09, { faces: "blr", picture: "wood", shade: 0.7 });
+  }
+
+  // Chain link with a top rail, on round posts.
+  mesh(s, level) {
+    this.openwork(s, level, "link", 1.45);
+    if (level === 2) return;
+    s.block(-1, 1, 1.44, 1.48, -0.02, 0.02, { faces: level ? "ft" : "fbt" });
+    if (!level) s.block(-1.025, -0.975, 0, 1.48, -0.025, 0.025, { faces: "fblr", shade: 0.8 });
+  }
+
+  // A cedar hedge on a lot line: tall, narrow and dark, its top uneven.
+  cedar(s, level, v) {
+    const green = this.green(v, 2).map((c) => c * 0.78);
+    const half = 0.36,
+      top = 1.62 + 0.06 * hash(v, 1, 62);
+    const look = { picture: "leafy", color: green, soft: 0 };
+    if (level) {
+      s.block(-1, 1, 0, top, -half + 0.04, half - 0.04, { ...look, faces: level === 1 ? "fbt" : "fb", shade: 0.55 });
+      return;
+    }
+    const inner = half - 0.13,
+      low = top - 0.3;
+    const bright = green.map((c) => c * 1.15);
+    s.quad([1, 0, -half], [-1, 0, -half], [-1, low, -half], [1, low, -half], { ...look, shade: 0.5 });
+    s.quad([-1, 0, half], [1, 0, half], [1, low, half], [-1, low, half], { ...look, shade: 0.5 });
+    const upper = { ...look, color: bright, shade: 0.85, part: [0, 0, 1, 0.4] };
+    s.quad([1, low, -half], [-1, low, -half], [-1, top, -inner], [1, top, -inner], upper);
+    s.quad([-1, low, half], [1, low, half], [1, top, inner], [-1, top, inner], upper);
+    s.quad([-1, top, inner], [1, top, inner], [1, top, -inner], [-1, top, -inner], { ...look, color: bright });
+    for (const x of [-1, 1]) {
+      const e = x * 0.999;
+      s.quad([e, 0, x * half], [e, 0, -x * half], [e, top, -x * inner], [e, top, x * inner], {
+        ...look,
+        normal: [x, 0.2, 0],
+        shade: 0.5,
+      });
+    }
+    for (let k = 0; k < 8; k++)
+      s.card(-0.88 + k * 0.25, top - 0.34, (k & 1 ? 1 : -1) * 0.2, 0.4, 0.34, (hash(k, v, 63) - 0.5) * 0.9, {
+        picture: "sprig",
+        color: bright,
+        out: [0, 1, k & 1 ? 0.6 : -0.6],
+      });
+  }
+
+  // A board gate in a frame, braced on the back, with a latch on the street side.
+  gate(s, level) {
+    const top = 1.74;
+    const look = { picture: "wood", soft: 0 };
+    if (level === 2) {
+      s.upright(-1, 1, 0.05, top, 0, false, { ...look, normal: [0, 0.3, -1] });
+      return;
+    }
+    if (level === 1) {
+      s.upright(-1, 1, 0.05, top, -0.02, false, look);
+      s.upright(-1, 1, 0.05, top, 0.005, true, look);
+      return;
+    }
+    for (let k = 0; k < 6; k++) {
+      const x0 = -1 + k * 0.3333,
+        x1 = x0 + 0.32;
+      const color = WHITE.map((c) => c * (0.9 + 0.16 * hash(k, 2, 64)));
+      const part = [0, (k % 3) * 0.3, 1, (k % 3) * 0.3 + 0.3];
+      s.upright(x0, x1, 0.05, top, -0.02, false, { ...look, color, part });
+      s.upright(x0, x1, 0.05, top, 0.005, true, { ...look, color, part });
+    }
+    const frame = { picture: "wood", shade: 0.7, color: [0.82, 0.82, 0.82] };
+    for (const y of [0.22, 1.46]) s.block(-0.98, 0.98, y, y + 0.1, 0.005, 0.05, { ...frame, faces: "bt" });
+    s.quad([0.9, 0.32, 0.05], [0.72, 0.32, 0.05], [-0.9, 1.36, 0.05], [-0.72, 1.36, 0.05], {
+      ...frame,
+      normal: [0, 0, 1],
+    });
+    s.block(0.78, 0.9, 1.02, 1.07, -0.06, -0.02, { faces: "flrt", color: [0.35, 0.35, 0.36] });
+  }
+
+  // The post at the end of a tall fence: a cedar four-by-four, or a steel tube for chain link.
+  tallpost(s, level, v) {
+    if (level === 2) return;
+    if (v === 1) {
+      s.block(-0.03, 0.03, 0, 1.5, -0.03, 0.03, { faces: level ? "fl" : "fblrt", shade: 0.75 });
+      return;
+    }
+    s.block(-0.045, 0.045, 0, 1.8, -0.045, 0.045, { picture: "wood", shade: 0.7, faces: level ? "fl" : "fblr" });
+    if (!level) s.block(-0.06, 0.06, 1.8, 1.86, -0.06, 0.06, { picture: "wood" });
+  }
+
+  // Three carts for garbage, recycling and organics, in the city's colours.
+  bins(s, level, v) {
+    if (level === 2) return;
+    const order = [
+      [0, 1, 2],
+      [1, 0, 2],
+      [2, 0, 1],
+    ][v % 3];
+    for (let k = 0; k < 3; k++) {
+      const x = -0.62 + k * 0.62;
+      const color = this.carts[order[k] % this.carts.length];
+      const look = { color, shade: 0.7 };
+      const ring = [
+        [1, -1],
+        [-1, -1],
+        [-1, 1],
+        [1, 1],
+      ];
+      for (let j = 0; j < 4; j++) {
+        const [a0, b0] = ring[j],
+          [a1, b1] = ring[(j + 1) % 4];
+        s.quad(
+          [x + a0 * 0.26, 0, b0 * 0.31],
+          [x + a1 * 0.26, 0, b1 * 0.31],
+          [x + a1 * 0.29, 0.93, b1 * 0.34],
+          [x + a0 * 0.29, 0.93, b0 * 0.34],
+          look,
+        );
+      }
+      s.block(x - 0.3, x + 0.3, 0.93, 0.98, -0.36, 0.35, { color, faces: level ? "t" : "fblrt", shade: 0.85 });
+      if (!level)
+        for (const w of [-1, 1])
+          s.quad(
+            [x + w * 0.22 + 0.07, 0, 0.32],
+            [x + w * 0.22 - 0.07, 0, 0.32],
+            [x + w * 0.22 - 0.07, 0.14, 0.32],
+            [x + w * 0.22 + 0.07, 0.14, 0.32],
+            {
+              color: [0.03, 0.03, 0.03],
+              normal: [0, 0, 1],
+            },
+          );
+    }
+  }
+
+  // A garden shed: siding, a door to the house, and a dark shingled roof along its length.
+  shed(s, level, v) {
+    const paint = this.sheds[v % this.sheds.length];
+    const w = 1.15,
+      d = 0.85,
+      wall = 1.85,
+      eave = 1.8,
+      ridge = 2.22,
+      o = 0.08;
+    s.block(-w, w, 0, wall, -d, d, { faces: "fblr", picture: "wood", color: paint, shade: 0.72 });
+    const roof = { color: ROOF, shade: 0.9 };
+    s.quad([w + o, eave, -d - 0.12], [-w - o, eave, -d - 0.12], [-w - o, ridge, 0], [w + o, ridge, 0], roof);
+    s.quad([-w - o, eave, d + 0.12], [w + o, eave, d + 0.12], [w + o, ridge, 0], [-w - o, ridge, 0], roof);
+    if (level === 2) return;
+    const gable = { picture: "wood", color: paint, shade: 1 };
+    s.quad([-w, wall, -d], [-w, wall, d], [-w, ridge - 0.04, 0], [-w, ridge - 0.04, 0], gable);
+    s.quad([w, wall, d], [w, wall, -d], [w, ridge - 0.04, 0], [w, ridge - 0.04, 0], gable);
+    if (!level)
+      s.quad([0.42, 0, -d - 0.012], [-0.42, 0, -d - 0.012], [-0.42, 1.68, -d - 0.012], [0.42, 1.68, -d - 0.012], {
+        picture: "wood",
+        color: paint.map((c) => c * 0.62),
+        shade: 0.8,
+      });
+  }
+
+  // A swing set: an A-frame at each end, a beam and two seats on chains.
+  swing(s, level, v) {
+    const frame = PLAY[v % PLAY.length];
+    const top = 2;
+    for (const x of [-1.42, 1.42])
+      for (const z of [-0.82, 0.82]) {
+        s.quad([x - 0.035, 0, z], [x + 0.035, 0, z], [x + 0.035, top, 0], [x - 0.035, top, 0], {
+          color: frame,
+          shade: 0.8,
+        });
+        if (!level)
+          s.quad([x, 0, z - 0.035], [x, 0, z + 0.035], [x, top, 0.035], [x, top, -0.035], { color: frame, shade: 0.8 });
+      }
+    s.block(-1.6, 1.6, top - 0.05, top + 0.04, -0.04, 0.04, { color: frame, faces: ["fblrt", "fbt", "fb"][level] });
+    if (level === 2) return;
+    const seat = { color: [0.05, 0.05, 0.05] };
+    for (const x of [-0.55, 0.55]) {
+      s.block(x - 0.22, x + 0.22, 0.42, 0.46, -0.09, 0.09, { ...seat, faces: level ? "t" : "fbt" });
+      for (const end of [-0.2, 0.2])
+        s.quad(
+          [x + end - 0.008, 0.46, 0],
+          [x + end + 0.008, 0.46, 0],
+          [x + end + 0.008, top - 0.05, 0],
+          [x + end - 0.008, top - 0.05, 0],
+          {
+            color: [0.55, 0.56, 0.57],
+          },
+        );
+    }
+  }
+
+  // A wooden play fort: a deck on four posts under a roof, a ladder up and a slide down.
+  climber(s, level, v) {
+    const wood = { picture: "wood", color: linear(0xa47a52), shade: 0.75 };
+    const roof = { color: PLAY[v % PLAY.length], shade: 0.85 };
+    const deck = 1.2,
+      top = 2.15;
+    for (const x of [-0.6, 0.6])
+      for (const z of [-0.6, 0.6])
+        s.block(x - 0.05, x + 0.05, 0, 1.85, z - 0.05, z + 0.05, { ...wood, faces: ["fblr", "fb", "f"][level] });
+    s.block(-0.66, 0.66, deck - 0.06, deck, -0.66, 0.66, { ...wood, faces: level ? "t" : "fblrt" });
+    s.quad([0.7, 1.82, -0.7], [-0.7, 1.82, -0.7], [-0.7, top, 0], [0.7, top, 0], roof);
+    s.quad([-0.7, 1.82, 0.7], [0.7, 1.82, 0.7], [0.7, top, 0], [-0.7, top, 0], roof);
+    // (a slide down the right, and the ladder on the left)
+    s.quad([1.6, 0.06, -0.24], [1.6, 0.06, 0.24], [0.66, deck, 0.24], [0.66, deck, -0.24], {
+      color: PLAY[(v + 1) % PLAY.length],
+      normal: [0.6, 1, 0],
+    });
+    if (level) return;
+    for (const z of [-0.24, 0.24])
+      s.quad([1.6, 0.06, z], [0.66, deck, z], [0.66, deck + 0.14, z], [1.6, 0.2, z], {
+        color: PLAY[(v + 1) % PLAY.length],
+        normal: [0, 0, z],
+      });
+    for (const z of [-0.22, 0.22])
+      s.quad([-0.66, 0, z - 0.02], [-0.66, 0, z + 0.02], [-0.66, deck, z + 0.02], [-0.66, deck, z - 0.02], {
+        ...wood,
+        normal: [-1, 0, 0],
+      });
+    for (const y of [0.3, 0.6, 0.9]) s.block(-0.69, -0.63, y, y + 0.04, -0.22, 0.22, { ...wood, faces: "ft" });
+    for (const x of [-0.7, 0.7]) {
+      const gable = { ...wood, shade: 1 };
+      s.quad([x, 1.82, -0.66], [x, 1.82, 0.66], [x, top - 0.03, 0], [x, top - 0.03, 0], gable);
+    }
+  }
+
+  // A picnic table with its benches.
+  table(s, level, v) {
+    const wood = { picture: "wood", color: v % 2 ? linear(0x9c6f47) : linear(0x7d7f80), shade: 0.75 };
+    s.block(-0.9, 0.9, 0.72, 0.77, -0.38, 0.38, { ...wood, faces: level ? "t" : "fblrt" });
+    for (const z of [-0.7, 0.7])
+      s.block(-0.9, 0.9, 0.42, 0.46, z - 0.13, z + 0.13, { ...wood, faces: level ? "t" : "fblrt" });
+    if (level) return;
+    for (const x of [-0.75, 0.75])
+      for (const z of [-1, 1])
+        s.quad([x, 0, z * 0.62], [x, 0, z * 0.5], [x, 0.72, z * 0.05], [x, 0.72, z * 0.17], {
+          ...wood,
+          normal: [1, 0, 0],
+        });
   }
 
   // --- plants ---
@@ -940,10 +1242,13 @@ function yardShader(material, snow) {
   return material;
 }
 
-// One material for every piece, and the depth material that cuts the same holes in its shadow.
-export function* yardMaterialSteps() {
-  const pixels = yield* atlasSteps();
-  yield;
+// One material for every piece, and the depth material that cuts the same holes in its shadow. `pixels`: the
+// atlas, if atlasSteps has painted it already.
+export function* yardMaterialSteps(pixels = null) {
+  if (!pixels) {
+    pixels = yield* atlasSteps();
+    yield;
+  }
   const map = cutoutTexture(pixels, LEAF_CUTOFF);
   const cut = { map, alphaTest: LEAF_CUTOFF, side: THREE.DoubleSide };
   const material = snowable(
@@ -965,6 +1270,8 @@ export function* yardMaterialSteps() {
   material.userData.coverageEdges = true;
   const snow = material.userData.snow;
   yardShader(material, snow);
+  // (fences, hedges, sheds and play sets take the nearest street lamps as the house fronts do: night-lights.js)
+  facadeLit(material);
   const depth = new THREE.MeshDepthMaterial({ ...cut, depthPacking: THREE.RGBADepthPacking });
   depth.onBeforeCompile = (shader) => {
     shader.uniforms.uSnow = snow;

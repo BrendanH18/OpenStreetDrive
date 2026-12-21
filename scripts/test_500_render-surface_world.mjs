@@ -179,7 +179,7 @@ for (const mesh of facades.slice(0, 1)) {
     "FACADE_WINDOWS",
     "onFoot",
     "vec2 tileM = vec2( fract( wallUv.x )",
-    "floor( houseWear * 64.0 )",
+    "facadeBayFirst( houseWear )",
   ])
     assert.equal(fragmentShader.includes(added), true, `facade shader has ${added}`);
   assert.equal(vertexShader.includes("vFacade = aFacade"), true);

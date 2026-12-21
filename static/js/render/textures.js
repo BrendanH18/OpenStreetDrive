@@ -118,19 +118,19 @@ function toTexture(c, { srgb = true, repeat = true } = {}) {
   return t;
 }
 
-// Fill every pixel from fn(px, py) -> [r, g, b] (0..255).
+// Fill every pixel from fn(px, py) -> [r, g, b] or [r, g, b, a] (0..255).
 function paint(size, fn) {
   const c = canvas(size);
   const ctx = c.getContext("2d");
   const img = ctx.createImageData(size, size);
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const [r, g, b] = fn(x, y);
+      const [r, g, b, a = 255] = fn(x, y);
       const i = (y * size + x) * 4;
       img.data[i] = r;
       img.data[i + 1] = g;
       img.data[i + 2] = b;
-      img.data[i + 3] = 255;
+      img.data[i + 3] = a;
     }
   ctx.putImageData(img, 0, 0);
   return c;
@@ -198,8 +198,8 @@ export const hedgeTexture = () =>
     );
   });
 
-// One disc per boulevard tree. Bark chips lie in the open and darken
-// around the foot. Break up the edge where the grass grows back over it.
+// One disc per boulevard tree. Bark chips lie in the open and darken around the foot. The edge, broken
+// where the grass grows back over it, is clear (alpha), so the lawn under the disc shows there.
 export const mulchTexture = () =>
   once("mulch", () =>
     toTexture(
@@ -209,27 +209,95 @@ export const mulchTexture = () =>
         const r = Math.hypot(x - 63.5, y - 63.5) / 64;
         const edge = smoothstep(0.72, 0.95, r + 0.52 * Math.max(0, drift - 0.35));
         const bark = (74 + 46 * drift + 54 * (chip - 0.5)) * (0.57 + 0.43 * smoothstep(0.26, 0.76, r));
-        return [
-          bark * (1 - edge) + 80 * edge,
-          bark * 0.72 * (1 - edge) + 120 * edge,
-          bark * 0.53 * (1 - edge) + 50 * edge,
-        ];
+        return [bark, bark * 0.72, bark * 0.53, 255 * (1 - edge)];
       }),
       { repeat: false },
     ),
   );
 
-// Low-frequency variation, sampled at a large scale on grass and asphalt.
+// Low-frequency variation, sampled at a large scale on grass and asphalt. Red is the broad drift every
+// surface reads; green (patches 8 to a tile) and blue (clumps 24 to a tile) are two more fields of their
+// own that the lawns (lawn.js) and sidewalks read from the same sample.
 export const macroTexture = () =>
   once("macro", () => {
-    const noise = tileNoise(256, 4, 5, 13);
+    const noise = tileNoise(256, 4, 5, 13),
+      patches = tileNoise(256, 8, 3, 41),
+      clumps = tileNoise(256, 24, 2, 57);
     return toTexture(
       paint(256, (x, y) => {
         const v = noise(x, y) * 255;
-        return [v, v, v];
+        return [v, patches(x, y) * 255, clumps(x, y) * 255];
       }),
       { srgb: false },
     );
+  });
+
+// Lawn blades seen from above, LAWN_TILE metres square in 512 px (4.5 mm a pixel): thin blades leaning
+// every way over dark gaps, denser in clumps. One linear RGBA texel holds the brightness over two (red,
+// averaging exactly 1 over the tile, so the far lawn keeps its colour), a value per blade (green: the
+// lawn shader turns blades straw from the lowest values up), and the tangent-space normal's x and y
+// (blue and alpha) from the blades' height, softened a pixel. Rows are in upload order.
+export const LAWN_TILE = 2.3;
+export function lawnBladeData(size = 512) {
+  const n = size * size;
+  const lum = new Float32Array(n).fill(0.42),
+    id = new Float32Array(n).fill(0.5),
+    height = new Float32Array(n);
+  const clump = tileNoise(size, 24, 2, 701);
+  const blades = Math.round((70000 * n) / (512 * 512)),
+    scale = size / 512;
+  const wrap = (v) => ((Math.round(v) % size) + size) % size;
+  for (let k = 0; k < blades; k++) {
+    const x = hash(k, 0, 702) * size,
+      y = hash(k, 1, 702) * size;
+    const c = clump(Math.floor(x), Math.floor(y));
+    if (hash(k, 2, 702) > 0.5 + 0.5 * c) continue; // the gaps between clumps
+    const angle = hash(k, 3, 702) * Math.PI * 2,
+      length = (3 + hash(k, 4, 702) * 8) * scale,
+      tone = 0.78 + 0.42 * hash(k, 5, 702),
+      value = hash(k, 6, 702),
+      top = 0.55 + 0.45 * hash(k, 7, 702);
+    const dx = Math.cos(angle),
+      dy = Math.sin(angle);
+    for (let t = 0; t <= 1; t += 0.5 / length) {
+      const i = wrap(y + dy * t * length) * size + wrap(x + dx * t * length);
+      const h = top * (0.35 + 0.65 * t);
+      if (h <= height[i]) continue;
+      height[i] = h;
+      lum[i] = tone * (0.72 + 0.5 * t) * (0.92 + 0.16 * c);
+      id[i] = value;
+    }
+  }
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += lum[i];
+  mean /= n;
+  // a blade is a rounded ridge, not a step: soften the height a pixel before taking its slopes
+  const soft = new Float32Array(n);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      let sum = 0;
+      for (let v = -1; v <= 1; v++)
+        for (let u = -1; u <= 1; u++) sum += height[((y + v + size) % size) * size + ((x + u + size) % size)];
+      soft[y * size + x] = sum / 9;
+    }
+  const normals = normalMapData(soft, size, size, 1.6);
+  const out = new Uint8Array(n * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const from = y * size + x,
+        to = ((size - 1 - y) * size + x) * 4;
+      out[to] = Math.round(Math.min(1, (lum[from] / mean) * 0.5) * 255);
+      out[to + 1] = Math.round(id[from] * 255);
+      out[to + 2] = normals[to];
+      out[to + 3] = normals[to + 1];
+    }
+  return out;
+}
+export const lawnBladeTexture = () =>
+  once("lawnBlades", () => {
+    const t = dataTexture(lawnBladeData(512), 512, 512);
+    t.name = "Lawn blades";
+    return t;
   });
 
 // Sidewalk concrete; u runs along the sidewalk, one tile per 1.5 m slab, with the joint at u = 0.

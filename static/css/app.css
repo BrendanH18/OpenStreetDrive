@@ -628,6 +628,13 @@ button:disabled { opacity: 0.4; cursor: default; }
 .error-note { color: var(--warn); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cockpit { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-cockpit); }
+/* The frit band's dots only where the pillars are wide enough to show them round (ui/cockpit.js). */
+@media (max-width: 960px), (orientation: portrait) { .cockpit-frit-dots { display: none; } }
+/* Moving blades on a layer of their own, so a sweep repaints neither the pillars nor the dashboard over them. */
+.cockpit-sweeping { will-change: transform; }
+/* High contrast keeps the trim and leaves the scene untouched: no reflection, shade band or glow on the glass. */
+body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) { display: none; }
+@media (prefers-contrast: more), (forced-colors: active) { .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) { display: none; } }
 
 @media (max-width: 850px) {
   .city-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

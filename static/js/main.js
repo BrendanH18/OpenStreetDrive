@@ -1,7 +1,7 @@
 // Bootstrap: load the map, build the scene, wire the UI, run the loop.
 
 import { api, $, h } from "./common.js";
-import { breathe, inSlices, shown } from "./slices.js";
+import { atOnce, breathe, inSlices, shown } from "./slices.js";
 import { MapData } from "./map/mapdata.js";
 import { Route } from "./map/route.js";
 import { World } from "./sim/world.js";
@@ -31,10 +31,11 @@ import { roadSteps } from "./render/roads.js";
 import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { LotCars, yardSteps } from "./render/yards.js";
+import { atlasSteps } from "./render/yard-kit.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
 import { buildHarbour } from "./render/harbour.js";
-import { buildStreetFurniture } from "./render/furniture.js";
+import { buildStreetFurniture, streetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
 import { FrameStats, StartupStats } from "./render/frame-stats.js";
@@ -126,6 +127,7 @@ import { setupChallenge } from "./lab/evaluation.js";
 import { buildBirds } from "./render/birds.js";
 import { buildFlags } from "./render/flags.js";
 import { buildChimneySmoke, tintChimneySmoke } from "./render/chimney-smoke.js";
+import { homeLightSteps } from "./render/home-lights.js";
 import { CITY_STYLES, buildCityIdentity } from "./render/city-identity.js";
 import { buildSnapshot, drivenMetricSnapshot } from "./brain/sensors.js";
 import { sampleCandidates, simulateAll } from "./brain/candidates.js";
@@ -164,6 +166,8 @@ export async function boot() {
   // (both at once: the second does not wait for the first; a failed status is the one to report)
   const packRequest = api(`/api/map${query}`);
   packRequest.catch(() => {});
+  // (the yards' pictures need no map, so they are painted while it comes)
+  const yardAtlas = inSlices(atlasSteps());
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
@@ -276,16 +280,6 @@ export async function boot() {
   view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
   await pause();
-  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText }));
-  // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.addScenery(batchStaticMeshes(roads.group));
-  await pause();
-  // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
-  const signs = mergeInstancedChunks(
-    buildStreetSigns(map, { anisotropy: view.renderer.capabilities.getMaxAnisotropy() }),
-  );
-  view.addScenery(signs);
-  await pause();
   const buildings = await inSlices(
     buildingSteps(map, {
       houseColors: cityStyle?.houses,
@@ -295,8 +289,23 @@ export async function boot() {
     }),
   );
   await pause();
-  // (before the buildings are batched: it reads the garden walks they drew)
-  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings }));
+  // (before the buildings are batched: it reads the garden walks they drew; and before the roads, which lower
+  // the curb at the entrance to each parking lot)
+  // (the yards keep clear of the street furniture, which is placed once for both)
+  const furniture = streetFurniture(map);
+  const atlas = await yardAtlas;
+  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
+  await pause();
+  const { entrances } = yards.userData;
+  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances }));
+  // (one multi-draw per road surface and building material where the browser has multi-draw)
+  view.addScenery(batchStaticMeshes(roads.group));
+  await pause();
+  // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
+  const signs = mergeInstancedChunks(
+    buildStreetSigns(map, { anisotropy: view.renderer.capabilities.getMaxAnisotropy() }),
+  );
+  view.addScenery(signs);
   view.addScenery(yards);
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
@@ -309,7 +318,7 @@ export async function boot() {
   mountFeatureScenery(view, map);
   view.scene.add(buildParks(map));
   await pause();
-  view.addScenery(batchStaticMeshes(buildStreetFurniture(map)));
+  view.addScenery(batchStaticMeshes(buildStreetFurniture(map, furniture)));
   view.scene.add(buildBridges(map));
   await pause();
   view.addScenery(buildSurroundings(map));
@@ -319,6 +328,8 @@ export async function boot() {
   await pause();
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
+  await pause();
+  view.scene.add(await inSlices(homeLightSteps(buildings, map))); // (porch lamps and lit windows, after dark)
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
   startup?.endPhase("scenery");
   let egoMesh = createCarMesh(parseInt(garage.paint, 16), "ego", garage.vehicle.id);
@@ -2206,7 +2217,7 @@ export async function boot() {
       );
       adaptive?.update(dt * 1000);
     }
-    cockpit.update(view.mode, weatherView.name, wiperSweep(renderTime), view.camera.fov);
+    cockpit.update(view.mode, weatherView.name, wiperSweep(renderTime), view.camera.fov, view.atmosphere);
     audio.update(
       world.ego,
       world.weather,
@@ -2305,13 +2316,16 @@ export async function boot() {
     } else if (first) timing.startupUnavailable();
     frameStats?.finishFrame();
   }
+  // The side and back yards come once the street is ready, a few milliseconds at a time (yards.js).
+  const backYards = yards.userData.later((object) => view.addScenery(object));
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
-  // frames by hand through window.__jev.advance(seconds).
+  // frames by hand through window.__jev.advance(seconds), which finishes the back yards first.
   let manual = false;
   const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
     try {
+      atOnce(backYards);
       if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
       for (let t = 0; t < seconds; t += 1 / fps) frame(last + 1000 / fps);
     } finally {
@@ -2319,4 +2333,8 @@ export async function boot() {
     }
   };
   requestAnimationFrame(frame);
+  // (after the first frame is up, between frames)
+  shown()
+    .then(() => inSlices(backYards, { sliceMs: 4 }))
+    .catch((error) => console.error("The back yards could not be drawn.", error));
 }

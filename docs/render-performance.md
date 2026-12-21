@@ -585,6 +585,74 @@ through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
 
+## Natural lawns (2026-12-21)
+
+The ground, traffic islands and park lawns now share one [world-space grass](reference/graphics.md#lawns-and-sidewalks)
+instead of a picture repeated every 14 m. It adds no draw call and no triangle on any preset: the 24 recorded views draw
+what they drew, on High and Low, in every weather and at night. Kitsilano's first frame draws 276 calls on High and 260
+on Low as it did (397 and 284 in rain), and its estimated GPU memory rises 1.0 to 1.1 MiB. The
+[results](validation/natural-lawns-2026-12-21/README.md) have the pictures and the tables.
+
+- **Low reads what it read.** A pixel of lawn reads three textures on Low, as the old ground did: the map's lawn field,
+  the shared noise and the blades. High and Ultra add a second blade sample, a larger noise and the blades' tilt, behind
+  the `LAWN_DETAIL` define, which `SceneView.setQuality` sets before the startup precompile.
+- **One field per map.** The field (1.8 to 2.6 MiB with its mip chain) and the blades (1.3 MiB) are the new memory. The
+  old grass picture goes where no park garden bed uses it. Each map holds 1.8 to 3.6 MiB more on either preset.
+- **The estimate counted a copy.** The old ground's copy of the grass picture shared its upload but was counted as a
+  second texture. The noise was never counted, because the streets bind it inside their shaders, and the lawns list it.
+  So the estimate rises 0.8 to 2.6 MiB, less than the card holds.
+- **The bake runs in slices.** `lawnFieldSteps` yields after each street and every few buildings, 526 times in Kitsilano,
+  with no step over about 12 ms in Node. It takes 0.25 to 0.57 s on the 12 maps.
+
+Keep new lawn detail inside `#ifdef LAWN_DETAIL`, so Low keeps its three reads. `scripts/test_lawn.mjs` counts them.
+
+## Residential streets at night (2026-12-21)
+
+Street lamps light the house fronts, porch lamps light their porches and lit rooms spill a little light
+below their windows. By day a frame draws exactly what it did. A night frame adds two draws on High and
+one on Low. The [results](validation/night-streets-2026-12-21/README.md) have the 12 maps, the weathers
+and the pictures.
+
+- **No new lights by day.** The porch light and the window spill are two meshes that are hidden while
+  `lighting.night` is zero (`showsAtNight` in [`atmosphere.js`](../static/js/render/atmosphere.js)). By day
+  the 24 recorded views are the same picture, byte for byte, with the same draws and triangles.
+- **The house fronts reuse the street lamps.** Walls, porches, hedges, fences and trunks take the
+  [analytic street lamps](reference/graphics.md#night-lighting-and-weather) the ground already takes, but
+  only the nearest 8 on High (10 on Ultra, 4 on Low) instead of 16, so the wall shader's loop is shorter
+  than the road's. These materials add no draw.
+- **Low leaves out the window spill.** It keeps the porch lamps, which are a few hundred quads, and its
+  night frame adds one draw and up to 5% of its triangles.
+- **Only street-facing walls spill.** A wall within 40 m of a road whose outside faces it gets a strip,
+  so fewer than half of Kitsilano's walls get one.
+- **Built in slices.** The porch quads and the wall strips are built by a generator that yields every
+  64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
+- **Three more programs.** The start compiles them with the rest, the porch light and the window
+  spill among them, and the first two night frames link nothing new.
+
+The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
+checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
+carries its wall's facade (corners, door, style: 32 bytes a wall) and lights the windows that wall draws.
+
+## Back yards after the first frame (2026-12-21)
+
+The [side and back yards](reference/graphics.md#yards-and-parking-lots) add a third more pieces to the yards, and the
+street still opens sooner than it did without them. The [results](validation/back-yards-2026-12-21/README.md) have the
+timings, the costs and the pictures.
+
+- **The side and back yards wait for the first frame.** `yardSteps` plans and draws the front yards while the street
+  loads. The steps in its `userData.later` plan the rest (`laterSteps` in `yard-plan.js`) and add them in 4 ms slices
+  once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
+  no draw call. Their ground is one more batch.
+- **The yards' pictures are painted while the map downloads.** `atlasSteps` needs no map, so `main.js` starts it beside
+  the map request and hands the pixels to `yardSteps`.
+- **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
+- **The roads are built after the yards**, so `roadSteps` can drop the curb at each lot's entrance (`entrances`).
+- **The planner looks less.** The squares a driver looks across have a grid of their own, one cell to a 2 m square,
+  and a parking lot's ground is tried at every fourth cell before every cell. The plans of all 12 maps are the same.
+
+A builder that needs the yards' plan, as the curb cuts do, comes after `yardSteps`. Anything the side and back yards
+place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of

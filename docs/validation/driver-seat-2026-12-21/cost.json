@@ -1,0 +1,230 @@
+{
+  "about": "West 8th, rain at night, hood view; the app's frame loop stopped and only the cockpit updated for 120 frames. Chrome 151 with SwiftShader on Boat. before = ab6baade, after = this branch. Desktop 1440x900 at 1x on High; phone 390x844 at 3x on Low with touch. Times in ms; memory from a Chrome memory-infra dump in MB.",
+  "gpu_process_swap_ms_120_frames": {
+    "desktop": {
+      "before": [
+        2852.3,
+        2753.5
+      ],
+      "after": [
+        1347.5,
+        1368.1
+      ]
+    },
+    "phone": {
+      "before": [
+        744.4,
+        722.5
+      ],
+      "after": [
+        899.9,
+        856.2
+      ]
+    },
+    "phone_without_the_blade_layer": [
+      2528.3,
+      2842.0
+    ],
+    "desktop_without_the_blade_layer": [
+      7512.5,
+      8305.3
+    ]
+  },
+  "sweeping": {
+    "after/phone": {
+      "layers_rain": {
+        "layers": 12,
+        "drawing": 7
+      },
+      "layers_dry": {
+        "layers": 9,
+        "drawing": 5
+      },
+      "sweep_120_frames": {
+        "wall_ms": 2001,
+        "main_thread_ms_per_frame": 0.937,
+        "paint": 25.91,
+        "layerize": 54.78,
+        "raster": 13.38
+      }
+    },
+    "before/phone": {
+      "layers_rain": {
+        "layers": 9,
+        "drawing": 5
+      },
+      "layers_dry": {
+        "layers": 9,
+        "drawing": 5
+      },
+      "sweep_120_frames": {
+        "wall_ms": 1992,
+        "main_thread_ms_per_frame": 0.645,
+        "paint": 15.85,
+        "layerize": 31.14,
+        "raster": 14.74
+      }
+    },
+    "after2/phone": {
+      "layers_rain": {
+        "layers": 12,
+        "drawing": 7
+      },
+      "layers_dry": {
+        "layers": 9,
+        "drawing": 5
+      },
+      "sweep_120_frames": {
+        "wall_ms": 1993,
+        "main_thread_ms_per_frame": 0.803,
+        "paint": 19.84,
+        "layerize": 47.66,
+        "raster": 12.15
+      }
+    },
+    "before2/phone": {
+      "layers_rain": {
+        "layers": 9,
+        "drawing": 5
+      },
+      "layers_dry": {
+        "layers": 9,
+        "drawing": 5
+      },
+      "sweep_120_frames": {
+        "wall_ms": 1992,
+        "main_thread_ms_per_frame": 0.66,
+        "paint": 17.71,
+        "layerize": 32.03,
+        "raster": 14.34
+      }
+    },
+    "after/desktop": {
+      "layers_rain": {
+        "layers": 15,
+        "drawing": 10
+      },
+      "layers_dry": {
+        "layers": 10,
+        "drawing": 6
+      },
+      "sweep_120_frames": {
+        "wall_ms": 1984,
+        "main_thread_ms_per_frame": 0.796,
+        "paint": 21.23,
+        "layerize": 49.85,
+        "raster": 7.92
+      }
+    },
+    "before/desktop": {
+      "layers_rain": {
+        "layers": 10,
+        "drawing": 6
+      },
+      "layers_dry": {
+        "layers": 10,
+        "drawing": 6
+      },
+      "sweep_120_frames": {
+        "wall_ms": 3229,
+        "main_thread_ms_per_frame": 0.893,
+        "paint": 15.39,
+        "layerize": 44.25,
+        "raster": 30.09
+      }
+    },
+    "after2/desktop": {
+      "layers_rain": {
+        "layers": 14,
+        "drawing": 9
+      },
+      "layers_dry": {
+        "layers": 10,
+        "drawing": 6
+      },
+      "sweep_120_frames": {
+        "wall_ms": 1991,
+        "main_thread_ms_per_frame": 0.721,
+        "paint": 17.53,
+        "layerize": 46.8,
+        "raster": 8.25
+      }
+    },
+    "before2/desktop": {
+      "layers_rain": {
+        "layers": 10,
+        "drawing": 6
+      },
+      "layers_dry": {
+        "layers": 10,
+        "drawing": 6
+      },
+      "sweep_120_frames": {
+        "wall_ms": 3094,
+        "main_thread_ms_per_frame": 0.792,
+        "paint": 12.61,
+        "layerize": 41.86,
+        "raster": 25.77
+      }
+    }
+  },
+  "still_frames_main_thread_ms_per_frame": {
+    "after/desktop": 0.027,
+    "after/phone": 0.024,
+    "before/desktop": 0.027,
+    "before/phone": 0.028,
+    "after2/desktop": 0.025,
+    "after2/phone": 0.051,
+    "before2/desktop": 0.021,
+    "before2/phone": 0.024
+  },
+  "memory": {
+    "phone_rain": {
+      "before": {
+        "page_tile_mb": 5.5,
+        "gpu_shared_images_mb": 42.7,
+        "gpu_skia_resources_mb": 6.92
+      },
+      "after": {
+        "page_tile_mb": 10.41,
+        "gpu_shared_images_mb": 47.61,
+        "gpu_skia_resources_mb": 14.68
+      },
+      "nolayer": {
+        "page_tile_mb": 5.56,
+        "gpu_shared_images_mb": 42.76,
+        "gpu_skia_resources_mb": 12.65
+      }
+    },
+    "phone_dry": {
+      "before": {
+        "page_tile_mb": 4.28,
+        "gpu_shared_images_mb": 41.48,
+        "gpu_skia_resources_mb": 6.02
+      },
+      "after": {
+        "page_tile_mb": 4.28,
+        "gpu_shared_images_mb": 41.48,
+        "gpu_skia_resources_mb": 7.43
+      },
+      "nolayer": {
+        "page_tile_mb": 4.28,
+        "gpu_shared_images_mb": 41.48,
+        "gpu_skia_resources_mb": 7.36
+      }
+    },
+    "desktop_rain": {
+      "before": {
+        "page_tile_mb": 23.55,
+        "gpu_shared_images_mb": 118.01,
+        "gpu_skia_resources_mb": 27.15
+      },
+      "after": {
+        "page_tile_mb": 33.31,
+        "gpu_shared_images_mb": 127.77,
+        "gpu_skia_resources_mb": 21.98
+      }
+    },
+    "note": "nolayer: this branch with the blades' layer turned off (will-change: auto)"
+  }
+}

@@ -17,6 +17,7 @@ import { curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
 import { GeoBuilder, RibbonPath, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { concreteTexture, grassTexture, withMacroVariation } from "./textures.js";
+import { naturalLawn } from "./lawn.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { snowable } from "./weather.js";
 import { inWater, waterBodies, waterGeometry, waterMaterial } from "./water.js";
@@ -119,13 +120,9 @@ function band(builder, ring, from, to, side, opts = {}) {
 // seen against it, and the pattern swaps as the camera goes round (aStripe = the stripes'
 // direction in sim x, y, a per-park phase and their strength; the fringe has none).
 export function lawnMaterial() {
-  const material = snowable(
-    withMacroVariation(
-      new THREE.MeshStandardMaterial({ map: grassTexture(), color: 0xe4f2d2, roughness: 0.93, vertexColors: true }),
-      0.06,
-      0.28,
-    ),
-    "grass",
+  // (the base ground's world-space grass, render/lawn.js, so a lawn joins the ground around it)
+  const material = naturalLawn(
+    new THREE.MeshStandardMaterial({ color: 0xe4f2d2, roughness: 0.93, vertexColors: true }),
   );
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey();

@@ -50,7 +50,7 @@ import {
   fringeObstacles,
 } from "./street-fronts.js";
 import { groundLayer, LAYER } from "./scene.js";
-import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
+import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, facadeLit, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 
 const CHUNK = 180;
@@ -180,13 +180,11 @@ export const DOOR_CLEAR = Object.freeze([
 export const PAIR_CLEAR = Object.freeze([-1.37, 1.37]);
 export const DOOR_FRONT = 3;
 // aDoor, a house wall's door: its centre along the wall (as aWall counts from the start; DOOR_SLACK
-// before the start at most) for a door the shader draws (DOOR_LIT more where its porch lamp is on at
-// night), DOOR_STEP more for a door the wall only keeps its windows clear of (a box door standing on or
-// in front of it, or one beside it in the same plane), twice that for a paired entrance, DOOR_NONE for
-// none.
+// before the start at most) for a door the shader draws, DOOR_STEP more for a door the wall only keeps
+// its windows clear of (a box door standing on or in front of it, or one beside it in the same plane),
+// twice that for a paired entrance, DOOR_NONE for none (FACADE_ROOMS facadeDoor).
 export const DOOR_STEP = 5000;
 export const DOOR_SLACK = 250;
-export const DOOR_LIT = 2500;
 export const DOOR_NONE = -10000;
 // A house's door paint (one of the city's `doors`, else DOOR_COLORS) and the door itself: four raised
 // panels, a glass lite over two panels, or three small lites over two tall panels. Both come from the
@@ -203,8 +201,9 @@ const sameDoor = (b) =>
 // wall it stands on (its face within 10 cm of the wall's, casing and all inside the wall: `on`, the
 // shader draws it) or nearest in front of (within DOOR_FRONT, some of its width over the wall: the box
 // is drawn), its centre along that wall, and every wall in that plane whose ground storey could reach
-// its casing or its lamp (`clear`: each wall and the door's centre along it). A door with no wall
-// behind it is left out.
+// its casing or its lamp (`clear`: each wall and the door's centre along it); and where the door's
+// centre lies on that wall's face, with the wall's outward normal (`face`). A door with no wall behind it
+// is left out.
 export function houseDoors(edges, boxes) {
   const out = [];
   for (const b of boxes ?? []) {
@@ -227,6 +226,9 @@ export function houseDoors(edges, boxes) {
         best = w;
     if (!best) continue;
     const inside = best.at - DOOR.half - DOOR.case >= 0 && best.at + DOOR.half + DOOR.case <= best.l;
+    const e = edges[best.wall],
+      tx = (e.q[0] - e.p[0]) / e.l,
+      ty = (e.q[1] - e.p[1]) / e.l;
     const clear = facing.filter(
       (w) =>
         Math.abs(w.gap - best.gap) < 0.02 &&
@@ -238,6 +240,7 @@ export function houseDoors(edges, boxes) {
       wall: best.wall,
       at: best.at,
       on: best.gap < 0.1 && inside && sameDoor(b),
+      face: { x: e.p[0] + tx * best.at, y: e.p[1] + ty * best.at, nx: ty, ny: -tx },
       clear: clear.map(({ wall, at }) => ({ wall, at })),
     });
   }
@@ -248,14 +251,18 @@ const vec4s = (name, rows) =>
   `const vec4 ${name}[ ${rows.length} ] = vec4[ ${rows.length} ]( ${rows.map((r) => `vec4( ${r.map(glslFloat).join(", ")} )`).join(", ")} );`;
 // The window of every bay and storey of each style's tile (textures.js facadeLayout), as GLSL: x0, y0,
 // x1, y1 of its glass in metres, or zeros for blank wall; and each style's relief.
-export function facadeTables(kind) {
-  const styles = FACADE_STYLES[kind];
+export function facadeWindows(kind) {
   const windows = [];
-  for (const style of styles) {
+  for (const style of FACADE_STYLES[kind]) {
     const cells = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
     for (const w of facadeLayout(kind, style)) cells[w.floor * 4 + w.bay] = [w.x, w.y, w.x + w.w, w.y + w.h];
     windows.push(...cells);
   }
+  return windows;
+}
+export function facadeTables(kind) {
+  const styles = FACADE_STYLES[kind];
+  const windows = facadeWindows(kind);
   const relief = styles.map((s) => [
     WINDOW_RELIEF[s].recess,
     WINDOW_RELIEF[s].sill,
@@ -278,14 +285,90 @@ export function facadeTables(kind) {
     vec4s("FACADE_COURSE", courses),
   ].join("\n");
 }
+// The windows of every style's ground storey, the house styles' rows and then the block styles' (a block
+// style's row is FACADE_STYLES.house.length more), as a GLSL table: the window spill's (home-lights.js).
+export function groundWindowTable(name) {
+  return vec4s(
+    name,
+    ["house", "block"].flatMap((kind) => facadeWindows(kind).filter((_, k) => k % 16 < 4)),
+  );
+}
+const gf = glslFloat;
+// Where a facade's windows fall and the rooms behind them, in GLSL that the facade shader (wallMaterial)
+// and the window spill (home-lights.js) share, so a lit room spills light under its own window:
+// - facadeWallU: where along the tile a point of a wall lies (its bays laid from the wall's corners,
+//   aWall, the house's bay phase coming first; in world space on a wall with no corner and on a block);
+// - facadeCut: a window a corner of the wall would cut, or one by a door (aDoor: facadeDoor), left out;
+// - facadeRoom: the room behind a window, seeded by its wall's plane and its 3 m cell;
+// - facadeRoomLight: whether that room is lit tonight, from when, until its bedtime, and its lamp.
+export const FACADE_ROOMS = `
+        float facadeHash( vec3 p ) {
+          p = fract( p * 0.1031 );
+          p += dot( p, p.zyx + 31.32 );
+          return fract( ( p.x + p.y ) * p.z );
+        }
+        // a house's wear (0 to 1) from its facade seed (aFacade's fraction: facadeSeed), and the bay its
+        // tile starts with along a wall laid from its corners (bayPhase, from the wear's step)
+        float facadeWear( float seed ) { return clamp( fract( seed * ${gf(TRIMS)} ) * 2.0 - 0.5, 0.0, 1.0 ); }
+        float facadeBayFirst( float wear ) { return mod( floor( wear * 64.0 ), 4.0 ) * ${gf(BAY)}; }
+        // where along the tile (m) a point of a wall lies, from its distances to the wall's start and end
+        // corners (aWall: NOT_A_CORNER more from an end that is none; bayMargin between two) or, on a wall
+        // with none, its planar u
+        float facadeWallU( float fromStart, float toEnd, float bayFirst, float planarU ) {
+          return fromStart < ${gf(NOT_A_CORNER / 2)}
+            ? ( toEnd < ${gf(NOT_A_CORNER / 2)} ? fromStart - 0.5 * ( fromStart + toEnd - ${gf(BAY)} * max( 1.0, floor( ( fromStart + toEnd + ${BAY_BIAS} ) / ${gf(BAY)} ) ) ) : fromStart ) + bayFirst
+            : toEnd < ${gf(NOT_A_CORNER / 2)} ? bayFirst - toEnd : planarU;
+        }
+        // aDoor: the kind of a wall's door (-1 none, 0 drawn on it, 1 a box in front of it or one beside it
+        // in its plane, 2 a paired entrance) and its centre, as fromStart counts along the wall
+        vec2 facadeDoor( float v ) {
+          float kind = v < ${gf(DOOR_NONE / 2)} ? -1.0 : floor( ( v + ${gf(DOOR_SLACK)} ) / ${gf(DOOR_STEP)} );
+          return vec2( kind, v - kind * ${gf(DOOR_STEP)} );
+        }
+        // 1 where the window win (x0, y0, x1, y1 in the tile; none where x1 <= x0) of the bay at tileX is
+        // left out: its glass would come within CORNER_CLEAR of a corner of the wall, or, on the ground
+        // storey, its frame within DOOR_CLEAR (PAIR_CLEAR) of a door's centre
+        float facadeCut( vec4 win, float tileX, float fromStart, float toEnd, vec2 door, bool ground ) {
+          if ( win.z <= win.x ) return 0.0;
+          float cut = step( min( fromStart - ( tileX - win.x ), toEnd - ( win.z - tileX ) ), ${CORNER_CLEAR.toFixed(2)} );
+          if ( ground && door.x >= 0.0 ) {
+            float doorX = fromStart - door.y;
+            vec2 clear = door.x > 1.5 ? vec2( ${gf(PAIR_CLEAR[0])}, ${gf(PAIR_CLEAR[1])} ) : vec2( ${gf(DOOR_CLEAR[0])}, ${gf(DOOR_CLEAR[1])} );
+            float winFrom = doorX - ( tileX - win.x ) - ${gf(WINDOW_FRAME)}, winTo = doorX + ( win.z - tileX ) + ${gf(WINDOW_FRAME)};
+            cut = max( cut, step( clear.x, winTo ) * step( winFrom, clear.y ) );
+          }
+          return cut;
+        }
+        // The room behind a window, seeded in world space by its wall's plane (n.p in half metres) and its
+        // cell (the 3 m bay along the wall's tile, the storey), so every wall has its own pattern while
+        // overlapping copies of one wall (two footprints sharing it) agree and cannot flicker.
+        float facadeRoom( vec2 cell, float plane ) { return facadeHash( vec3( cell, mod( plane, 4096.0 ) + 0.5 ) ); }
+        // Its light tonight: the lamp's tone (rgb) and how lit it is (a), at night level night, late hours
+        // late and shops' closing closed (atmosphere.js lighting); shop 1 for a shop window.
+        vec4 facadeRoomLight( float roomSeed, float shop, float night, float late, float closed, float time ) {
+          // about two rooms in five are in use tonight; each switches on at its own point in the dusk
+          float inUse = step( fract( roomSeed * 11.3 ), 0.42 );
+          float onAt = fract( roomSeed * 17.9 ) * 0.7;
+          // after 23:00 people go to bed one by one, until about one room in five is still lit
+          float bedtime = fract( roomSeed * 31.7 ) * 0.8;
+          inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, late );
+          // shop windows dim to a night light once the shop has closed
+          float shopLit = shop * step( 0.12, night ) * ( 1.0 - 0.75 * closed );
+          float lit = max( inUse * smoothstep( onAt, onAt + 0.08, night ), shopLit );
+          float screen = step( 0.94, fract( roomSeed * 23.1 ) ) * ( 1.0 - shop );
+          // warm incandescent and halogen in most rooms, a few cool LED ceilings
+          float bulb = fract( roomSeed * 29.7 );
+          vec3 lamp = bulb < 0.55 ? vec3( 1.0, 0.68, 0.36 ) : bulb < 0.86 ? vec3( 1.0, 0.83, 0.6 ) : vec3( 0.86, 0.9, 1.0 );
+          vec3 tone = mix( lamp, vec3( 0.62, 0.74, 1.0 ), screen );
+          tone *= 1.0 - screen * 0.35 * ( 0.5 + 0.5 * sin( time * ( 7.0 + 9.0 * roomSeed ) ) * sin( time * 3.1 + roomSeed * 40.0 ) );
+          return vec4( tone, lit );
+        }`;
 // The facade shader's house door (aDoor, houseDoors). DOOR_PARS: its uniforms and the raised panel of a
-// leaf. DOOR_CUT: the windows of the ground storey a door keeps clear. DOOR_DRAW: a door on the wall,
+// leaf. DOOR_CUT: the wall's door, whose windows facadeCut keeps clear. DOOR_DRAW: a door on the wall,
 // traced near the camera like a window: the threshold and the head cap standing out, the leaf in its
 // opening behind jambs, its panels or lites, and the knob. It never glows (facadeMask.g stays 0); at
-// night DOOR_LAMP lights the wall and the door round a porch lamp that is on.
-const gf = glslFloat;
+// night a porch lamp that is on lights it with the wall round it (home-lights.js porchQuads).
 const DOOR_LEAF_FOOT = DOOR.foot + 0.035; // (on its threshold)
-const DOOR_LAMP_AT = [DOOR.half + LAMP_BESIDE.gap, DOOR.top - 0.42];
 const DOOR_PARS = `
         uniform vec3 uDoor[ ${DOOR_COLORS.length} ];
         varying float vDoor;
@@ -300,18 +383,9 @@ const DOOR_PARS = `
           return 1.0;
         }`;
 const DOOR_CUT = `
-        // aDoor: the kind of the wall's door (-1 none, 0 drawn here, 1 a box in front of the wall, 2 a
-        // paired entrance), its centre along the wall and whether its porch lamp is on
-        float doorKind = vDoor < ${gf(DOOR_NONE / 2)} ? -1.0 : floor( ( vDoor + ${gf(DOOR_SLACK)} ) / ${gf(DOOR_STEP)} );
-        float doorRest = vDoor - doorKind * ${gf(DOOR_STEP)};
-        float doorLit = doorKind == 0.0 ? step( ${gf(DOOR_LIT - 2 * DOOR_SLACK)}, doorRest ) : 0.0;
-        float doorX = fromStart - ( doorRest - doorLit * ${gf(DOOR_LIT)} );
-        // a window of the ground storey whose frame would reach the door, its casing or its lamp is left out
-        if ( doorKind >= 0.0 && win.z > win.x && bay.y == 0 ) {
-          vec2 clear = doorKind > 1.5 ? vec2( ${gf(PAIR_CLEAR[0])}, ${gf(PAIR_CLEAR[1])} ) : vec2( ${gf(DOOR_CLEAR[0])}, ${gf(DOOR_CLEAR[1])} );
-          float winFrom = doorX - ( tileM.x - win.x ) - ${gf(WINDOW_FRAME)}, winTo = doorX + ( win.z - tileM.x ) + ${gf(WINDOW_FRAME)};
-          doorCut = step( clear.x, winTo ) * step( winFrom, clear.y );
-        }`;
+        // the wall's door (aDoor), and where along the wall from its centre this point lies
+        vec2 door = facadeDoor( vDoor );
+        float doorKind = door.x, doorX = fromStart - door.y;`;
 const DOOR_DRAW = `
         // a door the shader draws (doorX: along the wall from its centre)
         if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 && wallZ > ${gf(DOOR.foot - 0.1)} && wallZ < ${gf(DOOR.top + 0.3)} ) {
@@ -418,12 +492,6 @@ const DOOR_DRAW = `
             onFoot = 0.0;
           }
         }`;
-const DOOR_LAMP = `
-        // the porch lamp beside a door, when it is on, lights the wall and the door round it
-        if ( doorLit > 0.5 && uNight > 0.0 ) {
-          float r = length( vec2( doorX, wallZ ) - vec2( ${gf(DOOR_LAMP_AT[0])}, ${gf(DOOR_LAMP_AT[1])} ) );
-          totalEmissiveRadiance += diffuseColor.rgb * vec3( 1.0, 0.72, 0.42 ) * uNight * 1.1 / ( 1.0 + 5.0 * r * r ) * ( 1.0 - smoothstep( 1.2, 2.6, r ) );
-        }`;
 function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
   const { map, mask, normalMap, detailMap, columns } = facadeTextures(kind);
   // the tile's height (in tiles) for a height z up the wall
@@ -526,11 +594,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
           vec2 keep = vec2( 1.0 - facadePlain, 1.0 );
           return facadeAt( t, vec2( mix( uv.x, ${(GABLE_PIER / FACADE_TILE).toFixed(4)}, facadePlain ), uv.y ), facadeTileV( uv ), facadeDx * keep, facadeDy * keep, floor( vFacade ) );
         }
-        float facadeHash( vec3 p ) {
-          p = fract( p * 0.1031 );
-          p += dot( p, p.zyx + 31.32 );
-          return fract( ( p.x + p.y ) * p.z );
-        }
+        ${FACADE_ROOMS}
         bool facadeInside( vec2 p, vec4 r ) { return p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w; }
         // A ray from point p of the wall's face (metres in the tile) along dir (in the wall's frame, dir.z
         // > 0 out of the wall) through a block standing out of the wall over rect (x0, y0, x1, y1) by
@@ -564,7 +628,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         int facadeStyle = int( vFacade );
         float facadeSeed = fract( vFacade );
         vec3 houseTrim = uTrim[ int( facadeSeed * ${TRIMS.toFixed(1)} ) ];
-        float houseWear = clamp( fract( facadeSeed * ${TRIMS.toFixed(1)} ) * 2.0 - 0.5, 0.0, 1.0 );
+        float houseWear = facadeWear( facadeSeed );
         vec4 relief = FACADE_RELIEF[ facadeStyle ];
         float wood = step( 0.001, relief.w );
         float wallZ = vMapUv.y * ${FACADE_TILE.toFixed(1)};
@@ -573,18 +637,14 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         float gablePlain = step( vWall.x, -0.5 );
         float fromStart = gablePlain > 0.5 ? -1.0 - vWall.x : vWall.x, toEnd = vWall.y;
         // the wall's own facade coordinates, its bays laid from its corners (bayMargin, bayPhase)
-        float bayFirst = mod( floor( houseWear * 64.0 ), 4.0 ) * ${BAY.toFixed(1)};
-        float wallU = fromStart < ${(NOT_A_CORNER / 2).toFixed(1)}
-          ? ( toEnd < ${(NOT_A_CORNER / 2).toFixed(1)} ? fromStart - 0.5 * ( fromStart + toEnd - ${BAY.toFixed(1)} * max( 1.0, floor( ( fromStart + toEnd + ${BAY_BIAS} ) / ${BAY.toFixed(1)} ) ) ) : fromStart ) + bayFirst
-          : toEnd < ${(NOT_A_CORNER / 2).toFixed(1)} ? bayFirst - toEnd : vMapUv.x * ${FACADE_TILE.toFixed(1)};
+        float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( houseWear ), vMapUv.x * ${FACADE_TILE.toFixed(1)} );
         vec2 wallUv = vec2( wallU / ${FACADE_TILE.toFixed(1)}, vMapUv.y );
         vec2 tileM = vec2( fract( wallUv.x ), facadeTileV( wallUv ) ) * ${FACADE_TILE.toFixed(1)};
         ivec2 bay = ivec2( clamp( floor( tileM / 3.0 ), 0.0, 3.0 ) );
         vec4 win = FACADE_WINDOWS[ facadeStyle * 16 + bay.y * 4 + bay.x ];
-        float cornerCut = win.z > win.x ? step( min( fromStart - ( tileM.x - win.x ), toEnd - ( win.z - tileM.x ) ), ${CORNER_CLEAR.toFixed(2)} ) : 0.0;
-        float doorCut = 0.0;
-        ${block ? "" : DOOR_CUT}
-        facadePlain = max( gablePlain, max( cornerCut, doorCut ) );
+        ${block ? "vec2 door = vec2( -1.0, 0.0 );" : DOOR_CUT}
+        // (a window a corner of the wall would cut, or one by a door, shows plain wall)
+        facadePlain = max( gablePlain, facadeCut( win, tileM.x, fromStart, toEnd, door, bay.y == 0 ) );
         bool hasWindow = win.z > win.x && facadePlain < 0.5;
         float zPerPx = length( vec2( dFdx( wallZ ), dFdy( wallZ ) ) );
         float near = ( 1.0 - smoothstep( ${RELIEF_PX[0].toFixed(3)}, ${RELIEF_PX[1].toFixed(3)}, zPerPx ) ) * smoothstep( 0.03, 0.15, - d.z );
@@ -693,12 +753,10 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         float splashBack = 1.0 - smoothstep( footTop, footTop + 0.4 + 0.25 * houseWear, wallZ );
         float wallWet = uWet * ( 0.7 + 0.3 * streakCol );
         diffuseColor.rgb *= 1.0 - facadeMask.r * ( 0.2 * sillDirt + ( 0.12 + 0.16 * houseWear ) * splashBack + 0.18 * wallWet );
-        // The room behind this bay's window, seeded in world space by the wall's plane and the bay,
-        // so every wall has its own pattern while overlapping copies of one wall (two footprints
-        // sharing it) agree and cannot flicker against each other.
+        // The room behind this bay's window (facadeRoom), by the wall's plane in half metres
         float wallPlane = floor( dot( - vViewPosition - viewMatrix[ 3 ].xyz, wallN ) * 2.0 + 0.5 );
         vec2 roomCell = floor( fUv * 4.0 ), roomAt = fract( fUv * 4.0 );
-        float roomSeed = facadeHash( vec3( roomCell, mod( wallPlane, 4096.0 ) + 0.5 ) );
+        float roomSeed = facadeRoom( roomCell, wallPlane );
         vec3 roomColor = vec3( 0.0 );
         {
           vec3 roomAverage = mix( vec3( 0.80, 0.73, 0.62 ), vec3( 0.62, 0.69, 0.74 ), fract( roomSeed * 3.7 ) ) * 0.6;
@@ -770,28 +828,14 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         if ( facadeMask.g > 0.01 && uNight > 0.0 ) {
-          // about two rooms in five are in use tonight; each switches on at its own point in the dusk
-          float inUse = step( fract( roomSeed * 11.3 ), 0.42 );
-          float onAt = fract( roomSeed * 17.9 ) * 0.7;
-          // after 23:00 people go to bed one by one, until about one room in five is still lit
-          float bedtime = fract( roomSeed * 31.7 ) * 0.8;
-          inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, uLate );
-          // shop windows dim to a night light once the shop has closed
-          float shopLit = facadeMask.b * step( 0.12, uNight ) * ( 1.0 - 0.75 * uClosed );
-          float lit = max( inUse * smoothstep( onAt, onAt + 0.08, uNight ), shopLit );
-          float screen = step( 0.94, fract( roomSeed * 23.1 ) ) * ( 1.0 - facadeMask.b );
-          // warm incandescent and halogen in most rooms, a few cool LED ceilings
-          float bulb = fract( roomSeed * 29.7 );
-          vec3 lamp = bulb < 0.55 ? vec3( 1.0, 0.68, 0.36 ) : bulb < 0.86 ? vec3( 1.0, 0.83, 0.6 ) : vec3( 0.86, 0.9, 1.0 );
-          vec3 tone = mix( lamp, vec3( 0.62, 0.74, 1.0 ), screen );
-          tone *= 1.0 - screen * 0.35 * ( 0.5 + 0.5 * sin( uTime * ( 7.0 + 9.0 * roomSeed ) ) * sin( uTime * 3.1 + roomSeed * 40.0 ) );
-          totalEmissiveRadiance += facadeMask.g * tone * lit * uNight * ( 0.35 + 0.85 * roomColor );
-        }
-        ${block ? "" : DOOR_LAMP}`,
+          // the room's lamp, if it is lit tonight (a shop window's until the shop closes)
+          vec4 room = facadeRoomLight( roomSeed, facadeMask.b, uNight, uLate, uClosed, uTime );
+          totalEmissiveRadiance += facadeMask.g * room.rgb * room.a * uNight * ( 0.35 + 0.85 * roomColor );
+        }`,
       );
   };
   mat.customProgramCacheKey = () => `facade-atlas-v3-${kind}`;
-  return mat;
+  return facadeLit(mat);
 }
 
 // Moss in this wet climate: on the slopes of a pitched roof that face away from the sun (north),
@@ -1084,7 +1128,7 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, d
             : part === "door"
               ? (doorColors ?? DOOR_PAINT)[doorIndex(key) % (doorColors ?? DOOR_PAINT).length]
               : WHITE;
-    const drawn = part === "door" && doors.some((d) => d.box === box && d.on);
+    const drawn = part === "door" ? doors.find((d) => d.box === box && d.on) : null;
     if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
     if (part === "door" && chunk.glow) {
       // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
@@ -1094,6 +1138,8 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, d
       const lx = cx + tx * (hw + gap) + ux * 0.09,
         ly = cy + ty * (hw + gap) + uy * 0.09;
       const lit = porchLampLit(key);
+      // (home-lights.js lights the door's face: the wall's own where the facade shader draws the door)
+      if (lit) (chunk.porchLamps ??= []).push({ x: lx, y: ly, z: z1 - 0.42, door: box, wall: drawn?.face, boxes });
       (lit ? chunk.glow : chunk.detail).box(
         lx,
         ly,
@@ -1138,15 +1184,31 @@ export function wallEdges(pts) {
     return { p, q, l, s0: turns[i] ? 0 : NOT_A_CORNER, s1: turns[j] ? 0 : NOT_A_CORNER };
   });
 }
-// On a house (`edges` given) `doors` maps a wall's index to its aDoor.
-function walls(b, pts, h, col, edges = null, doors = null) {
+// A building's walls as the facade shader lays their windows, { p, q, l, s0, s1, door }: each wall of
+// its outline, its distances to its corners (aWall: wallEdges on a house, none on a block) and its door
+// (aDoor, from `doors`: a wall's index to it). The walls carry them (walls) and the window spill lays its
+// light by them (home-lights.js), so both put the same windows in the same places. (`edges`: the house's
+// wallEdges, if already at hand.)
+export function facadeWalls({ pts, kind }, doors = null, edges = null) {
+  const sides =
+    kind === "house"
+      ? (edges ?? wallEdges(pts))
+      : pts.map((p, i) => {
+          const q = pts[(i + 1) % pts.length];
+          return { p, q, l: Math.hypot(q[0] - p[0], q[1] - p[1]), s0: NOT_A_CORNER, s1: NOT_A_CORNER };
+        });
+  return sides.map((e, k) => ({ ...e, door: doors?.get(k) ?? DOOR_NONE }));
+}
+// A building's aFacade: its style's column (FACADE_STYLES) and its seed (facadeSeed).
+export const facadeCode = (kind, style, key) => FACADE_STYLES[kind].indexOf(style) + facadeSeed(key);
+// On a house `faces` (facadeWalls) gives each wall its aWall and aDoor.
+function walls(b, pts, h, col, faces = null) {
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i],
       q = pts[(i + 1) % pts.length];
     let extras = null;
-    if (edges) {
-      const { l, s0, s1 } = edges[i];
-      const door = doors?.get(i) ?? DOOR_NONE;
+    if (faces) {
+      const { l, s0, s1, door } = faces[i];
       const atP = { aWall: [s0, l + s1], aDoor: door },
         atQ = { aWall: [l + s0, s1], aDoor: door };
       extras = [atP, atQ, atQ, atP];
@@ -2074,8 +2136,10 @@ export function* buildingSteps(
   const shapes = mapped.concat(fringe, row);
   const doors = []; // shop fronts and lobby doors, which the yards leave clear (yards.js)
   const pairedEntrances = []; // where each paired entrance stands on its house's wall (frontage.js)
+  const facadeDoors = new Map(); // a house's doors by its wall (aDoor), for facadeWalls
   const index = new FootprintIndex(shapes.map((b) => b.pts));
-  const drawBuilding = ({ pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow }) => {
+  const drawBuilding = (shape) => {
+    const { pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow } = shape;
     const chunk = chunkAt(cx, cy);
     const style = facadeStyle(kind, i, h);
     counts.styles[style] = (counts.styles[style] ?? 0) + 1;
@@ -2091,7 +2155,7 @@ export function* buildingSteps(
               : towerColors;
     const wallCol = color(palette, i, 11);
     const builder = kind === "house" ? chunk.house : chunk.block;
-    builder.use("aFacade", FACADE_STYLES[kind].indexOf(style) + facadeSeed(i));
+    builder.use("aFacade", facadeCode(kind, style, i));
     // (flat roofs: `top` is the drawn wall height; `h`, the mapped one, still decides what stands on it)
     const { wallH, section } = wallTop({ h, kind, r, pitched, i }, style);
     const top = wallH;
@@ -2104,8 +2168,7 @@ export function* buildingSteps(
     // (a wall carries one door: a second on it keeps its box)
     for (const door of frontDoors) {
       if (doorOf.has(door.wall)) door.on = false;
-      else
-        doorOf.set(door.wall, edges[door.wall].s0 + door.at + (door.on ? (porchLampLit(i) ? DOOR_LIT : 0) : DOOR_STEP));
+      else doorOf.set(door.wall, edges[door.wall].s0 + door.at + (door.on ? 0 : DOOR_STEP));
     }
     for (const door of frontDoors)
       for (const { wall, at } of door.clear) if (!doorOf.has(wall)) doorOf.set(wall, edges[wall].s0 + at + DOOR_STEP);
@@ -2134,6 +2197,9 @@ export function* buildingSteps(
         });
       }
     }
+    // (the window spill lays its light by the same walls: facadeDoors)
+    const faces = house ? facadeWalls(shape, doorOf, edges) : null;
+    if (doorOf.size) facadeDoors.set(shape, doorOf);
     if (path) {
       counts.gardenWalks++;
       const { x, y, ux, uy, length, width } = path;
@@ -2145,7 +2211,7 @@ export function* buildingSteps(
       }
     }
     if (pitched) {
-      walls(builder, pts, wallH, wallCol, edges, doorOf);
+      walls(builder, pts, wallH, wallCol, faces);
       const roofCol = color(ROOF_COLORS, i, 21, 0.12);
       const trim = house ? houseTrim(trimOf, i, boxes) : { trim: WHITE, gutter: WHITE, front: null };
       const ridge = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style, trim, edges);
@@ -2154,7 +2220,7 @@ export function* buildingSteps(
         houseDetails(chunk, r, wallH, ridge, i, roofCol, boxes, chimneys, frontDoors, doorColors);
       }
     } else {
-      walls(builder, pts, top, wallCol, edges, doorOf);
+      walls(builder, pts, top, wallCol, faces);
       const roofZ = flatRoof(chunk, pts, top, i, wallCol);
       for (const u of shopRow ? [] : rooftopUnits(pts, i, h)) {
         if (u.part === "skylight") {
@@ -2279,7 +2345,7 @@ export function* buildingSteps(
         "roof",
       );
     },
-    detail: () => snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof"),
+    detail: () => facadeLit(snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof")),
     glow: () => glowMaterial(retail),
     // (glass: tilted and smooth, the panels shed the snow the shingles keep)
     solar: () =>
@@ -2289,7 +2355,9 @@ export function* buildingSteps(
       ),
     beacon: () => beaconMaterial(),
     hedge: () =>
-      snowable(new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
+      facadeLit(
+        snowable(new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
+      ),
   };
   const mats = {};
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);
@@ -2322,9 +2390,11 @@ export function* buildingSteps(
   group.userData.shapes = shapes;
   group.userData.doors = doors;
   group.userData.pairedEntrances = pairedEntrances;
+  group.userData.facadeDoors = facadeDoors; // (home-lights.js: facadeWalls)
   group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;
+  group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps ?? []);
   return group;
 }
 

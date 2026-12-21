@@ -7,8 +7,8 @@
 // coplanar triangle interpolation cannot make the AO's reconstructed ground normals shimmer.
 
 import * as THREE from "three";
-import { grassTexture, setMaxAnisotropy, withMacroVariation } from "./textures.js";
-import { snowable } from "./weather.js";
+import { setMaxAnisotropy } from "./textures.js";
+import { naturalLawn, setLawnDetail } from "./lawn.js";
 import { PostFX, QUALITY } from "./post.js";
 import { atmosphereFor, lighting, updateNightMaterials } from "./atmosphere.js";
 import { GroundReflection, MIRROR_SKIP_LAYER } from "./reflection.js";
@@ -28,6 +28,7 @@ import { groundFootprint, screenToGround, worldToScreen } from "./screen-space.j
 import { inspectScene } from "./scene-inspection.js";
 import { sceneCensus } from "./scene-census.js";
 import { describeAtmosphere } from "./atmosphere-report.js";
+import { setNightQuality } from "./night-lights.js";
 import { estimateGPUMemory, viewTargets } from "./gpu-memory.js";
 
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
@@ -622,15 +623,11 @@ export class SceneView {
 
     const [x0, y0, x1, y1] = extent;
     const size = Math.max(x1 - x0, y1 - y0) + 6000;
-    const grassMap = grassTexture().clone();
-    const grassMat = snowable(
-      withMacroVariation(new THREE.MeshStandardMaterial({ map: grassMap, roughness: 0.95, metalness: 0 }), 0.06, 0.3),
-      "grass",
-    );
+    // (grass in world space, kept lot by lot: lawn.js)
+    const grassMat = naturalLawn(new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }));
     const ground = new THREE.Mesh(grassGeometry(size), grassMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.set((x0 + x1) / 2, 0, -(y0 + y1) / 2);
-    grassMap.repeat.set(size / 14, size / 14);
     groundLayer(ground, LAYER.grass);
     this.scene.add(ground);
     this.backdrop = buildBackdrop(new THREE.Vector3((x0 + x1) / 2, 0, -(y0 + y1) / 2));
@@ -647,7 +644,9 @@ export class SceneView {
   // preset is set, so the precompile below compiles it with the rest.
   setQuality(name, rebuild = null) {
     this.quality = presetName(name) ?? "high";
+    setNightQuality(this.quality); // (how many street lamps light the facades)
     const q = QUALITY[this.quality];
+    setLawnDetail(this.quality);
     const dpr = window.devicePixelRatio;
     const pixelRatio = Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, q.pixelRatio) : 1;
     if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);

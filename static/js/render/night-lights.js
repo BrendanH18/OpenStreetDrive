@@ -4,6 +4,9 @@
 // the flat additive decals that used to wash out wet asphalt and lane markings, and they give rain
 // and snow a glow where they cross a beam (weather-particles.js). citylights.js chooses the lamps
 // and fades them in and out; HeadlightBeams below collects the headlights each frame.
+// Building walls, their trim and porches, hedges and tree trunks (`facadeLit`) take the nearest
+// few lamps only, as many as the quality preset allows (FACADE_LAMPS), and see each one further
+// than its pool on the ground reaches, so the houses along a residential street read at night.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -11,6 +14,35 @@ import { lighting } from "./atmosphere.js";
 
 export const LAMP_SLOTS = 20;
 export const BEAM_SLOTS = 8;
+// Lamps on the facades: the nearest of the analytic set, per quality preset (Low takes half of
+// High's), with room for lamps fading out. A facade sees a lamp FACADE_REACH times as far as the
+// ground under it does: a wall across the street from a lamp still catches some of its light.
+export const FACADE_LAMPS = { low: 4, high: 8, ultra: 10 };
+export const FACADE_SLOTS = 12;
+export const FACADE_REACH = 1.5;
+// The least roughness a facade lamp's highlight takes (the wall shader's glass is 0.12).
+export const FACADE_ROUGHNESS = 0.3;
+export const facadeLamps = { quality: "high", wanted: FACADE_LAMPS.high, held: 12 };
+const aboveLow = new Set(); // WeakRefs (drawnAboveLow)
+// The quality preset's facade lamps (SceneView.setQuality), and the most it holds while some fade out.
+export function setNightQuality(quality) {
+  facadeLamps.quality = Object.hasOwn(FACADE_LAMPS, quality) ? quality : "high";
+  const wanted = FACADE_LAMPS[facadeLamps.quality];
+  facadeLamps.wanted = wanted;
+  facadeLamps.held = Math.min(FACADE_SLOTS, Math.ceil(wanted * 1.5));
+  for (const ref of aboveLow) {
+    const object = ref.deref();
+    if (object) object.visible = facadeLamps.quality !== "low";
+    else aboveLow.delete(ref);
+  }
+  return facadeLamps;
+}
+// Night details Low leaves out to keep a phone's frame light (home-lights.js: the window spill).
+export function drawnAboveLow(object) {
+  aboveLow.add(new WeakRef(object));
+  object.visible = facadeLamps.quality !== "low";
+  return object;
+}
 export const LAMP_COLOR = 0xffe4bf; // 4000 K LED, a touch warm
 // Low and high beam: intensity at full darkness and reach (m). A beam meets the road at a grazing
 // angle, so the road (any upward-facing surface) takes at least GRAZE of the light it would take
@@ -40,6 +72,10 @@ export const nightLights = {
   // heading x, z; reach (m); 1 for high beam
   nightBeamAims: { value: new Float32Array(BEAM_SLOTS * 4) },
   nightBeamColor: { value: new THREE.Color(0xfff1dc) },
+  nightFacadeCount: { value: 0 },
+  // as nightLamps and nightLampAims, for the facade lamps (intensity already faded by their own weight)
+  nightFacadeLamps: { value: new Float32Array(FACADE_SLOTS * 4) },
+  nightFacadeAims: { value: new Float32Array(FACADE_SLOTS * 4) },
 };
 
 // Uniform declarations and the light shapes, for a fragment or vertex shader.
@@ -55,6 +91,11 @@ uniform int nightBeamCount;
 uniform vec4 nightBeams[ ${BEAM_SLOTS} ];
 uniform vec4 nightBeamAims[ ${BEAM_SLOTS} ];
 uniform vec3 nightBeamColor;
+#ifdef NIGHT_FACADE
+  uniform int nightFacadeCount;
+  uniform vec4 nightFacadeLamps[ ${FACADE_SLOTS} ];
+  uniform vec4 nightFacadeAims[ ${FACADE_SLOTS} ];
+#endif
 // A lamp's colour temperature, from the warmth in its aim's w (-1 cool to 1 warm).
 vec3 nightWarmth( float w ) { return vec3( 1.0 + 0.05 * w, 1.0, 1.0 - 0.08 * w ); }
 // Three's own windowed inverse-square falloff, so a lamp lit this way matches a real light.
@@ -68,6 +109,13 @@ float nightLampShape( vec3 toward, vec2 aim ) {
 	float flatLen = length( toward.xz );
 	float outward = flatLen > 1e-3 ? dot( toward.xz, aim ) / flatLen : 0.0;
 	return smoothstep( -0.1, 0.5, - toward.y ) * ( 0.72 + 0.28 * outward );
+}
+// The same head seen from a wall: it still lights a facade at a shallow angle below it, but
+// nothing above the head (a full cut-off fixture), so the upper storeys stay darker.
+float nightFacadeShape( vec3 toward, vec2 aim ) {
+	float flatLen = length( toward.xz );
+	float outward = flatLen > 1e-3 ? dot( toward.xz, aim ) / flatLen : 0.0;
+	return smoothstep( -0.03, 0.3, - toward.y ) * ( 0.72 + 0.28 * outward );
 }
 // A dipped beam spreads wide and stays below the horizon; a high beam reaches up and further.
 float nightBeamShape( vec3 toward, vec4 aim ) {
@@ -112,10 +160,43 @@ vec3 nightAirLight( vec3 p, vec3 eye ) {
 // for the material's own BRDF (diffuse, and highlights on wet asphalt).
 export const NIGHT_LIGHT_FRAGMENT = `
 #if defined( RE_Direct )
+	#ifdef NIGHT_FACADE
+	if ( nightFacadeCount > 0 || nightBeamCount > 0 ) {
+	#else
 	if ( nightLampCount > 0 || nightBeamCount > 0 ) {
+	#endif
 		vec3 nightWorld = ( ( vec4( geometryPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;
 		mat3 nightView = mat3( viewMatrix );
 		float nightUp = smoothstep( 0.7, 0.95, ( vec4( geometryNormal, 0.0 ) * viewMatrix ).y );
+		#ifdef NIGHT_FACADE
+		// Walls, trim, hedges and trunks: the nearest lamps only, seen further on their upright faces
+		// (the tops of steps and hedges keep the ground's reach and throw). In glass a lamp across the
+		// street is a soft sheen, not a point that blooms.
+		#ifdef STANDARD
+			PhysicalMaterial nightFacadeMaterial = material;
+			nightFacadeMaterial.roughness = max( material.roughness, ${FACADE_ROUGHNESS.toFixed(2)} );
+		#endif
+		for ( int i = 0; i < ${FACADE_SLOTS}; i ++ ) {
+			if ( i >= nightFacadeCount ) break;
+			vec4 lamp = nightFacadeLamps[ i ];
+			vec4 aim = nightFacadeAims[ i ];
+			float reach = aim.z * mix( ${FACADE_REACH.toFixed(2)}, 1.0, nightUp );
+			vec3 L = lamp.xyz - nightWorld;
+			float d2 = dot( L, L );
+			if ( d2 >= reach * reach ) continue;
+			float d = sqrt( d2 );
+			vec3 toLamp = L / max( d, 1e-3 );
+			float shape = mix( nightFacadeShape( - toLamp, aim.xy ), nightLampShape( - toLamp, aim.xy ), nightUp );
+			directLight.direction = nightView * toLamp;
+			directLight.color = nightLampColor * nightWarmth( aim.w ) * ( lamp.w * nightFalloff( d, reach, 1.8 ) * shape );
+			directLight.visible = true;
+			#ifdef STANDARD
+				RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, nightFacadeMaterial, reflectedLight );
+			#else
+				RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+			#endif
+		}
+		#else
 		for ( int i = 0; i < ${LAMP_SLOTS}; i ++ ) {
 			if ( i >= nightLampCount ) break;
 			vec4 lamp = nightLamps[ i ];
@@ -130,6 +211,7 @@ export const NIGHT_LIGHT_FRAGMENT = `
 			directLight.visible = true;
 			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 		}
+		#endif
 		for ( int i = 0; i < ${BEAM_SLOTS}; i ++ ) {
 			if ( i >= nightBeamCount ) break;
 			#ifdef EGO_SPOTLIGHTS
@@ -160,6 +242,40 @@ export const NIGHT_LIGHT_FRAGMENT = `
 export function withoutPointLights(chunk) {
   const guard = "#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct )";
   return chunk.includes(guard) ? chunk.replace(guard, `${guard} && 0`) : chunk;
+}
+
+// Light a building wall, its trim and porch, a hedge or a tree trunk with the facade lamps
+// (NIGHT_FACADE above): the nearest FACADE_LAMPS of the street lamps, seen further on upright
+// faces, and the headlights of nearby traffic. On a weather surface (weather.js snowable) or a
+// material that injects the night lights itself it only switches them to the facade lamps; on any
+// other lit material it adds them, in place of the real point lights. By day the counts are zero
+// and the loops are skipped. Call it once, where the material is made.
+export function facadeLit(material) {
+  if (material.userData.facadeLit) return material;
+  material.userData.facadeLit = true;
+  material.defines = { ...material.defines, NIGHT_FACADE: "" };
+  const prev = material.onBeforeCompile;
+  // (Three's own key is the hook's source, which would then be this one's for every material: key
+  // such a material by its old hook. A material's own key stays, since the define above already
+  // gives it a program of its own.)
+  if (material.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey) {
+    const key = `facade-lit-${prev.toString()}`;
+    material.customProgramCacheKey = () => key;
+  }
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
+    if (!shader.fragmentShader.includes("nightLampColor")) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\n${NIGHT_LIGHT_PARS}`)
+        .replace(
+          "#include <lights_fragment_begin>",
+          `${withoutPointLights(THREE.ShaderChunk.lights_fragment_begin)}\n${NIGHT_LIGHT_FRAGMENT}`,
+        );
+    }
+    Object.assign(shader.uniforms, nightLights);
+  };
+  material.needsUpdate = true;
+  return material;
 }
 
 // Fill the beam slots from the headlights of nearby road vehicles, nearest the camera first (the

@@ -114,6 +114,32 @@ down and out over the street; a dipped beam spreads wide below the horizon and a
 further, and the road takes a beam at no less than half its head-on strength so the lit road ahead
 reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
+
+Building walls, their trim and porches, hedges, tree trunks and everything in the yards (fences, sheds, play sets)
+take the nearest of those lamps only:
+8 on High, 10 on Ultra and 4 on Low (`FACADE_LAMPS`, through `facadeLit` in `night-lights.js`),
+fading in and out of that set as the camera moves. On an upright face a lamp reaches half as far
+again as on the ground, but it lights nothing above its head, so the house fronts across the street
+read and their upper storeys stay darker. Tree trunks take these lamps in place of the real point
+lights. By day the lamp count is zero and the shader skips the loop.
+
+About two porch lamps in three are on at night. Each lights its deck, steps, door wall, porch
+ceiling and the front walk with a warm pool. A lit ground-floor room spills a faint patch of its own
+lamp's colour on the ground below its window, on the walls that face a street, and a shop front
+spills more until it closes. Both are additive decals in two draws
+([`home-lights.js`](../../static/js/render/home-lights.js)), hidden by day and kept out of the
+wet-road mirror. Low keeps the porch lamps and leaves out the window spill. Each strip of the spill
+carries its wall's facade as the wall itself does (its corners, its door, its style and seed:
+`facadeWalls` in `buildings.js`), and its shader lays the windows and lights their rooms with the facade
+shader's own GLSL (`FACADE_ROOMS`). So a patch lies under each window the wall draws, laid from the
+house's corners, a dark window spills nothing and a window that goes dark at bedtime takes its patch
+with it. `scripts/test_home_lights.mjs` checks that every strip carries its wall's values and lights
+that wall's windows, on walls laid from their corners and under gables.
+
+Under the low cloud of rain, fog and snow the night sky and the cloud deck reflect the city's warm
+glow back down, so roofs and trees stand dark against them, and the skylight is a little warmer and
+brighter. A clear night keeps its darker sky and the faint glow over the city.
+
 Facades and car paint keep the driven car’s real spotlights and skip its matching analytic beam.
 This prevents a white vehicle in the beam from losing its bumper and wheel edges. On the road,
 the analytic beam spreads the foreground light over the first four metres to protect the
@@ -126,7 +152,8 @@ linear channel value of 8. Brighter highlights approach 16 in the blurred image,
 all channels together to keep the colour. The unblurred reflection keeps its brightness.
 Compare the [same night crossing](../validation/graphics-2026-12-12/README.md#the-view-through-the-windshield).
 
-The six nearest lamps are also real point lights for other scenery and people, and each fades out
+The six nearest lamps are also real point lights for people and the scenery the analytic lamps
+don't reach, and each fades out
 before it moves to another lamp. Lamps differ a little in colour temperature. A power cut puts all
 of it out at once.
 
@@ -157,6 +184,26 @@ off removes speed and turn effects and applies clearance immediately. A replay s
 the previous obstruction while retaining framing for the recorded speed. The hood view
 keeps its own physical line of sight, including parked vehicles. The 360° camera glides
 to the distance a wheel or pinch asks for.
+
+The **hood** view is framed by the inside of the car (`static/js/ui/cockpit.js`). The eye sits on
+the car's centre line, so the frame is symmetric and has no steering wheel or instrument hood. Each
+A-pillar has a lit inner face, a shaded side, a rubber seal and the black frit band of the
+windshield. The frit's dots show on landscape screens wider than 960 px; narrower screens get a
+plain fade. The pillar edges bow slightly outward, and the trim covers none of the glass the earlier
+plain frame showed. The dashboard has a padded top with a lit front edge and three defroster
+grilles. A dark cowl and the lower frit band join it to the 3D hood. They cover only the car's own
+hood: the crossing replay check casts a ray through their top edge at four window sizes and meets
+the car's body. In bright sun the dashboard is faintly reflected in the lower glass. The reflection
+fades as the sun sets and is absent in rain, fog and snow. A tinted shade band runs along the top of
+the glass. At night the trim goes dark and the instruments cast a faint glow on the dashboard. High
+contrast, or a system preference for more contrast, removes the reflection, the shade band and the
+glow. Rain beads and both blades work as before. The frame is a page layer of SVG shapes and
+gradients with no filters, so it adds no draw calls and shadow and reflection passes never draw it.
+In rain and snow the cowl, beads and blades get a compositing layer of their own, so a sweep
+repaints neither the pillars nor the dashboard. In other weather the frame stays one layer. Photo
+mode hides the frame, as before, so the photo matches the view on screen. There is no rear-view
+mirror: it would cover signals overhead, and a mirror showing the real scene would need another
+render pass. [Before and after](../validation/driver-seat-2026-12-21/README.md).
 
 The **cinematic** camera cuts automatically between six shots: a roadside camera the car sweeps
 past, a low bumper chase, a slow helicopter orbit, a tracking shot from ahead, a wheel-height
@@ -297,8 +344,8 @@ props smaller than half a prepass texel. See [rendering performance](../render-p
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
 in `static/js/render/textures.js` from height fields that tile exactly like the colour maps they
 sit on (no image assets). Asphalt shows its coarse aggregate, with pale stones polished smooth.
-Sidewalk slabs have recessed tooled joints and a broom finish, and curbs have a control joint
-every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
+Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
+from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
 asphalt shader also knows where each fragment lies across the street: every lane has two
 darker, smoother wheel paths, which shine first in the rain. Thin bands of black crack sealant
 run over a 48 m pattern, and grime gathers along the gutters. Lane paint wears through in
@@ -335,8 +382,8 @@ in the trim colour with a head cap and a stone threshold that stand out of the w
 back in its opening, and one of three doors (four raised panels, a glass lite over two panels, or three
 small lites over two tall panels) in one of four door paints from its city (`doors` in
 `city-identity.js`), with a brass knob. Near the camera the panels' bevels, the jambs and the cap's
-shadow are traced like a window's; the door never glows, and after dark a lit porch lamp beside it lights
-the door and the wall around it. A door standing in front of its wall (on a porch) stays a box in the
+shadow are traced like a window's; the door never glows, and after dark the porch light of a lit lamp
+beside it (`home-lights.js`) lights the door with the wall around it. A door standing in front of its wall (on a porch) stays a box in the
 same paint. No window of the ground storey comes within reach of a door, its casing or its lamp, or of a
 Montréal paired entrance: the wall leaves out that bay (`aDoor`; `scripts/test_k2_render-world_doors.mjs`
 counts them on all 12 maps), and paired entrances take the bays the house's wall lays from its corners
@@ -423,6 +470,43 @@ paths, buildings and water (`parkGrounds`). Ponds have patches of reeds and catt
 (`reedBeds`) and ducks paddling on them, and by day gulls wheel over the coastal cities (`birds.js`).
 Everything here is render-only.
 
+### Lawns and sidewalks
+
+The base ground, traffic islands and park lawns share one grass (`static/js/render/lawn.js`), worked out
+from the place on the map rather than from a tiled picture. Fresh, deep, blue-green and yellowed grass come
+and go in patches at several scales, and a dry patch browns blade by blade. Each house's lot is kept its own
+way, so neighbouring lawns differ in care, seed and mowing. The grass is a deeper green along curbs, walls and
+hedges, thin under the eaves, and worn to soil in stretches beside the sidewalk. Near the car the blades tilt
+the light, so a low sun picks them out; the tilt fades out by 40 m, so the far lawn stays calm. Rain darkens
+the bare soil and gives it a little shine. Snow, fog and the night lights work as before. The mulch ring under
+a street tree has a clear edge, so the lawn around it shows through instead of a ring of the old flat grass.
+
+A small field, baked once per map while the streets are built (`lawnFieldSteps`), tells the shader how far
+each point is from the nearest curb, the nearest sidewalk or driveway, and the nearest building or hedge, and
+which lot it is in. It has a texel every 2 m, a little more on the largest maps, and takes 1.8 to 2.6 MiB with
+its mip chain on the 12 maps. It is baked a street or a few buildings at a time (0.25 to 0.57 s in Node on
+Boat). The blades are one 512-pixel tile 2.3 m across (1.3 MiB). Low reads three textures for each pixel of
+lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
+scaled so that no repeat shows, a larger noise and the blades' tilt.
+
+Sidewalk slabs differ a shade in tint as well as tone. Soil washes onto their edges in stretches, the middle
+where people walk is a little cleaner, and some slabs have a hairline crack. The joints, curb ramps, tactile
+plates and painted crossings are as they were. The sidewalk reads no extra texture: its one sample of the
+noise now carries three fields. [Before and after](../validation/natural-lawns-2026-12-21/README.md).
+
+**Agent rules.**
+
+- The lawns are render-only. The field comes from map geometry and hashes of building indices, never from a
+  simulation random stream, and it changes colour and light only: nothing grows, so nothing can hide a road
+  user, a signal or a sign.
+- Make a lawn with `naturalLawn(material)`. It adds the snow itself, and the material keeps no `map`.
+- Keep Low at three texture reads a pixel of lawn: put new detail inside `#ifdef LAWN_DETAIL`.
+- Each channel of the field holds one kind of edge, so filtering rebuilds distances exactly along straight
+  edges. A sidewalk narrower than two texels reads up to about 0.3 m long beside it (`scripts/test_lawn.mjs`
+  measures it), so keep effects at a walk's edge soft and broken into stretches.
+- The lot value is filtered, so derive a lot's looks from it with smooth functions (no `fract` of it), or the
+  line between two lots shows bands of other lawns.
+
 ### Yards and parking lots
 
 Between the sidewalk and the buildings, `static/js/render/yards.js` draws planted beds, clipped
@@ -437,6 +521,16 @@ map pack. The yards, fences and lots are invented to fit the space left over. A 
 as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
 porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
 an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
+grass, as at a driveway (`roads.js` takes the plan's `entrances`).
+
+**Side and back yards.** Beside and behind each house, the lot lines get a board fence, chain-link
+or a cedar hedge, with a gate or a lower fence a little behind the front of the house. The back of
+the lot gets a fence, the side of the house a pair of bins, and the yard a shed, a patio with a
+table, vegetable beds or a swing set and a climber. Each city mixes these its own way
+(`backs` in `yard-styles.js`): Kitsilano and Québec City have cedar hedges, the prairies chain-link
+and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a shed 2.25 m. Compare
+[them and the curb cuts before and after](../validation/back-yards-2026-12-21/README.md).
 
 **Agent rules**
 
@@ -446,9 +540,13 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
 - Nothing stands on a road, sidewalk, crossing, curb ramp, driveway, garden walk, building, trunk or
   post, over water, or on a bridge or within 14 m of its ends. Only tubs and benches stand on the paving before a shop.
   `apronSites` has a driveway from the back of the sidewalk only. Where it crosses the grass at the curb is in `streetOpenings`.
-- Nothing is over 1 m tall. Plants between the curb and the sidewalk stay under 0.45 m and stand in a painted bed, which
-  is not laid where most of them would not fit. Near
-  corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
+- Nothing is over 1 m tall, except in the side and back yards (`BACK_KINDS`, at most `BACK_TOP_M`, 2.3 m). Plants
+  between the curb and the sidewalk stay under 0.45 m and stand in a painted bed, which is not laid where most of
+  them would not fit. Near corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
+- Anything over 1 m keeps behind the front line of every street it is beside, 0.6 m behind the fronts of the
+  houses (`frontLines`), so a corner lot's side yard is a front yard. A gap between two houses takes the deeper
+  of their fronts, open ground the street's usual setback, and each metre of street the deepest line within 2 m.
+  Where a tall fence may not stand, a low one takes its place (`LOW_BACK`).
 - From a driver's eye (1.2 m) nothing may cover the chest of a child (0.7 m) on a sidewalk the simulation treats
   as visible. The planner looks along a sample of those lines and keeps tall pieces and lot cars off them. A new kind of
   piece over 0.52 m must go through the same test (`fit` and `line`).
@@ -457,8 +555,12 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
 - Nothing is drawn without the paving or the bed it stands on. After changing a distance, run
   `scripts/test_yards.mjs`: it looks from points along the road, in three sizes of window, on Low and High.
 - `scripts/test_yard_plan.mjs` and `scripts/test_yard_plan_east.mjs` measure all of this again without the
-  planner's own grid, on the 12 bundled maps between them. Run both after changing sidewalks, driveways, signs,
+  planner's own grid, on the 12 bundled maps between them: the front lines from the buildings' outlines, the
+  heights, the sight lines and where each lot's curb cut is. Run both after changing sidewalks, driveways, signs,
   furniture, buildings, bridges or water.
+- The side and back yards are planned after the street is ready (`laterSteps`). Their shapes are in the batch
+  from the start, so every kind they use must be in `LATER_KINDS`. `scripts/test_yards.mjs` checks that, that
+  their ground is drawn and that lot entrances lower only the curb.
 - The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
   warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
 
@@ -471,7 +573,10 @@ where everything else is measured from its middle, so nothing stands on bare law
 they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
-behind it, and the lots have no cars. The plan is built in slices while the street loads.
+behind it, and the lots have no cars. The front yards are planned in slices while the street loads, and the
+pictures their shapes share (`atlasSteps`) are painted while the map pack downloads. The side and back yards
+follow in 4 ms slices once the first frame is shown, with their ground as one more batch (two more squares'
+worth without multi-draw), so the street is ready no later than it was before them.
 
 ### Harbour edges
 
