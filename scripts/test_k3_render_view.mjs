@@ -355,7 +355,7 @@ const chip = (adaptive, ms, seconds) => {
     t += length / 1000;
   }
 };
-const { startS, settleS, slowS, fastS, retryS, restS } = ADAPTIVE;
+const { settleS, slowS, fastS, retryS, restS } = ADAPTIVE;
 
 test("11: a step up that has to be undone doubles the wait before the next try", () => {
   const { view } = adaptiveView();

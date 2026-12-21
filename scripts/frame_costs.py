@@ -193,7 +193,9 @@ def group_calls(calls, frames):
 def gc_and_layout(trace, frames):
     """Garbage collections and the browser's own work on the page thread, per frame, from a Chrome trace."""
     events = trace["traceEvents"]
-    mains = {(e["pid"], e["tid"]) for e in events if e.get("name") == "thread_name" and e["args"]["name"] == "CrRendererMain"}
+    mains = {
+        (e["pid"], e["tid"]) for e in events if e.get("name") == "thread_name" and e["args"]["name"] == "CrRendererMain"
+    }
     wanted = {
         "MinorGC": "minor",
         "MajorGC": "major",
@@ -251,7 +253,10 @@ def cpu_sites(profile, frames, top=70):
                 by_total[label] += us
             at = parent.get(at)
     scale = 1000 * frames
-    pack = lambda counter: {key: round(value / scale, 4) for key, value in counter.most_common(top)}
+
+    def pack(counter):
+        return {key: round(value / scale, 4) for key, value in counter.most_common(top)}
+
     return {"self": pack(by_self), "total": pack(by_total), "modules": pack(by_module)}
 
 
@@ -268,7 +273,9 @@ def allocation_sites(profile, frames, top=60):
         size = node.get("selfSize", 0)
         owner = label if module != "(native)" else f"{label} <- {path[-1] if path else ''}"
         by_self[owner] += size
-        by_module[module if module != "(native)" else (path[-1].split(" ")[-1].split(":")[0] if path else module)] += size
+        by_module[module if module != "(native)" else (path[-1].split(" ")[-1].split(":")[0] if path else module)] += (
+            size
+        )
         for name in {*path, label}:
             by_total[name] += size
         for child in node.get("children", []):
@@ -276,14 +283,24 @@ def allocation_sites(profile, frames, top=60):
 
     sys.setrecursionlimit(20_000)
     walk(profile["head"], [])
-    pack = lambda counter: {key: round(value / frames) for key, value in counter.most_common(top)}
-    return {"total_bytes": round(sum(by_self.values()) / frames), "self": pack(by_self), "inclusive": pack(by_total), "modules": pack(by_module)}
+
+    def pack(counter):
+        return {key: round(value / frames) for key, value in counter.most_common(top)}
+
+    return {
+        "total_bytes": round(sum(by_self.values()) / frames),
+        "self": pack(by_self),
+        "inclusive": pack(by_total),
+        "modules": pack(by_module),
+    }
 
 
 class Side:
     """One server's page, driving."""
 
-    def __init__(self, playwright, name, url, case, options, modules=False, skip=SKIP_DRAWS, multi_draw=True, extra=None):
+    def __init__(
+        self, playwright, name, url, case, options, modules=False, skip=SKIP_DRAWS, multi_draw=True, extra=None
+    ):
         self.name, self.options, self.turn, self.t = name, options, 0, 0.0
         self.browser = playwright.chromium.launch(headless=True, args=FLAGS)
         width, height = options.size
@@ -469,7 +486,9 @@ def table(records):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", help="also measure this commit, as `before`")
-    parser.add_argument("--url", type=parse_url, action="append", help="a running server instead: NAME=http://host:port")
+    parser.add_argument(
+        "--url", type=parse_url, action="append", help="a running server instead: NAME=http://host:port"
+    )
     parser.add_argument("--case", action="append", metavar="MAP:QUALITY:WEATHER[:TIME]", help="repeatable")
     parser.add_argument("--seconds", type=float, default=60, help="simulated seconds timed on each server")
     parser.add_argument("--warmup", type=float, default=10)

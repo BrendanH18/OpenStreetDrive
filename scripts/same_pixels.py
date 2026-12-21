@@ -151,7 +151,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", help="the commit to compare with, served beside this tree")
     parser.add_argument("--url", type=parse_url, action="append", help="NAME=http://host:port (instead of --base)")
-    parser.add_argument("--case", action="append", required=True, help="MAP:QUALITY:WEATHER[:TIME[:CAMERA]] (repeatable)")
+    parser.add_argument(
+        "--case", action="append", required=True, help="MAP:QUALITY:WEATHER[:TIME[:CAMERA]] (repeatable)"
+    )
     parser.add_argument("--moments", type=int, default=4, help="frames compared")
     parser.add_argument("--every", type=float, default=4, help="seconds driven before each")
     parser.add_argument("--fps", type=int, default=20)
