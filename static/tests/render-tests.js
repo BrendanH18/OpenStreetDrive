@@ -541,9 +541,7 @@ export function runRenderTests() {
   const sway = swayOf(leafMesh.material, THREE.ShaderLib.standard);
   check(
     "leaf shadows sway with the leaves",
-    !!sway &&
-      swayOf(leafMesh.customDepthMaterial, THREE.ShaderLib.depth) === sway &&
-      leafMesh.material.alphaToCoverage,
+    !!sway && swayOf(leafMesh.customDepthMaterial, THREE.ShaderLib.depth) === sway && leafMesh.material.alphaToCoverage,
   );
   const wetMirror = new GroundReflection(fakeRenderer, new THREE.Scene(), camera);
   check(
