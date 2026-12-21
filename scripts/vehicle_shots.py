@@ -7,8 +7,9 @@ Run it on Boat, never on the Pi or the Mac. It starts its own server:
 
 Each sheet has a row per model and a column per angle. --models takes the garage's ids, a traffic style as
 traffic:N, or a commercial vehicle (bus, school_bus, van, garbage, plow, ambulance, fire_truck, streetcar,
-police). --light is day, golden, night, rain or snow (comma separated). --state brakes, reverses or signals.
---root photographs another checkout.
+police). --light is day, golden, night, rain or snow (comma separated). --state brakes, reverses or signals,
+and "work" opens a bus's doors, flashes beacons and sirens and swings out the stop arm. --root photographs
+another checkout.
 """
 
 import argparse
@@ -39,6 +40,8 @@ ANGLES = {
     "close": (0.72, 1.1, 0.62, 0.28, 0.62, 34),
     "detail": (-0.72, 1.15, 0.62, -0.3, 0.68, 34),
     "far": (-7.0, 3.2, 1.2, 0.0, 0.6, 14),
+    "corner": (0.7, 1.0, 0.44, 0.04, 0.66, 46),
+    "heel": (-0.7, 1.05, 0.44, -0.04, 0.66, 46),
     "mid": (3.6, 2.2, 1.6, 0.0, 0.6, 16),
 }
 SHOOT = """async ([models, angles, size, state, paint, lights, first]) => {
@@ -46,16 +49,19 @@ SHOOT = """async ([models, angles, size, state, paint, lights, first]) => {
   const THREE = await import('three');
   const cars = await import('/js/render/cars.js');
   const { world, view, egoMesh, map } = window.__jev;
-  const load = {
-    bus: async () => (await import('/js/render/bus.js')).createBusMesh('b1', '4 Powell'),
-    school_bus: async () => (await import('/js/render/school-bus.js')).createSchoolBusMesh(),
-    streetcar: async () => (await import('/js/render/streetcar.js')).createStreetcarMesh('s1', '501 Queen'),
-    van: async () => (await import('/js/render/delivery-van.js')).createVanMesh({ id: 'v1', x: 0, y: 0, psi: 0 }),
-    garbage: async () => (await import('/js/render/collection-truck.js')).createTruckMesh({ id: 'g1', x: 0, y: 0, psi: 0 }),
-    plow: async () => (await import('/js/render/snow-plow.js')).createPlowMesh({ id: 'p1', x: 0, y: 0, psi: 0 }),
-    ambulance: async () => (await import('/js/render/emergency.js')).createEmergencyMesh('ambulance'),
-    fire_truck: async () => (await import('/js/render/emergency.js')).createEmergencyMesh('fire_truck'),
-    police: async () => (await import('/js/render/roadside.js')).createRoadsideMesh({ kind: 'police', id: 'c1', x: 0, y: 0, psi: 0 }),
+  // (a commercial vehicle's module, the function that builds it, and the kind its view draws)
+  const at = { x: 0, y: 0, psi: 0 };
+  const fleet = {
+    bus: ['bus', 'bus', (m) => m.createBusMesh('b1', '4 Powell')],
+    school_bus: ['school-bus', 'school_bus', (m) => m.createSchoolBusMesh()],
+    streetcar: ['streetcar', 'streetcar', (m) => m.createStreetcarMesh('s1', '501 Queen')],
+    van: ['delivery-van', 'delivery_van', (m) => m.createVanMesh({ id: 'v1', ...at })],
+    garbage: ['collection-truck', 'collection_truck', (m) => m.createTruckMesh({ id: 'g1', ...at })],
+    plow: ['snow-plow', 'snow_plow', (m) => m.createPlowMesh({ id: 'p1', ...at })],
+    ambulance: ['emergency', 'ambulance', (m) => m.createEmergencyMesh('ambulance')],
+    fire_truck: ['emergency', 'fire_truck', (m) => m.createEmergencyMesh('fire_truck')],
+    police: ['roadside', null, (m) => m.createRoadsideMesh({ kind: 'police', id: 'c1', ...at })],
+    tow_truck: ['roadside', null, (m) => m.createRoadsideMesh({ kind: 'tow_truck', id: 'c2', ...at })],
   };
   const garage = (await import('/js/sim/vehicle-models.js')).VEHICLE_MODELS.map((m) => m.id);
   view.render = view.__render;
@@ -81,15 +87,19 @@ SHOOT = """async ([models, angles, size, state, paint, lights, first]) => {
   const info = [];
   for (const [row, model] of models.entries()) {
     const traffic = model.startsWith('traffic:');
-    const mesh = load[model] ? await load[model]()
+    const [file, kind, build] = fleet[model] ?? [];
+    const module = file && (await import(`/js/render/${file}.js`));
+    const sync = module && (kind ? module.view.vehicles[kind].sync : module.syncRoadside);
+    const mesh = module ? build(module)
       : traffic ? cars.createCarMesh(paint ?? [0xeeeeea, 0x8d9299, 0x1a1c20, 0x9b1e1e, 0x2b3a55, 0xc4c8cc][(first + row) % 6], `shot-${model}`, Number(model.slice(8)))
       : cars.createCarMesh(paint ?? [0x1f5fd6, 0xa32932, 0xf2f4f5, 0x315b4d, 0x292d34, 0xc4c8ce][(first + row) % 6], 'ego', model);
     if (garage.includes(model)) cars.addHeadlights(mesh);
     view.scene.add(mesh);
     const u = mesh.userData;
-    const pose = { ...ego, x: ego.x, y: ego.y, psi: ego.psi, v: state === 'reverse' ? -1 : state === 'brake' ? 0 : 6, ax: state === 'brake' ? -3 : 0, delta: state === 'steer' ? 0.4 : 0, latAccel: 0, signal: state === 'left' ? 'left' : null, hazards: state === 'hazards', spec: u.spec ?? ego.spec };
+    const pose = { ...ego, x: ego.x, y: ego.y, psi: ego.psi, v: state === 'reverse' ? -1 : state === 'brake' ? 0 : 6, ax: state === 'brake' ? -3 : 0, delta: state === 'steer' ? 0.4 : 0, latAccel: 0, signal: state === 'left' ? 'left' : null, hazards: state === 'hazards', ...(state === 'work' && { v: 0, doors: true, beacons: true, siren: true, flashing: true, school: { lights: 'red', arm: true } }), spec: u.spec ?? ego.spec };
     const place = (t) => {
-      if (u.rimRadius) cars.syncCar(mesh, pose, 0.1, t, lights);
+      if (sync) sync(mesh, pose, 0.1, t, lights);
+      else cars.syncCar(mesh, pose, 0.1, t, lights);
       mesh.position.set(ego.x, 0, -ego.y);
       mesh.rotation.y = ego.psi;
     };
@@ -108,14 +118,16 @@ SHOOT = """async ([models, angles, size, state, paint, lights, first]) => {
       box.union(part.copy(g.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(inverse));
     });
     info.push([model, Math.round(triangles)]);
-    const length = Math.max(4.6, Math.min(12, (u.spec?.length ?? box.max.x - box.min.x)));
+    const whole = u.spec?.length ?? box.max.x - box.min.x;
+    const length = Math.max(4.6, Math.min(12, whole));
     const mid = u.spec ? u.spec.length / 2 - u.spec.rearOverhang : (box.min.x + box.max.x) / 2;
     const tall = Math.max(1, (u.height ?? 2.6) / 1.6);
     for (const [col, [forward, up, right, lookForward, lookUp, lens]] of angles.entries()) {
       const at = (f, y, r) => new THREE.Vector3(ego.x + dir[0] * f + dir[1] * r, y, -(ego.y + dir[1] * f - dir[0] * r));
-      view.camera.position.copy(at(mid + forward * length, up * tall, right * length));
+      const end = mid + (Math.abs(forward) > 0.5 ? (Math.sign(forward) * (whole - length)) / 2 : 0); // (of a long one)
+      view.camera.position.copy(at(end + forward * length, up * tall, right * length));
       view.camera.up.set(0, 1, 0);
-      view.camera.lookAt(at(mid + lookForward * length, lookUp * tall, 0));
+      view.camera.lookAt(at(end + lookForward * length, lookUp * tall, 0));
       view.camera.fov = lens;
       view.camera.updateProjectionMatrix();
       view.camera.updateMatrixWorld(true);
@@ -197,7 +209,7 @@ def main():
     parser.add_argument("--models", type=names, default=list(GARAGE))
     parser.add_argument("--angles", type=names, default=["front", "side", "rear"])
     parser.add_argument("--light", type=names, default=["day"])
-    parser.add_argument("--state", default="", choices=["", "brake", "reverse", "left", "hazards", "steer"])
+    parser.add_argument("--state", default="", choices=["", "brake", "reverse", "left", "hazards", "steer", "work"])
     parser.add_argument("--paint", help="a hex colour for every model")
     parser.add_argument("--quality", default="high")
     parser.add_argument("--size", type=lambda s: [int(n) for n in s.split("x")], default=[640, 400])

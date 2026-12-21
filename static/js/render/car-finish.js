@@ -202,6 +202,116 @@ const CABIN_EDITS = [
   ["fragmentShader", "lights_fragment_maps", STREET],
 ];
 
+// A bus's windows, drawn the same way: rows of seats either side of an aisle, riders in some of them, grab
+// poles, the far windows and the ceiling's light strips, which glow after dark with the material's
+// emissive light (syncCabinLights, actor-motion.js). Lengths are along the bus; `pitch` is seat to seat.
+const COACH_EDITS = [
+  ["vertexShader", "common", "@\nvarying vec3 vCarAt;\nvarying vec3 vCarEye;"],
+  [
+    "vertexShader",
+    "project_vertex",
+    `@
+    vCarAt = position;
+    vCarEye = transpose( mat3( modelMatrix ) ) * ( cameraPosition - modelMatrix[ 3 ].xyz );`,
+  ],
+  [
+    "fragmentShader",
+    "common",
+    `@
+    varying vec3 vCarAt;
+    varying vec3 vCarEye;
+    uniform vec4 uCoachEnds; // front, rear, belt, roof
+    uniform vec3 uCoachRows; // half width, pitch, how many seats have a rider
+    uniform vec3 uCoachSeat;
+    vec3 coachGlow;`,
+  ],
+  [
+    "fragmentShader",
+    "map_fragment",
+    `@
+    {
+      float belt = uCoachEnds.z, roof = uCoachEnds.w, pitch = uCoachRows.y;
+      vec3 ray = normalize( vCarAt - vCarEye );
+      vec3 inv = 1.0 / ( ray + vec3( 1e-5 ) );
+      float across = max( 0.0, ( sign( ray.z ) * uCoachRows.x - vCarAt.z ) * inv.z );
+      float along = max( 0.0, ( ( ray.x > 0.0 ? uCoachEnds.x : uCoachEnds.y ) - vCarAt.x ) * inv.x );
+      float upDown = max( 0.0, ( ( ray.y > 0.0 ? roof : belt - 0.95 ) - vCarAt.y ) * inv.y );
+      float reach = min( across, min( along, upDown ) );
+      vec3 end = vCarAt + ray * reach;
+      // the panels, the ceiling with its light strips, and out by the windows on the far side
+      vec3 cabin = vec3( 0.03, 0.032, 0.035 );
+      coachGlow = vec3( 0.13 );
+      if ( reach == upDown ) {
+        if ( ray.y > 0.0 ) {
+          float strip = 1.0 - smoothstep( 0.08, 0.13, abs( abs( end.z ) - 0.62 ) );
+          cabin = mix( vec3( 0.075 ), vec3( 0.16 ), strip );
+          coachGlow = mix( vec3( 0.24 ), vec3( 2.4 ), strip );
+        } else coachGlow = vec3( 0.05 );
+      } else if ( reach == across && end.y > belt && end.y < roof - 0.42 && fract( end.x / 1.42 ) > 0.07 ) {
+        cabin = vec3( 0.135, 0.155, 0.165 );
+        coachGlow = vec3( 0.022 );
+      } else if ( end.y > roof - 0.42 ) coachGlow = vec3( 0.28 );
+      if ( length( vViewPosition ) < 90.0 ) {
+        // from the far side to the near one: the window seats, the aisle seats with their poles
+        for ( int k = 0; k < 4; k ++ ) {
+          float plane = ( k == 0 ? 0.86 : k == 1 ? 0.42 : k == 2 ? -0.42 : -0.86 ) * sign( ray.z );
+          float t = ( plane - vCarAt.z ) * inv.z;
+          if ( t <= 0.0 || t > min( reach, 9.0 ) ) continue;
+          vec3 p = vCarAt + ray * t;
+          if ( p.x > uCoachEnds.x - 1.3 || p.x < uCoachEnds.y + 0.5 ) continue;
+          float row = floor( p.x / pitch ), at = fract( p.x / pitch ) * pitch, up = p.y - belt;
+          float rider = step( fract( sin( row * 12.99 + plane * 78.2 ) * 43758.5 ), uCoachRows.z );
+          float near = k > 1 ? 1.0 : 0.6;
+          vec2 head = vec2( at - 0.22, up - 0.3 );
+          if ( rider > 0.5 && ( dot( head, head ) < 0.0115 || ( abs( head.x ) < 0.13 && up < 0.18 && up > -0.42 ) ) ) {
+            cabin = vec3( 0.055, 0.045, 0.042 ) * near;
+            coachGlow = vec3( 0.085, 0.066, 0.056 ) * near;
+          }
+          float back = at + up * 0.12;
+          if ( ( back < 0.12 && up < 0.2 && up > -0.42 ) || ( at < 0.46 && up < -0.36 && up > -0.46 ) ) {
+            cabin = uCoachSeat * near;
+            coachGlow = uCoachSeat * 1.9 * near;
+          }
+          if ( abs( plane ) < 0.5 && abs( fract( p.x / ( pitch * 2.0 ) ) - 0.03 ) < 0.012 ) {
+            cabin = vec3( 0.3, 0.22, 0.03 ) * near;
+            coachGlow = vec3( 0.42, 0.3, 0.05 ) * near;
+          }
+        }
+      }
+      diffuseColor.rgb = cabin;
+    }`,
+  ],
+  ["fragmentShader", "emissivemap_fragment", "@\ntotalEmissiveRadiance *= coachGlow;"],
+  ["fragmentShader", "lights_fragment_maps", STREET],
+];
+
+// `open`: a doorway, with no pane in it.
+export function coachGlass(
+  { front, rear, belt, roof, half = 1.18, pitch = 0.78, riders = 0.3, seat, light },
+  open = false,
+) {
+  return patch(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      // (syncCabinLights drives a doorway harder than the glass; both show the same light)
+      emissive: new THREE.Color(light ?? 0x000000).multiplyScalar(open ? 0.56 : 1),
+      emissiveIntensity: 0,
+      metalness: 0,
+      roughness: open ? 1 : 0.05,
+      specularIntensity: open ? 0 : 1,
+      ior: 1.7,
+      envMapIntensity: open ? 0 : 1.4,
+    }),
+    "coach-glass",
+    {
+      uCoachEnds: { value: new THREE.Vector4(front, rear, belt, roof) },
+      uCoachRows: { value: new THREE.Vector3(half, pitch, riders) },
+      uCoachSeat: { value: new THREE.Color(seat) },
+    },
+    COACH_EDITS,
+  );
+}
+
 // The garage's cars have a real cabin. Their glass lets most of it through, and its reflections stay as
 // strong as a solid pane's.
 const CLEAR_EDITS = [

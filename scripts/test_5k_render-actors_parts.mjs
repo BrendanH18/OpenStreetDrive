@@ -119,7 +119,8 @@ test("police roof lights and push bar stay on the SUV even with its ground light
   const cruiser = createRoadsideMesh({ ...vehicle, kind: "police" });
   const { body, spec } = cruiser.userData;
   const push = cruiser.getObjectByName("push-bar");
-  const y = new THREE.Box3().setFromObject(body).max.y;
+  cruiser.updateMatrixWorld(true);
+  const y = new THREE.Box3().setFromObject(body.getObjectByName("bodywork")).max.y;
   const lamps = cruiser.userData.roadside.lenses.left;
   assert.ok(new THREE.Box3().setFromObject(lamps[0]).min.y > y);
   assert.ok(new THREE.Box3().setFromObject(push).max.x < spec.length - spec.rearOverhang + 0.4);
