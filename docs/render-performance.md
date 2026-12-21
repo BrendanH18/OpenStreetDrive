@@ -96,6 +96,12 @@ the cost of the index arrays. With [all the street details](validation/graphics-
 Ottawa’s building buffers after batching fell from 213.9 MiB to 163.1 MiB, including 315
 extra houses along the streets beyond the mapped buildings.
 
+The [house detail](validation/house-detail-2026-12-21/README.md) draws window reveals, siding courses,
+corner boards and front doors in the facade shader, so they add no draws. The distances to the wall's
+corners on each facade vertex, a house wall's door, and the gutters, downspouts, rake boards and ridge caps
+took Ottawa's batched building buffers from 111.9 MiB to 113.3 MiB (+1.2%); a door drawn on its wall drops
+its box. Low leaves the gutters, downspouts, rake boards and ridge caps out of the far chunks.
+
 ## Parked wheels and sky refreshes
 
 The following WebKit figures describe the earlier 360 m layout and its wheel-only switch.
@@ -628,8 +634,8 @@ and the pictures.
   spill among them, and the first two night frames link nothing new.
 
 The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
-checks the porch quads, the street-facing walls, the hiding by day and on Low, and that the spill
-matches the facade's lit rooms.
+checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
+carries its wall's facade (corners, door, style: 32 bytes a wall) and lights the windows that wall draws.
 
 ## Back yards after the first frame (2026-12-21)
 

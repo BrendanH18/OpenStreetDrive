@@ -206,10 +206,25 @@ for (let col = 0; col < 3; col++) {
   const upper = T.facadeLayout("block", T.FACADE_STYLES.block[col]).find((v) => v.floor === 2);
   assert.deepEqual(maskAt(block, col, shopWin.x + shopWin.w / 2, shopWin.y + shopWin.h / 2), [0, 255, 255]);
   assert.deepEqual(maskAt(block, col, upper.x + upper.w / 2, upper.y + upper.h / 2), [0, 255, 0]);
-  assert.equal(maskAt(block, col, 0.6, 0.1)[0], 0, "the foundation band takes no tint");
 }
 const wall = maskAt(house, 0, 0.2, 7.8);
 assert.deepEqual(wall, [255, 0, 0], "plain wall takes the building's tint");
+// (the foundation is the shader's: the tile's foot is plain wall, tinted)
+assert.equal(maskAt(house, 0, 0.6, 0.1)[0], 255, "the tile paints no foundation band");
+// the mask's alpha marks a window's casing and sill, which a house paints in its trim colour
+const trimAt = (atlas, col, xm, ym) => {
+  const x = Math.floor(col * 512 + (xm / 12) * 512),
+    y = Math.floor((ym / 12) * 512);
+  return atlas.mask.image.data[(y * 3 * 512 + x) * 4 + 3];
+};
+for (const [col, style] of T.FACADE_STYLES.house.entries()) {
+  const w = T.facadeLayout("house", style).find((v) => v.floor === 1);
+  const c = T.casingWidth(style);
+  assert.equal(trimAt(house, col, w.x - c / 2, w.y + w.h / 2), 255, `${style}: the casing is trim`);
+  assert.equal(trimAt(house, col, w.x + w.w / 2, w.y - 1.7 * c), 255, `${style}: the sill is trim`);
+  assert.equal(trimAt(house, col, w.x + w.w / 2, w.y + w.h / 2), 0, `${style}: the glass is not`);
+  assert.equal(trimAt(house, col, 0.2, 7.8), 0, `${style}: nor the wall`);
+}
 // the facade relief sets the glass back in its opening
 const relief = (atlas, col, xm, ym) => {
   const x = Math.floor(col * 512 + (xm / 12) * 512),

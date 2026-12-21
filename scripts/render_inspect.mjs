@@ -51,7 +51,7 @@ export function parseArgs(argv) {
 export function buildingOptions(map) {
   const id = Object.keys(names).find((city) => names[city] === map.pack.name);
   const style = CITY_STYLES[id];
-  return { houseColors: style?.houses, frontage: style?.frontage };
+  return { houseColors: style?.houses, frontage: style?.frontage, trims: style?.trims, doors: style?.doors };
 }
 
 const BUILDERS = [

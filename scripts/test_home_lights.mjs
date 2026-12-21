@@ -1,19 +1,21 @@
 // node --experimental-default-type=module scripts/test_home_lights.mjs
 // Residential streets at night (render/home-lights.js, render/night-lights.js facadeLit): the porch
-// lamps buildings.js records are the lit ones it draws, each lighting its own porch; the window
-// spill seeds its rooms as the facade shader does (a copy this check holds to the original), so
-// only lit windows spill, on the walls that face a street; both are hidden by day and cost no draw,
+// lamps buildings.js records are the lit ones it draws, each lighting its own porch and the door
+// drawn on its wall; the window spill lays each wall's windows and seeds their rooms with the facade
+// shader's own GLSL from the wall's own facade (corners, door, style), so a patch lies under every
+// window the wall draws, corner-laid walls and gable ends included, and only lit windows spill, on the
+// walls that face a street; both are hidden by day and cost no draw,
 // and Low leaves out the spill; and walls, trim, hedges and trunks take the facade lamps, as many
 // as the quality preset allows (Low half of High's).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { KITSILANO, loadMap, patched, THREE } from "./k2_render_world_env.mjs";
 
 const B = await import("../static/js/render/buildings.js");
 const H = await import("../static/js/render/home-lights.js");
 const N = await import("../static/js/render/night-lights.js");
 const { lighting, updateNightMaterials } = await import("../static/js/render/atmosphere.js");
-const { facadeLayout, FACADE_STYLES } = await import("../static/js/render/textures.js");
+const { FACADE_STYLES } = await import("../static/js/render/textures.js");
+const { decodeDoor, f, facadeWallsOf, groundWindows, keyOf } = await import("./facade_layout.mjs");
 const { hash01 } = await import("../static/js/render/geo.js");
 const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { NearLights } = await import("../static/js/render/citylights.js");
@@ -27,7 +29,7 @@ function test(name, fn) {
 
 const map = loadMap(KITSILANO);
 const group = B.buildBuildings(map);
-const { porchLamps, shapes } = group.userData;
+const { porchLamps, shapes, facadeDoors } = group.userData;
 
 test("every porch lamp drawn lit is recorded, at the lamp, beside its door", () => {
   // the lit lamps are the glow boxes in the porch lamp's colour (buildings.js PORCH_LAMP)
@@ -113,62 +115,217 @@ test("a porch lamp lights its deck, steps, wall, ceiling and the ground before i
     quads[0][0].every(([, , z]) => z === deck.z1),
     true,
   );
-  // the wall quad faces out of the house just before the door's face, so the door takes the light
-  const wall = quads.find(([, n]) => n[2] === 0 && Math.abs(n[0] - porch.door.ux) < 1e-9 && n[1] === porch.door.uy);
-  assert.ok(wall);
+  // the wall quad faces out of the house just before the door's face (the box's, or the wall's where
+  // the facade shader draws the door), so the door takes the light
   const { door } = porch;
-  const before = (c) => (c[0] - door.cx) * door.ux + (c[1] - door.cy) * door.uy - door.hl;
-  assert.ok(wall[0].every((c) => before(c) > 0 && before(c) < 0.02));
+  const [ox, oy, face] = porch.wall
+    ? [
+        porch.wall.nx,
+        porch.wall.ny,
+        (c) => (c[0] - porch.wall.x) * porch.wall.nx + (c[1] - porch.wall.y) * porch.wall.ny,
+      ]
+    : [door.ux, door.uy, (c) => (c[0] - door.cx) * door.ux + (c[1] - door.cy) * door.uy - door.hl];
+  const wall = quads.find(([, n]) => n[2] === 0 && n[0] === ox && n[1] === oy);
+  assert.ok(wall);
+  assert.ok(wall[0].every((c) => face(c) > 0 && face(c) < 0.02));
   const mesh = H.buildPorchLights(porchLamps);
   assert.equal(mesh.geometry.getAttribute("aLamp").count, mesh.geometry.getAttribute("position").count);
 });
 
-test("the window spill seeds each room exactly as the facade shader does", () => {
-  const source = readFileSync(new URL("../static/js/render/buildings.js", import.meta.url), "utf8");
-  const spill = readFileSync(new URL("../static/js/render/home-lights.js", import.meta.url), "utf8");
-  const squash = (text) => text.replace(/\s+/g, " ").trim();
-  const wall = squash(source);
-  // the lines home-lights.js copies from wallMaterial, word for word
-  const copied = [
-    "p = fract( p * 0.1031 ); p += dot( p, p.zyx + 31.32 ); return fract( ( p.x + p.y ) * p.z );",
-    "float inUse = step( fract( roomSeed * 11.3 ), 0.42 );",
-    "float onAt = fract( roomSeed * 17.9 ) * 0.7;",
-    "float bedtime = fract( roomSeed * 31.7 ) * 0.8;",
-    "inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, uLate );",
-    "* step( 0.12, uNight ) * ( 1.0 - 0.75 * uClosed );",
-    "float lit = max( inUse * smoothstep( onAt, onAt + 0.08, uNight ), shopLit );",
-    "float screen = step( 0.94, fract( roomSeed * 23.1 ) ) *",
-    "float bulb = fract( roomSeed * 29.7 );",
-    "vec3 lamp = bulb < 0.55 ? vec3( 1.0, 0.68, 0.36 ) : bulb < 0.86 ? vec3( 1.0, 0.83, 0.6 ) : vec3( 0.86, 0.9, 1.0 );",
-    "vec3 tone = mix( lamp, vec3( 0.62, 0.74, 1.0 ), screen );",
-    "tone *= 1.0 - screen * 0.35 * ( 0.5 + 0.5 * sin( uTime * ( 7.0 + 9.0 * roomSeed ) ) * sin( uTime * 3.1 + roomSeed * 40.0 ) );",
-  ];
-  for (const line of copied) {
-    assert.ok(wall.includes(line), `buildings.js no longer has: ${line}`);
-    assert.ok(squash(spill).includes(line), `home-lights.js no longer has: ${line}`);
+test("a door drawn on its wall takes its porch lamp's light and gives none of its own", () => {
+  const house = group.children.find((m) => m.material?.customProgramCacheKey?.() === "facade-atlas-v3-house");
+  assert.ok(!/doorLit|vec3\( 1\.0, 0\.72, 0\.42 \)/.test(patched(house.material).fragmentShader));
+  const shapeOf = new Map();
+  for (const s of shapes) for (const b of s.boxes ?? []) shapeOf.set(b, s);
+  let drawn = 0,
+    nearest = Infinity,
+    furthest = -Infinity;
+  for (const porch of porchLamps) {
+    const { door } = porch;
+    const shape = shapeOf.get(door);
+    if (!shape) continue;
+    // the wall the facade shader draws the door on (aDoor: kind 0), its centre where the box stood
+    const wall = B.facadeWalls(shape, facadeDoors.get(shape)).find(
+      (w) =>
+        decodeDoor(w.door).kind === 0 && Math.abs(decodeDoor(w.door).at - w.s0 - alongOf(w, door.cx, door.cy)) < 0.01,
+    );
+    if (!wall) continue;
+    drawn++;
+    const t = tangentOf(wall);
+    const at = alongOf(wall, door.cx, door.cy);
+    // the porch's wall quad lies just before that wall, over the door, its casing and its lamp
+    const [corners] = H.porchQuads(porch).find(([, n]) => n[2] === 0);
+    const out = corners.map((c) => (c[0] - wall.p[0]) * t[1] - (c[1] - wall.p[1]) * t[0]);
+    nearest = Math.min(nearest, ...out);
+    furthest = Math.max(furthest, ...out);
+    const along = corners.map((c) => alongOf(wall, c[0], c[1]) - at);
+    assert.ok(Math.min(...along) <= B.DOOR_CLEAR[0] && Math.max(...along) >= B.DOOR_CLEAR[1]);
+    const zs = corners.map((c) => c[2]);
+    assert.ok(Math.min(...zs) <= door.z0 + 0.05 && Math.max(...zs) >= door.z1, "from its foot to above its head");
   }
-  // the seed: the wall's plane in half metres and the room's 3 m cell along it (the facade tile in quarters)
-  assert.ok(
-    wall.includes("float wallPlane = floor( dot( - vViewPosition - viewMatrix[ 3 ].xyz, wallN ) * 2.0 + 0.5 );"),
+  console.log(
+    `  ${drawn} drawn doors under a lit porch lamp, its light ${nearest.toFixed(3)} to ${furthest.toFixed(3)} m before the wall`,
   );
-  assert.ok(wall.includes("vec2 roomCell = floor( vMapUv * 4.0 )"));
-  assert.ok(wall.includes("float roomSeed = facadeHash( vec3( roomCell, mod( wallPlane, 4096.0 ) + 0.5 ) );"));
-  // (the spill's shader as drawn: its bay comes from the facade tile)
-  const drawn = squash(H.buildWindowSpill([[0, 0, 10, 0, 0, 31]]).material.fragmentShader);
-  assert.ok(
-    drawn.includes("float roomSeed = facadeHash( vec3( floor( u / 3.0 ), 0.0, mod( plane, 4096.0 ) + 0.5 ) );"),
+  assert.ok(drawn > 800, `${drawn} drawn doors under a lit porch lamp`);
+  assert.ok(nearest > 0 && furthest < 0.01, "just before the wall, over the door");
+});
+
+// (along a wall { p, q, l } from its start, and its direction)
+function tangentOf(w) {
+  return [(w.q[0] - w.p[0]) / w.l, (w.q[1] - w.p[1]) / w.l];
+}
+function alongOf(w, x, y) {
+  const [tx, ty] = tangentOf(w);
+  return (x - w.p[0]) * tx + (y - w.p[1]) * ty;
+}
+
+test("the window spill lays out and lights its rooms with the facade shader's own code", () => {
+  const facades = ["house", "block"].map((kind) =>
+    patched(group.children.find((m) => m.material?.customProgramCacheKey?.() === `facade-atlas-v3-${kind}`).material),
   );
-  // (the plane and the code arrive as varyings: rounded back to whole numbers before their bits are read)
-  assert.ok(drawn.includes("float code = floor( vCode + 0.5 ), plane = floor( vPlane + 0.5 );"));
-  assert.ok(!/floor\( vCode \/|step\( 15\.5, vCode/.test(drawn), "no raw varying reaches a bit test");
-  // the windows of a bay from the facade layout: a house's ground-floor bays, every bay of a shop row
+  const spill = H.buildWindowSpill([[0, 0, 10, 0, 0, 0.3, 0, B.DOOR_NONE]]).material;
+  const shader = spill.fragmentShader;
+  // one source: both carry FACADE_ROOMS whole, and neither has a room or a layout of its own
+  for (const s of [...facades.map((x) => x.fragmentShader), shader]) {
+    assert.ok(s.includes(B.FACADE_ROOMS), "FACADE_ROOMS, word for word");
+    const own = s.replace(B.FACADE_ROOMS, "");
+    for (const copy of [
+      "fract( p * 0.1031 )",
+      "roomSeed * 11.3",
+      "roomSeed * 31.7",
+      "0.42 );",
+      "( fromStart + toEnd +",
+    ])
+      assert.ok(!own.includes(copy), `no copy of ${copy}`);
+  }
+  for (const call of ["facadeWallU( fromStart, toEnd, ", "facadeCut( win, tile", "facadeRoom( ", "facadeRoomLight( "]) {
+    assert.ok(shader.includes(call), `the spill calls ${call}`);
+    assert.ok(facades[0].fragmentShader.includes(call), `the facade calls ${call}`);
+  }
+  // the facade's arguments: the same bay phase, the same room cell (the 3 m bay of the tile), the same plane
+  const squash = (text) => text.replace(/\s+/g, " ");
+  assert.ok(
+    squash(facades[0].fragmentShader).includes(
+      "facadeWallU( fromStart, toEnd, facadeBayFirst( houseWear ), vMapUv.x * 12.0 )",
+    ),
+  );
+  assert.ok(squash(facades[0].fragmentShader).includes("float houseWear = facadeWear( facadeSeed );"));
+  assert.ok(
+    squash(shader).includes(
+      "facadeWallU( fromStart, toEnd, facadeBayFirst( facadeWear( fract( vSpill.y ) ) ), vWall.z )",
+    ),
+  );
+  assert.ok(squash(facades[0].fragmentShader).includes("float roomSeed = facadeRoom( roomCell, wallPlane );"));
+  assert.ok(squash(shader).includes("facadeRoom( vec2( floor( wallU / 3.0 ), 0.0 ), plane )"));
+  assert.ok(
+    facades.every((x) =>
+      squash(x.fragmentShader).includes("facadeRoomLight( roomSeed, facadeMask.b, uNight, uLate, uClosed, uTime )"),
+    ),
+  );
+  assert.ok(squash(shader).includes("shop, uNight, uLate, uClosed, uTime )"));
+  // (the codes arrive as varyings: rounded back to whole numbers before their bits are read)
+  assert.ok(squash(shader).includes("float plane = floor( vSpill.x + 0.5 ), code = floor( vSpill.z + 0.5 );"));
+  assert.ok(!/mod\( vSpill\.z|step\( 3\.5, vSpill/.test(shader), "no raw varying reaches a bit test");
+  // its window table is the facade's ground storey: the house styles' rows, then the blocks'
+  const rows = B.groundWindowTable("T").match(/vec4\( [^)]* \)/g);
+  assert.equal(rows.length, 4 * (FACADE_STYLES.house.length + FACADE_STYLES.block.length));
   for (const kind of ["house", "block"])
-    for (const style of FACADE_STYLES[kind]) {
-      const code = H.spillCode(kind, style);
-      for (const w of facadeLayout(kind, style).filter((x) => x.floor === 0)) assert.ok(code & (1 << w.bay));
-      assert.equal(!!(code & 16), kind === "block");
+    B.facadeWindows(kind).forEach((cell, k) => {
+      if (k % 16 >= 4) return;
+      const row = (kind === "block" ? FACADE_STYLES.house.length * 4 : 0) + Math.floor(k / 16) * 4 + (k % 4);
+      assert.equal(
+        rows[row].replace(/\s/g, ""),
+        `vec4(${cell.map((v) => (Number.isInteger(v) ? v.toFixed(1) : String(+v.toFixed(5)))).join(",")})`,
+      );
+    });
+});
+
+test("each strip carries its wall's facade as the wall does, so its patches lie under the windows the wall draws", () => {
+  const strips = H.spillWalls(shapes, map, facadeDoors);
+  const walls = new Map([...facadeWallsOf(group, "house"), ...facadeWallsOf(group, "block")]);
+  // the walls under a gable end (buildings.js gableWall), whose gable lays its bays as on them
+  const gables = new Set();
+  for (const s of shapes) {
+    if (s.kind !== "house" || !s.pitched || !s.r) continue;
+    const edges = B.wallEdges(s.pts);
+    for (const side of [-1, 1]) {
+      const under = B.gableWall(edges, s.r, side);
+      if (!under) continue;
+      const nx = side * s.r.ux,
+        ny = side * s.r.uy;
+      const e = edges.find((w) => w.l === under.l && -w.p[0] * ny + w.p[1] * nx === under.xp);
+      if (e) gables.add(`${keyOf(...e.p)}>${keyOf(...e.q)}`);
     }
-  assert.equal(H.spillCode("block", "render"), 31);
+  }
+  const seen = { strips: 0, both: 0, one: 0, gable: 0, door: 0, block: 0, windows: 0, edge: 0 };
+  let missing = 0,
+    differ = 0,
+    planes = 0,
+    oldMissed = 0;
+  for (const [x0, y0, x1, y1, plane, facade, code, door] of strips) {
+    const key = `${keyOf(x0, y0)}>${keyOf(x1, y1)}`;
+    const wall = walls.get(key);
+    if (!wall) {
+      missing++;
+      continue;
+    }
+    seen.strips++;
+    const l = Math.hypot(x1 - x0, y1 - y0);
+    const strip = {
+      kind: code & H.SPILL_SHOP ? "block" : "house",
+      l,
+      s0: code & H.SPILL_START_CORNER ? 0 : B.NOT_A_CORNER,
+      s1: code & H.SPILL_END_CORNER ? 0 : B.NOT_A_CORNER,
+      door: f(door),
+      facade: f(facade),
+      // (the planar u at its start, as the strip's shader works it out: along the wall's tangent)
+      u: (x0 * (x1 - x0) + y0 * (y1 - y0)) / l,
+    };
+    // the very values the wall's vertices carry
+    assert.equal(strip.kind, wall.kind);
+    assert.equal(strip.facade, wall.facade, key);
+    assert.equal(strip.door, wall.door, key);
+    assert.equal(f(strip.s0), f(wall.s0), key);
+    assert.equal(f(strip.s1), f(wall.s1), key);
+    if (strip.s0 > 1 && strip.s1 > 1) assert.ok(Math.abs(strip.u - wall.u) < 2e-3, `${key}: u ${strip.u} ${wall.u}`);
+    // and the plane the facade shader works out from the wall's own vertices and normal (n.p in half
+    // metres; a wall within a millimetre of a step between two rounds either way, on its own fragments too)
+    const half = (wall.p[0] * wall.n[0] + wall.p[1] * wall.n[1]) * 2 + 0.5;
+    if (Math.abs(half - Math.round(half)) < 2e-3) seen.edge++;
+    else if (Math.floor(half) !== plane) planes++;
+    // so the windows it lights are the wall's own, each over its own room's cell
+    const ours = groundWindows(strip),
+      theirs = groundWindows(wall);
+    const same =
+      ours.length === theirs.length &&
+      ours.every(
+        ([a, b, cell], k) =>
+          Math.abs(a - theirs[k][0]) < 2e-3 && Math.abs(b - theirs[k][1]) < 2e-3 && cell === theirs[k][2],
+      );
+    if (!same) differ++;
+    seen.windows += theirs.length;
+    if (strip.s0 === 0 && strip.s1 === 0) seen.both++;
+    else if (strip.s0 === 0 || strip.s1 === 0) seen.one++;
+    if (gables.has(key)) seen.gable++;
+    if (decodeDoor(wall.door).kind >= 0) seen.door++;
+    if (strip.kind === "block") seen.block++;
+    // (the old spill laid its patches on the world's 12 m grid, under no window of many of these walls)
+    if (strip.kind === "house" && (strip.s0 === 0 || strip.s1 === 0)) {
+      const grid = groundWindows({ ...strip, s0: B.NOT_A_CORNER, s1: B.NOT_A_CORNER, door: B.DOOR_NONE });
+      const centres = (ws) => ws.map(([a, b]) => Math.round((a + b) * 5)).join();
+      if (centres(grid) !== centres(theirs)) oldMissed++;
+    }
+  }
+  console.log(
+    `  ${seen.strips} strips (${seen.both} laid from two corners, ${seen.one} from one, ${seen.gable} under a gable, ${seen.door} by a door, ${seen.block} shop rows) over ${seen.windows} windows; ` +
+      `${differ} laid otherwise than their wall, ${planes} in another plane (${seen.edge} on a step between two); the world grid would have missed the windows of ${oldMissed}`,
+  );
+  assert.equal(missing, 0, "every strip lies along a wall the facade draws");
+  // (Kitsilano: about 3,000 walls laid from two corners, 750 from one, 1,900 under a gable, 1,700 by a door)
+  assert.ok(seen.both > 1500 && seen.one > 300 && seen.gable > 1000 && seen.door > 800 && seen.block > 500);
+  assert.equal(differ, 0, "every strip lights the windows its wall draws");
+  assert.equal(planes, 0, "every strip seeds its rooms in its wall's plane");
+  assert.ok(oldMissed > 1500, "the check tells the corner-laid layout from the world grid");
 });
 
 test("each spill strip lies along a wall, on its outside, in the wall's own plane", () => {
@@ -184,16 +341,20 @@ test("each spill strip lies along a wall, on its outside, in the wall's own plan
     ],
   };
   const walls = H.spillWalls([square]);
-  if (H.spillCode("house", B.facadeStyle("house", 7, 6)) & 15) {
+  if (walls.length) {
     assert.equal(walls.length, 4);
-    const [x0, y0, x1, y1, plane] = walls[0];
+    const [x0, y0, x1, y1, plane, facade, code, door] = walls[0];
     assert.deepEqual([x0, y0, x1, y1], [0, 0, 10, 0]);
     // the outward normal of the south wall is -y: n.p = 0 there; the east wall's is +x at x = 10
     assert.equal(plane, 0);
     assert.equal(walls[1][4], Math.floor(10 * 2 + 0.5));
+    // a square's four corners: each wall laid from both; no door
+    assert.equal(code, H.SPILL_START_CORNER + H.SPILL_END_CORNER);
+    assert.equal(facade, B.facadeCode("house", B.facadeStyle("house", 7, 6), 7));
+    assert.equal(door, B.DOOR_NONE);
   }
-  const near = H.spillWalls(shapes, map);
-  const all = H.spillWalls(shapes);
+  const near = H.spillWalls(shapes, map, facadeDoors);
+  const all = H.spillWalls(shapes, null, facadeDoors);
   // (the walls that face a street: fronts and the street side of a corner lot, not the sides and backs)
   assert.ok(near.length > 1000 && near.length < all.length / 2, `${near.length} of ${all.length} walls face a street`);
   for (const [x0, y0, x1, y1] of near.slice(0, 300)) {

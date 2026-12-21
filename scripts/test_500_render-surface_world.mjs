@@ -102,15 +102,54 @@ for (const { geometry, material } of buildings.children) {
 assert.ok(sharedCorners > 0, "building faces share vertices");
 const facades = buildings.children.filter((m) => m.geometry.hasAttribute("aFacade"));
 assert.equal(facades.length > 0, true);
+// (aFacade: the style in its whole part and the building's trim and wear, B.facadeSeed, in its fraction;
+// aWall: each wall's distances to its corners)
+let cornered = 0;
 for (const mesh of facades) {
-  const a = mesh.geometry.attributes.aFacade;
+  const a = mesh.geometry.attributes.aFacade,
+    w = mesh.geometry.attributes.aWall;
   assert.equal(a.count, mesh.geometry.attributes.position.count);
   assert.equal(a.itemSize, 1);
+  assert.equal(w?.count, a.count, "every facade vertex carries its wall's corners");
+  assert.equal(w.itemSize, 2);
   for (let i = 0; i < a.count; i++) {
-    const style = a.getX(i);
-    assert.equal(Number.isInteger(style) && style >= 0 && style < 3, true);
+    const v = a.getX(i),
+      style = Math.floor(v);
+    assert.equal(style >= 0 && style < 3 && v - style > 0.05 && v - style < 0.95, true);
+    if (w.getX(i) < B.NOT_A_CORNER - 1e-3 && w.getX(i) >= 0) cornered++;
   }
 }
+assert.ok(cornered > 1000, `house walls know their corners (${cornered} vertices)`);
+for (const key of [0, 1, 7, 42, "w123"]) {
+  const seed = B.facadeSeed(key) * B.TRIMS;
+  assert.equal(Math.floor(seed), B.trimIndex(key), "the seed's quarter is the house's trim");
+  assert.ok(Math.abs((seed % 1) * 2 - 0.5 - B.wearOf(key)) < 1e-9, "and its place in the quarter the wear");
+  // (the shader reads the bay phase from the wear's step, half a step from either edge)
+  assert.equal(B.bayPhase(key), (Math.floor(B.wearOf(key) * 64) % 4) * B.BAY, "the wear's step gives the bay phase");
+  assert.ok(Math.abs(((B.wearOf(key) * 64) % 1) - 0.5) < 1e-9);
+}
+// a square's four corners turn; a straight run's middle point does not, nor a jog's or a narrow bay's
+assert.deepEqual(
+  B.cornerTurns([
+    [0, 0],
+    [5, 0],
+    [10, 0.1],
+    [10, 8],
+    [0, 8],
+  ]),
+  [true, false, true, true, true],
+);
+assert.deepEqual(
+  B.cornerTurns([
+    [0, 0],
+    [10, 0],
+    [10, 4],
+    [10.4, 4],
+    [10.4, 8],
+    [0, 8],
+  ]),
+  [true, true, false, false, true, true],
+);
 // three styles per kind share one material and one draw per chunk
 const facadeMaterials = new Set(facades.map((m) => m.material));
 assert.equal(facadeMaterials.size, 2, "one facade material per kind");
@@ -119,7 +158,7 @@ assert.equal(facadeMaterials.size, 2, "one facade material per kind");
 assert.equal(new Set(buildings.children.map((m) => m.material)).size <= 9, true, "styles add no materials");
 // every style appears in the facade attribute of some chunk
 const used = new Set();
-for (const mesh of facades) for (const v of mesh.geometry.attributes.aFacade.array) used.add(v);
+for (const mesh of facades) for (const v of mesh.geometry.attributes.aFacade.array) used.add(Math.floor(v));
 assert.deepEqual([...used].sort(), [0, 1, 2]);
 
 // the facade shader patches every chunk it relies on
@@ -127,9 +166,26 @@ for (const mesh of facades.slice(0, 1)) {
   const { fragmentShader, vertexShader, uniforms } = patched(mesh.material);
   for (const gone of ["#include <map_fragment>", "#include <normal_fragment_maps>", "#include <roughnessmap_fragment>"])
     assert.equal(fragmentShader.includes(gone), false, `facade replaces ${gone}`);
-  for (const added of ["facadeAtlas", "roomColor", "textureGrad", "uNight", "inUse", "wallPlane", "roomAverage"])
+  for (const added of [
+    "facadeWall",
+    "roomColor",
+    "textureGrad",
+    "uNight",
+    "inUse",
+    "wallPlane",
+    "roomAverage",
+    "facadeBox",
+    "directLight.color *= facadeSunLit",
+    "FACADE_WINDOWS",
+    "onFoot",
+    "vec2 tileM = vec2( fract( wallUv.x )",
+    "facadeBayFirst( houseWear )",
+  ])
     assert.equal(fragmentShader.includes(added), true, `facade shader has ${added}`);
   assert.equal(vertexShader.includes("vFacade = aFacade"), true);
+  assert.equal(vertexShader.includes("vWall = aWall"), true);
+  assert.equal(uniforms.uSunDir, lighting.sunDir, "the relief's shadows follow the sun");
+  assert.equal(uniforms.uTrim.value.length, 3 * B.TRIMS);
   assert.equal(uniforms.nightLamps, nightLights.nightLamps);
   assert.equal(uniforms.nightEgoBeam, nightLights.nightEgoBeam);
   assert.match(fragmentShader, /#define EGO_SPOTLIGHTS/);

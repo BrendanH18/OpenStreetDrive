@@ -18,12 +18,15 @@ import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
 import { IndexedGeoBuilder, hash01, planarUV } from "./geo.js";
 import {
+  COURSES,
   DETAIL_TILE,
   FACADE_STYLES,
   FACADE_TILE,
+  casingWidth,
   facadeLayout,
   facadeRepeat,
   facadeTextures,
+  headBoard,
   flatRoofSurface,
   flatRoofTexture,
   concreteTexture,
@@ -51,6 +54,7 @@ import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, facadeLit, nightLights, without
 import { lighting } from "./atmosphere.js";
 
 const CHUNK = 180;
+const DIRECTIONAL_INFO = "getDirectionalLightInfo( directionalLight, directLight );";
 const SHINGLE_TILE = 4;
 const FLAT_TILE = 9;
 const EAVE = 0.4;
@@ -92,8 +96,403 @@ export function facadeStyle(kind, key, height = 0) {
 // mapping: a ray through the glass into a box one bay wide, one storey tall and one bay deep).
 // After dark rooms light up one by one as night deepens, each wall with its own pattern seeded in
 // world space, a few flickering blue with a television; shop windows stay lit.
+//
+// Near the camera (while a pixel covers less than about 7 cm of wall) the shader also traces the eye's
+// ray through the relief of each window, which the texture only paints: the glass stands back in its
+// opening behind jambs, a head and a sill that show their sides; the sill and the head stand out of
+// the wall; and on a wood house a corner board stands out at each corner of the wall. In sunshine,
+// each of them casts its shadow, and so does the butt of every course of siding and shakes. Every
+// building wears a foundation at its foot, and a house paints its casings, sills, head boards and
+// corner boards in its own trim colour (uTrim, from the city's identity), with its own wear. A house
+// wall lays the tile from its corners (aWall: bayMargin, bayPhase), so its windows sit in whole bays.
 const ROOM_DEPTH = 1; // in bays (3 m)
-function wallMaterial(kind) {
+// How each style's windows sit in the wall: how far the glass stands back behind the wall's face, how
+// far the sill and the head (a wood house's head board, a brick wall's stone lintel) stand out of it,
+// and how wide a wood house's corner boards are (0: none). A shop window stands back SHOP_RECESS.
+export const WINDOW_RELIEF = Object.freeze({
+  siding: Object.freeze({ recess: 0.11, sill: 0.05, head: 0.035, boards: 0.13 }),
+  shakes: Object.freeze({ recess: 0.11, sill: 0.05, head: 0.035, boards: 0.12 }),
+  stucco: Object.freeze({ recess: 0.16, sill: 0.04, head: 0, boards: 0 }),
+  render: Object.freeze({ recess: 0.18, sill: 0, head: 0, boards: 0 }),
+  brick: Object.freeze({ recess: 0.2, sill: 0.06, head: 0.025, boards: 0 }),
+  curtain: Object.freeze({ recess: 0, sill: 0, head: 0, boards: 0 }),
+});
+export const SHOP_RECESS = 0.12;
+export const BOARD_PROUD = 0.022; // how far a corner board stands out of the siding
+// A window whose glass would come closer than this to a corner of a house's wall is left out (the
+// shader takes that bay from the pier, as on a gable): the part bay at the end of a wall whose bays are
+// laid from its corners (bayMargin), so no corner cuts a window or crowds its board.
+export const CORNER_CLEAR = 0.3;
+// aWall's distance for a wall's end that is no corner of the outline (and for every wall of a block).
+export const NOT_A_CORNER = 1000;
+// A corner of a house's outline: it turns there by more than CORNER_TURN between two walls at least
+// CORNER_EDGE long. (A jog or a narrow bay, of which Ottawa's and Toronto's outlines have many, keeps the
+// windows that run across it, as the texture lays them, and no board.)
+export const CORNER_TURN = (25 * Math.PI) / 180;
+export const CORNER_EDGE = 2;
+// Where the shader stops tracing: metres of wall height per pixel.
+export const RELIEF_PX = [0.035, 0.075];
+export const FOUNDATION = { house: [0.3, 0.62], block: [0.22, 0.22] }; // its height at the foot of the wall
+// The house trim colours: one of TRIMS a house (its key's hash) for its casings, sills, boards and eaves.
+export const TRIMS = 4;
+export const DEFAULT_TRIMS = Object.freeze([0xf4f2ec, 0xf4f2ec, 0xe6dcc4, 0x33403a]);
+// The per-building number the facade shader reads beside the style (aFacade = style + facadeSeed): the
+// trim colour in its whole quarters, the wear (0 to 1) within the quarter.
+export const trimIndex = (key) => Math.floor(hash01(key, 33) * TRIMS);
+// (the wear in 64 steps, so the shader can read the bay phase from its step exactly)
+const wearStep = (key) => Math.floor(hash01(key, 34) * 64);
+export const wearOf = (key) => (wearStep(key) + 0.5) / 64;
+export const facadeSeed = (key) => (trimIndex(key) + 0.25 + 0.5 * wearOf(key)) / TRIMS;
+// Where a house wall's window bays fall. Between two corners as many whole bays (BAY wide, at least one)
+// as fit are centred on the wall, bayMargin from each corner, and a part bay beyond them has no window
+// (the corner would cut it); from a single corner they start at it; a wall with none, and every block,
+// runs the tile on in world space. BAY_BIAS keeps the step between one whole bay more or less away from
+// round wall lengths, and the house's bayPhase (from its wear's step) says which bay of the tile comes
+// first.
+export const BAY = 3;
+const BAY_BIAS = 0.013;
+export const bayMargin = (span) => (span - BAY * Math.max(1, Math.floor((span + BAY_BIAS) / BAY))) / 2;
+export const bayPhase = (key) => (wearStep(key) % 4) * BAY;
+// Where a wall's bay boundaries fall along it (metres from its start, modulo BAY) as the facade shader
+// lays them: from its corners on a house wall (`edge`, wallEdges; the phase moves whole bays), on the
+// world's grid elsewhere (u0: the planar u of its start).
+export function bayOrigin(edge, u0 = 0) {
+  if (edge?.s0 === 0 && edge.s1 === 0) return bayMargin(edge.l);
+  if (edge?.s0 === 0) return 0;
+  if (edge?.s1 === 0) return edge.l % BAY;
+  return ((-u0 % BAY) + BAY) % BAY;
+}
+
+// A house's front door (map/building-scenery.js houseExterior: 1 m wide, from the porch deck at 0.62 m up
+// to 2.7 m). On a wall of the outline the facade shader draws it: set DOOR.recess back in its opening, a
+// casing DOOR.case wide in the house's trim round it and a stone threshold DOOR.sill deep under it. The
+// porch lamp hangs LAMP_BESIDE.gap past its edge, toward the wall's end. A wall leaves out each window of
+// its ground storey whose frame (WINDOW_FRAME round the glass) would come within DOOR_CLEAR of a door's
+// centre (its casing, the lamp and a hand's width more): a door on it, one standing in front of it
+// (DOOR_FRONT at most) and a paired entrance (frontage.js, PAIR_CLEAR).
+export const DOOR = Object.freeze({ half: 0.5, foot: 0.62, top: 2.7, recess: 0.06, case: 0.1, sill: 0.05 });
+export const LAMP_BESIDE = Object.freeze({ gap: 0.28, half: 0.07, cap: 0.09 });
+export const WINDOW_FRAME = 0.15;
+export const DOOR_CLEAR = Object.freeze([
+  -(DOOR.half + DOOR.case + 0.05),
+  DOOR.half + LAMP_BESIDE.gap + LAMP_BESIDE.cap + 0.05,
+]);
+export const PAIR_CLEAR = Object.freeze([-1.37, 1.37]);
+export const DOOR_FRONT = 3;
+// aDoor, a house wall's door: its centre along the wall (as aWall counts from the start; DOOR_SLACK
+// before the start at most) for a door the shader draws, DOOR_STEP more for a door the wall only keeps
+// its windows clear of (a box door standing on or in front of it, or one beside it in the same plane),
+// twice that for a paired entrance, DOOR_NONE for none (FACADE_ROOMS facadeDoor).
+export const DOOR_STEP = 5000;
+export const DOOR_SLACK = 250;
+export const DOOR_NONE = -10000;
+// A house's door paint (one of the city's `doors`, else DOOR_COLORS) and the door itself: four raised
+// panels, a glass lite over two panels, or three small lites over two tall panels. Both come from the
+// trim and the wear step, which the shader reads from aFacade, so a box door and a drawn one agree.
+export const DOOR_COLORS = Object.freeze([0x3f6e4e, 0x8e3229, 0x35557a, 0x9a6a3c]);
+export const doorIndex = (key) => (trimIndex(key) + Math.floor(wearStep(key) / 4)) % DOOR_COLORS.length;
+export const DOOR_STYLES = Object.freeze(["panels", "lite", "lites"]);
+export const doorStyle = (key) => DOOR_STYLES[(Math.floor(wearStep(key) / 16) + trimIndex(key)) % DOOR_STYLES.length];
+// (houseDetails: a porch lamp is on at night at about two houses in three)
+export const porchLampLit = (key) => hash01(key, 130) < 0.68;
+const sameDoor = (b) =>
+  Math.abs(b.hw - DOOR.half) < 1e-6 && Math.abs(b.z0 - DOOR.foot) < 1e-6 && Math.abs(b.z1 - DOOR.top) < 1e-6;
+// Where each front door of a house (its boxes) stands against its outline (`edges`, wallEdges): the
+// wall it stands on (its face within 10 cm of the wall's, casing and all inside the wall: `on`, the
+// shader draws it) or nearest in front of (within DOOR_FRONT, some of its width over the wall: the box
+// is drawn), its centre along that wall, and every wall in that plane whose ground storey could reach
+// its casing or its lamp (`clear`: each wall and the door's centre along it); and where the door's
+// centre lies on that wall's face, with the wall's outward normal (`face`). A door with no wall behind it
+// is left out.
+export function houseDoors(edges, boxes) {
+  const out = [];
+  for (const b of boxes ?? []) {
+    if (b.part !== "door") continue;
+    const facing = [];
+    edges.forEach((e, wall) => {
+      if (!(e.l > 0)) return;
+      const tx = (e.q[0] - e.p[0]) / e.l,
+        ty = (e.q[1] - e.p[1]) / e.l;
+      if (ty * b.ux - tx * b.uy < 0.99) return; // (the wall faces out along (ty, -tx))
+      const at = (b.cx - e.p[0]) * tx + (b.cy - e.p[1]) * ty,
+        gap = (b.cx - e.p[0]) * ty - (b.cy - e.p[1]) * tx - b.hl;
+      if (gap >= -0.1 && gap <= DOOR_FRONT) facing.push({ wall, at, gap, l: e.l });
+    });
+    // (of two walls in one plane, the one with more of the door over it)
+    const over = ({ at, l }) => Math.min(at + b.hw, l) - Math.max(at - b.hw, 0);
+    let best = null;
+    for (const w of facing)
+      if (over(w) > 0 && (!best || w.gap < best.gap - 0.02 || (w.gap < best.gap + 0.02 && over(w) > over(best))))
+        best = w;
+    if (!best) continue;
+    const inside = best.at - DOOR.half - DOOR.case >= 0 && best.at + DOOR.half + DOOR.case <= best.l;
+    const e = edges[best.wall],
+      tx = (e.q[0] - e.p[0]) / e.l,
+      ty = (e.q[1] - e.p[1]) / e.l;
+    const clear = facing.filter(
+      (w) =>
+        Math.abs(w.gap - best.gap) < 0.02 &&
+        w.at + DOOR_CLEAR[0] - WINDOW_FRAME < w.l &&
+        w.at + DOOR_CLEAR[1] + WINDOW_FRAME > 0,
+    );
+    out.push({
+      box: b,
+      wall: best.wall,
+      at: best.at,
+      on: best.gap < 0.1 && inside && sameDoor(b),
+      face: { x: e.p[0] + tx * best.at, y: e.p[1] + ty * best.at, nx: ty, ny: -tx },
+      clear: clear.map(({ wall, at }) => ({ wall, at })),
+    });
+  }
+  return out;
+}
+const glslFloat = (x) => (Number.isInteger(x) ? x.toFixed(1) : String(+x.toFixed(5)));
+const vec4s = (name, rows) =>
+  `const vec4 ${name}[ ${rows.length} ] = vec4[ ${rows.length} ]( ${rows.map((r) => `vec4( ${r.map(glslFloat).join(", ")} )`).join(", ")} );`;
+// The window of every bay and storey of each style's tile (textures.js facadeLayout), as GLSL: x0, y0,
+// x1, y1 of its glass in metres, or zeros for blank wall; and each style's relief.
+export function facadeWindows(kind) {
+  const windows = [];
+  for (const style of FACADE_STYLES[kind]) {
+    const cells = Array.from({ length: 16 }, () => [0, 0, 0, 0]);
+    for (const w of facadeLayout(kind, style)) cells[w.floor * 4 + w.bay] = [w.x, w.y, w.x + w.w, w.y + w.h];
+    windows.push(...cells);
+  }
+  return windows;
+}
+export function facadeTables(kind) {
+  const styles = FACADE_STYLES[kind];
+  const windows = facadeWindows(kind);
+  const relief = styles.map((s) => [
+    WINDOW_RELIEF[s].recess,
+    WINDOW_RELIEF[s].sill,
+    WINDOW_RELIEF[s].head,
+    WINDOW_RELIEF[s].boards,
+  ]);
+  // the head over the glass and the sill under it, as textures.js facadeTile paints them: how far they
+  // reach past the glass on each side, and their foot and top (above the glass's top, below its foot)
+  const heads = styles.map((s) => {
+    const c = casingWidth(s);
+    return s === "brick" ? [2 * c, c, 3 * c, 0] : headBoard(s) ? [c + 0.03, c, c + headBoard(s), 0] : [0, 0, 0, 0];
+  });
+  const sills = styles.map((s) => [1.6 * casingWidth(s), 2.4 * casingWidth(s), casingWidth(s), 0]);
+  const courses = styles.map((s) => [...(COURSES[s] ?? [0, 0]), 0, 0]);
+  return [
+    vec4s("FACADE_WINDOWS", windows),
+    vec4s("FACADE_RELIEF", relief),
+    vec4s("FACADE_HEAD", heads),
+    vec4s("FACADE_SILL", sills),
+    vec4s("FACADE_COURSE", courses),
+  ].join("\n");
+}
+// The windows of every style's ground storey, the house styles' rows and then the block styles' (a block
+// style's row is FACADE_STYLES.house.length more), as a GLSL table: the window spill's (home-lights.js).
+export function groundWindowTable(name) {
+  return vec4s(
+    name,
+    ["house", "block"].flatMap((kind) => facadeWindows(kind).filter((_, k) => k % 16 < 4)),
+  );
+}
+const gf = glslFloat;
+// Where a facade's windows fall and the rooms behind them, in GLSL that the facade shader (wallMaterial)
+// and the window spill (home-lights.js) share, so a lit room spills light under its own window:
+// - facadeWallU: where along the tile a point of a wall lies (its bays laid from the wall's corners,
+//   aWall, the house's bay phase coming first; in world space on a wall with no corner and on a block);
+// - facadeCut: a window a corner of the wall would cut, or one by a door (aDoor: facadeDoor), left out;
+// - facadeRoom: the room behind a window, seeded by its wall's plane and its 3 m cell;
+// - facadeRoomLight: whether that room is lit tonight, from when, until its bedtime, and its lamp.
+export const FACADE_ROOMS = `
+        float facadeHash( vec3 p ) {
+          p = fract( p * 0.1031 );
+          p += dot( p, p.zyx + 31.32 );
+          return fract( ( p.x + p.y ) * p.z );
+        }
+        // a house's wear (0 to 1) from its facade seed (aFacade's fraction: facadeSeed), and the bay its
+        // tile starts with along a wall laid from its corners (bayPhase, from the wear's step)
+        float facadeWear( float seed ) { return clamp( fract( seed * ${gf(TRIMS)} ) * 2.0 - 0.5, 0.0, 1.0 ); }
+        float facadeBayFirst( float wear ) { return mod( floor( wear * 64.0 ), 4.0 ) * ${gf(BAY)}; }
+        // where along the tile (m) a point of a wall lies, from its distances to the wall's start and end
+        // corners (aWall: NOT_A_CORNER more from an end that is none; bayMargin between two) or, on a wall
+        // with none, its planar u
+        float facadeWallU( float fromStart, float toEnd, float bayFirst, float planarU ) {
+          return fromStart < ${gf(NOT_A_CORNER / 2)}
+            ? ( toEnd < ${gf(NOT_A_CORNER / 2)} ? fromStart - 0.5 * ( fromStart + toEnd - ${gf(BAY)} * max( 1.0, floor( ( fromStart + toEnd + ${BAY_BIAS} ) / ${gf(BAY)} ) ) ) : fromStart ) + bayFirst
+            : toEnd < ${gf(NOT_A_CORNER / 2)} ? bayFirst - toEnd : planarU;
+        }
+        // aDoor: the kind of a wall's door (-1 none, 0 drawn on it, 1 a box in front of it or one beside it
+        // in its plane, 2 a paired entrance) and its centre, as fromStart counts along the wall
+        vec2 facadeDoor( float v ) {
+          float kind = v < ${gf(DOOR_NONE / 2)} ? -1.0 : floor( ( v + ${gf(DOOR_SLACK)} ) / ${gf(DOOR_STEP)} );
+          return vec2( kind, v - kind * ${gf(DOOR_STEP)} );
+        }
+        // 1 where the window win (x0, y0, x1, y1 in the tile; none where x1 <= x0) of the bay at tileX is
+        // left out: its glass would come within CORNER_CLEAR of a corner of the wall, or, on the ground
+        // storey, its frame within DOOR_CLEAR (PAIR_CLEAR) of a door's centre
+        float facadeCut( vec4 win, float tileX, float fromStart, float toEnd, vec2 door, bool ground ) {
+          if ( win.z <= win.x ) return 0.0;
+          float cut = step( min( fromStart - ( tileX - win.x ), toEnd - ( win.z - tileX ) ), ${CORNER_CLEAR.toFixed(2)} );
+          if ( ground && door.x >= 0.0 ) {
+            float doorX = fromStart - door.y;
+            vec2 clear = door.x > 1.5 ? vec2( ${gf(PAIR_CLEAR[0])}, ${gf(PAIR_CLEAR[1])} ) : vec2( ${gf(DOOR_CLEAR[0])}, ${gf(DOOR_CLEAR[1])} );
+            float winFrom = doorX - ( tileX - win.x ) - ${gf(WINDOW_FRAME)}, winTo = doorX + ( win.z - tileX ) + ${gf(WINDOW_FRAME)};
+            cut = max( cut, step( clear.x, winTo ) * step( winFrom, clear.y ) );
+          }
+          return cut;
+        }
+        // The room behind a window, seeded in world space by its wall's plane (n.p in half metres) and its
+        // cell (the 3 m bay along the wall's tile, the storey), so every wall has its own pattern while
+        // overlapping copies of one wall (two footprints sharing it) agree and cannot flicker.
+        float facadeRoom( vec2 cell, float plane ) { return facadeHash( vec3( cell, mod( plane, 4096.0 ) + 0.5 ) ); }
+        // Its light tonight: the lamp's tone (rgb) and how lit it is (a), at night level night, late hours
+        // late and shops' closing closed (atmosphere.js lighting); shop 1 for a shop window.
+        vec4 facadeRoomLight( float roomSeed, float shop, float night, float late, float closed, float time ) {
+          // about two rooms in five are in use tonight; each switches on at its own point in the dusk
+          float inUse = step( fract( roomSeed * 11.3 ), 0.42 );
+          float onAt = fract( roomSeed * 17.9 ) * 0.7;
+          // after 23:00 people go to bed one by one, until about one room in five is still lit
+          float bedtime = fract( roomSeed * 31.7 ) * 0.8;
+          inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, late );
+          // shop windows dim to a night light once the shop has closed
+          float shopLit = shop * step( 0.12, night ) * ( 1.0 - 0.75 * closed );
+          float lit = max( inUse * smoothstep( onAt, onAt + 0.08, night ), shopLit );
+          float screen = step( 0.94, fract( roomSeed * 23.1 ) ) * ( 1.0 - shop );
+          // warm incandescent and halogen in most rooms, a few cool LED ceilings
+          float bulb = fract( roomSeed * 29.7 );
+          vec3 lamp = bulb < 0.55 ? vec3( 1.0, 0.68, 0.36 ) : bulb < 0.86 ? vec3( 1.0, 0.83, 0.6 ) : vec3( 0.86, 0.9, 1.0 );
+          vec3 tone = mix( lamp, vec3( 0.62, 0.74, 1.0 ), screen );
+          tone *= 1.0 - screen * 0.35 * ( 0.5 + 0.5 * sin( time * ( 7.0 + 9.0 * roomSeed ) ) * sin( time * 3.1 + roomSeed * 40.0 ) );
+          return vec4( tone, lit );
+        }`;
+// The facade shader's house door (aDoor, houseDoors). DOOR_PARS: its uniforms and the raised panel of a
+// leaf. DOOR_CUT: the wall's door, whose windows facadeCut keeps clear. DOOR_DRAW: a door on the wall,
+// traced near the camera like a window: the threshold and the head cap standing out, the leaf in its
+// opening behind jambs, its panels or lites, and the knob. It never glows (facadeMask.g stays 0); at
+// night a porch lamp that is on lights it with the wall round it (home-lights.js porchQuads).
+const DOOR_LEAF_FOOT = DOOR.foot + 0.035; // (on its threshold)
+const DOOR_PARS = `
+        uniform vec3 uDoor[ ${DOOR_COLORS.length} ];
+        varying float vDoor;
+        // A raised panel over rect r of a door's leaf, at p: 1 inside it, the normal of its bevel (it
+        // falls toward the panel's nearest edge) and the shadow in the groove round it.
+        float doorPanel( vec2 p, vec4 r, inout vec3 n, inout float shade ) {
+          if ( ! facadeInside( p, r ) ) return 0.0;
+          vec4 e = vec4( p.x - r.x, p.y - r.y, r.z - p.x, r.w - p.y );
+          float m = min( min( e.x, e.y ), min( e.z, e.w ) );
+          if ( m < 0.045 ) n = normalize( vec3( m == e.x ? -0.7 : m == e.z ? 0.7 : 0.0, m == e.y ? -0.7 : m == e.w ? 0.7 : 0.0, 1.0 ) );
+          shade = min( shade, 0.55 + 0.45 * smoothstep( 0.0, 0.01, m ) );
+          return 1.0;
+        }`;
+const DOOR_CUT = `
+        // the wall's door (aDoor), and where along the wall from its centre this point lies
+        vec2 door = facadeDoor( vDoor );
+        float doorKind = door.x, doorX = fromStart - door.y;`;
+const DOOR_DRAW = `
+        // a door the shader draws (doorX: along the wall from its centre)
+        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 && wallZ > ${gf(DOOR.foot - 0.1)} && wallZ < ${gf(DOOR.top + 0.3)} ) {
+          vec2 dq = vec2( doorX, wallZ );
+          vec4 opening = vec4( ${gf(-DOOR.half)}, ${gf(DOOR_LEAF_FOOT)}, ${gf(DOOR.half)}, ${gf(DOOR.top)} );
+          vec4 casing = vec4( ${gf(-DOOR.half - DOOR.case)}, ${gf(DOOR.foot)}, ${gf(DOOR.half + DOOR.case)}, ${gf(DOOR.top + DOOR.case)} );
+          vec4 cap = vec4( ${gf(-DOOR.half - DOOR.case - 0.035)}, ${gf(DOOR.top + DOOR.case)}, ${gf(DOOR.half + DOOR.case + 0.035)}, ${gf(DOOR.top + DOOR.case + 0.045)} );
+          vec4 sill = vec4( ${gf(-DOOR.half - 0.06)}, ${gf(DOOR.foot)}, ${gf(DOOR.half + 0.06)}, ${gf(DOOR_LEAF_FOOT)} );
+          const float capOut = 0.035, sillOut = ${gf(DOOR.sill)};
+          float trimN = floor( facadeSeed * ${TRIMS.toFixed(1)} ), wearN = floor( houseWear * 64.0 );
+          vec3 paint = uDoor[ int( mod( trimN + floor( wearN / 4.0 ), ${DOOR_COLORS.length.toFixed(1)} ) ) ];
+          float style = mod( floor( wearN / 16.0 ) + trimN, ${DOOR_STYLES.length.toFixed(1)} );
+          vec3 stone = vec3( 0.6, 0.58, 0.54 ), doorN = vec3( 0.0, 0.0, 1.0 ), face = doorN, col = houseTrim;
+          float best = -1.0, doorSun = 1.0;
+          if ( near > 0.0 ) {
+            float t = facadeBox( dq, - d, cap, capOut, face );
+            if ( t > best ) { best = t; doorN = face; col = houseTrim; }
+            t = facadeBox( dq, - d, sill, sillOut, face );
+            if ( t > best ) { best = t; doorN = face; col = stone; }
+          } else if ( facadeInside( dq, cap ) ) { best = 0.0; }
+          else if ( facadeInside( dq, sill ) ) { best = 0.0; col = stone; }
+          if ( best >= 0.0 ) {
+            doorSolid = 1.0;
+            doorRough = col == stone ? 0.85 : 0.55;
+          } else if ( facadeInside( dq, opening ) ) {
+            doorSolid = 1.0;
+            vec2 at = dq;
+            vec3 q = vec3( dq, - ${gf(DOOR.recess)} );
+            bool jamb = false;
+            if ( near > 0.0 ) {
+              at = dq + d.xy * ( ${gf(DOOR.recess)} / - d.z );
+              q.xy = at;
+              if ( ! facadeInside( at, opening ) ) {
+                // a jamb, the head or the threshold's top
+                float tx = abs( d.x ) > 1e-5 ? ( ( d.x > 0.0 ? opening.z : opening.x ) - dq.x ) / d.x : 1e5;
+                float ty = abs( d.y ) > 1e-5 ? ( ( d.y > 0.0 ? opening.w : opening.y ) - dq.y ) / d.y : 1e5;
+                float th = min( tx, ty );
+                q = vec3( dq + d.xy * th, d.z * th );
+                doorN = tx <= ty ? vec3( - sign( d.x ), 0.0, 0.0 ) : vec3( 0.0, - sign( d.y ), 0.0 );
+                col = tx > ty && d.y < 0.0 ? stone : houseTrim * 0.94;
+                jamb = true;
+              }
+            }
+            if ( ! jamb ) {
+              // the leaf: stiles and rails round its panels or lites, and its knob
+              vec2 p = vec2( at.x, at.y - ${gf(DOOR_LEAF_FOOT)} );
+              vec3 leafN = vec3( 0.0, 0.0, 1.0 );
+              float shade = 1.0, glass = 0.0;
+              float lowTop = style == 2.0 ? 1.36 : 0.84;
+              doorPanel( p, vec4( -0.385, 0.2, -0.045, lowTop ), leafN, shade );
+              doorPanel( p, vec4( 0.045, 0.2, 0.385, lowTop ), leafN, shade );
+              if ( style == 0.0 ) {
+                doorPanel( p, vec4( -0.385, 0.98, -0.045, 1.92 ), leafN, shade );
+                doorPanel( p, vec4( 0.045, 0.98, 0.385, 1.92 ), leafN, shade );
+              } else {
+                vec4 lite = style == 1.0 ? vec4( -0.36, 0.98, 0.36, 1.9 ) : vec4( -0.36, 1.5, 0.36, 1.9 );
+                if ( facadeInside( p, lite ) ) {
+                  // its glazing bead, and in three lites the bars between them
+                  float bead = min( min( p.x - lite.x, lite.z - p.x ), min( p.y - lite.y, lite.w - p.y ) );
+                  float bar = style == 2.0 ? abs( abs( p.x ) - 0.12 ) : 1.0;
+                  glass = step( 0.02, bead ) * step( 0.014, bar );
+                  shade = min( shade, 0.6 + 0.4 * smoothstep( 0.0, 0.01, min( bead, bar ) ) );
+                }
+              }
+              float worn = 1.0 - 0.14 * houseWear * ( 1.0 - smoothstep( 0.0, 0.3, p.y ) );
+              col = paint * shade * worn;
+              doorRough = 0.5;
+              if ( glass > 0.5 ) {
+                // dark glass over a sheer curtain, with the sky's sheen up high
+                col = mix( vec3( 0.05, 0.06, 0.07 ), vec3( 0.36, 0.34, 0.31 ), 0.22 ) * ( 1.0 + 0.4 * smoothstep( 1.3, 1.9, p.y ) );
+                doorRough = 0.1;
+                leafN = vec3( 0.0, 0.0, 1.0 );
+              }
+              vec2 knob = p - vec2( 0.385, 0.98 );
+              float r = length( knob );
+              if ( r < 0.032 ) {
+                col = vec3( 0.66, 0.5, 0.26 ) * ( 0.75 + 0.25 * smoothstep( 0.032, 0.0, r ) );
+                doorRough = 0.3;
+                leafN = normalize( vec3( knob / 0.032 * 0.8, 1.0 ) );
+              }
+              doorN = normalize( mix( vec3( 0.0, 0.0, 1.0 ), leafN, near ) );
+            }
+            // the sun reaches into the opening only past its jambs and its head
+            if ( sunW.z > 0.0 ) {
+              vec2 e = q.xy + sunW.xy * ( - q.z / sunW.z );
+              vec2 inside = min( e - opening.xy, opening.zw - e );
+              doorSun = smoothstep( -0.006, 0.012, min( inside.x, inside.y ) );
+              if ( facadeBox( e, sunW, cap, capOut, face ) >= 0.0 ) doorSun = 0.0;
+            }
+          } else if ( facadeInside( dq, casing ) ) {
+            // the casing round the opening, with the shadow line at its outer edge
+            doorSolid = 1.0;
+            float edge = min( casing.z - abs( dq.x ), casing.w - dq.y );
+            col = houseTrim * ( 0.8 + 0.2 * smoothstep( 0.0, 0.012, edge ) );
+            doorRough = 0.55;
+            if ( sunW.z > 0.0 && facadeBox( dq, sunW, cap, capOut, face ) >= 0.0 ) doorSun = 0.0;
+          } else if ( sunW.z > 0.0 && ( facadeBox( dq, sunW, cap, capOut, face ) >= 0.0 || facadeBox( dq, sunW, sill, sillOut, face ) >= 0.0 ) ) reliefSun = 0.0;
+          if ( doorSolid > 0.5 ) {
+            solidColor = col;
+            solidTint = 0.0;
+            reliefN = doorN;
+            reliefSun = doorSun;
+            board = 0.0;
+            onFoot = 0.0;
+          }
+        }`;
+function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
   const { map, mask, normalMap, detailMap, columns } = facadeTextures(kind);
   // the tile's height (in tiles) for a height z up the wall
   const { from, span } = facadeRepeat(kind),
@@ -102,6 +501,16 @@ function wallMaterial(kind) {
       from > 0
         ? `z < ${f} ? uv.y : ( ${f} + mod( z - ${f}, ${span.toFixed(1)} ) ) / ${FACADE_TILE.toFixed(1)}`
         : "uv.y";
+  const block = kind === "block";
+  // (a house's foundation takes the stucco column's grain, a block's the render column's)
+  const groundColumn = FACADE_STYLES[kind].indexOf(block ? "render" : "stucco");
+  const [footLow, footHigh] = FOUNDATION[kind];
+  const trimColors = new Float32Array(3 * TRIMS);
+  for (let k = 0; k < TRIMS; k++)
+    new THREE.Color(trims[k % trims.length] ?? DEFAULT_TRIMS[k]).toArray(trimColors, k * 3);
+  const doorColors = new Float32Array(3 * DOOR_COLORS.length);
+  for (let k = 0; k < DOOR_COLORS.length; k++)
+    new THREE.Color(doors[k % doors.length] ?? DOOR_COLORS[k]).toArray(doorColors, k * 3);
   const mat = new THREE.MeshStandardMaterial({
     map,
     normalMap,
@@ -119,18 +528,30 @@ function wallMaterial(kind) {
     shader.uniforms.uWet = lighting.wet;
     shader.uniforms.uLate = lighting.late;
     shader.uniforms.uClosed = lighting.closed;
+    shader.uniforms.uSunDir = lighting.sunDir;
+    shader.uniforms.uTrim = { value: trimColors };
+    if (!block) shader.uniforms.uDoor = { value: doorColors };
+    const doorAttr = block ? "" : "\nattribute float aDoor;\nvarying float vDoor;";
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute float aFacade, aPlain;\nvarying float vFacade, vPlain;",
+        `#include <common>\nattribute float aFacade;\nattribute vec2 aWall;\nvarying float vFacade;\nvarying vec2 vWall;${doorAttr}`,
       )
-      .replace("#include <uv_vertex>", "#include <uv_vertex>\nvFacade = aFacade;\nvPlain = aPlain;");
+      .replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>\nvFacade = aFacade;\nvWall = aWall;${block ? "" : "\nvDoor = aDoor;"}`,
+      );
     // The driven car's real spots cast shadows on walls. Only traffic needs analytic beams here.
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>\n#define EGO_SPOTLIGHTS\n${NIGHT_LIGHT_PARS}`)
       .replace(
         "#include <lights_fragment_begin>",
         `${withoutPointLights(THREE.ShaderChunk.lights_fragment_begin)}\n${NIGHT_LIGHT_FRAGMENT}`,
+      )
+      // the sun's light on the wall's relief (the shadows of sills, heads, boards and courses)
+      .replace(
+        DIRECTIONAL_INFO,
+        `${DIRECTIONAL_INFO}\n#if UNROLLED_LOOP_INDEX == 0\ndirectLight.color *= facadeSunLit;\n#endif`,
       )
       .replace(
         "#include <normalmap_pars_fragment>",
@@ -140,63 +561,204 @@ function wallMaterial(kind) {
         uniform float uNight;
         uniform float uTime;
         uniform float uWet, uLate, uClosed;
-        varying float vFacade, vPlain;
-        // One style's column of the atlas at tile height v, repeating; derivatives come from the
+        uniform vec3 uSunDir;
+        uniform vec3 uTrim[ ${TRIMS} ];
+        varying float vFacade;
+        varying vec2 vWall;
+        ${facadeTables(kind)}
+        // (set in main: 1 on a gable's plain piece and in a bay whose window a corner would cut, where
+        // the window texture comes from the pier; and the facade coordinates' screen derivatives, taken
+        // where every pixel of a quad runs the same code)
+        float facadePlain = 0.0;
+        vec2 facadeDx, facadeDy;
+        // One style's column of the atlas at tile height v, repeating, with the derivatives of the
         // unwrapped coordinates so the mip level does not jump at the tile seams.
-        vec4 facadeAt( sampler2D t, vec2 uv, float v ) {
+        vec4 facadeAt( sampler2D t, vec2 uv, float v, vec2 gx, vec2 gy, float column ) {
           vec2 k = vec2( ${(1 / columns).toFixed(6)}, 1.0 );
-          return textureGrad( t, vec2( ( fract( uv.x ) + vFacade ) * k.x, v ), dFdx( uv ) * k, dFdy( uv ) * k );
+          return textureGrad( t, vec2( ( fract( uv.x ) + column ) * k.x, v ), gx * k, gy * k );
         }
-        vec4 facadeAtlas( sampler2D t, vec2 uv ) { return facadeAt( t, uv, uv.y ); }
+        // The fine finish (detailMap) of a column at a point of the wall.
+        vec4 facadeFineAt( vec2 uv, float column ) {
+          return facadeAt( detailMap, uv * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, uv.y * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, facadeDx * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, facadeDy * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, column );
+        }
+        float facadeTileV( vec2 uv ) {
+          float z = uv.y * ${FACADE_TILE.toFixed(1)};
+          return ${tileV};
+        }
         // The facade tile itself, laid up the wall as textures.js facadeRepeat says: on a block the
         // ground storey shows the tile's ground floor and every storey above it the upper floors.
-        // A plain piece of a gable end (vPlain, gablePieces) takes it from the pier at GABLE_PIER,
-        // with no sideways gradient so no window texel bleeds in; the finish, the tangent frame and
-        // the streaks keep the wall's own coordinates.
+        // A plain piece (facadePlain) takes it from the pier at GABLE_PIER, with no sideways gradient
+        // so no window texel bleeds in; the finish, the tangent frame and the streaks keep the wall's
+        // own coordinates.
         vec4 facadeWall( sampler2D t, vec2 uv ) {
-          float z = uv.y * ${FACADE_TILE.toFixed(1)};
-          return facadeAt( t, vec2( mix( uv.x, ${(GABLE_PIER / FACADE_TILE).toFixed(4)}, vPlain ), uv.y ), ${tileV} );
+          vec2 keep = vec2( 1.0 - facadePlain, 1.0 );
+          return facadeAt( t, vec2( mix( uv.x, ${(GABLE_PIER / FACADE_TILE).toFixed(4)}, facadePlain ), uv.y ), facadeTileV( uv ), facadeDx * keep, facadeDy * keep, floor( vFacade ) );
         }
-        float facadeHash( vec3 p ) {
-          p = fract( p * 0.1031 );
-          p += dot( p, p.zyx + 31.32 );
-          return fract( ( p.x + p.y ) * p.z );
-        }`,
+        ${FACADE_ROOMS}
+        bool facadeInside( vec2 p, vec4 r ) { return p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w; }
+        // A ray from point p of the wall's face (metres in the tile) along dir (in the wall's frame, dir.z
+        // > 0 out of the wall) through a block standing out of the wall over rect (x0, y0, x1, y1) by
+        // proud: where it leaves the block (-1 if it misses), and the face it leaves through.
+        float facadeBox( vec2 p, vec3 dir, vec4 rect, float proud, out vec3 face ) {
+          vec3 inv = 1.0 / ( dir + vec3( dir.x < 0.0 ? -1e-6 : 1e-6, dir.y < 0.0 ? -1e-6 : 1e-6, 1e-6 ) );
+          vec3 t0 = ( vec3( rect.xy - p, 0.0 ) ) * inv, t1 = ( vec3( rect.zw - p, proud ) ) * inv;
+          vec3 lo = min( t0, t1 ), hi = max( t0, t1 );
+          float enter = max( max( lo.x, lo.y ), max( lo.z, 0.0 ) ), leave = min( min( hi.x, hi.y ), hi.z );
+          face = hi.x <= hi.y && hi.x <= hi.z ? vec3( sign( dir.x ), 0.0, 0.0 ) : hi.y <= hi.z ? vec3( 0.0, sign( dir.y ), 0.0 ) : vec3( 0.0, 0.0, 1.0 );
+          return leave >= enter ? leave : -1.0;
+        }
+        ${block ? "" : DOOR_PARS}
+        float facadeSunLit = 1.0;`,
       )
       .replace(
         "#include <map_fragment>",
-        `vec4 facadeMask = facadeWall( tintMask, vMapUv );
-        vec4 facadeFine = facadeAtlas( detailMap, vMapUv * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)} );
+        `facadeDx = dFdx( vMapUv );
+        facadeDy = dFdy( vMapUv );
+        // the wall's own frame, worked out from its normal (walls are vertical and their texture's u
+        // runs along them): steadier than screen-space derivatives at grazing angles. d is the eye's ray
+        // and sunW the way to the sun in it (x along u, y up, z out of the wall).
+        vec3 wallN = normalize( vNormal );
+        vec3 worldN = ( vec4( wallN, 0.0 ) * viewMatrix ).xyz;
+        vec3 worldT = normalize( vec3( worldN.z, 0.0, - worldN.x ) + 1e-6 );
+        vec3 wallT = ( viewMatrix * vec4( worldT, 0.0 ) ).xyz;
+        vec3 wallB = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
+        vec3 ray = - normalize( vViewPosition );
+        vec3 d = vec3( dot( ray, wallT ), dot( ray, wallB ), dot( ray, wallN ) );
+        vec3 sunW = vec3( dot( uSunDir, worldT ), uSunDir.y, dot( uSunDir, worldN ) );
+        int facadeStyle = int( vFacade );
+        float facadeSeed = fract( vFacade );
+        vec3 houseTrim = uTrim[ int( facadeSeed * ${TRIMS.toFixed(1)} ) ];
+        float houseWear = facadeWear( facadeSeed );
+        vec4 relief = FACADE_RELIEF[ facadeStyle ];
+        float wood = step( 0.001, relief.w );
+        float wallZ = vMapUv.y * ${FACADE_TILE.toFixed(1)};
+        // aWall: the distances along the wall to its start and its end corner (a gable's plain piece
+        // carries the first as -1 - d)
+        float gablePlain = step( vWall.x, -0.5 );
+        float fromStart = gablePlain > 0.5 ? -1.0 - vWall.x : vWall.x, toEnd = vWall.y;
+        // the wall's own facade coordinates, its bays laid from its corners (bayMargin, bayPhase)
+        float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( houseWear ), vMapUv.x * ${FACADE_TILE.toFixed(1)} );
+        vec2 wallUv = vec2( wallU / ${FACADE_TILE.toFixed(1)}, vMapUv.y );
+        vec2 tileM = vec2( fract( wallUv.x ), facadeTileV( wallUv ) ) * ${FACADE_TILE.toFixed(1)};
+        ivec2 bay = ivec2( clamp( floor( tileM / 3.0 ), 0.0, 3.0 ) );
+        vec4 win = FACADE_WINDOWS[ facadeStyle * 16 + bay.y * 4 + bay.x ];
+        ${block ? "vec2 door = vec2( -1.0, 0.0 );" : DOOR_CUT}
+        // (a window a corner of the wall would cut, or one by a door, shows plain wall)
+        facadePlain = max( gablePlain, facadeCut( win, tileM.x, fromStart, toEnd, door, bay.y == 0 ) );
+        bool hasWindow = win.z > win.x && facadePlain < 0.5;
+        float zPerPx = length( vec2( dFdx( wallZ ), dFdy( wallZ ) ) );
+        float near = ( 1.0 - smoothstep( ${RELIEF_PX[0].toFixed(3)}, ${RELIEF_PX[1].toFixed(3)}, zPerPx ) ) * smoothstep( 0.03, 0.15, - d.z );
+        float footTop = ${footLow.toFixed(2)} + ${(footHigh - footLow).toFixed(2)} * fract( facadeSeed * 37.0 );
+        float onFoot = 1.0 - step( footTop, wallZ );
+        float corner = min( fromStart, toEnd );
+        float cornerSign = fromStart < toEnd ? 1.0 : -1.0; // the way along u from the nearest corner into the wall
+        // --- the relief the eye meets ---
+        vec2 fUv = wallUv; // where the facade is seen: the glass behind its opening when traced
+        vec3 reliefN = vec3( 0.0, 0.0, 1.0 );
+        float traced = 0.0; // the eye meets a sill, a head or a jamb in place of the wall's face
+        float board = 0.0; // or a corner board
+        vec3 solidColor = houseTrim;
+        float solidTint = 0.0; // (a masonry or stucco reveal takes the wall's own colour)
+        float reliefSun = 1.0; // the sunlight the relief leaves this point
+        if ( near > 0.0 && hasWindow ) {
+          vec4 headA = FACADE_HEAD[ facadeStyle ], sillA = FACADE_SILL[ facadeStyle ];
+          bool shop = ${block ? "bay.y == 0" : "false"};
+          float sillOut = shop ? 0.0 : relief.y, headOut = shop ? 0.0 : relief.z;
+          vec4 sillBox = vec4( win.x - sillA.x, win.y - sillA.y, win.z + sillA.x, win.y - sillA.z );
+          vec4 headBox = vec4( win.x - headA.x, win.w + headA.y, win.z + headA.x, win.w + headA.z );
+          vec3 face = vec3( 0.0, 0.0, 1.0 );
+          float best = -1.0;
+          if ( sillOut > 0.0 ) {
+            float t = facadeBox( tileM, - d, sillBox, sillOut, face );
+            if ( t > best ) { best = t; reliefN = face; solidColor = wood > 0.5 ? houseTrim * 0.9 : vec3( 0.62, 0.6, 0.56 ); }
+          }
+          if ( headOut > 0.0 ) {
+            float t = facadeBox( tileM, - d, headBox, headOut, face );
+            if ( t > best ) { best = t; reliefN = face; solidColor = wood > 0.5 ? houseTrim : vec3( 0.6, 0.57, 0.52 ); }
+          }
+          float recess = shop ? ${SHOP_RECESS.toFixed(2)} : relief.x;
+          if ( best >= 0.0 ) traced = 1.0;
+          else if ( recess > 0.0 && facadeInside( tileM, win ) ) {
+            vec2 g = tileM + d.xy * ( recess / - d.z );
+            vec3 q = vec3( g, - recess );
+            if ( facadeInside( g, win ) ) fUv = wallUv + ( g - tileM ) / ${FACADE_TILE.toFixed(1)};
+            else {
+              // a jamb, the head or the stool of the opening
+              float tx = abs( d.x ) > 1e-5 ? ( ( d.x > 0.0 ? win.z : win.x ) - tileM.x ) / d.x : 1e5;
+              float ty = abs( d.y ) > 1e-5 ? ( ( d.y > 0.0 ? win.w : win.y ) - tileM.y ) / d.y : 1e5;
+              float th = min( tx, ty );
+              q = vec3( tileM + d.xy * th, d.z * th );
+              reliefN = tx <= ty ? vec3( - sign( d.x ), 0.0, 0.0 ) : vec3( 0.0, - sign( d.y ), 0.0 );
+              traced = 1.0;
+              solidTint = 1.0 - wood;
+              solidColor = wood > 0.5 ? houseTrim * 0.94 : vec3( 0.86, 0.84, 0.8 );
+            }
+            // sunlight into the opening reaches only what it can see through it, past the head
+            if ( sunW.z > 0.0 ) {
+              vec2 e = q.xy + sunW.xy * ( - q.z / sunW.z );
+              vec2 inside = min( e - win.xy, win.zw - e );
+              reliefSun = smoothstep( -0.006, 0.012, min( inside.x, inside.y ) );
+              if ( headOut > 0.0 && facadeBox( e, sunW, headBox, headOut, face ) >= 0.0 ) reliefSun = 0.0;
+            }
+          } else if ( sunW.z > 0.0 ) {
+            // the wall round the window, in the shadow of its sill and its head
+            if ( sillOut > 0.0 && facadeBox( tileM, sunW, sillBox, sillOut, face ) >= 0.0 ) reliefSun = 0.0;
+            if ( headOut > 0.0 && facadeBox( tileM, sunW, headBox, headOut, face ) >= 0.0 ) reliefSun = 0.0;
+          }
+        }
+        // corner boards: their front at any distance, near the camera their inner edge, and the
+        // strip of wall the board hides or shades beside it
+        if ( relief.w > 0.0 && onFoot < 0.5 && gablePlain < 0.5 ) {
+          float kx = cornerSign * d.x; // how fast the eye's ray runs away from the corner
+          if ( corner < relief.w ) {
+            board = 1.0;
+            if ( near > 0.0 && kx < 0.0 && ( relief.w - corner ) * - d.z < ${BOARD_PROUD} * - kx ) {
+              reliefN = vec3( cornerSign, 0.0, 0.0 );
+              traced = 1.0;
+            }
+          } else if ( near > 0.0 && traced < 0.5 ) {
+            if ( kx > 0.0 && ( corner - relief.w ) * - d.z < ${BOARD_PROUD} * kx ) board = 1.0;
+            else if ( sunW.z > 0.0 && cornerSign * sunW.x < 0.0 && ( corner - relief.w ) * sunW.z < ${BOARD_PROUD} * - cornerSign * sunW.x ) reliefSun = 0.0;
+          }
+        }
+        // the foundation, with the shadow of the wall standing over it
+        if ( onFoot > 0.5 && near > 0.0 && sunW.z > 0.0 && sunW.y > 0.0 && ( footTop - wallZ ) * sunW.z < 0.02 * sunW.y ) reliefSun = 0.0;
+        float doorSolid = 0.0, doorRough = 0.62;
+        ${block ? "" : DOOR_DRAW}
+        float solid = max( max( board, traced * near ), doorSolid );
+        vec4 facadeMask = facadeWall( tintMask, fUv );
+        vec4 facadeFine = facadeFineAt( wallUv, floor( vFacade ) );
         #ifdef USE_MAP
-          diffuseColor *= facadeWall( map, vMapUv );
+          diffuseColor *= facadeWall( map, fUv );
         #endif
+        // a house's trim in its own colour (the atlas paints a wood house's casings white)
+        diffuseColor.rgb = mix( diffuseColor.rgb, houseTrim * min( 1.0, diffuseColor.g / 0.96 ), facadeMask.a * wood );
         diffuseColor.rgb *= mix( 1.0, facadeFine.b * 2.0, facadeMask.r );
+        // the butt of each course of siding or shakes shades the top of the course below it
+        vec4 course = FACADE_COURSE[ facadeStyle ];
+        float courseSun = 1.0;
+        if ( course.x > 0.0 && sunW.z > 0.0 && sunW.y > 0.0 ) {
+          float lap = fract( wallZ / course.x ), w = zPerPx / course.x;
+          float shaded = min( 1.0, course.y * sunW.y / ( sunW.z * course.x ) );
+          float crisp = clamp( ( lap - 1.0 + shaded ) / max( w, 1e-3 ) + 0.5, 0.0, 1.0 );
+          courseSun = 1.0 - mix( crisp, shaded, smoothstep( 0.25, 0.8, w ) ) * facadeMask.r * ( 1.0 - solid ) * ( 1.0 - onFoot );
+        }
+        facadeSunLit = mix( 1.0, reliefSun, near ) * courseSun;
         // Weathering of the wall itself: dirt washed down from each sill in uneven streaks, the
         // splash-back of rain along the foot of the wall, and in rain the whole wall a shade
-        // darker and a little glossier (glass is left as it is).
-        float wallZ = vMapUv.y * ${FACADE_TILE.toFixed(1)};
-        float streakCol = facadeHash( vec3( floor( vMapUv.x * ${(FACADE_TILE / 0.17).toFixed(3)} ), floor( wallZ / 3.0 ), 3.0 ) );
-        float sillDirt = max( facadeWall( tintMask, vMapUv + vec2( 0.0, ${(0.3 / FACADE_TILE).toFixed(5)} ) ).g, 0.5 * facadeWall( tintMask, vMapUv + vec2( 0.0, ${(0.85 / FACADE_TILE).toFixed(5)} ) ).g );
-        sillDirt *= ( 1.0 - facadeMask.g ) * step( 0.45, streakCol ) * ( 0.4 + 0.6 * streakCol );
-        float splashBack = 1.0 - smoothstep( 0.0, 0.45, wallZ );
+        // darker and a little glossier (glass is left as it is). Some houses are more worn than others.
+        float streakCol = facadeHash( vec3( floor( wallUv.x * ${(FACADE_TILE / 0.17).toFixed(3)} ), floor( wallZ / 3.0 ), 3.0 ) );
+        float sillDirt = max( facadeWall( tintMask, wallUv + vec2( 0.0, ${(0.3 / FACADE_TILE).toFixed(5)} ) ).g, 0.5 * facadeWall( tintMask, wallUv + vec2( 0.0, ${(0.85 / FACADE_TILE).toFixed(5)} ) ).g );
+        sillDirt *= ( 1.0 - facadeMask.g ) * step( 0.45, streakCol ) * ( 0.4 + 0.6 * streakCol ) * ( 0.4 + 1.2 * houseWear );
+        float splashBack = 1.0 - smoothstep( footTop, footTop + 0.4 + 0.25 * houseWear, wallZ );
         float wallWet = uWet * ( 0.7 + 0.3 * streakCol );
-        diffuseColor.rgb *= 1.0 - facadeMask.r * ( 0.2 * sillDirt + 0.22 * splashBack + 0.18 * wallWet );
-        // The room behind this bay's window, seeded in world space by the wall's plane and the bay,
-        // so every wall has its own pattern while overlapping copies of one wall (two footprints
-        // sharing it) agree and cannot flicker against each other.
-        vec3 wallN = normalize( vNormal );
+        diffuseColor.rgb *= 1.0 - facadeMask.r * ( 0.2 * sillDirt + ( 0.12 + 0.16 * houseWear ) * splashBack + 0.18 * wallWet );
+        // The room behind this bay's window (facadeRoom), by the wall's plane in half metres
         float wallPlane = floor( dot( - vViewPosition - viewMatrix[ 3 ].xyz, wallN ) * 2.0 + 0.5 );
-        vec2 roomCell = floor( vMapUv * 4.0 ), roomAt = fract( vMapUv * 4.0 );
-        float roomSeed = facadeHash( vec3( roomCell, mod( wallPlane, 4096.0 ) + 0.5 ) );
+        vec2 roomCell = floor( fUv * 4.0 ), roomAt = fract( fUv * 4.0 );
+        float roomSeed = facadeRoom( roomCell, wallPlane );
         vec3 roomColor = vec3( 0.0 );
         {
-          // the wall's own frame, worked out from its normal (walls are vertical and their texture's
-          // u runs along them): steadier than screen-space derivatives at grazing angles
-          vec3 worldN = ( vec4( wallN, 0.0 ) * viewMatrix ).xyz;
-          vec3 wallT = ( viewMatrix * vec4( normalize( vec3( worldN.z, 0.0, - worldN.x ) + 1e-6 ), 0.0 ) ).xyz;
-          vec3 wallB = ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz;
-          vec3 ray = - normalize( vViewPosition );
-          vec3 d = vec3( dot( ray, wallT ), dot( ray, wallB ), dot( ray, wallN ) );
           vec3 roomAverage = mix( vec3( 0.80, 0.73, 0.62 ), vec3( 0.62, 0.69, 0.74 ), fract( roomSeed * 3.7 ) ) * 0.6;
           roomColor = roomAverage;
           if ( d.z < -1e-4 ) {
@@ -222,49 +784,57 @@ function wallMaterial(kind) {
           float curtain = step( 0.62, fract( roomSeed * 13.1 ) ) * step( 0.12 + 0.3 * fract( roomSeed * 7.7 ), abs( roomAt.x - 0.5 ) );
           roomColor = mix( roomColor, mix( vec3( 0.85, 0.80, 0.70 ), vec3( 0.55, 0.30, 0.25 ), fract( roomSeed * 19.3 ) ), curtain );
         }
-        diffuseColor.rgb = mix( diffuseColor.rgb, roomColor * 0.6, facadeMask.g * 0.4 );`,
+        diffuseColor.rgb = mix( diffuseColor.rgb, roomColor * 0.6, facadeMask.g * 0.4 );
+        // what the trace found in place of the wall's face: painted trim, or the wall's own reveal
+        vec3 seenSolid = solidTint > 0.5 ? solidColor * mix( 1.0, facadeFine.b * 2.0, 0.6 ) : solidColor;
+        diffuseColor.rgb = mix( diffuseColor.rgb, seenSolid, solid );
+        facadeMask = mix( facadeMask, vec4( solidTint, 0.0, 0.0, 0.0 ), solid );
+        // the foundation: parged concrete, darker on some houses, with the grain of the stucco or render
+        vec4 footFine = facadeFineAt( wallUv, ${groundColumn.toFixed(1)} );
+        if ( onFoot > 0.5 ) {
+          float tone = fract( facadeSeed * 53.0 );
+          vec3 concrete = mix( vec3( 0.3, 0.29, 0.27 ), vec3( 0.17, 0.165, 0.155 ), step( 0.7, tone ) ) * ( 0.9 + 0.2 * tone );
+          // (darker where it meets the ground and in the line under the wall's foot)
+          concrete *= footFine.b * 2.0 * ( 0.82 + 0.18 * smoothstep( 0.0, 0.12, wallZ ) ) * ( 1.0 - 0.3 * smoothstep( footTop - 0.03, footTop, wallZ ) );
+          diffuseColor.rgb = concrete * ( 1.0 - 0.25 * uWet );
+          facadeMask = vec4( 0.0 );
+        }`,
       )
       .replace(
         "#include <color_fragment>",
         `#if defined( USE_COLOR )
-          diffuseColor.rgb *= mix( vec3( 1.0 ), vColor.rgb, facadeMask.r );
+          // (paint fades and greys a little on a worn house)
+          vec3 houseColor = mix( vColor.rgb, vec3( dot( vColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), 0.12 * houseWear );
+          diffuseColor.rgb *= mix( vec3( 1.0 ), houseColor, facadeMask.r );
         #endif`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `float roughnessFactor = mix( roughness * mix( 1.0, facadeFine.a, facadeMask.r ), 0.12, facadeMask.g );
-        roughnessFactor = mix( roughnessFactor, 0.42, wallWet * facadeMask.r * 0.6 );`,
+        roughnessFactor = mix( roughnessFactor, 0.62, solid * ( 1.0 - solidTint ) );
+        roughnessFactor = mix( roughnessFactor, 0.95, onFoot );
+        roughnessFactor = mix( roughnessFactor, 0.42, wallWet * facadeMask.r * 0.6 );
+        roughnessFactor = mix( roughnessFactor, doorRough * ( 1.0 - 0.3 * uWet ), doorSolid );`,
       )
       .replace(
         "#include <normal_fragment_maps>",
-        `vec3 mapN = facadeWall( normalMap, vMapUv ).xyz * 2.0 - 1.0;
+        `vec3 mapN = facadeWall( normalMap, fUv ).xyz * 2.0 - 1.0;
         mapN.xy = mapN.xy * normalScale + ( facadeFine.xy * 2.0 - 1.0 ) * facadeMask.r;
-        normal = normalize( tbn * mapN );`,
+        if ( onFoot > 0.5 ) mapN = vec3( ( footFine.xy * 2.0 - 1.0 ) * 1.5, 1.0 );
+        normal = normalize( tbn * mapN );
+        normal = normalize( mix( normal, wallT * reliefN.x + wallB * reliefN.y + wallN * reliefN.z, solid ) );`,
       )
       .replace(
         "#include <emissivemap_fragment>",
         `#include <emissivemap_fragment>
         if ( facadeMask.g > 0.01 && uNight > 0.0 ) {
-          // about two rooms in five are in use tonight; each switches on at its own point in the dusk
-          float inUse = step( fract( roomSeed * 11.3 ), 0.42 );
-          float onAt = fract( roomSeed * 17.9 ) * 0.7;
-          // after 23:00 people go to bed one by one, until about one room in five is still lit
-          float bedtime = fract( roomSeed * 31.7 ) * 0.8;
-          inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, uLate );
-          // shop windows dim to a night light once the shop has closed
-          float shopLit = facadeMask.b * step( 0.12, uNight ) * ( 1.0 - 0.75 * uClosed );
-          float lit = max( inUse * smoothstep( onAt, onAt + 0.08, uNight ), shopLit );
-          float screen = step( 0.94, fract( roomSeed * 23.1 ) ) * ( 1.0 - facadeMask.b );
-          // warm incandescent and halogen in most rooms, a few cool LED ceilings
-          float bulb = fract( roomSeed * 29.7 );
-          vec3 lamp = bulb < 0.55 ? vec3( 1.0, 0.68, 0.36 ) : bulb < 0.86 ? vec3( 1.0, 0.83, 0.6 ) : vec3( 0.86, 0.9, 1.0 );
-          vec3 tone = mix( lamp, vec3( 0.62, 0.74, 1.0 ), screen );
-          tone *= 1.0 - screen * 0.35 * ( 0.5 + 0.5 * sin( uTime * ( 7.0 + 9.0 * roomSeed ) ) * sin( uTime * 3.1 + roomSeed * 40.0 ) );
-          totalEmissiveRadiance += facadeMask.g * tone * lit * uNight * ( 0.35 + 0.85 * roomColor );
+          // the room's lamp, if it is lit tonight (a shop window's until the shop closes)
+          vec4 room = facadeRoomLight( roomSeed, facadeMask.b, uNight, uLate, uClosed, uTime );
+          totalEmissiveRadiance += facadeMask.g * room.rgb * room.a * uNight * ( 0.35 + 0.85 * roomColor );
         }`,
       );
   };
-  mat.customProgramCacheKey = () => `facade-atlas-v2-${kind}`;
+  mat.customProgramCacheKey = () => `facade-atlas-v3-${kind}`;
   return facadeLit(mat);
 }
 
@@ -409,13 +979,18 @@ const FINE_M = 0.18;
 
 class Chunk {
   constructor(retail) {
-    const facade = () => {
-      const b = new IndexedGeoBuilder({ colors: true, attributes: { aFacade: 1, aPlain: 1 } });
+    const facade = (house) => {
+      const b = new IndexedGeoBuilder({
+        colors: true,
+        attributes: house
+          ? { aFacade: 1, aWall: [NOT_A_CORNER, NOT_A_CORNER], aDoor: [DOOR_NONE] }
+          : { aFacade: 1, aWall: [NOT_A_CORNER, NOT_A_CORNER] },
+      });
       b.uvScale = 1 / FACADE_TILE;
       return b;
     };
-    this.house = facade();
-    this.block = facade();
+    this.house = facade(true);
+    this.block = facade(false);
     this.roof = new IndexedGeoBuilder({ colors: true });
     this.roof.uvScale = 1 / SHINGLE_TILE;
     this.flat = new IndexedGeoBuilder({ colors: true });
@@ -431,6 +1006,7 @@ class Chunk {
   }
 }
 
+const DOOR_PAINT = DOOR_COLORS.map((c) => new THREE.Color(c));
 const WHITE = new THREE.Color(0xf4f2ec),
   DECK = new THREE.Color(0x7d746a),
   BRICK = new THREE.Color(0x8a4c3c),
@@ -496,7 +1072,9 @@ export function clippedHedge(b, { cx, cy, ux, uy, hl, hw, z0, z1 }, key, color) 
 }
 
 // The details of a house with a street in front: porch, chimney, hedge.
-function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys) {
+// `doors` (houseDoors): a door the facade shader draws (`on`) has no box; a box door takes a colour of
+// `doorColors`.
+function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, doors = [], doorColors = null) {
   if (chunk && hash01(key, 41) < 0.45) {
     // a chimney up through the roof near one gable end
     const end = hash01(key, 42) < 0.5 ? -1 : 1;
@@ -548,47 +1126,150 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys) {
           : part === "porch_roof"
             ? roofCol
             : part === "door"
-              ? new THREE.Color([0x5a2e22, 0x2b3a4a, 0x1f1f1f, 0x7a1f1f, 0x2f4a3a][Math.floor(hash01(key, 46) * 5)])
+              ? (doorColors ?? DOOR_PAINT)[doorIndex(key) % (doorColors ?? DOOR_PAINT).length]
               : WHITE;
-    chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
+    const drawn = part === "door" ? doors.find((d) => d.box === box && d.on) : null;
+    if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
     if (part === "door" && chunk.glow) {
-      // a porch lamp beside the door, on at night at about two houses in three
+      // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
       const tx = -uy,
         ty = ux;
-      const lx = cx + tx * (hw + 0.28) + ux * 0.09,
-        ly = cy + ty * (hw + 0.28) + uy * 0.09;
-      const lit = hash01(key, 130) < 0.68;
-      if (lit) (chunk.porchLamps ??= []).push({ x: lx, y: ly, z: z1 - 0.42, door: box, boxes }); // (home-lights.js)
+      const { gap, half, cap } = LAMP_BESIDE;
+      const lx = cx + tx * (hw + gap) + ux * 0.09,
+        ly = cy + ty * (hw + gap) + uy * 0.09;
+      const lit = porchLampLit(key);
+      // (home-lights.js lights the door's face: the wall's own where the facade shader draws the door)
+      if (lit) (chunk.porchLamps ??= []).push({ x: lx, y: ly, z: z1 - 0.42, door: box, wall: drawn?.face, boxes });
       (lit ? chunk.glow : chunk.detail).box(
         lx,
         ly,
         ux,
         uy,
-        0.07,
-        0.07,
+        half,
+        half,
         z1 - 0.55,
         z1 - 0.3,
         lit ? PORCH_LAMP : LAMP_OFF,
       );
-      chunk.detail.box(lx, ly, ux, uy, 0.09, 0.09, z1 - 0.3, z1 - 0.26, DARK_METAL);
+      chunk.detail.box(lx, ly, ux, uy, cap, cap, z1 - 0.3, z1 - 0.26, DARK_METAL);
     }
   }
 }
 
-function walls(b, pts, h, col) {
+// A footprint's walls. On a house each wall carries (aWall) its distance along itself to its start and
+// its end where they are corners (cornerTurns; NOT_A_CORNER where not): the facade shader draws a corner
+// board there and leaves out a window the corner would cut.
+export function cornerTurns(pts) {
+  const n = pts.length;
+  return pts.map((p, k) => {
+    const a = pts[(k + n - 1) % n],
+      c = pts[(k + 1) % n];
+    const ux = p[0] - a[0],
+      uy = p[1] - a[1],
+      vx = c[0] - p[0],
+      vy = c[1] - p[1];
+    const lu = Math.hypot(ux, uy),
+      lv = Math.hypot(vx, vy);
+    return lu >= CORNER_EDGE && lv >= CORNER_EDGE && (ux * vx + uy * vy) / (lu * lv) < Math.cos(CORNER_TURN);
+  });
+}
+// A house's walls, { p, q, l, s0, s1 }: s0 and s1 0 where its start or its end is a corner
+// (cornerTurns), NOT_A_CORNER where not (for aWall, the gable ends' gableWall and the doors' houseDoors).
+export function wallEdges(pts) {
+  const turns = cornerTurns(pts);
+  return pts.map((p, i) => {
+    const j = (i + 1) % pts.length,
+      q = pts[j];
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return { p, q, l, s0: turns[i] ? 0 : NOT_A_CORNER, s1: turns[j] ? 0 : NOT_A_CORNER };
+  });
+}
+// A building's walls as the facade shader lays their windows, { p, q, l, s0, s1, door }: each wall of
+// its outline, its distances to its corners (aWall: wallEdges on a house, none on a block) and its door
+// (aDoor, from `doors`: a wall's index to it). The walls carry them (walls) and the window spill lays its
+// light by them (home-lights.js), so both put the same windows in the same places. (`edges`: the house's
+// wallEdges, if already at hand.)
+export function facadeWalls({ pts, kind }, doors = null, edges = null) {
+  const sides =
+    kind === "house"
+      ? (edges ?? wallEdges(pts))
+      : pts.map((p, i) => {
+          const q = pts[(i + 1) % pts.length];
+          return { p, q, l: Math.hypot(q[0] - p[0], q[1] - p[1]), s0: NOT_A_CORNER, s1: NOT_A_CORNER };
+        });
+  return sides.map((e, k) => ({ ...e, door: doors?.get(k) ?? DOOR_NONE }));
+}
+// A building's aFacade: its style's column (FACADE_STYLES) and its seed (facadeSeed).
+export const facadeCode = (kind, style, key) => FACADE_STYLES[kind].indexOf(style) + facadeSeed(key);
+// On a house `faces` (facadeWalls) gives each wall its aWall and aDoor.
+function walls(b, pts, h, col, faces = null) {
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i],
       q = pts[(i + 1) % pts.length];
-    b.quad([p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], h], [p[0], p[1], h], null, col);
+    let extras = null;
+    if (faces) {
+      const { l, s0, s1, door } = faces[i];
+      const atP = { aWall: [s0, l + s1], aDoor: door },
+        atQ = { aWall: [l + s0, s1], aDoor: door };
+      extras = [atP, atQ, atQ, atP];
+    }
+    b.quad([p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], h], [p[0], p[1], h], null, col, null, extras);
   }
 }
 
-// Under a pitched roof's overhang: a soffit board from the wall out to the eave, and along the eave
-// a fascia with its gutter; a downspout runs from the gutter down one front corner.
-function eaves(detail, r, zE, hip, key, trim) {
+// The wall of a house's outline under the end `s` of its roof rectangle r, if one stands in that end's
+// plane along the whole foot of the gable (from c - hw to c + hw in the face's u): where it runs in that
+// u and its corner distances, so the gable's bays fall as on it. Null where none does.
+export function gableWall(edges, r, s) {
+  const nx = s * r.ux,
+    ny = s * r.uy;
+  const plane = s * (r.cx * r.ux + r.cy * r.uy) + r.hl;
+  const c = s * (r.cy * r.ux - r.cx * r.uy);
+  for (const { p, q, l, s0, s1 } of edges ?? []) {
+    if (!(l > 0.5) || ((q[1] - p[1]) * nx - (q[0] - p[0]) * ny) / l < 0.995) continue;
+    if (Math.abs(p[0] * nx + p[1] * ny - plane) > 0.05 || Math.abs(q[0] * nx + q[1] * ny - plane) > 0.05) continue;
+    const xp = -p[0] * ny + p[1] * nx,
+      xq = xp + l;
+    if (xp <= c - r.hw + 0.05 && xq >= c + r.hw - 0.05) return { xp, xq, s0, s1, l };
+  }
+  return null;
+}
+// Where the tile starts in a gable face's u (gablePieces' origin) when its bays fall as on `wall`
+// (gableWall), as the facade shader lays them: from its corners (bayMargin, bayPhase), or in world space.
+export function gableOrigin(wall, key) {
+  if (!wall) return 0;
+  const phase = bayPhase(key);
+  if (wall.s0 === 0 && wall.s1 === 0) return wall.xp + bayMargin(wall.l) - phase;
+  if (wall.s0 === 0) return wall.xp - phase;
+  if (wall.s1 === 0) return wall.xq - phase;
+  return 0;
+}
+
+// A house's trim (its window casings, corner boards, soffit and fascia, in the colour the facade
+// shader gives it: uTrim[trimIndex]) and its gutters: white, aluminium, bronze or black, white more
+// often on a house trimmed white. `front`: its front door, if it has one.
+export const GUTTER_COLORS = Object.freeze([0xf0efea, 0xb9bcbd, 0x4a3a2e, 0x232323]);
+const GUTTERS = GUTTER_COLORS.map((c) => new THREE.Color(c));
+function houseTrim(trimOf, key, boxes) {
+  const trim = trimOf[trimIndex(key) % trimOf.length];
+  const g = hash01(key, 35),
+    light = trim.r + trim.g + trim.b > 1.5;
+  const gutter = light && g < 0.5 ? trim : GUTTERS[Math.floor(hash01(key, 36) * GUTTERS.length)];
+  const door = boxes?.find((b) => b.part === "door");
+  return { trim, gutter, front: door ? [door.cx, door.cy] : null };
+}
+
+// Under a pitched roof's overhang: a soffit board from the wall out to the eave, and along the eave a
+// fascia board with a gutter hung on it (its dark trough on top); a downspout comes down from the gutter
+// at one corner of a long side (by the front door where there is one), bends back to the wall and runs
+// down it to a kick-out at the foot. Colours: `trim` for the soffit and fascia, `gutter` for the rest.
+export const GUTTER = { out: 0.11, foot: 0.1, top: 0.03 }; // its depth out of the fascia, and its foot and top about the eave
+export const DOWNSPOUT = { at: 0.12, half: 0.04, off: 0.02, deep: 0.06, bend: 0.45, kick: 0.3 };
+function eaves(detail, r, zE, hip, key, trim, gutter, front = null) {
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
-  const down = [0, 0, -1];
+  const trough = gutter.clone().multiplyScalar(0.35);
   const sides = hip ? [-1, 1, -2, 2] : [-1, 1];
+  const { out, foot, top } = GUTTER;
   for (const side of sides) {
     const along = Math.abs(side) === 1; // the long sides (±hw); ±2 are a hip roof's ends (±hl)
     const s = Math.sign(side);
@@ -596,18 +1277,111 @@ function eaves(detail, r, zE, hip, key, trim) {
     const inner = along ? r.hw : r.hl,
       outer = inner + EAVE;
     const at = (t, d, z) => (along ? P(t, s * d, z) : P(s * d, t, z));
-    detail.quad(at(-half, inner, zE), at(half, inner, zE), at(half, outer, zE), at(-half, outer, zE), null, trim, down);
-    // the fascia and gutter: a small box along the eave edge
-    const mid = at(0, outer + 0.06, 0);
-    const ux = along ? r.ux : -r.uy,
-      uy = along ? r.uy : r.ux;
-    detail.box(mid[0], mid[1], ux, uy, half, 0.07, zE - EAVE_FASCIA, zE + 0.04, trim, { bottom: true });
+    const away = along ? [-s * r.uy, s * r.ux, 0] : [s * r.ux, s * r.uy, 0];
+    const quad = (a, b, c, d, col, face) => detail.quad(a, b, c, d, null, col, face);
+    quad(at(-half, inner, zE), at(half, inner, zE), at(half, outer, zE), at(-half, outer, zE), trim, [0, 0, -1]);
+    // the fascia's face, up behind the gutter (20 cm: a lighter preset keeps it far off)
+    quad(
+      at(-half, outer, zE - EAVE_FASCIA),
+      at(half, outer, zE - EAVE_FASCIA),
+      at(half, outer, zE + top),
+      at(-half, outer, zE + top),
+      trim,
+      away,
+    );
+    const g = outer + out,
+      z0 = zE - foot,
+      z1 = zE + top;
+    quad(at(-half, g, z0), at(half, g, z0), at(half, g, z1), at(-half, g, z1), gutter, away);
+    quad(at(-half, outer, z0), at(half, outer, z0), at(half, g, z0), at(-half, g, z0), gutter, [0, 0, -1]);
+    quad(at(-half, outer, z1), at(half, outer, z1), at(half, g, z1), at(-half, g, z1), trough, [0, 0, 1]);
+    // (a hip roof's gutters run into each other at the corners; a gable roof's end under its rake)
+    if (!hip)
+      for (const e of [-1, 1])
+        quad(
+          at(e * half, outer, z0),
+          at(e * half, g, z0),
+          at(e * half, g, z1),
+          at(e * half, outer, z1),
+          gutter,
+          along ? [e * r.ux, e * r.uy, 0] : [-e * r.uy, e * r.ux, 0],
+        );
   }
-  // a downspout at one corner of a long side
-  const s = hash01(key, 51) < 0.5 ? -1 : 1,
+  // the downspout, at the front corner of a long side where the front door says which one is
+  let s = hash01(key, 51) < 0.5 ? -1 : 1,
     e = hash01(key, 52) < 0.5 ? -1 : 1;
-  const foot = P(e * (r.hl - 0.12), s * (r.hw + 0.07), 0);
-  detail.box(foot[0], foot[1], r.ux, r.uy, 0.045, 0.045, 0, zE - 0.1, trim);
+  if (front) {
+    const du = (front[0] - r.cx) * r.ux + (front[1] - r.cy) * r.uy,
+      dv = -(front[0] - r.cx) * r.uy + (front[1] - r.cy) * r.ux;
+    if (Math.abs(du) / Math.max(r.hl, 1e-3) > Math.abs(dv) / Math.max(r.hw, 1e-3)) e = Math.sign(du) || e;
+    else s = Math.sign(dv) || s;
+  }
+  const { at: inset, half: w, off, deep, bend, kick } = DOWNSPOUT;
+  const t0 = e * (r.hl - inset);
+  // (in the wall's section: d out from the centre line, z up)
+  const A = (t, d, z) => P(t, s * d, z);
+  const pipe = (d0, z0, d1, z1, upper) => {
+    // the face toward the street and the eye (under the bend, over the kick-out), and the two sides
+    const k = Math.hypot(d1 - d0, z1 - z0) || 1,
+      kd = (d1 - d0) / k,
+      kz = (z1 - z0) / k;
+    let md = upper ? -kz : kz,
+      mz = upper ? kd : -kd;
+    if (md < 0) [md, mz] = [-md, -mz];
+    const h = deep / 2,
+      lo0 = [d0 - md * h, z0 - mz * h],
+      lo1 = [d1 - md * h, z1 - mz * h],
+      hi0 = [d0 + md * h, z0 + mz * h],
+      hi1 = [d1 + md * h, z1 + mz * h];
+    const face = [-s * r.uy * md, s * r.ux * md, mz];
+    detail.quad(A(t0 - w, ...hi0), A(t0 + w, ...hi0), A(t0 + w, ...hi1), A(t0 - w, ...hi1), null, gutter, face);
+    for (const side of [-1, 1]) {
+      const t = t0 + side * w;
+      detail.quad(A(t, ...lo0), A(t, ...hi0), A(t, ...hi1), A(t, ...lo1), null, gutter, [side * r.ux, side * r.uy, 0]);
+    }
+  };
+  const wall = r.hw + off + deep / 2,
+    under = r.hw + EAVE + out / 2;
+  pipe(wall, kick, wall, zE - bend, false);
+  pipe(wall, zE - bend, under, zE - foot, false);
+  pipe(wall, kick, wall + kick, 0.1, true);
+}
+
+// The rake boards of a gable roof: the trim under the sloped edge of each gable end's overhang, and a
+// ridge cap of two sloped boards along the top. Both are near detail (a lighter preset leaves them out
+// of a far chunk).
+export const RAKE = 0.18;
+export const RIDGE_CAP = { half: 0.13, over: 0.015, rise: 0.05 };
+function roofTrim(detail, r, section, top, trim, roofCol) {
+  const { hip, zE } = section;
+  const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
+  const run = r.hw + EAVE,
+    slope = (top - zE) / run;
+  const fine = detail.fine;
+  detail.fine = true;
+  if (!hip)
+    for (const e of [-1, 1]) {
+      const u = e * (r.hl + EAVE),
+        face = [e * r.ux, e * r.uy, 0];
+      for (const v of [-run, run])
+        detail.quad(P(u, v, zE), P(u, 0, top), P(u, 0, top - RAKE), P(u, v, zE - RAKE), null, trim, face);
+    }
+  const ridge = hip ? Math.max(0, r.hl - r.hw) : r.hl + EAVE;
+  if (ridge > 0.2) {
+    const { half, over, rise } = RIDGE_CAP;
+    const cap = roofCol.clone().multiplyScalar(0.8),
+      foot = top - half * slope + over,
+      apex = top + rise;
+    for (const v of [-half, half])
+      detail.quad(P(-ridge, v, foot), P(ridge, v, foot), P(ridge, 0, apex), P(-ridge, 0, apex), null, cap, [0, 0, 1]);
+    for (const e of [-1, 1])
+      detail.tri(P(e * ridge, -half, foot), P(e * ridge, half, foot), P(e * ridge, 0, apex), null, cap, [
+        e * r.ux,
+        e * r.uy,
+        0,
+      ]);
+  }
+  detail.fine = fine;
 }
 
 // The window rows of a facade style within one tile (FACADE_TILE tall, laid up the wall as
@@ -700,14 +1474,15 @@ export function roofSection(hw, wallH, key) {
 
 // A gable end cut into convex pieces so the roof's slope never cuts off a window of the facade
 // texture: a window row the slope would cross keeps the windows that fit whole under it, and the
-// rest of that row shows plain wall: its vertices carry aPlain, and the facade shader takes their
+// rest of that row shows plain wall: its vertices carry a negative aWall, and the facade shader takes their
 // window texture from the pier at GABLE_PIER (no glass, so nothing lights up at night) while the
 // finish, normals and weathering keep the wall's own coordinates. In the face's coordinates, x is the texture's u in metres and z the height: the foot runs
-// from c - hw to c + hw at wallH, the apex is (c, top). Returns [{ pts: [[x, z], ...], plain }].
+// from c - hw to c + hw at wallH, the apex is (c, top); the tile starts at x = origin (a house lays the
+// bays of its gable as on the wall under it: gableOrigin). Returns [{ pts: [[x, z], ...], plain }].
 export const GABLE_PIER = 6; // metres into the tile: the pier between the second and third bays
 export const GABLE_CLEAR = 0.05; // a kept window's frame stays this far inside the roof's edge
 const SILL_DIRT = 0.9; // the facade shader streaks dirt down to 0.85 m under each window's glass
-export function gablePieces(kind, style, c, hw, wallH, top) {
+export function gablePieces(kind, style, c, hw, wallH, top, origin = 0) {
   const whole = [
     [c - hw, wallH],
     [c + hw, wallH],
@@ -718,10 +1493,11 @@ export function gablePieces(kind, style, c, hw, wallH, top) {
   const half = (z) => hw * Math.max(0, 1 - (z - wallH) / rise);
   const fits = (x0, x1, z) => z <= top && x0 >= c - half(z) + GABLE_CLEAR && x1 <= c + half(z) - GABLE_CLEAR;
   // each opening as the texture paints it (textures.js facadeTile): the frame round the glass, on
-  // brick a lintel over it, and the wider sill under it
-  const frame = style === "curtain" ? 0.05 : 0.09,
-    head = style === "brick" ? 3 * frame : frame,
-    jamb = style === "brick" ? 2 * frame : frame,
+  // brick a lintel over it, on wood a head board over the casing, and the wider sill under it
+  const frame = casingWidth(style),
+    board = headBoard(style),
+    head = style === "brick" ? 3 * frame : frame + board,
+    jamb = style === "brick" ? 2 * frame : board ? frame + 0.03 : frame,
     sill = 1.6 * frame;
   const floors = new Map();
   for (const w of facadeLayout(kind, style)) {
@@ -740,17 +1516,19 @@ export function gablePieces(kind, style, c, hw, wallH, top) {
       let cut = false,
         keep0 = Infinity,
         keep1 = -Infinity;
+      const k0 = Math.floor((c - hw - origin) / FACADE_TILE) - 1,
+        k1 = Math.ceil((c + hw - origin) / FACADE_TILE);
       for (const w of windows)
-        for (let k = Math.floor((c - hw) / FACADE_TILE) - 1; k <= Math.ceil((c + hw) / FACADE_TILE); k++) {
-          const x = w.x + k * FACADE_TILE,
+        for (let k = k0; k <= k1; k++) {
+          const x = w.x + k * FACADE_TILE + origin,
             y = w.y + t * FACADE_TILE;
           // (nothing of it, its dirt included, on the gable)
           const foot = half(Math.max(wallH, y - SILL_DIRT));
           if (x + w.w + sill <= c - foot || x - sill >= c + foot) continue;
           if (fits(x - jamb, x + w.w + jamb, y + w.h + head) && fits(x - sill, x + w.w + sill, y - frame)) {
             // whole under the slope: keep its bay as it is
-            keep0 = Math.min(keep0, w.bay * 3 + k * FACADE_TILE);
-            keep1 = Math.max(keep1, w.bay * 3 + 3 + k * FACADE_TILE);
+            keep0 = Math.min(keep0, w.bay * 3 + k * FACADE_TILE + origin);
+            keep1 = Math.max(keep1, w.bay * 3 + 3 + k * FACADE_TILE + origin);
           } else cut = true;
         }
       if (cut) bands.push([z0, Math.min(z1, top), keep0, keep1]);
@@ -801,7 +1579,7 @@ function clipPolygon(pts, axis, value, sign) {
   return out;
 }
 
-function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, kind, style) {
+function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, kind, style, trim, edges = null) {
   const { hw, hl } = r;
   const { hip, top, zE } = section;
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
@@ -824,25 +1602,31 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, ki
     chunk.roof.quad(A, B, R2, R1, null, roofCol, up);
     chunk.roof.quad(C, D, R1, R2, null, roofCol, up);
     // gable ends, in the wall material, with no window cut off by the slope (gablePieces). The
-    // face's planar u is s * (c0 + v) metres, so a piece's x maps back to v = s * x - c0.
+    // face's planar u is s * (c0 + v) metres, so a piece's x maps back to v = s * x - c0. Over a wall
+    // of the house's outline (gableWall) a gable carries that wall's corner distances (aWall), so the
+    // shader lays its bays as on the wall under it; elsewhere, and on a block, they run on in world space.
     const c0 = r.cy * r.ux - r.cx * r.uy;
     for (const s of [-1, 1]) {
       const out = [s * r.ux, s * r.uy, 0];
-      for (const { pts, plain } of gablePieces(kind, style, s * c0, hw, wallH, top)) {
+      const under = gableWall(edges, r, s);
+      for (const { pts, plain } of gablePieces(kind, style, s * c0, hw, wallH, top, gableOrigin(under, key))) {
         const at = pts.map(([x, z]) => P(s * hl, s * x - c0, z));
-        // (a plain piece keeps the wall's own texture coordinates; aPlain moves only its window
-        // texture to the pier, in the shader)
-        const flag = plain && [{ aPlain: 1 }, { aPlain: 1 }, { aPlain: 1 }];
-        for (let j = 1; j + 1 < at.length; j++) wallsB.tri(at[0], at[j], at[j + 1], null, wallCol, out, flag);
+        // (a plain piece keeps the wall's own texture coordinates; aWall's negative start moves only
+        // its window texture to the pier, in the shader)
+        const wallAt = ([x]) => {
+          const from = under ? x - under.xp + under.s0 : NOT_A_CORNER,
+            to = under ? under.xq - x + under.s1 : NOT_A_CORNER;
+          return { aWall: [plain ? -1 - Math.max(0, from) : from, to] };
+        };
+        const flags = under || plain ? pts.map(wallAt) : null;
+        for (let j = 1; j + 1 < at.length; j++)
+          wallsB.tri(at[0], at[j], at[j + 1], null, wallCol, out, flags && [flags[0], flags[j], flags[j + 1]]);
       }
     }
     if (chunk.solar) solarPanels(chunk.solar, r, zE, top, key, P);
   }
-  // a ridge cap along the top
-  const ridge = hip ? Math.max(0, hl - hw) : hl + EAVE;
-  if (ridge > 0.2)
-    chunk.detail.box(r.cx, r.cy, r.ux, r.uy, ridge, 0.11, top - 0.04, top + 0.07, roofCol.clone().multiplyScalar(0.8));
-  eaves(chunk.detail, r, zE, hip, key, WHITE);
+  roofTrim(chunk.detail, r, section, top, trim.trim, roofCol);
+  eaves(chunk.detail, r, zE, hip, key, trim.trim, trim.gutter, trim.front);
   return top;
 }
 
@@ -1063,7 +1847,19 @@ export function streetWalls(map, pts) {
       fy = near.point[1] - my;
     if (fx * nx + fy * ny < 4 || Math.hypot(fx, fy) > 24) continue; // the street is not in front of this wall
     const [u0] = planarUV([p[0], p[1], 0], [nx, ny, 0]);
-    out.push({ p, q, tx, ty, nx, ny, l, u0, streetDistance: Math.hypot(fx, fy), streetClass: near.lane?.edgeRef?.cls });
+    out.push({
+      index: k,
+      p,
+      q,
+      tx,
+      ty,
+      nx,
+      ny,
+      l,
+      u0,
+      streetDistance: Math.hypot(fx, fy),
+      streetClass: near.lane?.edgeRef?.cls,
+    });
   }
   return out;
 }
@@ -1282,7 +2078,16 @@ function awning(detail, a, col, striped = false) {
 export const buildBuildings = (map, options) => atOnce(buildingSteps(map, options));
 
 // The same buildings a few at a time (slices.js): a step is one building, or the geometry of one block.
-export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = BLOCK_COLORS, frontage = null } = {}) {
+export function* buildingSteps(
+  map,
+  {
+    houseColors = HOUSE_COLORS,
+    blockColors = BLOCK_COLORS,
+    frontage = null,
+    trims = DEFAULT_TRIMS,
+    doors: doorPaint = DOOR_COLORS,
+  } = {},
+) {
   const group = new THREE.Group();
   const chunks = new Map();
   const retail = ["arcade", "shop-row", "market"].includes(frontage);
@@ -1294,6 +2099,10 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
   const chimneys = []; // the top of each flue, for the smoke (chimney-smoke.js)
   const wallColors = houseColors?.length ? houseColors : HOUSE_COLORS;
   const towerColors = blockColors?.length ? blockColors : BLOCK_COLORS;
+  const trimColors = trims?.length ? trims : DEFAULT_TRIMS;
+  const trimOf = trimColors.map((c) => new THREE.Color(c));
+  const doorList = doorPaint?.length ? doorPaint : DOOR_COLORS;
+  const doorColors = doorList.map((c) => new THREE.Color(c));
   const counts = {
     styles: {},
     rooftop: 0,
@@ -1326,8 +2135,11 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
   counts.gardenWalks = 0;
   const shapes = mapped.concat(fringe, row);
   const doors = []; // shop fronts and lobby doors, which the yards leave clear (yards.js)
+  const pairedEntrances = []; // where each paired entrance stands on its house's wall (frontage.js)
+  const facadeDoors = new Map(); // a house's doors by its wall (aDoor), for facadeWalls
   const index = new FootprintIndex(shapes.map((b) => b.pts));
-  const drawBuilding = ({ pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow }) => {
+  const drawBuilding = (shape) => {
+    const { pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow } = shape;
     const chunk = chunkAt(cx, cy);
     const style = facadeStyle(kind, i, h);
     counts.styles[style] = (counts.styles[style] ?? 0) + 1;
@@ -1343,17 +2155,51 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
               : towerColors;
     const wallCol = color(palette, i, 11);
     const builder = kind === "house" ? chunk.house : chunk.block;
-    builder.use("aFacade", FACADE_STYLES[kind].indexOf(style));
+    builder.use("aFacade", facadeCode(kind, style, i));
     // (flat roofs: `top` is the drawn wall height; `h`, the mapped one, still decides what stands on it)
     const { wallH, section } = wallTop({ h, kind, r, pitched, i }, style);
     const top = wallH;
-    let path = kind === "house" ? gardenWalk(map, boxes, sites) : null;
-    if (frontage === "paired" && kind === "house" && !boxes.length) {
-      path = pairedEntrance(chunk.detail, streetWalls(map, pts), sites, i, section?.zE ?? wallH, ({ x, y, ux, uy }) =>
+    const house = kind === "house";
+    // a house's walls with their corners, and the doors that keep each wall's windows clear (aDoor)
+    const edges = house ? wallEdges(pts) : null;
+    const doorOf = new Map();
+    // (only a pitched house draws its porch and door: houseDetails)
+    const frontDoors = house && pitched ? houseDoors(edges, boxes) : [];
+    // (a wall carries one door: a second on it keeps its box)
+    for (const door of frontDoors) {
+      if (doorOf.has(door.wall)) door.on = false;
+      else doorOf.set(door.wall, edges[door.wall].s0 + door.at + (door.on ? 0 : DOOR_STEP));
+    }
+    for (const door of frontDoors)
+      for (const { wall, at } of door.clear) if (!doorOf.has(wall)) doorOf.set(wall, edges[wall].s0 + at + DOOR_STEP);
+    let path = house ? gardenWalk(map, boxes, sites) : null;
+    if (frontage === "paired" && house && !boxes.length) {
+      // (its bays are the wall's own: bayOrigin)
+      const fronts = streetWalls(map, pts).map((w) => ({ ...w, origin: bayOrigin(edges[w.index], w.u0) }));
+      path = pairedEntrance(chunk.detail, fronts, sites, i, section?.zE ?? wallH, ({ x, y, ux, uy }) =>
         walkToSidewalk(map, x, y, ux, uy, 1.12, sites),
       );
-      if (path) counts.pairedEntrances++;
+      if (path) {
+        counts.pairedEntrances++;
+        const { wall: w, at } = path.entrance;
+        const x = w.p[0] + w.tx * at,
+          y = w.p[1] + w.ty * at;
+        pairedEntrances.push({ i, x, y, nx: w.nx, ny: w.ny });
+        // (its wall, and any wall beside it in its plane, keep their windows clear of it)
+        edges.forEach((e, k) => {
+          const tx = (e.q[0] - e.p[0]) / e.l,
+            ty = (e.q[1] - e.p[1]) / e.l;
+          const along = (x - e.p[0]) * tx + (y - e.p[1]) * ty;
+          if (doorOf.has(k) || !(ty * w.nx - tx * w.ny > 0.99)) return;
+          if (Math.abs((x - e.p[0]) * ty - (y - e.p[1]) * tx) > 0.02) return;
+          if (along + PAIR_CLEAR[0] - WINDOW_FRAME < e.l && along + PAIR_CLEAR[1] + WINDOW_FRAME > 0)
+            doorOf.set(k, e.s0 + along + 2 * DOOR_STEP);
+        });
+      }
     }
+    // (the window spill lays its light by the same walls: facadeDoors)
+    const faces = house ? facadeWalls(shape, doorOf, edges) : null;
+    if (doorOf.size) facadeDoors.set(shape, doorOf);
     if (path) {
       counts.gardenWalks++;
       const { x, y, ux, uy, length, width } = path;
@@ -1365,15 +2211,16 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
       }
     }
     if (pitched) {
-      walls(builder, pts, wallH, wallCol);
+      walls(builder, pts, wallH, wallCol, faces);
       const roofCol = color(ROOF_COLORS, i, 21, 0.12);
-      const ridge = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style);
+      const trim = house ? houseTrim(trimOf, i, boxes) : { trim: WHITE, gutter: WHITE, front: null };
+      const ridge = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style, trim, edges);
       if (!section.hip && solarSlope(r, i)) counts.solar++;
       if (kind === "house") {
-        houseDetails(chunk, r, wallH, ridge, i, roofCol, boxes, chimneys);
+        houseDetails(chunk, r, wallH, ridge, i, roofCol, boxes, chimneys, frontDoors, doorColors);
       }
     } else {
-      walls(builder, pts, top, wallCol);
+      walls(builder, pts, top, wallCol, faces);
       const roofZ = flatRoof(chunk, pts, top, i, wallCol);
       for (const u of shopRow ? [] : rooftopUnits(pts, i, h)) {
         if (u.part === "skylight") {
@@ -1461,7 +2308,7 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
   for (const market of markets) drawMarket(chunkAt(market.cx, market.cy), paths, market);
 
   const makeMaterial = {
-    house: () => wallMaterial("house"),
+    house: () => wallMaterial("house", trimColors, doorList),
     block: () => wallMaterial("block"),
     roof: () => {
       const { normalMap, roughnessMap } = shingleSurface();
@@ -1542,6 +2389,8 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
   group.userData.index = index;
   group.userData.shapes = shapes;
   group.userData.doors = doors;
+  group.userData.pairedEntrances = pairedEntrances;
+  group.userData.facadeDoors = facadeDoors; // (home-lights.js: facadeWalls)
   group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;

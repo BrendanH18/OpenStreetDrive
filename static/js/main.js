@@ -281,7 +281,12 @@ export async function boot() {
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
   await pause();
   const buildings = await inSlices(
-    buildingSteps(map, { houseColors: cityStyle?.houses, frontage: cityStyle?.frontage }),
+    buildingSteps(map, {
+      houseColors: cityStyle?.houses,
+      frontage: cityStyle?.frontage,
+      trims: cityStyle?.trims,
+      doors: cityStyle?.doors,
+    }),
   );
   await pause();
   // (before the buildings are batched: it reads the garden walks they drew; and before the roads, which lower

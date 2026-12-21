@@ -128,9 +128,13 @@ ceiling and the front walk with a warm pool. A lit ground-floor room spills a fa
 lamp's colour on the ground below its window, on the walls that face a street, and a shop front
 spills more until it closes. Both are additive decals in two draws
 ([`home-lights.js`](../../static/js/render/home-lights.js)), hidden by day and kept out of the
-wet-road mirror. Low keeps the porch lamps and leaves out the window spill. The spill works out which room it lies under with the
-facade shader's own seeding, so a dark window spills nothing and a window that goes dark at bedtime
-takes its patch with it. `scripts/test_home_lights.mjs` holds that copy to the facade shader.
+wet-road mirror. Low keeps the porch lamps and leaves out the window spill. Each strip of the spill
+carries its wall's facade as the wall itself does (its corners, its door, its style and seed:
+`facadeWalls` in `buildings.js`), and its shader lays the windows and lights their rooms with the facade
+shader's own GLSL (`FACADE_ROOMS`). So a patch lies under each window the wall draws, laid from the
+house's corners, a dark window spills nothing and a window that goes dark at bedtime takes its patch
+with it. `scripts/test_home_lights.mjs` checks that every strip carries its wall's values and lights
+that wall's windows, on walls laid from their corners and under gables.
 
 Under the low cloud of rain, fog and snow the night sky and the cloud deck reflect the city's warm
 glow back down, so roofs and trees stand dark against them, and the skylight is a little warmer and
@@ -356,6 +360,35 @@ shows the tile's shop fronts on its ground storey only; every storey above repea
 floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md)). A fine
 1.2 m detail map adds the boards, shakes, brick coursing and mortar in the normals and colour,
 and the facade's own normal map sets glass back in its opening behind raised trim and sills.
+
+Within about 15 to 35 m of the camera (while a pixel covers less than 3.5 to 7.5 cm of wall), the facade
+shader also traces the relief the texture only paints, with no extra geometry: the glass stands back
+11 to 20 cm in its opening, so the jambs, head and stool show their sides as you pass; the sill (and a
+wood house's head board, a brick wall's lintel) stands out of the wall; and a wood house has a corner
+board at each corner of its outline. In sunshine each of them casts its shadow, sunlight reaches into an
+opening only past its head, and on lap siding and shakes the butt of every course shades the course
+below it, at any distance. A house wall lays its window bays from the corners of its outline: between
+two corners as many whole 3 m bays as fit are centred on the wall, so no corner cuts a window in two, and
+a gable end above a wall lays its bays as that wall does. (A jog or a bay narrower than 2 m is no corner,
+and a block's walls run the tile on in world space.) Every building
+stands on a concrete foundation band at grade. Each house takes one of four trim colours from its city
+(`trims` in `city-identity.js`, stylised cues rather than surveyed colours) for its casings, sills,
+head boards, corner boards, soffit and fascia, and its own wear: more dirt under the sills and splash-back
+at the foot, and slightly faded paint. Both come from a hash of the building's id
+([house detail](../validation/house-detail-2026-12-21/README.md)).
+
+A house's front door that stands on its wall is drawn by the same facade shader, not as a box: a casing
+in the trim colour with a head cap and a stone threshold that stand out of the wall, the leaf set 6 cm
+back in its opening, and one of three doors (four raised panels, a glass lite over two panels, or three
+small lites over two tall panels) in one of four door paints from its city (`doors` in
+`city-identity.js`), with a brass knob. Near the camera the panels' bevels, the jambs and the cap's
+shadow are traced like a window's; the door never glows, and after dark the porch light of a lit lamp
+beside it (`home-lights.js`) lights the door with the wall around it. A door standing in front of its wall (on a porch) stays a box in the
+same paint. No window of the ground storey comes within reach of a door, its casing or its lamp, or of a
+Montréal paired entrance: the wall leaves out that bay (`aDoor`; `scripts/test_k2_render-world_doors.mjs`
+counts them on all 12 maps), and paired entrances take the bays the house's wall lays from its corners
+([doors](../validation/house-detail-2026-12-21/README.md#doors)).
+
 Behind each window the shader traces a ray into a room one bay wide and one storey deep
 (interior mapping), so windows show walls, floor, ceiling and sometimes drawn curtains with
 parallax at no geometry cost. After dark, rooms light up one by one as night deepens. The pattern
@@ -370,8 +403,11 @@ are fictional. These details affect the view only.
 
 Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
 have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
-an awning over each ground-floor window. Pitched roofs have a ridge cap. Soffits, fascias with
-gutters and a downspout finish their eaves. A gable end keeps only the windows that fit whole
+an awning over each ground-floor window. Pitched roofs have a ridge cap and, at their gable ends,
+rake boards under the overhang. Soffits and fascias finish their eaves, with a gutter in white,
+aluminium, bronze or black; its downspout comes down at the front corner of a long side, by the front
+door where there is one, bends back to the wall and ends in a kick-out at the foot. Rake boards, ridge
+caps, gutters and downspouts are near detail that Low leaves out of the far chunks. A gable end keeps only the windows that fit whole
 under its slope; the rest of that row is plain wall ([gable windows](../validation/street-follow-ups-2026-12-14/gable-windows/README.md)). Sign faces are retroreflective and shine back in
 their own colours at night; Montréal and Québec City stop signs read ARRÊT. Skyline silhouettes
 outside the map merge into one mesh per material and light their windows at night. Behind
