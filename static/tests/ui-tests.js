@@ -304,18 +304,20 @@ export async function runUiTests() {
 
   const cockpit = new Cockpit();
   try {
-    cockpit.update("hood", "rain", 0.6);
+    // (the wipers on: the blades are drawn only while they sweep)
+    const on = (weather, sweep, fov) => cockpit.update("hood", weather, sweep, fov, undefined, true);
+    on("rain", 0.6);
     observer.observe(cockpit.root, { attributes: true, subtree: true });
-    cockpit.update("hood", "rain", 0.6);
+    on("rain", 0.6);
     check("An unchanged windshield emits no attribute mutations", observer.takeRecords().length === 0);
     check("Rain sweeps the same fraction as the exterior blades", cockpit.lastAngle === "13.00");
     const covered = (y) => cockpit.frame.isPointInFill(new DOMPoint(800, y));
-    const oldGlass = cockpit.wipers.getAttribute("transform");
+    const oldScale = cockpit.scale;
     // Use the actual SVG stroke at each angle, independent of the sector
     // calculation that keeps the beads off the moving blades.
     const clearSweep = (fov) => {
       for (let i = 0; i <= 20; i++) {
-        cockpit.update("hood", "rain", i / 20, fov);
+        on("rain", i / 20, fov);
         const glass = cockpit.drops.getScreenCTM();
         for (const { g } of cockpit.blades) {
           const blade = g.children[1];
@@ -330,37 +332,247 @@ export async function runUiTests() {
     };
     check("Rain beads stay outside the sweep of both blades in landscape", clearSweep(64));
     const landscapeBeads = cockpit.drops.innerHTML;
-    cockpit.update("hood", "rain", 0.6, 113);
+    on("rain", 0.6, 113);
     check(
       "A portrait lens hides the cut edge of the hood without covering the crossing",
       covered(700) && !covered(590),
     );
     const pivot = new DOMPoint(550, 990)
-      .matrixTransform(cockpit.wipers.getScreenCTM())
-      .matrixTransform(cockpit.root.getScreenCTM().inverse());
+      .matrixTransform(cockpit.blades[0].g.getScreenCTM())
+      .matrixTransform(cockpit.frame.getScreenCTM().inverse());
     check("The wiper pivots follow the windshield in portrait", pivot.y < 710 && cockpit.frame.isPointInFill(pivot));
     check(
       "Portrait uses the shorter sweep for the droplets too",
       clearSweep(113) && cockpit.drops.innerHTML !== landscapeBeads,
     );
-    cockpit.update("hood", "snow", 1);
+    on("snow", 1);
     check(
       "Returning to landscape restores the full windshield",
-      !covered(700) &&
-        covered(910) &&
-        cockpit.wipers.getAttribute("transform") === oldGlass &&
-        cockpit.drops.innerHTML === landscapeBeads,
+      !covered(700) && covered(910) && cockpit.scale === oldScale && cockpit.drops.innerHTML === landscapeBeads,
     );
     check("Snow sweeps without rain droplets", cockpit.lastAngle === "53.00" && cockpit.drops.style.display === "none");
-    cockpit.update("hood", "rain", 0);
+    on("rain", 0);
+    // Each parked blade lies inside the trim, which is drawn over the blades.
+    const parked = cockpit.blades.every(({ g }) => {
+      const edge = g.children[1];
+      const toFrame = cockpit.frame.getScreenCTM().inverse().multiply(edge.getScreenCTM());
+      const length = edge.getTotalLength();
+      return Array.from({ length: 11 }, (_, i) => edge.getPointAtLength((length * i) / 10).matrixTransform(toFrame))
+        .filter((p) => p.x >= 0)
+        .every((p) => cockpit.frame.isPointInFill(p));
+    });
     check(
       "Switching the blades off parks them behind the dash",
-      cockpit.lastAngle === "-47.00" && cockpit.root.lastElementChild.tagName === "path",
+      cockpit.lastAngle === "-47.00" &&
+        parked &&
+        cockpit.blades.every(
+          ({ sheet }) => !!(sheet.compareDocumentPosition(cockpit.frame) & Node.DOCUMENT_POSITION_FOLLOWING),
+        ),
     );
     cockpit.update("hood", "dry", 0);
     check(
       "Dry weather hides the rain droplets and parks the wipers",
-      cockpit.drops.style.display === "none" && cockpit.blades[0].g.getAttribute("transform").startsWith("rotate(-47"),
+      cockpit.drops.style.display === "none" && cockpit.lastAngle === "-47.00",
+    );
+    // The plain frame this trim replaced: straight pillars from (75, 0) and the same dashboard edge.
+    const plain = (fov) => {
+      const scale = Math.tan((32 * Math.PI) / 180) / Math.tan((Math.max(64, fov) * Math.PI) / 360);
+      const sides = 500 + scale * 400,
+        centre = 500 + scale * 335;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute(
+        "d",
+        `M0 0 L75 0 L185 ${sides} Q800 ${centre} 1415 ${sides} L1525 0 L1600 0 L1600 1000 L0 1000 Z`,
+      );
+      return path;
+    };
+    // The dashboard's edge in the cowl's coordinates (ui/cockpit.js: edgeAt).
+    const dashEdge = (x) => {
+      const u = (x - 185) / 1230;
+      return 900 - 130 * u * (1 - u);
+    };
+    // Of the glass the plain frame showed, the pillars and dashboard cover none, and the cowl only a
+    // strip at most 24 units above the dashboard's edge (which shows the car's own hood:
+    // scripts/browser_driving_view.py casts rays through it).
+    const opening = (fov) => {
+      cockpit.update("hood", "dry", 0, fov);
+      const old = plain(fov);
+      cockpit.sheets.inside.append(old);
+      const cowl = [...cockpit.cowl.querySelectorAll("path")];
+      const toCowl = cowl[0].getScreenCTM().inverse().multiply(cockpit.frame.getScreenCTM());
+      let strip = 0;
+      try {
+        for (let y = 5; y < 1000; y += 10)
+          for (let x = 5; x < 1600; x += 10) {
+            const p = new DOMPoint(x, y);
+            if (old.isPointInFill(p)) continue;
+            if (cockpit.frame.isPointInFill(p)) return false;
+            const q = p.matrixTransform(toCowl);
+            if (!cowl.some((path) => path.isPointInFill(q))) continue;
+            if (q.y < dashEdge(q.x) - 24.5) return false;
+            strip++;
+          }
+        return strip > 0;
+      } finally {
+        old.remove();
+      }
+    };
+    check(
+      "The pillars and dashboard cover none of the plain frame's glass, and the cowl only a strip at its foot",
+      opening(64) && opening(113),
+    );
+    cockpit.update("hood", "dry", 0, 64);
+    const shown = (node) => node.style.display !== "none" && Number(node.getAttribute("fill-opacity")) > 0;
+    const sun = { day: 1, night: 0, sunGlow: 1, mist: 0.12 };
+    cockpit.update("hood", "dry", 0, 64, sun);
+    check(
+      "Bright sun reflects the dashboard in the glass and lights the trim",
+      shown(cockpit.glare) && !shown(cockpit.dim) && !shown(cockpit.glow),
+    );
+    observer.takeRecords();
+    cockpit.update("hood", "dry", 0, 64, sun);
+    cockpit.update("hood", "dry", 0, 64, { ...sun, mist: 0.121 });
+    check("The same light writes nothing to the cockpit", observer.takeRecords().length === 0);
+    cockpit.update("hood", "fog", 0, 64, { day: 1, night: 0, sunGlow: 0, mist: 1 });
+    check("Overcast and fog leave no reflection", !shown(cockpit.glare) && !shown(cockpit.dim));
+    cockpit.update("hood", "rain", 0, 64, { day: 0, night: 1, sunGlow: 0, mist: 0.6 });
+    check(
+      "At night the trim goes dark with a faint instrument glow",
+      !shown(cockpit.glare) &&
+        Number(cockpit.dim.getAttribute("fill-opacity")) >= 0.7 &&
+        cockpit.dim.getAttribute("d") === cockpit.frame.getAttribute("d") &&
+        shown(cockpit.glow) &&
+        cockpit.drops.style.display === "block",
+    );
+    // Each tint is lit first (by sun or night), so only the high-contrast rule can hide it.
+    const hidden = (node) => getComputedStyle(node).display === "none";
+    const contrast = (light) => {
+      cockpit.update("hood", "dry", 0, 64, light);
+      document.body.classList.add("high-contrast");
+      const seen = [cockpit.glare, cockpit.shade, cockpit.glow].filter((node) => !hidden(node));
+      document.body.classList.remove("high-contrast");
+      return seen.length === 0 && !hidden(cockpit.frame) && !hidden(cockpit.pillars[0]);
+    };
+    const night = { day: 0, night: 1, sunGlow: 0, mist: 0 };
+    cockpit.update("hood", "dry", 0, 64, sun);
+    const sunLit = shown(cockpit.glare);
+    cockpit.update("hood", "dry", 0, 64, night);
+    const nightLit = shown(cockpit.glow);
+    check(
+      "High contrast keeps the trim and leaves the glass clear",
+      sunLit && nightLit && contrast(sun) && contrast(night),
+    );
+    // Each blade drawn on a layer of its own, or neither drawn nor layered.
+    const layered = () => {
+      const states = cockpit.blades.map(({ sheet }) => {
+        const style = getComputedStyle(sheet);
+        return `${style.willChange === "transform"} ${style.display !== "none"}`;
+      });
+      return new Set(states).size === 1 ? { "true true": "on", "false false": "off" }[states[0]] : "mixed";
+    };
+    const sweepLayer = [
+      ["rain", true],
+      ["snow", true],
+      ["rain", false],
+      ["snow", undefined],
+      ["fog", true],
+      ["dry", true],
+    ].map(([weather, wipers]) => {
+      cockpit.update("hood", weather, 0.3, 64, sun, wipers);
+      return layered();
+    });
+    const [outside, left, right, inside] = [...cockpit.root.children];
+    check(
+      "Only blades the wipers sweep in rain and snow are drawn, each on a layer between the cowl and the trim",
+      sweepLayer.join() === "on,on,off,off,off,off" &&
+        cockpit.root.childElementCount === 4 &&
+        outside === cockpit.sheets.outside &&
+        left === cockpit.blades[0].sheet &&
+        right === cockpit.blades[1].sheet &&
+        inside === cockpit.sheets.inside &&
+        [cockpit.cowl, cockpit.drops].every((node) => outside.contains(node)) &&
+        cockpit.blades.every(({ sheet, g }) => sheet.childElementCount === 1 && sheet.firstElementChild === g) &&
+        [cockpit.frame, cockpit.dash, ...cockpit.pillars].every((node) => inside.contains(node)) &&
+        inside.getAttribute("viewBox") === "0 0 1600 1000",
+    );
+    // The outside sheet maps the 1600 x 1000 frame to the same pixels as the inside one.
+    const sameFrame = () => {
+      const [a, b] = [outside.getScreenCTM(), inside.getScreenCTM()];
+      return ["a", "b", "c", "d", "e", "f"].every((key) => Math.abs(a[key] - b[key]) < 0.05);
+    };
+    // Whether a part's shapes, with `half` its widest stroke (bounding boxes leave strokes out), start
+    // no higher than its sheet's first row.
+    const holds = (sheet, part, half) => {
+      const top = new DOMPoint(0, part.getBBox().y - half)
+        .matrixTransform(part.getScreenCTM())
+        .matrixTransform(sheet.getScreenCTM().inverse());
+      return top.y >= sheet.viewBox.baseVal.y - 0.01;
+    };
+    // Each blade at rest fits its own sheet, its widest stroke (the rubber edge's, 12) included.
+    cockpit.update("hood", "rain", 0, 64, sun, true);
+    const fits = cockpit.blades.every(({ sheet, g }) => {
+      const [b, v] = [g.getBBox(), sheet.viewBox.baseVal];
+      return (
+        b.x - 6 >= v.x &&
+        b.y - 6 >= v.y &&
+        b.x + b.width + 3.5 <= v.x + v.width &&
+        b.y + b.height + 3.5 <= v.y + v.height
+      );
+    });
+    // Where a blade's point belongs on the screen: turned about its pivot in the frame's units, then
+    // squeezed with the glass. The tip of each turned sheet must land there, and inside the box the
+    // browser gives the turned edge.
+    const onGlass = (blade, [x, y]) => {
+      const a = (Number(cockpit.lastAngle) * Math.PI) / 180;
+      const [dx, dy] = [x - blade.x, y - 990];
+      const turned = [blade.x + dx * Math.cos(a) - dy * Math.sin(a), 990 + dx * Math.sin(a) + dy * Math.cos(a)];
+      return new DOMPoint(turned[0], 500 + (turned[1] - 500) * cockpit.scale).matrixTransform(inside.getScreenCTM());
+    };
+    const turnsTrue = () =>
+      cockpit.blades.every((blade) => {
+        const tip = [blade.x - 330, 505];
+        const want = onGlass(blade, tip);
+        const got = new DOMPoint(...tip).matrixTransform(blade.g.getScreenCTM());
+        const box = blade.g.children[1].getBoundingClientRect();
+        return (
+          Math.hypot(want.x - got.x, want.y - got.y) < 0.5 &&
+          want.x >= box.left - 1 &&
+          want.x <= box.right + 1 &&
+          want.y >= box.top - 1 &&
+          want.y <= box.bottom + 1
+        );
+      });
+    // (at the page's shape and at a narrow one, whose frame is stretched more upright than wide)
+    const turns = ["", "40%"].every((width) => {
+      cockpit.root.style.width = width;
+      cockpit.measure();
+      return [64, 113].every((fov) =>
+        ["rain", "snow"].every((weather) =>
+          Array.from({ length: 21 }, (_, i) => {
+            cockpit.update("hood", weather, i / 20, fov, sun, true);
+            return (
+              sameFrame() &&
+              holds(outside, cockpit.cowl, 1) &&
+              (weather !== "rain" || holds(outside, cockpit.drops, 0.4)) &&
+              turnsTrue()
+            );
+          }).every(Boolean),
+        ),
+      );
+    });
+    cockpit.root.style.width = "";
+    cockpit.measure();
+    check(
+      "Each blade turns on its own sheet to where the glass puts it, and the cowl and beads stay on theirs",
+      fits && turns,
+    );
+    check(
+      "The cockpit is drawn with shapes and gradients only",
+      !cockpit.root.querySelector("filter, mask, image, foreignObject") &&
+        [...cockpit.root.querySelectorAll("*")].every((node) => {
+          const style = getComputedStyle(node);
+          return style.filter === "none" && style.mixBlendMode === "normal";
+        }),
     );
   } finally {
     observer.disconnect();

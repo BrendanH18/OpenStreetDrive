@@ -13,13 +13,27 @@ const LATCH = new THREE.Color(0xdcb770);
 const PAINT = [0x413832, 0x325760, 0x8b443b, 0x395446, 0x404c67].map((c) => new THREE.Color(c));
 
 // A bay is three metres wide. u0 is the first point on a wall in the
-// unwrapped coordinate system used by the facade atlas. Only fit complete
-// openings with room on both sides. Never attach one to a party wall.
+// unwrapped coordinate system used by the facade atlas; a house wall lays its
+// bays from its corners instead, from `origin` (buildings.js bayOrigin) metres
+// along it, and its run goes on straight `on` metres past its start and its end
+// (buildings.js wallEdges), so a bay centred on it may stand across the point
+// between two of the run's walls. Only fit complete openings with room on both
+// sides. Never attach one to a party wall.
+function bayCentres({ l, u0, origin, on = [0, 0] }, margin) {
+  const out = [];
+  if (origin === undefined) {
+    for (let u = Math.ceil((u0 + margin - 1.5) / 3) * 3 + 1.5; u <= u0 + l - margin; u += 3) out.push(u - u0);
+  } else {
+    // (a bay centred at its end is the next wall's)
+    const lo = Math.max(0, margin - on[0]),
+      hi = on[1] > 0 ? Math.min(l - 1e-6, l + on[1] - margin) : l - margin;
+    for (let s = origin + 1.5 + 3 * Math.ceil((lo - origin - 1.5) / 3); s <= hi + 1e-9; s += 3) out.push(s);
+  }
+  return out;
+}
 function* bays(wall, margin, footprints) {
-  const { p, tx, ty, nx, ny, l, u0 } = wall;
-  const first = Math.ceil((u0 + margin - 1.5) / 3) * 3 + 1.5;
-  for (let u = first; u <= u0 + l - margin; u += 3) {
-    const s = u - u0;
+  const { p, tx, ty, nx, ny } = wall;
+  for (const s of bayCentres(wall, margin)) {
     const x = p[0] + tx * s,
       y = p[1] + ty * s;
     // Test the whole span of the frame, including both outer corners.
@@ -42,7 +56,9 @@ function panel(builder, P, x, half, z0, z1, d, color) {
 }
 
 // A shared frame with separate tall coloured doors, glazed lights, a
-// transom above each and brass hardware at the centre of the pair.
+// transom above each and brass hardware at the centre of the pair. The path
+// it returns says where it stands (`entrance`: its wall and its centre along
+// it), so the wall can leave out the windows it covers.
 export function pairedEntrance(builder, walls, footprints, key, eave, pathFrom) {
   // The lintel finishes at 2.68 m and the gutter hangs below the soffit.
   if (eave < 2.72) return null;
@@ -51,12 +67,12 @@ export function pairedEntrance(builder, walls, footprints, key, eave, pathFrom) 
     // Work outwards from the centre. Reserve a full bay so the lintel
     // clears the 16.5 cm used by the downspout at a corner.
     const places = [...bays(w, 1.5, footprints)].sort((a, b) => Math.abs(a.s - w.l / 2) - Math.abs(b.s - w.l / 2));
-    for (const { point: P } of places) {
+    for (const { s, point: P } of places) {
       const [thresholdX, thresholdY] = P(0, 0, 0);
       const path = pathFrom({ x: thresholdX, y: thresholdY, ux: w.nx, uy: w.ny });
       if (!path) continue;
       drawPair(builder, w, P, key);
-      return path;
+      return { ...path, entrance: { wall: w, at: s } };
     }
   }
   return null;

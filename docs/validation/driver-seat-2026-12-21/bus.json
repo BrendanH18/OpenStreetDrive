@@ -1,0 +1,58 @@
+{
+  "before/desktop": {
+    "t": 5.999999999999984,
+    "fov": 64,
+    "box": [
+      674,
+      419,
+      702,
+      452
+    ],
+    "samples": 625,
+    "inTrim": 0,
+    "inCowl": 0,
+    "mode": "hood"
+  },
+  "before/phone": {
+    "t": 5.999999999999984,
+    "fov": 113.15626772209892,
+    "box": [
+      177,
+      410,
+      188,
+      423
+    ],
+    "samples": 625,
+    "inTrim": 0,
+    "inCowl": 0,
+    "mode": "hood"
+  },
+  "after/desktop": {
+    "t": 5.999999999999984,
+    "fov": 64,
+    "box": [
+      674,
+      419,
+      702,
+      452
+    ],
+    "samples": 625,
+    "inTrim": 0,
+    "inCowl": 0,
+    "mode": "hood"
+  },
+  "after/phone": {
+    "t": 5.999999999999984,
+    "fov": 113.15626772209892,
+    "box": [
+      177,
+      410,
+      188,
+      423
+    ],
+    "samples": 625,
+    "inTrim": 0,
+    "inCowl": 0,
+    "mode": "hood"
+  }
+}

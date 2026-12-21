@@ -102,15 +102,54 @@ for (const { geometry, material } of buildings.children) {
 assert.ok(sharedCorners > 0, "building faces share vertices");
 const facades = buildings.children.filter((m) => m.geometry.hasAttribute("aFacade"));
 assert.equal(facades.length > 0, true);
+// (aFacade: the style in its whole part and the building's trim and wear, B.facadeSeed, in its fraction;
+// aWall: each wall's distances to its run's corners, and on a house its run's plane)
+let cornered = 0;
 for (const mesh of facades) {
-  const a = mesh.geometry.attributes.aFacade;
+  const a = mesh.geometry.attributes.aFacade,
+    w = mesh.geometry.attributes.aWall;
   assert.equal(a.count, mesh.geometry.attributes.position.count);
   assert.equal(a.itemSize, 1);
+  assert.equal(w?.count, a.count, "every facade vertex carries its wall's corners");
+  assert.equal(w.itemSize, mesh.geometry.hasAttribute("aDoor") ? 3 : 2, "a house wall carries its plane too");
   for (let i = 0; i < a.count; i++) {
-    const style = a.getX(i);
-    assert.equal(Number.isInteger(style) && style >= 0 && style < 3, true);
+    const v = a.getX(i),
+      style = Math.floor(v);
+    assert.equal(style >= 0 && style < 3 && v - style > 0.05 && v - style < 0.95, true);
+    if (w.getX(i) < B.NOT_A_CORNER - 1e-3 && w.getX(i) >= 0) cornered++;
   }
 }
+assert.ok(cornered > 1000, `house walls know their corners (${cornered} vertices)`);
+for (const key of [0, 1, 7, 42, "w123"]) {
+  const seed = B.facadeSeed(key) * B.TRIMS;
+  assert.equal(Math.floor(seed), B.trimIndex(key), "the seed's quarter is the house's trim");
+  assert.ok(Math.abs((seed % 1) * 2 - 0.5 - B.wearOf(key)) < 1e-9, "and its place in the quarter the wear");
+  // (the shader reads the bay phase from the wear's step, half a step from either edge)
+  assert.equal(B.bayPhase(key), (Math.floor(B.wearOf(key) * 64) % 4) * B.BAY, "the wear's step gives the bay phase");
+  assert.ok(Math.abs(((B.wearOf(key) * 64) % 1) - 0.5) < 1e-9);
+}
+// a square's four corners turn; a straight run's middle point does not, nor a jog's or a narrow bay's
+assert.deepEqual(
+  B.cornerTurns([
+    [0, 0],
+    [5, 0],
+    [10, 0.1],
+    [10, 8],
+    [0, 8],
+  ]),
+  [true, false, true, true, true],
+);
+assert.deepEqual(
+  B.cornerTurns([
+    [0, 0],
+    [10, 0],
+    [10, 4],
+    [10.4, 4],
+    [10.4, 8],
+    [0, 8],
+  ]),
+  [true, true, false, false, true, true],
+);
 // three styles per kind share one material and one draw per chunk
 const facadeMaterials = new Set(facades.map((m) => m.material));
 assert.equal(facadeMaterials.size, 2, "one facade material per kind");
@@ -119,7 +158,7 @@ assert.equal(facadeMaterials.size, 2, "one facade material per kind");
 assert.equal(new Set(buildings.children.map((m) => m.material)).size <= 9, true, "styles add no materials");
 // every style appears in the facade attribute of some chunk
 const used = new Set();
-for (const mesh of facades) for (const v of mesh.geometry.attributes.aFacade.array) used.add(v);
+for (const mesh of facades) for (const v of mesh.geometry.attributes.aFacade.array) used.add(Math.floor(v));
 assert.deepEqual([...used].sort(), [0, 1, 2]);
 
 // the facade shader patches every chunk it relies on
@@ -127,16 +166,221 @@ for (const mesh of facades.slice(0, 1)) {
   const { fragmentShader, vertexShader, uniforms } = patched(mesh.material);
   for (const gone of ["#include <map_fragment>", "#include <normal_fragment_maps>", "#include <roughnessmap_fragment>"])
     assert.equal(fragmentShader.includes(gone), false, `facade replaces ${gone}`);
-  for (const added of ["facadeAtlas", "roomColor", "textureGrad", "uNight", "inUse", "wallPlane", "roomAverage"])
+  for (const added of [
+    "facadeWall",
+    "roomColor",
+    "textureGrad",
+    "uNight",
+    "inUse",
+    "wallPlane",
+    "roomAverage",
+    "facadeBox",
+    "directLight.color *= facadeSunLit",
+    "FACADE_WINDOWS",
+    "onFoot",
+    "vec2 tileM = vec2( fract( wallUv.x )",
+    "facadeBayFirst( houseWear )",
+  ])
     assert.equal(fragmentShader.includes(added), true, `facade shader has ${added}`);
   assert.equal(vertexShader.includes("vFacade = aFacade"), true);
+  assert.equal(vertexShader.includes("vWall = aWall"), true);
+  assert.equal(uniforms.uSunDir, lighting.sunDir, "the relief's shadows follow the sun");
+  assert.equal(uniforms.uTrim.value.length, 3 * B.TRIMS);
   assert.equal(uniforms.nightLamps, nightLights.nightLamps);
   assert.equal(uniforms.nightEgoBeam, nightLights.nightEgoBeam);
-  assert.match(fragmentShader, /#define EGO_SPOTLIGHTS/);
-  assert.match(fragmentShader, /if \( i == nightEgoBeam \) continue/);
+  // (the driven car's real spot lights light the walls: its analytic beam lights them only past the
+  // spots' cone, night-lights.js facadeLit)
+  assert.equal(mesh.material.defines.EGO_SPOTLIGHTS, "");
+  assert.match(fragmentShader, /if \( i == nightEgoBeam \) \{\s*vec3 spotAxis/);
   assert.equal(uniforms.uNight, lighting.night);
   assert.equal(uniforms.uTime, lighting.time);
   assert.equal(mesh.material.normalMap?.isDataTexture, true, "facades carry a normal map");
+}
+// High and Ultra trace the facades' relief up close; Low draws them as their textures paint them, with a
+// smaller program (textures.js setFacadeRelief, set from the preset before the precompile, as the lawn's
+// detail is)
+{
+  const { setFacadeRelief } = await import("../static/js/render/textures.js");
+  const material = facades[0].material;
+  assert.ok("FACADE_TRACE" in material.defines, "High is the default");
+  assert.match(
+    patched(material).fragmentShader,
+    /#ifdef FACADE_TRACE[\s\S]*?#else\s*const float near = 0\.0;\s*#endif/,
+    "without it nothing is traced",
+  );
+  const version = material.version;
+  setFacadeRelief("low");
+  assert.ok(!("FACADE_TRACE" in material.defines) && material.version > version, "Low drops it and recompiles");
+  assert.equal(material.defines.EGO_SPOTLIGHTS, "", "and keeps the rest");
+  setFacadeRelief("ultra");
+  assert.ok(
+    facades.every((m) => "FACADE_TRACE" in m.material.defines),
+    "Ultra takes it back",
+  );
+  setFacadeRelief("high");
+  // (a define is a macro: one named as anything the shader declares would blank that name, and the
+  // program would not compile; the night facade's defines included. Comments go before macros do.)
+  for (const mesh of facades) {
+    const { vertexShader, fragmentShader } = patched(mesh.material);
+    const code = `${vertexShader}\n${fragmentShader}`
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/\/\/.*$/gm, "")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    for (const name of Object.keys(mesh.material.defines))
+      assert.ok(!new RegExp(`\\b${name}\\b`).test(code), `the define ${name} names nothing in the shader`);
+  }
+}
+// The house facade's fine parts, run as JavaScript from its own GLSL. Further off, the door and the
+// corner boards are drawn as the share of the pixel's footprint on the wall they cover (facadeCover; the
+// boards' halfPx), from the metres of wall a pixel spans along it (uPerPx) and up it, so a part thinner
+// than a pixel blends in as a texture's mip would instead of flickering and crawling; the door is drawn
+// wherever that footprint reaches it (doorPx). Up close the door's leaf and a window's glass stand back
+// only as far as the trace reaches (leafBack, back: the recess times near), so nothing jumps where the
+// trace fades out. The foundation's fine map is fetched only on the foundation (footFine).
+{
+  const { FACADE_TILE } = await import("../static/js/render/textures.js");
+  const house = facades.find((m) => m.material.customProgramCacheKey().endsWith("-house"));
+  const code = patched(house.material).fragmentShader.replace(/\s+/g, " ");
+  // GLSL statements as a JavaScript function of `args`, returning `out` (GLSL's scalar builtins given)
+  const GLSL = {
+    clamp: (x, a, b) => Math.min(Math.max(x, a), b),
+    min: Math.min,
+    max: Math.max,
+    abs: Math.abs,
+    length: (v) => Math.hypot(...v),
+    vec2: (...a) => a,
+    step: (edge, x) => (x < edge ? 0 : 1),
+  };
+  const glslFn = (glsl, args, out) => {
+    const js = glsl.replace(/\b(?:float|vec2|vec3|vec4)\s+(?=\w+\s*=)/g, "var ");
+    const fn = new Function(...Object.keys(GLSL), ...args, `${js}\nreturn ${out};`);
+    return (...values) => fn(...Object.values(GLSL), ...values);
+  };
+  const statement = (re, what) => {
+    const m = code.match(re);
+    assert.ok(m, `the facade shader has ${what}`);
+    return m;
+  };
+  // facadeCover: a box filter, one axis at a time (its vec2 lines run per component)
+  const [, coverAt, coverOf] = statement(
+    /float facadeCover\( vec2 p, vec2 px, vec4 r \) \{ vec2 c = ([^;]+); return ([^;]+); \}/,
+    "facadeCover",
+  );
+  const lane = glslFn("", ["p", "px", "r_xy", "r_zw"], coverAt.replace(/\br\.(xy|zw)\b/g, "r_$1"));
+  const both = glslFn("", ["c"], coverOf);
+  const facadeCover = (at, px, r) => both({ x: lane(at[0], px[0], r[0], r[2]), y: lane(at[1], px[1], r[1], r[3]) });
+  const overlap = (a0, a1, b0, b1) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+  const box = [-0.5, 0.62, 0.5, 2.7];
+  for (const px of [
+    [1e-3, 1e-3],
+    [0.05, 0.08],
+    [0.3, 0.2],
+    [0.9, 1.4],
+  ])
+    for (let x = -2; x <= 2; x += 0.05)
+      for (let z = -0.5; z <= 4; z += 0.05) {
+        const want =
+          (overlap(x - px[0], x + px[0], box[0], box[2]) / (2 * px[0])) *
+          (overlap(z - px[1], z + px[1], box[1], box[3]) / (2 * px[1]));
+        assert.ok(Math.abs(facadeCover([x, z], px, box) - want) < 1e-9, `facadeCover at ${x}, ${z}`);
+      }
+  assert.ok(
+    Math.abs(facadeCover([0.5, 1.5], [0.1, 0.1], box) - 0.5) < 1e-9,
+    "half a pixel on the door's edge is half door",
+  );
+  assert.ok(
+    Math.abs(facadeCover([0, 1.5], [0.2, 0.2], [-0.02, 0, 0.02, 3]) - 0.1) < 1e-9,
+    "a 4 cm bar in a 40 cm pixel is a tenth of it",
+  );
+  // the door: its parts by their coverage of the pixel's footprint, wherever that footprint reaches them
+  assert.ok(code.includes("vec2 doorPx = 0.5 * max( vec2( uPerPx, zPerPx ), vec2( 1e-4 ) );"));
+  for (const part of ["casing", "cap", "sill", "opening"])
+    assert.ok(code.includes(`facadeCover( dq, doorPx, ${part} )`), `the far door's ${part} is its coverage`);
+  assert.ok(/facadeCover\( dq, doorPx, lite \+ vec4\(/.test(code), "and its lite");
+  const rect = (name) =>
+    statement(new RegExp(`vec4 ${name} = vec4\\( ([^()]*) \\);`), name)[1]
+      .split(",")
+      .map(Number);
+  const parts = ["casing", "cap", "sill", "opening"].map(rect);
+  assert.ok(parts.every((r) => r.length === 4 && r.every(Number.isFinite)));
+  const [, drawsAt] = statement(
+    /if \( (doorKind == 0\.0 && traced < 0\.5 && [^{]*?) \) \{ vec2 dq = vec2\( doorX, wallZ \);/,
+    "the door's box",
+  );
+  const draws = glslFn("", ["doorKind", "traced", "doorX", "wallZ", "doorPx"], drawsAt);
+  let reached = 0;
+  for (const u of [0.005, 0.1, 0.6, 1.6])
+    for (const zPx of [0.005, 0.2, 0.6, 1.2]) {
+      const doorPx = { x: 0.5 * u, y: 0.5 * zPx };
+      for (let doorX = -2.5; doorX <= 2.5; doorX += 0.05)
+        for (let wallZ = -1; wallZ <= 4.5; wallZ += 0.05) {
+          if (!parts.some((r) => facadeCover([doorX, wallZ], [doorPx.x, doorPx.y], r) > 0)) continue;
+          reached++;
+          assert.equal(
+            draws(0, 0, doorX, wallZ, doorPx),
+            true,
+            `the door is drawn where it covers some of a ${u} by ${zPx} m pixel (${doorX.toFixed(3)}, ${wallZ.toFixed(3)})`,
+          );
+        }
+      assert.equal(draws(0, 0, 3, 1.5, doorPx), false, "and nowhere else");
+    }
+  assert.ok(reached > 10000, `door points checked: ${reached}`);
+  // metres of wall a pixel spans along it: the facade's texture coordinates per pixel, a tile being
+  // FACADE_TILE metres
+  assert.ok(code.includes("facadeDx = dFdx( vMapUv ); facadeDy = dFdy( vMapUv );"));
+  const [uPer] = statement(/float uPerPx = [^;]*;/, "uPerPx");
+  const uPerPxOf = glslFn(uPer, ["facadeDx", "facadeDy"], "uPerPx");
+  for (const [dx, dy] of [
+    [0.001, 0],
+    [0.004, -0.003],
+    [0, 0.05],
+  ])
+    assert.ok(
+      Math.abs(uPerPxOf({ x: dx, y: 9 }, { x: dy, y: 9 }) - Math.hypot(dx, dy) * FACADE_TILE) < 1e-12,
+      "uPerPx is in metres",
+    );
+  // the corner boards: the share of the pixel's breadth the board covers
+  const [halfAt] = statement(/float halfPx = [^;]*;/, "halfPx");
+  const [, boardAt] = statement(/ (board = clamp\( [^;]*halfPx[^;]*;)/, "the board's coverage");
+  const boardOf = glslFn(`${halfAt} var board; ${boardAt}`, ["uPerPx", "relief", "corner"], "board");
+  let boards = 0;
+  for (const uPerPx of [0.002, 0.03, 0.14, 0.5, 1.2])
+    for (const w of [0.09, 0.14, 0.2])
+      for (let corner = 0; corner <= 2; corner += 0.01) {
+        const half = Math.max(0.5 * uPerPx, 0.5e-4);
+        const want = Math.min(1, overlap(corner - half, corner + half, 0, w) / (2 * half));
+        const board = boardOf(uPerPx, { w }, corner);
+        assert.ok(Math.abs(board - want) < 1e-9, `board ${w} m at ${corner.toFixed(2)} m, ${uPerPx} m a pixel`);
+        boards++;
+      }
+  assert.ok(boards > 2000);
+  assert.ok(
+    /abs\( doorX \) < [\d.]+ \+ doorPx\.x/.test(drawsAt) && /float halfPx = 0\.5 \* max\( uPerPx,/.test(halfAt),
+  );
+  // the recesses stand back as far as the trace reaches: none at all where it has faded out
+  const [leafAt] = statement(/float leafBack = [^;]*;/, "leafBack");
+  const [backAt] = statement(/float back = [^;]*;/, "the glass's recess");
+  const leafOf = glslFn(leafAt, ["near"], "leafBack"),
+    backOf = glslFn(backAt, ["near", "recess"], "back");
+  for (const near of [0, 0.25, 1]) {
+    assert.ok(Math.abs(leafOf(near) - B.DOOR.recess * near) < 1e-12, `the leaf at near ${near}`);
+    assert.ok(Math.abs(backOf(near, 0.08) - 0.08 * near) < 1e-12, `the glass at near ${near}`);
+  }
+  assert.ok(code.includes("vec2 at = dq + d.xy * ( leafBack / - d.z ); vec3 q = vec3( at, - leafBack );"));
+  assert.ok(code.includes("vec2 g = tileM + d.xy * ( back / - d.z ); vec3 q = vec3( g, - back );"));
+  // the foundation's fine map: one fetch, on the foundation only, and used only there
+  const fetches = code.match(/facadeFineAt\( wallUv, [\d.]+ \)/g) ?? [];
+  assert.equal(fetches.length, 1, "one fetch of the foundation's grain");
+  assert.ok(
+    code.includes(`vec4 footFine = vec4( 0.5 ); if ( onFoot > 0.5 ) { footFine = ${fetches[0]};`),
+    "fetched only on the foundation",
+  );
+  assert.ok(
+    code.includes("if ( onFoot > 0.5 ) mapN = vec3( ( footFine.xy * 2.0 - 1.0 ) * 1.5, 1.0 );"),
+    "and its grain there",
+  );
 }
 // roofs carry their surface maps
 const roofMats = buildings.children.map((m) => m.material).filter((m) => m.userData.surface === "roof" && m.map);

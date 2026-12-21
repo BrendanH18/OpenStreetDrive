@@ -8,6 +8,9 @@
 // verge: how many street trees stand in a planted bed, with more beds between them.
 // paint: fence and gate colours. stone, brick: the walls. paving: forecourts and shop fronts.
 // blooms: flower colours. greens: foliage.
+// backs: beside and behind the houses. fences: what stands on the lot lines and across the back; items: what
+// is in the yard; wood: fence and gate stains; bins: the carts' colours (garbage, recycling, organics); sheds:
+// their paint; gates: how many side passages have one; binShare: how many houses keep their bins outside.
 
 // The low stand-in near corners, crossings, driveways and signs.
 export const LOW_EDGE = {
@@ -35,6 +38,15 @@ export const YARD_STYLES = {
     paving: 0xa9a49a,
     blooms: [0x6d86d8, 0xb06fc4, 0xf3f0ea, 0xd65a96],
     greens: [0x3f7238, 0x5a8f3e, 0x2f6238, 0x77a248],
+    backs: {
+      fences: { board: 46, cedar: 42, mesh: 12 },
+      items: { patio: 26, veg: 22, shed: 20, garden: 22, play: 10 },
+      wood: [0x8a6a4c, 0x9a9286, 0x7a5c44],
+      bins: [0x2b2e30, 0x2f5f9e, 0x3f7f45],
+      sheds: [0x6f7f6c, 0xa69b86, 0x5d6b73, 0x8a5a44],
+      gates: 0.7,
+      binShare: 0.55,
+    },
   },
   mount_pleasant: {
     edges: { timber: 26, slat: 26, border: 18, box: 8, granite: 8, none: 8 },
@@ -50,6 +62,15 @@ export const YARD_STYLES = {
     paving: 0xa39d92,
     blooms: [0xe8862e, 0xf0c23c, 0x9a5fb8, 0xd8482f],
     greens: [0x5b8a3a, 0x7a9c44, 0x41703a, 0x8fa856],
+    backs: {
+      fences: { board: 62, cedar: 22, mesh: 16 },
+      items: { veg: 34, shed: 22, patio: 20, garden: 14, play: 10 },
+      wood: [0x8f6747, 0x6d6a64, 0x9c7a58],
+      bins: [0x2b2e30, 0x2f5f9e, 0x3f7f45],
+      sheds: [0x5f6e5a, 0x9a7b5c, 0x4f5a62, 0xb0a48c],
+      gates: 0.65,
+      binShare: 0.6,
+    },
   },
   victoria: {
     edges: { picket: 34, border: 28, granite: 14, box: 10, none: 8 },
@@ -65,6 +86,15 @@ export const YARD_STYLES = {
     paving: 0xa8927e,
     blooms: [0xe06a94, 0xf6f2ec, 0xc9303e, 0x7c83d6],
     greens: [0x4c7d3b, 0x6b9644, 0x3b6b3a, 0x86a552],
+    backs: {
+      fences: { board: 48, cedar: 38, mesh: 14 },
+      items: { garden: 34, patio: 24, shed: 20, veg: 12, play: 10 },
+      wood: [0x9a7652, 0xb5aa98, 0x8a6a4c],
+      bins: [0x3b3f42, 0x2f5c96, 0x3b7a45],
+      sheds: [0xd8d2c2, 0x7d8f7a, 0x9aa6ad, 0xb0806a],
+      gates: 0.75,
+      binShare: 0.5,
+    },
   },
   toronto: {
     edges: { iron: 36, box: 18, border: 18, brick: 12, none: 8 },
@@ -80,6 +110,15 @@ export const YARD_STYLES = {
     paving: 0xa58f80,
     blooms: [0xf4f1ec, 0xc4418a, 0xd9607c, 0xf1efe6],
     greens: [0x4a7a3d, 0x6f9a4c, 0x9ab35e, 0x3c683a],
+    backs: {
+      fences: { board: 72, mesh: 22, cedar: 6 },
+      items: { patio: 34, garden: 22, shed: 18, play: 14, veg: 12 },
+      wood: [0x7a5a40, 0x6e6c68, 0x8c6a4a],
+      bins: [0x3a3d40, 0x2d5f9c, 0x2f6e3c],
+      sheds: [0x8a8f8c, 0x6a5040, 0xb2a690, 0x51606a],
+      gates: 0.6,
+      binShare: 0.75,
+    },
   },
   montreal: {
     edges: { iron: 54, border: 18, box: 10, none: 10 },
@@ -95,6 +134,15 @@ export const YARD_STYLES = {
     paving: 0x8f8a84,
     blooms: [0xd6323a, 0xf0e9e4, 0xe77aa4, 0xd6323a],
     greens: [0x4f7f3d, 0x6a9444, 0x3d6b39, 0x7d9d4c],
+    backs: {
+      fences: { mesh: 46, board: 44, cedar: 10 },
+      items: { patio: 38, garden: 26, veg: 14, shed: 12, play: 10 },
+      wood: [0x8b6b4e, 0x4f4a45, 0x7a6a5a],
+      bins: [0x2b2d2f, 0x2f7a3e, 0x6b4a2e],
+      sheds: [0x6c7470, 0x8c6a4e, 0xa9a08e, 0x5a3c34],
+      gates: 0.5,
+      binShare: 0.7,
+    },
   },
   calgary: {
     edges: { none: 12, iron: 18, border: 24, rail: 16, rocks: 22 },
@@ -110,6 +158,15 @@ export const YARD_STYLES = {
     paving: 0xb1aca2,
     blooms: [0xf1c232, 0xe68a2e, 0x7f67c0, 0xf1c232],
     greens: [0x7c9457, 0x5d7f42, 0x98a56a, 0x4b7140],
+    backs: {
+      fences: { board: 72, mesh: 24, cedar: 4 },
+      items: { shed: 30, patio: 28, play: 18, veg: 12, garden: 12 },
+      wood: [0x9b7a55, 0x7d6a58, 0xa88a64],
+      bins: [0x2b2e30, 0x2f5f9e, 0x3d7d45],
+      sheds: [0xb8ab92, 0x8a6248, 0x6d7a6e, 0xc9bfa8],
+      gates: 0.7,
+      binShare: 0.65,
+    },
   },
   ottawa: {
     edges: { brick: 26, box: 22, border: 28, iron: 8, none: 8 },
@@ -125,6 +182,15 @@ export const YARD_STYLES = {
     paving: 0xaea294,
     blooms: [0xd62f35, 0xf3c52f, 0xe9718f, 0xf5f0e8],
     greens: [0x4d7f3a, 0x679440, 0x3b6c38, 0x82a24e],
+    backs: {
+      fences: { board: 54, cedar: 32, mesh: 14 },
+      items: { patio: 30, garden: 24, shed: 20, play: 14, veg: 12 },
+      wood: [0x8a6848, 0x7a7670, 0x96785a],
+      bins: [0x3a3c3e, 0x2c5a99, 0x3a7d45],
+      sheds: [0x9b9a90, 0x6b5444, 0xb7ad98, 0x55625c],
+      gates: 0.65,
+      binShare: 0.6,
+    },
   },
   quebec_city: {
     edges: { granite: 34, box: 18, border: 22, iron: 12, none: 8 },
@@ -140,6 +206,15 @@ export const YARD_STYLES = {
     paving: 0x8d8c8a,
     blooms: [0xd8343c, 0xf4efe9, 0xd8343c, 0xe58aa8],
     greens: [0x4b7a3c, 0x65913f, 0x3a6838, 0x7c9b4b],
+    backs: {
+      fences: { cedar: 44, board: 42, mesh: 14 },
+      items: { garden: 32, patio: 30, shed: 20, veg: 8, play: 10 },
+      wood: [0x86664a, 0x5f5c58, 0x9a7e60],
+      bins: [0x2f3432, 0x2a5c9a, 0x6a4a30],
+      sheds: [0x8e3a32, 0xd9d2c0, 0x5a6670, 0x7c8a6e],
+      gates: 0.6,
+      binShare: 0.55,
+    },
   },
   halifax: {
     edges: { picket: 38, border: 20, granite: 16, rail: 10, none: 8 },
@@ -155,6 +230,15 @@ export const YARD_STYLES = {
     paving: 0x9c9a94,
     blooms: [0x7d66c9, 0xd06aa6, 0xf3efe9, 0x5f79cf],
     greens: [0x4f7f42, 0x6e9648, 0x3c6a3e, 0x88a457],
+    backs: {
+      fences: { board: 52, cedar: 26, mesh: 22 },
+      items: { garden: 28, shed: 26, patio: 20, veg: 16, play: 10 },
+      wood: [0x8d7155, 0xa69f93, 0x7c6450],
+      bins: [0x3a3e40, 0x2f5f9e, 0x3b7c46],
+      sheds: [0xc9564b, 0x86a9bb, 0xe3c66a, 0xd8d2c4],
+      gates: 0.7,
+      binShare: 0.5,
+    },
   },
   winnipeg: {
     edges: { border: 26, box: 14, rail: 14, brick: 10, chain: 10, none: 12 },
@@ -170,6 +254,15 @@ export const YARD_STYLES = {
     paving: 0xb3a890,
     blooms: [0xf2b928, 0xa35ab0, 0xf2b928, 0xe5e0d4],
     greens: [0x6b8a3f, 0x8b9a4c, 0x4f7a3a, 0xa7a55c],
+    backs: {
+      fences: { board: 48, mesh: 44, cedar: 8 },
+      items: { veg: 28, shed: 26, play: 18, patio: 16, garden: 12 },
+      wood: [0x9a7853, 0x7b6d5d, 0xa98a62],
+      bins: [0x2b2e30, 0x2f5f9e, 0x2b2e30],
+      sheds: [0xb5a888, 0x8a5c44, 0x6e7a62, 0xd2c8b0],
+      gates: 0.55,
+      binShare: 0.7,
+    },
   },
   edmonton: {
     edges: { chain: 26, border: 22, box: 12, picket: 14, none: 14 },
@@ -185,6 +278,15 @@ export const YARD_STYLES = {
     paving: 0xaaa69c,
     blooms: [0xea86ae, 0xf7f2ee, 0xd8407c, 0xf0d25a],
     greens: [0x538238, 0x729a42, 0x3f6f37, 0x8ba64f],
+    backs: {
+      fences: { board: 58, mesh: 34, cedar: 8 },
+      items: { play: 24, veg: 26, shed: 22, patio: 16, garden: 12 },
+      wood: [0x9d7a54, 0x847565, 0xae8c66],
+      bins: [0x2b2e30, 0x3b7c46, 0x2f5f9e],
+      sheds: [0xc2b598, 0x7a5a46, 0x6a7870, 0x9c8a70],
+      gates: 0.65,
+      binShare: 0.65,
+    },
   },
   saskatoon: {
     edges: { chain: 18, picket: 16, rail: 14, border: 26, none: 14 },
@@ -200,6 +302,15 @@ export const YARD_STYLES = {
     paving: 0xb0a995,
     blooms: [0xe9762b, 0xf3cf45, 0xe9762b, 0xc94a3a],
     greens: [0x64893e, 0x83994a, 0x4a763a, 0x9ea65e],
+    backs: {
+      fences: { board: 50, mesh: 42, cedar: 8 },
+      items: { shed: 34, veg: 24, patio: 22, play: 12, garden: 8 },
+      wood: [0xa07c56, 0x8a7a66, 0xb08c62],
+      bins: [0x2b2e30, 0x2f5f9e, 0x3b7c46],
+      sheds: [0xd0c4a6, 0x8e6046, 0x76826a, 0xa89878],
+      gates: 0.6,
+      binShare: 0.7,
+    },
   },
 };
 
@@ -218,6 +329,15 @@ export const DEFAULT_YARDS = {
   paving: 0xaaa59b,
   blooms: [0xf1c232, 0xe06a94, 0xf3f0ea, 0x7d66c9],
   greens: GREENS,
+  backs: {
+    fences: { board: 60, mesh: 25, cedar: 15 },
+    items: { patio: 28, garden: 24, shed: 20, veg: 14, play: 14 },
+    wood: [0x8a6a4c, 0x8c867c],
+    bins: [0x2b2e30, 0x2f5f9e, 0x3b7c46],
+    sheds: [0x8a8f8c, 0xb2a690, 0x6a5040, 0x5d6b73],
+    gates: 0.6,
+    binShare: 0.6,
+  },
 };
 
 export const yardStyle = (id) => (Object.hasOwn(YARD_STYLES, id) ? YARD_STYLES[id] : DEFAULT_YARDS);

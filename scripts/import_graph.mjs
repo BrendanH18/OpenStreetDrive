@@ -59,6 +59,10 @@ export const HEADLESS_ROOTS = [
   "static/js/bench/drive-host.js",
   "static/js/bench/drive-pool.js",
   "static/js/bench/drive-worker.js",
+  // (nor may the lawn worker, render/lawn.js's, or the paint worker, render/paint-ahead.js's, and what it paints)
+  "static/js/render/lawn-worker.js",
+  "static/js/render/paint-worker.js",
+  "static/js/paint/",
   "static/js/lab/evaluation.js",
   "static/js/lab/challenges.js",
   "static/js/lab/challenges/",

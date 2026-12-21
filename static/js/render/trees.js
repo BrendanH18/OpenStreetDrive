@@ -8,6 +8,7 @@ import { sceneryFor } from "../map/scenery.js";
 import { PointGrid } from "./street-space.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
+import { facadeLit } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 import { leafTexture, coniferTexture, barkTexture, mulchTexture, LEAF_CUTOFF } from "./textures.js";
 import { MeshSwap, NearGround } from "./far-detail.js";
@@ -279,7 +280,10 @@ export function treeBases(spots) {
   if (b.empty) return null;
   const mesh = new THREE.Mesh(
     b.toGeometry(),
-    snowable(new THREE.MeshStandardMaterial({ map: mulchTexture(), vertexColors: true, roughness: 1 }), "grass"),
+    snowable(
+      new THREE.MeshStandardMaterial({ map: mulchTexture(), vertexColors: true, roughness: 1, alphaTest: 0.5 }),
+      "grass",
+    ),
   );
   mesh.name = "Tree bases";
   groundLayer(mesh, TREE_BASE_LAYER);
@@ -625,7 +629,7 @@ export function buildTrees(map) {
     }),
     0.02,
   );
-  const barkMat = new THREE.MeshStandardMaterial({ map: barkTexture(), color: 0xab9380, roughness: 0.95 });
+  const barkMat = facadeLit(new THREE.MeshStandardMaterial({ map: barkTexture(), color: 0xab9380, roughness: 0.95 }));
   barkMat.userData.surface = "bark"; // (rain darkens the trunks: weather.js)
 
   if (multiDrawAvailable()) {

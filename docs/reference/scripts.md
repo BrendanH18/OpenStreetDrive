@@ -73,6 +73,7 @@ fails the Lint job when it is out of date.
 | `scripts/driver_report.mjs` | Read a comparison saved by check_driver.mjs --out again, without a server or a drive: the standing against Rules, the cautious starter and the published drivers, a Markdown table, and what moved since an earlier… |
 | `scripts/driver_scaffold.mjs` | Writes a starter agent module for a new driver (the --scaffold option of scripts/check_driver.mjs). |
 | `scripts/driver_submission.mjs` | Packs, verifies and publishes an outside driver's submission: a recording with its report. |
+| `scripts/facade_layout.mjs` | The windows of a wall's ground storey as the facade shader lays them (render/buildings.js FACADE_ROOMS: facadeWallU, facadeCut), worked out here from what the wall carries: its distances along its run to the run's… |
 | `scripts/fetch_map.py` | Build a prepared street map and its layers from OpenStreetMap data. |
 | `scripts/frame_spikes.py` | Rank the causes of frame spikes from per-frame work counters (static/js/render/frame-work.js). |
 | `scripts/graphics_drive.py` | Record the playable Kitsilano references from chase and hood cameras at matching sim times. |

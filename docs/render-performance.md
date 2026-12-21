@@ -96,6 +96,15 @@ the cost of the index arrays. With [all the street details](validation/graphics-
 Ottawa’s building buffers after batching fell from 213.9 MiB to 163.1 MiB, including 315
 extra houses along the streets beyond the mapped buildings.
 
+The [house detail](validation/house-detail-2026-12-21/README.md) draws window reveals, siding courses,
+corner boards and front doors in the facade shader, so they add no draws. The distances to the wall's
+corners on each facade vertex, a house wall's door, and the gutters, downspouts, rake boards and ridge caps
+took Ottawa's batched building buffers from 111.9 MiB to 113.3 MiB (+1.2%); a door drawn on its wall drops
+its box. Low leaves the gutters, downspouts, rake boards and ridge caps out of the far chunks, and compiles
+the facade without its traced relief (`FACADE_TRACE`, set from the preset before the start compiles). The
+plane of each house wall's run (a third number in `aWall`, so a window across a point where the outline
+runs straight on keeps one room) takes Ottawa to 113.95 MiB (+1.8% over main).
+
 ## Parked wheels and sky refreshes
 
 The following WebKit figures describe the earlier 360 m layout and its wheel-only switch.
@@ -578,6 +587,144 @@ To make new scenery lighter on Low, give its `BatchLOD` a `kind` and its parts a
 through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made only of thin pieces would vanish whole, so pass
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
+
+## Natural lawns (2026-12-21)
+
+The ground, traffic islands and park lawns now share one [world-space grass](reference/graphics.md#lawns-and-sidewalks)
+instead of a picture repeated every 14 m. It adds no draw call and no triangle on any preset: the 24 recorded views draw
+what they drew, on High and Low, in every weather and at night. Kitsilano's first frame draws 276 calls on High and 260
+on Low as it did (397 and 284 in rain), and its estimated GPU memory rises 1.5 to 1.6 MiB (1.0 to 1.1 MiB measured
+before the field followed the streets past the map, plus the 0.5 MiB that added). The
+[results](validation/natural-lawns-2026-12-21/README.md) have the pictures and the tables.
+
+- **Low reads what it read.** A pixel of lawn reads three textures on Low, as the old ground did: the map's lawn field,
+  the shared noise and the blades. High and Ultra add a second blade sample, a larger noise and the blades' tilt, behind
+  the `LAWN_DETAIL` define, which `SceneView.setQuality` sets before the startup precompile.
+- **One field per map.** The field (2.5 MiB with its mip chain, at most 700 × 700 texels) and the blades (1.3 MiB) are
+  the new memory. The field covers the map and follows its streets out to 150 m past its extent, fading out over its
+  last 30 m. The old grass picture goes where no park garden bed uses it. Each map holds 2.5 MiB more on either preset,
+  3.8 MiB on the four whose garden beds keep the old grass.
+- **The estimate counted a copy.** The old ground's copy of the grass picture shared its upload but was counted as a
+  second texture. The noise was never counted, because the streets bind it inside their shaders, and the lawns list it.
+  So the estimate rises about 1.5 MiB, or 2.8 to 2.9 MiB on the four garden-bed maps, less than the card holds.
+- **The bake runs in a worker.** While the roads are built, the page only turns the curbs, walks, walls and lots into
+  typed arrays (under 4 ms in Node). A worker (`render/lawn-worker.js`) draws the field from them in 50 to 110 ms while
+  the rest of the street is built, and the street doesn't wait for it. Against the integration tree, building the
+  scenery took 0.13 s less on Kitsilano and 0.22 s less on Ottawa, and the street was ready 0.07 and 0.14 s sooner
+  (paired medians of 14 turns). The worker answered over a second before the street was ready in all 28 visits.
+  A field that comes after the street is on screen fades in over a second. If the worker can't start or fails while
+  the street is being built, the page bakes the field in 4 ms slices before the first frame; if it fails later, or
+  sends nothing for 5 s once the street is on screen, the page bakes it between frames.
+
+Keep new lawn detail inside `#ifdef LAWN_DETAIL`, so Low keeps its three reads. `scripts/test_lawn.mjs` counts them.
+
+## Residential streets at night (2026-12-21)
+
+Street lamps light the house fronts, porch lamps light their porches and lit rooms spill a little light
+below their windows. By day a frame draws exactly what it did. A night frame adds two draws on High and
+one on Low. The [results](validation/night-streets-2026-12-21/README.md) have the 12 maps, the weathers
+and the pictures.
+
+- **No new lights by day.** The porch light and the window spill are two meshes that are hidden while
+  `lighting.night` is zero (`showsAtNight` in [`atmosphere.js`](../static/js/render/atmosphere.js)). By day
+  the 24 recorded views are the same picture, byte for byte, with the same draws and triangles.
+- **The house fronts reuse the street lamps.** Walls, porches, hedges, fences and trunks take the
+  [analytic street lamps](reference/graphics.md#night-lighting-and-weather) the ground already takes, but
+  only the nearest 8 on High (10 on Ultra, 4 on Low) instead of 16, so the wall shader's loop is shorter
+  than the road's. These materials add no draw.
+- **Low leaves out the window spill.** It keeps the porch lamps, which are a few hundred quads, and its
+  night frame adds one draw and up to 5% of its triangles.
+- **Only street-facing walls spill.** A wall within 40 m of a road whose outside faces it gets a strip,
+  so fewer than half of Kitsilano's walls get one.
+- **Built in slices after the first frame.** The porch quads and the wall strips are built by a generator
+  that yields every 64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
+  `main.js` runs it in 4 ms slices once the first frame is on screen, after the back yards, rather than in
+  the scenery phase, where it cost 30 to 120 ms; `window.__jev.advance` finishes it first, as it does the
+  back yards, so a headless picture at night has the lights.
+- **Three more programs.** The start compiles them with the rest: a porch quad and a wall strip in the
+  porch light's and the window spill's own materials are among the samples it compiles for later
+  (`homeLightSamples`, in `laterGroup`), and the first two night frames link nothing new.
+
+The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
+checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
+carries its wall's facade (its run's corners and plane, door, style: 36 bytes a wall) and lights the windows
+that wall draws. The spill takes the walls the buildings were drawn from (`userData.facadeWalls`, let go once
+it is laid) rather than working them out again, and one road lookup from each building's middle skips the
+buildings out of reach of a street.
+
+## Back yards after the first frame (2026-12-21)
+
+The [side and back yards](reference/graphics.md#yards-and-parking-lots) add a third more pieces to the yards, and the
+street still opens sooner than it did without them. The [results](validation/back-yards-2026-12-21/README.md) have the
+timings, the costs and the pictures.
+
+- **The side and back yards wait for the first frame.** `yardSteps` plans and draws the front yards while the street
+  loads. The steps in its `userData.later` plan the rest (`laterSteps` in `yard-plan.js`) and add them in 4 ms slices
+  once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
+  no draw call. Their ground is one more batch.
+- **No step of theirs is long.** The last look over the back fences yields every 512 pieces (`SWEEP_STEP`), the ground
+  of a wide square without multi-draw every 4,096 quads (`GROUND_STEP`), and choosing the street each house faces
+  after every side. In Node on Boat the longest step of any map is under 3 ms, where it was up to 15 ms.
+- **The planner is let go when they finish.** Its grids and the front yards' plan stayed in memory for the whole
+  drive, 51 to 104 MiB of JavaScript memory on the maps measured. The steps now drop them, even though `main.js`
+  still holds the steps for `__jev.advance`.
+- **The yards' pictures are painted while the map downloads.** `atlasSteps` needs no map, so `main.js` starts it beside
+  the map request and hands the pixels to `yardSteps`. The paint worker now paints them, and their mip chain
+  ([pictures painted ahead](#pictures-painted-ahead-2026-12-21)).
+- **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
+- **The roads are built after the yards**, so `roadSteps` can drop the curb at each lot's entrance (`entrances`).
+- **The planner looks less.** The squares a driver looks across have a grid of their own, one cell to a 2 m square,
+  and a parking lot's ground is tried at every fourth cell before every cell. The plans of all 12 maps are the same.
+
+A builder that needs the yards' plan, as the curb cuts do, comes after `yardSteps`. Anything the side and back yards
+place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with, and the yard
+plan checks on a kind outside it on any of the 12 maps. `scripts/test_back_yard_slices.mjs` fails a step over 8 ms,
+or a planner a forced collection does not free, on Kitsilano and Ottawa with and without multi-draw.
+
+## Pictures painted ahead (2026-12-21)
+
+The graphics overhaul painted new pictures on the page's thread while the street was built (the lawn's blades, the
+walls' fine finish, the yards' atlas), and the street opened later than on `main`. A worker now paints every startup
+picture that needs no map and no canvas while the map downloads and the graphics are set up, and the street opens no
+later than on `main`. The [summary page](validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) has the
+timings.
+
+- **21 pictures move off the page's thread.** `render/paint-worker.js` paints them in the order the street makes them:
+  the walls' finish, the shingles, flat roofs and their surface maps, hedges, sidewalk concrete, the yards' atlas with
+  its mip chain, curbs, asphalt and their surface maps, crack sealing, mulch, the conifers' needles with their mip
+  chain, bark, the garden grass, the water's ripples and the lawn's blades (`PAINTERS` in `paint/pictures.js`). The
+  recipes moved unchanged from `textures.js` and `yard-kit.js` into `static/js/paint/`, which the textures and the
+  worker share.
+- **The same bytes.** Under Node, the 50 textures, pictures and mip chains a one-off check made hash the same as before
+  the move. The 24 recorded views are the same to the byte on High and on Low, with the same draws, triangles and
+  estimated memory.
+- **A texture takes what has come.** `painted("name", recipe)` gives the worker's pixels if they have come and paints
+  them on the page otherwise, so the first frame is the same either way. The lawn's blades are made in the scene's
+  constructor, before the worker can answer: `paintedLater` fills them in as they come, and `paintsDone` waits for them
+  (2 s at most) before the scenery phase ends. The yards wait for their atlas the same way (`paintedSoon`). With no
+  worker, with one that fails, and in Node, every texture paints its own.
+- **The worker starts without a message.** A message to a worker that is still loading waits for the page's thread
+  to pass it on, and that thread sets up the graphics in one task of about 1.4 s. When the page sent the worker its
+  list, the worker had loaded by 0.6 s but began to paint at 1.9 s, after the scenery had started. Now it paints as
+  soon as it loads, and all 21 pictures reach the page within 10 ms of the scenery starting.
+- **What it saves.** Against the overhaul before it (`08bba9a2`), the page's thread spends 0.36 s less CPU building
+  Kitsilano's scenery and 0.33 s less on Ottawa, 66 ms less setting up the graphics and 32 ms less waiting for the
+  drive's status (paired medians of 20 turns). Against `main` it spends 0.17 s less on the scenery of both maps.
+- **What it costs.** The worker takes the joined script the browser has kept and compiles it in about 0.1 s, then paints
+  for about 0.6 s on its own thread. With SwiftShader, which draws on the same CPU, the graphics setup took 0.09 to
+  0.21 s longer than on `08bba9a2`, about as long as on `main`; on a GPU it should not, but that was not measured.
+  A picture a map doesn't use (the water's ripples where there is no water) is painted and let go.
+
+**Agent rules.**
+
+- Give the worker a picture only if it needs no map, no canvas and no document. Put its recipe in `static/js/paint/`,
+  which may not reach Three.js (`scripts/import_graph.mjs` holds it to the headless layer) and draws no random number.
+- List it in `PAINTERS` where the street first makes it, and have its texture ask for it with a literal name,
+  `painted("name", recipe)`, `paintedLater` or `paintedSoon`. `scripts/test_paint_ahead.mjs` fails on a painter no one
+  asks for, a name with no painter, a picture that differs from the page's or draws a random number, and the
+  fallbacks.
+- Don't send the worker anything during startup: the message would wait for the graphics setup.
+- A texture the page makes before the scenery (in the scene's constructor) must take its pixels with `paintedLater`.
 
 ## Bicycles, road furniture and pass culling (2026-11-29)
 

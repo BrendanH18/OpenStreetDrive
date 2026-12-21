@@ -366,7 +366,12 @@ assert.ok(counts.lobbies > 10, `lit lobbies: ${counts.lobbies}`);
     y: 1.5,
     ux: 1,
     uy: 0,
+    entrance: { wall, at: 2.5 },
   });
+  // a house wall lays its bays from its corners (buildings.js bayOrigin), and the pair takes one of them
+  const laid = pairedEntrance(solid(), [{ ...wall, origin: 0.4 }], clear, 42, 3, path);
+  assert.equal(laid.entrance.at, 4.9);
+  assert.ok(Math.abs(laid.y - 3.9) < 1e-9);
   const blockedEnd = new B.FootprintIndex([
     [
       [0.08, 2.7],
@@ -708,7 +713,7 @@ const beaconShader = patched(beacon.material).fragmentShader;
 assert.match(beaconShader, /beaconTime/, "the lamps flash");
 assert.match(beaconShader, /beaconNight/, "only after dark");
 // shader patches on walls and roofs
-const wallMesh = buildings.children.find((m) => m.material.customProgramCacheKey() === "facade-atlas-v2-block");
+const wallMesh = buildings.children.find((m) => m.material.customProgramCacheKey() === "facade-atlas-v3-block");
 const wall = patched(wallMesh.material).fragmentShader;
 for (const added of ["sillDirt", "splashBack", "wallWet", "uWet", "bulb < 0.55", "bedtime", "uLate", "uClosed"])
   assert.ok(wall.includes(added), `facade shader has ${added}`);

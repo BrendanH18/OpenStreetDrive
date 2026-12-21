@@ -40,7 +40,7 @@ const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { buildSurroundings, outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { inWater, waterBodies, waterFinder } = await import("../static/js/render/water.js");
 const { KIT_KINDS, YardKit, shaderEdits, yardMaterialSteps } = await import("../static/js/render/yard-kit.js");
-const { PIECES, YARD_TOP_M, yardPlanSteps } = await import("../static/js/render/yard-plan.js");
+const { BACK_KINDS, BACK_TOP_M, PIECES, YARD_TOP_M, yardPlanSteps } = await import("../static/js/render/yard-plan.js");
 const { YARD_STYLES, yardStyle } = await import("../static/js/render/yard-styles.js");
 const { LotCars, YARD_GROUND, walksOf, yardGroundMaterial, yardSteps } = await import("../static/js/render/yards.js");
 const { LAYER } = await import("../static/js/render/scene.js");
@@ -52,7 +52,8 @@ for (const id of Object.keys(YARD_STYLES)) {
   const kit = new YardKit(yardStyle(id));
   for (const kind of KIT_KINDS) {
     const { hl, hw, top } = PIECES[kind];
-    assert.ok(top <= YARD_TOP_M, kind);
+    // (only what stands behind the houses is taller than a metre: yard_plan_check.mjs)
+    assert.ok(top <= (BACK_KINDS.has(kind) ? BACK_TOP_M : YARD_TOP_M), kind);
     for (let v = 0; v < (kind === "post" ? 5 : 12); v++) {
       const levels = kit.levels(kind, v);
       const triangles = levels.map((g) => (g ? g.index.count / 3 : 0));
@@ -114,7 +115,77 @@ const plan = planOf(map, id, buildings);
 checkGround(id, plan.ground);
 checkWater(id, waterBodies(map), 1500);
 assert.ok(plan.ground.filter(({ surface }) => surface === "asphalt").length > 50, "lots are paved");
-const build = () => atOnce(yardSteps(map, { id, buildings }));
+// --- a lot's entrance: the curb drops to a letdown, with an apron across the grass, and nothing else moves ---
+{
+  const { roadSteps } = await import("../static/js/render/roads.js");
+  const { streetOpenings } = await import("../static/js/render/street-space.js");
+  const { analyzeStreets } = await import("../static/js/map/scenery.js");
+  const { pointAt, headingAt } = await import("../static/js/map/mapdata.js");
+  const pack = JSON.stringify(map.pack);
+  const openings = () => JSON.stringify([...streetOpenings(map, analyzeStreets(map).streets)]);
+  const shared = openings();
+  const plain = atOnce(roadSteps(map)).group.children,
+    cut = atOnce(roadSteps(map, { entrances: plan.entrances })).group.children;
+  assert.ok(JSON.stringify(map.pack) === pack && openings() === shared, "the map and the street furniture's gaps stay");
+  // (the kerb faces and the walks change, and only they)
+  const face = (mesh) => mesh.material?.userData.surface === "curb" && mesh.renderOrder === 0;
+  const walk = (mesh) => mesh.renderOrder === LAYER.sidewalk;
+  assert.equal(cut.length, plain.length, "the same meshes");
+  const same = (a, b) => {
+    const p = a.geometry?.getAttribute("position")?.array,
+      q = b.geometry?.getAttribute("position")?.array;
+    return p === q || (p?.length === q?.length && p.every((v, i) => v === q[i]));
+  };
+  const moved = plain.filter((mesh, i) => !face(mesh) && !walk(mesh) && !same(mesh, cut[i])).length;
+  assert.equal(moved, 0, "the asphalt, stop lines, markings and plates are as they were");
+  const size = (meshes, which) =>
+    meshes.filter(which).reduce((n, mesh) => n + mesh.geometry.getAttribute("position").count, 0);
+  assert.ok(size(cut, walk) > size(plain, walk), "an apron across the grass at each");
+  const faces = (meshes) => {
+    const near = new Map();
+    for (const mesh of meshes.filter(face)) {
+      const p = mesh.geometry.getAttribute("position"),
+        n = mesh.geometry.getAttribute("normal");
+      for (let i = 0; i < p.count; i += 6)
+        if (Math.abs(n.getY(i)) < 0.5) {
+          const key = `${Math.floor(p.getX(i) / 10)},${Math.floor(-p.getZ(i) / 10)}`;
+          if (!near.has(key)) near.set(key, []);
+          near.get(key).push([p.getX(i), -p.getZ(i)]);
+        }
+    }
+    return (x, y, r) => {
+      for (let i = -1; i <= 1; i++)
+        for (let j = -1; j <= 1; j++)
+          for (const [fx, fy] of near.get(`${Math.floor(x / 10) + i},${Math.floor(y / 10) + j}`) ?? [])
+            if (Math.hypot(fx - x, fy - y) < r) return true;
+      return false;
+    };
+  };
+  const [before, after] = [faces(plain), faces(cut)];
+  let cuts = 0,
+    raised = 0,
+    lowered = 0;
+  for (const [edgeId, bySide] of plan.entrances)
+    for (const sign of [-1, 1])
+      for (const { s, half } of bySide[sign]) {
+        const e = map.edges.get(edgeId);
+        const p = pointAt(e.pts, e.cum, s),
+          h = headingAt(e.pts, e.cum, s);
+        const lat = sign > 0 ? e.asphalt[1] + 0.3 : e.asphalt[0] - 0.3;
+        const [x, y] = [p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat];
+        cuts++;
+        if (before(x, y, half - 1.2)) raised++;
+        if (!after(x, y, half - 1.2)) lowered++;
+      }
+  assert.ok(cuts > 20 && raised === cuts && lowered === cuts, `${lowered} of ${cuts} lot entrances lowered`);
+}
+
+// (with the side and back yards, which a drive adds once its street is ready)
+const build = (later = true) => {
+  const root = atOnce(yardSteps(map, { id, buildings }));
+  if (later) atOnce(root.userData.later());
+  return root;
+};
 const set = (quality, ...scenery) => scenery.forEach((one) => one.setFarDetail(farDetail(quality)));
 const REACH = { high: 210, low: (FAR_DETAIL.low.yard[0] + FAR_DETAIL.low.yard[1]) / 2 };
 const named = (root, name) => root.children.filter((child) => child.name === name);
@@ -125,7 +196,15 @@ const yards = build();
 const [pieces] = named(yards, "Yards");
 const [ground] = named(yards, "Yard ground");
 const [lod] = named(yards, "Yard detail");
-assert.deepEqual([named(yards, "Yards").length, named(yards, "Yard ground").length], [1, 1], "two draws");
+assert.deepEqual(
+  ["Yards", "Yard ground", "Back yard ground"].map((name) => named(yards, name).length),
+  [1, 1, 1],
+  "three draws",
+);
+const [behind] = named(yards, "Back yard ground");
+const [backGround] = named(behind, "Yard ground");
+const [backTiles] = named(behind, "Yard ground detail");
+assert.equal(backGround.material, ground.material, "the same ground");
 assert.equal(ground.renderOrder, YARD_GROUND);
 assert.ok(YARD_GROUND < LAYER.sidewalk && YARD_GROUND > LAYER.water, "over the lawns, under the sidewalks");
 const skipped = 1 << MIRROR_SKIP_LAYER;
@@ -329,26 +408,31 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
   const key = (x, y) => Math.floor(x / SIZE) * 65536 + Math.floor(y / SIZE);
   const faces = new Map(); // the triangles of ground by the 4 m squares they touch
   const corners = []; // each chunk's
-  for (let i = 0; i < ground.instanceCount; i++) {
-    ground.getMatrixAt(i, matrix);
-    const { indexStart, indexCount } = ground.getGeometryRangeAt(ground.getGeometryIdAt(i));
-    const at = [];
-    for (let k = indexStart; k < indexStart + indexCount; k++) {
-      p.fromBufferAttribute(ground.geometry.getAttribute("position"), ground.geometry.index.getX(k));
-      p.applyMatrix4(matrix);
-      at.push([p.x, -p.z]);
+  // (the front yards' batch and the side and back yards': a chunk is batch * CHUNKS + its number)
+  const batches = [ground, backGround];
+  const CHUNKS = 1 << 20;
+  for (const [b, batch] of batches.entries())
+    for (let n = 0; n < batch.instanceCount; n++) {
+      const i = b * CHUNKS + n;
+      batch.getMatrixAt(n, matrix);
+      const { indexStart, indexCount } = batch.getGeometryRangeAt(batch.getGeometryIdAt(n));
+      const at = [];
+      for (let k = indexStart; k < indexStart + indexCount; k++) {
+        p.fromBufferAttribute(batch.geometry.getAttribute("position"), batch.geometry.index.getX(k));
+        p.applyMatrix4(matrix);
+        at.push([p.x, -p.z]);
+      }
+      corners[i] = at;
+      for (let k = 0; k < at.length; k += 3) {
+        const face = at.slice(k, k + 3);
+        const [xs, ys] = [face.map(([x]) => x), face.map(([, y]) => y)];
+        for (let x = Math.min(...xs); x < Math.max(...xs) + SIZE; x += SIZE)
+          for (let y = Math.min(...ys); y < Math.max(...ys) + SIZE; y += SIZE) {
+            if (!faces.has(key(x, y))) faces.set(key(x, y), []);
+            faces.get(key(x, y)).push({ face, i });
+          }
+      }
     }
-    corners.push(at);
-    for (let k = 0; k < at.length; k += 3) {
-      const face = at.slice(k, k + 3);
-      const [xs, ys] = [face.map(([x]) => x), face.map(([, y]) => y)];
-      for (let x = Math.min(...xs); x < Math.max(...xs) + SIZE; x += SIZE)
-        for (let y = Math.min(...ys); y < Math.max(...ys) + SIZE; y += SIZE) {
-          if (!faces.has(key(x, y))) faces.set(key(x, y), []);
-          faces.get(key(x, y)).push({ face, i });
-        }
-    }
-  }
   const under = (x, y) => {
     const found = new Set();
     for (const { face, i } of faces.get(key(x, y)) ?? []) {
@@ -361,34 +445,38 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
     return [...found];
   };
   const groups = lod.objects.map(({ list }) => [...new Set(list.flatMap(({ x, y }) => under(x, y)))]);
+  assert.ok(
+    groups.flat().some((i) => i >= CHUNKS),
+    "the back yards' things stand on their own ground",
+  );
   const paved = lotCars.lots.map(({ x, z }) => records.find((lot) => lot.x === x && lot.y === -z));
   const stalls = paved.map((lot) => [...new Set(lot.cars.flatMap(({ x, y }) => under(x, y)))]);
   assert.ok(stalls.every((found) => found.length) && groups.flat().length > 1000, "there is ground under them");
   const spots = [...map.edges.values()].map(({ pts }) => pts[Math.floor(pts.length / 2)]);
   const every = Math.ceil(spots.length / 60);
   for (const setting of ["low", "high"]) {
-    set(setting, lod, lotCars, tiles);
+    set(setting, lod, lotCars, tiles, backTiles);
     for (const lens of [0.6, 1, 1.6]) {
       const bare = { lots: 0, groups: 0, near: 0 };
       for (let k = 0; k < spots.length; k += every) {
         const [x, y] = spots[k];
-        for (const one of [lod, lotCars, tiles]) one.update(camera(x, 2, -y), false, lens);
-        const gone = (i) => !ground.getVisibleAt(i);
+        for (const one of [lod, lotCars, tiles, backTiles]) one.update(camera(x, 2, -y), false, lens);
+        const gone = (i) => !batches[Math.floor(i / CHUNKS)].getVisibleAt(i % CHUNKS);
         bare.lots += stalls.filter((found, i) => lotCars.lots[i].shown && found.some(gone)).length;
         bare.groups += groups.filter((found, i) => lod.objects[i].level < 3 && found.some(gone)).length;
-        bare.near += corners.filter(
-          (at, i) => gone(i) && at.some(([a, b]) => Math.hypot(a - x, b - y) < KEEP_M),
-        ).length;
+        corners.forEach((at, i) => {
+          if (gone(i) && at.some(([a, b]) => Math.hypot(a - x, b - y) < KEEP_M)) bare.near++;
+        });
       }
       assert.deepEqual(bare, { lots: 0, groups: 0, near: 0 }, `${setting}, lens ${lens}: ${JSON.stringify(bare)}`);
     }
   }
-  set("high", lod, lotCars, tiles);
+  set("high", lod, lotCars, tiles, backTiles);
 }
 
 // --- without multi-draw ---
 setMultiDraw(false);
-const plain = build();
+const plain = build(false);
 assert.deepEqual(
   [plain.userData.cars.length, plain.userData.lots.length],
   [0, 0],
@@ -418,9 +506,12 @@ assert.ok(
   filled().some((mesh) => mesh.castShadow) && filled().some((mesh) => !mesh.castShadow),
   "shadows from the nearest",
 );
+// (towards the middle of the yards, wherever the plan's middle piece is)
+const xs = plan.pieces.map(({ x }) => x).sort((a, b) => a - b);
+const toward = Math.sign(xs[xs.length >> 1] - cx) || 1;
 for (let k = 1; k <= 40; k++) {
   const before = filled();
-  squares.update(camera(cx + k * 5, 2, -cy));
+  squares.update(camera(cx + toward * k * 5, 2, -cy));
   const added = filled().filter((mesh) => !before.includes(mesh));
   added.forEach(watch);
   assert.ok(added.length <= 1, "at most one square is merged in a frame while driving");
@@ -445,6 +536,39 @@ assert.ok(wide.children.filter((mesh) => mesh.visible).length > fewer, "more of 
 wide.update(camera(cx, 2, -cy));
 for (const one of [wide, squares]) one.update(camera(cx, 2, -cy), true);
 assert.equal(wide.children.filter((mesh) => mesh.visible).length, tiles, "a photo on Low has them all");
+// The side and back yards join the squares of pieces and of ground: one merged already is merged again, a
+// square a frame, and holds its old shapes until then.
+set("high", wide, squares);
+for (const one of [wide, squares]) one.update(camera(cx, 2, -cy));
+const [ownSquares, ownGround] = [squares.children.length, wide.children.length];
+const drawn = new Map(filled().map((mesh) => [mesh, mesh.geometry]));
+const groundVertices = (mesh) => mesh.geometry.getAttribute("position").count;
+const groundBefore = new Map(wide.children.map((mesh) => [mesh, groundVertices(mesh)]));
+atOnce(plain.userData.later());
+assert.equal(named(plain, "Back yard ground").length, 0, "no more draws of ground");
+assert.equal(plain.userData.counts.pieces, plan.pieces.length);
+assert.equal(
+  squares.cells.reduce((n, { list }) => n + list.length, 0),
+  plan.pieces.length,
+  "every piece is in a square",
+);
+assert.ok(squares.children.length < ownSquares * 1.1, `${ownSquares} squares, then ${squares.children.length}`);
+assert.ok(wide.children.length < ownGround * 1.2, `${ownGround} squares of ground, then ${wide.children.length}`);
+assert.ok(
+  [...groundBefore].some(([mesh, n]) => groundVertices(mesh) > n),
+  "the back yards' ground is in the squares there were",
+);
+const stale = [...drawn].filter(([mesh]) => squares.cells.find((cell) => cell.mesh === mesh).stale);
+assert.ok(stale.length > 0, "the squares near the car have new pieces");
+let remade = 0;
+for (let k = 0; k < stale.length; k++) {
+  squares.update(camera(cx, 2, -cy));
+  const now = [...drawn].filter(([mesh, geometry]) => mesh.geometry !== geometry).length;
+  assert.ok(now - remade <= 1, "one square a frame");
+  remade = now;
+}
+assert.equal(remade, stale.length, "each merged again");
+assert.ok(filled().length === drawn.size && stale.every(([mesh]) => mesh.visible), "none is left out while it waits");
 
 // --- the shader edits ---
 const warnings = [];

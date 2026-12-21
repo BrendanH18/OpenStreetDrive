@@ -50,8 +50,17 @@ are cut back to the curb for driving and drawing alike.
 windows on their ground storey only, and [gable ends](docs/validation/street-follow-ups-2026-12-14/gable-windows/README.md)
 no longer cut a window with the roof's slope.
 Since 19 December [yards, fences and parking lots](docs/validation/livelier-streets-2026-12-19/README.md) fill the blank
-ground beside the street in all 12 neighbourhoods. Next are the back and side lawns, curb cuts at lot entrances, and a
-shorter street build: planning the yards adds 0.8 to 0.9 s on a desktop-class sandbox, and more on a phone.
+ground beside the street in all 12 neighbourhoods. On 21 December [side and back yards](docs/validation/back-yards-2026-12-21/README.md)
+followed, with curb cuts at lot entrances, along with [natural lawns](docs/validation/natural-lawns-2026-12-21/README.md),
+[residential streets at night](docs/validation/night-streets-2026-12-21/README.md),
+[houses up close](docs/validation/house-detail-2026-12-21/README.md) and the
+[view from the driver's seat](docs/validation/driver-seat-2026-12-21/README.md).
+[Measured together](docs/validation/graphics-overhaul-2026-12-21/README.md), they add one draw by day and two or three
+at night, and 2 to 5 MiB of GPU memory, and the West 8th drive is the same. A street opens no later than before them:
+the back yards and home lights arrive just after the first frame, and the lawn field and most pictures are worked out in
+workers while the map downloads. Next are a shorter street build (the yards' plan is still its largest cost), Montréal's
+outside stairs and lot lines from the map. On real devices, a phone in rain and Safari's layers for the hood view's
+wipers are still to check.
 
 In the [12 December profiles](docs/validation/graphics-2026-12-12/README.md#frame-costs), High
 submitted 62% fewer triangles in rain and 75% fewer in snow. The
@@ -60,7 +69,7 @@ cars and trees across the map centre. Each camera can skip empty areas in the di
 scenery. Signals, sign hardware and street lamps share a shadow draw. Even with all
 three shadow maps empty, the first dry frame took 283 calls on Low and 299 on High
 with multi-draw. The first 40 metres retain the same detail. Since 19 December the distant city is batched
-too, and that frame takes 259 and 275 calls with the yards in it.
+too, and that frame takes 261 and 277 calls with the side and back yards in it.
 Low submitted as many triangles as High until 19 December. It now draws
 [plainer shapes past the first streets](docs/validation/low-detail-2026-12-19/README.md) and submits half as many at the dry
 Kitsilano start (1.23 million in the first frame), and 46–58% in the other cases measured there.

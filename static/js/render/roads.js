@@ -34,7 +34,6 @@ import {
   zoneSignTexture,
   curbSurface,
   curbTexture,
-  grassTexture,
   macroTexture,
   stopSignTexture,
   yieldSignTexture,
@@ -49,6 +48,8 @@ import {
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
+import { lawnPlanSteps, naturalLawn, setLawnField } from "./lawn.js";
+import { lawnRasterSteps } from "../map/lawn-field.js";
 import { buildStreetLights } from "./citylights.js";
 import { wetReflective } from "./reflection.js";
 import { SignalBatch, signalGlowMaterial, signalLensMaterial } from "./signal-lamps.js";
@@ -197,7 +198,11 @@ export const buildRoads = (map, options) => atOnce(roadSteps(map, options));
 
 // The same roads a few at a time (slices.js): a step is one street's surface or curbs, or the geometry of
 // one chunk's layer.
-export function* roadSteps(map, { stopText = "STOP" } = {}) {
+// `entrances`: where the yards' parking lots cross each side of a street's curb (yard-plan.js), by edge id and
+// side, which drops to a letdown there as at a driveway.
+// `lawnLater`: leave the lawns' field to the caller, which takes its plan as `lawnPlan` (lawn.js, lawnFieldLater)
+// and bakes it off the path to the first frame; otherwise the field is baked here and shown.
+export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater = false } = {}) {
   const group = new THREE.Group();
   const { streets, legs, nodeR } = analyzeStreets(map);
   const chunks = new Map();
@@ -224,6 +229,9 @@ export function* roadSteps(map, { stopText = "STOP" } = {}) {
   const fixed = fixedScenery(map);
   const coverClear = coverSpace(map);
   yield;
+  // (where every lawn lies against the curbs, walks and walls, for the grass shader: lawn.js)
+  const lawnPlan = yield* lawnPlanSteps(map, { streets, openings, entrances });
+  if (!lawnLater) setLawnField(yield* lawnRasterSteps(lawnPlan));
   const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
@@ -295,13 +303,14 @@ export function* roadSteps(map, { stopText = "STOP" } = {}) {
       if (right > from + 1) drain(cover, e, right, hi - 0.3);
       if (left < to - 1) drain(cover, e, left, lo + 0.3);
     }
-    // the curb drops flush to a ramp at a mid-block crosswalk, and to a letdown where a driveway
-    // crosses it, on that side only
+    // the curb drops flush to a ramp at a mid-block crosswalk, and to a letdown where a driveway or the
+    // entrance to a parking lot crosses it, on that side only
     for (const [lat, sign] of [
       [hi, 1],
       [lo, -1],
     ]) {
-      const cuts = openings.get(e.id)[sign];
+      const lots = entrances?.get(e.id)?.[sign];
+      const cuts = lots?.length ? [...openings.get(e.id)[sign], ...lots] : openings.get(e.id)[sign];
       for (const cut of cuts) curbLanding(walk, fixed, e, lat, sign, cut);
       if (to - from < 3) continue;
       let prev = null;
@@ -397,14 +406,7 @@ export function* roadSteps(map, { stopText = "STOP" } = {}) {
         ),
     ],
     islandCurb: [LAYER.islandCurb, curbMaterial],
-    island: [
-      LAYER.island,
-      () =>
-        snowable(
-          withMacroVariation(new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 0.95 }), 0.06, 0.3),
-          "grass",
-        ),
-    ],
+    island: [LAYER.island, () => naturalLawn(new THREE.MeshStandardMaterial({ roughness: 0.95 }))],
     white: [LAYER.marking, () => paintMaterial(0xe6e6df)],
     yellow: [LAYER.marking, () => paintMaterial(0xe0b52c)],
     cover: [
@@ -493,7 +495,7 @@ export function* roadSteps(map, { stopText = "STOP" } = {}) {
     caster.userData.geometryIds.clear();
     group.add(caster);
   }
-  return { group, signals, streets, nodeR, legs, streetLights };
+  return { group, signals, streets, nodeR, legs, streetLights, lawnPlan: lawnLater ? lawnPlan : null };
 }
 
 function curbMaterial(color = 0xb4b4b0) {
@@ -657,9 +659,10 @@ function roadWear(material) {
   return material;
 }
 
-// The sidewalk: concrete slabs a little different in tint one from the next, scattered dark
-// stains, puddles in the slab hollows when wet, and in snow a trodden line down the middle (aWalk)
-// where people walk.
+// The sidewalk: concrete slabs a little different in tone and tint one from the next, soil washed
+// onto the edges in stretches, a cleaner line down the middle where people walk, a hairline crack in
+// some slabs, scattered dark stains, puddles in the slab hollows when wet, and in snow a trodden line
+// down the middle (aWalk).
 function sidewalkMaterial() {
   const { normalMap, roughnessMap } = concreteSurface();
   const material = new THREE.MeshStandardMaterial({
@@ -701,17 +704,38 @@ function sidewalkMaterial() {
       .replace(
         "#include <map_fragment>",
         `#include <map_fragment>
-        // each 1.5 m slab poured on its own day
-        float slab = walkHash( vec2( floor( vMapUv.x ), floor( vMapUv.y * 0.25 ) ) + 0.5 );
+        // each 1.5 m slab poured on its own day, a shade warmer or cooler than the next
+        vec2 slabCell = vec2( floor( vMapUv.x ), floor( vMapUv.y * 0.25 ) );
+        float slab = walkHash( slabCell + 0.5 );
         diffuseColor.rgb *= 0.93 + 0.12 * slab;
         diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.02, 1.0, 0.95 ), step( 0.8, slab ) );
+        diffuseColor.rgb *= mix( vec3( 1.015, 1.0, 0.975 ), vec3( 0.985, 1.0, 1.02 ), walkHash( slabCell + 5.5 ) );
+        // (one sample of the broad noise: red the puddles, green the soil washed onto the walk, blue mottling)
+        vec3 walkN = texture2D( walkMacro, vWalkXZ * 0.11 ).rgb;
+        diffuseColor.rgb *= 0.975 + 0.05 * walkN.b;
+        // soil and grime along the edges, in stretches, and a cleaner line down the middle where people walk
+        float walkSide = min( vWalk, 1.0 - vWalk );
+        float walkWash = ( 1.0 - smoothstep( 0.0, 0.14, walkSide ) ) * smoothstep( 0.4, 0.7, walkN.g );
+        diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.86, 0.84, 0.8 ), walkWash );
+        float walkTread = ( vWalk - 0.5 ) / 0.22;
+        diffuseColor.rgb *= 1.0 + 0.035 * exp( - walkTread * walkTread );
+        // a hairline crack across some slabs, fading out before it could shimmer in the distance
+        {
+          vec2 slabAt = vec2( fract( vMapUv.x ), vWalk );
+          float crackOn = step( 0.84, walkHash( slabCell + 9.5 ) );
+          float crackX = 0.25 + 0.5 * walkHash( slabCell + 13.5 ) + ( slabAt.y - 0.5 ) * ( walkHash( slabCell + 17.5 ) - 0.5 ) * 0.8;
+          crackX += 0.012 * sin( slabAt.y * 37.0 + slab * 20.0 ) + 0.006 * sin( slabAt.y * 91.0 );
+          float crackW = fwidth( slabAt.x ) + 1e-5;
+          float crack = crackOn * ( 1.0 - smoothstep( 0.0, 0.004 + crackW, abs( slabAt.x - crackX ) ) ) * ( 1.0 - smoothstep( 0.004, 0.02, crackW ) );
+          diffuseColor.rgb *= 1.0 - 0.3 * crack;
+        }
         // gum and drip stains
         vec2 stainCell = floor( vWalkXZ / 0.9 );
         vec2 stainAt = fract( vWalkXZ / 0.9 ) - 0.5 - ( vec2( walkHash( stainCell + 3.0 ), walkHash( stainCell + 7.0 ) ) - 0.5 ) * 0.6;
         float stain = step( 0.86, walkHash( stainCell ) ) * ( 1.0 - smoothstep( 0.03, 0.09 + 0.08 * walkHash( stainCell + 11.0 ), length( stainAt ) ) );
         diffuseColor.rgb *= 1.0 - 0.35 * stain;
         // rain stands in the hollows of old slabs
-        float walkPuddle = walkWet * smoothstep( 0.62, 0.7, texture2D( walkMacro, vWalkXZ * 0.11 ).r * 0.7 + slab * 0.3 );
+        float walkPuddle = walkWet * smoothstep( 0.62, 0.7, walkN.r * 0.7 + slab * 0.3 );
         diffuseColor.rgb *= 1.0 - 0.25 * walkPuddle;`,
       )
       .replace(
@@ -720,7 +744,7 @@ function sidewalkMaterial() {
         roughnessFactor = mix( roughnessFactor, 0.05, walkPuddle );`,
       );
   };
-  material.customProgramCacheKey = () => "sidewalk-wear-v1";
+  material.customProgramCacheKey = () => "sidewalk-wear-v2";
   return wetReflective(snowable(withMacroVariation(material, 0.07, 0.15), "concrete"), 0.35);
 }
 

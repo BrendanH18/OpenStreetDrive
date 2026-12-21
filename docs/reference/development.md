@@ -336,6 +336,7 @@ real production pipeline.
 | `static/js/brain/` | Sensing, candidates, Jev questions, drivers (Rules, decision models, LLMs) and safety brake |
 | `static/js/ui/` | City explorer, drive reports, cockpit and driving audio |
 | `static/js/render/` | Three.js scene, scenery, lighting, signs, reflections and post-processing |
+| `static/js/paint/` | Pictures worked out from numbers alone (noise, road and roof surfaces, wall finish, lawn blades, grass, the yards' atlas), which the textures and the paint worker share |
 | `static/js/bench/` | Seeded suites, headless runs and metrics |
 | `static/js/demo/` | Static demo API adapter and its browser router |
 | `scripts/` | Map fetching, fixture generation, verification and headless tools |
@@ -370,7 +371,9 @@ modules cannot be joined.
   that way in the script, and the address is the one the page's import map gives it: the script's
   copy. The worker then takes the joined script from the browser's cache, and everything it imports
   comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
-  requested one by one. The [drive workers](benchmarks.md#drive-workers) start this way.
+  requested one by one. The [drive workers](benchmarks.md#drive-workers), the lawn worker
+  ([lawns](graphics.md#lawns-and-sidewalks)) and the paint worker
+  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) start this way.
 - **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
   for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's
   reply for the joined script therefore says `Vary: Accept-Encoding` alone. When it also varied by
