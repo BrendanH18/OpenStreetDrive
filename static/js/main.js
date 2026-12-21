@@ -128,7 +128,7 @@ import { setupChallenge } from "./lab/evaluation.js";
 import { buildBirds } from "./render/birds.js";
 import { buildFlags } from "./render/flags.js";
 import { buildChimneySmoke, tintChimneySmoke } from "./render/chimney-smoke.js";
-import { homeLightSteps } from "./render/home-lights.js";
+import { homeLightSamples, homeLightSteps } from "./render/home-lights.js";
 import { CITY_STYLES, buildCityIdentity } from "./render/city-identity.js";
 import { buildSnapshot, drivenMetricSnapshot } from "./brain/sensors.js";
 import { sampleCandidates, simulateAll } from "./brain/candidates.js";
@@ -332,7 +332,6 @@ export async function boot() {
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
   await pause();
-  view.scene.add(await inSlices(homeLightSteps(buildings, map))); // (porch lamps and lit windows, after dark)
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
   startup?.endPhase("scenery");
   let egoMesh = createCarMesh(parseInt(garage.paint, 16), "ego", garage.vehicle.id);
@@ -506,7 +505,7 @@ export async function boot() {
   // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
   // air are made on first use, so they are made here too. The frame sets both again before it draws.
   // Every precompile covers what the drive may show later too.
-  view.later = laterGroup([...actors.samples(), ...overlays.samples()]);
+  view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
   const precompileLit = (lightsOn) => {
     lightHeadlamps(egoMesh, lightsOn);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
@@ -2328,14 +2327,21 @@ export async function boot() {
   }
   // The side and back yards come once the street is ready, a few milliseconds at a time (yards.js).
   const backYards = yards.userData.later((object) => view.addScenery(object));
+  // Then the porch lamps and lit windows, which show only after dark (home-lights.js; their programs
+  // were compiled at the start: homeLightSamples).
+  const homeLights = (function* () {
+    view.scene.add(yield* homeLightSteps(buildings, map));
+  })();
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
-  // frames by hand through window.__jev.advance(seconds), which finishes the back yards first.
+  // frames by hand through window.__jev.advance(seconds), which finishes the back yards and the home
+  // lights first.
   let manual = false;
   const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
     try {
       atOnce(backYards);
+      atOnce(homeLights);
       lawnField.finish();
       if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
       for (let t = 0; t < seconds; t += 1 / fps) frame(last + 1000 / fps);
@@ -2348,5 +2354,7 @@ export async function boot() {
   // (after the first frame is up, between frames)
   shown()
     .then(() => inSlices(backYards, { sliceMs: 4 }))
-    .catch((error) => console.error("The back yards could not be drawn.", error));
+    .catch((error) => console.error("The back yards could not be drawn.", error))
+    .then(() => inSlices(homeLights, { sliceMs: 4 }))
+    .catch((error) => console.error("The home lights could not be drawn.", error));
 }

@@ -309,6 +309,16 @@ test("weather surfaces swap point lights for analytic lamps and beams, keeping t
   assert.match(carShader.fragmentShader, /#define EGO_SPOTLIGHTS/);
   assert.match(carShader.fragmentShader, /if \( i == nightEgoBeam \) continue/);
   assert.doesNotMatch(shader.fragmentShader, /#define EGO_SPOTLIGHTS/, "asphalt still takes the driver's grazing beam");
+  // a facade-lit wall, trunk, hedge or fence takes the driven car's beams from its real spot lights,
+  // which the night loop leaves on (it switches only the point lights off), and not again from the beam
+  // slot
+  const trunk = night.facadeLit(new THREE.MeshStandardMaterial());
+  assert.equal(trunk.defines.EGO_SPOTLIGHTS, "");
+  assert.equal(trunk.defines.NIGHT_FACADE, "");
+  const begin = withoutPointLights(THREE.ShaderChunk.lights_fragment_begin);
+  assert.ok(begin.includes("#if ( NUM_POINT_LIGHTS > 0 ) && defined( RE_Direct ) && 0"));
+  assert.ok(begin.includes("#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )\n"), "the spot lights stay on");
+  assert.ok(!/NUM_SPOT_LIGHTS > 0 \) && defined\( RE_Direct \) && 0/.test(begin));
   assert.notEqual(material.customProgramCacheKey(), paint.customProgramCacheKey());
 });
 

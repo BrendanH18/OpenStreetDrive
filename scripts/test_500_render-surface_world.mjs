@@ -103,7 +103,7 @@ assert.ok(sharedCorners > 0, "building faces share vertices");
 const facades = buildings.children.filter((m) => m.geometry.hasAttribute("aFacade"));
 assert.equal(facades.length > 0, true);
 // (aFacade: the style in its whole part and the building's trim and wear, B.facadeSeed, in its fraction;
-// aWall: each wall's distances to its corners)
+// aWall: each wall's distances to its run's corners, and on a house its run's plane)
 let cornered = 0;
 for (const mesh of facades) {
   const a = mesh.geometry.attributes.aFacade,
@@ -111,7 +111,7 @@ for (const mesh of facades) {
   assert.equal(a.count, mesh.geometry.attributes.position.count);
   assert.equal(a.itemSize, 1);
   assert.equal(w?.count, a.count, "every facade vertex carries its wall's corners");
-  assert.equal(w.itemSize, 2);
+  assert.equal(w.itemSize, mesh.geometry.hasAttribute("aDoor") ? 3 : 2, "a house wall carries its plane too");
   for (let i = 0; i < a.count; i++) {
     const v = a.getX(i),
       style = Math.floor(v);
@@ -188,11 +188,49 @@ for (const mesh of facades.slice(0, 1)) {
   assert.equal(uniforms.uTrim.value.length, 3 * B.TRIMS);
   assert.equal(uniforms.nightLamps, nightLights.nightLamps);
   assert.equal(uniforms.nightEgoBeam, nightLights.nightEgoBeam);
-  assert.match(fragmentShader, /#define EGO_SPOTLIGHTS/);
+  // (the driven car's real spot lights light the walls: its analytic beam is skipped, night-lights.js
+  // facadeLit)
+  assert.equal(mesh.material.defines.EGO_SPOTLIGHTS, "");
   assert.match(fragmentShader, /if \( i == nightEgoBeam \) continue/);
   assert.equal(uniforms.uNight, lighting.night);
   assert.equal(uniforms.uTime, lighting.time);
   assert.equal(mesh.material.normalMap?.isDataTexture, true, "facades carry a normal map");
+}
+// High and Ultra trace the facades' relief up close; Low draws them as their textures paint them, with a
+// smaller program (textures.js setFacadeRelief, set from the preset before the precompile, as the lawn's
+// detail is)
+{
+  const { setFacadeRelief } = await import("../static/js/render/textures.js");
+  const material = facades[0].material;
+  assert.ok("FACADE_TRACE" in material.defines, "High is the default");
+  assert.match(
+    patched(material).fragmentShader,
+    /#ifdef FACADE_TRACE[\s\S]*?#else\s*const float near = 0\.0;\s*#endif/,
+    "without it nothing is traced",
+  );
+  const version = material.version;
+  setFacadeRelief("low");
+  assert.ok(!("FACADE_TRACE" in material.defines) && material.version > version, "Low drops it and recompiles");
+  assert.equal(material.defines.EGO_SPOTLIGHTS, "", "and keeps the rest");
+  setFacadeRelief("ultra");
+  assert.ok(
+    facades.every((m) => "FACADE_TRACE" in m.material.defines),
+    "Ultra takes it back",
+  );
+  setFacadeRelief("high");
+  // (a define is a macro: one named as anything the shader declares would blank that name, and the
+  // program would not compile; the night facade's defines included. Comments go before macros do.)
+  for (const mesh of facades) {
+    const { vertexShader, fragmentShader } = patched(mesh.material);
+    const code = `${vertexShader}\n${fragmentShader}`
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/\/\/.*$/gm, "")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    for (const name of Object.keys(mesh.material.defines))
+      assert.ok(!new RegExp(`\\b${name}\\b`).test(code), `the define ${name} names nothing in the shader`);
+  }
 }
 // roofs carry their surface maps
 const roofMats = buildings.children.map((m) => m.material).filter((m) => m.userData.surface === "roof" && m.map);

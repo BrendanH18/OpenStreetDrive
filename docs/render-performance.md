@@ -100,7 +100,10 @@ The [house detail](validation/house-detail-2026-12-21/README.md) draws window re
 corner boards and front doors in the facade shader, so they add no draws. The distances to the wall's
 corners on each facade vertex, a house wall's door, and the gutters, downspouts, rake boards and ridge caps
 took Ottawa's batched building buffers from 111.9 MiB to 113.3 MiB (+1.2%); a door drawn on its wall drops
-its box. Low leaves the gutters, downspouts, rake boards and ridge caps out of the far chunks.
+its box. Low leaves the gutters, downspouts, rake boards and ridge caps out of the far chunks, and compiles
+the facade without its traced relief (`FACADE_TRACE`, set from the preset before the start compiles). The
+plane of each house wall's run (a third number in `aWall`, so a window across a point where the outline
+runs straight on keeps one room) takes Ottawa to 113.95 MiB (+1.8% over main).
 
 ## Parked wheels and sky refreshes
 
@@ -631,14 +634,21 @@ and the pictures.
   night frame adds one draw and up to 5% of its triangles.
 - **Only street-facing walls spill.** A wall within 40 m of a road whose outside faces it gets a strip,
   so fewer than half of Kitsilano's walls get one.
-- **Built in slices.** The porch quads and the wall strips are built by a generator that yields every
-  64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
-- **Three more programs.** The start compiles them with the rest, the porch light and the window
-  spill among them, and the first two night frames link nothing new.
+- **Built in slices after the first frame.** The porch quads and the wall strips are built by a generator
+  that yields every 64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
+  `main.js` runs it in 4 ms slices once the first frame is on screen, after the back yards, rather than in
+  the scenery phase, where it cost 30 to 120 ms; `window.__jev.advance` finishes it first, as it does the
+  back yards, so a headless picture at night has the lights.
+- **Three more programs.** The start compiles them with the rest: a porch quad and a wall strip in the
+  porch light's and the window spill's own materials are among the samples it compiles for later
+  (`homeLightSamples`, in `laterGroup`), and the first two night frames link nothing new.
 
 The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
 checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
-carries its wall's facade (corners, door, style: 32 bytes a wall) and lights the windows that wall draws.
+carries its wall's facade (its run's corners and plane, door, style: 36 bytes a wall) and lights the windows
+that wall draws. The spill takes the walls the buildings were drawn from (`userData.facadeWalls`, let go once
+it is laid) rather than working them out again, and one road lookup from each building's middle skips the
+buildings out of reach of a street.
 
 ## Back yards after the first frame (2026-12-21)
 

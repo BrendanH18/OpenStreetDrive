@@ -7,7 +7,7 @@
 // coplanar triangle interpolation cannot make the AO's reconstructed ground normals shimmer.
 
 import * as THREE from "three";
-import { setMaxAnisotropy } from "./textures.js";
+import { setFacadeRelief, setMaxAnisotropy } from "./textures.js";
 import { naturalLawn, setLawnDetail } from "./lawn.js";
 import { PostFX, QUALITY } from "./post.js";
 import { atmosphereFor, lighting, updateNightMaterials } from "./atmosphere.js";
@@ -647,6 +647,7 @@ export class SceneView {
     setNightQuality(this.quality); // (how many street lamps light the facades)
     const q = QUALITY[this.quality];
     setLawnDetail(this.quality);
+    setFacadeRelief(this.quality); // (Low draws the facades without their traced relief)
     const dpr = window.devicePixelRatio;
     const pixelRatio = Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, q.pixelRatio) : 1;
     if (this.renderer.getPixelRatio() !== pixelRatio) this.renderer.setPixelRatio(pixelRatio);
