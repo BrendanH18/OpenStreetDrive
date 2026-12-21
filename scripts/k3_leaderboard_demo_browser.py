@@ -68,6 +68,9 @@ def check_page_frame(page, url):
     page.emulate_media(media="print")
     expect(page.locator("#results-summary .results-toolbar")).to_be_hidden()
     expect(page.locator("#results-summary table")).to_be_visible()
+    # (a sortable column's name is a button, and still prints: a table needs its drivers' names)
+    for name in page.locator("#results-challenges thead .sort-btn").all():
+        expect(name).to_be_visible()
     page.emulate_media(media="screen")
     print("✓ k3 results: status, suite counts, title, legend, compact rows, footer, jump mark, print", flush=True)
 
@@ -324,6 +327,22 @@ def check_lists(page, url):
     expect(replays.locator("pre")).to_have_count(shown - with_word)
     replays.get_by_role("searchbox").fill("")
     assert shown > 0
+    # (the long lists scroll in place, reached by keyboard, so the page's end stays near)
+    for name in ("Terminal replays", "Result source files"):
+        region = page.get_by_role("region", name=name)
+        assert region.evaluate(
+            "node => node.tabIndex === 0 && node.scrollHeight > node.clientHeight && node.clientHeight <= innerHeight"
+        ), name
+    # (an absent part leaves nothing behind: no "null" printed where a panel has none)
+    expect(page.locator(".decision-details h4").first).to_be_visible()
+    stray = page.evaluate("""() => {
+        const walk = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
+        const found = [];
+        while (walk.nextNode())
+            if (/^\\s*(null|undefined|NaN)+\\s*$/.test(walk.currentNode.data)) found.push(walk.currentNode.parentElement.className);
+        return found;
+    }""")
+    assert not stray, stray
     with page.expect_download() as download:
         replays.get_by_role("button", name="Download as a script").click()
     assert download.value.suggested_filename == "jev-replays.sh"

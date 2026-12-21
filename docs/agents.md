@@ -827,7 +827,7 @@ it locally without executing any agent. The browser history limits above apply t
 Storage failures leave the current run available for export. **Delete saved run** removes the
 selected evaluation and preserves the comparison baseline if it points to another run.
 
-Choose **Compare against**, then a **Baseline driver**. Each current driver is compared with
+Choose **Compared with**, then a **Baseline driver**. Each current driver is compared with
 that driver on matching challenges only. Versions, map, seed, weather, time, vehicle, clock
 and time limit must match. Stopped attempts, duplicate matching baseline rows and missing
 conditions do not produce deltas. Summary deltas use only matched pairs, so a partial suite

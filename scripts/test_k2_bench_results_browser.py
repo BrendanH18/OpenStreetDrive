@@ -47,6 +47,13 @@ def choose(page, select, name):
 
 def check_bench(page, url):
     page.goto(url + "/bench")
+    # With nothing run yet the page says so, and one press opens the newest saved run.
+    expect(page.locator("#bench-empty")).to_be_visible(timeout=TIMEOUT_MS)
+    expect(page.locator("#bench-shown")).to_be_hidden()
+    page.locator("#bench-newest").click()
+    expect(page.locator("#status")).to_contain_text("Viewing saved run", timeout=TIMEOUT_MS)
+    expect(page.locator("#bench-empty")).to_be_hidden()
+    expect(page.locator("#bench-verdict")).to_contain_text("passed")
     choose(page, "#saved-run", SHOWN)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {SHOWN}", timeout=TIMEOUT_MS)
     expect(page.locator("#bench-conditions")).to_contain_text("cautious · city · dry · seed 1 · 12 routes")
@@ -255,7 +262,11 @@ def check_bench_tools(page, url):
     page.locator("#brain").select_option("rules")
     page.locator("#features").select_option("bare")
     page.locator("#count").fill("1")
+    # (the settings few runs change are folded away, and the fold says which are set)
+    expect(page.locator("#bench-save")).to_be_hidden()
+    page.locator("#bench-more > summary").click()
     page.locator("#bench-save").uncheck()
+    expect(page.locator("#bench-more-now")).to_have_text("the run is not saved")
     page.locator("#run").click()
     page.wait_for_function("document.title.startsWith('1/1 ')", timeout=TIMEOUT_MS)
     leaving = "!dispatchEvent(new Event('beforeunload', { cancelable: true }))"

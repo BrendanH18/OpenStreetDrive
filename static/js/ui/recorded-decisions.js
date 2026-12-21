@@ -393,7 +393,7 @@ export function mountRecordedDecisions(root, publications, data, driveName) {
       content = [h("p", { role: "status" }, "This comparison measure is unavailable. Choose a measure.")];
     else if (second) content = comparisonSummary(data, { publication, drive }, second, driveName(drive.id), measure);
     else content = driveSummary(publication, drive, data, driveName(drive.id));
-    details.replaceChildren(...content);
+    details.replaceChildren(...content.filter(Boolean));
   }
   function chooseDrive(publication, drive) {
     const keep = comparisonCandidates(publications, data, publication, drive).find(

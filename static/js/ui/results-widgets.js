@@ -320,13 +320,16 @@ export function youPanel({ rowTitle, driveUrl, onBeat }) {
       const next = nextToTry(rows, status);
       node.replaceChildren(
         text,
-        versus.beat.length ? " " : null,
-        versus.beat.length
-          ? textButton("Show them", onBeat, "Show the drives you completed that a model failed")
-          : null,
-        next ? " Try next: " : null,
-        next ? h("a", { href: driveUrl(next.id) }, rowTitle(next.id)) : null,
-        next ? ` (${next.failed} of ${next.measured} published drivers failed it).` : null,
+        ...(versus.beat.length
+          ? [" ", textButton("Show them", onBeat, "Show the drives you completed that a model failed")]
+          : []),
+        ...(next
+          ? [
+              " Try next: ",
+              h("a", { href: driveUrl(next.id) }, rowTitle(next.id)),
+              ` (${next.failed} of ${next.measured} published drivers failed it).`,
+            ]
+          : []),
       );
     },
   };
@@ -634,7 +637,7 @@ export function sourcesPanel(data, source) {
         ),
     h("div", { class: "results-toolbar" }, search, kind, count, copy, copyStatus, whole),
     copyFallback,
-    items,
+    h("div", { class: "results-long", tabindex: 0, role: "region", "aria-label": "Result source files" }, items),
   );
 }
 
