@@ -682,10 +682,12 @@ class TreeSwap extends MeshSwap {
       const edge = camera.position.distanceTo(center) - radius;
       const past = (limits, level) => edge > limits[item.near >= level ? 0 : 1];
       // (the first switch is where the leaves finish their morph, whatever the window's size)
-      const low = this.row && past(
-        NEAR_CHUNK_LOW_M.map((m) => m * projection),
-        2,
-      );
+      const low =
+        this.row &&
+        past(
+          NEAR_CHUNK_LOW_M.map((m) => m * projection),
+          2,
+        );
       const near = photoMode || !past(first, 1) ? 0 : low ? 2 : 1;
       if (near === item.near) continue;
       item.near = near;

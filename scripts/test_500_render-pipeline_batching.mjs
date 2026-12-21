@@ -272,11 +272,7 @@ const countsFor = (group) =>
     .reduce((a, b) => a + b, 0);
 assert.equal(countsFor(chunked), 40, "one instance per tree, including conifers");
 assert.equal(countsFor(batched), 40);
-assert.deepEqual(
-  worldPositions(batched),
-  worldPositions(chunked),
-  "every trunk, limb and crown is placed alike",
-);
+assert.deepEqual(worldPositions(batched), worldPositions(chunked), "every trunk, limb and crown is placed alike");
 assert.equal(batches.length, 2, "trees on both sides of the map centre share a batch of wood and one of leaves");
 assert.equal(new Set(batches.map((o) => o.name)).size, 2);
 const crownBatch = batches.find((o) => o.name === "Street trees crown");
@@ -296,7 +292,9 @@ for (const [k, [, outward]] of TREE_DETAIL_M.entries()) {
   treeLod.update(camera);
   assert.equal(tree.level, k + 1);
   assert.equal(
-    tree.parts.every((p) => (p.ids[k + 1] < 0 ? !p.batch.getVisibleAt(p.id) : p.batch.getGeometryIdAt(p.id) === p.ids[k + 1])),
+    tree.parts.every((p) =>
+      p.ids[k + 1] < 0 ? !p.batch.getVisibleAt(p.id) : p.batch.getGeometryIdAt(p.id) === p.ids[k + 1],
+    ),
     true,
     "every part takes its distant shape, or none",
   );

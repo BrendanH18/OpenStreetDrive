@@ -60,7 +60,10 @@ for (const name of [...LEAFY, "pine"])
         const size = code - (code >= BAND / 2 ? BAND : 0);
         assert.equal(code >= BAND / 2, k === 1, `${name}: level ${k} turns at its own distance`);
         if (size === 0) gone++;
-        else kept.push(...offset.map((v, axis) => [position.getX(i), position.getY(i), position.getZ(i)][axis] + v * (size - 1)));
+        else
+          kept.push(
+            ...offset.map((v, axis) => [position.getX(i), position.getY(i), position.getZ(i)][axis] + v * (size - 1)),
+          );
       }
       const next = corners(levels[k + 1], kept.length / 3);
       const off = Math.max(...kept.map((v, i) => Math.abs(v - next[i])));
@@ -86,7 +89,8 @@ for (const name of LEAFY) {
     const [near, middle, far] = [0, 1, 2].map((level) => cost(name, winter, level));
     assert.ok(near <= 800 && middle <= 420 && far <= 80, `${name}: ${near} / ${middle} / ${far} triangles`);
   }
-  const low = (winter) => ["trunk", "limbs", "crown"].reduce((n, p) => n + triangles(treeLevels(p, name, 0, winter).low), 0);
+  const low = (winter) =>
+    ["trunk", "limbs", "crown"].reduce((n, p) => n + triangles(treeLevels(p, name, 0, winter).low), 0);
   for (const winter of [false, true])
     assert.ok(low(winter) <= cost(name, winter, 2) * 0.7, `${name}: a lighter preset's is plainer`);
 }

@@ -604,7 +604,8 @@ const order = [/float yardTrack/, /#ifdef SNOW_TRACK\s/, /snowCover \* SNOW_TRAC
   shader.fragmentShader.search(text),
 );
 assert.ok(order[0] > 0 && order[1] > order[0] && order[2] > order[1], "snow lies on the surface, thinner on paving");
-for (const { vertexShader } of [plants, shadows]) assert.match(vertexShader, /transformed\.y \*= .* uSnow.*soft > 1\.5 \? 0\.0 : max\( soft, 0\.0 \)/);
+for (const { vertexShader } of [plants, shadows])
+  assert.match(vertexShader, /transformed\.y \*= .* uSnow.*soft > 1\.5 \? 0\.0 : max\( soft, 0\.0 \)/);
 // (white snow over the piece's own tint, not tinted by it)
 const tint = plants.fragmentShader.split("#include <color_fragment>");
 assert.equal(tint.length, 2, "the tint is applied once");
