@@ -97,10 +97,13 @@ const STEPS = 32767;
 const PAVING_STEP_M = 0.02;
 const PAVING_M = 40;
 
+// How many quads of ground groundGeometry lays between steps: well under a millisecond's worth.
+const GROUND_STEP = 4096;
+
 // One buffer of flat quads in steps of `step` metres from (cx, cy): position, the station and depth along the
 // street, and the colour with the surface's number as its fourth byte. (The shader knows which way is up, so
-// there are no normals.)
-function groundGeometry(sheets, cx, cy, step) {
+// there are no normals.) In steps (slices.js), as a wide square without multi-draw holds a great many.
+function* groundGeometry(sheets, cx, cy, step) {
   let quads = 0;
   for (const sheet of sheets) quads += sheet.quads.length;
   const position = new Int16Array(quads * 16),
@@ -108,7 +111,8 @@ function groundGeometry(sheets, cx, cy, step) {
     color = uint(quads * 16);
   const index = new Uint32Array(quads * 6);
   let v = 0,
-    i = 0;
+    i = 0,
+    laid = 0;
   for (const { surface, color: hex, quads: list } of sheets) {
     const red = channel((hex >> 16) & 255),
       green = channel((hex >> 8) & 255),
@@ -142,8 +146,10 @@ function groundGeometry(sheets, cx, cy, step) {
       const quad = list[k];
       face(quad[0], quad[1], quad[2]);
       if (quad[3] !== quad[2]) face(quad[0], quad[2], quad[3]);
+      if (++laid % GROUND_STEP === 0) yield;
     }
   }
+  yield;
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(position.slice(0, v * 4), 4));
   g.setAttribute("uv", new THREE.BufferAttribute(uv.slice(0, v * 2), 2));
@@ -324,7 +330,7 @@ export function* groundSteps(root, sheets, more = null) {
     const old = near?.squares.get(key);
     const list = old ? [...old.sheets, ...own] : own;
     const { x, y, radius, step } = frameOf(list);
-    const geometry = groundGeometry(list, x, y, step);
+    const geometry = yield* groundGeometry(list, x, y, step);
     const matrix = new THREE.Matrix4().makeScale(step, step, step).setPosition(x, 0, -y);
     if (batch) {
       parts.push({ x, z: -y, radius, builder, id: builder.add(geometry, matrix), levels: [geometry, null] });
@@ -711,11 +717,12 @@ export function walksOf(buildings) {
 // paints, if the caller has them. The group's userData.cars are the cars in the lots, for the parked car batches,
 // and its userData.entrances where their entrances cross the curbs, for roadSteps. The side and back yards come
 // later: userData.later(add) gives the steps that plan and draw them, into this group's batches where they can,
-// handing `add` anything else they make (a batch of ground, with multi-draw).
+// handing `add` anything else they make (a batch of ground, with multi-draw). Once they are done the planner and
+// its plan are let go (some 50 to 100 MiB of grids and sheets), though a caller may still hold the steps.
 export function* yardSteps(map, { id = null, buildings, furniture, atlas = null }) {
   const root = new THREE.Group();
   root.name = "Yards";
-  const planner = new YardPlanner(map, {
+  let planner = new YardPlanner(map, {
     id,
     furniture,
     shapes: buildings.userData.shapes,
@@ -723,7 +730,7 @@ export function* yardSteps(map, { id = null, buildings, furniture, atlas = null 
     keep: walksOf(buildings),
     water: outskirtsOf(map).water,
   });
-  const plan = yield* planner.steps();
+  let plan = yield* planner.steps();
   const ground = yield* groundSteps(root, plan.ground);
   const kit = new YardKit(yardStyle(id));
   let pieces = null;
@@ -739,25 +746,31 @@ export function* yardSteps(map, { id = null, buildings, furniture, atlas = null 
   root.userData.counts = { ...plan.counts, pieces: plan.pieces.length, cars: plan.cars.length };
   root.userData.entrances = plan.entrances; // (roads.js lowers the curb before each)
   root.userData.later = function* (add = (object) => root.add(object)) {
-    const later = yield* planner.laterSteps();
-    if (later.ground.length) {
-      const more = new THREE.Group();
-      more.name = "Back yard ground";
-      yield* groundSteps(more, later.ground, ground);
-      if (more.children.length) add(more);
+    try {
+      const later = yield* planner.laterSteps();
+      if (later.ground.length) {
+        const more = new THREE.Group();
+        more.name = "Back yard ground";
+        yield* groundSteps(more, later.ground, ground);
+        if (more.children.length) add(more);
+      }
+      // (a street with no front yards at all has no batch, and no houses with yards behind them)
+      if (pieces && later.pieces.length) {
+        if (pieces instanceof PieceSquares) pieces.more(later.pieces);
+        else yield* laterPieces(pieces, later.pieces, kit);
+      }
+      root.userData.counts = {
+        ...later.counts,
+        pieces: plan.pieces.length + later.pieces.length,
+        cars: plan.cars.length,
+      };
+    } finally {
+      // (no squares keep their sheets once the last have joined them, and nothing keeps the planner)
+      if (ground.near) for (const square of ground.near.squares.values()) square.sheets = [];
+      planner = null;
+      plan = null;
+      delete root.userData.later;
     }
-    // (a street with no front yards at all has no batch, and no houses with yards behind them)
-    if (pieces && later.pieces.length) {
-      if (pieces instanceof PieceSquares) pieces.more(later.pieces);
-      else yield* laterPieces(pieces, later.pieces, kit);
-    }
-    root.userData.counts = {
-      ...later.counts,
-      pieces: plan.pieces.length + later.pieces.length,
-      cars: plan.cars.length,
-    };
-    // (no squares keep their sheets once the last have joined them)
-    if (ground.near) for (const square of ground.near.squares.values()) square.sheets = [];
   };
   return root;
 }

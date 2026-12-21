@@ -637,6 +637,12 @@ timings, the costs and the pictures.
   loads. The steps in its `userData.later` plan the rest (`laterSteps` in `yard-plan.js`) and add them in 4 ms slices
   once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
   no draw call. Their ground is one more batch.
+- **No step of theirs is long.** The last look over the back fences yields every 512 pieces (`SWEEP_STEP`), the ground
+  of a wide square without multi-draw every 4,096 quads (`GROUND_STEP`), and choosing the street each house faces
+  after every side. In Node on Boat the longest step of any map is under 3 ms, where it was up to 15 ms.
+- **The planner is let go when they finish.** Its grids and the front yards' plan stayed in memory for the whole
+  drive, 51 to 104 MiB of JavaScript memory on the maps measured. The steps now drop them, even though `main.js`
+  still holds the steps for `__jev.advance`.
 - **The yards' pictures are painted while the map downloads.** `atlasSteps` needs no map, so `main.js` starts it beside
   the map request and hands the pixels to `yardSteps`.
 - **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
@@ -645,7 +651,9 @@ timings, the costs and the pictures.
   and a parking lot's ground is tried at every fourth cell before every cell. The plans of all 12 maps are the same.
 
 A builder that needs the yards' plan, as the curb cuts do, comes after `yardSteps`. Anything the side and back yards
-place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with.
+place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with, and the yard
+plan checks on a kind outside it on any of the 12 maps. `scripts/test_back_yard_slices.mjs` fails a step over 8 ms,
+or a planner a forced collection does not free, on Kitsilano and Ottawa with and without multi-draw.
 
 ## Bicycles, road furniture and pass culling (2026-11-29)
 

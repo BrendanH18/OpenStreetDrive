@@ -6,7 +6,8 @@
 // - only knee-high plants stand between a curb and a sidewalk, each in a painted bed, nothing is taller than a
 //   metre but the fences and hedges of the side and back yards (at most 2 m) and their sheds and play sets
 //   (2.3 m), and those only behind the front line of every street they are beside (the buildings' fronts,
-//   measured from the map), and nothing near a driveway, crosswalk, sign or signal is taller than about half;
+//   measured from the map) and round the end of a dead end, and nothing near a driveway, crosswalk, sign or
+//   signal is taller than about half;
 // - from a lane, no piece and no car in a lot covers a child on the sidewalk, or a car in a lane of the street
 //   ahead, that the simulation counts as visible;
 // - a lot's curb cut is in front of its entrance, clear of the junctions, crossings, driveways, bus stops and
@@ -14,7 +15,8 @@
 // - a parking lot reaches the street and covers nothing that was there before it, and its cars stay inside
 //   it, apart from each other and away from the sidewalk and the entrance;
 // - no fence or wall runs beside another, or stands alone as a stub;
-// - each city's side and back yards have a mix of fences and things in them of their own;
+// - each city's side and back yards have a mix of fences and things in them of their own, all of kinds the
+//   yards' batch is built with before they are planned (LATER_KINDS);
 // - the ground is drawn where the plan has it (yard_ground_check.mjs);
 // - the same map gives the same plan without Math.random, and leaves the map as it was.
 import { isDeepStrictEqual } from "node:util";
@@ -27,7 +29,7 @@ const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { streetFurniture } = await import("../static/js/render/furniture.js");
 const { CURB_RAMP_M, LETDOWN_M, apronSites } = await import("../static/js/render/street-space.js");
-const { BACK_KINDS, BACK_TOP_M, PIECES, TALL_M, YARD_TOP_M, yardPlanSteps } = await import(
+const { BACK_KINDS, BACK_TOP_M, LATER_KINDS, PIECES, TALL_M, YARD_TOP_M, yardPlanSteps } = await import(
   "../static/js/render/yard-plan.js"
 );
 const { YARD_STYLES } = await import("../static/js/render/yard-styles.js");
@@ -284,22 +286,30 @@ function bridgeDecks(map) {
 // Whether a point stands before the front line of a street it is beside (see FRONT_DEEP_M), worked out from the
 // map's own outlines one metre of street at a time as it is asked for: a wall is a face two metres wide at least,
 // and the shallowest line of three metres in a row counts. A line from the sidewalk stops at a park, a rail line,
-// water or another street, which are no front.
+// water or another street, which are no front. Past the end of a dead end (a street that meets no other there)
+// the front runs on round it: from the middle of the street out to its last line or the side's setback, whichever
+// is deeper, and straight on as far as the setback. A street under 8 m, which the planner does not measure, has
+// the least setback there is.
 function frontLines(map, { solid, closed, tracks, water, bridge, band }) {
   const near = new Near(20);
-  for (const { edge: e } of sceneryFor(map).roads.streets) {
+  const { streets, legs } = sceneryFor(map).roads;
+  for (const { edge: e } of streets) {
     const L = e.cum.at(-1);
-    if (L < 8 || e.pts.length < 2) continue;
+    if (e.pts.length < 2) continue;
     const walk = streetOf(e)[1];
+    const last = e.pts.length - 1,
+      dead = [e.from, e.to].map((node) => legs.get(node)?.length === 1);
     for (const sign of [-1, 1]) {
       const side = { e, sign, base: sidewalkOffset(e, sign) + (sign * walk) / 2, n: Math.floor(L) + 1 };
+      if (L < 8) side.open = FRONT_OPEN_M - 1;
       side.walls = new Float32Array(side.n).fill(-1); // (-1: not measured yet, NaN: none)
       side.rings = new Array(side.n).fill(null); // (the building each finds)
       side.faces = new Float32Array(side.n).fill(-1);
       for (let k = 1; k < e.pts.length; k++) {
         const [x0, y0, x1, y1] = bounds([e.pts[k - 1], e.pts[k]]);
-        const r = Math.abs(side.base) + FRONT_DEEP_M + 2;
-        near.add({ side, k }, x0 - r, y0 - r, x1 + r, y1 + r);
+        const ends = [k === 1 && dead[0], k === last && dead[1]];
+        const r = Math.abs(side.base) + FRONT_DEEP_M + 2 + (ends.some(Boolean) ? FRONT_DEEP_M : 0);
+        near.add({ side, k, ends }, x0 - r, y0 - r, x1 + r, y1 + r);
       }
     }
   }
@@ -405,6 +415,7 @@ function frontLines(map, { solid, closed, tracks, water, bridge, band }) {
     return side.open;
   };
   const lineAt = (side, k) => {
+    if (side.e.cum.at(-1) < 8) return side.open;
     if (rayAt(side, k) === CORNER) return Number.NEGATIVE_INFINITY;
     const own = wallAt(side, k);
     if (!Number.isNaN(own)) return own;
@@ -423,8 +434,19 @@ function frontLines(map, { solid, closed, tracks, water, bridge, band }) {
     if (Number.isNaN(a) && Number.isNaN(b)) return openOf(side);
     return Math.max(!Number.isNaN(a) ? a : 0, !Number.isNaN(b) ? b : 0);
   };
+  // (past an end, the lines of its last metres, the nearer of the two)
+  const pastEnd = (side, end, ahead, d) => {
+    const k = end ? side.n - 1 : 0,
+      line = Math.max(openOf(side), Math.min(lineAt(side, k), lineAt(side, end ? k - 1 : k + 1)));
+    return (
+      ahead < openOf(side) + FRONT_M - FRONT_SLACK_M &&
+      d > -Math.abs(side.base) &&
+      d < line + FRONT_M - FRONT_SLACK_M &&
+      `${side.e.id} side ${side.sign} past its ${end ? "end" : "start"}, ${ahead.toFixed(1)} m on and ${d.toFixed(1)} m back`
+    );
+  };
   return (x, y) => {
-    for (const { side, k } of near.at(x, y)) {
+    for (const { side, k, ends } of near.at(x, y)) {
       const { e, sign, base } = side;
       const a = e.pts[k - 1],
         b = e.pts[k];
@@ -433,8 +455,11 @@ function frontLines(map, { solid, closed, tracks, water, bridge, band }) {
       const ux = (b[0] - a[0]) / L,
         uy = (b[1] - a[1]) / L;
       const t = (x - a[0]) * ux + (y - a[1]) * uy;
-      if (t < 0 || t > L) continue;
       const d = ((x - a[0]) * uy - (y - a[1]) * ux - base) * sign;
+      const past =
+        (t < 0 && ends[0] && pastEnd(side, false, -t, d)) || (t > L && ends[1] && pastEnd(side, true, t - L, d));
+      if (past) return past;
+      if (t < 0 || t > L) continue;
       if (d < -0.3 || d > FRONT_DEEP_M + FRONT_M) continue;
       const s = Math.min(side.n - 1, Math.max(0, Math.round(e.cum[k - 1] + t)));
       // (the nearest metre either side as well: a line that only grazes a corner may miss it here)
@@ -464,9 +489,16 @@ function checkPlan(id, key) {
   const plan = atOnce(yardPlanSteps(map, options));
   Math.random = random;
   assert.ok(JSON.stringify(map.pack) === before, `${id}: planning leaves the map alone`);
-  const { pieces, ground, cars, lots, counts } = plan;
+  const { pieces, ground, cars, lots, counts, later } = plan;
   checkGround(id, ground);
   assert.ok(pieces.length > 10000 && counts.yards > 300 && lots.length > 30, `${id}: ${JSON.stringify(counts)}`);
+  // (the yards' batch is built before the side and back yards are planned, with the shapes of LATER_KINDS only)
+  const unknown = [...new Set(later.map(({ kind }) => kind))].filter((kind) => !LATER_KINDS.includes(kind));
+  assert.ok(later.length > 1000, `${id}: ${later.length} pieces in the side and back yards`);
+  assert.ok(
+    unknown.length === 0,
+    `${id}: the side and back yards place ${unknown.join(", ")}, which the yards' batch has no shapes for (LATER_KINDS)`,
+  );
 
   // --- off the pavement, the buildings, the trunks and the posts ---
   const band = streetBands(map);
