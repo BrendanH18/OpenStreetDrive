@@ -139,6 +139,7 @@ fails the Lint job when it is out of date.
 | `scripts/safe_assert.mjs` | node:assert/strict for Node checks, made safe for the simulation's object graphs. |
 | `scripts/scenario_readiness.mjs` | Capture authored setup evidence without starting the simulator or a model. |
 | `scripts/score_report.mjs` | Offline score attribution, distribution and study sample-size planner (bench/score-display.js and bench/stats.js): where a saved run lost points, which driving habit cost the most, what moved scores between two runs… |
+| `scripts/screen_shots.py` | Photograph every screen of the app in parallel, optionally beside an earlier commit. |
 | `scripts/script_index.mjs` | Builds the index of the tools in scripts/ (docs/reference/scripts.md): one row per script with what its opening comment or docstring says it does. |
 | `scripts/separation_report.mjs` | How far apart the drivers are on a set built to separate them (ROADMAP Phase 9): saved arena or benchmark reports, or model recordings, of several drivers, each driven one or more times, restricted to the members of a… |
 | `scripts/shot.swift` | Offscreen screenshot of a URL with WKWebView (WebGL renders through Metal). |
