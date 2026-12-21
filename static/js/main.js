@@ -1794,7 +1794,7 @@ export async function boot() {
     overlays.setRoute(world.route);
     startDrive(challenge.title, world.route);
     if (challenge.roadTest) examinerPrompt = new ExaminerPrompt(challenge, world.route);
-    $(".hud-top-left").append(
+    $("#guide").after(
       examinerPrompt?.element ||
         h(
           "details",
@@ -2086,7 +2086,7 @@ export async function boot() {
     touch?.setPressed("signalRight", world.ego.signal === "right");
     if (pauseButton.getAttribute("aria-pressed") !== String(paused)) {
       pauseButton.setAttribute("aria-pressed", String(paused));
-      pauseButton.textContent = paused ? "Resume" : "Pause";
+      pauseButton.querySelector("span").textContent = paused ? "Resume" : "Pause";
     }
     const alpha = world.paused || photo.active ? 1 : acc / FIXED_DT;
     const replayNext = lab.reviewing ? recorder.frames[Number(lab.slider.value) + 1]?.state : null;

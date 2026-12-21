@@ -11,6 +11,7 @@ const paths = {
   settings: "M3 7h3m6 0h9M3 17h9m6 0h3M12 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM18 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
   view: "M5 6h9a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Zm11 4 6-3v10l-6-3",
   sound: "M3 9h4l5-5v16l-5-5H3ZM16 9q3 3 0 6m3-9q6 6 0 12",
+  "sound-off": "M3 9h4l5-5v16l-5-5H3Zm13 .5 5 5m0-5-5 5",
   photo:
     "M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
   insights: "M4 20V10m5 10V4m6 16v-7m5 7V7",
@@ -25,6 +26,19 @@ const paths = {
   roundabout: "M12 22v-6a7 7 0 1 0-6-3M2 10l4 3 3-4",
   arrived: "M4 12l5 5L20 6",
   paused: "M8 5v14M16 5v14",
+  play: "M8 5l11 7-11 7Z",
+  autopilot:
+    "M6 9h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM12 9V5m-1.5 0h3M9 13.5v2m6-2v2M1.5 13v3m21-3v3",
+  lab: "M9 3h6m-5 0v6.5L4.7 18a2 2 0 0 0 1.7 3h11.200a2 2 0 0 0 1.7-3L14 9.5V3M7.3 14.5h9.4",
+  help: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.4 9.6a2.7 2.7 0 1 1 3.9 2.3c-.9.5-1.3 1-1.3 1.9M12 16.9v.1",
+  more: "M6 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM20 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z",
+  expand: "M14 4h6v6m0-6-7 7M10 20H4v-6m0 6 7-7",
+  close: "M6 6l12 12M18 6 6 18",
+  up: "M6 15l6-6 6 6",
+  down: "M6 9l6 6 6-6",
+  plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
+  north: "M12 3l6 17-6-4-6 4Z",
   return: "M5 9h10a5 5 0 0 1 0 10h-4M10 4 5 9l5 5",
 };
 
@@ -35,6 +49,7 @@ export function driveIcon(name) {
   svg.setAttribute("class", "drive-icon");
   svg.setAttribute("aria-hidden", "true");
   svg.setAttribute("focusable", "false");
+  svg.dataset.icon = name;
   const path = document.createElementNS(ns, "path");
   path.setAttribute("d", Object.hasOwn(paths, name) ? paths[name] : paths.straight);
   svg.append(path);

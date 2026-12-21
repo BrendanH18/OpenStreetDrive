@@ -47,7 +47,7 @@ TIMEOUT_MS = 240_000
 # Rules | Decision ▾ | LLM ▾ and the autopilot switch stay inside the panel's content box, and the
 # pillar buttons share one line (the switch may wrap below them).
 PILOT_ROW_FITS = """() => {
-  const panel = document.querySelector('.hud-top-left'), style = getComputedStyle(panel), box = panel.getBoundingClientRect();
+  const panel = document.querySelector('.drive-controls'), style = getComputedStyle(panel), box = panel.getBoundingClientRect();
   const left = box.left + parseFloat(style.paddingLeft), right = box.right - parseFloat(style.paddingRight);
   const pillars = [...document.querySelectorAll('.pilot-row .segmented > button:not([hidden])')].map(b => b.getBoundingClientRect());
   const all = [...pillars, document.querySelector('#autopilot').getBoundingClientRect()];
