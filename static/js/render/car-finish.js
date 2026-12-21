@@ -23,8 +23,8 @@ const CAR_VERTEX = {
   pars: "varying vec3 vCarAt;\nvarying vec2 vCarUv;",
   main: "vCarAt = position;\nvCarUv = uv;",
 };
-// What a panel mirrors below the horizon is the street, darker than the sky the environment map holds
-// there, and just above it the houses and trees along it: a soft ragged line that slides along the car.
+// What a panel mirrors below the horizon is the road, as bright as the light that falls on the car makes it,
+// and just above it the houses and trees along it: a soft ragged line that slides along the car.
 const STREET = `#include <lights_fragment_maps>
   #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
   {
@@ -32,11 +32,13 @@ const STREET = `#include <lights_fragment_maps>
     vec2 carPlace = ( ( vec4( - vViewPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xz * 0.09;
     float carBearing = atan( carRay.z, carRay.x );
     float carSkyline = 0.15 + 0.05 * sin( carBearing * 5.0 + carPlace.x ) + 0.035 * sin( carBearing * 13.0 - carPlace.y * 1.7 );
-    float carStreet = mix( 0.34, 0.58, smoothstep( -0.3, 0.02, carRay.y ) );
-    carStreet = mix( carStreet, 1.0, smoothstep( carSkyline - 0.05, carSkyline + 0.07, carRay.y ) );
-    radiance *= carStreet;
+    float carStreet = mix( 0.42, 0.72, smoothstep( -0.3, 0.02, carRay.y ) );
+    float carSky = smoothstep( carSkyline - 0.05, carSkyline + 0.07, carRay.y );
+    carStreet = mix( carStreet, 1.0, carSky );
+    vec3 carRoad = 0.14 * ( 1.0 - carSky ) * ( irradiance + iblIrradiance );
+    radiance = radiance * carStreet + carRoad;
     #ifdef USE_CLEARCOAT
-      clearcoatRadiance *= carStreet;
+      clearcoatRadiance = clearcoatRadiance * carStreet + carRoad;
     #endif
   }
   #endif`;
@@ -69,19 +71,25 @@ function patch(material, key, uniforms, edits) {
   return material;
 }
 
-// Clear coat over a base with metal flake in it. The flake shows from a few metres and is gone before it
-// could shimmer; dirt climbs from the sills with the weather and takes the shine with it.
+// Clear coat over a base with metal flake in it. The flake shows from a few metres, on all but pale colours,
+// and is gone before it could shimmer; dirt climbs from the sills with the weather and takes the shine with
+// it. A car's own colour goes on first, so that dirt and snow lie on it untinted, and black paint keeps a
+// little grey to shade.
 const PAINT_EDITS = [
   ["vertexShader", "common", `@\n${CAR_VERTEX.pars}`],
   ["vertexShader", "begin_vertex", `@\n${CAR_VERTEX.main}`],
   ["fragmentShader", "common", `@\n${CAR_VERTEX.pars}\nuniform vec3 uCarFilm;\n${HASH}`],
+  ["fragmentShader", "color_fragment", ""],
   [
     "fragmentShader",
     "map_fragment",
-    `@
+    `#include <color_fragment>
+    @
+    float carInk = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
+    diffuseColor.rgb += vec3( 0.014, 0.0145, 0.016 ) * ( 1.0 - smoothstep( 0.0, 0.09, carInk ) );
     float carFar = length( vViewPosition );
-    float carFlake = 1.0 - smoothstep( 0.8, 4.0, carFar );
-    if ( carFlake > 0.0 ) diffuseColor.rgb *= 1.0 + 0.24 * carFlake * ( carHash( floor( vCarAt * 420.0 ) ) - 0.5 );
+    float carFlake = ( 1.0 - smoothstep( 0.8, 4.0, carFar ) ) * ( 1.0 - smoothstep( 0.35, 0.75, carInk ) );
+    if ( carFlake > 0.0 ) diffuseColor.rgb *= 1.0 + 0.14 * carFlake * ( carHash( floor( vCarAt * 420.0 ) ) - 0.5 );
     float carLow = 1.0 - smoothstep( 0.2, 0.42 + 0.55 * uCarFilm.y, vCarAt.y );
     float carDirt = uCarFilm.y * carLow;
     if ( carDirt > 0.01 && carFar < 60.0 ) carDirt *= 0.55 + 0.9 * carNoise( vCarAt * vec3( 2.2, 9.0, 2.2 ) );

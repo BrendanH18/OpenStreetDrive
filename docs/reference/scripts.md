@@ -152,6 +152,7 @@ fails the Lint job when it is out of date.
 | `scripts/suite_artifact_matrix.mjs` | Reviews one saved run report or recording against the suite definition it declares, and lists what disagrees. |
 | `scripts/suite_evolution.mjs` | Review numbered suite declarations and saved provenance without rebuilding or driving routes. |
 | `scripts/triage.mjs` | The weekly triage (ROADMAP "Every week"): turns the Thursday city soak's summary and the Monday benchmark matrix's reports into a list of items to act on. |
+| `scripts/vehicle_shots.py` | Photograph vehicle models from several angles in the real scene, as one contact sheet per light. |
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |
 | `scripts/viewer_check_tally.mjs` | Tabulates viewer-check answers (files downloaded from /viewer-check) against the recorded key: pairs matched and the version preferred per moment, keyword cues per clip, unclear fields and brake-light times. |
 | `scripts/workflow_tools.mjs` | Reads the GitHub Actions workflows without running them: a small YAML reader for the subset the workflows and dependabot.yml use, the jobs' matrix legs, schedules and pinned actions, and the reports built from them. |

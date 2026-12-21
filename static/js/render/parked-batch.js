@@ -43,12 +43,18 @@ export function* batchedParkedCarSteps(cars, kit) {
   const cells = new BatchCells();
   const lod = new BatchLOD(PARKED_LIMITS, { projected: true, kind: "parked" });
   lod.name = "Parked car detail";
-  const styles = new Map();
+  const styles = new Map(),
+    sets = new Map();
   const styleParts = (name, steer = 0) => {
     const key = `${name}|${steer}`;
     if (styles.has(key)) return styles.get(key);
     const { near, shell, distant, far, wheels, tire } = kit.style(name);
-    const [detailed, plain, disc] = wheels.map((wheel) => wheelSet(wheel, kit.wheelOffsets, tire, steer));
+    // (cars that differ in their body or rack but not their wheels share one set)
+    const [detailed, plain, disc] = wheels.map((wheel) => {
+      const set = `${wheel.uuid}|${tire}|${steer}`;
+      if (!sets.has(set)) sets.set(set, wheelSet(wheel, kit.wheelOffsets, tire, steer));
+      return sets.get(set);
+    });
     // Full, simple wheels, simplified shell and silhouette.
     const parts = {};
     for (const name of ["paint", "glass", "trim"]) parts[name] = [near[name], near[name], shell[name], distant[name]];

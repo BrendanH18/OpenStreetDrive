@@ -112,16 +112,20 @@ function paint(hex = 0x2f7cff) {
 }
 
 // One car. `styleIndex` is a garage model's id ("compact", "sport", ...) for that model with its cabin,
-// or a street car's style number; `id` seeds a street car's look. The garage's turntable can use
-// createCarMesh(paint, "ego", modelId) as it stands: the mesh needs no scene, vehicle or frame loop.
-export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null, { rack = null } = {}) {
+// or a street car's style number; `id` seeds a street car's look. `driver`: whether someone sits at the wheel.
+export function createCarMesh(
+  color = 0x2f7cff,
+  id = "ego",
+  styleIndex = null,
+  { rack = null, driver = id === "ego" } = {},
+) {
   const model = typeof styleIndex === "string" ? getVehicleModel(styleIndex) : null;
   const look =
     model || id === "ego" ? { style: model?.style ?? "sedan", rim: 0, rack: "" } : streetLook(id, styleIndex);
   const { style } = look;
   const spec = model?.spec || CAR;
   const height = model?.height || carHeight(style);
-  const geo = carShapes(style, spec, { driver: id === "ego", cabin: !!model, rack: rack ?? look.rack });
+  const geo = carShapes(style, spec, { driver, cabin: !!model, rack: rack ?? look.rack });
   const { d, place, seat } = geo;
   const cgX = spec.wheelbase - spec.cgToFront,
     cgY = spec.cgHeight || 0.5;
@@ -233,6 +237,17 @@ export function createCarMesh(color = 0x2f7cff, id = "ego", styleIndex = null, {
     hoodCamera: seat.camera,
   };
   return g;
+}
+
+// One of the garage's cars by its model's id and its paint, for a page with no drive in it: a turntable, a
+// picker or a portrait. It needs no scene, map or frame loop, stands on the ground facing +X with the middle
+// of its rear axle at the origin, and answers syncCar with a pose as the driven car does (lamps, wheels, sway).
+// `userData.spec` and `height` give its size. retireActor (actor-resources.js) takes it away.
+export function createGarageCar(modelId, paintHex = 0x2f7cff, { driver = false } = {}) {
+  const mesh = createCarMesh(paintHex, "ego", getVehicleModel(modelId).id, { driver });
+  const u = mesh.userData;
+  u.plate = addTouringPlate(u.body, u.platePlace);
+  return mesh;
 }
 
 // The driven car's wipers: two blades parked along the base of the windshield, lying on the glass,

@@ -49,7 +49,7 @@ export function streetLook(id, styleIndex) {
 
 // What Canadians drive: white, black, grey and silver, some blue and red, and few of anything else. The
 // simulation's palette has three earthy colours; a street car wears one of these instead of them.
-const COMMON = [0xf0f1ef, 0x15171a, 0x5c6167, 0xb9bdc1, 0xf0f1ef, 0x2f4d78, 0x36393e, 0x8f1d20, 0x24503f, 0x1a1c20];
+const COMMON = [0xf0f1ef, 0x202327, 0x5c6167, 0xb9bdc1, 0xf0f1ef, 0x2f4d78, 0x3b3f45, 0x8f1d20, 0x24503f, 0x26292e];
 const RARE = new Set([0x6b7f5e, 0xb9b3a5, 0x6e5a44]);
 export function streetPaint(color, id) {
   return RARE.has(color) ? COMMON[Math.floor(hash01(id, 25) * COMMON.length)] : color;
