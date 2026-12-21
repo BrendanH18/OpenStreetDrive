@@ -114,6 +114,27 @@ down and out over the street; a dipped beam spreads wide below the horizon and a
 further, and the road takes a beam at no less than half its head-on strength so the lit road ahead
 reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
+
+Building walls, their trim and porches, hedges and tree trunks take the nearest of those lamps only:
+8 on High, 10 on Ultra and 4 on Low (`FACADE_LAMPS`, through `facadeLit` in `night-lights.js`),
+fading in and out of that set as the camera moves. On an upright face a lamp reaches half as far
+again as on the ground, but it lights nothing above its head, so the house fronts across the street
+read and their upper storeys stay darker. Tree trunks take these lamps in place of the real point
+lights. By day the lamp count is zero and the shader skips the loop.
+
+About two porch lamps in three are on at night. Each lights its deck, steps, door wall, porch
+ceiling and the front walk with a warm pool. A lit ground-floor room spills a faint patch of its own
+lamp's colour on the ground below its window, on the walls that face a street, and a shop front
+spills more until it closes. Both are additive decals in two draws
+([`home-lights.js`](../../static/js/render/home-lights.js)), hidden by day and kept out of the
+wet-road mirror. Low keeps the porch lamps and leaves out the window spill. The spill works out which room it lies under with the
+facade shader's own seeding, so a dark window spills nothing and a window that goes dark at bedtime
+takes its patch with it. `scripts/test_home_lights.mjs` holds that copy to the facade shader.
+
+Under the low cloud of rain, fog and snow the night sky and the cloud deck reflect the city's warm
+glow back down, so roofs and trees stand dark against them, and the skylight is a little warmer and
+brighter. A clear night keeps its darker sky and the faint glow over the city.
+
 Facades and car paint keep the driven car’s real spotlights and skip its matching analytic beam.
 This prevents a white vehicle in the beam from losing its bumper and wheel edges. On the road,
 the analytic beam spreads the foreground light over the first four metres to protect the
@@ -126,7 +147,8 @@ linear channel value of 8. Brighter highlights approach 16 in the blurred image,
 all channels together to keep the colour. The unblurred reflection keeps its brightness.
 Compare the [same night crossing](../validation/graphics-2026-12-12/README.md#the-view-through-the-windshield).
 
-The six nearest lamps are also real point lights for other scenery and people, and each fades out
+The six nearest lamps are also real point lights for people and the scenery the analytic lamps
+don't reach, and each fades out
 before it moves to another lamp. Lamps differ a little in colour temperature. A power cut puts all
 of it out at once.
 

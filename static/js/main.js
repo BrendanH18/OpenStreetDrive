@@ -126,6 +126,7 @@ import { setupChallenge } from "./lab/evaluation.js";
 import { buildBirds } from "./render/birds.js";
 import { buildFlags } from "./render/flags.js";
 import { buildChimneySmoke, tintChimneySmoke } from "./render/chimney-smoke.js";
+import { homeLightSteps } from "./render/home-lights.js";
 import { CITY_STYLES, buildCityIdentity } from "./render/city-identity.js";
 import { buildSnapshot, drivenMetricSnapshot } from "./brain/sensors.js";
 import { sampleCandidates, simulateAll } from "./brain/candidates.js";
@@ -314,6 +315,8 @@ export async function boot() {
   await pause();
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
+  await pause();
+  view.scene.add(await inSlices(homeLightSteps(buildings, map))); // (porch lamps and lit windows, after dark)
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
   startup?.endPhase("scenery");
   let egoMesh = createCarMesh(parseInt(garage.paint, 16), "ego", garage.vehicle.id);

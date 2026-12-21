@@ -47,7 +47,7 @@ import {
   fringeObstacles,
 } from "./street-fronts.js";
 import { groundLayer, LAYER } from "./scene.js";
-import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
+import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, facadeLit, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 
 const CHUNK = 180;
@@ -265,7 +265,7 @@ function wallMaterial(kind) {
       );
   };
   mat.customProgramCacheKey = () => `facade-atlas-v2-${kind}`;
-  return mat;
+  return facadeLit(mat);
 }
 
 // Moss in this wet climate: on the slopes of a pitched roof that face away from the sun (north),
@@ -558,6 +558,7 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys) {
       const lx = cx + tx * (hw + 0.28) + ux * 0.09,
         ly = cy + ty * (hw + 0.28) + uy * 0.09;
       const lit = hash01(key, 130) < 0.68;
+      if (lit) (chunk.porchLamps ??= []).push({ x: lx, y: ly, z: z1 - 0.42, door: box, boxes }); // (home-lights.js)
       (lit ? chunk.glow : chunk.detail).box(
         lx,
         ly,
@@ -1497,7 +1498,7 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
         "roof",
       );
     },
-    detail: () => snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof"),
+    detail: () => facadeLit(snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof")),
     glow: () => glowMaterial(retail),
     // (glass: tilted and smooth, the panels shed the snow the shingles keep)
     solar: () =>
@@ -1507,7 +1508,9 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
       ),
     beacon: () => beaconMaterial(),
     hedge: () =>
-      snowable(new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
+      facadeLit(
+        snowable(new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }), "leaf"),
+      ),
   };
   const mats = {};
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);
@@ -1542,6 +1545,7 @@ export function* buildingSteps(map, { houseColors = HOUSE_COLORS, blockColors = 
   group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;
+  group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps ?? []);
   return group;
 }
 
