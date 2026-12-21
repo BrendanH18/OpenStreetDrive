@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- [Streets open as quickly as before](docs/validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) with all
+  of the work below: pictures that need no map are painted in the background while the map downloads, the lawns' grass
+  map is worked out in the background too, and the porch lamps and lit windows arrive just after the street appears.
+  Nothing looks different.
 - [Houses up close](docs/validation/house-detail-2026-12-21/README.md): windows stand back in their openings, with sills
   and head boards that cast shadows, and no corner of a house cuts one in two any more. Wood houses get corner boards and
   shadowed siding, every building a concrete foundation, and each house its own trim colour and wear. Eaves carry

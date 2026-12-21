@@ -122,6 +122,8 @@ the cost of keeping shadow casters in the scene during reflections. The
 car batches across the map centre and skips empty areas around the neighbourhood.
 The first dry High frame took 299 calls with multi-draw, including all three shadow maps. Batching the
 distant city brought it to 275 on 19 December, with the [yards](docs/validation/livelier-streets-2026-12-19/README.md) included.
+With the [21 December work](docs/validation/graphics-overhaul-2026-12-21/README.md#the-first-frame) it takes 277: by
+day the back yards' ground is the only new draw, and a night frame adds two more on High and one on Low.
 The traced CPU times vary between runs with identical geometry. Check those costs in Step 7.
 The [parked pickup](docs/validation/graphics-2026-12-12/README.md#changing-parked-detail)
 shows all three distance changes on a dry afternoon and in wet night reflections.
@@ -169,6 +171,13 @@ See the [morning and afternoon views](docs/validation/graphics-2026-12-12/README
 on all three settings, with close views of the walker and measurements of the
 extra shade under the cars. A [slow turn across the wires](docs/validation/graphics-2026-12-12/README.md#across-the-canopy)
 checks how the leaf edges look in motion and when exported.
+
+On 21 December street lamps began to [light the house fronts](docs/validation/night-streets-2026-12-21/README.md),
+yards and trunks along residential streets. Porch lamps light their porches, lit rooms spill light under their windows,
+and low cloud glows over the city on wet, foggy and snowy nights. [Lawns](docs/validation/natural-lawns-2026-12-21/README.md)
+vary from lot to lot without repeating, greener by curbs and hedges and worn by the walks, and
+[side and back yards](docs/validation/back-yards-2026-12-21/README.md) fill the lots behind the houses just after the
+first frame. The hood view looks out past [A-pillars, a dashboard and the cowl](docs/validation/driver-seat-2026-12-21/README.md).
 
 - [x] **Set a material reference.** Compare asphalt, concrete, foliage, skin, glass and
   paint in direct sun and shade. Tune sky, fill and direct light together. Add restrained
@@ -241,6 +250,11 @@ controls ready and the first frame submitted, with the shader and buffer costs.
 The [startup shaders](docs/validation/steady-frames-2026-12-14/shader-precompile/README.md) now
 compile before the first frame, and [module loading](docs/validation/steady-frames-2026-12-14/module-loading/README.md)
 takes about half the time over a slow link.
+[Houses up close](docs/validation/house-detail-2026-12-21/README.md) have set-back windows, corner boards,
+foundations, gutters and painted front doors, for 1.8% more building buffers in Ottawa.
+[Measured together](docs/validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) with the rest of the
+21 December work, a street opens no later than before it: pictures that need no map are painted in a worker while the
+map downloads, and the lawn field is worked out in another.
 Keep the hardware check open until the target devices have comparable runs.
 
 - [x] **Extend the generators.** Use [building](static/js/render/buildings.js) and
