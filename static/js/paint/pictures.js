@@ -12,7 +12,6 @@ import {
   barkPixels,
   concretePixels,
   concreteSurfaceData,
-  coniferLevels,
   crackSealMask,
   curbPixels,
   curbSurfaceData,
@@ -24,6 +23,7 @@ import {
   shingleSurfaceData,
   waterNormalData,
 } from "./surfaces.js";
+import { treeAtlasLevels } from "./tree-atlas.js";
 import { atlasSteps } from "./yard-atlas.js";
 
 // The facade styles of each kind of building, in the order of their columns in its atlases (render/textures.js).
@@ -271,7 +271,7 @@ export const PAINTERS = Object.freeze({
   cracks: () => crackSealMask(1024),
   concreteSurface: concreteSurfaceData,
   mulch: mulchPixels,
-  conifer: coniferLevels,
+  treeAtlas: treeAtlasLevels,
   bark: barkPixels,
   grass: grassPixels,
   water: waterNormalData,

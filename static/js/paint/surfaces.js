@@ -1,9 +1,8 @@
 // The pictures of the ground, roofs, hedges, trees and water, worked out from numbers alone: the colour maps the
 // textures put on a canvas, the surfaces' normal and occlusion/roughness maps (ROADMAP R1.1), the road's crack
-// sealing, the water's ripples and the conifers' needles. The page's textures (render/textures.js) and its paint
+// sealing and the water's ripples. The page's textures (render/textures.js) and its paint
 // worker (render/paint-worker.js) both paint them from here, to the byte alike. Like noise.js this needs no
 // Three.js, no canvas, no document and no random numbers.
-import { cutoutLevels, LEAF_CUTOFF } from "./cutout.js";
 import {
   clamp255,
   fbm,
@@ -107,20 +106,21 @@ export function flatRoofPixels() {
   });
 }
 
-// Bark: furrows running up the trunk.
+// Bark: long ridges that wander up the trunk, dark furrows between them that open and close, and fine cracks
+// across. Pale, so each species' colour sets its own (render/tree-shapes.js).
 export function barkPixels() {
-  const furrows = tileNoise(
-    256,
-    6,
-    4,
-    71,
-    (x) => x * 3,
-    (y) => y * 0.4,
-  );
+  const wander = tileValues(256, 5, 4, 71),
+    ripple = tileValues(256, 14, 13, 72),
+    cracks = tileValues(256, 24, 44, 73),
+    open = tileValues(256, 12, 5, 74),
+    stain = tileValues(256, 5, 3, 76);
   return paintPixels(256, (x, y) => {
-    const furrow = furrows(x, y);
-    const v = 110 + (furrow - 0.5) * 140 + (hash(x, y, 72) - 0.5) * 25;
-    return [clamp255(v), clamp255(v * 0.92), clamp255(v * 0.84)];
+    const ridge = Math.abs(Math.sin(Math.PI * ((x / 256) * 11 + 2.2 * wander(x, y) + 0.7 * ripple(x, y))));
+    const furrow = (1 - smoothstep(0.04, 0.5, ridge)) * (0.35 + 0.65 * open(x, y));
+    const v =
+      (204 - 100 * furrow - 22 * smoothstep(0.7, 0.8, cracks(x, y))) * (0.88 + 0.22 * stain(x, y)) +
+      (hash(x, y, 75) - 0.5) * 18;
+    return [clamp255(v), clamp255(v * 0.97), clamp255(v * 0.93)];
   });
 }
 
@@ -314,63 +314,3 @@ export function waterRippleHeight(size = 256) {
 }
 // The ripples' normal map, size × size.
 export const waterNormalData = (size = 256) => normalMapData(waterRippleHeight(size), size, size, size / WATER_TILE);
-
-// ---- Conifers ----
-
-// A conifer tier's needles, wrapped around the tier (u, repeating) from its rim (v = 0) to the trunk
-// (v = 1). The outer CONIFER_FRINGE of v is a fringe of hanging, pointed sprays cut out by the alpha
-// test, so a tier's rim reads as soft, rounded needle tufts rather than a polygon edge. Each spray is a little
-// lighter along its axis and the gaps between them darker. Pale, so the tree's tint sets the hue.
-export const CONIFER_FRINGE = 0.14;
-export function coniferNeedleData(size = 256) {
-  let seed = 23;
-  const rnd = () => {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  };
-  const band = CONIFER_FRINGE * size;
-  const sprays = Array.from({ length: 12 }, () => ({
-    x: rnd() * size,
-    w: size * (0.045 + rnd() * 0.035),
-    reach: 0.75 + rnd() * 0.4, // (over 1: the tip runs to the rim)
-  }));
-  const data = new Uint8ClampedArray(size * size * 4);
-  const streaks = tileNoise(
-    size,
-    8,
-    3,
-    61,
-    (x) => x * 4,
-    (y) => y * 0.35,
-  );
-  for (let x = 0; x < size; x++) {
-    // how far down the fringe this column hangs (1 at a spray's tip), and how close it is to an axis
-    let hang = 0,
-      axis = 0;
-    for (const s of sprays) {
-      const dx = Math.abs(((x - s.x + size * 1.5) % size) - size / 2);
-      const k = Math.max(0, 1 - dx / s.w);
-      hang = Math.max(hang, s.reach * Math.sqrt(1 - (1 - k) ** 2)); // a rounded tuft
-      axis = Math.max(axis, k);
-    }
-    // single needles poke out of the spray edges
-    if (hash(x, 0, 64) > 0.72) hang = Math.min(1, hang + 0.18 * hash(x, 1, 65));
-    const edge = band * (1 - hang);
-    for (let y = 0; y < size; y++) {
-      const i = (y * size + x) * 4;
-      const streak = streaks(x, y);
-      const grain = hash(x, y, 62);
-      const inFringe = y < band ? 1 - y / band : 0;
-      const v =
-        (178 + (streak - 0.5) * 70 + (grain - 0.5) * 44) * (1 - 0.22 * inFringe * (1 - axis)) + 22 * axis * inFringe;
-      data[i] = v * 0.88;
-      data[i + 1] = v;
-      data[i + 2] = v * 0.8;
-      // a soft step a pixel wide, so the coverage mips have an edge to keep
-      data[i + 3] = Math.max(0, Math.min(1, y - edge + 0.5)) * 255;
-    }
-  }
-  return { width: size, height: size, data };
-}
-// The needles' alpha-tested mip chain (cutout.js).
-export const coniferLevels = () => cutoutLevels(coniferNeedleData(), LEAF_CUTOFF);

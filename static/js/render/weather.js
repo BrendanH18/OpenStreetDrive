@@ -44,6 +44,7 @@ const SNOW_COVER = {
   asphalt: 0.42,
   paint: 0.35,
   car: 0.8,
+  bark: 0.9,
 };
 const WET = {
   asphalt: { color: 0.62, roughness: 0.28, env: 1.6 },
@@ -135,7 +136,12 @@ export function snowable(material, surface, retention = 1) {
         "#include <map_fragment>",
         `#include <map_fragment>
         vec3 snowColor = vec3(0.93, 0.95, 0.98);
-        ${drifts}
+        ${drifts}`,
+      )
+      // (over the surface's own vertex and instance colours, or a red roof would carry red snow)
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
         diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * smoothstep(0.35, 0.85, vUp));`,
       )
       .replace(
@@ -183,8 +189,15 @@ export class WeatherView {
     const P = PRESETS[this.name];
     const v = this.view;
     const updated = new Set();
+    // (scenery that changes its shapes with the weather does so first: it may add materials)
+    const changing = [];
+    v.scene.traverse((o) => {
+      if (o.userData?.onWeather) changing.push(o);
+    });
+    for (const o of changing) o.userData.onWeather(this.name);
     v.scene.traverse((o) => {
       if (o.userData?.snowOnly) o.visible = !!P.snow;
+      if (o.userData?.noSnow) o.visible = !P.snow;
       const mats = !o.material ? [] : Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         const surface = m?.userData.surface;
