@@ -224,6 +224,48 @@ junctions and buildings now yield by the work done.
 (In Node on Boat, baked as the streets bake it, each figure the best of three. The cost tables above were
 measured before these fixes.)
 
+## Off the path to the first frame
+
+With all five workstreams together the street opened later than on `main`, and the lawn field's bake, which ran
+inside the road build, was the largest single part of that. The page now only works out the shapes the field is
+drawn from (under 4 ms in Node, no step much over 1 ms) and hands them to a worker as typed arrays. The worker draws
+the field while the rest of the street is built. The street no longer waits for it. The worker's field is the
+same, byte for byte, as the old bake's on all 12 maps, and it takes 50 to 110 ms in Node, less than half the old
+bake, because it reads flat arrays.
+
+Kitsilano and Ottawa, High, dry, 40 traffic cars, Chromium 151 with software WebGL: `main` (`ab6baade`), the
+integration tree (`10930cd3`) and this version on three servers in one Boat sandbox, a fresh browser for each
+visit and the three taking turns in every order, 14 turns a map. "Paired" is the median of the differences
+within each turn.
+
+| | Build scenery | Street ready |
+| --- | ---: | ---: |
+| Kitsilano: `main`, integration, this | 2.37, 2.68, 2.58 s | 4.61, 4.88, 4.70 s |
+| Kitsilano: this − integration, paired | **−0.13 s** (faster in 10 of 14) | **−0.07 s** (faster in 8 of 14) |
+| Kitsilano: this − `main`, paired | +0.20 s (slower in 13 of 14) | +0.17 s (slower in 11 of 14) |
+| Ottawa: `main`, integration, this | 2.93, 3.38, 3.09 s | 5.31, 5.61, 5.52 s |
+| Ottawa: this − integration, paired | **−0.22 s** (faster in 13 of 14) | **−0.14 s** (faster in 10 of 14) |
+| Ottawa: this − `main`, paired | +0.15 s (slower in 13 of 14) | +0.23 s (slower in 11 of 14) |
+
+The integration tree measured +0.30 and +0.37 s against `main` in building the scenery here, as on the
+[overhaul's page](../graphics-overhaul-2026-12-21/README.md#opening-a-street), so the runs agree. Taking the
+bake off the path wins back 0.13 s of that on Kitsilano and 0.22 s on Ottawa. The street still opens later than
+on `main`, by what the other workstreams add before it is ready. The worker answered in all 28 visits, 0.29 to
+0.55 s after it started and 1.05 to 1.61 s before the street was ready, so on these visits the first frame
+already had the whole field and nothing changed on screen. The longest task before the street was ready stayed
+about 1.0 s on both maps (0.99 → 1.00 s on Kitsilano, 0.96 → 1.01 s on Ottawa): it is the graphics setup. The
+worker loads with the page's own Content Security Policy, from the joined script and with `?modules=1`.
+
+**A field that comes late fades in.** A slower machine could show the street before the worker answers. The
+lawns then show plain grass, and the field fades in over a second: its distances go from far to their own, and
+each lot's looks from the plain lawn's to its own. The top row below is a visit as it goes, the field already in:
+two frames 0.4 s apart. The bottom row holds the worker's answer back and draws the frames the fade passes through,
+from the placeholder to 1 s after it comes. Over the lawn pixels (7% of the frame), the frames differ from the one
+before by 0.6, 0.9, 2.1 and 2.9 levels of 255 on average, where the whole change at once would be 4.5, and the
+same frame drawn twice differs by 0.5. A frame at 60 Hz moves the fade by at most 2.5% of the whole change.
+
+![A visit as it goes, and a late field fading in](startup-fade.jpg)
+
 ## What keeps drivers honest
 
 The simulation doesn't know about any of this, so it changes colour and light only. Nothing grows, so nothing new can
@@ -265,6 +307,14 @@ The entrance is `--camera hood --at kitsilano:-180.4,-254.3,-2.07` and the old e
 kitsilano:-701.394,0.642,3.112`, both at `--size 1440x900` and cropped. The field pictures and the bake table come
 from one-off Node scripts that load both versions of `lawn.js`, with the lot entrances of Kitsilano's own yard plan.
 
+For the startup timing, a one-off Playwright script visited each server in turn with the frame loop held,
+waited for `__jev.advance`, drew one frame and read the `?stats=1` startup record (`controls_ready_ms` and
+`phases_ms.scenery`), as the overhaul's measurement did. A wrapper round `Worker` noted when the lawn worker
+started and answered. The fade frames were drawn by hand from `street_views.py`'s far camera over a Kitsilano block
+(`-344.455,-356.727,1.55`), each with the lawn uniforms set to the fade's values, because a software renderer
+takes seconds a screenshot. The lawn pixels are those a red tint of the lawn material changes. Neither script is
+kept.
+
 ## Still open
 
 - **A real graphics card, Safari and a phone.** Frame times were not measured. High's lawn reads two more textures
@@ -277,5 +327,8 @@ from one-off Node scripts that load both versions of `lawn.js`, with the lot ent
   sit up to about 0.4 m off, a little more on the maps whose texels grew most (Ottawa and Saskatoon).
 - **The ground of a parking lot** is not in the field, so the lawn beside a lot's paving doesn't wear at its
   edge as it does at a walk's.
+- **A late field behind the menu.** Behind the Drive Lab's open menu the paused street is drawn only when
+  something about it changes, so a field that came that late would show whole when the menu closes, not fade.
+  No measured visit came that late.
 - **Park garden beds still colour their leaves from the old grass picture,** so it stays in memory on the four maps
   that have them (1.3 MiB). Giving the leaves their own colour would free it.

@@ -28,6 +28,7 @@ import {
   featureRouteOptions,
 } from "./sim/features/index.js";
 import { roadSteps } from "./render/roads.js";
+import { lawnFieldLater } from "./render/lawn.js";
 import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { LotCars, yardSteps } from "./render/yards.js";
@@ -297,7 +298,9 @@ export async function boot() {
   const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
   await pause();
   const { entrances } = yards.userData;
-  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances }));
+  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances, lawnLater: true }));
+  // (the lawns' field bakes in a worker while the rest of the street is built)
+  const lawnField = lawnFieldLater(roads.lawnPlan);
   // (one multi-draw per road surface and building material where the browser has multi-draw)
   view.addScenery(batchStaticMeshes(roads.group));
   await pause();
@@ -2333,6 +2336,7 @@ export async function boot() {
     manual = true;
     try {
       atOnce(backYards);
+      lawnField.finish();
       if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
       for (let t = 0; t < seconds; t += 1 / fps) frame(last + 1000 / fps);
     } finally {
@@ -2340,6 +2344,7 @@ export async function boot() {
     }
   };
   requestAnimationFrame(frame);
+  lawnField.showing(); // (a field that comes from now on fades in)
   // (after the first frame is up, between frames)
   shown()
     .then(() => inSlices(backYards, { sliceMs: 4 }))
