@@ -219,10 +219,7 @@ class Mesh {
 }
 
 // A place in one picture of the atlas.
-const at = ([col, row], u, v) => [
-  (col + 0.012 + 0.976 * u) / TREE_COLUMNS,
-  (row + 0.012 + 0.976 * v) / TREE_ROWS,
-];
+const at = ([col, row], u, v) => [(col + 0.012 + 0.976 * u) / TREE_COLUMNS, (row + 0.012 + 0.976 * v) / TREE_ROWS];
 
 // --- broadleaf trees ---
 
@@ -253,7 +250,9 @@ function skeleton(name, variant) {
   for (const c of clumps) {
     const [x, y, z] = c.at;
     const out = Math.hypot(x, z);
-    const from = spec.vase ? FORK_Y : Math.max(spec.conifer ? 0.3 : FORK_Y, y - 0.3 - (spec.conifer ? 0.2 : 0.55) * out);
+    const from = spec.vase
+      ? FORK_Y
+      : Math.max(spec.conifer ? 0.3 : FORK_Y, y - 0.3 - (spec.conifer ? 0.2 : 0.55) * out);
     c.root = [x * 0.02, from, z * 0.02];
     const bow = spec.vase ? 0.34 : 0.62;
     c.bow = [x * bow, lerp(from, y, spec.vase ? 0.62 : 0.34) + (rnd() - 0.5) * 0.05, z * bow];
@@ -269,11 +268,7 @@ function skeleton(name, variant) {
       let d = unit([rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1]);
       d = unit([d[0] + outward[0] * 0.5, d[1] + outward[1] * 0.5 + 0.18, d[2] + outward[2] * 0.5]);
       const deep = 0.6 + 0.4 * Math.sqrt(rnd());
-      const middle = [
-        c.at[0] + d[0] * c.r * deep,
-        c.at[1] + d[1] * c.h * deep,
-        c.at[2] + d[2] * c.r * deep,
-      ];
+      const middle = [c.at[0] + d[0] * c.r * deep, c.at[1] + d[1] * c.h * deep, c.at[2] + d[2] * c.r * deep];
       const lift = spec.conifer ? 1.1 : 0.35; // (a pine's plates lie flatter)
       const facing = unit([
         d[0] * 0.7 + rnd() * 1.7 - 0.85,
@@ -301,8 +296,8 @@ function skeleton(name, variant) {
 }
 
 // The share of the cards each level keeps, and how much larger they are drawn there.
-const KEEP = [1, 0.42, 0.16, 0.085];
-const GROW = [1, 1.34, 1.95, 2.5];
+const KEEP = [1, 0.42, 0.16, 0.03];
+const GROW = [1, 1.34, 1.95, 3];
 
 // How light a leaf is by where it hangs: shaded low and deep in the crown and under its own clump.
 function shadeOf(p, c, tall) {
@@ -326,8 +321,11 @@ function crown(name, variant, level) {
   const m = new Mesh(true);
   const picture = TREE_PICTURES[spec.leaf],
     tall = !!spec.conifer;
-  const kept = cards.slice(0, Math.max(8, Math.round(cards.length * KEEP[level])));
-  const next = level < 2 ? Math.round(cards.length * KEEP[level + 1]) : Infinity;
+  // (a card's rank says which level is its last)
+  const count = (share) => Math.max(5, Math.round(cards.length * share));
+  const kept = cards.slice(0, count(KEEP[level]));
+  const largest = (i) => GROW[KEEP.findLastIndex((share) => i < count(share))];
+  const next = level < 2 ? count(KEEP[level + 1]) : Infinity;
   kept.forEach((card, i) => {
     const half = (card.size * GROW[level]) / 2;
     // (which switch it changes for, and how far it grows by then)
@@ -344,7 +342,8 @@ function crown(name, variant, level) {
       let offset = add([0, 0, 0], card.right, a * half);
       offset = add(offset, card.up, b * half);
       offset = add(offset, card.facing, a * b * half * 0.22);
-      if (!tall) offset[1] = Math.max(offset[1], (LOWEST - card.middle[1]) / Math.max(1, grows));
+      // (clear of LOWEST at its largest, and in proportion before)
+      if (!tall) offset[1] = Math.max(offset[1], ((LOWEST - card.middle[1]) * GROW[level]) / largest(i));
       const p = add(card.middle, offset);
       const s = shadeOf(p, card.c, tall) * card.tone;
       m.vertex(
@@ -434,7 +433,11 @@ function twigs(name, variant, level) {
       [1, 1],
       [-1, 1],
     ].forEach(([a, b]) => {
-      const offset = add([across[0] * a * wide * 0.5, across[1] * a * wide * 0.5, across[2] * a * wide * 0.5], up, b * tall * 0.5);
+      const offset = add(
+        [across[0] * a * wide * 0.5, across[1] * a * wide * 0.5, across[2] * a * wide * 0.5],
+        up,
+        b * tall * 0.5,
+      );
       const p = add(middle, offset);
       m.vertex(p, [p[0], p[1] + 0.7, p[2]], ...at(picture, (a + 1) / 2, (b + 1) / 2), 1, offset, code);
     });
@@ -445,11 +448,12 @@ function twigs(name, variant, level) {
 
 // The limbs from the fork into the crown. Summer hides most of them; winter shows the finer branches too.
 function limbs(name, variant, level, winter) {
+  if (level === 3 && !winter) return null;
   const { spec, clumps, crownTop } = skeleton(name, variant);
   const rnd = mulberry(variant * 15485863 + 3);
   const m = new Mesh(false);
   const sides = level === 0 ? 4 : 3;
-  const lead = level === 2 ? 0.03 : 0.052;
+  const lead = level >= 2 ? 0.03 : 0.052;
   if (!spec.vase && !spec.conifer) {
     const top = crownTop - 0.05;
     const stem = [
@@ -457,15 +461,15 @@ function limbs(name, variant, level, winter) {
       [0.015, lerp(FORK_Y, top, 0.45), -0.012, lead * 0.62],
       [0, top, 0, 0.007],
     ];
-    m.tube(level === 2 ? [stem[0], stem[2]] : stem, sides + (level === 0 ? 1 : 0));
+    m.tube(level >= 2 ? [stem[0], stem[2]] : stem, sides + (level === 0 ? 1 : 0));
   }
-  const share = winter ? [1, 0.75, 0.34][level] : spec.conifer ? [1, 0.8, 0][level] : [0.62, 0.4, 0][level];
+  const share = winter ? [1, 0.75, 0.34, 0.15][level] : spec.conifer ? [1, 0.8, 0, 0][level] : [0.62, 0.4, 0, 0][level];
   const own = [...clumps].sort((a, b) => b.r - a.r).slice(0, Math.round(clumps.length * share));
   for (const c of own) {
     const start = [c.root[0], c.root[1] - 0.03, c.root[2], c.thick];
     const bow = [...c.bow, c.thick * 0.66],
       end = [...c.at, 0.007];
-    m.tube(level === 2 ? [start, end] : [start, bow, end], sides);
+    m.tube(level >= 2 ? [start, end] : [start, bow, end], sides);
     if (!winter || level > 0) continue;
     // two finer branches off the outer half
     for (const s of [-1, 1]) {
@@ -537,7 +541,9 @@ function mast(level) {
     [0, 0.05, 0, 0.165],
     [0, 1, 0, 0.03],
   ];
-  return m.tube(level === 0 ? points : [points[1], points[2]].map((p, i) => (i ? p : [0, 0, 0, 0.17])), [7, 5, 3][level]).geometry();
+  return m
+    .tube(level === 0 ? points : [points[1], points[2]].map((p, i) => (i ? p : [0, 0, 0, 0.17])), [7, 5, 3][level])
+    .geometry();
 }
 
 // --- conifers ---
@@ -586,7 +592,12 @@ function spruce(variant, level) {
         // (its sides hang below its stem)
         const p = [c * out - s * side * half, y + up - (v > 0.3 ? 0.16 * wide : 0.04), s * out + c * side * half];
         const shade = tone * lerp(0.5, 1.06, smooth(0, 0.75, v));
-        m.vertex(p, [c * 0.72 - s * side * 0.2, 0.66, s * 0.72 + c * side * 0.2], ...at(picture, (side + 1) / 2, v), shade);
+        m.vertex(
+          p,
+          [c * 0.72 - s * side * 0.2, 0.66, s * 0.72 + c * side * 0.2],
+          ...at(picture, (side + 1) / 2, v),
+          shade,
+        );
       }
     for (let k = 0; k + 1 < own.length; k++) {
       const [p, q, r, w] = [first + k * 2, first + k * 2 + 1, first + k * 2 + 2, first + k * 2 + 3];
@@ -634,7 +645,7 @@ export function treeLevels(part, species = "", variant = 0, winter = false) {
       crown: (k) => (species === "spruce" ? spruce(variant, k) : (winter ? twigs : crown)(species, variant, k)),
     }[part];
     const levels = [0, 1, 2].map(level);
-    levels.low = part === "crown" && species !== "spruce" ? level(3) : levels[2];
+    levels.low = part !== "trunk" && species !== "spruce" ? level(3) : levels[2];
     return levels;
   });
 }

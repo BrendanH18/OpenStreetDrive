@@ -275,30 +275,32 @@ assert.equal(countsFor(batched), 40);
 assert.deepEqual(
   worldPositions(batched),
   worldPositions(chunked),
-  "every trunk, core, crown and conifer is placed alike",
+  "every trunk, limb and crown is placed alike",
 );
-assert.equal(batches.length, 4, "trees on both sides of the map centre share one batch per part");
-assert.equal(new Set(batches.map((o) => o.name)).size, 4);
+assert.equal(batches.length, 2, "trees on both sides of the map centre share a batch of wood and one of leaves");
+assert.equal(new Set(batches.map((o) => o.name)).size, 2);
 const crownBatch = batches.find((o) => o.name === "Street trees crown");
 assert.equal(crownBatch.customDepthMaterial?.isMeshDepthMaterial, true, "leaves keep their swaying shadow caster");
 assert.equal(
   batches.every((o) => o.castShadow),
   true,
 );
-assert.equal(crownBatch.userData.geometryIds.size >= 2, true, "detailed crowns and the distant one");
+assert.equal(crownBatch.userData.geometryIds.size >= 3, true, "detailed crowns and the distant ones");
 // Detail follows each tree's own distance.
 const tree = treeLod.objects[0];
 camera.position.set(tree.x, 3, tree.z);
 treeLod.update(camera);
 assert.equal(tree.level, 0);
-camera.position.set(tree.x + TREE_DETAIL_M[1] + 5, 3, tree.z);
-treeLod.update(camera);
-assert.equal(tree.level, 1);
-assert.equal(
-  tree.parts.every((p) => p.batch.getGeometryIdAt(p.id) === p.ids[1]),
-  true,
-  "every part takes its distant shape",
-);
+for (const [k, [, outward]] of TREE_DETAIL_M.entries()) {
+  camera.position.set(tree.x + outward + 5, 3, tree.z);
+  treeLod.update(camera);
+  assert.equal(tree.level, k + 1);
+  assert.equal(
+    tree.parts.every((p) => (p.ids[k + 1] < 0 ? !p.batch.getVisibleAt(p.id) : p.batch.getGeometryIdAt(p.id) === p.ids[k + 1])),
+    true,
+    "every part takes its distant shape, or none",
+  );
+}
 // The wind sways batched leaves and their shadows like instanced ones.
 const shader = {
   uniforms: {},

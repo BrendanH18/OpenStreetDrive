@@ -668,7 +668,7 @@ export class YardKit {
     const deck = 1.2,
       top = 2.15;
     for (const x of [-0.6, 0.6])
-      for (const z of [-0.6, 0.6])
+      for (const z of level === 2 ? [-0.6] : [-0.6, 0.6])
         s.block(x - 0.05, x + 0.05, 0, 1.85, z - 0.05, z + 0.05, { ...wood, faces: ["fblr", "fb", "f"][level] });
     s.block(-0.66, 0.66, deck - 0.06, deck, -0.66, 0.66, { ...wood, faces: level ? "t" : "fblrt" });
     s.quad([0.7, 1.82, -0.7], [-0.7, 1.82, -0.7], [-0.7, top, 0], [0.7, top, 0], roof);
@@ -758,9 +758,10 @@ export class YardKit {
   }
 
   // What a flower bed keeps through the winter: a few dry stems and seed heads standing out of the snow.
-  stems(s, level, v, spots) {
+  // `tall`: how high they may reach.
+  stems(s, v, spots, tall) {
     for (const [k, x] of spots.entries())
-      s.card(x, 0.02, 0.24 * (hash(v, k, 66) - 0.5), 0.34, 0.4 + 0.16 * hash(v, k, 67), hash(v, k, 68) * 3, {
+      s.card(x, 0, 0.24 * (hash(v, k, 66) - 0.5), 0.34, tall * (0.72 + 0.28 * hash(v, k, 67)), hash(v, k, 68) * 3, {
         picture: k & 1 ? "blades" : "spike",
         color: STRAW.map((c) => c * (0.75 + 0.4 * hash(v, k, 69))),
         shade: 0.75,
@@ -793,7 +794,7 @@ export class YardKit {
       rings: level ? 1 : 2,
       soft: 0.2,
     });
-    this.stems(s, level, v, level ? [-left * 0.3] : [-left * 0.12, -left * 0.36, -left * 0.55]);
+    this.stems(s, v, level ? [-left * 0.3] : [-left * 0.12, -left * 0.36, -left * 0.55], 0.5);
     if (!level) {
       for (let k = 0; k < 4; k++) {
         const a = k * 1.6 + r(3) * 3;
@@ -823,7 +824,8 @@ export class YardKit {
         soft: SUMMER,
       });
     const spots = quiet ? [] : [-left * 0.28, -left * 0.54];
-    for (const [k, x] of spots.entries()) this.clump(s, x, -0.06 + 0.16 * (r(10 + k) - 0.5), 0.34 + 0.08 * r(20 + k), v, level, k);
+    for (const [k, x] of spots.entries())
+      this.clump(s, x, -0.06 + 0.16 * (r(10 + k) - 0.5), 0.34 + 0.08 * r(20 + k), v, level, k);
     if (quiet && !level)
       for (const [k, x] of [-left * 0.32, -left * 0.56].entries())
         s.card(x, 0, 0.1 * (r(k + 30) - 0.5), 0.4, 0.3, r(k + 32) * 3, {
@@ -841,8 +843,15 @@ export class YardKit {
       s.card(0, 0, 0, 1.35, 0.28, 0, { picture: "sprig", color: leaf, out: [0, 1, -0.5], soft: SUMMER });
       return;
     }
-    s.mound(0, 0, 0.66, 0.36, 0.16, { color: leaf, seed: v + 20, sides: level ? 5 : 8, rings: 1, foot: 0.96, soft: SUMMER });
-    if (v % 2) this.stems(s, level, v + 40, [r(9) - 0.5]);
+    s.mound(0, 0, 0.66, 0.36, 0.16, {
+      color: leaf,
+      seed: v + 20,
+      sides: level ? 5 : 8,
+      rings: 1,
+      foot: 0.96,
+      soft: SUMMER,
+    });
+    if (v % 2) this.stems(s, v + 40, [r(9) - 0.5], 0.34);
     const flowers = v % 2 === 0,
       end = r(8) < 0.5 ? -1 : 1;
     const n = level ? 2 : 5;
@@ -859,7 +868,11 @@ export class YardKit {
         });
         continue;
       }
-      s.card(x, 0, z, 0.42, 0.3, r(k + 5) * 3, { picture: v % 3 ? "sprig" : "broad", color: this.green(v, k), soft: SUMMER });
+      s.card(x, 0, z, 0.42, 0.3, r(k + 5) * 3, {
+        picture: v % 3 ? "sprig" : "broad",
+        color: this.green(v, k),
+        soft: SUMMER,
+      });
       if (!level)
         s.card(x, 0, z, 0.42, 0.28, r(k + 5) * 3 + 1.6, {
           picture: v % 3 ? "sprig" : "broad",
@@ -888,7 +901,7 @@ export class YardKit {
           soft: k & 1 ? 0.6 : SUMMER,
         });
     }
-    this.stems(s, level, v + 80, level ? [0.1] : [-0.42, 0.06, 0.45]);
+    this.stems(s, v + 80, level ? [0.1] : [-0.42, 0.06, 0.45], 0.5);
     for (let k = 0; k < (level ? 1 : 2); k++)
       s.card(-0.3 + k * 0.5, 0.14, 0.3 * (r(k + 12) - 0.5), 0.42, 0.32, (r(k + 14) - 0.5) * 1.4, {
         picture: v % 3 ? "daisy" : "spike",
@@ -999,7 +1012,7 @@ export class YardKit {
         [-1.2, 1.2, 0.47, 0.55],
       ])
         s.quad([x0, 0.362, z1], [x1, 0.362, z1], [x1, 0.362, z0], [x0, 0.362, z0], { ...look, shade: 1 });
-    s.pillow(-1.2, 1.2, -0.55, 0.55, 0.35, 0.12, level);
+    if (level < 2) s.pillow(-1.2, 1.2, -0.55, 0.55, 0.35, 0.12, level);
     const n = [7, 4, 2][level];
     for (let k = 0; k < n; k++) {
       const x = -1 + (2 * (k + 0.5)) / n;

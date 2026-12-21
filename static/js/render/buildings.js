@@ -940,7 +940,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         }`,
       );
   };
-  mat.customProgramCacheKey = () => `facade-atlas-v4-${kind}`;
+  mat.customProgramCacheKey = () => `facade-atlas-v3-${kind}`;
   return facadeReliefMaterial(facadeLit(mat));
 }
 
@@ -2623,7 +2623,8 @@ export function* buildingSteps(
   group.userData.fringe = fringeObstacles(fringe.concat(row, markets));
   group.userData.counts = counts;
   group.userData.chimneys = chimneys;
-  group.add(new RoofSnow([...chunks.values()].flatMap((chunk) => chunk.snow)));
+  // (its own scenery, so that every mesh in here is a part of a building)
+  group.userData.roofSnow = new RoofSnow([...chunks.values()].flatMap((chunk) => chunk.snow));
   group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps ?? []);
   return group;
 }

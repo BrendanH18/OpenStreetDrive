@@ -5,7 +5,6 @@
 import * as THREE from "three";
 import { clamp255, hash, normalMapData, paintPixels, tileNoise } from "../paint/noise.js";
 import { FACADE_STYLES, facadeDetailAtlas, grassPixels, lawnBladeData } from "../paint/pictures.js";
-import { LEAF_CUTOFF, cutoutLevels } from "../paint/cutout.js";
 import {
   asphaltPixels,
   asphaltSurfaceData,
@@ -469,11 +468,8 @@ function facadeDetailTexture(kind) {
   });
 }
 
-// An alpha-tested texture with its own mip chain (paint/cutout.js cutoutLevels), from `image`'s pixels.
-export function cutoutTexture(image, cutoff) {
-  return levelsTexture(cutoutLevels(image, cutoff));
-}
-// The texture of a mip chain made by hand: [{ data, width, height }] from the full size down.
+// The texture of a mip chain made by hand (paint/cutout.js cutoutLevels): [{ data, width, height }] from the full
+// size down.
 export function levelsTexture(levels) {
   const t = new THREE.DataTexture(levels[0].data, levels[0].width, levels[0].height);
   t.mipmaps = levels;

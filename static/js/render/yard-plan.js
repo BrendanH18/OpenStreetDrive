@@ -1170,7 +1170,7 @@ export class YardPlanner {
       }
     };
     if (edge === "none") return;
-    if (edge === "border") return bed(0.16, 1.02, ["border", "low", "grass"], 0.2);
+    if (edge === "border") return bed(0.16, 1.02, ["border", "low"], 0.2);
     if (edge === "rocks") {
       bed(0.2, 1.3, ["low", "wild"], 0.4);
       for (let s = from + 0.6 + hash01(key, 44); s < to - 0.5; s += 1.6 + 1.8 * hash01(`${key}:${s}`, 45))

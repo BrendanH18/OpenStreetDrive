@@ -358,10 +358,7 @@ function foliageShading(material) {
         nonPerturbedNormal = normal;`,
       )
       // (a finer picture than the distance asks for: the soft edges of coverage take care of the sparkle)
-      .replace(
-        "#include <map_fragment>",
-        "#ifdef USE_MAP\ndiffuseColor *= texture2D( map, vMapUv, - 0.6 );\n#endif",
-      )
+      .replace("#include <map_fragment>", "#ifdef USE_MAP\ndiffuseColor *= texture2D( map, vMapUv, - 0.6 );\n#endif")
       .replace(
         "#include <aomap_fragment>",
         `#include <aomap_fragment>
@@ -547,7 +544,7 @@ class TreeLOD extends BatchLOD {
 
   // Add this season's shapes to the batches, the first time it comes.
   dress() {
-    const joining = new Map(); // batch -> { shape -> the shape whose place it takes }
+    const joining = new Map(); // batch -> its new shapes
     for (const look of this.looks.values()) {
       if (look[this.winter]) continue;
       const levels = treeLevels(...look.shape, this.winter);
@@ -555,21 +552,21 @@ class TreeLOD extends BatchLOD {
         look[this.winter] = look[!this.winter];
         continue;
       }
-      if (!joining.has(look.batch)) joining.set(look.batch, new Map());
-      for (const g of [...levels, levels.low]) if (g) joining.get(look.batch).set(g, look[!this.winter].ids[0]);
+      if (!joining.has(look.batch)) joining.set(look.batch, new Set());
+      for (const g of [...levels, levels.low]) if (g) joining.get(look.batch).add(g);
     }
     for (const [batch, shapes] of joining) {
-      const sources = [...shapes.keys()];
+      const sources = [...shapes];
       const ids = batch.addShapes(sources.map((g) => joinable(batch.geometry, g)));
-      sources.forEach((g, i) => {
-        batch.boundAs(ids[i], shapes.get(g));
-        batch.userData.geometryIds.set(g, ids[i]);
-      });
+      sources.forEach((g, i) => batch.userData.geometryIds.set(g, ids[i]));
     }
     for (const look of this.looks.values()) {
       const ids = look.batch.userData.geometryIds,
         levels = treeLevels(...look.shape, this.winter);
-      look[this.winter] ??= { ids: levels.map((g) => (g ? ids.get(g) : -1)), farId: levels.low ? ids.get(levels.low) : -1 };
+      look[this.winter] ??= {
+        ids: levels.map((g) => (g ? ids.get(g) : -1)),
+        farId: levels.low ? ids.get(levels.low) : -1,
+      };
     }
   }
 
@@ -589,7 +586,12 @@ class TreeLOD extends BatchLOD {
     eye.treeEye.value.copy(camera.position);
     const limits =
       this.preset && !photoMode
-        ? detailLimits(this.baseLimits, this.detailScale, this.preset.map((m) => m * projection), KEEP_M)
+        ? detailLimits(
+            this.baseLimits,
+            this.detailScale,
+            this.preset.map((m) => m * projection),
+            KEEP_M,
+          )
         : this.limits;
     eye.treeMorph.value.fromArray(photoMode ? NEVER_MORPH : limits.flatMap(morphSpan));
     super.update(camera, photoMode, projection);
@@ -630,18 +632,28 @@ function batchedTrees(group, trees, winter) {
   return lod;
 }
 
-// Without it, instanced chunks with two levels. The far one draws every broadleaf crown in one shape.
+// Without it, instanced chunks with two levels. The far one draws every broadleaf crown in one shape. A near one
+// takes the trees' middle level once its closest edge is far enough for it, and on Low their last level after that.
+const NEAR_CHUNK_LOW_M = [62, 70];
 class TreeSwap extends MeshSwap {
   constructor(winter) {
     super("tree");
     this.winter = winter;
-    this.dressed = []; // { mesh, shape, level }
+    // { mesh, shape, level, near, around }: near is the level a near chunk's mesh draws now, by the camera's distance
+    // to the edge of `around` (the same sphere in both seasons).
+    this.dressed = [];
   }
 
   setWinter(winter) {
     if (winter === this.winter) return;
     this.winter = winter;
-    for (const { mesh, shape, level } of this.dressed) {
+    for (const dressed of this.dressed) {
+      const { mesh, shape, level } = dressed;
+      if (!level) {
+        this.wear(dressed);
+        mesh.computeBoundingSphere();
+        continue;
+      }
       const levels = treeLevels(...shape, winter);
       const item = this.meshes.find((m) => m.mesh === mesh);
       if (item) {
@@ -650,13 +662,35 @@ class TreeSwap extends MeshSwap {
         item.cheap = levels.low;
       }
       mesh.geometry = item?.swapped ? item.cheap : levels[level];
+      mesh.computeBoundingSphere();
     }
+  }
+
+  wear({ mesh, shape, near }) {
+    const geometry = treeLevels(...shape, this.winter)[near];
+    mesh.visible = !!geometry;
+    if (geometry) mesh.geometry = geometry;
   }
 
   update(camera, photoMode = false, projection = 1) {
     eye.treeEye.value.copy(camera.position);
     const [first] = detailLimits(TREE_DETAIL_M, this.detailScale);
     eye.treeMorph.value.fromArray(photoMode ? NEVER_MORPH : [...morphSpan(first), 1e6, 2e6]);
+    for (const item of this.dressed) {
+      if (item.level) continue;
+      const { center, radius } = item.around;
+      const edge = camera.position.distanceTo(center) - radius;
+      const past = (limits, level) => edge > limits[item.near >= level ? 0 : 1];
+      // (the first switch is where the leaves finish their morph, whatever the window's size)
+      const low = this.row && past(
+        NEAR_CHUNK_LOW_M.map((m) => m * projection),
+        2,
+      );
+      const near = photoMode || !past(first, 1) ? 0 : low ? 2 : 1;
+      if (near === item.near) continue;
+      item.near = near;
+      this.wear(item);
+    }
     super.update(camera, photoMode, projection);
   }
 }
@@ -679,18 +713,24 @@ function chunkedTrees(group, trees, winter) {
         sets.get(id).items.push(item);
       };
       list(chunk.near, item.part === "trunk" ? (conifer ? "spruce" : "maple") : item.species);
-      if (item.part !== "limbs") list(chunk.far, conifer && item.part === "crown" ? item.species : conifer ? "spruce" : "maple");
+      if (item.part !== "limbs")
+        list(chunk.far, conifer && item.part === "crown" ? item.species : conifer ? "spruce" : "maple");
     }
   }
+  const at = new THREE.Vector3();
   const emit = (sets, level) => {
     const out = new THREE.Group();
     for (const { shape, items } of sets.values()) {
       const crown = shape[0] === "crown";
       const levels = treeLevels(...shape, winter);
       const mesh = new THREE.InstancedMesh(levels[level], crown ? leaves : wood, items.length);
+      const reach = new THREE.Box3();
       items.forEach(({ matrix, color }, i) => {
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, color);
+        const size = 1.2 * matrix.getMaxScaleOnAxis();
+        at.setFromMatrixPosition(matrix);
+        reach.expandByPoint(at.addScalar(size)).expandByPoint(at.addScalar(-2 * size));
       });
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -699,7 +739,7 @@ function chunkedTrees(group, trees, winter) {
       out.add(mesh);
       // (the instances' matrices are in world space, and so is the sphere round them)
       if (level && levels.low !== levels[level]) swap.swap(mesh, () => levels.low, mesh.boundingSphere);
-      swap.dressed.push({ mesh, shape, level });
+      swap.dressed.push({ mesh, shape, level, near: 0, around: reach.getBoundingSphere(new THREE.Sphere()) });
     }
     return out;
   };

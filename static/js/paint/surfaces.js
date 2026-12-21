@@ -117,9 +117,7 @@ export function barkPixels() {
   return paintPixels(256, (x, y) => {
     const ridge = Math.abs(Math.sin(Math.PI * ((x / 256) * 19 + 1.5 * wander(x, y) + 0.62 * ripple(x, y))));
     const furrow = (1 - smoothstep(0.05, 0.3 + 0.5 * open(x, y), ridge)) * (0.45 + 0.55 * open(x, y));
-    const v =
-      (190 - 104 * furrow + 40 * fibre(x, y)) * (0.86 + 0.24 * stain(x, y)) +
-      (hash(x, y, 75) - 0.5) * 18;
+    const v = (190 - 104 * furrow + 40 * fibre(x, y)) * (0.86 + 0.24 * stain(x, y)) + (hash(x, y, 75) - 0.5) * 18;
     return [clamp255(v), clamp255(v * 0.97), clamp255(v * 0.93)];
   });
 }

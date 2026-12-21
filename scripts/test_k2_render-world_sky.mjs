@@ -157,25 +157,33 @@ assert.equal(trees.buildTrees(saskatoon).userData.count, drawnSask.length, "the 
 assert.equal(sceneryFor(saskatoon).trees.length, planted.length, "the simulation's trees are untouched");
 let bark = null;
 group.traverse((o) => {
-  if (o.material?.userData?.surface !== "bark") return;
-  bark = o.material;
-  if (!o.isInstancedMesh) return;
-  // The centres of the upper and lower cylinder caps are explicit
-  // vertices. Check the same lean on the limb and distant geometries.
-  const p = o.geometry.attributes.position;
-  const cap = (height, offset) => {
-    for (let i = 0; i < p.count; i++)
-      if (Math.abs(p.getY(i) - height) < 1e-5 && Math.abs(p.getX(i) - offset) < 1e-5 && Math.abs(p.getZ(i)) < 1e-5)
-        return true;
-    return false;
-  };
-  assert.ok(cap(0, 0) && cap(1, 0.145), "tree roots stay fixed while the fork leans");
+  if (o.material?.userData?.surface === "bark") bark = o.material;
 });
+// A trunk's axis runs from the root, where the simulation has it, to the fork the crown stands over, at every
+// level of detail: each side leans along with it.
+const { LEAN, treeLevels } = await import("../static/js/render/tree-shapes.js");
+for (const [level, { attributes }] of treeLevels("trunk", "maple").entries()) {
+  const p = attributes.position;
+  const span = (from, to) => {
+    const xs = [],
+      zs = [];
+    for (let i = 0; i < p.count; i++)
+      if (p.getY(i) >= from && p.getY(i) <= to) {
+        xs.push(p.getX(i) - LEAN * p.getY(i));
+        zs.push(p.getZ(i));
+      }
+    return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  };
+  for (const ends of [span(0, 0), span(1, 1.1)])
+    assert.ok(
+      ends.every((v, i) => Math.sign(v) === (i % 2 ? 1 : -1) && Math.abs(v) < 0.28),
+      `level ${level}: tree roots stay fixed while the fork leans`,
+    );
+}
 assert.ok(bark, "trunks are tagged for the weather");
 let crown = null;
 group.traverse((o) => {
-  // (the conifer needles cut out too, shaded by their vertex colours)
-  if (o.material?.alphaTest && o.material.isMeshStandardMaterial && !o.material.vertexColors) crown = o.material;
+  if (o.material?.alphaTest && o.material.isMeshStandardMaterial) crown = o.material;
 });
 const crownShader = patched(crown).fragmentShader;
 assert.match(crownShader, /directionalLights\[0\]\.direction/, "backlit leaves let the sun through");

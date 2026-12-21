@@ -140,7 +140,14 @@ const feather = () =>
     p.stroke(x, y, x + c * long * 0.8, y + s * long * 0.8, 1.6, 1.2, leafColor(v * 0.7));
     for (const t of [0.25, 0.5, 0.75])
       for (const side of [-1, 1])
-        p.leaf(x + c * long * t, y + s * long * t, a + side * 0.95, 19 + 3 * r, 8.5, leafColor(v * (side > 0 ? 1.05 : 0.95)));
+        p.leaf(
+          x + c * long * t,
+          y + s * long * t,
+          a + side * 0.95,
+          19 + 3 * r,
+          8.5,
+          leafColor(v * (side > 0 ? 1.05 : 0.95)),
+        );
     p.leaf(x + c * long * 0.75, y + s * long * 0.75, a, 20, 9, color);
   });
 
@@ -279,7 +286,10 @@ export function treeAtlasLevels() {
         height = size * TREE_ROWS;
       levels[k] ??= { data: new Uint8Array(width * height * 4), width, height };
       for (let y = 0; y < size; y++)
-        levels[k].data.set(cell.data.subarray(y * size * 4, (y + 1) * size * 4), ((row * size + y) * width + col * size) * 4);
+        levels[k].data.set(
+          cell.data.subarray(y * size * 4, (y + 1) * size * 4),
+          ((row * size + y) * width + col * size) * 4,
+        );
     });
   }
   const { data } = levels.at(-1),
