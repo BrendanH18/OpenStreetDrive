@@ -77,8 +77,8 @@ lamp and entrance:
 
 | | Doors | Windows over a door, its casing or lamp | Without the rule |
 | --- | ---: | ---: | ---: |
-| House front doors | 9,501 (8,312 drawn on their wall, 1,134 boxes, 55 with no wall) | **0** | 10,225 |
-| Montréal paired entrances | 1,502 | **0** | 1,126 |
+| House front doors | 9,501 (8,312 drawn on their wall, 1,134 boxes, 55 with no wall) | **0** | 10,226 |
+| Montréal paired entrances | 1,504 | **0** | 1,130 |
 
 ![A Montréal paired entrance, before and after](pairs.jpg)
 
@@ -126,11 +126,12 @@ corners and doors, each window's room and the hour its light goes out. Each stri
 door and facade style from the same `facadeWalls()` that builds the facade's vertices. So a patch falls only
 under a window the wall draws, glows while that window does and goes out at the same bedtime.
 `scripts/test_home_lights.mjs` checks that both shaders take this code rather than a copy, and lays every
-strip of Kitsilano's houses and blocks out against the facade's own vertices. Of 5,514 strips (2,990 walls
-laid from two corners, 758 from one, 1,892 under a gable, 1,713 by a door and 1,299 shop rows) over 11,199
-ground-floor windows, none lays its windows otherwise than its wall or seeds its rooms in another plane. On
-the world-space tile, as before, 3,702 of these house walls would have spilled their light elsewhere than
-under their windows.
+strip of Kitsilano's houses and blocks out against the facade's own vertices. Of 5,292 strips (2,993 walls
+laid from two corners, 611 from one, 196 part of a longer run, 1,891 under a gable, 1,632 by a door and 1,253
+shop rows) over 10,695 ground-floor windows, none lays its windows otherwise than its wall or seeds its rooms
+in another plane. On the world-space tile, as before, 3,558 of these house walls would have spilled their light elsewhere than
+under their windows. (The counts are from after the review fixes, which also check the shaders' own
+statements: [7](#fixed-after-review).)
 
 The picture is the chase camera beside a Kitsilano house with the exposure raised 2.5 times, and on the right
 the difference, ten times (warm where the after picture is brighter, blue where the before one is). Before,
@@ -148,9 +149,150 @@ is where it falls. Low leaves the spill out, as the night workstream does.
 
 ![Night street views of Kitsilano (High and Low), Toronto (High) and Halifax (Low), before and after](night-streets.jpg)
 
+## Fixed after review
+
+The integration review found nine problems. They are fixed in `8dda562e` (the first eight) and `a581fc81` (the
+ninth). The pictures compare this branch before the fixes (`2aa097fd`) with after them. The startup times compare
+`main` (`ab6baade`), the integration tree before the fixes (`10930cd3`) and after them.
+
+**1. Walls split at a straight point.** Many outlines have a point in the middle of a straight wall, often
+where a neighbour's footprint added one. Each piece was its own wall: one could lay its bays from a corner while
+the next kept the world-space tile, so a window could be cut where they met. Now the walls between two points
+where the outline turns by less than 3° are one run. The run lays its bays from its own corners and seeds its
+rooms by its own plane, as one wall would. Each piece's `aWall` carries its distances along the run and, on a
+house, the run's plane. The window spill takes the same numbers. `scripts/test_k2_render-world_doors.mjs`
+finds 5,478 such points on the 12 maps, with 3,454 window pieces across them. Each piece must run on, glass and
+room, on the wall past the point, to within 3 mm. Before the fix, 3,243 were cut (989 in Montréal, 450 in
+Québec City, 430 in Toronto) and 4 changed room; now none is. Montréal's paired entrances take their bays from
+the runs too, and a bay may stand across a straight point (`on` in `frontage.js`): 1,504 houses find one with a
+path to the sidewalk (2 of them across a straight point), against 1,502 before. Without that, one house whose
+street wall is split lost its entrance.
+
+Both rows are Montréal houses from the hood camera, with the difference four times on the right. In the first,
+a window was cut to a sliver at the split; in the second, a narrow one beside the paired entrance was. After,
+the windows are whole and the entrance stands in a bay of the run.
+
+![Two Montréal house walls split at a straight point, from the hood camera: before, after and their difference](split.jpg)
+
+**2. The porch light past its wall.** The porch lamp's light on the wall behind the door was a quad 4.2 m wide,
+which could hang past the house's corner or float off a jog in the wall. Now the lit wall runs only as far as
+an outline wall facing the same way lies within 3 cm of the door's face. That reach is at most 2.1 m either
+side of the door, no higher than the wall. A door standing as a box in front of its wall lights the box's own
+face. The deck, steps and walk keep their light. The doors check measures every lit porch of the 12 maps:
+before, the lit wall of 1,364 of the 6,442 lit porches lay past or off its wall; now none of the 7,185 upright
+lit quads does (786 of them on a door's box), and no porch has a floor unlit.
+
+The picture is a porch in Kitsilano and one in Toronto at night from the hood camera, the exposure raised twice,
+and the difference ten times (blue where the before picture is brighter). Before, the lamp lit the wall set back
+past the house's corner on the right. The blue band low in each difference is the porch deck in the low beams,
+now lit by them once (3).
+
+![Two porch lamps by a house corner at night: before, after and their difference](porch.jpg)
+
+**3. Trunks, hedges and fences lit twice by the low beams.** The driven car's headlamps light things through
+two real spot lights. The facade lamps' shader also has an analytic beam for every car, which skips the driven
+car's only where `EGO_SPOTLIGHTS` is defined. Only the wall shader defined it, so trunks, hedges, fences and
+porches took the driven car's beams twice. Now `facadeLit` defines it for every material it lights.
+`scripts/test_500_render-light_lamps.mjs` checks that and that `withoutPointLights` turns off only the point
+lights and leaves the spot lights on. In the picture, two Kitsilano streets at night from the hood camera, the
+exposure raised twice and the difference ten times, the trunks, hedges and fences in the beams are darker after.
+
+![Trunks, hedges and fences in the low beams at night: before, after and their difference](trunks.jpg)
+
+**4. Fine parts shimmering at a distance.** The door's casing, cap, sill, lite and panels and the corner
+boards were hard-edged in the shader, so further off they could flicker from frame to frame as the car moved. Further off,
+the door is now drawn by how much of each pixel each part covers (`facadeCover`, a box filter over the
+pixel's footprint on the wall), and it blends into the traced door as the trace comes in. The corner board
+is drawn as its share of the pixel. The picture is a distant Kitsilano street from the hood camera in two
+frames 3 cm apart and their difference four times, on High before and after, then on Low before and after.
+Across those houses the mean difference of brightness between the frames falls from 3.91 to 3.79 levels on
+High and from 3.69 to 3.56 on Low, and the pixels that differ by more than 16 levels from 4.1% to 3.9% and from
+3.8% to 3.4%. Most of the difference is the view itself moving, so the change is small in a still; in a
+second street it is 5.05 → 5.02 and 4.68 → 4.69.
+
+![A distant Kitsilano street in two frames 3 cm apart and their difference: High before, High after, Low before, Low after](shimmer.jpg)
+
+**5. The glass jumping back.** Where the trace began, the glass went straight to its full depth, 11 to 20 cm
+back, so it jumped as the car came near. Its depth now grows with the trace.
+
+**6. Low running the High program.** Low compiled the whole traced program and traced the windows near the
+camera. Low now compiles the facade without the trace, as on `main`: the scene's quality sets a define (`FACADE_TRACE`, as
+`LAWN_DETAIL` is set) that High and Ultra keep. Without it the trace's weight is a constant zero and the
+compiler drops the trace. Low keeps the filtered door. The foundation's fine map is fetched only on the
+foundation, with gradients taken from the whole quad. Setting the define needed one line in `scene.js`
+(`setFacadeRelief(this.quality)` beside `setLawnDetail`). The define was first named `FACADE_RELIEF`, which is
+also the name of a table in the shader: the macro blanked the table, and every house failed to compile in
+Chrome. `scripts/test_500_render-surface_world.mjs` now fails a define that names anything in the shader.
+
+**7. Whitespace in the spill's checks.** `scripts/test_home_lights.mjs` compared the shaders' statements
+as text, so a reformatted line passed unchecked and a flipped sign could pass too. It now runs the spill's
+and the facade's own GLSL statements as JavaScript at three points along every strip of Kitsilano. Each must
+give the same distances to the run's corners, planar u, row of the window table and plane. Of 5,292 strips
+(2,993 laid from two corners, 611 from one, 196 part of a longer run, 1,891 under a gable, 1,632 by a door
+and 1,253 shop rows) over 10,695 windows, none differs at any of the 15,876 points. Six faults planted in a
+copy of the spill's shader are each caught, at many of the 1,200 points sampled: the distance from the run's
+start counted backward (at 621), the distance to its end counted from its start (414), the sign of the planar
+u (579), the table's bays reversed (1,124), the next style's row (924) and the plane left unrounded (621).
+
+**8. The spill working out the walls again.** The spill takes the walls the buildings were drawn from
+(`userData.facadeWalls`, let go once it is laid) and makes one road lookup from each building's middle to
+skip those out of reach of a street. It lays the same 5,292 strips on Kitsilano as when it works the walls out
+again.
+
+**9. The home lights at startup.** The porch lamps and the window spill are now built after the first frame,
+in 4 ms slices after the back yards, rather than in the scenery phase. `window.__jev.advance` finishes them
+first, as it does the back yards, so a headless picture at night still has them. A porch quad and a wall strip
+in the two lights' own materials are among the samples the start compiles for later (`homeLightSamples`), so
+the first night frame links nothing new. The edit to `main.js` is the import, the samples, and the generator
+beside the back yards'. The browser precompile check passes its five cases, night among them, and on
+Kitsilano at night on High and Low, in dry weather and in rain, the first two frames link only the traffic's
+multi-draw batches, which the check excuses.
+
+**Opening a street.** High, dry, the default traffic, on Boat with 16 vCPUs and software WebGL. Each visit used
+a fresh Chrome, and the three versions took turns, forward then backward, 14 turns each. A visit held the frame
+loop, waited for the street to be ready, drew the first frame by hand and read the `?stats=1` startup record.
+"Paired" is the median of the differences within each turn.
+
+| High, dry | Build scenery: main, integration, after | Street ready: main, integration, after | Paired, integration − main | Paired, after − main | Paired, after − integration |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kitsilano | 2.61, 2.89, 2.85 s | 5.24, 5.33, 5.34 s | +0.02 s (slower in 9 of 14) | +0.09 s (8 of 14) | **+0.00 s** (7 of 14) |
+| Ottawa | 3.00, 3.33, 3.34 s | 5.39, 5.79, 5.68 s | +0.36 s (12 of 14) | +0.48 s (10 of 14) | **−0.01 s** (7 of 14) |
+
+Building the home lights now waits for the first frame. On these visits `__jev.advance` finished them before
+drawing it, and the wait from the street being ready to that frame grew by 48 ms on Kitsilano and 91 ms on
+Ottawa (paired), which is about the work that left the scenery phase. In a visitor's browser that work runs
+in 4 ms slices after the first frame. The scenery phase of one version varies by up to 0.6 s between visits,
+so 14 turns cannot resolve a change that size: paired, it is 0.04 s shorter on Kitsilano and 0.01 s longer on
+Ottawa than the integration's. The street still opens later than on `main`, by about as much as the
+integration does. The rest of the integration's longer scenery phase (0.26 s on Kitsilano, 0.30 s on Ottawa,
+paired) is not the home lights. The longest task before the street is ready is the graphics setup in every
+version (1.0 to 1.3 s).
+
+**Draws, triangles and memory.** Eight frames at the Kitsilano start (`scripts/render_profile.py`, spawn pose,
+seed 1):
+
+| Kitsilano start | `main` | Integration | After |
+| --- | ---: | ---: | ---: |
+| High, dry, draws (mean / peak) | 230.25 / 250 | 231.25 / 251 | 231.25 / 251 |
+| High, dry, triangles (mean) | 2,104,311 | 2,105,661 | 2,105,664 (+0.06% over `main`) |
+| Low, dry, draws (mean / peak) | 214.25 / 234 | 215.25 / 235 | 215.25 / 235 |
+| Low, dry, triangles (mean) | 1,029,012 | 1,023,557 | 1,023,560 (−0.5%) |
+| High, night, draws (mean / peak) | 247.75 / 258 | 250.75 / 261 | 250.75 / 261 |
+| High, night, triangles (mean) | 2,125,897 | 2,153,819 | 2,153,476 |
+| Low, night, draws / triangles (mean) | | 233.75 / 1,075,183 | 233.75 / 1,075,285 |
+| Estimated GPU memory, High / Low / High at night | 420 / 240 / 419 MB | 423 / 243 / 422 MB | 423 / 244 / 423 MB |
+
+The fixes add no draw and no triangle to speak of. The draw that the integration adds by day, and the three
+at night, come from the other workstreams and the night lights. The batched building buffers, after the fixes:
+Kitsilano 68.34 MiB (67.94 on `main`, +0.6%), Ottawa 113.95 MiB (111.93, +1.8%) and Montréal 57.80 MiB (55.26,
++4.6%); the plane of each house wall's run is a third number in `aWall`. The 12 pictures of the split, porch,
+trunk and shimmer views draw the same number of draws as before the fixes, with triangles within 0.03% and
+estimated memory 0.1 to 0.2% higher.
+
 ## Cost
 
-Measured in Chrome with software WebGL on a Boat sandbox. The street views are the 24 recorded views
+These rows were measured before the review fixes; the numbers after them are under
+[Fixed after review](#fixed-after-review). Measured in Chrome with software WebGL on a Boat sandbox. The street views are the 24 recorded views
 (`scripts/street_views.py`); the profile is eight frames at the Kitsilano start (`scripts/render_profile.py`,
 spawn pose, seed 1).
 
@@ -176,7 +318,7 @@ spawn pose, seed 1).
 | Night, 6 close-ups (hood and chase) and 3 street views, High, draws / triangles | | +0 / +0 in every view |
 | Night, 3 street views, Low, draws / triangles | | +0 / +0 in every view |
 | Night, estimated GPU memory | | +0.0 to +0.1 MiB |
-| Kitsilano window spill, instance data (5,514 strips) | 132 KB | 176 KB |
+| Kitsilano window spill, instance data (5,514 strips; 5,292 after the review, 36 bytes each) | 132 KB | 176 KB (191 KB after the review) |
 
 The building buffers grow mostly by two numbers a facade vertex: each wall's distances to its corners
 (`aWall`, which replaces the gable's plain flag) and, on a house, its door (`aDoor`). A door drawn on its
@@ -211,8 +353,26 @@ uv run --with playwright python scripts/street_views.py --url before=http://127.
 uv run --with playwright python scripts/street_views.py --url before=http://127.0.0.1:8323 \
     --url after=http://127.0.0.1:8322 --time night --map kitsilano --map toronto --map halifax \
     --view street --out night-streets                                  # add --quality low for Low
-node --experimental-default-type=module scripts/test_k2_render-world_doors.mjs   # the windows by doors
+node --experimental-default-type=module scripts/test_k2_render-world_doors.mjs   # the windows by doors, the
+                                                  # straight points and the porch light on its wall
 node --experimental-default-type=module scripts/test_home_lights.mjs              # the spill against the facade
+```
+
+After review: `before` is this branch at `2aa097fd`, `after` the fixes. The startup visits were a one-off
+script, described under [Fixed after review](#fixed-after-review), and are not kept.
+
+```sh
+H="uv run --with playwright python scripts/street_views.py --url before=http://127.0.0.1:8323 \
+    --url after=http://127.0.0.1:8322 --only-at --camera hood --size 1280x800"
+$H --at montreal:-299.62,-141.43,2.55 --at montreal:-477.78,201.94,0.97 --out split
+$H --time night --at kitsilano:-462.72,-45.36,0.22 --at toronto:109.01,-443.8,-2.69 --out porch
+$H --time night --at kitsilano:-651.95,-193.65,3.1 --at kitsilano:-609.07,109.57,1.55 --out trunks
+$H --at kitsilano:-121.19,-427.69,-0.03 --at kitsilano:-121.16,-427.69,-0.03 --out shimmer   # add --quality low
+uv run --with playwright python scripts/render_profile.py --url main=http://127.0.0.1:8323 \
+    --url after=http://127.0.0.1:8322 --case high:dry --case low:dry                # and --time night
+uv run --with playwright python scripts/test_shader_precompile_browser.py --url http://127.0.0.1:8322
+uv run --with playwright python scripts/test_shader_precompile_browser.py --url http://127.0.0.1:8322 \
+    --cases high:dry:night low:dry:night high:rain:night low:rain:night
 ```
 
 ## Limits
@@ -220,7 +380,10 @@ node --experimental-default-type=module scripts/test_home_lights.mjs            
 - The relief is traced, not modelled. It fades out from about 15 m at 864 × 540 (35 m at 1080p) as a pixel
   covers more wall, and the silhouette of a wall stays flat: a sill does not stick out past the corner.
 - Corner boards and the bay layout follow the outline: on a jagged outline a window can still run round a
-  jog narrower than 2 m, and a wall that is not straight under its gable (or a gable over no single wall of
-  the outline) keeps the world-space tile.
+  jog narrower than 2 m. Walls that meet at a bend of 3° to 25° are neither one run nor split at a corner:
+  a run that ends at such a bend lays its bays from its other end, or from the world-space tile if it has no
+  corner, so a window can still be cut there. A gable over walls that bend by 3° or more, or over no wall of
+  the outline, keeps the world-space tile.
+- Low draws no traced relief up close, as on `main`; the filtered door and corner boards stay.
 - A door on a porch, in front of its wall, stays a box; its wall still keeps its windows clear of it.
 - The trim colours are stylised regional cues, four a city, not surveyed colours.
