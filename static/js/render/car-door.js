@@ -2,7 +2,6 @@
 // +X is forward toward the hinge, and the same frame fits either kerb.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { outlineRow } from "./car-loft.js";
 import { shareActorResources } from "./actor-resources.js";
 
 const lining = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74 });
@@ -54,7 +53,9 @@ function bend(g, offset) {
   g.computeVertexNormals();
 }
 
-export function frontDoor({ length, width, side, carWidth, bottom, belt, surface, paint, glass, trim }) {
+// `fit`: the parked car's own body (car-body.js doorFit).
+export function frontDoor({ length, width, side, carWidth, fit, paint, glass, trim }) {
+  const { bottom, belt } = fit;
   const group = new THREE.Group(),
     swing = new THREE.Group();
   const half = length / 2,
@@ -68,10 +69,11 @@ export function frontDoor({ length, width, side, carWidth, bottom, belt, surface
   for (let i = 0; i < p.count; i++) p.setZ(i, side * skin * (p.getZ(i) * side < 0 ? -0.5 : 0.88));
   const centre = 2.1 - half;
   const rear = -half + 0.032;
-  const top = surface.roof - 0.024;
-  // Leave a frame on both axes. The curved shoulder of the windscreen
-  // drops below the centreline profile, especially on shallow roofs.
-  const pillarAt = (y) => Math.min(half - 0.032, outlineRow(surface.glassPoly, y + 0.018)[1] - centre - 0.024);
+  // Leave a frame on both axes, behind the leaning windshield pillar. (A coupe's pillar runs so far back
+  // that its window ends below the roof.)
+  const pillarAt = (y) => Math.min(half - 0.032, fit.pillarX(y + 0.018) - centre - 0.024);
+  let top = fit.roof - 0.024;
+  while (top > belt + 0.15 && pillarAt(top) < rear + 0.12) top -= 0.01;
   const front = pillarAt(belt),
     tip = pillarAt(top);
   // Inset the top of the moving frame as far as the thickness of the
@@ -136,7 +138,7 @@ export function frontDoor({ length, width, side, carWidth, bottom, belt, surface
   // The headrest and seat are silhouetted against its warm light after dusk.
   const shoulder = belt - 0.065,
     foot = belt + 0.075;
-  const insetAt = (y) => surface.glassZ(centre + rear + 0.08, y) + 0.025 - carWidth / 2;
+  const insetAt = (y) => fit.glassZ(centre + rear + 0.08, y) + 0.025 - carWidth / 2;
   const inner = side * insetAt(foot),
     upper = side * insetAt(top);
   const revealAt = (y) =>

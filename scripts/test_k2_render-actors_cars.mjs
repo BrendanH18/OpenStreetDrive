@@ -36,7 +36,7 @@ test("every car has reversing lamps that light only while it backs up, in the pl
     const lit = box(u.reverse.geometry),
       body = box(car.getObjectByName("bodywork").geometry);
     assert.ok(lit.max.x < body.min.x + 0.1, `${style}: at the rear`);
-    assert.ok(lit.min.y > 0.25 && lit.max.y < 0.6, `${style}: in the bumper`);
+    assert.ok(lit.min.y > 0.25 && lit.max.y < u.windshield.base[1] - 0.3, `${style}: in the bumper`);
   }
 });
 
@@ -102,8 +102,9 @@ test("new trim: a roof antenna, mirror glass, a rear wiper on hatchbacks, wagons
   const wheel = byStyle[0].userData.wheels[0].wheel;
   const rim = wheel.geometry.groups.find((g) => g.materialIndex === 1);
   let inside = 0;
-  const p = wheel.geometry.attributes.position;
-  for (let i = rim.start; i < rim.start + rim.count; i++) if (Math.abs(p.getZ(i)) < 0.015) inside++;
+  const { index } = wheel.geometry,
+    p = wheel.geometry.attributes.position;
+  for (let i = rim.start; i < rim.start + rim.count; i++) if (Math.abs(p.getZ(index.getX(i))) < 0.015) inside++;
   assert.ok(inside >= 40, "disc vertices at the wheel's mid-plane");
 });
 

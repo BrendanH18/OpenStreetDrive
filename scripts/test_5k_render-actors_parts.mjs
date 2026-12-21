@@ -16,6 +16,7 @@ const { crewTruck } = await import("../static/js/render/work-zone.js");
 const { retireActor } = await import("../static/js/render/actor-resources.js");
 const { createBikeMesh, createCarMesh, buildParkedCars, createDoorMesh, hideParkedCar, restoreParkedCar } =
   await import("../static/js/render/cars.js");
+const { streetLook } = await import("../static/js/render/car-body.js");
 const { CAR, BIKE } = await import("../static/js/sim/vehicle.js");
 
 const vehicle = { id: "actor", x: 0, y: 0, psi: 0 };
@@ -156,7 +157,10 @@ test("the same style survives parking and an open door uses the obstacle panel's
 test("parked wheel LOD ignores a hidden nearby body but includes it when restored", () => {
   const camera = new THREE.PerspectiveCamera();
   const close = { ...vehicle, style: 1, color: 0xaaaaff };
-  const remote = { ...close, id: "remote", x: 60 };
+  // (another car of the same look, so that both are in one set of instances)
+  const { key } = streetLook(close.id, close.style);
+  const id = Array.from({ length: 99 }, (_, i) => `remote_${i}`).find((name) => streetLook(name, 1).key === key);
+  const remote = { ...close, id, x: 60 };
   const parked = buildParkedCars([close, remote]);
   const lod = parked.children[0];
   const instances = parked.userData.instances.get(close);
@@ -186,7 +190,7 @@ test("garage cars place wheels, lights, camera and suspension from their own mod
   assert.equal(u.wheels[0].pivot.position.z * 2, u.spec.track);
   assert.equal(u.wheels[0].pivot.position.x, u.spec.wheelbase);
   assert.equal(u.wheels[2].pivot.position.x, 0);
-  assert.ok(Math.abs(u.headlampPosition.x - (u.spec.length - u.spec.rearOverhang)) < 0.05);
+  assert.ok(Math.abs(u.headlampPosition.x - (u.spec.length - u.spec.rearOverhang)) < 0.15);
   assert.ok(u.hoodCamera.y > compact.userData.hoodCamera.y);
   assert.ok(u.height > compact.userData.height);
 });

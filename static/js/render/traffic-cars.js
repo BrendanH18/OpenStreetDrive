@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { conform, harmonize, multiDrawAvailable, SceneBatch, splitGroups } from "./batching.js";
+import { LAMP_SIGNATURE, LAMP_VARYING } from "./car-finish.js";
 import { signalGlowMaterial } from "./signal-lamps.js";
 
 // Keep batches spatial so reflection, shadow and main cameras can still cull distant traffic.
@@ -399,7 +400,7 @@ class MultiDrawTraffic {
   // Rear lamps batch by colour and glow colour; the glow strength is per instance.
   addTail(part, tail) {
     this.restore(part); // (its own layers, before a new batch copies them)
-    const key = `tail:${tail.color.getHex()}:${tail.emissive.getHex()}:${part.castShadow}`;
+    const key = `tail:${tail.color.getHex()}:${tail.emissive.getHex()}:${!!tail.userData.lampSignature}:${part.castShadow}`;
     if (!this.entries.has(key)) {
       const entry = this.entry(key, lampGlowMaterial(tail), part);
       entry.owned = true;
@@ -608,9 +609,13 @@ export function setColorIfChanged(batch, index, rgba) {
 export function lampGlowMaterial(tail) {
   const material = tail.clone();
   material.emissiveIntensity = 1;
+  // (a car's lamps mark which parts only the brakes light: car-finish.js)
+  const signature = !!tail.userData.lampSignature;
+  const pars = `varying float vLampGlow;\n${signature ? LAMP_VARYING.pars : ""}`;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vLampGlow;")
+      .replace("#include <common>", `#include <common>\n${pars}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${signature ? LAMP_VARYING.main : ""}`)
       .replace(
         "#include <color_vertex>",
         `#include <color_vertex>
@@ -621,12 +626,12 @@ export function lampGlowMaterial(tail) {
         #endif`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vLampGlow;")
+      .replace("#include <common>", `#include <common>\n${pars}`)
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vLampGlow;",
+        `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vLampGlow;\n${signature ? LAMP_SIGNATURE : ""}`,
       );
   };
-  material.customProgramCacheKey = () => "batched-lamp-glow";
+  material.customProgramCacheKey = () => (signature ? "batched-lamp-signature" : "batched-lamp-glow");
   return material;
 }

@@ -1,0 +1,233 @@
+"""Photograph vehicle models from several angles in the real scene, as one contact sheet per light.
+
+Run it on Boat, never on the Pi or the Mac. It starts its own server:
+
+    uv run --with playwright==1.65.3 python scripts/vehicle_shots.py --out .shots/cars
+    uv run --with playwright==1.65.3 python scripts/vehicle_shots.py --models sedan,suv --light night --angles rear
+
+Each sheet has a row per model and a column per angle. --models takes the garage's ids, a traffic style as
+traffic:N, or a commercial vehicle (bus, school_bus, van, garbage, plow, ambulance, fire_truck, streetcar,
+police). --light is day, golden, night, rain or snow (comma separated). --state brakes, reverses or signals.
+--root photographs another checkout.
+"""
+
+import argparse
+import base64
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from screen_shots import ROOT, STILL, TIMEOUT_MS, serve
+
+GARAGE = ("compact", "sedan", "sport", "wagon", "suv", "pickup")
+LIGHTS = {
+    "day": "time=13:30",
+    "golden": "time=17:45",
+    "night": "time=22:30",
+    "rain": "time=14:00&weather=rain",
+    "snow": "time=12:00&weather=snow",
+}
+# Camera places in car lengths and metres: (forward, up, right, look forward, look up, lens)
+ANGLES = {
+    "front": (1.02, 1.25, 0.95, 0.02, 0.62, 30),
+    "rear": (-1.02, 1.55, 0.95, -0.02, 0.62, 30),
+    "side": (0.0, 1.05, 1.75, 0.0, 0.7, 26),
+    "chase": (-1.75, 2.9, 0.0, 0.3, 0.8, 34),
+    "nose": (1.35, 0.95, 0.0, 0.0, 0.68, 26),
+    "tail": (-1.35, 1.05, 0.0, 0.0, 0.7, 26),
+    "top": (-0.55, 5.5, 0.85, 0.0, 0.5, 34),
+    "close": (0.72, 1.1, 0.62, 0.28, 0.62, 34),
+    "detail": (-0.72, 1.15, 0.62, -0.3, 0.68, 34),
+    "far": (-7.0, 3.2, 1.2, 0.0, 0.6, 14),
+    "mid": (3.6, 2.2, 1.6, 0.0, 0.6, 16),
+}
+SHOOT = """async ([models, angles, size, state, paint, lights, first]) => {
+  const AHEAD = 7; // (clear of a lamp post)
+  const THREE = await import('three');
+  const cars = await import('/js/render/cars.js');
+  const { world, view, egoMesh, map } = window.__jev;
+  const load = {
+    bus: async () => (await import('/js/render/bus.js')).createBusMesh('b1', '4 Powell'),
+    school_bus: async () => (await import('/js/render/school-bus.js')).createSchoolBusMesh(),
+    streetcar: async () => (await import('/js/render/streetcar.js')).createStreetcarMesh('s1', '501 Queen'),
+    van: async () => (await import('/js/render/delivery-van.js')).createVanMesh({ id: 'v1', x: 0, y: 0, psi: 0 }),
+    garbage: async () => (await import('/js/render/collection-truck.js')).createTruckMesh({ id: 'g1', x: 0, y: 0, psi: 0 }),
+    plow: async () => (await import('/js/render/snow-plow.js')).createPlowMesh({ id: 'p1', x: 0, y: 0, psi: 0 }),
+    ambulance: async () => (await import('/js/render/emergency.js')).createEmergencyMesh('ambulance'),
+    fire_truck: async () => (await import('/js/render/emergency.js')).createEmergencyMesh('fire_truck'),
+    police: async () => (await import('/js/render/roadside.js')).createRoadsideMesh({ kind: 'police', id: 'c1', x: 0, y: 0, psi: 0 }),
+  };
+  const garage = (await import('/js/sim/vehicle-models.js')).VEHICLE_MODELS.map((m) => m.id);
+  view.render = view.__render;
+  world.paused = true;
+  document.querySelectorAll('body > :not(#view)').forEach((n) => (n.style.visibility = 'hidden'));
+  // Hide what stands in the way, and keep to the driven car's place on the street.
+  const dir = [Math.cos(world.ego.psi), Math.sin(world.ego.psi)];
+  const ego = { ...world.ego, x: world.ego.x + dir[0] * AHEAD, y: world.ego.y + dir[1] * AHEAD };
+  world.parked.list.filter((c) => Math.hypot(c.x - ego.x, c.y - ego.y) < 26).forEach((c) => {
+    const handle = view.scene.getObjectByName('Parked cars')?.userData.instances.get(c);
+    if (handle) cars.hideParkedCar(handle);
+  });
+  // (the driven car's parts are drawn by the traffic's batches, which keep their last frame while paused)
+  egoMesh.visible = false;
+  view.scene.traverse((o) => { if (/^moving[ -]traffic/.test(o.name)) o.visible = false; });
+  const update = view.updateCamera;
+  view.updateCamera = () => true;
+  const [w, h] = size;
+  const sheet = document.createElement('canvas');
+  sheet.width = w * angles.length;
+  sheet.height = h * models.length;
+  const pen = sheet.getContext('2d');
+  const info = [];
+  for (const [row, model] of models.entries()) {
+    const traffic = model.startsWith('traffic:');
+    const mesh = load[model] ? await load[model]()
+      : traffic ? cars.createCarMesh(paint ?? [0xeeeeea, 0x8d9299, 0x1a1c20, 0x9b1e1e, 0x2b3a55, 0xc4c8cc][(first + row) % 6], `shot-${model}`, Number(model.slice(8)))
+      : cars.createCarMesh(paint ?? [0x1f5fd6, 0xa32932, 0xf2f4f5, 0x315b4d, 0x292d34, 0xc4c8ce][(first + row) % 6], 'ego', model);
+    if (garage.includes(model)) cars.addHeadlights(mesh);
+    view.scene.add(mesh);
+    const u = mesh.userData;
+    const pose = { ...ego, x: ego.x, y: ego.y, psi: ego.psi, v: state === 'reverse' ? -1 : state === 'brake' ? 0 : 6, ax: state === 'brake' ? -3 : 0, delta: state === 'steer' ? 0.4 : 0, latAccel: 0, signal: state === 'left' ? 'left' : null, hazards: state === 'hazards', spec: u.spec ?? ego.spec };
+    const place = (t) => {
+      if (u.rimRadius) cars.syncCar(mesh, pose, 0.1, t, lights);
+      mesh.position.set(ego.x, 0, -ego.y);
+      mesh.rotation.y = ego.psi;
+    };
+    for (let i = 0; i < 12; i++) place(0.05);
+    const box = new THREE.Box3(), part = new THREE.Box3();
+    const inverse = new THREE.Matrix4();
+    mesh.updateMatrixWorld(true);
+    inverse.copy(mesh.matrixWorld).invert();
+    let triangles = 0;
+    mesh.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      const g = o.geometry;
+      triangles += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      if (o.material.transparent || /spill|glow|beam|contact|track|skid/.test(o.name)) return;
+      g.computeBoundingBox();
+      box.union(part.copy(g.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(inverse));
+    });
+    info.push([model, Math.round(triangles)]);
+    const length = Math.max(4.6, Math.min(12, (u.spec?.length ?? box.max.x - box.min.x)));
+    const mid = u.spec ? u.spec.length / 2 - u.spec.rearOverhang : (box.min.x + box.max.x) / 2;
+    const tall = Math.max(1, (u.height ?? 2.6) / 1.6);
+    for (const [col, [forward, up, right, lookForward, lookUp, lens]] of angles.entries()) {
+      const at = (f, y, r) => new THREE.Vector3(ego.x + dir[0] * f + dir[1] * r, y, -(ego.y + dir[1] * f - dir[0] * r));
+      view.camera.position.copy(at(mid + forward * length, up * tall, right * length));
+      view.camera.up.set(0, 1, 0);
+      view.camera.lookAt(at(mid + lookForward * length, lookUp * tall, 0));
+      view.camera.fov = lens;
+      view.camera.updateProjectionMatrix();
+      view.camera.updateMatrixWorld(true);
+      for (const light of view.shadowLights()) light.userData.stale = true;
+      view.followShadow(ego.x, ego.y);
+      place(0.05);
+      view.adaptExposure(10);
+      view.render(0);
+      pen.drawImage(view.renderer.domElement, col * w, row * h, w, h);
+    }
+    view.scene.remove(mesh);
+  }
+  view.updateCamera = update;
+  return { image: sheet.toDataURL('image/jpeg', 0.94), info };
+}"""
+
+
+STACK = """async (strips) => {
+  const images = await Promise.all(strips.map((src) => new Promise((done) => {
+    const image = new Image();
+    image.onload = () => done(image);
+    image.src = src;
+  })));
+  const sheet = document.createElement('canvas');
+  sheet.width = images[0].width;
+  sheet.height = images.reduce((sum, image) => sum + image.height, 0);
+  let y = 0;
+  for (const image of images) {
+    sheet.getContext('2d').drawImage(image, 0, y);
+    y += image.height;
+  }
+  return sheet.toDataURL('image/jpeg', 0.9);
+}"""
+
+
+def browse(work):
+    """Run work(page) in a browser of its own; returns its result and what the page complained of."""
+    from playwright.sync_api import Error, sync_playwright
+
+    problems = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+        page = browser.new_page(bypass_csp=True)
+        page.set_default_timeout(TIMEOUT_MS)
+        page.on("pageerror", lambda error: problems.append(str(error)))
+        page.on("console", lambda m: problems.append(m.text[:3000]) if m.type == "error" else None)
+        try:
+            result = work(page)
+        except Error as error:
+            problems.append(str(error)[:1500])
+            result = None
+        browser.close()
+    return result, problems
+
+
+def strip(url, light, models, first, args):
+    """The rows of one sheet for some of the models."""
+
+    def work(page):
+        page.set_viewport_size({"width": args.size[0], "height": args.size[1]})
+        page.goto(
+            f"{url}/?drive=manual&seed=1&traffic=0&modules=1&quality={args.quality}&{LIGHTS[light]}",
+            wait_until="domcontentloaded",
+        )
+        page.wait_for_function("!!window.__jev?.advance")
+        page.evaluate(STILL)
+        lights = 1 if light == "night" else 0.6 if light in ("rain", "snow") else 0
+        paint = int(args.paint, 16) if args.paint else None
+        angles = [ANGLES[name] for name in args.angles]
+        return page.evaluate(SHOOT, [models, angles, args.size, args.state, paint, lights, first])
+
+    return browse(work)
+
+
+def main():
+    names = lambda text: [part for part in text.split(",") if part]  # noqa: E731
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--out", type=Path, default=Path(".shots/cars"))
+    parser.add_argument("--models", type=names, default=list(GARAGE))
+    parser.add_argument("--angles", type=names, default=["front", "side", "rear"])
+    parser.add_argument("--light", type=names, default=["day"])
+    parser.add_argument("--state", default="", choices=["", "brake", "reverse", "left", "hazards", "steer"])
+    parser.add_argument("--paint", help="a hex colour for every model")
+    parser.add_argument("--quality", default="high")
+    parser.add_argument("--size", type=lambda s: [int(n) for n in s.split("x")], default=[640, 400])
+    parser.add_argument("--root", type=Path, default=ROOT, help="the checkout to photograph")
+    parser.add_argument("--jobs", type=int, default=4, help="browsers to run at once")
+    parser.add_argument("--tag", default="", help="a word added to the file names")
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    process, url = serve(args.root)
+    failed = False
+    each = max(1, -(-len(args.models) * len(args.light) // args.jobs))
+    parts = [(light, i, args.models[i : i + each]) for light in args.light for i in range(0, len(args.models), each)]
+    try:
+        with ThreadPoolExecutor(args.jobs) as pool:
+            strips = list(pool.map(lambda part: strip(url, part[0], part[2], part[1], args), parts))
+            for light in args.light:
+                done = [result for (name, _, _), (result, _) in zip(parts, strips, strict=True) if name == light]
+                if not all(done):
+                    continue
+                path = args.out / f"{'-'.join(filter(None, [args.tag, light, args.state]))}.jpg"
+                image, _ = browse(lambda page, done=done: page.evaluate(STACK, [r["image"] for r in done]))
+                path.write_bytes(base64.b64decode(image.split(",")[1]))
+                print(f"{path} {[row for r in done for row in r['info']]}", flush=True)
+        for problem in {problem for _, problems in strips for problem in problems}:
+            print(f"vehicle_shots: {problem}", file=sys.stderr)
+            failed = True
+    finally:
+        process.terminate()
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

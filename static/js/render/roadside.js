@@ -165,7 +165,7 @@ function towTruck(vehicle) {
 }
 
 function policeCar(vehicle) {
-  const g = createCarMesh(vehicle.color ?? 0xf4f4f0, vehicle.id, 3); // (the traffic's SUV)
+  const g = createCarMesh(vehicle.color ?? 0xf4f4f0, vehicle.id, 3, { rack: "" }); // (the traffic's SUV, its roof clear for the lights)
   g.name = "roadside-police";
   const bounds = new THREE.Box3().setFromObject(g.userData.body);
   const roof = bounds.max.y,

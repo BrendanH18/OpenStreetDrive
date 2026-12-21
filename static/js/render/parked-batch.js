@@ -6,7 +6,7 @@
 // cars.js supplies the shapes and materials, so the batched cars look exactly like the chunked ones.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { BatchCells, BatchLOD, splitGroups } from "./batching.js";
+import { BatchCells, BatchLOD } from "./batching.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
 
 export const PARKED_DETAIL_M = [110, 130];
@@ -17,6 +17,7 @@ export const PARKED_LIMITS = [PARKED_WHEEL_M, [26, 34], PARKED_DETAIL_M];
 // `steer` radians (a car left with its wheels toward the kerb: cars.js parkedSteer).
 function wheelSet(part, offsets, tire, steer = 0) {
   const front = Math.max(...offsets.map(([lx]) => lx));
+  // (one material, so the tire and rim groups are one shape here)
   return mergeGeometries(
     offsets.map(([lx, lz]) => {
       const wheel = part.clone();
@@ -26,12 +27,11 @@ function wheelSet(part, offsets, tire, steer = 0) {
   );
 }
 
-// `kit`: { styleOf(car), steerOf(car)?, style(name) -> { near, shell, distant, far(), wheels, tire },
-//   wheelOffsets, materials }
-//   near: { paint, glass, trim, chrome, plate, head, tail }, distant: { paint, glass, trim, wheels }
-//   far(): a lighter preset's { paint, glass, trim, rim, shadow }, its four wheels in place
-//   wheels: the detailed wheel (tire and rim groups); materials: { paint, glass, trim, chrome, plate,
-//   head, tail, tire, rim }.
+// `kit`: { styleOf(car), colorOf(car)?, steerOf(car)?, style(name) -> { near, shell, distant, far(),
+//   wheels, tire }, wheelOffsets, materials: { paint, glass, trim } }
+//   near, shell and distant: { paint, glass, trim }, the last two with a `shadow` for the depth pass
+//   far(): a lighter preset's { paint, glass, trim, shadow }, its four wheels in the trim
+//   wheels: [detailed, plain, disc]. Wheels take the trim's material, so they draw with it.
 // In steps (slices.js): one for each body style that has to be shaped first.
 export function* batchedParkedCarSteps(cars, kit) {
   const group = new THREE.Group();
@@ -48,21 +48,16 @@ export function* batchedParkedCarSteps(cars, kit) {
     const key = `${name}|${steer}`;
     if (styles.has(key)) return styles.get(key);
     const { near, shell, distant, far, wheels, tire } = kit.style(name);
-    const [detailedTire, detailedRim] = splitGroups(wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
-    const [plainTire, plainRim] = splitGroups(shell.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
-    const [farTire, farRim] = splitGroups(distant.wheels).map((g) => wheelSet(g, kit.wheelOffsets, tire, steer));
-    // Full, simple wheels, simplified shell and silhouette. Absent parts
-    // disappear at that level without changing the car's instance handle.
+    const [detailed, plain, disc] = wheels.map((wheel) => wheelSet(wheel, kit.wheelOffsets, tire, steer));
+    // Full, simple wheels, simplified shell and silhouette.
     const parts = {};
-    for (const name of ["paint", "glass", "trim", "chrome", "plate", "head", "tail"])
-      parts[name] = [near[name], near[name], shell[name] ?? null, distant[name] ?? null];
-    parts.tire = [detailedTire, plainTire, farTire, farTire];
-    parts.rim = [detailedRim, plainRim, farRim, farRim];
+    for (const name of ["paint", "glass", "trim"]) parts[name] = [near[name], near[name], shell[name], distant[name]];
+    parts.wheels = [detailed, plain, disc, disc];
     parts.shadow = [shell.shadow, shell.shadow, shell.shadow, distant.shadow];
     const shapes = Object.entries(parts).map(([part, levels]) => ({
       part,
       levels,
-      far: levels.at(-1) && (() => far()[part]),
+      far: () => far()[part] ?? null, // (its wheels are in its trim)
     }));
     styles.set(key, shapes);
     return shapes;
@@ -79,12 +74,13 @@ export function* batchedParkedCarSteps(cars, kit) {
       new THREE.Quaternion().setFromAxisAngle(Y, car.psi),
       one,
     );
-    const color = new THREE.Color(car.color);
+    const color = new THREE.Color(kit.colorOf?.(car) ?? car.color);
     const handles = [];
     for (const { part, levels, far } of parts) {
       const shadow = part === "shadow";
-      const builder = cells.at(part, shadow ? kit.materials.trim : kit.materials[part], car.x, -car.y, {
-        name: `Parked cars ${part}`,
+      const drawn = part === "wheels" ? "trim" : part;
+      const builder = cells.at(drawn, kit.materials[drawn] ?? kit.materials.trim, car.x, -car.y, {
+        name: `Parked cars ${drawn}`,
         castShadow: shadow,
         receiveShadow: !shadow,
       });
