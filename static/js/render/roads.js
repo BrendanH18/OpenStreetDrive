@@ -48,7 +48,8 @@ import {
 import { glowsAtNight, lighting } from "./atmosphere.js";
 import { hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
-import { lawnFieldSteps, naturalLawn, setLawnField } from "./lawn.js";
+import { lawnPlanSteps, naturalLawn, setLawnField } from "./lawn.js";
+import { lawnRasterSteps } from "../map/lawn-field.js";
 import { buildStreetLights } from "./citylights.js";
 import { wetReflective } from "./reflection.js";
 import { SignalBatch, signalGlowMaterial, signalLensMaterial } from "./signal-lamps.js";
@@ -199,7 +200,9 @@ export const buildRoads = (map, options) => atOnce(roadSteps(map, options));
 // one chunk's layer.
 // `entrances`: where the yards' parking lots cross each side of a street's curb (yard-plan.js), by edge id and
 // side, which drops to a letdown there as at a driveway.
-export function* roadSteps(map, { stopText = "STOP", entrances = null } = {}) {
+// `lawnLater`: leave the lawns' field to the caller, which takes its plan as `lawnPlan` (lawn.js, lawnFieldLater)
+// and bakes it off the path to the first frame; otherwise the field is baked here and shown.
+export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater = false } = {}) {
   const group = new THREE.Group();
   const { streets, legs, nodeR } = analyzeStreets(map);
   const chunks = new Map();
@@ -227,7 +230,8 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null } = {}) {
   const coverClear = coverSpace(map);
   yield;
   // (where every lawn lies against the curbs, walks and walls, for the grass shader: lawn.js)
-  setLawnField(yield* lawnFieldSteps(map, { streets, openings, entrances }));
+  const lawnPlan = yield* lawnPlanSteps(map, { streets, openings, entrances });
+  if (!lawnLater) setLawnField(yield* lawnRasterSteps(lawnPlan));
   const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
@@ -491,7 +495,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null } = {}) {
     caster.userData.geometryIds.clear();
     group.add(caster);
   }
-  return { group, signals, streets, nodeR, legs, streetLights };
+  return { group, signals, streets, nodeR, legs, streetLights, lawnPlan: lawnLater ? lawnPlan : null };
 }
 
 function curbMaterial(color = 0xb4b4b0) {

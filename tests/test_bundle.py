@@ -352,8 +352,9 @@ class AppBundleTests(unittest.TestCase):
         self.assertGreater(len(self.bundle.order), 400)
         for entry in ("/js/start.js", "/js/main.js", "/js/bench/main.js", "/js/lab/arena.js", "/js/ui/results.js"):
             self.assertIn(entry, self.bundle.modules)
-        # (a drive worker starts from the joined script too: the page names its module, bench/drive-pool.js)
-        for started in ("/js/bench/drive-worker.js", "/js/bench/drive-host.js"):
+        # (a drive worker starts from the joined script too: the page names its module, bench/drive-pool.js;
+        # and so does the lawn worker, render/lawn.js)
+        for started in ("/js/bench/drive-worker.js", "/js/bench/drive-host.js", "/js/render/lawn-worker.js"):
             self.assertIn(started, self.bundle.modules)
 
     @needs_node

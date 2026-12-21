@@ -370,7 +370,8 @@ modules cannot be joined.
   that way in the script, and the address is the one the page's import map gives it: the script's
   copy. The worker then takes the joined script from the browser's cache, and everything it imports
   comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
-  requested one by one. The [drive workers](benchmarks.md#drive-workers) start this way.
+  requested one by one. The [drive workers](benchmarks.md#drive-workers) and the lawn worker
+  ([lawns](graphics.md#lawns-and-sidewalks)) start this way.
 - **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
   for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's
   reply for the joined script therefore says `Vary: Accept-Encoding` alone. When it also varied by

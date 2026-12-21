@@ -1,8 +1,10 @@
 // Natural lawns (render/lawn.js): the field baked from the street plan matches the geometry the streets and
 // houses are drawn from, follows the streets out past the map's extent, takes the lots' entrances as walk,
-// holds a lot per house, is the same on every bake and draws no random numbers; the lawn shader fades it out
-// before its edge, shades the grass before the snow settles on it, and Low reads three textures where High
-// reads five. Asserts compare numbers only (AGENTS.md: never pass map or scene objects to assert).
+// holds a lot per house, is the same on every bake and draws no random numbers; a page bakes it from typed
+// arrays alone (as its worker does) and shows it at once, or fades it in once the street is on screen; the
+// lawn shader fades it out before its edge, shades the grass before the snow settles on it, and Low reads
+// three textures where High reads five. Asserts compare numbers only (AGENTS.md: never pass map or scene
+// objects to assert).
 import assert from "node:assert/strict";
 import { KITSILANO, SASKATOON, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
@@ -16,6 +18,22 @@ const { analyzeStreets } = await import("../static/js/map/scenery.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const { streetOpenings } = await import("../static/js/render/street-space.js");
 const { lawnBladeData, LAWN_TILE } = await import("../static/js/render/textures.js");
+const { bakeLawnField } = await import("../static/js/map/lawn-field.js");
+
+// Each step of a builder, timed: { value, steps, longest, ms }.
+function timed(steps) {
+  let count = 0,
+    longest = 0;
+  const started = performance.now();
+  for (;;) {
+    const t0 = performance.now();
+    const step = steps.next();
+    longest = Math.max(longest, performance.now() - t0);
+    if (step.done) return { value: step.value, steps: count, longest, ms: performance.now() - started };
+    count++;
+  }
+}
+const same = (a, b) => Buffer.compare(Buffer.from(a.data), Buffer.from(b.data)) === 0;
 
 // The field as the GPU filters it: bilinear between texel centres, each channel decoded.
 function sampler(field) {
@@ -44,21 +62,14 @@ Math.random = () => {
 const started = performance.now();
 const field = atOnce(L.lawnFieldSteps(kits));
 const bakeMs = performance.now() - started;
-// (again step by step, as the page bakes it in slices: many short steps, so it can draw in between)
-const steps = L.lawnFieldSteps(kits);
-let again = null,
-  stepCount = 0,
-  longest = 0;
-for (;;) {
-  const t0 = performance.now();
-  const step = steps.next();
-  longest = Math.max(longest, performance.now() - t0);
-  if (step.done) {
-    again = step.value;
-    break;
-  }
-  stepCount++;
-}
+// (again step by step, as a page without a worker bakes it in slices: many short steps, so it can draw in
+// between; and the plan alone, the part the page works out before it hands the rest to a worker)
+const {
+  value: again,
+  steps: stepCount,
+  longest,
+} = timed(L.lawnFieldSteps(kits, { streets: analyzeStreets(kits).streets }));
+const planned = timed(L.lawnPlanSteps(kits, { streets: analyzeStreets(kits).streets }));
 Math.random = random;
 const [ex0, ey0, ex1, ey1] = kits.extent;
 const fx1 = field.x0 + field.width * field.cell,
@@ -68,6 +79,12 @@ console.log(
 );
 assert.ok(stepCount > 100, `the bake yields ${stepCount} times`);
 assert.ok(longest < 150, `the longest step takes ${longest.toFixed(1)} ms`);
+const planMiB =
+  Object.values(planned.value).reduce((sum, v) => sum + (ArrayBuffer.isView(v) ? v.byteLength : 0), 0) / 2 ** 20;
+console.log(
+  `the page's part, the plan: ${planned.ms.toFixed(0)} ms in ${planned.steps} steps, the longest ${planned.longest.toFixed(1)} ms; ${planMiB.toFixed(2)} MiB of typed arrays`,
+);
+assert.ok(planned.steps > 10 && planned.longest < 50, `the plan's longest step ${planned.longest.toFixed(1)} ms`);
 assert.equal(Buffer.compare(Buffer.from(field.data), Buffer.from(again.data)), 0, "every bake gives the same field");
 assert.ok(field.width * field.height <= (L.LAWN_MAX_TEXELS + 3) ** 2, "the field stays small");
 assert.ok(field.cell >= L.LAWN_CELL_M, "at least LAWN_CELL_M a texel");
@@ -249,7 +266,7 @@ assert.equal(lawn.userData.surface, "grass");
 assert.ok(lawn.uniforms === L.LAWN, "the lawn's textures are where the memory estimate looks");
 const shader = patched(lawn);
 const frag = shader.fragmentShader;
-for (const name of ["lawnField", "lawnBlades", "lawnMacro", "lawnFrame", "lawnWet"])
+for (const name of ["lawnField", "lawnBlades", "lawnMacro", "lawnFrame", "lawnWet", "lawnShow"])
   assert.ok(shader.uniforms[name] === L.LAWN[name], `the shader takes ${name}`);
 assert.ok(shader.vertexShader.includes("vNatLawn = vec2( lawnWorld.x, - lawnWorld.z )"));
 assert.ok(shader.vertexShader.includes("batchingMatrix * lawnWorld"), "batched lawns find their place too");
@@ -258,13 +275,19 @@ const lawnAt = frag.indexOf("diffuseColor.rgb *= lawnC"),
 assert.ok(lawnAt > 0 && snowAt > lawnAt, "the lawn is shaded before the snow lies on it");
 assert.ok(frag.indexOf("snowCover )") > snowAt, "the blades' tilt reads the snow cover after it is set");
 assert.ok(frag.indexOf("nightLampCount > 0") > lawnAt, "the street lamps and headlights still light the grass");
-// (the field fades to the bake's neutral texel, plain lawn with no lot, over its last LAWN_FADE_M)
+// (the field fades to the bake's neutral texel, plain lawn with no lot, over its last LAWN_FADE_M: the texel
+// its border and the placeholder field hold, so a late field starts where the placeholder left off)
 assert.ok(
   frag.includes(
-    `mix( vec4( 1.0, 1.0, 1.0, 0.5 ), texture2D( lawnField, lawnUV ), smoothstep( 0.0, ${L.LAWN_FADE_M.toFixed(1)}, min( lawnIn.x, lawnIn.y ) ) )`,
+    `mix( vec4( 1.0, 1.0, 1.0, 128.0 / 255.0 ), texture2D( lawnField, lawnUV ), smoothstep( 0.0, ${L.LAWN_FADE_M.toFixed(1)}, min( lawnIn.x, lawnIn.y ) ) )`,
   ),
   "the field fades out before its edge",
 );
+// (and a late one fades in from the plain lawn: its distances, and each lot's looks rather than its value, so
+// no lawn passes through the looks of other lots on the way)
+assert.ok(frag.includes("lawnF.rgb = mix( vec3( 1.0 ), lawnF.rgb, lawnShow )"), "the distances fade in");
+for (const look of ["lawnCare", "lawnHue", "lawnMow"])
+  assert.ok(new RegExp(`float ${look} = mix\\( [^;]*lawnPlain[^;]*lawnShow \\);`).test(frag), `${look} fades in`);
 
 // Low reads the field, the noise and the blades once each; High adds a second blade and noise sample.
 function fetches(source, detail) {
@@ -304,4 +327,98 @@ const islands = roads.group.children.filter((m) => m.renderOrder === LAYER.islan
 assert.ok(islands.length > 0 && islands.every((m) => m.material.uniforms === L.LAWN), "islands are lawn");
 const frame = L.LAWN.lawnFrame.value;
 assert.ok(Math.abs(frame.x - field.x0) < 1e-9 && Math.abs(frame.z * field.width * field.cell - 1) < 1e-9);
+
+// A page leaves the field to a worker: the roads hand over the plan and show nothing new. The plan holds
+// only typed arrays, so it crosses to the worker whole (a structured clone), and the worker's bake
+// (lawn-worker.js runs bakeLawnField) is the page's to the byte.
+const shownBefore = L.LAWN.lawnField.value;
+const deferred = buildRoads(kits, { entrances, lawnLater: true });
+const plan = deferred.lawnPlan;
+assert.ok(plan && L.LAWN.lawnField.value === shownBefore, "the roads leave the field to the page");
+assert.equal(buildRoads(kits).lawnPlan, null, "and keep it otherwise");
+assert.ok(
+  Object.entries(plan).every(([key, value]) => key === "grid" || ArrayBuffer.isView(value)),
+  "a plan is typed arrays",
+);
+assert.ok(same(bakeLawnField(structuredClone(plan)), entered), "a worker bakes the same field");
+
+// lawnFieldLater with a stand-in worker that bakes what it is sent, and frames run by hand.
+const frames = [];
+globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+let worker = null;
+const start = () => {
+  worker = {
+    terminated: false,
+    terminate() {
+      this.terminated = true;
+    },
+    postMessage(data) {
+      this.reply = (error) =>
+        this.onmessage({ data: error ? { error } : { field: bakeLawnField(structuredClone(data)) } });
+    },
+  };
+  return worker;
+};
+const swapped = (from) => L.LAWN.lawnField.value !== from && same(L.LAWN.lawnField.value.image, entered);
+// (a field that comes before the street is on screen is simply there)
+let was = L.LAWN.lawnField.value;
+const early = L.lawnFieldLater(plan, { start });
+worker.reply();
+early.showing();
+assert.ok(swapped(was) && worker.terminated, "a field that comes early shows at once");
+assert.ok(L.LAWN.lawnShow.value === 1 && frames.length === 0, "and does not fade");
+// (one that comes once the street is on screen fades in over LAWN_REVEAL_MS, from its first frame)
+was = L.LAWN.lawnField.value;
+const late = L.lawnFieldLater(plan, { start });
+late.showing();
+worker.reply();
+assert.ok(swapped(was) && L.LAWN.lawnShow.value === 0, "a field that comes late starts plain");
+frames.shift()(1000);
+assert.equal(L.LAWN.lawnShow.value, 0);
+frames.shift()(1000 + L.LAWN_REVEAL_MS / 2);
+assert.ok(Math.abs(L.LAWN.lawnShow.value - 0.5) < 1e-9, "and is half in halfway");
+frames.shift()(1000 + L.LAWN_REVEAL_MS + 20);
+assert.ok(L.LAWN.lawnShow.value === 1 && frames.length === 0, "and whole at the end");
+// (finish, as __jev.advance calls it: the whole field now, baked here if it has not come, and no fade)
+was = L.LAWN.lawnField.value;
+const finished = L.lawnFieldLater(plan, { start });
+finished.showing();
+finished.finish();
+assert.ok(swapped(was) && worker.terminated && L.LAWN.lawnShow.value === 1, "finish bakes it here");
+assert.equal(frames.length, 0, "and shows it whole at once");
+const kept = L.LAWN.lawnField.value;
+worker.reply();
+assert.ok(L.LAWN.lawnField.value === kept, "and the worker's late reply changes nothing");
+const fading = L.lawnFieldLater(plan, { start });
+fading.showing();
+worker.reply();
+fading.finish();
+frames.shift()(5000);
+assert.ok(L.LAWN.lawnShow.value === 1 && frames.length === 0, "finish ends a fade");
+// (with no worker, or one that fails, the page bakes it in slices once the street is on screen)
+const settle = async (test) => {
+  for (let t = 0; t < 200 && !test(); t++) await new Promise((resolve) => setTimeout(resolve, 25));
+  return test();
+};
+for (const [how, begin] of [
+  [
+    "no worker",
+    () => {
+      throw new Error("no workers here");
+    },
+  ],
+  ["a worker that fails", start],
+]) {
+  was = L.LAWN.lawnField.value;
+  const alone = L.lawnFieldLater(plan, { start: begin });
+  if (how !== "no worker") worker.reply("it failed");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.ok(L.LAWN.lawnField.value === was, `${how}: nothing is baked before the street is on screen`);
+  alone.showing();
+  assert.ok(await settle(() => swapped(was)), `${how}: the page bakes it after`);
+  assert.equal(L.LAWN.lawnShow.value, 0, `${how}: and fades it in`);
+  alone.finish();
+  frames.length = 0;
+}
+delete globalThis.requestAnimationFrame;
 console.log("lawn checks passed");

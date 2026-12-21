@@ -604,9 +604,12 @@ before the field followed the streets past the map, plus the 0.5 MiB that added)
 - **The estimate counted a copy.** The old ground's copy of the grass picture shared its upload but was counted as a
   second texture. The noise was never counted, because the streets bind it inside their shaders, and the lawns list it.
   So the estimate rises about 1.5 MiB, or 2.8 to 2.9 MiB on the four garden-bed maps, less than the card holds.
-- **The bake runs in slices.** `lawnFieldSteps` yields after each street, and through the junctions and buildings by
-  the work done, about 400 times in Kitsilano, with no step much over 12 ms in Node. It takes 0.1 to 0.25 s on the 12
-  maps once the buildings are built.
+- **The bake runs in a worker.** While the roads are built, the page only turns the curbs, walks, walls and lots into
+  typed arrays (under 4 ms in Node). A worker (`render/lawn-worker.js`) draws the field from them in 50 to 110 ms while
+  the rest of the street is built, and the street doesn't wait for it. Against the integration tree, building the
+  scenery took 0.13 s less on Kitsilano and 0.22 s less on Ottawa, and the street was ready 0.07 and 0.14 s sooner
+  (paired medians of 14 turns). The worker answered over a second before the street was ready in all 28 visits.
+  A field that comes after the street is on screen fades in over a second.
 
 Keep new lawn detail inside `#ifdef LAWN_DETAIL`, so Low keeps its three reads. `scripts/test_lawn.mjs` counts them.
 

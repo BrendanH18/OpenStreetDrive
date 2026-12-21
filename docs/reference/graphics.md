@@ -481,14 +481,16 @@ the light, so a low sun picks them out; the tilt fades out by 40 m, so the far l
 the bare soil and gives it a little shine. Snow, fog and the night lights work as before. The mulch ring under
 a street tree has a clear edge, so the lawn around it shows through instead of a ring of the old flat grass.
 
-A small field, baked once per map while the streets are built (`lawnFieldSteps`), tells the shader how far
-each point is from the nearest curb, the nearest sidewalk, driveway or lot entrance, and the nearest building or
-hedge, and which lot it is in. It covers the map and follows the streets out to 150 m past its edge, then fades
-to plain lawn over its last 30 m, so no line shows where it stops. It holds at most 700 × 700 texels, one every
-2.1 to 2.7 m on the 12 maps, and takes 2.5 MiB with its mip chain. It is baked a street or a few buildings at a
-time (0.1 to 0.25 s in Node on Boat, no step much over 12 ms). The blades are one 512-pixel tile 2.3 m across
-(1.3 MiB). Low reads three textures for each pixel of
-lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
+A small field, baked once per map, tells the shader how far each point is from the nearest curb, the nearest
+sidewalk, driveway or lot entrance, and the nearest building or hedge, and which lot it is in. It covers the map
+and follows the streets out to 150 m past its edge, then fades to plain lawn over its last 30 m, so no line shows
+where it stops. It holds at most 700 × 700 texels, one every 2.1 to 2.7 m on the 12 maps, and takes 2.5 MiB with
+its mip chain. While the streets are built, the page turns the map's curbs, walks, walls and lots into plain
+shapes in typed arrays (`lawnPlanSteps`, under 4 ms in Node on Boat), and a worker draws them into the field
+(`lawnFieldLater`, `render/lawn-worker.js` running `map/lawn-field.js`, 50 to 110 ms) while the rest of the
+street is built. The street does not wait for it: the lawns show plain grass until it comes, and a field that
+comes once the street is on screen fades in over a second (`lawnShow`). The blades are one 512-pixel tile 2.3 m
+across (1.3 MiB). Low reads three textures for each pixel of lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
 scaled so that no repeat shows, a larger noise and the blades' tilt.
 
 Sidewalk slabs differ a shade in tint as well as tone. Soil washes onto their edges in stretches, the middle
@@ -506,8 +508,14 @@ noise now carries three fields. [Before and after](../validation/natural-lawns-2
 - Each channel of the field holds one kind of edge, so filtering rebuilds distances exactly along straight
   edges. A sidewalk narrower than two texels reads up to about 0.4 m long beside it (`scripts/test_lawn.mjs`
   measures it), so keep effects at a walk's edge soft and broken into stretches.
+- The bake (`map/lawn-field.js`) imports nothing and takes only typed arrays, so the worker loads no Three.js,
+  no map and no document (`scripts/import_graph.mjs` holds `render/lawn-worker.js` to that). Give a new kind of
+  edge to the plan in `lawnPlanSteps` as shapes, not as map objects.
+- `buildRoads` and `roadSteps` bake and show the field themselves; the page passes `lawnLater` and hands the plan
+  to `lawnFieldLater`. `window.__jev.advance` calls its `finish()`, which bakes on the page if the worker has not
+  answered and ends any fade, so headless pictures and checks always see the whole field.
 - Whatever crosses the grass between the curb and the sidewalk is walk in the field: `roadSteps` hands the
-  yards' lot `entrances` to `lawnFieldSteps` with the crossings and driveways. Pass any new kind of apron the
+  yards' lot `entrances` to `lawnPlanSteps` with the crossings and driveways. Pass any new kind of apron the
   same way, or the worn edge stops at it.
 - Past 150 m beyond the map's extent the field has faded out, and the lawn there is plain grass in drifts.
 - The lot value is filtered, so derive a lot's looks from it with smooth functions (no `fract` of it), or the
