@@ -57,7 +57,7 @@ material.onBeforeCompile = (shader) => {
       `
       #if NUM_HEMI_LIGHTS > 0
         float edge = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
-        vec3 wrap = hemisphereLights[0].skyColor * mix(0.025, 0.52, personNight);
+        vec3 wrap = hemisphereLights[0].skyColor * mix(0.025, 0.1, personNight);
         outgoingLight += diffuseColor.rgb * wrap * (0.7 + edge * edge);
       #endif
       #include <opaque_fragment>`,

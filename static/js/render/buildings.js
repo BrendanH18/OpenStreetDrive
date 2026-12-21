@@ -936,7 +936,13 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         if ( facadeMask.g > 0.01 && uNight > 0.0 ) {
           // the room's lamp, if it is lit tonight (a shop window's until the shop closes)
           vec4 room = facadeRoomLight( roomSeed, facadeMask.b, uNight, uLate, uClosed, uTime );
-          totalEmissiveRadiance += facadeMask.g * room.rgb * room.a * uNight * ( 0.35 + 0.85 * roomColor );
+          // (the lamp hangs somewhere in the upper half of the room and its light falls off from there; what
+          // a shop has in its window stands dark against it, up close where it is wider than a few pixels)
+          vec2 fromLamp = roomAt - vec2( 0.3 + 0.4 * fract( roomSeed * 41.3 ), 0.74 );
+          float goods = 0.1 + 0.3 * facadeHash( vec3( floor( roomAt.x * 7.0 ), roomSeed * 91.0, 3.0 ) );
+          goods = facadeMask.b * ( 1.0 - smoothstep( goods - 0.02, goods + 0.02, roomAt.y ) ) * ( 1.0 - smoothstep( 0.06, 0.2, zPerPx ) );
+          totalEmissiveRadiance += facadeMask.g * room.rgb * room.a * uNight * ( 0.08 + 0.92 * roomColor ) * ( 1.0 - 0.75 * goods )
+            * ( 0.2 + mix( 1.05, 0.8, facadeMask.b ) / ( 1.0 + 7.0 * dot( fromLamp, fromLamp ) ) );
         }`,
       );
   };

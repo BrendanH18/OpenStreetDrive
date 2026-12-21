@@ -2,7 +2,7 @@
 // await import('/tests/render-tests.js').then(m => m.runRenderTests())
 import * as THREE from "three";
 import { checkWeatherDraws, runRendererRegressions } from "./renderer-regressions.js";
-import { runRenderLightTests } from "./render-light-tests.js";
+import { checkDarkStreet, runRenderLightTests } from "./render-light-tests.js";
 import { chunkLOD } from "../js/render/lod.js";
 import { createCarMesh, addHeadlights, buildParkedCars, hideParkedCar, restoreParkedCar } from "../js/render/cars.js";
 import { CAR } from "../js/sim/vehicle.js";
@@ -690,6 +690,7 @@ export function runRenderTests() {
     );
     checkWeatherDraws(live.renderer, check);
     runRenderLightTests(check, live.renderer);
+    checkDarkStreet(check, live);
   }
 
   // Dispose fixture buffers; materials/geometries shared with the live scene stay cached.

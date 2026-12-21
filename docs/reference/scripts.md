@@ -91,6 +91,7 @@ fails the Lint job when it is out of date.
 | `scripts/k3_arena_replay_fake_idb.mjs` | A small fake IndexedDB for Node checks of lab/history.js: asynchronous requests, transactions that commit once idle and roll back on abort. |
 | `scripts/k3_leaderboard_demo_browser.py` | Playwright checks for the leaderboard additions of the third-thousand batch (area 03) against a running local app: ranks, the driver card, column hiding, row links, search marks, the breakdown and head-to-head panels,… |
 | `scripts/k3_you-vs-models_dom.mjs` | A minimal DOM for the third-thousand you-vs-models checks (scripts/test_k3_you-vs-models_*.mjs): enough for common.js h() to build a tree a check can search, and a clipboard and a download to read back. |
+| `scripts/light_sheet.py` | Photograph one street at a list of hours in every weather, on one sheet, and measure its light. |
 | `scripts/local_recording.mjs` | Local decision tapes use the same request matching and timeout handling as model tapes. |
 | `scripts/map_evolution.py` | Frozen inputs and driving impact for the prepared map comparison. |
 | `scripts/measure_module_loading.py` | Measure how the app page and its modules load over a slow link, in headless Chromium. |

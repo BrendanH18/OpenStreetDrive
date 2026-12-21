@@ -103,7 +103,7 @@ export class SunGlareView {
     this.flare.material.opacity = Math.min(1, 1.2 * k);
     this.halo.position.copy(sunAt);
     this.halo.scale.setScalar(FLARE_M * 0.75);
-    this.halo.material.opacity = 0.55 * k;
+    this.halo.material.opacity = 0.32 * k;
     // ghosts lie on the line from the sun through the middle of the view, as in a camera lens
     this._ndc.copy(sunAt).project(camera);
     const inView = this._ndc.z < 1 && Math.abs(this._ndc.x) < 1.3 && Math.abs(this._ndc.y) < 1.3;
@@ -125,7 +125,8 @@ export class SunGlareView {
     const cover = 2 * FLARE_M * Math.tan((camera.fov * Math.PI) / 360) * Math.max(1, camera.aspect) * 1.6;
     this.haze.position.copy(this._fwd).multiplyScalar(FLARE_M).add(camera.position);
     this.haze.scale.setScalar(cover);
-    this.haze.material.opacity = 0.22 * k;
+    // (thin enough to see the street through; thicker while the sun dazzles the driver)
+    this.haze.material.opacity = (0.02 + 0.05 * Math.min(1, Math.max(0, glare))) * k;
   }
 
   dispose(scene) {
