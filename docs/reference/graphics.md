@@ -401,7 +401,8 @@ shadow are traced like a window's; the door never glows, and after dark the porc
 beside it (`home-lights.js`) lights the door with the wall around it. A door standing in front of its wall (on a porch) stays a box in the
 same paint. No window of the ground storey comes within reach of a door, its casing or its lamp, or of a
 Montréal paired entrance: the wall leaves out that bay (`aDoor`; `scripts/test_k2_render-world_doors.mjs`
-counts them on all 12 maps), and paired entrances take the bays the house's wall lays from its corners
+counts them on all 12 maps), and paired entrances take the bays the house's wall lays from its corners,
+one of which may stand across a point where the wall runs straight on
 ([doors](../validation/house-detail-2026-12-21/README.md#doors)).
 
 Behind each window the shader traces a ray into a room one bay wide and one storey deep

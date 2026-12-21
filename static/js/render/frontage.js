@@ -15,14 +15,19 @@ const PAINT = [0x413832, 0x325760, 0x8b443b, 0x395446, 0x404c67].map((c) => new 
 // A bay is three metres wide. u0 is the first point on a wall in the
 // unwrapped coordinate system used by the facade atlas; a house wall lays its
 // bays from its corners instead, from `origin` (buildings.js bayOrigin) metres
-// along it. Only fit complete openings with room on both sides. Never attach
-// one to a party wall.
-function bayCentres({ l, u0, origin }, margin) {
+// along it, and its run goes on straight `on` metres past its start and its end
+// (buildings.js wallEdges), so a bay centred on it may stand across the point
+// between two of the run's walls. Only fit complete openings with room on both
+// sides. Never attach one to a party wall.
+function bayCentres({ l, u0, origin, on = [0, 0] }, margin) {
   const out = [];
   if (origin === undefined) {
     for (let u = Math.ceil((u0 + margin - 1.5) / 3) * 3 + 1.5; u <= u0 + l - margin; u += 3) out.push(u - u0);
   } else {
-    for (let s = origin + 1.5 + 3 * Math.ceil((margin - origin - 1.5) / 3); s <= l - margin + 1e-9; s += 3) out.push(s);
+    // (a bay centred at its end is the next wall's)
+    const lo = Math.max(0, margin - on[0]),
+      hi = on[1] > 0 ? Math.min(l - 1e-6, l + on[1] - margin) : l - margin;
+    for (let s = origin + 1.5 + 3 * Math.ceil((lo - origin - 1.5) / 3); s <= hi + 1e-9; s += 3) out.push(s);
   }
   return out;
 }

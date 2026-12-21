@@ -4,8 +4,9 @@
 // door's paint and kind, and its aDoor, read the same in the shader's float32 as in JavaScript.
 // Where a house's outline runs straight on (it turns by less than 3 degrees, as where a neighbour's
 // footprint added a point), no window is cut: each window across the point runs on, glass and room, on
-// the wall past it. A lit porch lamp (home-lights.js porchQuads) lights no wall past its end or off its
-// face, and its door's box only on the box's face; its deck, steps and walk keep their light.
+// the wall past it, and a paired entrance may stand across it. A lit porch lamp (home-lights.js
+// porchQuads) lights no wall past its end or off its face, and its door's box only on the box's face;
+// its deck, steps and walk keep their light.
 // The windows are worked out from the house walls' own vertices (aWall, aDoor, aFacade) as the shader
 // lays them (facade_layout.mjs); the doors, lamps and entrances from the boxes and the entrances
 // themselves; the straight points and the walls behind a porch from the outlines and the drawn walls.
@@ -98,6 +99,7 @@ const total = {
   pairOverlaps: 0,
   pairWithout: 0,
   splits: 0,
+  entrancesAcross: 0,
   across: 0,
   cut: 0,
   otherRoom: 0,
@@ -182,10 +184,10 @@ for (const id of Object.keys(names)) {
         return level && { w, at };
       })
       .filter(Boolean);
-    assert.ok(
-      plane.some(({ w, at }) => at > 0 && at < w.l),
-      `the paired entrance of ${e.i} stands on a wall of its house`,
-    );
+    const own = plane.find(({ w, at }) => at > 0 && at < w.l);
+    assert.ok(own, `the paired entrance of ${e.i} stands on a wall of its house`);
+    // (its frame may stand across a point where the wall runs straight on, onto the next wall of its run)
+    if (own.at < 1.32 || own.at > own.w.l - 1.32) total.entrancesAcross++;
     for (const { w, at } of plane) {
       const zone = [at - 1.32, at + 1.32];
       total.pairOverlaps += touches(groundWindows(w), w.l, zone);
@@ -294,7 +296,7 @@ for (const id of Object.keys(names)) {
   }
 }
 console.log(
-  `${total.doors} house doors (${total.drawn} drawn on their wall, ${total.boxes} boxes, ${total.noWall} with no wall), ${total.entrances} paired entrances; ` +
+  `${total.doors} house doors (${total.drawn} drawn on their wall, ${total.boxes} boxes, ${total.noWall} with no wall), ${total.entrances} paired entrances (${total.entrancesAcross} across a straight point); ` +
     `windows over a door, its casing or its lamp: ${total.overlaps} (${total.without} without the rule), over a paired entrance: ${total.pairOverlaps} (${total.pairWithout})`,
 );
 console.log(
@@ -311,6 +313,7 @@ console.log(
 assert.ok(total.drawn > 5000 && total.entrances > 50, "the maps have doors and entrances to check");
 assert.equal(total.overlaps, 0, "no window comes near a door, its casing or its lamp");
 assert.equal(total.pairOverlaps, 0, "no window comes near a paired entrance");
+assert.ok(total.entrancesAcross > 0, "a paired entrance may stand across a point where its wall runs straight on");
 assert.ok(total.splits > 1000 && total.across > 1000, "the maps have straight points with windows across them");
 assert.equal(total.cut, 0, "no window is cut where an outline runs straight on");
 assert.equal(total.otherRoom, 0, "a window across a straight point has one room");

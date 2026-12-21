@@ -2373,8 +2373,12 @@ export function* buildingSteps(
     }
     let path = house ? gardenWalk(map, boxes, sites) : null;
     if (frontage === "paired" && house && !boxes.length) {
-      // (its bays are the wall's own: bayOrigin)
-      const fronts = streetWalls(map, pts).map((w) => ({ ...w, origin: bayOrigin(edges[w.index], w.u0) }));
+      // (its bays are the wall's own, bayOrigin, and may stand across a point where its run goes on straight)
+      const fronts = streetWalls(map, pts).map((w) => {
+        const e = edges[w.index];
+        const on = e?.run ? [e.s0 - e.run.s0, e.s1 - e.run.s1] : [0, 0];
+        return { ...w, origin: bayOrigin(e, w.u0), on };
+      });
       path = pairedEntrance(chunk.detail, fronts, sites, i, section?.zE ?? wallH, ({ x, y, ux, uy }) =>
         walkToSidewalk(map, x, y, ux, uy, 1.12, sites),
       );
