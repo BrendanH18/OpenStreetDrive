@@ -88,7 +88,7 @@ import { stepWorld } from "./sim/step.js";
 import { setupScenario } from "./bench/runner.js";
 import { DriveMetrics, decidedByCounts } from "./bench/metrics.js";
 import { challengeScoreInputs } from "./lab/score-inputs.js";
-import { laterGroup } from "./render/precompile.js";
+import { laterGroup, ProgramPrimer } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
 import { setWeather } from "./sim/weather.js";
@@ -522,6 +522,7 @@ export async function boot() {
   // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
   // air are made on first use, so they are made here too. The frame sets both again before it draws.
   // Every precompile covers what the drive may show later too.
+  actors.makeBatches(egoMesh);
   view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
   const precompileLit = (lightsOn) => {
     lightHeadlamps(egoMesh, lightsOn);
@@ -540,6 +541,7 @@ export async function boot() {
   startup?.endPhase("simulation");
   await breathe();
   const precompiled = await precompileNextFrame();
+  const primer = new ProgramPrimer(view.renderer); // (what the first frame does not draw with is primed after it)
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
     world.weather = setWeather(name).name;
@@ -2251,6 +2253,7 @@ export async function boot() {
         weatherView.name,
         clock.hour,
       );
+      if (!first) primer.update();
     }
     cockpit.update(
       view.mode,

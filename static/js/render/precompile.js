@@ -154,6 +154,37 @@ function compilePrepass(renderer, scene, camera, post) {
   return compiled;
 }
 
+// Three reads a program's log and looks up its uniforms the first time it draws with it, a few milliseconds
+// each. The programs for the other side of dusk are all first drawn with in one frame, and the browser stood
+// still for all of them. This does it ahead, for what has finished compiling: `budgetMs` of each frame, until
+// none is left. (Without KHR_parallel_shader_compile, asking would wait for the compiler, so it is left.)
+export class ProgramPrimer {
+  constructor(renderer) {
+    this.renderer = renderer;
+    this.done = new WeakSet();
+    this.count = 0; // how many programs there were when the last of them was done
+  }
+
+  update(budgetMs = 2) {
+    const programs = this.renderer.info?.programs;
+    if (!programs || programs.length === this.count) return;
+    if (!this.renderer.extensions?.has?.("KHR_parallel_shader_compile")) return;
+    const until = performance.now() + budgetMs;
+    let waiting = false;
+    for (const program of programs) {
+      if (this.done.has(program)) continue;
+      if (!program.isReady()) {
+        waiting = true;
+        continue;
+      }
+      if (performance.now() >= until) return;
+      program.getUniforms();
+      this.done.add(program);
+    }
+    if (!waiting) this.count = programs.length;
+  }
+}
+
 let quadGeometry = null;
 // The attributes of Three's full-screen triangle (FullScreenQuad): a position and a uv.
 function fullScreenQuad(material) {

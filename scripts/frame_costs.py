@@ -283,7 +283,7 @@ def allocation_sites(profile, frames, top=60):
 class Side:
     """One server's page, driving."""
 
-    def __init__(self, playwright, name, url, case, options, modules=False, skip=SKIP_DRAWS, multi_draw=True):
+    def __init__(self, playwright, name, url, case, options, modules=False, skip=SKIP_DRAWS, multi_draw=True, extra=None):
         self.name, self.options, self.turn, self.t = name, options, 0, 0.0
         self.browser = playwright.chromium.launch(headless=True, args=FLAGS)
         width, height = options.size
@@ -298,6 +298,7 @@ class Side:
         query["time"] = rest[0] if rest else "15:30"
         if modules:
             query["modules"] = 1
+        query.update(extra or {})
         self.page.goto(f"{url}/?{urlencode(query)}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
         self.page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=TIMEOUT_MS)
         self.page.evaluate(SETUP)

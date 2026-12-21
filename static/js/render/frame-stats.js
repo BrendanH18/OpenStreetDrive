@@ -345,7 +345,7 @@ export class FrameStats {
       parent = document.body,
       every = 500,
       view = null,
-      memoryEvery = 2000,
+      memoryEvery = 10_000, // (a walk of the whole scene: a long frame of its own)
       visible = true,
       memoryBudgetMB = null,
     } = {},

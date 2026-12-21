@@ -507,6 +507,18 @@ export function mountActorViews(view, world, fleet, batch = null) {
     sync: syncFleetMeshes,
     // A mesh of each actor the enabled features may bring in later, to precompile (precompile.js).
     samples: () => VIEWS.warm.flatMap((make) => make({ world, fleet }) ?? []),
+    // Make the batches the fleet and the driven car draw with, before anything is placed, so that the
+    // precompile finds them: a batch's program is not its parts' own.
+    makeBatches(egoMesh) {
+      for (const n of fleet.vehicles) {
+        const { mesh, adapter } = npcMeshes.get(n.id);
+        if (adapter === carView && (n.kind == null || n.kind === "car")) trafficBatches.add(mesh);
+        else if (adapter === bikeView) trafficBatches.addBike(mesh);
+      }
+      ego = egoMesh;
+      joinEgo();
+      trafficBatches.flush();
+    },
     minimapMarks: VIEWS.minimapMarks,
     // The vehicles the minimap shows: the fleet, and the road users features keep outside it.
     minimapVehicles() {
