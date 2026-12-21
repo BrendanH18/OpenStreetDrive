@@ -446,8 +446,8 @@ the bare soil and gives it a little shine. Snow, fog and the night lights work a
 a street tree has a clear edge, so the lawn around it shows through instead of a ring of the old flat grass.
 
 A small field, baked once per map while the streets are built (`lawnFieldSteps`), tells the shader how far
-each point is from the nearest curb, the nearest sidewalk or driveway, and the nearest building or hedge, and
-which lot it is in. It has a texel every 2 m, a little more on the largest maps, and takes 1.8 to 2.6 MiB with
+each point is from the nearest curb, the nearest sidewalk, driveway or lot entrance, and the nearest building
+or hedge, and which lot it is in. It has a texel every 2 m, a little more on the largest maps, and takes 1.8 to 2.6 MiB with
 its mip chain on the 12 maps. It is baked a street or a few buildings at a time (0.25 to 0.57 s in Node on
 Boat). The blades are one 512-pixel tile 2.3 m across (1.3 MiB). Low reads three textures for each pixel of
 lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
@@ -468,6 +468,9 @@ noise now carries three fields. [Before and after](../validation/natural-lawns-2
 - Each channel of the field holds one kind of edge, so filtering rebuilds distances exactly along straight
   edges. A sidewalk narrower than two texels reads up to about 0.3 m long beside it (`scripts/test_lawn.mjs`
   measures it), so keep effects at a walk's edge soft and broken into stretches.
+- Whatever crosses the grass between the curb and the sidewalk is walk in the field: `roadSteps` hands the
+  yards' lot `entrances` to `lawnFieldSteps` with the crossings and driveways. Pass any new kind of apron the
+  same way, or the worn edge stops at it.
 - The lot value is filtered, so derive a lot's looks from it with smooth functions (no `fract` of it), or the
   line between two lots shows bands of other lawns.
 

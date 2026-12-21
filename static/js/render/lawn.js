@@ -6,7 +6,7 @@
 // The field holds four bytes a texel, LAWN_CELL_M metres apart (more on the largest maps, so it stays
 // within LAWN_MAX_TEXELS a side):
 //   r: signed distance to the nearest carriageway with its curb (negative over the street)
-//   g: signed distance to the nearest sidewalk, curb-ramp landing or driveway apron
+//   g: signed distance to the nearest sidewalk, curb-ramp landing, driveway apron or lot entrance
 //   b: signed distance to the nearest building, porch, step or hedge
 //   a: the lot the ground belongs to (a hash of the nearest building)
 // Distances run FIELD_NEAR to FIELD_FAR metres. Each channel holds one kind of edge, so between a curb and
@@ -210,7 +210,8 @@ function* lots(g, nearest, lot, shapes) {
 }
 
 // The field, a street or a few buildings at a time (a generator for slices.js; atOnce gives the result).
-// `roads` may pass the streets and openings roads.js already worked out.
+// `roads` may pass the streets and openings roads.js already worked out, and the yards' lot `entrances`
+// (by edge id and side, as roadSteps takes them).
 export function* lawnFieldSteps(map, roads = {}) {
   const g = lawnGrid(map.extent ?? [-500, -500, 500, 500]);
   const texels = g.width * g.height;
@@ -232,10 +233,12 @@ export function* lawnFieldSteps(map, roads = {}) {
       const w0 = (sign > 0 ? hi : lo) + sign * (CURB + blvd),
         w1 = w0 + sign * side;
       band(g, walk, path, Math.min(w0, w1), Math.max(w0, w1));
-      // the flush landings across the boulevard at crossings and driveways (roads.js curbLanding)
+      // the flush landings across the boulevard at crossings, driveways and the entrances to lots (roads.js
+      // curbLanding)
       if (!(blvd > 0)) continue;
       const lat = (sign > 0 ? hi : lo) + sign * (CURB + blvd / 2);
-      for (const { s, half } of openings.get(e.id)?.[sign] ?? []) {
+      const entering = roads.entrances?.get(e.id)?.[sign] ?? [];
+      for (const { s, half } of [...(openings.get(e.id)?.[sign] ?? []), ...entering]) {
         const p = pointAt(e.pts, e.cum, s),
           h = headingAt(e.pts, e.cum, s);
         if (!p || !Number.isFinite(h)) continue;
