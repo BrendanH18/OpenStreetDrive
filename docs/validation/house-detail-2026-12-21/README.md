@@ -250,6 +250,79 @@ beside the back yards'. The browser precompile check passes its five cases, nigh
 Kitsilano at night on High and Low, in dry weather and in rain, the first two frames link only the traffic's
 multi-draw batches, which the check excuses.
 
+**A second review.** A second review of the fixes, on the integration head `250306df`, asked for five more
+changes. `e9c4ef94` makes the first four; the fifth is left (14). Its pictures compare `250306df` with it.
+
+**10. Hedges and trunks dark past the spots' cone.** After 3, a trunk, hedge, fence or porch took the driven
+car's beams from its two real spot lights only. Those reach about 24° off the heading (a cone of 0.42 rad with
+a penumbra of 0.55), but the analytic low beam on the ground fades out between 14° and 37°. Past the spots'
+edge the pavement and lawn were lit and the hedge standing on them was dark. Now a surface that takes the spots
+(`EGO_SPOTLIGHTS`: walls, trim, porches, hedges, trunks, fences and car paint) also takes that car's analytic
+beam, scaled by one minus the spots' own falloff over their cone (Three's spot attenuation, for the cone and aim
+`EGO_SPOT` in `night-lights.js` gives). So it is lit once inside the cone, and past it takes the beam the ground
+takes. Nothing changes inside the spots' full cone (about 11°). A low beam stops at its own height (0.72 m),
+so the change shows on the foot of a hedge, a trunk or a low wall and on the side of a parked car.
+`scripts/test_500_render-light_lamps.mjs` runs the shader's share as JavaScript at 384 points and compares it
+with Three's attenuation. It also checks that `EGO_SPOT` is the cone and aim `cars.js` gives the spots.
+
+The picture shows three Kitsilano lane points with a hedge, a trunk or a parked car 25 to 35° off the heading,
+from the hood camera at night. Exposure is raised 1.6 times and the difference ten times. The hedge's foot, the
+trunk and the front of the parked car now take the low beam, as the pavement beside them does. Across eight
+such views (`sideposes`, below) the mean difference over the whole frame is 0.18 to 0.47 levels, all of it
+brighter and none of it inside the spots' cone. In the crops at the views' own exposure nothing is brighter
+than the pavement beside it.
+
+Night draws are the same as on `250306df`. At the Kitsilano start the mean is 250.75 draws on High and
+233.75 on Low, with the same triangles. That is +3 and +2 over `main`: +1 from the other workstreams, which
+also shows by day, and +2 and +1 from the home lights.
+
+![A hedge, a trunk and a parked car beside the low beams at night: before, after and their difference](low-beam-edge.jpg)
+
+**11. The porch light on a low wall.** With no porch roof, `porchQuads` stops the door wall's light at the
+top of the wall. No porch on the 12 maps has such a wall lower than 30 cm over its door, so nothing checked
+this. `scripts/test_home_lights.mjs` now builds that porch. A wall 2.8 or 2.92 m high is lit to its top. A
+taller wall, or one with no height given, is lit to 30 cm over the door.
+
+**12. Checks for the fine parts.** `scripts/test_500_render-surface_world.mjs` now runs the house facade's own
+GLSL for 4 to 6 as JavaScript:
+- `facadeCover`, against a box filter at about 29,000 points;
+- the door's box, which must reach every point where a door part covers some of the pixel, at 16 pixel sizes;
+- the corner board's coverage (`halfPx`) at about 3,000 points;
+- `uPerPx` in metres;
+- the leaf's and the glass's recesses (`leafBack`, `recess * near`), which must reach nothing as the trace fades.
+
+It also checks that the far door's parts are its coverage, and that the foundation's grain is fetched once and
+only on the foundation (`footFine`). With each fix taken out again, the checks fail:
+
+| Fault planted | Caught by | First failure |
+| --- | --- | --- |
+| The beam skipped again (share 0) | `test_500_render-light_lamps` | the share at 0°, 3 m, 1.2 m high |
+| The beam not scaled by the share | `test_500_render-light_lamps` | the beam is scaled by it |
+| `EGO_SPOT`'s cone not the car's (0.5 rad) | `test_500_render-light_lamps` | `EGO_SPOT` names the spots' cone |
+| The spots' axis from the ground, not the lamp | `test_500_render-light_lamps` | the share at 0°, 3 m, on the ground |
+| The porch wall not clipped to the wall's top | `test_home_lights` | a wall 2.8 m high is lit to 2.8 m |
+| `facadeCover` a hard edge | `test_500_render-surface_world` | `facadeCover` at the door's edge |
+| The far door by `facadeInside` | `test_500_render-surface_world` | the casing is its coverage |
+| The corner board a hard step | `test_500_render-surface_world` | the board's coverage statement |
+| The corner board with no pixel breadth | `test_500_render-surface_world` | a 9 cm board 1 cm from the corner, 3 cm pixels |
+| `uPerPx` in tiles, not metres | `test_500_render-surface_world` | `uPerPx` is in metres |
+| `leafBack` the whole recess | `test_500_render-surface_world` | the leaf at near 0 |
+| The glass's recess not times `near` | `test_500_render-surface_world` | the glass at near 0 |
+| The foundation's grain fetched everywhere | `test_500_render-surface_world` | fetched only on the foundation |
+| The door's box not widened (13) | `test_500_render-surface_world` | the door drawn where it covers part of a 0.5 × 60 cm pixel |
+
+**13. The far door's edge.** The facade shader drew a door only within 0.9 m of its centre and between fixed
+heights. Its filtered parts reach half a pixel further. When a pixel spans more than 20 cm up the wall or 53 cm
+along it, the box cut off the edge of the door. The box now reaches out by the pixel's half-footprint
+(`doorPx`), and 12 sweeps it.
+
+**14. The blocks' room seeds (left).** A block wall's room seed comes from its plane. The facade shader works
+the plane out at each pixel from the wall's normal, and the spill (`home-lights.js`) works it out from the
+wall's corner. The two disagree only where the plane lies within float error of a rounding step. On the 12 maps
+97 of 49,783 block walls (0.2%) lie within half a millimetre of one. Passing the plane in `aWall`, as house
+walls do, would add a number to every vertex of every block wall. That is the buffer the Ottawa budget measures,
+and the change would still need another way for the block gables. So it is left.
+
 **Opening a street.** High, dry, the default traffic, on Boat with 16 vCPUs and software WebGL. Each visit used
 a fresh Chrome, and the three versions took turns, forward then backward, 14 turns each. A visit held the frame
 loop, waited for the street to be ready, drew the first frame by hand and read the `?stats=1` startup record.
@@ -370,6 +443,10 @@ $H --at montreal:-299.62,-141.43,2.55 --at montreal:-477.78,201.94,0.97 --out sp
 $H --time night --at kitsilano:-462.72,-45.36,0.22 --at toronto:109.01,-443.8,-2.69 --out porch
 $H --time night --at kitsilano:-651.95,-193.65,3.1 --at kitsilano:-609.07,109.57,1.55 --out trunks
 $H --at kitsilano:-121.19,-427.69,-0.03 --at kitsilano:-121.16,-427.69,-0.03 --out shimmer   # add --quality low
+$H --time night --at kitsilano:-603.21,516.37,-1.6 --at kitsilano:-604.79,452.96,-1.6 \
+    --at kitsilano:-610.63,37.53,1.55 --at kitsilano:-698.93,-196.09,2.99 --at kitsilano:158.59,-462.7,-1.61 \
+    --at kitsilano:-705.7,-299.52,-0.02 --at kitsilano:-454.39,83.62,-0.03 \
+    --at kitsilano:-389.92,-419.2,-0.16 --out sideposes   # the second review (10): before is 250306df
 uv run --with playwright python scripts/render_profile.py --url main=http://127.0.0.1:8323 \
     --url after=http://127.0.0.1:8322 --case high:dry --case low:dry                # and --time night
 uv run --with playwright python scripts/test_shader_precompile_browser.py --url http://127.0.0.1:8322

@@ -121,9 +121,11 @@ take the nearest of those lamps only:
 fading in and out of that set as the camera moves. On an upright face a lamp reaches half as far
 again as on the ground, but it lights nothing above its head, so the house fronts across the street
 read and their upper storeys stay darker. Tree trunks take these lamps in place of the real point
-lights. The driven car's own beams light all of them through its two real spot lights only: their
-shader skips that car's slot of the analytic beams (`EGO_SPOTLIGHTS`), which would light them a second
-time. By day the lamp count is zero and the shader skips the loop.
+lights. The driven car's own beams light all of them through its two real spot lights, and its analytic
+beam takes over only where the spots' cone falls off (`EGO_SPOTLIGHTS`: the beam scaled by one minus
+Three's spot attenuation over the cone `EGO_SPOT` names, the same as `cars.js` gives the spots). So a
+surface is lit once inside the cone, and a hedge or trunk past it, beside lawn the beam lights, takes the
+beam the lawn takes instead of standing dark. By day the lamp count is zero and the shader skips the loop.
 
 About two porch lamps in three are on at night. Each lights its deck, steps, door wall, porch
 ceiling and the front walk with a warm pool. It lights the door wall only where the wall is, within
@@ -147,8 +149,8 @@ Under the low cloud of rain, fog and snow the night sky and the cloud deck refle
 glow back down, so roofs and trees stand dark against them, and the skylight is a little warmer and
 brighter. A clear night keeps its darker sky and the faint glow over the city.
 
-Facades and car paint keep the driven car’s real spotlights and skip its matching analytic beam.
-This prevents a white vehicle in the beam from losing its bumper and wheel edges. On the road,
+Facades and car paint keep the driven car’s real spotlights and take its matching analytic beam
+only past their cone. This prevents a white vehicle in the beam from losing its bumper and wheel edges. On the road,
 the analytic beam spreads the foreground light over the first four metres to protect the
 markings and returns to its original brightness at 22 m. Hiding the car in Photo mode
 also removes its light pool and tire spray.
@@ -387,7 +389,8 @@ opening only past its head, and on lap siding and shakes the butt of every cours
 below it, at any distance. The traced detail fades out as a pixel grows, and the parts finer than a
 pixel (a door's grooves, glazing bars and knob, the shadow line round its casing) go first; further off
 the door and the corner boards are drawn as their share of each pixel, so they do not shimmer as the
-camera moves. A house wall lays its window bays from the corners of its outline: between
+camera moves (`scripts/test_500_render-surface_world.mjs` runs that coverage, the door's reach and the
+recesses from the shader's own GLSL). A house wall lays its window bays from the corners of its outline: between
 two corners as many whole 3 m bays as fit are centred on the wall, so no corner cuts a window in two, and
 a gable end above a wall lays its bays as that wall does. Where the outline runs straight on (it turns
 by less than 3 degrees, as where a neighbour's footprint added a point), the walls either side are one

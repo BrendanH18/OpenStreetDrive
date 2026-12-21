@@ -441,8 +441,10 @@ const DOOR_CUT = `
         vec2 door = facadeDoor( vDoor );
         float doorKind = door.x, doorX = fromStart - door.y;`;
 const DOOR_DRAW = `
-        // a door the shader draws (doorX: along the wall from its centre)
-        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 && wallZ > ${gf(DOOR.foot - 0.1)} && wallZ < ${gf(DOOR.top + 0.3)} ) {
+        // a door the shader draws (doorX: along the wall from its centre), as far out as the pixel's
+        // footprint on the wall (half its breadth and height, doorPx) reaches its edge
+        vec2 doorPx = 0.5 * max( vec2( uPerPx, zPerPx ), vec2( 1e-4 ) );
+        if ( doorKind == 0.0 && traced < 0.5 && abs( doorX ) < 0.9 + doorPx.x && wallZ > ${gf(DOOR.foot - 0.1)} - doorPx.y && wallZ < ${gf(DOOR.top + 0.3)} + doorPx.y ) {
           vec2 dq = vec2( doorX, wallZ );
           vec4 opening = vec4( ${gf(-DOOR.half)}, ${gf(DOOR_LEAF_FOOT)}, ${gf(DOOR.half)}, ${gf(DOOR.top)} );
           vec4 casing = vec4( ${gf(-DOOR.half - DOOR.case)}, ${gf(DOOR.foot)}, ${gf(DOOR.half + DOOR.case)}, ${gf(DOOR.top + DOOR.case)} );
@@ -535,10 +537,9 @@ const DOOR_DRAW = `
           // Further off, the door filtered over the pixel's footprint (facadeCover), as a texture's mip
           // would draw it: the casing and its cap in the trim, the threshold in stone, the leaf in its
           // paint and its lite in glass; the two blend as near fades.
-          vec2 px = 0.5 * max( vec2( uPerPx, zPerPx ), vec2( 1e-4 ) );
-          float cCase = facadeCover( dq, px, casing ), cCap = facadeCover( dq, px, cap );
-          float cSill = facadeCover( dq, px, sill ), cLeaf = facadeCover( dq, px, opening );
-          float cLite = style > 0.5 ? facadeCover( dq, px, lite + vec4( 0.0, ${gf(DOOR_LEAF_FOOT)}, 0.0, ${gf(DOOR_LEAF_FOOT)} ) ) : 0.0;
+          float cCase = facadeCover( dq, doorPx, casing ), cCap = facadeCover( dq, doorPx, cap );
+          float cSill = facadeCover( dq, doorPx, sill ), cLeaf = facadeCover( dq, doorPx, opening );
+          float cLite = style > 0.5 ? facadeCover( dq, doorPx, lite + vec4( 0.0, ${gf(DOOR_LEAF_FOOT)}, 0.0, ${gf(DOOR_LEAF_FOOT)} ) ) : 0.0;
           float cTrim = max( cCase - cLeaf - cSill, 0.0 ) + cCap;
           float farSolid = min( 1.0, cCase + cCap );
           vec3 farCol = ( houseTrim * cTrim + stone * cSill + paint * ( cLeaf - cLite ) + glassCol * 1.15 * cLite ) / max( farSolid, 1e-4 );

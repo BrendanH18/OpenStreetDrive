@@ -141,6 +141,40 @@ test("a porch lamp lights its deck, steps, wall, ceiling and the ground before i
   assert.equal(mesh.geometry.getAttribute("aLamp").count, mesh.geometry.getAttribute("position").count);
 });
 
+// A porch with no roof over it lights its door wall to a little above the door, but no higher than the
+// wall: on a low wall (a bungalow's, or a gable end's eaves) the quad stops at the wall's top and does not
+// hang its light in the air above it. (Made up: the maps' porches with no roof stand on taller walls.)
+test("a porch with no roof lights its wall no higher than the wall's top", () => {
+  const door = { part: "door", cx: 0, cy: 0, ux: 1, uy: 0, hl: 0.03, hw: 0.5, z0: 0.62, z1: 2.7 };
+  const deck = { part: "porch", cx: 1.2, cy: 0, ux: 1, uy: 0, hl: 1.2, hw: 1.6, z0: 0, z1: 0.6 };
+  const step = { part: "porch_step", cx: 2.6, cy: 0, ux: 1, uy: 0, hl: 0.15, hw: 0.6, z0: 0, z1: 0.3 };
+  const wall = { x: 0, y: 0, nx: 1, ny: 0 };
+  for (const [top, drawn, expect] of [
+    [2.8, true, 2.8], // lower than the door's head and 30 cm
+    [2.92, false, 2.92],
+    [3.6, true, door.z1 + 0.3], // taller: the usual 30 cm over the door
+    [undefined, true, door.z1 + 0.3], // (no top given)
+  ]) {
+    const quads = H.porchQuads({
+      x: 0.45,
+      y: 0.7,
+      z: 2.3,
+      door,
+      wall,
+      span: [-2.1, 2.1],
+      drawn,
+      top,
+      boxes: [deck, step],
+    });
+    const wallQuad = quads.find(([, n]) => n[2] === 0 && n[0] === 1 && n[1] === 0);
+    assert.ok(wallQuad, "the door wall is lit");
+    const zs = wallQuad[0].map((c) => c[2]);
+    assert.equal(Math.max(...zs), expect, `a wall ${top} m high is lit to ${expect} m`);
+    assert.equal(Math.min(...zs), deck.z1, "from the deck up");
+    for (const [corners] of quads) for (const c of corners) assert.ok(Number.isFinite(top) ? c[2] <= top + 1e-9 : true);
+  }
+});
+
 test("a door drawn on its wall takes its porch lamp's light and gives none of its own", () => {
   const house = group.children.find((m) => m.material?.customProgramCacheKey?.() === "facade-atlas-v3-house");
   assert.ok(!/doorLit|vec3\( 1\.0, 0\.72, 0\.42 \)/.test(patched(house.material).fragmentShader));
