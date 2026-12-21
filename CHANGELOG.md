@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- [Side and back yards](docs/validation/back-yards-2026-12-21/README.md): fences, hedges and gates down the lot lines,
+  and sheds, patios, vegetable beds, swing sets and bins behind the houses, in a mix that suits each city. A parking
+  lot's entrance lowers the curb where the map has no driveway. Nothing tall stands in front of a house or across a
+  driver's view of the sidewalk. Drives are the same, and a street opens no later than before: the back yards arrive
+  just after it appears.
+- [Residential streets at night](docs/validation/night-streets-2026-12-21/README.md): street lamps light the house
+  fronts, porches, hedges and tree trunks along the street. Porch lamps light their porches and front walks, lit rooms
+  spill a little light below street-facing windows, and low cloud glows over the city on wet, foggy and snowy nights.
+  Daylight is unchanged, and a night frame adds two draws (one on Low).
+- [Natural lawns](docs/validation/natural-lawns-2026-12-21/README.md): grass changes from lot to lot and patch to patch
+  without repeating, stays greener along curbs and hedges, wears thin beside the walks and darkens in rain. Sidewalks
+  show slab-to-slab tone, stains and wear. Nothing draws more, and Low reads no more than it did.
+- [The view from the driver's seat](docs/validation/driver-seat-2026-12-21/README.md): the hood view looks out between
+  shaded A-pillars and over a dashboard with defroster grilles, joined to the hood by the cowl. In bright sun the
+  dashboard is faintly reflected in the glass, a shade band tints the top, and at night the trim goes dark with a faint
+  instrument glow. High contrast drops the tints. The glass is no smaller and the scene draws the same.
 - [Front yards, fences and parking lots](docs/validation/livelier-streets-2026-12-19/README.md) fill the blank lawns in
   all 12 neighbourhoods, in a mix that suits each city: pickets in Halifax, gravel and boulders in Calgary, iron rails
   in Montréal. Drives are the same. A street takes about a second longer to open behind the menu.
