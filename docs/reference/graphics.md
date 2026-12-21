@@ -132,7 +132,8 @@ on the box's own face (`scripts/test_k2_render-world_doors.mjs` checks every lit
 lamp's colour on the ground below its window, on the walls that face a street, and a shop front
 spills more until it closes. Both are additive decals in two draws
 ([`home-lights.js`](../../static/js/render/home-lights.js)), hidden by day and kept out of the
-wet-road mirror. Low keeps the porch lamps and leaves out the window spill. Each strip of the spill
+wet-road mirror, and built in slices once the first frame is up (a sample of each is compiled at the
+start: `homeLightSamples`). Low keeps the porch lamps and leaves out the window spill. Each strip of the spill
 carries its wall's facade as the wall itself does (its run's corners and plane, its door, its style and
 seed: `facadeWalls` in `buildings.js`, the very walls the buildings were drawn from), and its shader lays
 the windows and lights their rooms with the facade shader's own GLSL (`FACADE_ROOMS`). So a patch lies

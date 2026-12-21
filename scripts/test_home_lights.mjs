@@ -9,8 +9,10 @@
 // as the quality preset allows (Low half of High's). The spill's and the facade's own statements that
 // lay a wall out (where along it a point lies, its distances to the run's corners, its planar u, its
 // window's row of the table, its plane) are run here as written, at points along every strip, and
-// must agree; a flipped sign planted in a copy of the spill's shader must be caught.
+// must agree; a flipped sign planted in a copy of the spill's shader must be caught. They are built
+// after the first frame (main.js), and a sample of each is in the start's precompile.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { KITSILANO, loadMap, patched, THREE } from "./k2_render_world_env.mjs";
 
 const B = await import("../static/js/render/buildings.js");
@@ -608,6 +610,61 @@ test("home lights draw only after dark: no draw, shadow or mirror by day", () =>
   lighting.night.value = 0;
   updateNightMaterials();
   assert.equal(home.visible, false);
+});
+
+test("the home lights are built after the first frame, and their programs are compiled at the start", () => {
+  // main.js: not in the scenery phase but in slices once the first frame is up, after the back yards;
+  // window.__jev.advance finishes them first, so a headless picture at night has them; the start's
+  // precompile (laterGroup) holds a sample of each
+  const main = readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8").replace(/\s+/g, "");
+  const scenery = main.slice(main.indexOf("asyncfunctionboot("), main.indexOf('endPhase("scenery")'));
+  assert.equal(scenery.length > 1000 && !scenery.includes("homeLightSteps"), true);
+  assert.match(main, /view\.later=laterGroup\(\[[^\]]*\.\.\.homeLightSamples\(\)[^\]]*\]\)/);
+  assert.match(
+    main,
+    /consthomeLights=\(function\*\(\)\{view\.scene\.add\(yield\*homeLightSteps\(buildings,map\)\);?\}\)\(\);/,
+  );
+  assert.match(main, /window\.__jev\.advance=[\s\S]*?atOnce\(backYards\);atOnce\(homeLights\);[\s\S]*?frame\(/);
+  assert.match(
+    main,
+    /shown\(\)\.then\(\(\)=>inSlices\(backYards,\{sliceMs:4\}\)\)[^;]*\.then\(\(\)=>inSlices\(homeLights,\{sliceMs:4\}\)\)/,
+  );
+  // each sample is the real mesh's program: its shaders, cache key and switches, with its attributes
+  const home = H.buildHomeLights(group, map);
+  const samples = H.homeLightSamples();
+  assert.equal(samples.length, 2);
+  const program = (m) =>
+    JSON.stringify([
+      m.vertexShader,
+      m.fragmentShader,
+      m.customProgramCacheKey(),
+      m.defines ?? {},
+      m.vertexColors,
+      m.fog,
+      m.transparent,
+      m.blending,
+      m.side,
+      Object.keys(m.uniforms).sort(),
+    ]);
+  for (const [i, sample] of samples.entries()) {
+    const real = home.children[i];
+    assert.equal(sample.name, real.name);
+    assert.equal(program(sample.material), program(real.material));
+    assert.equal(program(sample.material) !== program(home.children[1 - i].material), true);
+    assert.equal(sample.geometry.isInstancedBufferGeometry === true, real.geometry.isInstancedBufferGeometry === true);
+    const attributes = (g) =>
+      Object.entries(g.attributes)
+        .map(([name, a]) => `${name}:${a.itemSize}:${a.array.constructor.name}:${a.normalized}`)
+        .sort()
+        .join(" ");
+    assert.equal(attributes(sample.geometry), attributes(real.geometry));
+    // (cheap: a few quads, one strip)
+    assert.equal(sample.geometry.attributes.position.count <= 16, true);
+    assert.equal((sample.geometry.instanceCount ?? 1) <= 1, true);
+  }
+  console.log(
+    `  samples: porch ${samples[0].geometry.attributes.position.count} vertices, spill ${samples[1].geometry.instanceCount} strip`,
+  );
 });
 
 test("walls, trim, porches, hedges and trunks take the facade lamps; the ground keeps its own", () => {

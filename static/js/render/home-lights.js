@@ -435,6 +435,17 @@ export function buildWindowSpill(walls = []) {
   return mesh;
 }
 
+// A porch's quads and a wall's strip in the porch light's and the window spill's materials, for the
+// start's precompile (main.js, precompile.js laterGroup): the home lights are built after the first
+// frame, and the first frame after dark must link no program of theirs. Cheap: two quads and one strip.
+export function homeLightSamples() {
+  const door = { part: "door", cx: 0, cy: 0, ux: 1, uy: 0, hl: 0.03, hw: 0.5, z0: 0.62, z1: 2.7 };
+  return [
+    buildPorchLights([{ x: 0.8, y: 0, z: 2.28, door, boxes: [door], drawn: false }]),
+    buildWindowSpill([[0, 0, 10, 0, 0, 0.3, 0, 0, -10000]]),
+  ];
+}
+
 // The porch lamps and window spill of a map's buildings (buildings.js group), as one group shown
 // only after dark.
 export function buildHomeLights(buildings, map = null) {
