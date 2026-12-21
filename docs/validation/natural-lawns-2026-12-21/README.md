@@ -165,6 +165,65 @@ Near the car the lawn changes more than it did, because the blades now show ther
 5.3 when moved and 2.4 to 3.1 when turned on High. The blades' tilt fades out by 40 m, and the blades, the field and the
 noise are mipmapped, so the far lawn takes their averages.
 
+## After the merge: lot entrances and the field past the map
+
+Two fixes from the review of the merged branch, with the side and back yards in. "Before" here is the merged
+branch (`7c02ddb4`), "after" this version, both Kitsilano on High.
+
+**Lot entrances.** Where a parking lot's entrance crosses the grass between the curb and the sidewalk, the
+field now counts it as walk, as it does the crossings and driveways, so the worn edge runs round it instead of
+stopping. The apron covers the grass it crosses, so what changes on screen is a strip about half a metre wide
+at each end of an apron, and only where that lawn wears: from the hood camera, the before and after views differ
+in a few dozen pixels.
+
+![A lot entrance from the hood camera, before and after](entrance.jpg)
+
+The field there as the shader reads it, before and after (48 by 30 m): asphalt dark, walks and aprons pale, the
+band where grass may wear tan, and the lawn tinted by its lot. The entrance is the bulge in the walk on the right
+of the street.
+
+![The field at the same lot entrance, before and after](entrance-field.jpg)
+
+**Past the map's edge.** The field used to stop at the map's extent, and streets run on 144 to 1,651 m past it,
+so their curbs, walks and the lots beside them ended on a straight line there. The field now follows the
+streets out to 150 m past the extent and fades to plain lawn over its last 30 m, so no line shows where it ends.
+From above, the old edge ran down the middle of each half of the picture below: a dry patch was cut straight
+by it.
+
+![Above the old west edge of the map, before and after](edge.jpg)
+
+The field across the old west edge (160 by 100 m, the edge at the middle of each half): before, everything
+west of it was plain lawn.
+
+![The field across the old west edge, before and after](edge-field.jpg)
+
+The field holds the same number of texels as the largest one did, at most 700 × 700, so every map's field
+now takes 2.51 MiB with its mip chain, 1.83 to 2.58 MiB before. The texels are a little larger, 2.13 to
+2.68 m. Each map holds 2.5 MiB more than before the lawns, or 3.8 MiB on the four maps whose garden beds keep the
+old grass picture, within the 4 MiB Low may add. The four views above draw the same calls and triangles as
+before, and their estimated memory rises 0.5 MiB. Each map's estimate gains its field's difference
+over the tables above, so it now rises about 1.5 MiB over the old ground, or 2.8 to 2.9 MiB on the four maps with
+garden beds, where those tables show 0.8 to 2.6 MiB. The bake is as fast as before, with shorter steps: the
+junctions and buildings now yield by the work done.
+
+| Map | Field | Texel | Bake | Longest step |
+| --- | ---: | ---: | ---: | ---: |
+| Kitsilano | 2.02 → 2.51 MiB | 2.02 → 2.24 m | 171 → 147 ms | 7.4 → 6.5 ms |
+| Mount Pleasant | 2.04 → 2.51 MiB | 2.00 → 2.23 m | 149 → 131 ms | 5.2 → 6.3 ms |
+| Victoria | 2.31 → 2.51 MiB | 2.00 → 2.32 m | 142 → 120 ms | 7.2 → 6.2 ms |
+| Toronto | 2.23 → 2.51 MiB | 2.01 → 2.33 m | 273 → 226 ms | 28.1 → 9.0 ms |
+| Montréal | 2.12 → 2.51 MiB | 2.00 → 2.19 m | 218 → 191 ms | 6.7 → 5.4 ms |
+| Calgary | 1.92 → 2.51 MiB | 2.33 → 2.45 m | 139 → 142 ms | 7.8 → 12.0 ms |
+| Ottawa | 2.50 → 2.51 MiB | 2.28 → 2.68 m | 319 → 251 ms | 11.0 → 9.1 ms |
+| Québec City | 1.83 → 2.51 MiB | 2.00 → 2.13 m | 135 → 132 ms | 9.9 → 5.7 ms |
+| Halifax | 2.23 → 2.51 MiB | 2.20 → 2.50 m | 152 → 128 ms | 12.9 → 9.2 ms |
+| Winnipeg | 2.13 → 2.51 MiB | 2.00 → 2.25 m | 181 → 163 ms | 23.7 → 13.0 ms |
+| Edmonton | 1.85 → 2.51 MiB | 2.21 → 2.30 m | 134 → 126 ms | 6.3 → 5.4 ms |
+| Saskatoon | 2.58 → 2.51 MiB | 2.15 → 2.61 m | 132 → 100 ms | 16.2 → 9.6 ms |
+
+(In Node on Boat, baked as the streets bake it, each figure the best of three. The cost tables above were
+measured before these fixes.)
+
 ## What keeps drivers honest
 
 The simulation doesn't know about any of this, so it changes colour and light only. Nothing grows, so nothing new can
@@ -201,15 +260,22 @@ came from another one-off Playwright script: it held the page's first animation 
 `window.__jev.view.lastFrame` and a forced memory sample from the `?stats=1` readout
 (`view.frameStats.sampleMemory`). Neither script is kept in the repository.
 
+For the fixes after the merge, the merged branch was served beside this version with its `lawn.js` and `roads.js`.
+The entrance is `--camera hood --at kitsilano:-180.4,-254.3,-2.07` and the old edge `--camera top --at
+kitsilano:-701.394,0.642,3.112`, both at `--size 1440x900` and cropped. The field pictures and the bake table come
+from one-off Node scripts that load both versions of `lawn.js`, with the lot entrances of Kitsilano's own yard plan.
+
 ## Still open
 
 - **A real graphics card, Safari and a phone.** Frame times were not measured. High's lawn reads two more textures
   than Low's for each pixel of grass.
-- **The field covers the map.** Past its edge, where the ground runs on to the horizon, the lawn has no curbs, walks
+- **The field reaches 150 m past the map.** Further out, where a few streets run on, the lawn has no curbs, walks
   or lots and is plain grass in drifts.
 - **Lots are guessed.** A lot is the ground nearest a building's middle, out to 32 m, not a property line, so a
   change of lawn can fall across a garden or a drive.
-- **Narrow walks.** A sidewalk 1.5 m wide is narrower than two texels of the field, so the worn edge beside it can
-  sit up to about 0.3 m off.
+- **Narrow walks.** A sidewalk 1.5 m wide is narrower than a texel of the field, so the worn edge beside it can
+  sit up to about 0.4 m off, a little more on the maps whose texels grew most (Ottawa and Saskatoon).
+- **The ground of a parking lot** is not in the field, so the lawn beside a lot's paving doesn't wear at its
+  edge as it does at a walk's.
 - **Park garden beds still colour their leaves from the old grass picture,** so it stays in memory on the four maps
   that have them (1.3 MiB). Giving the leaves their own colour would free it.

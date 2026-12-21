@@ -3,10 +3,12 @@
 // render-only: the field is worked out from map geometry and hashes of building indices, never from a
 // simulation random stream, and nothing here reaches the simulation.
 //
-// The field holds four bytes a texel, LAWN_CELL_M metres apart (more on the largest maps, so it stays
-// within LAWN_MAX_TEXELS a side):
+// The field covers the map and the streets that run on past its extent, out to LAWN_MARGIN_M beyond it, and
+// fades to plain lawn over its last LAWN_FADE_M (in the shader), so no line shows where it ends. It holds
+// four bytes a texel, LAWN_CELL_M metres apart (more on the largest maps, so it stays within LAWN_MAX_TEXELS
+// squared texels):
 //   r: signed distance to the nearest carriageway with its curb (negative over the street)
-//   g: signed distance to the nearest sidewalk, curb-ramp landing or driveway apron
+//   g: signed distance to the nearest sidewalk, curb-ramp landing, driveway apron or lot entrance
 //   b: signed distance to the nearest building, porch, step or hedge
 //   a: the lot the ground belongs to (a hash of the nearest building)
 // Distances run FIELD_NEAR to FIELD_FAR metres. Each channel holds one kind of edge, so between a curb and
@@ -32,18 +34,24 @@ import { LAWN_TILE, dataTexture, lawnBladeTexture, macroTexture } from "./textur
 import { snowable } from "./weather.js";
 
 export const LAWN_CELL_M = 2;
-export const LAWN_MAX_TEXELS = 720;
+export const LAWN_MAX_TEXELS = 700;
+export const LAWN_MARGIN_M = 150; // how far past the map's extent the field follows the streets
+export const LAWN_FADE_M = 30; // and the last metres inside its edge, where it fades to plain lawn
 export const FIELD_NEAR = -2;
 export const FIELD_FAR = 8;
 const FIELD_SPAN = FIELD_FAR - FIELD_NEAR;
 const LOT_REACH_M = 32; // ground further than this from every building belongs to no lot (a = 0.5)
+const STEP_WORK = 3e5; // texel and polygon-side pairs worked out between yields, a few milliseconds
 const SHOWN = new Set(["porch", "porch_step", "hedge"]);
 
-// The texels of a field over `extent` ([x0, y0, x1, y1] in map metres), with one neutral texel beyond
-// every side: the shader clamps to the edge, so the ground past the map takes those.
-export function lawnGrid(extent) {
-  const [x0, y0, x1, y1] = extent;
-  const cell = Math.max(LAWN_CELL_M, Math.max(x1 - x0, y1 - y0) / LAWN_MAX_TEXELS);
+// The texels of a field over `bounds` ([x0, y0, x1, y1] in map metres), at most LAWN_MAX_TEXELS squared,
+// with one neutral texel beyond every side: the shader clamps to the edge, so the ground past the field
+// takes those.
+export function lawnGrid(bounds) {
+  const [x0, y0, x1, y1] = bounds;
+  const w = x1 - x0,
+    h = y1 - y0;
+  const cell = Math.max(LAWN_CELL_M, Math.sqrt(w * h) / LAWN_MAX_TEXELS, Math.max(w, h) / (2 * LAWN_MAX_TEXELS));
   return {
     cell,
     width: Math.max(3, Math.ceil((x1 - x0) / cell) + 2),
@@ -103,15 +111,16 @@ function band(g, f, path, lo, hi) {
   }
 }
 
-// A closed polygon's signed distance (negative inside) into channel `f`.
+// A closed polygon's signed distance (negative inside) into channel `f`. Returns the work it took: texels
+// times sides.
 function polygon(g, f, pts) {
-  if (!Array.isArray(pts) || pts.length < 3) return;
+  if (!Array.isArray(pts) || pts.length < 3) return 0;
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
     maxY = -Infinity;
   for (const [x, y] of pts) {
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return 0;
     minX = Math.min(minX, x);
     minY = Math.min(minY, y);
     maxX = Math.max(maxX, x);
@@ -141,6 +150,7 @@ function polygon(g, f, pts) {
       if (d < f[k]) f[k] = d;
     }
   }
+  return Math.max(0, i1 - i0 + 1) * Math.max(0, j1 - j0 + 1) * n;
 }
 
 // An oriented box (centre, unit axis u, half length hl along u, half width hw) into channel `f`.
@@ -177,6 +187,28 @@ function ring(g, f, x, y, inner, outer) {
   }
 }
 
+// What the field covers: the map's extent and a fade's width around it, and out to LAWN_MARGIN_M past it
+// wherever a street (with its walks) or a lot reaches, with a fade's width beyond those.
+export function lawnBounds(extent, streets, shapes) {
+  const [ex0, ey0, ex1, ey1] = extent;
+  const b = [ex0 - LAWN_FADE_M, ey0 - LAWN_FADE_M, ex1 + LAWN_FADE_M, ey1 + LAWN_FADE_M];
+  const grow = (x, y, r) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    b[0] = Math.min(b[0], Math.max(x - r, ex0 - LAWN_MARGIN_M));
+    b[1] = Math.min(b[1], Math.max(y - r, ey0 - LAWN_MARGIN_M));
+    b[2] = Math.max(b[2], Math.min(x + r, ex1 + LAWN_MARGIN_M));
+    b[3] = Math.max(b[3], Math.min(y + r, ey1 + LAWN_MARGIN_M));
+  };
+  for (const { edge: e } of streets) {
+    if (!Array.isArray(e?.pts) || !Array.isArray(e.asphalt)) continue;
+    const [blvd, side] = streetOf(e);
+    const reach = Math.max(-e.asphalt[0], e.asphalt[1]) + GUTTER + CURB + blvd + side + FIELD_FAR + LAWN_FADE_M;
+    for (const [x, y] of e.pts) grow(x, y, reach);
+  }
+  for (const s of shapes) grow(s.cx, s.cy, LOT_REACH_M + LAWN_FADE_M);
+  return b;
+}
+
 // 32-bit hash of an integer to [0, 1).
 function lotHash(i) {
   let h = Math.imul(i + 0x9e37, 0x85ebca6b) ^ 0x27d4eb2f;
@@ -210,17 +242,20 @@ function* lots(g, nearest, lot, shapes) {
 }
 
 // The field, a street or a few buildings at a time (a generator for slices.js; atOnce gives the result).
-// `roads` may pass the streets and openings roads.js already worked out.
+// `roads` may pass the streets and openings roads.js already worked out, and the yards' lot `entrances`
+// (by edge id and side, as roadSteps takes them).
 export function* lawnFieldSteps(map, roads = {}) {
-  const g = lawnGrid(map.extent ?? [-500, -500, 500, 500]);
+  const streets = roads.streets ?? analyzeStreets(map).streets;
+  const openings = roads.openings ?? streetOpenings(map, streets);
+  const shapes = buildingShapes(map);
+  const g = lawnGrid(lawnBounds(map.extent ?? [-500, -500, 500, 500], streets, shapes));
+  yield;
   const texels = g.width * g.height;
   const curb = new Float32Array(texels).fill(FIELD_FAR),
     walk = new Float32Array(texels).fill(FIELD_FAR),
     wall = new Float32Array(texels).fill(FIELD_FAR),
     lot = new Float32Array(texels).fill(0.5),
     nearest = new Float32Array(texels).fill(LOT_REACH_M * LOT_REACH_M);
-  const streets = roads.streets ?? analyzeStreets(map).streets;
-  const openings = roads.openings ?? streetOpenings(map, streets);
   for (const { edge: e } of streets) {
     if (!Array.isArray(e?.pts) || !Array.isArray(e.asphalt)) continue;
     const path = new RibbonPath(e.pts);
@@ -232,10 +267,12 @@ export function* lawnFieldSteps(map, roads = {}) {
       const w0 = (sign > 0 ? hi : lo) + sign * (CURB + blvd),
         w1 = w0 + sign * side;
       band(g, walk, path, Math.min(w0, w1), Math.max(w0, w1));
-      // the flush landings across the boulevard at crossings and driveways (roads.js curbLanding)
+      // the flush landings across the boulevard at crossings, driveways and the entrances to lots (roads.js
+      // curbLanding)
       if (!(blvd > 0)) continue;
       const lat = (sign > 0 ? hi : lo) + sign * (CURB + blvd / 2);
-      for (const { s, half } of openings.get(e.id)?.[sign] ?? []) {
+      const entering = roads.entrances?.get(e.id)?.[sign] ?? [];
+      for (const { s, half } of [...(openings.get(e.id)?.[sign] ?? []), ...entering]) {
         const p = pointAt(e.pts, e.cum, s),
           h = headingAt(e.pts, e.cum, s);
         if (!p || !Number.isFinite(h)) continue;
@@ -246,24 +283,32 @@ export function* lawnFieldSteps(map, roads = {}) {
     }
     yield;
   }
-  let n = 0;
+  // (the junctions and buildings yield by the work done: a junction's fill or a block of flats can be large)
+  let work = 0;
   for (const { poly } of junctionFills(map)) {
-    polygon(g, curb, poly);
-    if (++n % 16 === 0) yield;
+    work += polygon(g, curb, poly);
+    if (work > STEP_WORK) {
+      work = 0;
+      yield;
+    }
   }
   for (const rb of (map.roundabouts || new Map()).values())
     ring(g, curb, rb.x, rb.y, rb.island_r > 0.3 ? rb.island_r - 0.3 : 0, rb.outer_r + GUTTER + CURB);
   yield;
+  let n = 0;
   for (const site of apronSites(map)) {
     box(g, walk, site);
     if (++n % 64 === 0) yield;
   }
   yield;
-  const shapes = buildingShapes(map);
+  work = 0;
   for (const s of shapes) {
-    polygon(g, wall, s.pts);
-    for (const b of s.boxes) if (SHOWN.has(b.part)) polygon(g, wall, boxPolygon(b));
-    if (++n % 16 === 0) yield;
+    work += polygon(g, wall, s.pts);
+    for (const b of s.boxes) if (SHOWN.has(b.part)) work += polygon(g, wall, boxPolygon(b));
+    if (work > STEP_WORK) {
+      work = 0;
+      yield;
+    }
   }
   yield;
   yield* lots(g, nearest, lot, shapes);
@@ -349,8 +394,11 @@ varying vec2 vNatLawn;
 `;
 
 const LAWN_COLOUR = `
-  // where the lawn lies: metres to the curb, the walk and the nearest wall, and its lot
-  vec4 lawnF = texture2D( lawnField, ( vNatLawn - lawnFrame.xy ) * lawnFrame.zw );
+  // where the lawn lies: metres to the curb, the walk and the nearest wall, and its lot; over the field's
+  // last metres it fades to plain lawn with no lot, so no line shows where it ends
+  vec2 lawnUV = ( vNatLawn - lawnFrame.xy ) * lawnFrame.zw;
+  vec2 lawnIn = min( lawnUV, 1.0 - lawnUV ) / lawnFrame.zw;
+  vec4 lawnF = mix( vec4( 1.0, 1.0, 1.0, 0.5 ), texture2D( lawnField, lawnUV ), smoothstep( 0.0, ${LAWN_FADE_M.toFixed(1)}, min( lawnIn.x, lawnIn.y ) ) );
   float lawnCurb = lawnF.r * ${FIELD_SPAN.toFixed(1)} + ${FIELD_NEAR.toFixed(1)};
   float lawnWalk = lawnF.g * ${FIELD_SPAN.toFixed(1)} + ${FIELD_NEAR.toFixed(1)};
   float lawnWall = lawnF.b * ${FIELD_SPAN.toFixed(1)} + ${FIELD_NEAR.toFixed(1)};

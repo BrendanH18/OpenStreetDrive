@@ -590,19 +590,23 @@ presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws
 The ground, traffic islands and park lawns now share one [world-space grass](reference/graphics.md#lawns-and-sidewalks)
 instead of a picture repeated every 14 m. It adds no draw call and no triangle on any preset: the 24 recorded views draw
 what they drew, on High and Low, in every weather and at night. Kitsilano's first frame draws 276 calls on High and 260
-on Low as it did (397 and 284 in rain), and its estimated GPU memory rises 1.0 to 1.1 MiB. The
+on Low as it did (397 and 284 in rain), and its estimated GPU memory rises 1.5 to 1.6 MiB (1.0 to 1.1 MiB measured
+before the field followed the streets past the map, plus the 0.5 MiB that added). The
 [results](validation/natural-lawns-2026-12-21/README.md) have the pictures and the tables.
 
 - **Low reads what it read.** A pixel of lawn reads three textures on Low, as the old ground did: the map's lawn field,
   the shared noise and the blades. High and Ultra add a second blade sample, a larger noise and the blades' tilt, behind
   the `LAWN_DETAIL` define, which `SceneView.setQuality` sets before the startup precompile.
-- **One field per map.** The field (1.8 to 2.6 MiB with its mip chain) and the blades (1.3 MiB) are the new memory. The
-  old grass picture goes where no park garden bed uses it. Each map holds 1.8 to 3.6 MiB more on either preset.
+- **One field per map.** The field (2.5 MiB with its mip chain, at most 700 × 700 texels) and the blades (1.3 MiB) are
+  the new memory. The field covers the map and follows its streets out to 150 m past its extent, fading out over its
+  last 30 m. The old grass picture goes where no park garden bed uses it. Each map holds 2.5 MiB more on either preset,
+  3.8 MiB on the four whose garden beds keep the old grass.
 - **The estimate counted a copy.** The old ground's copy of the grass picture shared its upload but was counted as a
   second texture. The noise was never counted, because the streets bind it inside their shaders, and the lawns list it.
-  So the estimate rises 0.8 to 2.6 MiB, less than the card holds.
-- **The bake runs in slices.** `lawnFieldSteps` yields after each street and every few buildings, 526 times in Kitsilano,
-  with no step over about 12 ms in Node. It takes 0.25 to 0.57 s on the 12 maps.
+  So the estimate rises about 1.5 MiB, or 2.8 to 2.9 MiB on the four garden-bed maps, less than the card holds.
+- **The bake runs in slices.** `lawnFieldSteps` yields after each street, and through the junctions and buildings by
+  the work done, about 400 times in Kitsilano, with no step much over 12 ms in Node. It takes 0.1 to 0.25 s on the 12
+  maps once the buildings are built.
 
 Keep new lawn detail inside `#ifdef LAWN_DETAIL`, so Low keeps its three reads. `scripts/test_lawn.mjs` counts them.
 
