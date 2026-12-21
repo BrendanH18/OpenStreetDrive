@@ -8891,6 +8891,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 		_depthMaterial = new MeshDepthMaterial(),
 		_distanceMaterial = new MeshDistanceMaterial(),
 		_depthMaterials = [],
+		_colorAttachment = [ 36064 ],
 
 		_materialCache = {},
 
@@ -9098,7 +9099,8 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 					} else {
 
-						shadow.map = new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y );
+						// (nothing reads its colour: one byte a texel, see vendor/three/README.md)
+						shadow.map = new WebGLRenderTarget( _shadowMapSize.x, _shadowMapSize.y, { format: RedFormat } );
 						shadow.map.depthTexture = new DepthTexture( _shadowMapSize.x, _shadowMapSize.y, UnsignedIntType );
 
 					}
@@ -9186,6 +9188,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 					if ( face === 0 ) {
 
 						renderer.setRenderTarget( shadow.map );
+						_state.buffers.color.setMask( true );
 						renderer.clear();
 
 					}
@@ -9209,6 +9212,14 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 			}
 
+			// (a tile-based GPU need not write the unused colour back to memory)
+			if ( this.type !== VSMShadowMap && light.isPointLight !== true ) {
+
+				const gl = renderer.getContext();
+				gl.invalidateFramebuffer( gl.FRAMEBUFFER, _colorAttachment );
+
+			}
+
 			// do blur pass for VSM
 
 			if ( shadow.isPointLightShadow !== true && this.type === VSMShadowMap ) {
@@ -9225,6 +9236,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		scope.needsUpdate = false;
 
+		_state.buffers.color.setMask( true );
 		renderer.setRenderTarget( currentRenderTarget, activeCubeFace, activeMipmapLevel );
 
 	};
@@ -9341,6 +9353,7 @@ function WebGLShadowMap( renderer, objects, capabilities ) {
 
 		result.visible = material.visible;
 		result.wireframe = material.wireframe;
+		if ( light.isPointLight !== true ) result.colorWrite = type === VSMShadowMap;
 
 		if ( type === VSMShadowMap ) {
 

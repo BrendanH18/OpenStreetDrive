@@ -10,7 +10,7 @@ import * as THREE from "three";
 // The coplanar ground orders of render/scene.js (kept here as numbers so this module can be loaded
 // without the scene, its textures and its shader patches).
 // (the light pools at order -10 are transparent overlays on the ground, not one of its layers)
-export const GROUND_ORDERS = Object.freeze({ sky: -100, grass: -50, first: -50, last: -20 });
+export const GROUND_ORDERS = Object.freeze({ sky: 900, grass: -50, first: -50, last: -20 });
 export const INSPECT = Object.freeze({
   belowGroundM: 0.05, // how far under y = 0 a mesh may reach before it is reported
   maxListed: 12, // issues listed per code (all are counted)
@@ -162,7 +162,7 @@ export function inspectScene(scene, { view = null, maxTextureSize = 0, cascades 
       }
       if (object.castShadow) add("ground_layer", object, `casts a shadow${at}`);
     }
-    if (!object.frustumCulled && order > GROUND_ORDERS.sky && object.visible)
+    if (!object.frustumCulled && order !== GROUND_ORDERS.sky && object.visible)
       add("never_culled", object, "drawn in every pass whether in view or not");
     if (
       geometry &&
