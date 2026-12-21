@@ -353,8 +353,9 @@ class AppBundleTests(unittest.TestCase):
         for entry in ("/js/start.js", "/js/main.js", "/js/bench/main.js", "/js/lab/arena.js", "/js/ui/results.js"):
             self.assertIn(entry, self.bundle.modules)
         # (a drive worker starts from the joined script too: the page names its module, bench/drive-pool.js;
-        # and so does the lawn worker, render/lawn.js)
-        for started in ("/js/bench/drive-worker.js", "/js/bench/drive-host.js", "/js/render/lawn-worker.js"):
+        # and so do the lawn worker, render/lawn.js, and the paint worker, render/paint-ahead.js)
+        workers = ("/js/bench/drive-worker.js", "/js/bench/drive-host.js", "/js/render/lawn-worker.js")
+        for started in (*workers, "/js/render/paint-worker.js", "/js/paint/pictures.js"):
             self.assertIn(started, self.bundle.modules)
 
     @needs_node

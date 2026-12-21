@@ -32,7 +32,7 @@ import { lawnFieldLater } from "./render/lawn.js";
 import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { LotCars, yardSteps } from "./render/yards.js";
-import { atlasSteps } from "./render/yard-kit.js";
+import { paintAhead, paintedSoon, paintsDone } from "./render/paint-ahead.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
 import { buildHarbour } from "./render/harbour.js";
@@ -167,8 +167,9 @@ export async function boot() {
   // (both at once: the second does not wait for the first; a failed status is the one to report)
   const packRequest = api(`/api/map${query}`);
   packRequest.catch(() => {});
-  // (the yards' pictures need no map, so they are painted while it comes)
-  const yardAtlas = inSlices(atlasSteps());
+  // (pictures that need no map are painted in a worker while it comes, in the order the street wants them:
+  // render/paint-ahead.js)
+  paintAhead();
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
@@ -294,7 +295,8 @@ export async function boot() {
   // the curb at the entrance to each parking lot)
   // (the yards keep clear of the street furniture, which is placed once for both)
   const furniture = streetFurniture(map);
-  const atlas = await yardAtlas;
+  // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
+  const atlas = await paintedSoon("yardAtlas");
   const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
   await pause();
   const { entrances } = yards.userData;
@@ -333,6 +335,8 @@ export async function boot() {
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
   await pause();
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
+  // (every picture the worker paints for a texture already made, the lawn's blades, is in it)
+  await paintsDone();
   startup?.endPhase("scenery");
   let egoMesh = createCarMesh(parseInt(garage.paint, 16), "ego", garage.vehicle.id);
   view.vehicleCamera = egoMesh.userData.hoodCamera;
