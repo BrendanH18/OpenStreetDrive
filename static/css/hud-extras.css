@@ -28,7 +28,7 @@
 }
 
 /* Minimap: zoom buttons, the pointer to a destination outside the view, and places in the full map. */
-.map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 10px; line-height: 1.1; color: var(--text); }
+.map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 10px; line-height: 1.1; white-space: nowrap; color: var(--text); }
 .map-pointer i { font-style: normal; font-size: 11px; color: var(--accent); text-shadow: 0 0 3px var(--bg); }
 .map-pointer b { padding: 0 3px; border-radius: var(--radius-sm); font-weight: 600; background: var(--panel-solid); font-variant-numeric: tabular-nums; }
 .map-places { margin-top: 6px; }

@@ -212,14 +212,12 @@
   .driver-switch::before, .driver-switch[aria-checked="true"]::before { forced-color-adjust: none; background: Highlight; }
   .driver-switch[aria-checked="false"] [data-side="you"], .driver-switch[aria-checked="true"] [data-side="autopilot"] { forced-color-adjust: none; color: HighlightText; }
   :is(.segmented, .tab-strip) :is([aria-checked="true"], [aria-selected="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
-  .dial-track { stroke: GrayText; }
+  .dial-track { stroke: GrayText; stroke-width: 2; }
   .dial-speed, .dial-limit { stroke: CanvasText; }
   .dial-over, .dial-set { stroke: Highlight; }
-  .dial-track { stroke-width: 2; }
   .indicator { opacity: 0.35; }
-  .indicator.active { opacity: 1; }
+  .indicator.active { color: Highlight; opacity: 1; }
   #hud .replay-heading button::before { background: CanvasText; }
-  .indicator.active { color: Highlight; }
 }
 
 /* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
@@ -430,8 +428,8 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 .loading-hint span { display: block; }
 .loading-hint .chip-button { margin-top: 10px; }
 
-/* Help and onboarding: getting started on top of the grouped shortcuts, a dot on ? until it is
-   opened once, and the guidance card's Pick on the map. */
+/* Help and onboarding: getting started on top of the grouped shortcuts, and a dot on the help button
+   until it is opened once. */
 .keys-start { margin: 12px 0 4px; padding: 10px 12px 10px 30px; border-radius: var(--radius-md); background: var(--accent-tint); border: 1px solid var(--accent-soft); font-size: 12px; line-height: 1.55; color: var(--text-soft); }
 .keys-start li + li { margin-top: 4px; }
 .keys-start strong { color: var(--text); font-weight: 600; }
@@ -590,7 +588,7 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   }
   .dock-bottom .cluster { display: flex; justify-self: center; max-width: 100%; gap: 8px; padding: 6px 10px; border-radius: var(--radius); }
   .cluster .indicator svg { width: 14px; height: 14px; }
-  .cluster .dial, .cluster .gear + #speed + small::before { display: none; }
+  .cluster .dial { display: none; }
   .cluster .speed { display: flex; align-items: baseline; gap: 5px; width: auto; height: auto; font-size: 28px; }
   .cluster .speed > :is(#speed, small, .gear) { position: static; transform: none; }
   .cluster .gear { align-self: center; }

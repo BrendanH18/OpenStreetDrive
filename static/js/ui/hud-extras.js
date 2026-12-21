@@ -51,6 +51,10 @@ const setHidden = (el, hidden) => {
   if (el && el.hidden !== hidden) el.hidden = hidden;
 };
 
+// How far in from the driving map's sides and bottom the pointer to a destination stays, so its label
+// clears the card's edge, the scale bar and the attribution.
+const POINTER_INSET = { side: 0.12, bottom: 0.17 };
+
 // The words for the U key: "1.2 km left, about 3 min, arriving 15:42." or what is missing.
 export function tripStatusLine(
   nav,
@@ -647,7 +651,7 @@ export class HudExtras {
       const at =
         expanded || map.collapsed || !destination
           ? null
-          : edgePointer(ego, destination, { span: map.followSpan, northUp: map.northUp });
+          : edgePointer(ego, destination, { span: map.followSpan, northUp: map.northUp }, POINTER_INSET);
       setHidden(pointer, !at);
       if (at) {
         pointer.style.left = `${(at.u * 100).toFixed(1)}%`;
