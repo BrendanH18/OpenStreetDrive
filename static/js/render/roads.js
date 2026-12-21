@@ -227,7 +227,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null } = {}) {
   const coverClear = coverSpace(map);
   yield;
   // (where every lawn lies against the curbs, walks and walls, for the grass shader: lawn.js)
-  setLawnField(yield* lawnFieldSteps(map, { streets, openings }));
+  setLawnField(yield* lawnFieldSteps(map, { streets, openings, entrances }));
   const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
