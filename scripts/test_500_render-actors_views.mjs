@@ -5,12 +5,11 @@ import { test } from "node:test";
 import "./render_actor_test_support.mjs";
 
 const THREE = await import("three");
-const { Overlays, pinSize, routeProgress, traceLength, chevrons } = await import("../static/js/render/overlays.js");
+const { Overlays, PATH_HALF_M, pinSize, routeProgress, traceLength } = await import("../static/js/render/overlays.js");
 const { PerceptionView, easeRanges, outlineSegments } = await import("../static/js/render/perception.js");
 const { ChaseCamera, CHASE } = await import("../static/js/render/chase-camera.js");
 const { OrbitCamera } = await import("../static/js/render/orbit-camera.js");
 const { CinematicCamera, CINEMATIC_SHOTS } = await import("../static/js/render/cinematic-camera.js");
-const { GeoBuilder } = await import("../static/js/render/geo.js");
 const { createEmergencyMesh, syncEmergency } = await import("../static/js/render/emergency.js");
 const { createPlowMesh, syncPlow } = await import("../static/js/render/snow-plow.js");
 const { createTruckMesh, syncTruck } = await import("../static/js/render/collection-truck.js");
@@ -37,24 +36,29 @@ test("candidate paths fade along their length and the chosen one carries chevron
   let max = 0;
   for (let i = 0; i < uv.count; i++) max = Math.max(max, uv.getX(i));
   assert.ok(Math.abs(max - 1) < 1e-6, "u runs from the car (0) to the end of the path (1)");
-  const ribbonOnly = new GeoBuilder();
-  ribbonOnly.ribbon(trace, -0.16, 0.16, 0.04, { uv: "along", scale: 30 });
-  const arrows = (chosen.geometry.attributes.position.count - ribbonOnly.pos.length / 3) / 12;
-  assert.equal(arrows, Math.floor((30 - 0.5) / 2.6), "a chevron every 2.6 m");
   const eligible = overlays.candidateMeshes.find((m) => m.material === overlays.mats.eligible);
-  assert.equal(eligible.geometry.attributes.position.count, ribbonOnly.pos.length / 3, "no chevrons on the others");
-  // the fade is compiled into the material
-  const shader = {
-    uniforms: {},
-    vertexShader: "#include <common>\n#include <begin_vertex>",
-    fragmentShader: "#include <common>\n#include <alphamap_fragment>",
+  const halfWidth = (mesh) => {
+    const at = mesh.geometry.attributes.uv;
+    return Math.max(...Array.from({ length: at.count }, (_, i) => Math.abs(at.getY(i))));
   };
-  overlays.mats.eligible.onBeforeCompile(shader);
-  assert.ok(shader.fragmentShader.includes("diffuseColor.a *= mix(1.0, 0.3"));
+  assert.ok(Math.abs(halfWidth(chosen) - PATH_HALF_M.chosen) < 1e-6);
+  assert.ok(Math.abs(halfWidth(eligible) - PATH_HALF_M.other) < 1e-6);
+  // the fade is compiled into the material, and the chevrons, whose spacing only the chosen path gives
+  const compiled = (material) => {
+    const shader = {
+      uniforms: {},
+      vertexShader: "#include <common>\n#include <begin_vertex>",
+      fragmentShader: "#include <common>\n#include <alphamap_fragment>",
+    };
+    material.onBeforeCompile(shader);
+    return shader;
+  };
+  const drawn = compiled(overlays.mats.chosen);
+  assert.ok(drawn.fragmentShader.includes("mix( 1.0, 0.3, clamp( vGuide.x"));
+  assert.ok(drawn.uniforms.uPath.value.z > 2, "chevrons a few metres apart");
+  assert.equal(drawn.uniforms.uPath.value.w, 30, "over the path's own length");
+  assert.equal(compiled(overlays.mats.eligible).uniforms.uPath.value.z, 0, "no chevrons on the others");
   assert.equal(traceLength(trace), 30);
-  const builder = new GeoBuilder();
-  chevrons(builder, [[0, 0]], 0);
-  assert.equal(builder.empty, true);
 });
 
 test("the route dims behind the car and the destination pin stays readable far away", () => {

@@ -333,8 +333,8 @@ Emergency vehicles, snow plows and collection trucks wash the road with the colo
 beacons, most visibly at night. Buses and streetcars light their cabins after dark, and the
 reflective bands on cones, barrels and police officers' vests shine at night.
 
-Candidate paths fade toward their ends, the chosen path carries direction chevrons, and the route
-behind the car dims. The destination pin grows with distance so it stays readable. In the
+The [route line and the driver's paths](#the-route-and-the-drivers-paths) are light over the road, not
+paint on it. The destination pin grows with distance so it stays readable. In the
 perception view the visibility footprint follows the car every frame and eases between its
 quarter-second samples, has an outlined edge, and hidden road users are outlined with dashes as
 well as in red.
@@ -374,6 +374,22 @@ are a mesh each, turn-restriction signs draw from atlas pages, and a road closur
 material. Ultra's depth prepass leaves out what lies deeper than the occlusion's 160 m fade and
 props smaller than half a prepass texel. See [rendering performance](../render-performance.md#bicycles-road-furniture-and-pass-culling-2026-11-29).
 
+### The route and the driver's paths
+
+The route, the candidate paths and the destination ring (`overlays.js`) share one shader family and the
+interface's own colours. Each is a flat ribbon whose texture coordinates are metres along and across it; the
+shader draws a soft line inside, with a darker border that holds it apart from pale concrete and snow. The line
+never gets thinner than about a pixel: far off it dims instead of breaking up.
+
+- The route starts just past the car's bumper, fades out by 130 m (farther from a high camera) and gives way
+  to chevrons 4.6 m apart from 15 m before a turn to 8 m past it. It turns amber when the car has left it.
+- The chosen path is pale blue with small chevrons, an eligible one green, a flagged one amber and dotted, a
+  rejected one red and dashed, so they differ by more than colour.
+- It dims to half after dark (`guideLevel`), takes a deeper blue on snow, and has a wider line and a solid
+  border with the high-contrast setting or the system's own (`highContrast`).
+- Nothing here writes depth and everything tests it, so cars, people and buildings cover the line. A new kind
+  of path is new uniforms for `PATH_BODY`, not another program.
+
 ## Surfaces and buildings
 
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
@@ -382,15 +398,10 @@ sit on (no image assets). The pictures that need neither a map nor a canvas (the
 walls' fine finish, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
 map downloads ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)); keep those
 modules free of Three.js, the document and random numbers, and give a picture the page waits for to
-`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate, with pale stones polished smooth.
-Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
-from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
-asphalt shader also knows where each fragment lies across the street: every lane has two
-darker, smoother wheel paths, which shine first in the rain. Thin bands of black crack sealant
-run over a 48 m pattern, and grime gathers along the gutters. Lane paint wears through in
-patches. Lane lines turn solid for the last 30 m before a signal's stop line. Storm-drain
-grates sit in the gutters before the corners, manhole lids in the lanes, and some streets have a
-darker patched utility cut.
+`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a tile; [what the years have done to the
+street](#road-surface-and-markings) is drawn over it. Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
+from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. Lane lines turn solid for the last 30 m before a signal's stop line. Storm-drain
+grates sit in the gutters before the corners and manhole lids in the lanes.
 
 Each building wears one of three facade styles for its kind: houses in lap siding, cedar shakes
 or stucco; apartment and shop blocks in painted render, brick with stone lintels, or a glass
@@ -731,14 +742,31 @@ Bridges and overpasses from the bridges layer (`bridges.js`) get concrete parape
 with steel railings along the outer edges of their sidewalks (left out where a road passes under the
 deck, since the world is flat) and steel expansion joints across both ends of the deck.
 
-The road shader knows more about the street. The 0.3 m gutter along each curb is a concrete pan
-with a crisp seam to the asphalt, a dark and glossy oil-drip stripe runs down the middle of each
-lane, and each street has its own surface age (`streetAge` in `roads.js`; arterials are resurfaced
-more often): new asphalt is dark and even, old asphalt pale and grey with more stone showing. In
-rain, water stands along the curbs; in snow, traffic wears tyre tracks through the snow in each lane
-and slush banks up in the gutters (a surface sets `SNOW_TRACK`, which `snowable` in `weather.js`
-applies to its drifts). Sidewalk slabs differ a little in tint, carry scattered stains, hold puddles
-in rain and show a trodden line down the middle in snow. Signal and mid-block
+### Road surface and markings
+
+`road-surface.js` holds the asphalt, curb and sidewalk materials. The geometry gives each point its place in the
+street (`ROAD_ATTRIBUTES`: lanes, distance to the curbs, age, metres along the street, where the traffic stops,
+and the street's own seed), and the shader works the rest out from that: polished wheel paths, seams between
+passes of the paver, sealed and open cracks, patches and service trenches with tarred edges, oil and rubber where
+cars wait, grit along the gutters, and the 0.3 m concrete pan with its joints. Every street draws its own, so
+nothing repeats, and none of it needs geometry or a texture of its own. Main streets are newer (`streetAge`), and
+`CITY_ROADS` says how each city wears: more cracks and patches in Montréal and Winnipeg, sand along the curbs on
+the Prairies, whole and damp streets on the coast. In
+rain, water stands along the curbs and in the ruts; in snow, traffic wears ragged tracks down to wet asphalt with
+slush beside them, the plough scrapes thin streaks between them, and snow banks up in the gutters (a surface sets
+`SNOW_TRACK`, which `snowable` in `weather.js` applies to its drifts, and `PUDDLE_BIAS`, which `wetReflective` in
+`reflection.js` adds to its puddles). Sidewalks are poured in slabs about as wide as they are long, two or three
+abreast on a broad walk, each a shade of its own; some are cracked, poured again or filled with asphalt. They
+hold puddles in rain and show a trodden line down the middle in snow.
+
+`road-marks.js` paints the markings. A marking's quad is a little larger than its paint and carries `aMark`, the
+metres from the marking's middle, so the shader draws the edge: gritty and chipped up close, and far off the share
+of each pixel it covers, which keeps thin lines steady. Lane lines are repainted at different times (`paintAge`),
+some beside the ghost of the old line; stop lines and crossings stay fresh except in the wheel paths. At signals
+with two lanes or more, arrows say where each lane goes (`laneTurns` in `roads.js`), as the traffic and the router
+drive it. Bus lanes, contraflow lanes, scrambles and pedestrian crossovers use the same paint.
+
+Signal and mid-block
 crossings have tactile plates and flush curb ramps at both ends. In snow a band
 of exposed asphalt follows each crossing from one gutter to the other. It draws
 above junction fills and coloured asphalt, below the paint. The shader adds
@@ -749,6 +777,20 @@ follow the same pair of lines. The front tracks separate on a turn or slide
 according to the motion of the two axles. A replay seek clears the trail.
 Driveway letdowns follow the same curb profile. Rails have polished heads over rusty
 sides on stone ballast and weathered ties.
+
+**Agent rules.**
+
+- Nothing here is anything the simulation looks at. Keep stains and patches paler and flatter than potholes,
+  puddles and black ice, which have their own meshes, the size the simulation gives them.
+- Draw anything thinner than a pixel with `band`, which returns the share of the pixel it covers.
+- Low leaves out the open cracks, trenches, oil spots, broken slabs and paint grit (`setRoadDetail`), so its
+  road costs what it did before them: put new detail inside `#ifdef ROAD_DETAIL`.
+- Round `vRoad.w` before hashing it (`roadKey`): a hash of an interpolated number is noise.
+- An arrow must agree with the rules: `laneTurns` leaves out approaches with any turn restriction, junctions
+  that go on past a short link and bus lanes. `scripts/test_road_looks.mjs` checks them.
+- A map new to `jev/maps.py` needs a line in `CITY_ROADS`.
+
+### Entrances, roofs and leaves
 
 [Street entrances](../validation/graphics-2026-12-12/README.md#doors-windows-and-planting)
 fit the window bays of the mapped buildings. Montréal has paired doors where

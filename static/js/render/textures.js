@@ -28,9 +28,11 @@ export { normalMapData } from "../paint/noise.js";
 export { COURSES, DETAIL_TILE, FACADE_STYLES, LAWN_TILE, facadeDetailData, lawnBladeData } from "../paint/pictures.js";
 export { LEAF_CUTOFF } from "../paint/cutout.js";
 export {
+  ASPHALT_TILE,
   CRACK_TILE,
   CURB_TILE,
   WATER_TILE,
+  WEAR_TILE,
   crackSealMask,
   packedSurfaceData,
   waterRippleHeight,
@@ -152,8 +154,8 @@ export const concreteTexture = () =>
   once("concrete", () => {
     const c = putPixels(256, painted("concrete", concretePixels));
     const ctx = c.getContext("2d");
-    ctx.fillStyle = "rgba(60,60,60,0.55)";
-    ctx.fillRect(0, 0, 3, 256);
+    ctx.fillStyle = "rgba(70,66,60,0.42)";
+    ctx.fillRect(0, 0, 2, 256);
     return toTexture(c);
   });
 
@@ -749,47 +751,90 @@ export const yieldSignTexture = () =>
     return toTexture(c, { repeat: false });
   });
 
-// Cast-iron street furniture set in the road: a storm-drain grate on the left half (bars across the
-// flow, in a frame) and a manhole lid on the right half (concentric rings and a cross-hatch).
+// Street ironwork, one texture for the map: a storm drain's grate on the left half, a manhole lid on the
+// right. Each is set in what holds it (the grate in its cast frame, the lid in its ring and a collar of
+// newer asphalt), and the picture is clear round about, so the road shows up to the collar's ragged edge.
+// The lid is LID_SHARE of the way from its middle to the edge of the half.
+export const LID_SHARE = 0.74;
 export const utilityCoverTexture = () =>
   once("utility", () => {
-    const c = canvas(256),
+    const c = canvas(512),
       ctx = c.getContext("2d");
-    c.height = 128;
-    ctx.fillStyle = "#3a3c3e";
-    ctx.fillRect(0, 0, 256, 128);
-    // grate: frame, then dark slots between iron bars
-    ctx.fillStyle = "#55595c";
-    ctx.fillRect(4, 6, 120, 116);
-    ctx.fillStyle = "#0d0e0f";
-    for (let x = 14; x < 116; x += 11) ctx.fillRect(x, 16, 6, 96);
-    ctx.fillStyle = "#4a4e51";
-    ctx.fillRect(8, 62, 112, 4);
-    // lid
-    ctx.fillStyle = "#4c5053";
+    c.height = 256;
+    ctx.clearRect(0, 0, 512, 256);
+    // grate: its frame, the dark drop, and bars across the way the wheels run
+    ctx.fillStyle = "#4b4c4b";
     ctx.beginPath();
-    ctx.arc(192, 64, 58, 0, Math.PI * 2);
+    ctx.roundRect?.(4, 8, 248, 240, 6);
     ctx.fill();
-    ctx.strokeStyle = "#2b2d2f";
-    ctx.lineWidth = 3;
-    for (const r of [56, 44, 30]) {
-      ctx.beginPath();
-      ctx.arc(192, 64, r, 0, Math.PI * 2);
-      ctx.stroke();
+    ctx.fillStyle = "#66686a";
+    ctx.fillRect(12, 17, 232, 222);
+    ctx.fillStyle = "#0b0c0d";
+    ctx.fillRect(24, 30, 208, 196);
+    for (let x = 24; x < 232; x += 19) {
+      const worn = 92 + 26 * hash(x, 1, 71);
+      ctx.fillStyle = `rgb(${worn}, ${worn + 1}, ${worn + 1})`;
+      ctx.fillRect(x, 30, 9, 196);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.13)";
+      ctx.fillRect(x, 30, 2, 196);
     }
-    ctx.lineWidth = 2;
-    for (let k = -40; k <= 40; k += 10) {
+    ctx.fillStyle = "#5a5c5e";
+    ctx.fillRect(24, 120, 208, 12);
+    // (leaves and silt caught along the low side)
+    for (let k = 0; k < 46; k++) {
+      ctx.fillStyle = ["#6a5a3a", "#54452c", "#7a6a48"][k % 3];
+      ctx.globalAlpha = 0.75;
       ctx.beginPath();
-      ctx.moveTo(192 + k, 30);
-      ctx.lineTo(192 + k, 98);
-      ctx.moveTo(158, 64 + k);
-      ctx.lineTo(226, 64 + k);
-      ctx.stroke();
+      ctx.arc(18 + 220 * hash(k, 1, 72), 246 - 46 * hash(k, 2, 72) ** 2, 2.2 + 2 * hash(k, 3, 72), 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = "#5c6064";
+    ctx.globalAlpha = 1;
+    // lid: the collar of asphalt laid round it, the ring it sits in, and the lid's own cast pattern
+    const cx = 384,
+      cy = 128,
+      R = 126,
+      lid = R * LID_SHARE;
+    ctx.fillStyle = "#3f3f3e";
     ctx.beginPath();
-    ctx.arc(192, 64, 10, 0, Math.PI * 2);
+    for (let k = 0; k <= 72; k++) {
+      const a = (k / 72) * Math.PI * 2,
+        q = R * (0.93 + 0.055 * hash(k % 72, 1, 73));
+      ctx.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q);
+    }
+    ctx.closePath();
     ctx.fill();
+    const circle = (radius, width, style) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    ctx.fillStyle = "#5d5f60";
+    ctx.beginPath();
+    ctx.arc(cx, cy, lid + 5, 0, Math.PI * 2);
+    ctx.fill();
+    circle(lid - 1, 3.5, "#1b1c1c");
+    ctx.fillStyle = "#454748";
+    ctx.beginPath();
+    ctx.arc(cx, cy, lid - 3, 0, Math.PI * 2);
+    ctx.fill();
+    // (raised studs, polished by the traffic, between the rings)
+    for (let y = -9; y <= 9; y++)
+      for (let x = -9; x <= 9; x++) {
+        const px = cx + x * 10.4 + (y % 2 ? 5.2 : 0),
+          py = cy + y * 9;
+        const d = Math.hypot(px - cx, py - cy);
+        if (d > lid - 20 || d < 17) continue;
+        const v = 104 + 34 * hash(x + 20, y + 20, 74);
+        ctx.fillStyle = `rgb(${v}, ${v + 1}, ${v + 2})`;
+        ctx.fillRect(px - 3.2, py - 2.4, 6.4, 4.8);
+      }
+    circle(lid - 14, 3, "#6d6f71");
+    circle(lid - 9, 2, "#2b2d2e");
+    circle(13, 3, "#6d6f71");
+    ctx.fillStyle = "#141515";
+    for (const side of [-1, 1]) ctx.fillRect(cx + side * (lid - 24) - 5, cy - 3, 10, 6); // the pick holes
     return toTexture(c, { repeat: false });
   });
 
@@ -883,23 +928,33 @@ export const lampPoolTexture = () =>
     return toTexture(c, { repeat: false, srgb: false });
   });
 
+// The destination's pin, in the colours of the route that leads to it (overlays.js): a slim drop with a
+// light eye and a dark rim that holds it apart from the sky.
 export const destinationPinTexture = () =>
   once("destinationPin", () => {
     const c = canvas(128),
       ctx = c.getContext("2d");
-    ctx.beginPath();
-    ctx.arc(64, 43, 36, (5 * Math.PI) / 6, Math.PI / 6);
-    ctx.lineTo(64, 124);
-    ctx.closePath();
-    ctx.fillStyle = "#57d27f";
-    ctx.fill();
-    ctx.lineWidth = 5;
+    const drop = () => {
+      ctx.beginPath();
+      ctx.arc(64, 44, 34, (5 * Math.PI) / 6, Math.PI / 6);
+      // (the sides hollow slightly on their way to the point)
+      for (let k = 1; k <= 8; k++) ctx.lineTo(64 + 29.4 * (1 - k / 8) ** 1.12, 61 + (63 * k) / 8);
+      for (let k = 7; k >= 0; k--) ctx.lineTo(64 - 29.4 * (1 - k / 8) ** 1.12, 61 + (63 * k) / 8);
+      ctx.closePath();
+    };
+    drop();
+    ctx.lineWidth = 7;
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "#173e32";
+    ctx.strokeStyle = "rgba(8, 24, 38, 0.9)";
     ctx.stroke();
+    const fill = ctx.createLinearGradient(0, 8, 0, 124);
+    fill.addColorStop(0, "#74d0ff");
+    fill.addColorStop(1, "#2ea6e6");
+    ctx.fillStyle = fill;
+    ctx.fill();
     ctx.beginPath();
-    ctx.arc(64, 43, 13, 0, Math.PI * 2);
-    ctx.fillStyle = "#ecfff2";
+    ctx.arc(64, 44, 13, 0, Math.PI * 2);
+    ctx.fillStyle = "#f2faff";
     ctx.fill();
     return toTexture(c, { repeat: false });
   });
@@ -935,24 +990,36 @@ export const waterSurface = () => once("waterSurface", () => dataTexture(painted
 // lit from above and shadowed below. The whole plate is one texture (u along the crossing).
 export const tactileTexture = () =>
   once("tactile", () => {
-    const w = 256,
-      h = 64;
+    const w = 512,
+      h = 128;
     const c = canvas(w);
     c.height = h;
     const ctx = c.getContext("2d");
-    ctx.fillStyle = "#c99b1c";
+    ctx.fillStyle = "#c2951f";
     ctx.fillRect(0, 0, w, h);
-    for (let y = 8; y < h; y += 16)
-      for (let x = 8 + ((y / 16) % 2) * 0; x < w; x += 16) {
-        ctx.fillStyle = "#7d5f12";
-        ctx.beginPath();
-        ctx.arc(x + 1, y + 1.5, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#e9bd3a";
-        ctx.beginPath();
-        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-        ctx.fill();
+    // (a plate is cast in four sections)
+    ctx.fillStyle = "rgba(60, 44, 10, 0.55)";
+    for (let x = 0; x < w; x += 128) ctx.fillRect(x, 0, 2, h);
+    ctx.fillRect(0, 0, w, 2);
+    ctx.fillRect(0, h - 2, w, 2);
+    for (let y = 11; y < h; y += 21)
+      for (let x = 11; x < w; x += 21.33) {
+        // a truncated dome: its shadow, its lit flank and its flat, worn top
+        const dome = (dx, dy, r, style) => {
+          ctx.fillStyle = style;
+          ctx.beginPath();
+          ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        dome(1.6, 2.2, 7, "rgba(70, 50, 10, 0.6)");
+        dome(0, 0, 6.2, "#dcae32");
+        dome(0.3, 0.4, 3.6, hash(x | 0, y, 77) < 0.25 ? "#b08a2c" : "#c99d2a");
       }
+    // grit in the hollows
+    for (let k = 0; k < 240; k++) {
+      ctx.fillStyle = "rgba(52, 44, 30, 0.22)";
+      ctx.fillRect(hash(k, 1, 78) * w, hash(k, 2, 78) * h, 1 + 5 * hash(k, 3, 78), 1 + 2 * hash(k, 4, 78));
+    }
     return toTexture(c, { repeat: false });
   });
 

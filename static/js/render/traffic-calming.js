@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
-import { asphaltTexture } from "./textures.js";
+import { ASPHALT_TILE, asphaltTexture } from "./textures.js";
 import { deviceOf, liftAt, riseAt } from "../sim/traffic-calming.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
@@ -85,7 +85,7 @@ export function buildCalming(map) {
           I.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
         }
     };
-    quad(pos, uv, idx, [lo, hi], 0.006, 7);
+    quad(pos, uv, idx, [lo, hi], 0.006, ASPHALT_TILE);
     // (the bump is too short to paint)
     if (k.length >= 2) quad(paintPos, paintUv, paintIdx, [lo + 0.3, hi - 0.3], 0.01, PAINT_M);
   }

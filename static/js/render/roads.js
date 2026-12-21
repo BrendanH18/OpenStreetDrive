@@ -1,13 +1,10 @@
 // Streets: asphalt, curbs, boulevards, sidewalks, junction fills, lane markings, stop lines and
 // crosswalks, traffic-signal mast arms, stop signs, and street lights (citylights.js).
 //
-// The surfaces carry procedural normal and roughness maps (textures.js): aggregate in the asphalt,
-// tooled joints and broom finish in the sidewalks, control joints in the curbs. The asphalt shader
-// adds what depends on where a patch of road is: polished, darker wheel paths in every lane (each
-// vertex knows its lane position), shiny black crack sealing, and grime along the gutters. Lane
-// paint wears through in places; lane lines turn solid on the approach to a signal; storm drains
-// sit in the gutters near the corners, manhole lids in the lanes, and older streets have patched
-// utility cuts.
+// This is the geometry: where each surface and marking lies. How they look is in road-surface.js (the
+// asphalt, curbs and sidewalks, worn by what each vertex says of its place in the street) and
+// road-marks.js (the paint). Lane lines turn solid on the approach to a signal; storm drains sit in the
+// gutters near the corners and manhole lids in the lanes.
 //
 // Ground layers are painted in a fixed order (see LAYER in scene.js): sidewalk < curb < asphalt <
 // markings. Where one street's sidewalk runs into another street, the other street's asphalt is
@@ -23,29 +20,49 @@ import { coverSpace, tally } from "./fixture-spacing.js";
 export { CURB_RAMP_M, LETDOWN_M } from "./street-space.js";
 import { LAYER, groundLayer, toThree } from "./scene.js";
 import {
-  CRACK_TILE,
   CURB_TILE,
-  asphaltSurface,
-  asphaltTexture,
-  concreteSurface,
-  concreteTexture,
-  crackSealTexture,
+  LID_SHARE,
   crosswalkSignTexture,
   zoneSignTexture,
-  curbSurface,
-  curbTexture,
-  macroTexture,
   stopSignTexture,
   yieldSignTexture,
   YIELD_FACE,
   utilityCoverTexture,
   tactileTexture,
-  withMacroVariation,
   walkSignalTexture,
   handSignalTexture,
   leftArrowTexture,
 } from "./textures.js";
-import { glowsAtNight, lighting } from "./atmosphere.js";
+import {
+  ARTERIAL,
+  ASPHALT_TILE,
+  CURB_BACK_M,
+  CURB_M,
+  ROAD_ATTRIBUTES,
+  WALK_ATTRIBUTES,
+  asphaltMaterial,
+  curbMaterial,
+  curbUv,
+  roadFrame,
+  setRoadCity,
+  sidewalkMaterial,
+  streetAge,
+} from "./road-surface.js";
+import {
+  MARK_ATTRIBUTES,
+  WHITE,
+  YELLOW,
+  laneArrow,
+  markLine,
+  markPolygon,
+  markRect,
+  paintAge,
+  paintBlend,
+  paintMaterial,
+} from "./road-marks.js";
+export { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, roadFrame, streetAge } from "./road-surface.js";
+export { paintMaterial } from "./road-marks.js";
+import { glowsAtNight } from "./atmosphere.js";
 import { hash01 } from "./geo.js";
 import { snowable } from "./weather.js";
 import { lawnPlanSteps, naturalLawn, setLawnField } from "./lawn.js";
@@ -59,20 +76,10 @@ import { SHADOW_ONLY_LAYER } from "./lod.js";
 import { GUTTER, CURB, streetOf } from "../map/streets.js";
 import { sceneryFor, analyzeStreets, trimAt } from "../map/scenery.js";
 import { junctionFills } from "../map/junctions.js";
-const ARTERIAL = new Set(["primary", "secondary", "tertiary", "primary_link", "secondary_link", "tertiary_link"]);
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const SIGNAL_MASKS = { dark: 0, red: 1, yellow: 2, green: 4, arrow_yellow: 9, arrow_green: 16, arrow: 17 };
 const FLASH_MASKS = { flashing_red: 1, flashing_amber: 2, advance: 4 };
-export const ASPHALT_TILE = 7; // meters per asphalt texture tile
 const APPROACH_SOLID = 30; // meters of solid lane line before a signal's stop line
-// Asphalt vertex attributes: aLane = (position in lane widths from the first lane's edge, lanes to
-// its left, lanes to its right); aCurb = (meters from the left and right curbs). Junction fills and
-// roundabouts keep the defaults: outside every lane and far from a curb.
-// aAge (0 new to 1 old) is the street's surface age. Only crossing treads
-// add aCrossing, the signed distance in metres along the road from the stripe centre.
-export const ROAD_ATTRIBUTES = { aLane: [0, -1, -1], aCurb: [99, 99], aAge: [0.5] };
-// aWalk: position across a sidewalk, 0 at its street side to 1 at its far side.
-const WALK_ATTRIBUTES = { aWalk: [0.5] };
 const TACTILE_DEPTH_M = 0.6; // a kerb's tactile plate, from the gutter line into the kerb ramp
 const CURB_TAPER_M = 0.8;
 
@@ -91,9 +98,9 @@ export function curbProfile(from, to, cuts) {
   return [...stations]
     .sort((a, b) => a - b)
     .map((s) => {
-      let height = 0.15;
+      let height = CURB_M;
       for (const cut of cuts)
-        height = Math.min(height, (0.15 * Math.max(0, Math.abs(s - cut.s) - cut.half)) / CURB_TAPER_M);
+        height = Math.min(height, (CURB_M * Math.max(0, Math.abs(s - cut.s) - cut.half)) / CURB_TAPER_M);
       return { s, height: height < 1e-6 ? 0 : height };
     });
 }
@@ -149,15 +156,15 @@ function curbLanding(walk, index, e, lat, sign, { s, half }) {
       points.push([x + Math.sin(h) * offset, y - Math.cos(h) * offset, 0]);
       uvs.push([station / 1.5, offset / 1.5]);
     }
-    walk.quad(...points, uvs, null, [0, 0, 1], [{ aWalk: [0] }, { aWalk: [1] }, { aWalk: [1] }, { aWalk: [0] }]);
+    const wide = b - a;
+    walk.quad(
+      ...points,
+      uvs,
+      null,
+      [0, 0, 1],
+      [{ aWalk: [0, wide] }, { aWalk: [1, wide] }, { aWalk: [1, wide] }, { aWalk: [0, wide] }],
+    );
   }
-}
-
-// How old a street's asphalt looks, by hash: arterials are resurfaced more often, so they are
-// darker and newer on the whole than side streets.
-export function streetAge(e) {
-  const k = hash01(e.id, 500);
-  return ARTERIAL.has(e.cls) ? 0.15 + 0.5 * k : 0.3 + 0.7 * k;
 }
 
 // The lane frame of a street's asphalt ribbon, in the edge's lateral coordinate: two-way streets
@@ -189,7 +196,7 @@ function crossingTreads(builder, e, path, lo, hi, attrs, stations) {
       from,
       to,
       scale: ASPHALT_TILE,
-      attrs: (lat, _station, p) => ({ ...attrs(lat), aCrossing: (p[0] - x) * dx + (p[1] - y) * dy }),
+      attrs: (lat, station, p) => ({ ...attrs(lat, station), aCrossing: (p[0] - x) * dx + (p[1] - y) * dy }),
     });
   }
 }
@@ -202,8 +209,10 @@ export const buildRoads = (map, options) => atOnce(roadSteps(map, options));
 // side, which drops to a letdown there as at a driveway.
 // `lawnLater`: leave the lawns' field to the caller, which takes its plan as `lawnPlan` (lawn.js, lawnFieldLater)
 // and bakes it off the path to the first frame; otherwise the field is baked here and shown.
-export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater = false } = {}) {
+// `city`: the map's id, for how its streets wear (road-surface.js, CITY_ROADS).
+export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater = false, city = null } = {}) {
   const group = new THREE.Group();
+  setRoadCity(city);
   const { streets, legs, nodeR } = analyzeStreets(map);
   const chunks = new Map();
   function chunk([x, y]) {
@@ -211,13 +220,12 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
     if (!chunks.has(key))
       chunks.set(key, {
         asphalt: new GeoBuilder({ attributes: ROAD_ATTRIBUTES }),
-        patch: new GeoBuilder(),
         curb: new GeoBuilder(),
         walk: new GeoBuilder({ attributes: WALK_ATTRIBUTES }),
         tactile: new GeoBuilder(),
-        curbFace: Object.assign(new GeoBuilder(), { uvScale: 1 / CURB_TILE }),
-        white: new GeoBuilder(),
-        yellow: new GeoBuilder(),
+        curbFace: new GeoBuilder(),
+        white: new GeoBuilder({ attributes: MARK_ATTRIBUTES }),
+        yellow: new GeoBuilder({ attributes: MARK_ATTRIBUTES }),
         cover: new GeoBuilder(),
         islandCurb: new GeoBuilder(),
         island: new GeoBuilder(),
@@ -243,10 +251,12 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
       hi = e.asphalt[1] + GUTTER;
     const frame = laneFrame(e, st.twin);
     const age = streetAge(e);
-    const attrs = (lat) => ({
+    const road = roadFrame(e, st.twin);
+    const attrs = (lat, s) => ({
       aLane: [(lat - frame.base) / frame.width, frame.left, frame.right],
       aCurb: [lat - lo, hi - lat],
       aAge: age,
+      aRoad: road(s),
     });
     asphalt.ribbon(path, lo, hi, 0, { scale: ASPHALT_TILE, attrs });
     crossingTreads(treads, e, path, lo, hi, attrs, openings.get(e.id).crossings);
@@ -261,17 +271,17 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
       walk.ribbon(path, Math.min(w0, w1), Math.max(w0, w1), 0, {
         uv: "along",
         scale: 1.5,
-        attrs: (lat) => ({ aWalk: (lat - w0) / (w1 - w0) }),
+        attrs: (lat) => ({ aWalk: [(lat - w0) / (w1 - w0), side] }),
       });
     }
     const [from, to] = markingRange(st, nodeR, legs);
     if (to - from > 2) {
       if (st.twin && ARTERIAL.has(e.cls)) {
-        yellow.ribbon(path, -0.2, -0.08, 0, { from, to });
-        yellow.ribbon(path, 0.08, 0.2, 0, { from, to });
+        const fresh = paintAge(e, 1);
+        for (const lat of [-0.14, 0.14]) markLine(yellow, path, lat, 0.06, { from, to, fresh });
       }
       laneDashes(white, e, from, to, path);
-      utilityCuts(edgeChunk(e), e, from, to, openings.get(e.id).crossings, coverClear);
+      drawLids(edgeChunk(e).cover, e, from, to, openings.get(e.id).crossings, coverClear);
       if (st.twin)
         laneDashes(
           white,
@@ -314,6 +324,8 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
       for (const cut of cuts) curbLanding(walk, fixed, e, lat, sign, cut);
       if (to - from < 3) continue;
       let prev = null;
+      // (texture coordinates in metres along the street, and up the face and on over the top)
+      const back = CURB_BACK_M - CURB_M;
       for (const { s: s0, height } of curbProfile(from, to, cuts)) {
         const p = pointAt(e.pts, e.cum, s0),
           h = headingAt(e.pts, e.cum, s0);
@@ -328,7 +340,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
             [a[0], a[1], 0],
             [a[0], a[1], height],
             [prev.a[0], prev.a[1], prev.height],
-            null,
+            [curbUv(prev.s, 0), curbUv(s0, 0), curbUv(s0, height), curbUv(prev.s, prev.height)],
             null,
             face,
           );
@@ -337,12 +349,17 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
             [a[0], a[1], height],
             [b[0], b[1], height],
             [prev.b[0], prev.b[1], prev.height],
-            null,
+            [
+              curbUv(prev.s, prev.height),
+              curbUv(s0, height),
+              curbUv(s0, height + back),
+              curbUv(prev.s, prev.height + back),
+            ],
             null,
             [0, 0, 1],
           );
         }
-        prev = { a, b, height };
+        prev = { a, b, s: s0, height };
       }
     }
     yield;
@@ -351,14 +368,14 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   // roundabouts: a disc of asphalt out to the ring's outer edge; the island is painted over it
   for (const rb of (map.roundabouts || new Map()).values()) {
     const { asphalt, islandCurb, island } = chunk([rb.x, rb.y]);
-    asphalt.polygon(circle(rb.x, rb.y, rb.outer_r + GUTTER, 40), 0, { scale: 7 });
+    asphalt.polygon(circle(rb.x, rb.y, rb.outer_r + GUTTER, 40), 0, { scale: ASPHALT_TILE });
     if (rb.island_r > 0) islandCurb.polygon(circle(rb.x, rb.y, rb.island_r, 32), 0);
     if (rb.island_r > 0.3) island.polygon(circle(rb.x, rb.y, rb.island_r - 0.3, 32), 0, { scale: 14 });
   }
 
   // junction fills: hull of each leg's cross-section a little way out from the node (map/junctions.js,
   // which the driving checks count as road too)
-  for (const { poly } of junctionFills(map)) chunk(poly[0]).asphalt.polygon(poly, 0, { scale: 7 });
+  for (const { poly } of junctionFills(map)) chunk(poly[0]).asphalt.polygon(poly, 0, { scale: ASPHALT_TILE });
 
   // stop lines and, at signals, crosswalks
   for (const e of map.edges.values()) {
@@ -373,6 +390,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
       continue;
     }
     stopBar(white, e, c.s_line, left, right, c.type === "signal" ? 0.6 : 0.5);
+    laneArrows(white, map, e, trimAt(nodeR, legs, e.from));
     if (c.type === "signal" && c.s_line + 4.2 < L) {
       crosswalk(white, e, c.s_line + 1.0, c.s_line + 4.0);
       tactilePads(edgeChunk(e).tactile, e, c.s_line + 1.0, c.s_line + 4.0);
@@ -393,8 +411,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   // Chunks share their layer materials, but cull independently in the view and shadow passes.
   const surfaces = {
     asphalt: [LAYER.asphalt, () => asphaltMaterial()],
-    patch: [LAYER.patch, () => asphaltMaterial({ patch: true })],
-    curb: [LAYER.curb, curbMaterial],
+    curb: [LAYER.curb, () => curbMaterial()],
     walk: [LAYER.sidewalk, sidewalkMaterial],
     tactile: [
       LAYER.marking,
@@ -405,16 +422,21 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
           0.5,
         ),
     ],
-    islandCurb: [LAYER.islandCurb, curbMaterial],
+    islandCurb: [LAYER.islandCurb, () => curbMaterial()],
     island: [LAYER.island, () => naturalLawn(new THREE.MeshStandardMaterial({ roughness: 0.95 }))],
-    white: [LAYER.marking, () => paintMaterial(0xe6e6df)],
-    yellow: [LAYER.marking, () => paintMaterial(0xe0b52c)],
+    white: [LAYER.marking, () => paintMaterial(WHITE, { shaped: true })],
+    yellow: [LAYER.marking, () => paintMaterial(YELLOW, { shaped: true })],
     cover: [
       LAYER.marking,
       () =>
         wetReflective(
           snowable(
-            new THREE.MeshStandardMaterial({ map: utilityCoverTexture(), roughness: 0.55, metalness: 0.45 }),
+            new THREE.MeshStandardMaterial({
+              map: utilityCoverTexture(),
+              roughness: 0.55,
+              metalness: 0.35,
+              ...paintBlend,
+            }),
             "paint",
           ),
           0.6,
@@ -431,7 +453,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
       yield;
     }
     if (!builders.curbFace.empty) {
-      materials.curbFace ??= curbMaterial(0xbdbcb6);
+      materials.curbFace ??= curbMaterial({ color: 0xb8b4aa, face: true });
       const faces = new THREE.Mesh(builders.curbFace.toGeometry(), materials.curbFace);
       // (15 cm high, over a flat curb strip of the same stone: a lighter preset draws only the strip in
       // its far chunks, far-detail.js)
@@ -498,256 +520,6 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   return { group, signals, streets, nodeR, legs, streetLights, lawnPlan: lawnLater ? lawnPlan : null };
 }
 
-function curbMaterial(color = 0xb4b4b0) {
-  const { normalMap, roughnessMap } = curbSurface();
-  return snowable(
-    new THREE.MeshStandardMaterial({
-      map: curbTexture(),
-      normalMap,
-      roughnessMap,
-      aoMap: roughnessMap,
-      aoMapIntensity: 0.6,
-      roughness: 0.85,
-      color,
-    }),
-    "curb",
-  );
-}
-
-// The road surface. `patch` is the darker, newer asphalt of a utility cut.
-export function asphaltMaterial({ patch = false } = {}) {
-  const { normalMap, roughnessMap } = asphaltSurface();
-  const material = new THREE.MeshStandardMaterial({
-    map: asphaltTexture(),
-    normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
-    roughnessMap,
-    aoMap: roughnessMap,
-    aoMapIntensity: 0.8,
-    roughness: patch ? 0.86 : 0.92,
-    metalness: 0,
-    color: patch ? 0x9a9a9a : 0xffffff,
-  });
-  // Each patch inserts immediately after map_fragment. Install snow
-  // first so the gutter, sealant and aggregate stay underneath it.
-  snowable(material, "asphalt");
-  if (!patch) roadWear(material);
-  return wetReflective(withMacroVariation(material, 0.05, 0.22), 1);
-}
-
-// Wheel paths, crack sealing and gutter grime on the asphalt (see ROAD_ATTRIBUTES); the concrete
-// gutter pan along each curb; a dark, glossy oil-drip stripe down the middle of each lane; each
-// street's own age (new asphalt dark and smooth, old asphalt pale and grey with its stones showing);
-// rainwater standing in the gutters; and in snow, tyre tracks worn through the snow in each lane
-// while slush banks up in the gutters (SNOW_TRACK, read by snowable in weather.js).
-function roadWear(material) {
-  const cracks = crackSealTexture();
-  const macro = macroTexture();
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.crackMap = { value: cracks };
-    shader.uniforms.wearMacro = { value: macro };
-    shader.uniforms.roadWet = lighting.wet;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
-        attribute vec3 aLane;
-        attribute vec2 aCurb;
-        attribute float aAge;
-        varying vec3 vLane;
-        varying vec2 vCurb;
-        varying float vAge;
-        #ifdef CROSSING_TREAD
-          attribute float aCrossing;
-          varying float vCrossing;
-        #endif`,
-      )
-      .replace(
-        "#include <uv_vertex>",
-        `#include <uv_vertex>
-        vLane = aLane;
-        vCurb = aCurb;
-        vAge = aAge;
-        #ifdef CROSSING_TREAD
-          vCrossing = aCrossing;
-        #endif`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <map_pars_fragment>",
-        `#include <map_pars_fragment>
-        uniform sampler2D crackMap, wearMacro;
-        uniform float roadWet;
-        varying vec3 vLane;
-        varying vec2 vCurb;
-        varying float vAge;
-        #ifdef CROSSING_TREAD
-          varying float vCrossing;
-        #endif
-        // the two polished bands tyres wear in every lane, about 1.8 m apart (0 outside the lanes)
-        float roadWheelPath() {
-          float laneIn = step( - vLane.y - 0.001, vLane.x ) * step( vLane.x, vLane.z + 0.001 );
-          float lanePos = fract( vLane.x );
-          float wheelLeft = ( lanePos - 0.27 ) / 0.075, wheelRight = ( lanePos - 0.73 ) / 0.075;
-          return laneIn * ( exp( - wheelLeft * wheelLeft ) + exp( - wheelRight * wheelRight ) );
-        }
-        // the share of the snow left in place: worn through in the wheel paths, banked in the gutters
-        float roadSnowTrack( float drift ) {
-          #ifdef CROSSING_TREAD
-            // Wear away the snow from ramp to ramp. Outside the track
-            // keep the underlying junction surface exactly as it was.
-            float walk = 1.0 - smoothstep( 1.0, 2.4, abs( vCrossing ) + ( drift - 0.5 ) * 1.2 );
-            if ( walk <= 0.0 ) discard;
-            // The underlying road already has wheel tracks. Repeating them
-            // here would cut them off abruptly over a junction fill.
-            return 1.0 - 0.91 * walk;
-          #else
-            float gutter = 1.0 - smoothstep( 0.2, 0.9, min( vCurb.x, vCurb.y ) );
-            float tires = 1.0 - 0.8 * min( roadWheelPath(), 1.0 );
-            return tires * ( 1.0 + 0.7 * gutter );
-          #endif
-        }
-        // Road grit stains the drifts unevenly at the gutter. Keep clean
-        // snow along the lane and above the junction fills.
-        vec3 shoulderSnow( float drift ) {
-          float edge = 1.0 - smoothstep( 0.1, 1.15, min( vCurb.x, vCurb.y ) );
-          float grit = edge * smoothstep( 0.12, 0.75, drift );
-          return mix( vec3(0.93,0.95,0.98), vec3(0.42,0.39,0.34), grit );
-        }
-        #define SNOW_TINT shoulderSnow( snowN )
-        #define SNOW_TRACK roadSnowTrack( snowN )`,
-      )
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-        float wheelPath = roadWheelPath();
-        float laneIn = step( - vLane.y - 0.001, vLane.x ) * step( vLane.x, vLane.z + 0.001 );
-        float lanePos = fract( vLane.x );
-        // (older streets have cracked and been sealed more; a newly paved one hardly at all)
-        float crackSeal = texture2D( crackMap, vMapUv * ${(ASPHALT_TILE / CRACK_TILE).toFixed(5)} ).r * smoothstep( 0.1, 0.7, vAge );
-        float curbDist = min( vCurb.x, vCurb.y );
-        float gutterGrime = 1.0 - smoothstep( 0.05, 0.6, curbDist );
-        // the gutter pan: a strip of concrete along the curb, with a crisp seam where the asphalt meets it
-        float panW = fwidth( curbDist ) + 1e-4;
-        float gutterPan = 1.0 - smoothstep( ${GUTTER.toFixed(2)} - panW, ${GUTTER.toFixed(2)} + panW, curbDist );
-        float stone = dot( diffuseColor.rgb, vec3( 0.333 ) );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.56, 0.55, 0.52 ) * ( 0.75 + 0.6 * stone ), gutterPan );
-        // drips from engines and exhausts down the middle of each lane, broken up along it
-        float dripAt = ( lanePos - 0.5 ) / 0.09;
-        float dripBreak = smoothstep( 0.35, 0.65, texture2D( wearMacro, vMapUv * 0.9 ).r );
-        float oilDrip = laneIn * exp( - dripAt * dripAt ) * dripBreak * ( 1.0 - gutterPan );
-        // age: new surface dark and even, old surface paler and greyer, with more stone showing
-        vec3 aged = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( 0.333 ) ) ), 0.35 ) * 1.14;
-        diffuseColor.rgb = mix( diffuseColor.rgb * 0.84, aged, clamp( vAge, 0.0, 1.0 ) * ( 1.0 - gutterPan ) );
-        diffuseColor.rgb *= ( 1.0 - 0.08 * wheelPath ) * ( 1.0 - 0.55 * crackSeal ) * ( 1.0 - 0.16 * gutterGrime ) * ( 1.0 - 0.14 * oilDrip );
-        // rain runs off the crown and stands along the curb
-        float ponding = roadWet * ( 1.0 - smoothstep( 0.15, 0.75, curbDist ) ) * smoothstep( 0.3, 0.6, texture2D( wearMacro, vMapUv * 0.35 + 0.2 ).r );
-        diffuseColor.rgb *= 1.0 - 0.22 * ponding;`,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>
-        roughnessFactor *= ( 1.0 - 0.22 * wheelPath ) * ( 1.0 - 0.45 * crackSeal ) * ( 1.0 - 0.25 * oilDrip ) * ( 1.0 - 0.1 * ( 1.0 - vAge ) );
-        roughnessFactor = mix( roughnessFactor, 0.88, gutterPan * ( 1.0 - roadWet ) );
-        roughnessFactor = mix( roughnessFactor, 0.04, ponding );`,
-      );
-  };
-  material.customProgramCacheKey = () => `road-wear-v5-${prevKey}`;
-  return material;
-}
-
-// The sidewalk: concrete slabs a little different in tone and tint one from the next, soil washed
-// onto the edges in stretches, a cleaner line down the middle where people walk, a hairline crack in
-// some slabs, scattered dark stains, puddles in the slab hollows when wet, and in snow a trodden line
-// down the middle (aWalk).
-function sidewalkMaterial() {
-  const { normalMap, roughnessMap } = concreteSurface();
-  const material = new THREE.MeshStandardMaterial({
-    map: concreteTexture(),
-    normalMap,
-    roughnessMap,
-    aoMap: roughnessMap,
-    aoMapIntensity: 0.7,
-    roughness: 0.9,
-  });
-  const macro = macroTexture();
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.walkMacro = { value: macro };
-    shader.uniforms.walkWet = lighting.wet;
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nattribute float aWalk;\nvarying float vWalk;\nvarying vec2 vWalkXZ;",
-      )
-      .replace(
-        "#include <project_vertex>",
-        "#include <project_vertex>\nvWalk = aWalk;\nvWalkXZ = ( modelMatrix * vec4( transformed, 1.0 ) ).xz;",
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <map_pars_fragment>",
-        `#include <map_pars_fragment>
-        uniform sampler2D walkMacro;
-        uniform float walkWet;
-        varying float vWalk;
-        varying vec2 vWalkXZ;
-        float walkHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
-        float roadSnowTrack() {
-          float tread = ( vWalk - 0.5 ) / 0.2;
-          return 1.0 - 0.6 * exp( - tread * tread );
-        }
-        #define SNOW_TRACK roadSnowTrack()`,
-      )
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-        // each 1.5 m slab poured on its own day, a shade warmer or cooler than the next
-        vec2 slabCell = vec2( floor( vMapUv.x ), floor( vMapUv.y * 0.25 ) );
-        float slab = walkHash( slabCell + 0.5 );
-        diffuseColor.rgb *= 0.93 + 0.12 * slab;
-        diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.02, 1.0, 0.95 ), step( 0.8, slab ) );
-        diffuseColor.rgb *= mix( vec3( 1.015, 1.0, 0.975 ), vec3( 0.985, 1.0, 1.02 ), walkHash( slabCell + 5.5 ) );
-        // (one sample of the broad noise: red the puddles, green the soil washed onto the walk, blue mottling)
-        vec3 walkN = texture2D( walkMacro, vWalkXZ * 0.11 ).rgb;
-        diffuseColor.rgb *= 0.975 + 0.05 * walkN.b;
-        // soil and grime along the edges, in stretches, and a cleaner line down the middle where people walk
-        float walkSide = min( vWalk, 1.0 - vWalk );
-        float walkWash = ( 1.0 - smoothstep( 0.0, 0.14, walkSide ) ) * smoothstep( 0.4, 0.7, walkN.g );
-        diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.86, 0.84, 0.8 ), walkWash );
-        float walkTread = ( vWalk - 0.5 ) / 0.22;
-        diffuseColor.rgb *= 1.0 + 0.035 * exp( - walkTread * walkTread );
-        // a hairline crack across some slabs, fading out before it could shimmer in the distance
-        {
-          vec2 slabAt = vec2( fract( vMapUv.x ), vWalk );
-          float crackOn = step( 0.84, walkHash( slabCell + 9.5 ) );
-          float crackX = 0.25 + 0.5 * walkHash( slabCell + 13.5 ) + ( slabAt.y - 0.5 ) * ( walkHash( slabCell + 17.5 ) - 0.5 ) * 0.8;
-          crackX += 0.012 * sin( slabAt.y * 37.0 + slab * 20.0 ) + 0.006 * sin( slabAt.y * 91.0 );
-          float crackW = fwidth( slabAt.x ) + 1e-5;
-          float crack = crackOn * ( 1.0 - smoothstep( 0.0, 0.004 + crackW, abs( slabAt.x - crackX ) ) ) * ( 1.0 - smoothstep( 0.004, 0.02, crackW ) );
-          diffuseColor.rgb *= 1.0 - 0.3 * crack;
-        }
-        // gum and drip stains
-        vec2 stainCell = floor( vWalkXZ / 0.9 );
-        vec2 stainAt = fract( vWalkXZ / 0.9 ) - 0.5 - ( vec2( walkHash( stainCell + 3.0 ), walkHash( stainCell + 7.0 ) ) - 0.5 ) * 0.6;
-        float stain = step( 0.86, walkHash( stainCell ) ) * ( 1.0 - smoothstep( 0.03, 0.09 + 0.08 * walkHash( stainCell + 11.0 ), length( stainAt ) ) );
-        diffuseColor.rgb *= 1.0 - 0.35 * stain;
-        // rain stands in the hollows of old slabs
-        float walkPuddle = walkWet * smoothstep( 0.62, 0.7, walkN.r * 0.7 + slab * 0.3 );
-        diffuseColor.rgb *= 1.0 - 0.25 * walkPuddle;`,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>
-        roughnessFactor = mix( roughnessFactor, 0.05, walkPuddle );`,
-      );
-  };
-  material.customProgramCacheKey = () => "sidewalk-wear-v2";
-  return wetReflective(snowable(withMacroVariation(material, 0.07, 0.15), "concrete"), 0.35);
-}
-
 // A tactile warning plate at both kerbs of a signal's crosswalk, from the gutter line into the
 // kerb ramp, as long as the crossing is wide.
 function tactilePads(builder, e, s0, s1) {
@@ -760,38 +532,6 @@ function tactilePads(builder, e, s0, s1) {
     ry = -Math.cos(h);
   for (const lat of [e.asphalt[1] + GUTTER + TACTILE_DEPTH_M / 2, e.asphalt[0] - GUTTER - TACTILE_DEPTH_M / 2])
     builder.rect(p[0] + rx * lat, p[1] + ry * lat, h, len, TACTILE_DEPTH_M);
-}
-
-// Lane paint wears through in patches where traffic crosses it. Use wetReflective's
-// world coordinates for both effects, including on repeated stencil instances.
-function wornPaint(material) {
-  const prev = material.onBeforeCompile;
-  const prevKey = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    prev.call(material, shader, renderer);
-    shader.uniforms.paintWearMap = { value: macroTexture() };
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D paintWearMap;")
-      .replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>
-        float paintWear = smoothstep( 0.5, 0.78, texture2D( paintWearMap, vGroundXZ * 0.31 ).r * 0.65 + texture2D( paintWearMap, vGroundXZ * 1.9 + 0.17 ).r * 0.35 );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.1 ), paintWear * 0.6 );`,
-      )
-      .replace(
-        "#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\nroughnessFactor = mix( roughnessFactor, 0.9, paintWear * 0.6 );",
-      );
-  };
-  material.customProgramCacheKey = () => `worn-paint-${prevKey}`;
-  return material;
-}
-
-export function paintMaterial(color, options = {}) {
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...options });
-  // Both shader patches insert after map_fragment. Apply wear last so
-  // it shades the paint before snow settles over it.
-  return wornPaint(wetReflective(snowable(material, "paint"), 0.7));
 }
 
 // A storm-drain grate in the gutter: 0.9 m along the curb, 0.5 m across, on the left half of the
@@ -872,30 +612,10 @@ export function manholeLids(e, from, to, crossings = [], space = null, report = 
   return lids;
 }
 
-// The lids and, on some streets, a patched utility trench; both keep clear of mid-block crosswalks.
-function utilityCuts({ cover, patch }, e, from, to, crossings, space) {
-  const L = to - from;
-  if (L < 24 || !(e.lane_offsets?.length > 0)) return;
-  const clear = (s, r) => crossings.every((c) => Math.abs(c - s) > r + 3);
+// The lids, each in its ring and a collar of newer asphalt.
+function drawLids(cover, e, from, to, crossings, space) {
   for (const { x, y } of manholeLids(e, from, to, crossings, space))
-    cover.disc(x, y, LID_R, 0, { segments: 20, uvRect: [0.52, 0.02, 0.46, 0.96] });
-  if (hash01(e.id, 340) < 0.3 && L > 30) {
-    const len = 1.6 + 1.6 * hash01(e.id, 341),
-      wid = 1 + 0.9 * hash01(e.id, 342);
-    const s = from + 8 + hash01(e.id, 343) * (L - 16 - len);
-    const lo = e.asphalt[0] + 0.4,
-      hi = e.asphalt[1] - 0.4 - wid;
-    if (hi <= lo || !clear(s + len / 2, len / 2)) return;
-    const l0 = lo + hash01(e.id, 344) * (hi - lo);
-    const corner = (ds, dl) => {
-      const q = pointAt(e.pts, e.cum, s + ds),
-        h = headingAt(e.pts, e.cum, s + ds);
-      return [q[0] + Math.sin(h) * dl, q[1] - Math.cos(h) * dl];
-    };
-    patch.polygon([corner(0, l0), corner(0, l0 + wid), corner(len, l0 + wid), corner(len, l0)], 0, {
-      scale: ASPHALT_TILE,
-    });
-  }
+    cover.disc(x, y, LID_R / LID_SHARE, 0, { segments: 20, uvRect: [0.5, 0, 0.5, 1] });
 }
 
 // Sign faces are retroreflective: at night they shine back the headlights, so they stay legible.
@@ -920,21 +640,91 @@ function add(group, builder, material, order) {
 
 // White dashes between same-direction lanes (3 m paint, 6 m gap), turning into a solid line for the
 // last APPROACH_SOLID meters before a signal's stop line, where changing lanes is discouraged.
+// Now and then the crew that repainted them missed the old line by a hand, and its ghost shows beside it.
 export function laneDashes(white, e, from, to, path = e.lanes > 1 ? new RibbonPath(e.pts) : null) {
   const solid = e.control?.type === "signal" ? Math.max(from, to - APPROACH_SOLID) : to;
+  const fresh = paintAge(e);
   for (let i = 1; i < e.lanes; i++) {
     const lat = (e.lane_offsets[i - 1] + e.lane_offsets[i]) / 2;
-    for (let s = from + 1; s + 3 <= solid; s += 9)
-      white.ribbon(path, lat - 0.075, lat + 0.075, 0, { from: s, to: s + 3 });
-    if (to - solid > 1) white.ribbon(path, lat - 0.075, lat + 0.075, 0, { from: solid, to });
+    const ghost = fresh > 0.7 && hash01(e.id, 520 + i) < 0.45;
+    for (let s = from + 1; s + 3 <= solid; s += 9) {
+      if (ghost) markLine(white, path, lat + 0.13, 0.07, { from: s + 0.9, to: Math.min(solid, s + 3.9), fresh: 0.02 });
+      markLine(white, path, lat, 0.075, { from: s, to: s + 3, fresh });
+    }
+    if (to - solid > 1) markLine(white, path, lat, 0.075, { from: solid, to, fresh: Math.max(0.7, fresh) });
   }
+}
+
+// Which ways each lane of a signal's approach goes, as the traffic and the router drive it: left turns from
+// the first lane, right turns from the curb lane, straight on from any. Null where the paint could say
+// something the road's rules don't: one lane, a turn banned (at some hours, perhaps), a junction whose
+// other half lies a short link further on, or a lane kept for buses.
+export function laneTurns(map, e) {
+  if (e.control?.type !== "signal" || !(e.lanes > 1)) return null;
+  if ((map.restrictions || []).some((r) => r.from === e.id)) return null;
+  const ways = new Set();
+  for (const id of map.successors(e.id)) {
+    const way = map.classifyTurn(map.turnAngle(e.id, id));
+    if (way === "uturn") continue;
+    if (!way || map.edges.get(id).length < JUNCTION_LINK) return null;
+    ways.add(way);
+  }
+  const buses = new Set((map.buslanes || []).filter((lane) => lane.edge === e.id).map((lane) => lane.lane));
+  return Array.from({ length: e.lanes }, (_, i) => {
+    if (buses.size && (buses.has(i) || i === e.lanes - 1)) return [];
+    return ["left", "straight", "right"].filter(
+      (way) => ways.has(way) && (way === "straight" || i === (way === "left" ? 0 : e.lanes - 1)),
+    );
+  });
+}
+const JUNCTION_LINK = 20; // metres: an edge this short after a junction is a link inside it (map/mapdata.js)
+
+// The arrows, near the stop line and again before the solid lane lines begin.
+function laneArrows(white, map, e, from) {
+  const lanes = laneTurns(map, e);
+  for (const back of lanes ? [6.5, APPROACH_SOLID + 6] : []) {
+    const s = e.control.s_line - back;
+    if (s < from + 4) break;
+    const p = pointAt(e.pts, e.cum, s),
+      h = headingAt(e.pts, e.cum, s);
+    lanes.forEach((turns, i) => {
+      const lat = e.lane_offsets[i];
+      const fresh = 0.72 + 0.24 * hash01(e.id, 530 + i);
+      if (turns.length) laneArrow(white, p[0] + Math.sin(h) * lat, p[1] - Math.cos(h) * lat, h, turns, fresh);
+    });
+  }
+}
+
+// How much paint is left `lat` metres across an edge on a line that traffic drives over: least in the
+// wheel paths. `cuts` are the offsets where it changes, for markRect.
+function trafficWear(e, fresh) {
+  const { base, width } = laneFrame(e);
+  const at = (lat) => {
+    const lane = (((lat - base) / width) % 1) + 1;
+    const off = Math.min(Math.abs((lane % 1) - 0.27), Math.abs((lane % 1) - 0.73));
+    return fresh - 0.3 * Math.max(0, 1 - off / 0.17);
+  };
+  const cuts = [];
+  for (let k = Math.floor((e.asphalt[0] - base) / width); k * width + base < e.asphalt[1]; k++)
+    for (const f of [0.1, 0.27, 0.44, 0.56, 0.73, 0.9]) cuts.push(base + (k + f) * width);
+  return { at, cuts };
 }
 
 function stopBar(white, e, s, left, right, thickness) {
   const p = pointAt(e.pts, e.cum, s),
     h = headingAt(e.pts, e.cum, s);
   const mid = (left + right) / 2;
-  white.rect(p[0] + Math.sin(h) * mid, p[1] - Math.cos(h) * mid, h, thickness, right - left);
+  const wear = trafficWear(e, 0.97);
+  markRect(
+    white,
+    p[0] + Math.sin(h) * mid,
+    p[1] - Math.cos(h) * mid,
+    h,
+    thickness,
+    right - left,
+    (lat) => wear.at(lat + mid),
+    wear.cuts.map((lat) => lat - mid),
+  );
 }
 
 // A regular polygon approximating a circle, counter-clockwise.
@@ -961,7 +751,7 @@ function sharkTeeth(white, e, s, left, right) {
     const a = [p[0] + rx * lat, p[1] + ry * lat],
       b = [p[0] + rx * (lat + base), p[1] + ry * (lat + base)];
     const tip = [p[0] + rx * (lat + base / 2) - fx * depth, p[1] + ry * (lat + base / 2) - fy * depth];
-    white.polygon([a, tip, b], 0);
+    markPolygon(white, [a, tip, b], 0.92);
   }
 }
 
@@ -975,9 +765,9 @@ function crosswalk(white, e, s0, s1) {
     hi = e.asphalt[1];
   const rx = Math.sin(h),
     ry = -Math.cos(h);
-  for (let lat = lo + 0.5; lat <= hi - 0.3; lat += 1.2) {
-    white.rect(p[0] + rx * lat, p[1] + ry * lat, h, len, 0.55);
-  }
+  const wear = trafficWear(e, 0.98);
+  for (let lat = lo + 0.5; lat <= hi - 0.3; lat += 1.2)
+    markRect(white, p[0] + rx * lat, p[1] + ry * lat, h, len, 0.55, wear.at(lat));
 }
 
 // Place a geometry at sim (x, y, z) turned to heading h; local +x = heading, +z = right of it.
