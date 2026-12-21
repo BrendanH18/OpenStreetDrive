@@ -1,6 +1,7 @@
 // Geometric perception shared by sensing, prediction and the emergency brake. Map geometry is
 // known; moving objects and signal phases are observed only inside weather range and line of sight.
 import { current as weather } from "./weather.js";
+import { lengthOver } from "../map/polyline-index.js";
 import { polygonBounds } from "./collision.js";
 
 const CELL = 25;
@@ -12,28 +13,55 @@ export const PASS_SIGHT_M = 250;
 const EYE = [NaN, NaN],
   MARK = [NaN, NaN];
 
-function inside(x, y, pts) {
-  let yes = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const a = pts[i],
-      b = pts[j];
-    if (a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0]) yes = !yes;
+// How far (m²: a sight line's length times how far off it a corner is) every corner of a building must be to one
+// side of a sight line for the building to be passed over. Rounding comes to far less.
+const ASIDE_M2 = 1e-4;
+
+// A building standing on the map, by its corners (`px`, `py`), the middle of the box round them and half its size,
+// and the first cell it reaches into.
+class Standing {
+  constructor(pts, [minX, minY, maxX, maxY], x0, y0) {
+    this.px = Float64Array.from(pts, (p) => p[0]);
+    this.py = Float64Array.from(pts, (p) => p[1]);
+    this.cx = (minX + maxX) / 2;
+    this.cy = (minY + maxY) / 2;
+    this.hx = (maxX - minX) / 2;
+    this.hy = (maxY - minY) / 2;
+    this.x0 = x0;
+    this.y0 = y0;
   }
+}
+
+function inside(x, y, { px, py }) {
+  let yes = false;
+  for (let i = 0, j = px.length - 1; i < px.length; j = i++)
+    if (py[i] > y !== py[j] > y && x < ((px[j] - px[i]) * (y - py[i])) / (py[j] - py[i]) + px[i]) yes = !yes;
   return yes;
 }
 
-// Whether the building with corners `pts` hides (x1, y1) from (x0, y0).
-function blocks(x0, y0, x1, y1, pts) {
-  if (inside(x0, y0, pts) || inside(x1, y1, pts)) return true;
+// Whether the building hides (x1, y1) from (x0, y0).
+function blocks(x0, y0, x1, y1, standing) {
+  const { px, py } = standing;
   const rx = x1 - x0,
     ry = y1 - y0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i],
-      b = pts[(i + 1) % pts.length];
-    const sx = b[0] - a[0],
-      sy = b[1] - a[1],
-      wx = a[0] - x0,
-      wy = a[1] - y0;
+  // (most stand wholly to one side of the line: the box round it does, or all its corners do)
+  const middle = rx * (standing.cy - y0) - ry * (standing.cx - x0);
+  if (Math.abs(middle) > Math.abs(rx) * standing.hy + Math.abs(ry) * standing.hx + ASIDE_M2) return false;
+  let left = true,
+    right = true;
+  for (let i = 0; i < px.length && (left || right); i++) {
+    const side = rx * (py[i] - y0) - ry * (px[i] - x0);
+    if (!(side > ASIDE_M2)) left = false;
+    if (!(side < -ASIDE_M2)) right = false;
+  }
+  if (left || right) return false;
+  if (inside(x0, y0, standing) || inside(x1, y1, standing)) return true;
+  for (let i = 0; i < px.length; i++) {
+    const j = i + 1 < px.length ? i + 1 : 0;
+    const sx = px[j] - px[i],
+      sy = py[j] - py[i],
+      wx = px[i] - x0,
+      wy = py[i] - y0;
     const den = rx * sy - ry * sx;
     if (Math.abs(den) < 1e-9) continue;
     const t = (wx * sy - wy * sx) / den,
@@ -58,7 +86,7 @@ export class Visibility {
       if (!bounds) continue;
       const [x0, y0, x1, y1] = bounds.map((n) => Math.floor(n / CELL));
       if (![x0, y0, x1, y1].every(Number.isSafeInteger)) continue;
-      const standing = { pts, x0, y0 };
+      const standing = new Standing(pts, bounds, x0, y0);
       for (let x = x0; x <= x1; x++) {
         if (!this.grid.has(x)) this.grid.set(x, new Map());
         const column = this.grid.get(x);
@@ -102,15 +130,16 @@ export class Visibility {
   }
 
   canSee(observer, x, y, reach = 0, high = false) {
-    const d = Math.hypot(x - observer.x, y - observer.y);
-    if (!Number.isFinite(d)) return false;
+    const dx = x - observer.x,
+      dy = y - observer.y;
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
     let range = this.reachAt(observer, x, y, reach);
     if (high) {
       const forward = (x - observer.x) * Math.cos(observer.psi) + (y - observer.y) * Math.sin(observer.psi);
       const side = Math.abs((x - observer.x) * Math.sin(observer.psi) - (y - observer.y) * Math.cos(observer.psi));
       if (forward > 0 && side < forward * 0.4) range = Math.min(weather.visibility, DAYLIGHT_RANGE_M);
     }
-    if (!(d <= range)) return false;
+    if (!(lengthOver(dx, dy, range) <= 0)) return false;
     EYE[0] = observer.x;
     EYE[1] = observer.y;
     MARK[0] = x;
@@ -141,7 +170,7 @@ export class Visibility {
         for (const standing of cell) {
           // (once each: in the first cell of the rectangle it reaches into)
           if (cx !== Math.max(x0, standing.x0) || cy !== Math.max(y0, standing.y0)) continue;
-          if (blocks(from[0], from[1], to[0], to[1], standing.pts)) return true;
+          if (blocks(from[0], from[1], to[0], to[1], standing)) return true;
         }
       }
     }

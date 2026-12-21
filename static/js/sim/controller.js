@@ -165,6 +165,7 @@ export function laneChangeLength(v) {
 }
 
 const CURVE_HORIZON_M = 60;
+const SURELY_MORE = 1 + 1e-9; // (more than rounding can make up)
 
 // Fastest speed now from which the car can slow comfortably to every point's safe cornering speed
 // over the next 60 m, including the curve it is already in. Comfortable cornering is 2.2 m/s^2 and
@@ -174,12 +175,15 @@ export function curveProfileSpeed(route, s) {
   if (typeof route?.curveSpeedAt !== "function" || !Number.isFinite(route.length) || route.length < 0)
     throw new TypeError("Curve profile requires route geometry with a finite length");
   const { lat, decel } = comfort();
+  if (route.straightOn?.(s, CURVE_HORIZON_M)) return { v: Infinity, at: 0 };
   let bestSpeed = Infinity,
     bestAt = 0;
   for (let d = 0; d <= CURVE_HORIZON_M && s + d < route.length; d += 3) {
+    const braking = 2 * decel * 0.8 * d;
+    // (far enough on that the car could brake to a standstill for it, no bend asks for less than the best so far)
+    if (braking > bestSpeed * bestSpeed * SURELY_MORE) break;
     const vc = route.curveSpeedAt(s, d, lat);
     if (!Number.isFinite(vc) || vc < 0) continue;
-    const braking = 2 * decel * 0.8 * d;
     const squared = vc * vc + braking;
     const v =
       squared === Infinity ? Math.hypot(vc, Math.sqrt(braking)) : squared === 0 && vc > 0 ? vc : Math.sqrt(squared);

@@ -392,6 +392,10 @@ const motion = new Motion();
 export class Vehicle {
   constructor(x = 0, y = 0, psi = 0, v = 0, spec = CAR) {
     this.spec = spec;
+    // (Decimals first. A field that has only held whole numbers changes the vehicle's hidden class when its first
+    // decimal comes, some way into a drive, and V8 then compiles everything that reads a vehicle again.)
+    this.x = this.y = this.psi = this.v = 0.5;
+    this.delta = this.a = this.vy = this.r = this.ax = this.latAccel = this.slipping = 0.5;
     this.x = x;
     this.y = y;
     this.psi = psi;
@@ -578,8 +582,10 @@ function integrate(vehicle, dt, steer, accel, reverse) {
 // Walking pace: the car goes where its wheels point, limited by the friction circle.
 function kinematic(vehicle, dt) {
   const P = vehicle.spec;
+  const c = Math.cos(vehicle.psi),
+    s = Math.sin(vehicle.psi);
   // (where grip varies, the slipperier axle's: ROAD.gripAt)
-  axleGrip(vehicle);
+  axleGrip(vehicle, c, s);
   const grip = Math.min(vehicle.muFront, vehicle.muRear) * G;
   const a = Math.max(-grip, Math.min(grip, vehicle.a));
   let curvature = Math.tan(vehicle.delta) / P.wheelbase;
@@ -589,8 +595,8 @@ function kinematic(vehicle, dt) {
   vehicle.latAccel = v2 * curvature;
   vehicle.ax = a;
   vehicle.slipping = 0;
-  vehicle.x += vehicle.v * Math.cos(vehicle.psi) * dt;
-  vehicle.y += vehicle.v * Math.sin(vehicle.psi) * dt;
+  vehicle.x += vehicle.v * c * dt;
+  vehicle.y += vehicle.v * s * dt;
   vehicle.psi += vehicle.v * curvature * dt;
   vehicle.r = vehicle.v * curvature;
   vehicle.vy = (P.wheelbase - (P.cgToFront ?? P.wheelbase / 2)) * vehicle.r;
@@ -609,7 +615,9 @@ function dynamic(vehicle) {
   const Fzr = Math.max(0, (m * (G * lf + vehicle.ax * P.cgHeight)) / L);
   // lateral transfer: the axle's grip falls because the outside tire is over its static load
   const dFz = (m * Math.abs(vehicle.latAccel) * P.cgHeight) / P.track;
-  axleGrip(vehicle);
+  const c = Math.cos(vehicle.psi),
+    s = Math.sin(vehicle.psi);
+  axleGrip(vehicle, c, s);
   const muF = axleMu(vehicle.muFront, Fzf, dFz * P.rollFront, (m * G * lr) / L);
   const muR = axleMu(vehicle.muRear, Fzr, dFz * (1 - P.rollFront), (m * G * lf) / L);
   const vx = vehicle.v,
@@ -646,8 +654,6 @@ function dynamic(vehicle) {
   const dvy = ay - vx * r;
   const dr = (lf * (Fxf * sd + Fyf * cd) - lr * Fyr) / P.yawInertia;
   // the rear axle moves with the body's forward speed and the CG's sideways speed minus yaw
-  const c = Math.cos(vehicle.psi),
-    s = Math.sin(vehicle.psi);
   const vyRear = vy - lr * r;
   vehicle.x += (vx * c - vyRear * s) * h;
   vehicle.y += (vx * s + vyRear * c) * h;
@@ -675,10 +681,11 @@ export function bodyWithin(vehicle, x, y, r) {
   const { spec, psi } = vehicle,
     metres = bodyLength(spec) / 2 - spec.rearOverhang;
   if (!Number.isFinite(psi)) throw new RangeError("Invalid heading for vehicle body projection");
-  const dx = vehicle.x - x;
+  const dx = vehicle.x - x,
+    dy = vehicle.y - y;
   // (further off than that along either axis, however it stands: most are)
   const far = r + Math.abs(metres) + 1e-6;
-  if (Math.abs(dx) > far) return false;
+  if (Math.abs(dx) > far || (Math.abs(dy) > far && Number.isFinite(dx))) return false;
   const cx = vehicle.x + Math.cos(psi) * metres,
     cy = vehicle.y + Math.sin(psi) * metres;
   if (!Number.isFinite(cx) || !Number.isFinite(cy)) throw new RangeError("Invalid projected vehicle position");
@@ -702,8 +709,8 @@ function halfWidth(spec) {
 const clampAbs = (x, lim) => Math.max(-lim, Math.min(lim, x));
 
 // The road's grip under a vehicle's front and rear axles: each one's own where it varies (ROAD.gripAt), and
-// elsewhere ROAD.mu, untouched.
-function axleGrip(vehicle) {
+// elsewhere ROAD.mu, untouched. `c` and `s`: the cosine and sine of its heading.
+function axleGrip(vehicle, c, s) {
   const { mu } = vehicle,
     at = ROAD.gripAt;
   vehicle.muFront = mu;
@@ -711,10 +718,7 @@ function axleGrip(vehicle) {
   if (!at) return;
   const P = vehicle.spec,
     wb = P.wheelbase;
-  vehicle.muFront = validGrip(
-    at(vehicle.x + Math.cos(vehicle.psi) * wb, vehicle.y + Math.sin(vehicle.psi) * wb, P),
-    mu,
-  );
+  vehicle.muFront = validGrip(at(vehicle.x + c * wb, vehicle.y + s * wb, P), mu);
   vehicle.muRear = validGrip(at(vehicle.x, vehicle.y, P), mu);
 }
 
@@ -773,8 +777,14 @@ function gripUse(alpha, t, C, Fmax) {
 
 // Comfortable limits a sensible driver keeps to on this surface: cornering and braking scale down
 // with grip, so a wet or snowy road means slower bends and earlier braking.
+// (the same object while the surface stays the same: every driver asks many times a step)
+let comfortable = null,
+  comfortableOn = NaN;
 export function comfort() {
   const mu = roadGrip();
+  if (mu === comfortableOn) return comfortable;
   const scale = Math.max(0.35, Math.min(1, mu / DRY_ROAD_MU));
-  return { lat: 2.2 * scale, decel: 2.5 * scale, hardDecel: Math.min(7, mu * G * 0.8) };
+  comfortable = Object.freeze({ lat: 2.2 * scale, decel: 2.5 * scale, hardDecel: Math.min(7, mu * G * 0.8) });
+  comfortableOn = mu;
+  return comfortable;
 }
