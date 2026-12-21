@@ -2,13 +2,13 @@
 
 Run it on Boat, never on the Pi or the Mac. It starts its own server (and a second one for --base):
 
-    uv run --with playwright==1.65.3 python scripts/screen_shots.py --out .shots/after
-    uv run --with playwright==1.65.3 python scripts/screen_shots.py --only drive,phone --base main --out .shots
+    sfw uv run --with playwright==1.65.3 python scripts/screen_shots.py --out .shots/after
+    sfw uv run --with playwright==1.65.3 python scripts/screen_shots.py --only drive,phone --base main --out .shots
 
 Screens are named AREA-SCREEN; --only takes names or their beginnings, and --list prints them. --page adds a
 screen of your own as NAME=PATH (repeatable), with --js to run in the page before the photo. With --base, the
 commit's files are checked out beside this tree, and each screen is saved as NAME.before.jpg and NAME.after.jpg.
-The exit status is 1 when a page raised an error or a screen could not be taken.
+The exit status is 1 when a page raised an error, a shader failed or a screen could not be taken.
 """
 
 import argparse
@@ -135,6 +135,10 @@ def serve(tree):
     raise SystemExit(f"screen_shots: the server in {tree} did not start")
 
 
+def broken_shader(message):
+    return message.type == "error" and ("THREE." in message.text or "WebGL" in message.text)
+
+
 def shoot(url, screen, path, quality):
     """Take one photo in its own browser and return the page's errors."""
     # (imported here so --help and --list work where Playwright is not installed)
@@ -150,6 +154,8 @@ def shoot(url, screen, path, quality):
         page = context.new_page()
         page.set_default_timeout(TIMEOUT_MS)
         page.on("pageerror", lambda error: errors.append(str(error)))
+        # (a shader that does not compile leaves its meshes out of the picture and only logs an error)
+        page.on("console", lambda message: errors.append(message.text[:4000]) if broken_shader(message) else None)
         try:
             page.goto(url + address, wait_until="domcontentloaded")
             app = address.startswith("/?")

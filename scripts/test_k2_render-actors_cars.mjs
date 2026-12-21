@@ -74,11 +74,23 @@ test("snow and road dirt lie on a car's own colour, and black paint keeps someth
   const shader = { vertexShader, fragmentShader, uniforms: {} };
   material.onBeforeCompile(shader);
   const code = shader.fragmentShader;
-  const steps = ["#include <color_fragment>", "snowColor, snowCover", "carInk = max", "diffuseColor.rgb, mix("];
+  const steps = ["#include <color_fragment>", "carInk = max", "diffuseColor.rgb, mix(", "snowColor, snowCover"];
   const at = steps.map((step) => code.indexOf(step));
   assert.ok(at[0] > 0, "the colour");
   for (let i = 1; i < at.length; i++) assert.ok(at[i] > at[i - 1], `${steps[i]} after ${steps[i - 1]}`);
   assert.equal(code.split(steps[0]).length, 2, "the colour goes on once");
+  // (a name used before its declaration fails the whole shader, and the bodywork is not drawn at all)
+  for (const [type, name] of [
+    ["vec3", "snowColor"],
+    ["float", "snowCover"],
+    ["float", "carDirt"],
+  ]) {
+    const declared = code.indexOf(`${type} ${name} =`);
+    assert.ok(
+      declared > 0 && code.search(new RegExp(`\\b${name}\\b`)) === declared + type.length + 1,
+      `${name} declared first`,
+    );
+  }
   // what the panels mirror below the horizon follows the light on the car, so it never falls to black by day
   assert.match(code, /carRoad = [^;]*irradiance/);
 });
