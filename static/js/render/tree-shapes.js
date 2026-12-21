@@ -394,7 +394,7 @@ function twigs(name, variant, level) {
   if (level < 2) {
     for (const c of clumps) {
       const along = unit([c.at[0] - c.bow[0], c.at[1] - c.bow[1], c.at[2] - c.bow[2]]);
-      const n = c.r > 0.25 ? 4 : 3;
+      const n = 3;
       for (let k = 0; k < n; k++) {
         const back = k === n - 1 ? 0.75 : 0.18 * k;
         const turn = rnd() * TAU;

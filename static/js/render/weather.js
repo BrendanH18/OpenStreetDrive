@@ -45,6 +45,7 @@ const SNOW_COVER = {
   paint: 0.35,
   car: 0.8,
   bark: 0.9,
+  ledge: 1,
 };
 const WET = {
   asphalt: { color: 0.62, roughness: 0.28, env: 1.6 },

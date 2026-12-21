@@ -357,6 +357,11 @@ function foliageShading(material) {
         #endif
         nonPerturbedNormal = normal;`,
       )
+      // (a finer picture than the distance asks for: the soft edges of coverage take care of the sparkle)
+      .replace(
+        "#include <map_fragment>",
+        "#ifdef USE_MAP\ndiffuseColor *= texture2D( map, vMapUv, - 0.6 );\n#endif",
+      )
       .replace(
         "#include <aomap_fragment>",
         `#include <aomap_fragment>

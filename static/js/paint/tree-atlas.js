@@ -158,13 +158,14 @@ function twigs() {
       const nx = x + (Math.cos(a) * long) / steps,
         ny = y + (Math.sin(a) * long) / steps;
       // (a rounded head, so the fans of a crown do not show their corners)
-      if (Math.hypot((nx - CELL / 2) / (CELL * 0.47), (ny - CELL * 0.52) / (CELL * 0.46)) > 1) return;
+      if (Math.hypot((nx - CELL / 2) / (CELL * 0.47), Math.max(0, ny - CELL * 0.52) / (CELL * 0.46)) > 1) return;
       const w = wide * (1 - 0.6 * t),
         tone = 0.85 + 0.3 * next();
       p.stroke(x, y, nx, ny, wide * (1 - 0.6 * (t - 1 / steps)), w, [88 * tone, 74 * tone, 65 * tone]);
       const level = Math.abs(Math.cos(a));
-      if (level > 0.3 && next() < 0.5) snow.push([x, y, nx, ny, w, level]);
-      if (depth > 0 && (k > 0 || depth < 3)) {
+      if (level > 0.45 && next() < 0.42) snow.push([x, y, nx, ny, w, level]);
+      // (some leave a gap for the sky)
+      if (depth > 0 && (depth === 3 ? k > 0 : next() < 0.78)) {
         const side = (k & 1 ? 1 : -1) * (next() < 0.88 ? 1 : -1);
         grow(nx, ny, a + side * (0.5 + 0.4 * next()), long * (0.66 - 0.24 * t), Math.max(1.5, w * 0.7), depth - 1);
       }
@@ -177,7 +178,7 @@ function twigs() {
   grow(CELL / 2, 4, Math.PI / 2 - 0.62, 168, 4.6, 2);
   for (const [x0, y0, x1, y1, w, level] of snow) {
     const lift = w * 0.5 + 0.3;
-    p.stroke(x0, y0 + lift, x1, y1 + lift, w * 0.5 + 0.9 * level, w * 0.45 + 0.7 * level, [226, 233, 242]);
+    p.stroke(x0, y0 + lift, x1, y1 + lift, w * 0.4 + 0.8 * level, w * 0.35 + 0.6 * level, [222, 229, 238]);
   }
   return p;
 }

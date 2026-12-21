@@ -106,19 +106,19 @@ export function flatRoofPixels() {
   });
 }
 
-// Bark: long ridges that wander up the trunk, dark furrows between them that open and close, and fine cracks
-// across. Pale, so each species' colour sets its own (render/tree-shapes.js).
+// Bark: long ridges that wander up the trunk, stringy with fibres, and dark furrows between them that open and
+// close. Pale, so each species' colour sets its own (render/tree-shapes.js).
 export function barkPixels() {
-  const wander = tileValues(256, 5, 4, 71),
-    ripple = tileValues(256, 14, 13, 72),
-    cracks = tileValues(256, 24, 44, 73),
-    open = tileValues(256, 12, 5, 74),
+  const wander = tileValues(256, 5, 3, 71),
+    ripple = tileValues(256, 24, 9, 72),
+    fibre = tileValues(256, 64, 9, 73),
+    open = tileValues(256, 16, 6, 74),
     stain = tileValues(256, 5, 3, 76);
   return paintPixels(256, (x, y) => {
-    const ridge = Math.abs(Math.sin(Math.PI * ((x / 256) * 11 + 2.2 * wander(x, y) + 0.7 * ripple(x, y))));
-    const furrow = (1 - smoothstep(0.04, 0.5, ridge)) * (0.35 + 0.65 * open(x, y));
+    const ridge = Math.abs(Math.sin(Math.PI * ((x / 256) * 19 + 1.5 * wander(x, y) + 0.62 * ripple(x, y))));
+    const furrow = (1 - smoothstep(0.05, 0.3 + 0.5 * open(x, y), ridge)) * (0.45 + 0.55 * open(x, y));
     const v =
-      (204 - 100 * furrow - 22 * smoothstep(0.7, 0.8, cracks(x, y))) * (0.88 + 0.22 * stain(x, y)) +
+      (190 - 104 * furrow + 40 * fibre(x, y)) * (0.86 + 0.24 * stain(x, y)) +
       (hash(x, y, 75) - 0.5) * 18;
     return [clamp255(v), clamp255(v * 0.97), clamp255(v * 0.93)];
   });

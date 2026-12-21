@@ -10,6 +10,12 @@ import { facadeLit } from "./night-lights.js";
 import { ATLAS, CELL, PICTURES, atlasSteps, hash } from "../paint/yard-atlas.js";
 import { cutoutLevels } from "../paint/cutout.js";
 
+// How a corner takes the snow, in its `soft` attribute. From 0 to 1, snow presses it down that far. The others
+// are drawn in one season only: flowers and summer leaves, caps of snow, and the dry stems that stand in it.
+const SUMMER = -1,
+  SNOW = 2,
+  STEMS = 3;
+
 // Collects the quads and triangles of one shape.
 class Shape {
   constructor() {
@@ -122,6 +128,53 @@ class Shape {
     return this;
   }
 
+  // Snow along the top of a fence, wall or hedge from x0 to x1: a rounded ridge `half` deep either side of z,
+  // from `y` to `tall` above it. `ends` closes it.
+  ridge(x0, x1, y, half, tall, level, { z = 0, ends = false } = {}) {
+    const look = { soft: SNOW, picture: "plain" };
+    const row = [
+      [-half * 1.12, y - 0.012],
+      [-half * 0.72, y + tall * 0.78],
+      [half * 0.72, y + tall * 0.78],
+      [half * 1.12, y - 0.012],
+    ];
+    const face = ([za, ya], [zb, yb]) =>
+      this.quad([x1, ya, z + za], [x0, ya, z + za], [x0, yb, z + zb], [x1, yb, z + zb], look);
+    if (level) {
+      face(row[0], [0, y + tall]);
+      face([0, y + tall], row[3]);
+      return this;
+    }
+    const crest = [half * 0.05, y + tall];
+    face(row[0], row[1]);
+    face(row[1], crest);
+    face(crest, row[2]);
+    face(row[2], row[3]);
+    if (ends)
+      for (const x of [x0, x1]) {
+        const out = [x === x0 ? -1 : 1, 0.3, 0];
+        const [a, b, c, d] = row.map(([dz, h]) => [x, h, z + dz]);
+        this.quad(a, d, c, b, { ...look, normal: out });
+      }
+    return this;
+  }
+
+  // Snow on something flat: a pillow with sloped sides.
+  pillow(x0, x1, z0, z1, y, tall, level = 0) {
+    const look = { soft: SNOW, picture: "plain" };
+    const inset = Math.min(tall * 0.9, (z1 - z0) * 0.3, (x1 - x0) * 0.3);
+    const [a, b, c, d] = [x0 + inset, x1 - inset, z0 + inset, z1 - inset];
+    const top = y + tall,
+      foot = y - 0.01;
+    this.quad([a, top, d], [b, top, d], [b, top, c], [a, top, c], look);
+    this.quad([x1, foot, z0], [x0, foot, z0], [a, top, c], [b, top, c], look);
+    this.quad([x0, foot, z1], [x1, foot, z1], [b, top, d], [a, top, d], look);
+    if (level) return this;
+    this.quad([x0, foot, z0], [x0, foot, z1], [a, top, d], [a, top, c], look);
+    this.quad([x1, foot, z1], [x1, foot, z0], [b, top, c], [b, top, d], look);
+    return this;
+  }
+
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(this.position, 3));
@@ -154,7 +207,8 @@ const linear = (hex, k = 1) => {
   const c = new THREE.Color(hex);
   return [c.r * k, c.g * k, c.b * k];
 };
-const SOIL = linear(0x3a281b);
+const SOIL = linear(0x3a281b),
+  STRAW = linear(0xb39a6c);
 const VARIANTS = {
   border: 8,
   low: 6,
@@ -177,13 +231,18 @@ const VARIANTS = {
 };
 const POSTS = 5;
 const ROOF = linear(0x3c3d3f);
+// A flower's colour as a whole head of it looks from across the street: a little greyer and darker.
+const gentle = (c) => {
+  const grey = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  return c.map((n) => (n * 0.74 + grey * 0.26) * 0.86);
+};
 const PLAY = [linear(0x2f6b3a), linear(0x2d4f8a), linear(0x9a3a2e)];
 const BACKS = { bins: [0x2b2e30, 0x2f5f9e, 0x3b7c46], sheds: [0x8a8f8c, 0xb2a690, 0x6a5040, 0x5d6b73] };
 
 // The shapes of one city: kind -> variant -> [near, middle, far], in its own flower and leaf colours.
 export class YardKit {
   constructor(style) {
-    this.blooms = style.blooms.map((c) => linear(c));
+    this.blooms = style.blooms.map((c) => gentle(linear(c)));
     this.greens = style.greens.map((c) => linear(c, 1.5));
     this.stone = linear(style.stone);
     this.carts = (style.backs?.bins ?? BACKS.bins).map((c) => linear(c));
@@ -225,19 +284,23 @@ export class YardKit {
 
   picket(s, level) {
     this.openwork(s, level, "pickets", 0.88);
+    if (level < 2) s.ridge(-1, 1, 0.86, 0.035, 0.05, 1);
     if (level) return;
     for (const y of [0.2, 0.64]) s.block(-1, 1, y, y + 0.07, 0.012, 0.05, { faces: "fbt", picture: "wood" });
+    s.ridge(-1, 1, 0.71, 0.04, 0.05, 1, { z: 0.03 });
     this.post(s, 0, 0, -1);
   }
 
   iron(s, level) {
     this.openwork(s, level, "bars", 0.93);
+    if (level < 2) s.ridge(-1, 1, 0.92, 0.03, 0.05, 1);
     if (level) return;
     for (const y of [0.1, 0.65]) s.block(-1, 1, y, y + 0.035, -0.018, 0.018, { faces: "fbt" });
     this.post(s, 0, 1, -1);
   }
 
   slat(s, level) {
+    if (level < 2) s.ridge(-1, 1, 0.88, 0.035, 0.07, 1);
     if (level) {
       s.block(-1, 1, 0.06, 0.88, -0.02, 0.02, { faces: level === 1 ? "fbt" : "fb", picture: "wood" });
       return;
@@ -258,12 +321,14 @@ export class YardKit {
     this.openwork(s, level, "link", 0.95);
     if (level === 2) return;
     s.block(-1, 1, 0.93, 0.97, -0.02, 0.02, { faces: level ? "ft" : "fbt" });
+    s.ridge(-1, 1, 0.97, 0.026, 0.04, 1);
     if (!level) this.post(s, 0, 3, -1);
   }
 
   rail(s, level) {
     for (const y of [0.3, 0.62])
-      s.block(-1, 1, y, y + 0.12, -0.035, 0.035, { faces: level ? "fbt" : "fbt", picture: "wood", shade: 0.66 });
+      s.block(-1, 1, y, y + 0.12, -0.035, 0.035, { faces: "fbt", picture: "wood", shade: 0.66 });
+    if (level < 2) for (const y of [0.42, 0.74]) s.ridge(-1, 1, y, 0.045, 0.06, 1);
     if (!level) this.post(s, 0, 4, -1);
   }
 
@@ -277,7 +342,9 @@ export class YardKit {
     ][v];
     if (level === 2) return;
     s.block(x - half, x + half, 0, top - 0.03, -half, half, { picture, shade: 0.7 });
-    if (!level) s.block(x - half * 1.25, x + half * 1.25, top - 0.03, top, -half * 1.25, half * 1.25, { picture });
+    if (level) return;
+    s.block(x - half * 1.25, x + half * 1.25, top - 0.03, top, -half * 1.25, half * 1.25, { picture });
+    s.pillow(x - half * 1.4, x + half * 1.4, -half * 1.4, half * 1.4, top, 0.07);
   }
 
   wall(s, level, picture, half, body, top, cap) {
@@ -285,6 +352,7 @@ export class YardKit {
     if (level === 2 || !cap) return;
     const out = half + 0.035;
     s.block(-1, 1, body, top, -out, out, { faces: level ? "ft" : "fblrt", color: cap, shade: 0.8 });
+    s.ridge(-1, 1, top, out, 0.1, level, { ends: true });
   }
 
   granite(s, level) {
@@ -298,11 +366,14 @@ export class YardKit {
   timber(s, level) {
     s.block(-1, 1, 0, 0.15, -0.1, 0.08, { faces: level ? "ft" : "fblrt", picture: "wood", shade: 0.7 });
     s.block(-0.98, 1, 0.155, 0.3, -0.085, 0.09, { faces: level ? "fbt" : "fblrt", picture: "wood", shade: 0.85 });
+    if (level < 2) s.ridge(-1, 1, 0.3, 0.09, 0.09, level, { ends: true });
   }
 
   pier(s, level) {
     s.block(-0.17, 0.17, 0, 0.85, -0.17, 0.17, { picture: "brick", part: [0, 0, 0.2, 1], shade: 0.75 });
-    if (level < 2) s.block(-0.2, 0.2, 0.85, 0.95, -0.2, 0.2, { color: [1.75, 1.95, 2.1] });
+    if (level === 2) return;
+    s.block(-0.2, 0.2, 0.85, 0.95, -0.2, 0.2, { color: [1.75, 1.95, 2.1] });
+    s.pillow(-0.21, 0.21, -0.21, 0.21, 0.95, 0.13, level);
   }
 
   // A clipped hedge: sides that lean in to a rounded top, with leaves breaking the edge.
@@ -311,6 +382,7 @@ export class YardKit {
     const half = 0.22,
       top = 0.42;
     const look = { picture: "leafy", color: green, soft: 0 };
+    if (level < 2) s.ridge(-1, 1, top - 0.03, half * 0.94, 0.12, level, { ends: true });
     if (level) {
       s.block(-1, 1, 0, top, -half + 0.03, half - 0.03, { ...look, faces: "fbt", shade: 0.5 });
       return;
@@ -361,6 +433,7 @@ export class YardKit {
       s.upright(-1, 1, 0, top, 0, false, { ...look, normal: [0, 0.3, -1] });
       return;
     }
+    s.ridge(-1, 1, top, 0.05, 0.09, level, { z: 0.005 });
     if (level === 1) {
       s.upright(-1, 1, 0.03, top, -0.025, false, look);
       s.upright(-1, 1, 0.03, top, 0, true, look);
@@ -385,6 +458,7 @@ export class YardKit {
     this.openwork(s, level, "link", 1.45);
     if (level === 2) return;
     s.block(-1, 1, 1.44, 1.48, -0.02, 0.02, { faces: level ? "ft" : "fbt" });
+    s.ridge(-1, 1, 1.48, 0.026, 0.04, 1);
     if (!level) s.block(-1.025, -0.975, 0, 1.48, -0.025, 0.025, { faces: "fblr", shade: 0.8 });
   }
 
@@ -394,6 +468,7 @@ export class YardKit {
     const half = 0.36,
       top = 1.62 + 0.06 * hash(v, 1, 62);
     const look = { picture: "leafy", color: green, soft: 0 };
+    if (level < 2) s.ridge(-1, 1, top - 0.06, half * 0.86, 0.17, level, { ends: true });
     if (level) {
       s.block(-1, 1, 0, top, -half + 0.04, half - 0.04, { ...look, faces: level === 1 ? "fbt" : "fb", shade: 0.55 });
       return;
@@ -431,6 +506,7 @@ export class YardKit {
       s.upright(-1, 1, 0.05, top, 0, false, { ...look, normal: [0, 0.3, -1] });
       return;
     }
+    s.ridge(-1, 1, top, 0.035, 0.07, 1);
     if (level === 1) {
       s.upright(-1, 1, 0.05, top, -0.02, false, look);
       s.upright(-1, 1, 0.05, top, 0.005, true, look);
@@ -461,7 +537,9 @@ export class YardKit {
       return;
     }
     s.block(-0.045, 0.045, 0, 1.8, -0.045, 0.045, { picture: "wood", shade: 0.7, faces: level ? "fl" : "fblr" });
-    if (!level) s.block(-0.06, 0.06, 1.8, 1.86, -0.06, 0.06, { picture: "wood" });
+    if (level) return;
+    s.block(-0.06, 0.06, 1.8, 1.86, -0.06, 0.06, { picture: "wood" });
+    s.pillow(-0.065, 0.065, -0.065, 0.065, 1.86, 0.08);
   }
 
   // Three carts for garbage, recycling and organics, in the city's colours.
@@ -494,6 +572,7 @@ export class YardKit {
         );
       }
       s.block(x - 0.3, x + 0.3, 0.93, 0.98, -0.36, 0.35, { color, faces: level ? "t" : "fblrt", shade: 0.85 });
+      s.pillow(x - 0.3, x + 0.3, -0.36, 0.35, 0.98, 0.13, level);
       if (!level)
         for (const w of [-1, 1])
           s.quad(
@@ -522,6 +601,7 @@ export class YardKit {
     const roof = { color: ROOF, shade: 0.9 };
     s.quad([w + o, eave, -d - 0.12], [-w - o, eave, -d - 0.12], [-w - o, ridge, 0], [w + o, ridge, 0], roof);
     s.quad([-w - o, eave, d + 0.12], [w + o, eave, d + 0.12], [w + o, ridge, 0], [-w - o, ridge, 0], roof);
+    this.roofSnow(s, w + o, d + 0.12, eave, ridge, 0.13, level);
     if (level === 2) return;
     const gable = { picture: "wood", color: paint, shade: 1 };
     s.quad([-w, wall, -d], [-w, wall, d], [-w, ridge - 0.04, 0], [-w, ridge - 0.04, 0], gable);
@@ -532,6 +612,20 @@ export class YardKit {
         color: paint.map((c) => c * 0.62),
         shade: 0.8,
       });
+  }
+
+  // Snow lying on a gable roof, thick at the eaves.
+  roofSnow(s, half, out, eave, ridge, deep, level) {
+    const look = { soft: SNOW, picture: "plain" };
+    for (const z of [-1, 1]) {
+      const [a, b] = z < 0 ? [half, -half] : [-half, half];
+      const edge = (out + 0.03) * z;
+      s.quad([a, eave + deep, edge], [b, eave + deep, edge], [b, ridge + deep, 0], [a, ridge + deep, 0], look);
+      if (level === 2) continue;
+      s.quad([a, eave - 0.01, edge], [b, eave - 0.01, edge], [b, eave + deep, edge], [a, eave + deep, edge], look);
+      for (const x of level ? [] : [-half, half])
+        s.quad([x, eave - 0.01, edge], [x, eave + deep, edge], [x, ridge + deep, 0], [x, ridge - 0.01, 0], look);
+    }
   }
 
   // A swing set: an A-frame at each end, a beam and two seats on chains.
@@ -549,9 +643,11 @@ export class YardKit {
       }
     s.block(-1.6, 1.6, top - 0.05, top + 0.04, -0.04, 0.04, { color: frame, faces: ["fblrt", "fbt", "fb"][level] });
     if (level === 2) return;
+    s.ridge(-1.6, 1.6, top + 0.04, 0.045, 0.07, 1);
     const seat = { color: [0.05, 0.05, 0.05] };
     for (const x of [-0.55, 0.55]) {
       s.block(x - 0.22, x + 0.22, 0.42, 0.46, -0.09, 0.09, { ...seat, faces: level ? "t" : "fbt" });
+      s.pillow(x - 0.22, x + 0.22, -0.09, 0.09, 0.46, 0.08, 1);
       for (const end of [-0.2, 0.2])
         s.quad(
           [x + end - 0.008, 0.46, 0],
@@ -577,6 +673,8 @@ export class YardKit {
     s.block(-0.66, 0.66, deck - 0.06, deck, -0.66, 0.66, { ...wood, faces: level ? "t" : "fblrt" });
     s.quad([0.7, 1.82, -0.7], [-0.7, 1.82, -0.7], [-0.7, top, 0], [0.7, top, 0], roof);
     s.quad([-0.7, 1.82, 0.7], [0.7, 1.82, 0.7], [0.7, top, 0], [-0.7, top, 0], roof);
+    this.roofSnow(s, 0.7, 0.7, 1.82, top, 0.11, level);
+    if (level < 2) s.pillow(-0.66, 0.62, -0.66, 0.66, deck, 0.11, level);
     // (a slide down the right, and the ladder on the left)
     s.quad([1.6, 0.06, -0.24], [1.6, 0.06, 0.24], [0.66, deck, 0.24], [0.66, deck, -0.24], {
       color: PLAY[(v + 1) % PLAY.length],
@@ -606,6 +704,10 @@ export class YardKit {
     s.block(-0.9, 0.9, 0.72, 0.77, -0.38, 0.38, { ...wood, faces: level ? "t" : "fblrt" });
     for (const z of [-0.7, 0.7])
       s.block(-0.9, 0.9, 0.42, 0.46, z - 0.13, z + 0.13, { ...wood, faces: level ? "t" : "fblrt" });
+    if (level < 2) {
+      s.pillow(-0.9, 0.9, -0.38, 0.38, 0.77, 0.15, level);
+      for (const z of [-0.7, 0.7]) s.pillow(-0.9, 0.9, z - 0.13, z + 0.13, 0.46, 0.12, level);
+    }
     if (level) return;
     for (const x of [-0.75, 0.75])
       for (const z of [-1, 1])
@@ -631,7 +733,7 @@ export class YardKit {
       s.card(x, 0, z, size * 1.05, size * 0.66, turn + (k * Math.PI) / 2, {
         picture: "sprig",
         color: this.green(v, seed),
-        soft: 1,
+        soft: SUMMER,
       });
     if (picture === "spike") {
       for (let k = 0; k < leaves; k++)
@@ -639,7 +741,7 @@ export class YardKit {
           picture,
           color: bloom,
           shade: 0.8,
-          soft: 1,
+          soft: SUMMER,
         });
       return;
     }
@@ -650,80 +752,119 @@ export class YardKit {
         color: bloom,
         lean: level ? 0 : 0.55,
         shade: 0.92,
-        soft: 1,
+        soft: SUMMER,
       });
     }
   }
 
-  // A stretch of mixed border, 1.4 m long: a small shrub, three or four clumps and a skirt of leaves.
+  // What a flower bed keeps through the winter: a few dry stems and seed heads standing out of the snow.
+  stems(s, level, v, spots) {
+    for (const [k, x] of spots.entries())
+      s.card(x, 0.02, 0.24 * (hash(v, k, 66) - 0.5), 0.34, 0.4 + 0.16 * hash(v, k, 67), hash(v, k, 68) * 3, {
+        picture: k & 1 ? "blades" : "spike",
+        color: STRAW.map((c) => c * (0.75 + 0.4 * hash(v, k, 69))),
+        shade: 0.75,
+        soft: STEMS,
+      });
+  }
+
+  // A stretch of mixed border, 1.4 m long: a small shrub to one side, leaves and grasses round it, and in most of
+  // them one colour in flower, gathered together rather than scattered.
   border(s, level, v) {
     const r = (k) => hash(v, k, 54);
-    const shrub = -0.42 + 0.84 * r(1);
+    const left = r(1) < 0.5 ? -1 : 1; // (the shrub's side)
+    const shrub = left * (0.34 + 0.12 * r(4));
+    const quiet = v % 3 === 2; // (foliage alone)
     if (level === 2) {
-      s.card(0, 0, 0.05, 1.4, 0.4, 0, { picture: "sprig", color: this.green(v), out: [0, 1, -0.5], soft: 1 });
-      s.card(0.1, 0.16, -0.06, 1.1, 0.3, 0, {
-        picture: "bloom",
-        color: this.blooms[v % this.blooms.length],
-        out: [0, 1, -0.5],
-        soft: 1,
-      });
+      s.card(0, 0, 0.05, 1.4, 0.4, 0, { picture: "sprig", color: this.green(v), out: [0, 1, -0.5], soft: 0.8 });
+      if (!quiet)
+        s.card(-left * 0.3, 0.12, -0.06, 0.62, 0.28, 0, {
+          picture: "bloom",
+          color: this.blooms[v % this.blooms.length],
+          out: [0, 1, -0.5],
+          soft: SUMMER,
+        });
       return;
     }
-    s.mound(shrub, 0.12, 0.27, 0.24, 0.36 + 0.08 * r(2), {
+    s.mound(shrub, 0.1, 0.3, 0.26, 0.4 + 0.1 * r(2), {
       color: this.green(v),
       seed: v,
       sides: level ? 5 : 7,
       rings: level ? 1 : 2,
+      soft: 0.2,
     });
+    this.stems(s, level, v, level ? [-left * 0.3] : [-left * 0.12, -left * 0.36, -left * 0.55]);
     if (!level) {
       for (let k = 0; k < 4; k++) {
         const a = k * 1.6 + r(3) * 3;
-        s.card(shrub + Math.cos(a) * 0.15, 0.08, 0.12 + Math.sin(a) * 0.13, 0.36, 0.34, a, {
+        s.card(shrub + Math.cos(a) * 0.17, 0.1, 0.1 + Math.sin(a) * 0.14, 0.38, 0.36, a, {
           picture: "sprig",
           color: this.green(v, 1),
           out: [Math.cos(a), 1.2, Math.sin(a)],
           lean: 0.3,
-          soft: 0.4,
+          soft: 0.2,
         });
       }
-      s.mound(0, 0, 0.68, 0.36, 0.1, {
+      s.mound(-left * 0.2, 0, 0.5, 0.3, 0.09, {
         color: this.green(v, 2).map((c) => c * 0.8),
         seed: v + 9,
-        sides: 8,
+        sides: 7,
         rings: 1,
         foot: 1,
-        soft: 1,
+        soft: SUMMER,
       });
     }
-    const spots = [-0.5, -0.17, 0.17, 0.5].filter((x) => Math.abs(x - shrub) > 0.2);
-    for (const [k, x] of spots.entries())
-      s && this.clump(s, x, -0.1 + 0.2 * (r(10 + k) - 0.5), 0.36 + 0.1 * r(20 + k), v + (k >> 1), level, k);
+    // a tuft of grass or broad leaves behind, and the flowers in front of it
+    const back = level ? 1 : 2;
+    for (let k = 0; k < back; k++)
+      s.card(-left * 0.08, 0, 0.14, 0.46, 0.44, r(6) * 3 + k * 1.57, {
+        picture: v % 2 ? "blades" : "broad",
+        color: this.green(v, 1).map((c) => c * 0.95),
+        soft: SUMMER,
+      });
+    const spots = quiet ? [] : [-left * 0.28, -left * 0.54];
+    for (const [k, x] of spots.entries()) this.clump(s, x, -0.06 + 0.16 * (r(10 + k) - 0.5), 0.34 + 0.08 * r(20 + k), v, level, k);
+    if (quiet && !level)
+      for (const [k, x] of [-left * 0.32, -left * 0.56].entries())
+        s.card(x, 0, 0.1 * (r(k + 30) - 0.5), 0.4, 0.3, r(k + 32) * 3, {
+          picture: "sprig",
+          color: this.green(v, 2 + k),
+          soft: SUMMER,
+        });
   }
 
-  // Edging plants: a low mat with one colour running through it.
+  // Edging plants: a low mat, and in half of them a little of one colour at one end.
   low(s, level, v) {
     const r = (k) => hash(v, k, 55);
     const leaf = this.green(v, 1);
     if (level === 2) {
-      s.card(0, 0, 0, 1.35, 0.28, 0, { picture: "sprig", color: leaf, out: [0, 1, -0.5], soft: 1 });
+      s.card(0, 0, 0, 1.35, 0.28, 0, { picture: "sprig", color: leaf, out: [0, 1, -0.5], soft: SUMMER });
       return;
     }
-    s.mound(0, 0, 0.66, 0.36, 0.16, { color: leaf, seed: v + 20, sides: level ? 5 : 8, rings: 1, foot: 0.96, soft: 1 });
-    const broad = v % 3 === 2;
-    for (let k = 0; k < (level ? 2 : 5); k++) {
+    s.mound(0, 0, 0.66, 0.36, 0.16, { color: leaf, seed: v + 20, sides: level ? 5 : 8, rings: 1, foot: 0.96, soft: SUMMER });
+    if (v % 2) this.stems(s, level, v + 40, [r(9) - 0.5]);
+    const flowers = v % 2 === 0,
+      end = r(8) < 0.5 ? -1 : 1;
+    const n = level ? 2 : 5;
+    for (let k = 0; k < n; k++) {
       const x = level ? -0.3 + k * 0.6 : -0.52 + k * 0.26;
       const z = 0.16 * (r(k) - 0.5);
-      if (broad) {
-        s.card(x, 0, z, 0.42, 0.32, r(k + 5) * 3, { picture: "broad", color: this.green(v, k), soft: 1 });
-        if (!level)
-          s.card(x, 0, z, 0.42, 0.3, r(k + 5) * 3 + 1.6, { picture: "broad", color: this.green(v, k), soft: 1 });
-      } else
-        s.card(x, 0.07, z, 0.4, 0.24, (r(k + 5) - 0.5) * 1.6, {
+      if (flowers && (level ? k === (end > 0 ? 1 : 0) : x * end > 0.1)) {
+        s.card(x, 0.07, z, 0.36, 0.22, (r(k + 5) - 0.5) * 1.6, {
           picture: "bloom",
-          color: this.blooms[(v + (k & 1)) % this.blooms.length],
+          color: this.blooms[v % this.blooms.length],
           lean: 0.35,
           shade: 0.9,
-          soft: 1,
+          soft: SUMMER,
+        });
+        continue;
+      }
+      s.card(x, 0, z, 0.42, 0.3, r(k + 5) * 3, { picture: v % 3 ? "sprig" : "broad", color: this.green(v, k), soft: SUMMER });
+      if (!level)
+        s.card(x, 0, z, 0.42, 0.28, r(k + 5) * 3 + 1.6, {
+          picture: v % 3 ? "sprig" : "broad",
+          color: this.green(v, k),
+          soft: SUMMER,
         });
     }
   }
@@ -733,7 +874,7 @@ export class YardKit {
     const r = (k) => hash(v, k, 56);
     const straw = [this.green(v)[0] * 1.5 + 0.05, this.green(v)[1] * 1.15 + 0.03, this.green(v)[2]];
     if (level === 2) {
-      s.card(0, 0, 0, 1.4, 0.44, 0, { picture: "blades", color: straw, out: [0, 1, -0.4], soft: 1 });
+      s.card(0, 0, 0, 1.4, 0.44, 0, { picture: "blades", color: straw, out: [0, 1, -0.4], soft: 0.6 });
       return;
     }
     const n = level ? 2 : 5;
@@ -744,16 +885,17 @@ export class YardKit {
         s.card(x, 0, z, 0.56, 0.4 + 0.1 * r(k + 8), r(k + 4) * 3 + t * 1.5, {
           picture: "blades",
           color: k & 1 ? straw : this.green(v, 1),
-          soft: 1,
+          soft: k & 1 ? 0.6 : SUMMER,
         });
     }
-    for (let k = 0; k < (level ? 1 : 3); k++)
-      s.card(-0.36 + k * 0.36, 0.14, 0.3 * (r(k + 12) - 0.5), 0.46, 0.34, (r(k + 14) - 0.5) * 1.4, {
-        picture: (v + k) % 3 ? "daisy" : "spike",
-        color: this.blooms[(v + k) % this.blooms.length],
+    this.stems(s, level, v + 80, level ? [0.1] : [-0.42, 0.06, 0.45]);
+    for (let k = 0; k < (level ? 1 : 2); k++)
+      s.card(-0.3 + k * 0.5, 0.14, 0.3 * (r(k + 12) - 0.5), 0.42, 0.32, (r(k + 14) - 0.5) * 1.4, {
+        picture: v % 3 ? "daisy" : "spike",
+        color: this.blooms[v % this.blooms.length],
         lean: 0.18,
         shade: 0.85,
-        soft: 1,
+        soft: SUMMER,
       });
   }
 
@@ -778,9 +920,9 @@ export class YardKit {
         soft: 0.1,
       });
     }
-    // half the shrubs are in flower
-    if (v % 2 === 0)
-      for (let k = 0; k < (level ? 2 : 6); k++) {
+    // a third of the shrubs are in flower
+    if (v % 3 === 0)
+      for (let k = 0; k < (level ? 2 : 5); k++) {
         const a = k * 2.2 + 0.6,
           up = 0.3 + 0.36 * hash(v, k, 57);
         const out = 0.45 * Math.cos(up * 1.3);
@@ -790,7 +932,7 @@ export class YardKit {
           lean: 0.5,
           out: [Math.cos(a), 1, Math.sin(a)],
           shade: 0.9,
-          soft: 0.1,
+          soft: SUMMER,
         });
       }
   }
@@ -857,6 +999,7 @@ export class YardKit {
         [-1.2, 1.2, 0.47, 0.55],
       ])
         s.quad([x0, 0.362, z1], [x1, 0.362, z1], [x1, 0.362, z0], [x0, 0.362, z0], { ...look, shade: 1 });
+    s.pillow(-1.2, 1.2, -0.55, 0.55, 0.35, 0.12, level);
     const n = [7, 4, 2][level];
     for (let k = 0; k < n; k++) {
       const x = -1 + (2 * (k + 0.5)) / n;
@@ -866,7 +1009,7 @@ export class YardKit {
         s.card(x, 0.34, z, level ? 0.7 : 0.4, 0.3 + 0.12 * hash(k, v, 59), hash(k, z > 0 ? 1 : 2, 60) * 3, {
           picture: crop === 1 ? "broad" : crop === 2 ? "blades" : "sprig",
           color: crop === 1 ? [leaf[0] * 0.8, leaf[1], leaf[2] * 1.5] : leaf,
-          soft: 0.6,
+          soft: SUMMER,
         });
       }
     }
@@ -893,6 +1036,7 @@ export class YardKit {
       });
     }
     s.quad([-b, top, b], [b, top, b], [b, top, -b], [-b, top, -b], { color: SOIL });
+    if (level < 2) s.pillow(-b, b, -b, b, top, 0.1, level);
     if (level < 2 && v % 2) {
       for (const x of [-0.14, 0.14]) this.clumpAt(s, x, top, v + (x > 0 ? 1 : 0), level);
       return;
@@ -909,14 +1053,14 @@ export class YardKit {
 
   clumpAt(s, x, y, v, level) {
     for (let k = 0; k < (level ? 1 : 2); k++)
-      s.card(x, y - 0.02, 0, 0.5, 0.34, k * 1.57 + 0.4, { picture: "sprig", color: this.green(v), soft: 0 });
+      s.card(x, y - 0.02, 0, 0.5, 0.34, k * 1.57 + 0.4, { picture: "sprig", color: this.green(v), soft: SUMMER });
     for (let k = 0; k < (level ? 1 : 3); k++)
       s.card(x, y + 0.12, 0, 0.42, 0.32, k * 2.1, {
         picture: "bloom",
         color: this.blooms[v % this.blooms.length],
         lean: 0.45,
         shade: 0.92,
-        soft: 0,
+        soft: SUMMER,
       });
   }
 
@@ -925,6 +1069,8 @@ export class YardKit {
     if (level === 2) return;
     s.block(-0.8, 0.8, 0.41, 0.46, -0.22, 0.2, { ...wood, faces: level ? "ft" : "fblrt" });
     s.block(-0.8, 0.8, 0.56, 0.78, 0.2, 0.24, { ...wood, faces: level ? "ft" : "fblrt" });
+    s.pillow(-0.8, 0.8, -0.22, 0.2, 0.46, 0.13, level);
+    s.ridge(-0.8, 0.8, 0.78, 0.03, 0.06, 1, { z: 0.22 });
     if (level) return;
     const iron = linear(0x2c3033);
     for (const x of [-0.6, 0.6]) {
@@ -961,11 +1107,17 @@ export function shaderEdits(source, edits) {
   return source;
 }
 
-// Snow presses soft plants down before it covers them, in the picture and in their shadows.
-const pressed = (source) =>
+// What the snow does to a piece's shape, in the picture and in its shadow: soft plants are pressed down, summer's
+// flowers and leaves go, and the caps of snow and the dry stems come.
+const pressed = (source, caps = "") =>
   shaderEdits(source, [
     ["#include <common>", "#include <common>\nattribute float soft;\nuniform float uSnow;"],
-    ["#include <begin_vertex>", "#include <begin_vertex>\ntransformed.y *= 1.0 - 0.95 * min( uSnow, 0.8 ) * soft;"],
+    [
+      "#include <begin_vertex>",
+      `#include <begin_vertex>
+      transformed.y *= 1.0 - 0.95 * min( uSnow, 0.8 ) * ( soft > 1.5 ? 0.0 : max( soft, 0.0 ) );
+      if ( soft < 0.0 ? uSnow > 0.0 : soft > 1.5 && uSnow <= 0.0 ) transformed = vec3( 0.0 );${caps}`,
+    ],
   ]);
 
 // Cut-out leaves keep the light of their clump on both faces (as the tree crowns do).
@@ -975,10 +1127,17 @@ function yardShader(material, snow) {
   material.onBeforeCompile = (shader, renderer) => {
     prev.call(material, shader, renderer);
     shader.uniforms.uSnow = snow;
-    shader.vertexShader = pressed(shader.vertexShader);
+    // (a cap is snow all through)
+    shader.vertexShader = pressed(shader.vertexShader, "\nif ( abs( soft - 2.0 ) < 0.1 ) vUp = 2.0;");
     shader.fragmentShader = shaderEdits(shader.fragmentShader, [
-      ["#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= vColor.rgb;"],
-      ["#include <color_fragment>", ""],
+      ["#include <common>", "#include <common>\n#define SNOW_TRACK ( vUp > 1.0 ? 9.0 : 1.0 )"],
+      [
+        "#include <color_fragment>",
+        `#include <color_fragment>
+        // evergreens turn dull and dark in the cold
+        float yardLeaf = smoothstep( 0.0, 0.05, diffuseColor.g - max( diffuseColor.r, diffuseColor.b ) );
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.66, 0.5 ) * dot( diffuseColor.rgb, vec3( 0.3, 0.5, 0.2 ) ), 0.65 * yardLeaf * min( uSnow, 1.0 ) );`,
+      ],
       [
         "#include <normal_fragment_begin>",
         `#include <normal_fragment_begin>
@@ -1018,6 +1177,7 @@ export function* yardMaterialSteps(levels = null) {
       blendDstAlpha: THREE.OneFactor,
     }),
     "leaf",
+    1.65, // (cover like the ground's: these are flat tops and thick hedges, not the leaves of a tree)
   );
   material.name = "Yards";
   material.userData.coverageEdges = true;

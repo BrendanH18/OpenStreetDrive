@@ -70,6 +70,8 @@ export const TALL_M = 0.52;
 const SWEEP_STEP = 512;
 const TRUNK_M = 0.9; // from the middle of a trunk to the middle of the first plant
 const TRUNK_OFF_M = 0.5; // a trunk farther than this from the middle of the grass gets no bed
+// Most street trees stand in plain grass: this share of a city's own (yard-styles.js `verge`) has a bed.
+const VERGE_SHARE = 0.4;
 const VERGE_GAP_M = 0.8;
 const VERGE_TOP_M = 0.42; // beds between the curb and the sidewalk
 const CORNER_M = 0.4; // a side fence starts where the front one ends
@@ -1049,7 +1051,8 @@ export class YardPlanner {
 
     // beds against the house, either side of the steps and the walk
     if (f.depth > 2.6) {
-      const front = f.depth > 4.2; // room for flowers before the shrubs
+      // (room for flowers before the shrubs, and a household that keeps some)
+      const front = f.depth > 4.2 && hash01(key, 24) < 0.42;
       const wide = (s) => (front ? 1.75 : 1.05) + 0.2 * Math.sin(s * 1.1 + hash01(key, 21) * 6);
       if (r.cover === "lawn") {
         for (const [a, c] of this.gaps(side, f.k0, f.k1, (s) => back(s) - 0.55)) {
@@ -1062,10 +1065,11 @@ export class YardPlanner {
       for (let s = f.k0 + 0.8; s < f.k1 - 0.5; n++) {
         const id = `${key}:f${n}`;
         const roll = hash01(id, 22);
-        const kind = roll < (front ? 0.5 : 0.3) ? "bush" : roll < 0.6 ? "ball" : roll < 0.7 ? "grass" : "border";
+        const kind = roll < 0.46 ? "bush" : roll < 0.68 ? "ball" : roll < 0.86 ? "grass" : "border";
         const d = back(s) - (kind === "bush" ? 0.68 : 0.55);
         if (!this.plant(kind, side, s, d, id, { shrink: true })) this.plant("low", side, s, d, id);
-        s += kind === "border" ? 1.3 : 1.1;
+        // (in groups, with a stretch of bare mulch between them)
+        s += (kind === "border" ? 1.3 : 1.1) + (hash01(id, 25) < 0.34 ? 0.9 + hash01(id, 26) : 0);
       }
       if (front)
         for (let s = f.k0 + 1; s < f.k1 - 0.7; s += 1.45)
@@ -1083,18 +1087,18 @@ export class YardPlanner {
           const id = `${key}:g${j}:${Math.round(s * 4)}`;
           const roll = hash01(id, 33);
           const gravel = r.cover === "gravel";
-          if (roll > (gravel ? 0.5 : 0.92)) continue;
+          if (roll > (gravel ? 0.44 : 0.7)) continue;
           const kind = gravel
             ? roll < 0.12
               ? "rock"
               : roll < 0.29
                 ? "grass"
                 : "wild"
-            : roll < 0.17
+            : roll < 0.2
               ? "bush"
-              : roll < 0.25
+              : roll < 0.34
                 ? "grass"
-                : roll < 0.68
+                : roll < 0.5
                   ? "border"
                   : "low";
           this.plant(kind, side, s, 1.7 + j * 1.15, id, { shrink: true });
@@ -1166,7 +1170,7 @@ export class YardPlanner {
       }
     };
     if (edge === "none") return;
-    if (edge === "border") return bed(0.16, 1.02, ["border", "border", "low"], 0.08);
+    if (edge === "border") return bed(0.16, 1.02, ["border", "low", "grass"], 0.2);
     if (edge === "rocks") {
       bed(0.2, 1.3, ["low", "wild"], 0.4);
       for (let s = from + 0.6 + hash01(key, 44); s < to - 0.5; s += 1.6 + 1.8 * hash01(`${key}:${s}`, 45))
@@ -1209,7 +1213,7 @@ export class YardPlanner {
         if (s === to) f.turned = this.pieces.length > first;
       }
     }
-    if (r.lush < 0.72)
+    if (r.lush < 0.38)
       bed(setback + 0.3, setback + 1.1, edge === "timber" ? ["border", "wild"] : ["border", "low"], 0.16);
   }
 
@@ -1564,9 +1568,9 @@ export class YardPlanner {
           const along = (trunk ? TRUNK_M : 0.4) + VERGE_GAP_M * (hash01(key, 2) < 0.6 ? 1 : 2) + 0.75;
           if (hash01(key, 3) < share && room(at, along, trunk)) beds.push({ at, along, key, trunk });
         };
-        for (const tree of planted) if (tree.off < TRUNK_OFF_M) add(tree.s, style.verge, true);
+        for (const tree of planted) if (tree.off < TRUNK_OFF_M) add(tree.s, style.verge * VERGE_SHARE, true);
         for (let s = from; s < to; s += 8)
-          add(s + 4 * hash01(`verge:${side.id}`, Math.round(s)), style.verge * 0.55, false);
+          add(s + 4 * hash01(`verge:${side.id}`, Math.round(s)), style.verge * VERGE_SHARE * 0.4, false);
         for (const { at, along, key, trunk } of beds) {
           // (where houses crowd the sidewalk, a narrower bed beside the curb)
           if (!this.vergeBed(side, at, along, d, half, keep, key, trunk))
@@ -1600,7 +1604,7 @@ export class YardPlanner {
         for (let out = clear + (row === hand ? 0.25 : 0), n = 0; out <= along - 0.49; out += VERGE_GAP_M, n++) {
           const id = `${key}:${row}:${hand}:${n}`;
           const roll = hash01(id, 4);
-          const kind = roll < 0.45 ? "low" : roll < 0.85 ? "border" : "grass";
+          const kind = roll < 0.6 ? "low" : roll < 0.75 ? "border" : "grass";
           const size = Math.min(0.85, VERGE_TOP_M / PIECES[kind].top);
           const a = s + hand * out;
           const [px, py] = side.at(a, d + row * 0.27);
