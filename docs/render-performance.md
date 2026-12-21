@@ -579,6 +579,26 @@ through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
 
+## Back yards after the first frame (2026-12-21)
+
+The [side and back yards](reference/graphics.md#yards-and-parking-lots) add a third more pieces to the yards, and the
+street still opens sooner than it did without them. The [results](validation/back-yards-2026-12-21/README.md) have the
+timings, the costs and the pictures.
+
+- **The side and back yards wait for the first frame.** `yardSteps` plans and draws the front yards while the street
+  loads. The steps in its `userData.later` plan the rest (`laterSteps` in `yard-plan.js`) and add them in 4 ms slices
+  once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
+  no draw call. Their ground is one more batch.
+- **The yards' pictures are painted while the map downloads.** `atlasSteps` needs no map, so `main.js` starts it beside
+  the map request and hands the pixels to `yardSteps`.
+- **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
+- **The roads are built after the yards**, so `roadSteps` can drop the curb at each lot's entrance (`entrances`).
+- **The planner looks less.** The squares a driver looks across have a grid of their own, one cell to a 2 m square,
+  and a parking lot's ground is tried at every fourth cell before every cell. The plans of all 12 maps are the same.
+
+A builder that needs the yards' plan, as the curb cuts do, comes after `yardSteps`. Anything the side and back yards
+place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of

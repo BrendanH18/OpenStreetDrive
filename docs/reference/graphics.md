@@ -405,6 +405,16 @@ map pack. The yards, fences and lots are invented to fit the space left over. A 
 as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
 porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
 an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
+grass, as at a driveway (`roads.js` takes the plan's `entrances`).
+
+**Side and back yards.** Beside and behind each house, the lot lines get a board fence, chain-link
+or a cedar hedge, with a gate or a lower fence a little behind the front of the house. The back of
+the lot gets a fence, the side of the house a pair of bins, and the yard a shed, a patio with a
+table, vegetable beds or a swing set and a climber. Each city mixes these its own way
+(`backs` in `yard-styles.js`): Kitsilano and Québec City have cedar hedges, the prairies chain-link
+and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a shed 2.25 m. Compare
+[them and the curb cuts before and after](../validation/back-yards-2026-12-21/README.md).
 
 **Agent rules**
 
@@ -414,9 +424,13 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
 - Nothing stands on a road, sidewalk, crossing, curb ramp, driveway, garden walk, building, trunk or
   post, over water, or on a bridge or within 14 m of its ends. Only tubs and benches stand on the paving before a shop.
   `apronSites` has a driveway from the back of the sidewalk only. Where it crosses the grass at the curb is in `streetOpenings`.
-- Nothing is over 1 m tall. Plants between the curb and the sidewalk stay under 0.45 m and stand in a painted bed, which
-  is not laid where most of them would not fit. Near
-  corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
+- Nothing is over 1 m tall, except in the side and back yards (`BACK_KINDS`, at most `BACK_TOP_M`, 2.3 m). Plants
+  between the curb and the sidewalk stay under 0.45 m and stand in a painted bed, which is not laid where most of
+  them would not fit. Near corners, crossings, driveways and signs, a fence gives way to something under 0.52 m.
+- Anything over 1 m keeps behind the front line of every street it is beside, 0.6 m behind the fronts of the
+  houses (`frontLines`), so a corner lot's side yard is a front yard. A gap between two houses takes the deeper
+  of their fronts, open ground the street's usual setback, and each metre of street the deepest line within 2 m.
+  Where a tall fence may not stand, a low one takes its place (`LOW_BACK`).
 - From a driver's eye (1.2 m) nothing may cover the chest of a child (0.7 m) on a sidewalk the simulation treats
   as visible. The planner looks along a sample of those lines and keeps tall pieces and lot cars off them. A new kind of
   piece over 0.52 m must go through the same test (`fit` and `line`).
@@ -425,8 +439,12 @@ an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge o
 - Nothing is drawn without the paving or the bed it stands on. After changing a distance, run
   `scripts/test_yards.mjs`: it looks from points along the road, in three sizes of window, on Low and High.
 - `scripts/test_yard_plan.mjs` and `scripts/test_yard_plan_east.mjs` measure all of this again without the
-  planner's own grid, on the 12 bundled maps between them. Run both after changing sidewalks, driveways, signs,
+  planner's own grid, on the 12 bundled maps between them: the front lines from the buildings' outlines, the
+  heights, the sight lines and where each lot's curb cut is. Run both after changing sidewalks, driveways, signs,
   furniture, buildings, bridges or water.
+- The side and back yards are planned after the street is ready (`laterSteps`). Their shapes are in the batch
+  from the start, so every kind they use must be in `LATER_KINDS`. `scripts/test_yards.mjs` checks that, that
+  their ground is drawn and that lot entrances lower only the curb.
 - The materials edit Three's shader text and the weather and reflection patches through `shaderEdits`, which
   warns when the text has changed. `scripts/test_yards.mjs` fails on that warning.
 
@@ -439,7 +457,10 @@ where everything else is measured from its middle, so nothing stands on bare law
 they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
-behind it, and the lots have no cars. The plan is built in slices while the street loads.
+behind it, and the lots have no cars. The front yards are planned in slices while the street loads, and the
+pictures their shapes share (`atlasSteps`) are painted while the map pack downloads. The side and back yards
+follow in 4 ms slices once the first frame is shown, with their ground as one more batch (two more squares'
+worth without multi-draw), so the street is ready no later than it was before them.
 
 ### Harbour edges
 

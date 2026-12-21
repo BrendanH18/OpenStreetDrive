@@ -476,10 +476,10 @@ export function wireMaterial() {
   return material;
 }
 
-export function buildStreetFurniture(map) {
+// `items`: streetFurniture(map), when the caller has it already.
+export function buildStreetFurniture(map, items = streetFurniture(map)) {
   const group = new THREE.Group();
   group.name = "Street furniture";
-  const items = streetFurniture(map);
   const counts = {};
   for (const it of items) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
   group.userData.counts = { ...counts, wires: 0 };

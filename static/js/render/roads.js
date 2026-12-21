@@ -197,7 +197,9 @@ export const buildRoads = (map, options) => atOnce(roadSteps(map, options));
 
 // The same roads a few at a time (slices.js): a step is one street's surface or curbs, or the geometry of
 // one chunk's layer.
-export function* roadSteps(map, { stopText = "STOP" } = {}) {
+// `entrances`: where the yards' parking lots cross each side of a street's curb (yard-plan.js), by edge id and
+// side, which drops to a letdown there as at a driveway.
+export function* roadSteps(map, { stopText = "STOP", entrances = null } = {}) {
   const group = new THREE.Group();
   const { streets, legs, nodeR } = analyzeStreets(map);
   const chunks = new Map();
@@ -295,13 +297,14 @@ export function* roadSteps(map, { stopText = "STOP" } = {}) {
       if (right > from + 1) drain(cover, e, right, hi - 0.3);
       if (left < to - 1) drain(cover, e, left, lo + 0.3);
     }
-    // the curb drops flush to a ramp at a mid-block crosswalk, and to a letdown where a driveway
-    // crosses it, on that side only
+    // the curb drops flush to a ramp at a mid-block crosswalk, and to a letdown where a driveway or the
+    // entrance to a parking lot crosses it, on that side only
     for (const [lat, sign] of [
       [hi, 1],
       [lo, -1],
     ]) {
-      const cuts = openings.get(e.id)[sign];
+      const lots = entrances?.get(e.id)?.[sign];
+      const cuts = lots?.length ? [...openings.get(e.id)[sign], ...lots] : openings.get(e.id)[sign];
       for (const cut of cuts) curbLanding(walk, fixed, e, lat, sign, cut);
       if (to - from < 3) continue;
       let prev = null;
