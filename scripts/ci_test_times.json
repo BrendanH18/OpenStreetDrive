@@ -206,6 +206,7 @@
     "test_hidden_traffic.mjs": 6.19,
     "test_hidden_turn_clearance.mjs": 1.93,
     "test_high_beams.mjs": 3.02,
+    "test_home_lights.mjs": 1.43,
     "test_inspect_tape.mjs": 5.57,
     "test_interpolate.mjs": 0.02,
     "test_junction_box.mjs": 28.21,

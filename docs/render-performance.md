@@ -579,6 +579,33 @@ through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
 
+## Residential streets at night (2026-12-21)
+
+Street lamps light the house fronts, porch lamps light their porches and lit rooms spill a little light
+below their windows. By day a frame draws exactly what it did. A night frame adds two draws on High and
+one on Low. The [results](validation/night-streets-2026-12-21/README.md) have the 12 maps, the weathers
+and the pictures.
+
+- **No new lights by day.** The porch light and the window spill are two meshes that are hidden while
+  `lighting.night` is zero (`showsAtNight` in [`atmosphere.js`](../static/js/render/atmosphere.js)). By day
+  the 24 recorded views are the same picture, byte for byte, with the same draws and triangles.
+- **The house fronts reuse the street lamps.** Walls, porches, hedges, fences and trunks take the
+  [analytic street lamps](reference/graphics.md#night-lighting-and-weather) the ground already takes, but
+  only the nearest 8 on High (10 on Ultra, 4 on Low) instead of 16, so the wall shader's loop is shorter
+  than the road's. These materials add no draw.
+- **Low leaves out the window spill.** It keeps the porch lamps, which are a few hundred quads, and its
+  night frame adds one draw and up to 5% of its triangles.
+- **Only street-facing walls spill.** A wall within 40 m of a road whose outside faces it gets a strip,
+  so fewer than half of Kitsilano's walls get one.
+- **Built in slices.** The porch quads and the wall strips are built by a generator that yields every
+  64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
+- **Three more programs.** The start compiles them with the rest, the porch light and the window
+  spill among them, and the first two night frames link nothing new.
+
+The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
+checks the porch quads, the street-facing walls, the hiding by day and on Low, and that the spill
+matches the facade's lit rooms.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of

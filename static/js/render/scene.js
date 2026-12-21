@@ -28,6 +28,7 @@ import { groundFootprint, screenToGround, worldToScreen } from "./screen-space.j
 import { inspectScene } from "./scene-inspection.js";
 import { sceneCensus } from "./scene-census.js";
 import { describeAtmosphere } from "./atmosphere-report.js";
+import { setNightQuality } from "./night-lights.js";
 import { estimateGPUMemory, viewTargets } from "./gpu-memory.js";
 
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
@@ -647,6 +648,7 @@ export class SceneView {
   // preset is set, so the precompile below compiles it with the rest.
   setQuality(name, rebuild = null) {
     this.quality = presetName(name) ?? "high";
+    setNightQuality(this.quality); // (how many street lamps light the facades)
     const q = QUALITY[this.quality];
     const dpr = window.devicePixelRatio;
     const pixelRatio = Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, q.pixelRatio) : 1;

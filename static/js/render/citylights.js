@@ -3,9 +3,10 @@
 // Vancouver lights its streets. After dark the heads glow (and bloom). The lamps nearest the camera
 // light the road, sidewalks, lawns and cars analytically, per pixel (night-lights.js), fading in and
 // out as they join or leave that set; further lamps keep a cheap pool of light on the ground that
-// fades in where the analytic light fades out. The few lamps nearest of all are also real lights,
-// so other scenery and people close by are lit by them too. In mist, rain and snow each head wears
-// a soft halo.
+// fades in where the analytic light fades out. The nearest of those (as many as the quality preset
+// allows) also light the house walls, porches, hedges and tree trunks, fading in and out of that
+// smaller set on their own. The few lamps nearest of all are also real lights, so other scenery and
+// people close by are lit by them too. In mist, rain and snow each head wears a soft halo.
 
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -14,7 +15,7 @@ import { LAYER } from "./scene.js";
 import { lampPoolTexture } from "./textures.js";
 import { skipInMirror } from "./reflection.js";
 import { glowsAtNight, lighting } from "./atmosphere.js";
-import { LAMP_COLOR, LAMP_SLOTS, nightLights } from "./night-lights.js";
+import { FACADE_SLOTS, LAMP_COLOR, LAMP_SLOTS, facadeLamps, nightLights } from "./night-lights.js";
 import { BatchBuilder, BatchLOD, multiDrawAvailable, shadowGeometry, shareSites } from "./batching.js";
 import { NEVER } from "./far-detail.js";
 
@@ -212,7 +213,7 @@ export function buildStreetLights(map, group, shadows = null) {
     lights,
     setOutage: (out) => {
       luminous.visible = !out;
-      if (out && (lights.weights.size || nightLights.nightLampCount.value)) lights.clear();
+      if (out && (lights.weights.size || lights.facades.size || nightLights.nightLampCount.value)) lights.clear();
     },
   };
 }
@@ -301,6 +302,7 @@ export class NearLights {
     this.order = [];
     this.wanted = new Set();
     this.weights = new Map(); // lamp index -> analytic weight (0..1)
+    this.facades = new Map(); // lamp index -> weight on the facades (0..1), the nearest few only
     this.distances = new Float64Array(LAMP_WANTED);
     this.nearest = new Int32Array(LAMP_WANTED);
     this.fade = pools.geometry.getAttribute("poolFade");
@@ -311,6 +313,8 @@ export class NearLights {
     this.next = 0;
     this.jumped = true;
     this.uniforms.nightLampCount.value = 0;
+    if (this.uniforms.nightFacadeCount) this.uniforms.nightFacadeCount.value = 0;
+    this.facades.clear();
     for (const slot of this.lights) {
       slot.light.intensity = 0;
       slot.weight = 0;
@@ -354,7 +358,7 @@ export class NearLights {
     this.pools.visible = k > 0;
     if (this.halos) this.halos.visible = k > 0;
     if (k <= 0.01) {
-      if (this.weights.size || this.uniforms.nightLampCount.value) this.clear();
+      if (this.weights.size || this.uniforms.nightLampCount.value || this.facades.size) this.clear();
       return;
     }
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
@@ -371,8 +375,27 @@ export class NearLights {
     }
     this.jumped = false;
     this.fadeLamps(jumped ? Infinity : step / LAMP_FADE_S);
+    this.fadeFacades(jumped ? Infinity : step / LAMP_FADE_S);
     this.fadeRealLights(jumped ? Infinity : step / LAMP_FADE_S, k);
     this.writeUniforms(k);
+  }
+
+  // The nearest facadeLamps.wanted of the chosen lamps light the facades, fading in and out of that
+  // set as the analytic set does; while more fade than facadeLamps.held allows, the dimmest leaving
+  // ones go at once.
+  fadeFacades(rate) {
+    const wanted = new Set(this.order.slice(0, facadeLamps.wanted));
+    for (const i of wanted) if (!this.facades.has(i)) this.facades.set(i, 0);
+    for (const [i, w] of this.facades) {
+      const next = wanted.has(i) ? Math.min(1, w + rate) : Math.max(0, w - rate);
+      if (next <= 0 && !wanted.has(i)) this.facades.delete(i);
+      else this.facades.set(i, next);
+    }
+    const held = Math.min(FACADE_SLOTS, facadeLamps.held);
+    if (this.facades.size > held) {
+      const outgoing = [...this.facades].filter(([i]) => !wanted.has(i)).sort((a, b) => a[1] - b[1]);
+      for (const [i] of outgoing.slice(0, this.facades.size - held)) this.facades.delete(i);
+    }
   }
 
   fadeLamps(rate) {
@@ -444,5 +467,28 @@ export class NearLights {
       n++;
     }
     this.uniforms.nightLampCount.value = n;
+    if (!this.uniforms.nightFacadeLamps) return;
+    const fp = this.uniforms.nightFacadeLamps.value,
+      fa = this.uniforms.nightFacadeAims.value;
+    let f = 0;
+    for (const [i, w] of this.facades) {
+      if (f === FACADE_SLOTS) break;
+      const lamp = this.lamps[i];
+      const light = lamp.tall ? LAMP_LIGHT.tall : LAMP_LIGHT.short;
+      const ax = lamp.lx - lamp.x,
+        ay = lamp.ly - lamp.y;
+      const reach = Math.hypot(ax, ay);
+      const o = f * 4;
+      fp[o] = lamp.lx;
+      fp[o + 1] = lamp.h - 0.2;
+      fp[o + 2] = -lamp.ly;
+      fp[o + 3] = k * light.intensity * w;
+      fa[o] = reach > 1e-3 ? ax / reach : 0;
+      fa[o + 1] = reach > 1e-3 ? -ay / reach : 0;
+      fa[o + 2] = light.reach;
+      fa[o + 3] = lampWarmth(i);
+      f++;
+    }
+    this.uniforms.nightFacadeCount.value = f;
   }
 }

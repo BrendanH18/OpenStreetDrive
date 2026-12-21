@@ -31,6 +31,7 @@ export function lateness(hour) {
 // Materials that glow after dark (lamp heads, light pools): their emissive intensity (or opacity)
 // follows `lighting.night` between a day and a night value.
 const nightMaterials = new Map();
+const nightObjects = new Set(); // WeakRefs (showsAtNight)
 export function glowsAtNight(material, day, night, prop = "emissiveIntensity") {
   let properties = nightMaterials.get(material);
   if (!properties) {
@@ -50,6 +51,18 @@ export function updateNightMaterials() {
   const k = lighting.night.value;
   for (const [material, properties] of nightMaterials)
     for (const [prop, { day, night }] of properties) material[prop] = day + (night - day) * k;
+  for (const ref of nightObjects) {
+    const object = ref.deref();
+    if (object) object.visible = k > 0;
+    else nightObjects.delete(ref);
+  }
+}
+// Objects drawn only after dark (home-lights.js): shown while `lighting.night` is above zero, so
+// by day they cost no draw. (Three's compile reaches hidden meshes, so they compile with the rest.)
+export function showsAtNight(object) {
+  nightObjects.add(new WeakRef(object));
+  object.visible = lighting.night.value > 0;
+  return object;
 }
 
 // Sun direction in Three.js coordinates (x east, y up, z south) and its elevation (rad). (A location
@@ -116,6 +129,11 @@ const WEATHER = {
     mist: 0.45,
   },
 };
+
+// How much of the city's glow low cloud sends back down at night: on the overcast sky itself and
+// on a drawn cloud deck under it (a clear night keeps the faint glow scatter.cityGlow gives).
+const OVERCAST_GLOW = 1.3;
+const DECK_GLOW = 0.5;
 
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -190,10 +208,11 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
   const sunUp = smooth(-1, 6, elDeg);
   if (W.overcast) {
     // an overcast sky is as bright as the daylight behind it; at night it reflects the city's
-    // sodium-orange glow back down, as low cloud over Vancouver does
+    // sodium-orange glow back down, as low cloud over Vancouver does, bright enough that roofs and
+    // trees stand dark against it
     const k = W.cloud;
     const lum = 0.08 + 0.92 * day;
-    const cityGlow = col(0x3a2a22).multiplyScalar(night * 0.9);
+    const cityGlow = col(0x3a2a22).multiplyScalar(night * OVERCAST_GLOW);
     for (const key of ["zenith", "horizon", "ground"]) {
       const grey = col(W.overcast[key])
         .multiplyScalar(lum)
@@ -223,13 +242,13 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
     lit: col(0xffffff)
       .lerp(sky.sun, 0.55 * (1 - smooth(4, 22, elDeg)) * sunUp)
       .multiplyScalar(cloudLum * (1 - 0.35 * cloud))
-      .add(col(0x3a2a22).multiplyScalar(night * 0.6))
+      .add(col(0x3a2a22).multiplyScalar(night * (0.6 + DECK_GLOW * cloud)))
       .add(col(0xd9785a).multiplyScalar(0.55 * afterglow)),
     shade: sky.zenith
       .clone()
       .lerp(col(0x9aa3ad), 0.55)
       .multiplyScalar(cloudLum * (0.82 - 0.25 * cloud))
-      .add(col(0x22191a).multiplyScalar(night * 0.6)),
+      .add(col(0x22191a).multiplyScalar(night * (0.6 + DECK_GLOW * cloud))),
   };
   // A gentle cinematic grade per light: warmer and richer at the ends of the day, cooler and a
   // little flatter at night, muted under cloud. Applied after tone mapping (see post.js).
@@ -310,14 +329,15 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
       sky: sky.zenith
         .clone()
         .lerp(col(0xcfe0f2), 0.6 * day)
-        .lerp(col(0x4a5a80), 0.5 * night),
+        .lerp(col(0x4a5a80).lerp(col(0x6e5e54), cloud), 0.5 * night),
       // (snow on the ground throws back a cool, bright light from below)
       ground: col(0x6c7358)
         .multiplyScalar(0.2 + 0.8 * day)
         .lerp(col(0x3a3028), 0.6 * night)
         .lerp(col(0xdfe4ea).multiplyScalar(0.15 + 0.85 * day), weather === "snow" ? 0.55 : 0),
       // Skylight keeps the shaded side of a person visible between the pools of street light.
-      intensity: 0.12 + 0.43 * day + 0.45 * cloud * day + 0.62 * night,
+      // (under low cloud the city's glow comes back down as a little more warm skylight)
+      intensity: 0.12 + 0.43 * day + 0.45 * cloud * day + (0.62 + 0.12 * cloud) * night,
     },
     env: 0.2 + 0.35 * day + 0.25 * cloud * day,
     exposure: 1.0 + 0.3 * night - 0.05 * cloud * day,
