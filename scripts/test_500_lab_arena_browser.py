@@ -20,6 +20,11 @@ from practice_goals_browser import check_practice_goals
 
 TIMEOUT_MS = 180_000
 
+# The arena folds away the options most runs leave alone. The checks reach them open.
+OPEN_FOLDS = """addEventListener('DOMContentLoaded', () => {
+  for (const fold of document.querySelectorAll('details.arena-fold')) fold.open = true;
+});"""
+
 
 def check_page_header(page):
     original = page.viewport_size
@@ -1123,6 +1128,7 @@ def check(url, chromium=None):
             context = browser.new_context(
                 viewport={"width": 1440, "height": 900}, accept_downloads=True, bypass_csp=True
             )
+            context.add_init_script(OPEN_FOLDS)
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
             if name == "arena":

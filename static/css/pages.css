@@ -1,0 +1,157 @@
+/* The pages beside the game (/results, /arena, /bench and the viewer check): one frame, header, type
+   scale and set of controls. Each page's own sheet comes after this one. Colours are app.css tokens. */
+html:has(body.page), body.page { overflow: auto; height: auto; min-height: 100%; }
+body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
+.page main { max-width: 1180px; margin: 0 auto; padding: 0 28px 96px; }
+.page a { color: var(--accent); text-decoration: none; }
+.page a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* Header: the way back to the game, then the pages, with the one you are on marked. */
+.page-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 24px; min-height: 68px; margin-bottom: 40px; border-bottom: 1px solid var(--border); }
+.page .page-head .brand { min-height: 44px; align-items: center; color: var(--text); font-size: 17px; }
+.page .page-head .brand:hover { text-decoration: none; }
+.page-nav { display: flex; flex-wrap: wrap; gap: 0 2px; margin-inline-end: -12px; }
+.page .page-nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--radius-md); color: var(--text-soft); font-size: 14px; }
+.page .page-nav a:hover { color: var(--text); background: var(--fill); text-decoration: none; }
+.page .page-nav a[aria-current="page"] { color: var(--text); font-weight: 650; box-shadow: inset 0 -2px var(--text); border-radius: 0; }
+
+/* Type: one large thing, then a section, then a block. */
+.page h1 { margin: 0 0 12px; font-size: clamp(32px, 4.4vw, 48px); font-weight: 720; line-height: 1.06; letter-spacing: -0.04em; }
+.page h2 { margin: 0 0 8px; font-size: 22px; font-weight: 680; line-height: 1.25; letter-spacing: -0.02em; }
+.page h3 { margin: 0 0 6px; font-size: 15px; font-weight: 650; line-height: 1.35; }
+.page-lede { margin: 0; max-width: 72ch; text-wrap: pretty; color: var(--text-soft); font-size: 17px; line-height: 1.55; }
+.page-note { margin: 0; max-width: 78ch; text-wrap: pretty; color: var(--faint); font-size: 13px; line-height: 1.6; }
+.page code { font: 12px var(--mono); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* Controls. The accent fill belongs to the one main action of a page. */
+.page :is(.toggle, .chip-button, select) { min-height: 34px; padding-block: 5px; border-radius: var(--radius-md); font-size: 13px; }
+.page :is(.toggle, .chip-button) { display: inline-flex; align-items: center; justify-content: center; padding-inline: 12px; color: var(--text); text-decoration: none; }
+/* (the hover rule in app.css resets the arrow, so it is drawn again) */
+.page select:hover { background: linear-gradient(45deg, transparent 50%, var(--text-soft) 50%) calc(100% - 13px) 52% / 4px 4px no-repeat, linear-gradient(135deg, var(--text-soft) 50%, transparent 50%) calc(100% - 9px) 52% / 4px 4px no-repeat, var(--fill-strong); }
+.page .chip-button:disabled, .page .toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+.page :is(input[type="search"], input[type="text"], input[type="number"], input:not([type]), textarea) { min-height: 34px; padding: 5px 10px; font: inherit; font-size: 13px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.page :is(input[type="checkbox"], input[type="radio"]) { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.page ::placeholder { color: var(--muted); opacity: 1; }
+.page :is(.primary-action, .quiet-action) { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 0 20px; border: 0; border-radius: var(--radius-md); font: 650 15px/1.2 var(--sans); text-align: center; text-decoration: none; cursor: pointer; transition: transform 0.14s; }
+.page .primary-action { color: var(--accent-ink); background: var(--accent); }
+.page .quiet-action { color: var(--text); background: var(--fill-strong); }
+.page :is(.primary-action, .quiet-action):hover { text-decoration: none; }
+.page .primary-action:not(:disabled):hover { filter: brightness(1.1); }
+.page .quiet-action:hover { background: var(--fill-selected); }
+.page :is(.primary-action, .quiet-action):active { transform: scale(0.98); }
+.page :is(.primary-action, .quiet-action):disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.page .play-mark { width: 0; height: 0; border-block: 6px solid transparent; border-inline-start: 10px solid currentColor; }
+.segmented { display: inline-flex; padding: 3px; border-radius: var(--radius-md); background: var(--fill); }
+.page .segmented button { min-height: 32px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--text-soft); background: none; cursor: pointer; }
+.page .segmented button:hover { color: var(--text); }
+.page .segmented button[aria-pressed="true"] { color: var(--text); background: var(--fill-selected); font-weight: 600; }
+
+/* Folded extras: a quiet line that opens. */
+.page-fold > summary { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; color: var(--text-soft); font-size: 14px; cursor: pointer; list-style: none; }
+.page-fold > summary::-webkit-details-marker { display: none; }
+.page-fold > summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg); transition: transform 0.14s; }
+.page-fold[open] > summary::before { transform: rotate(45deg); }
+.page-fold > summary:hover { color: var(--text); }
+.fold-now { color: var(--faint); font-size: 12.5px; }
+
+/* Nothing to show yet: what would be here, and how to get it. */
+.page-empty { padding: 32px 28px; border-radius: var(--radius); background: var(--fill-faint); }
+.page-empty p { max-width: 66ch; margin: 0; color: var(--text-soft); font-size: 15px; }
+.page-empty p + p { margin-top: 6px; }
+.page-empty strong { color: var(--text); font-weight: 650; }
+.page-empty > :is(button, a) { margin-top: 18px; }
+/* A file picker that looks like the buttons beside it. */
+.import-button { position: relative; cursor: pointer; }
+.page .import-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.import-button:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Every drive as one mark, in the same order on every row, so a drive that catches several drivers reads
+   as a column. Height says the outcome as well as colour: short passed, taller flagged, full failed. */
+.drive-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 24px); gap: 2px; align-items: end; height: 20px; }
+.drive-strip > span { height: 42%; border-radius: 1px; background: var(--faint); opacity: 0.62; }
+.drive-strip > .mark-flag { height: 72%; background: var(--warn); opacity: 1; }
+.drive-strip > .mark-fail { height: 100%; background: var(--bad); opacity: 1; }
+.drive-strip > .mark-wait { height: 12%; opacity: 0.4; }
+.drive-strip > .mark-now { height: 42%; background: var(--accent); opacity: 1; }
+.drive-strip > .mark-none { visibility: hidden; }
+.drive-strip.dense { gap: 1px; }
+.strip-reader { position: relative; }
+.strip-reader:focus-visible { outline-offset: 8px; border-radius: var(--radius-sm); }
+.strip-reader .drive-strip { cursor: crosshair; }
+.strip-reader .mark-read { box-shadow: 0 0 0 1.5px var(--text); opacity: 1; }
+.strip-tip { position: absolute; z-index: 6; left: 0; top: 0; width: max-content; max-width: min(300px, 80vw); padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--panel-solid); box-shadow: var(--shadow-panel); color: var(--text-soft); font-size: 12.5px; line-height: 1.45; pointer-events: none; }
+.strip-tip strong { display: block; color: var(--text); font-size: 13px; font-weight: 650; }
+.strip-tip:empty { display: none; }
+.strip-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; padding: 0; list-style: none; color: var(--text-soft); font-size: 12.5px; }
+.strip-legend li { display: inline-flex; align-items: flex-end; gap: 7px; }
+.strip-legend .drive-strip { width: 5px; height: 16px; margin-bottom: 2px; }
+
+/* A measure under its label: the number first, then what it covers. */
+.measure-value { color: var(--text); font-size: 20px; font-weight: 650; line-height: 1.2; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.measure-bar { display: block; height: 4px; margin-top: 7px; border-radius: 0 4px 4px 0; background: var(--fill); }
+.measure-bar > span { display: block; height: 100%; min-width: 2px; border-radius: inherit; background: var(--text-soft); }
+.measure-bar.warn > span { background: var(--warn); }
+
+/* The drivers beside each other: the name, every drive as a mark, then its numbers. */
+.standing-chart { margin: 20px 0 14px; }
+.standing-columns, .standing-driver { display: grid; grid-template-columns: 176px minmax(0, 1fr) 370px; column-gap: 24px; }
+.standing-columns { grid-template-columns: 176px minmax(0, 1fr) 104px 130px 88px; padding-bottom: 8px; color: var(--faint); font-size: 12px; }
+.standing-columns.no-flags { grid-template-columns: 176px minmax(0, 1fr) 104px 88px; }
+.standing-list { margin: 0; padding: 0; list-style: none; }
+.standing-driver { align-items: center; padding: 15px 0; border-top: 1px solid var(--border); }
+.no-flags > .standing-driver { grid-template-columns: 176px minmax(0, 1fr) 216px; }
+.page .standing-name h3 { margin: 0; font-size: 17px; letter-spacing: -0.015em; }
+.standing-name small, .standing-measure small { display: block; margin-top: 2px; color: var(--faint); font-size: 12px; line-height: 1.4; }
+.standing-strips { display: grid; gap: 7px; }
+.standing-measures { display: grid; grid-template-columns: 104px 130px 88px; column-gap: 24px; margin: 0; }
+.no-flags .standing-measures { grid-template-columns: 104px 88px; }
+.standing-measure dd { margin: 0; }
+.standing-measure dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 1000px) {
+  /* The driver and its numbers over the marks, which take the width. */
+  .standing-columns { display: none; }
+  .standing-driver, .no-flags > .standing-driver { grid-template-columns: minmax(0, 1fr) auto; gap: 12px 24px; padding: 18px 0; }
+  .standing-strips { grid-column: 1 / -1; grid-row: 2; }
+  .standing-measure dt { position: static; width: auto; height: auto; clip-path: none; color: var(--faint); font-size: 12px; }
+}
+@media (max-width: 720px) {
+  .standing-driver, .no-flags > .standing-driver { grid-template-columns: minmax(0, 1fr); }
+  .standing-strips { grid-row: auto; }
+  .standing-measures, .no-flags .standing-measures { grid-template-columns: 1fr 1.35fr 0.9fr; column-gap: 14px; }
+  .standing-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .standing-chart .drive-strip { gap: 1px; }
+}
+
+@media (pointer: coarse) {
+  .page :is(.toggle, .chip-button, select, .segmented button, input[type="search"], input[type="text"], input[type="number"], input:not([type])) { min-height: 44px; }
+  .page-fold > summary { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .page main { padding: 0 18px 64px; }
+  .page-head { padding-top: 6px; margin-bottom: 26px; }
+  .page-nav { flex: 1 1 100%; justify-content: space-between; margin-inline: -8px; }
+  .page .page-nav a { padding: 0 8px; }
+  .page-lede { font-size: 16px; }
+  .page h2 { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page *, .page *::before, .page *::after { transition: none !important; }
+}
+/* Forced colours drop backgrounds: the marks and bars keep a system colour of their own. */
+@media (forced-colors: active) {
+  .drive-strip > span, .measure-bar > span, .play-mark { forced-color-adjust: none; background: GrayText; }
+  .play-mark { background: none; }
+  .drive-strip > .mark-flag, .drive-strip > .mark-now { background: Highlight; }
+  .drive-strip > .mark-fail { background: CanvasText; }
+  .page .segmented button[aria-pressed="true"], .page .page-nav a[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .page .primary-action { border: 2px solid ButtonText; }
+}
+@media print {
+  body.page { background: white; color: black; }
+  .page main { max-width: none; padding: 0; }
+  .page-head { min-height: 0; margin-bottom: 12pt; }
+  .page-nav, .page .skip-link, .strip-tip { display: none !important; }
+  .page :is(h1, h2, h3, .page-lede, .page-note, .measure-value), .page .page-head .brand { color: black !important; }
+  .drive-strip > span, .measure-bar > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

@@ -282,7 +282,7 @@ files or JSON that is not a practice backup exit with status 2 and a usage messa
 
 ### Arena additions
 
-The line under the arena's controls says what **Run evaluation** will do ("12 drives × 2 agents =
+The line above the arena's Run button says what **Run evaluation** will do ("12 drives × 2 agents =
 24 attempts") and how many of those attempts call a model and use your API budget. The arena also
 remembers the drive subset and the individually chosen drives. While it runs, the status line
 counts the passes so far; at the end it gives each agent's tally, and a run that ends in a

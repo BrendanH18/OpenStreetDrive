@@ -8,6 +8,11 @@ The benchmark runs seeded drives through the same simulation and autopilot witho
 latency affects the drive. Runs save under `data/runs/`, support side-by-side comparison and
 open as 3D replays on their recorded map.
 
+The page's settings are in three groups (driver, routes, world), with the ones most runs leave alone
+under **More settings**; any of those away from its default is named beside the closed fold. The
+result opens with how many routes passed and a mark per route, then the run's measures, then the
+route table, whose row number, route and verdict stay in view while the measures scroll.
+
 A benchmark drive passes only if it arrives with no collision, red light, rolled stop or failed
 yield, and less than one second off-road. A car arrives within 3.5 m of its destination, or
 within 10 m, stopped on its route and in the route's lane, when every manoeuvre along that lane

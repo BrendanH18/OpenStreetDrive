@@ -1,6 +1,6 @@
 /* The viewer check (viewer-check.html); built on arena.css and the tokens in app.css. */
 .viewer-check main { max-width: 860px; }
-.viewer-check header { margin-bottom: 28px; }
+.viewer-check .intro { margin-bottom: 28px; }
 .vc-status:empty { display: none; }
 .vc-status, .vc-hint, .vc-note { color: var(--lab-text); font-size: 13px; line-height: 1.6; }
 .vc-hint { margin: 4px 0 8px; }

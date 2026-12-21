@@ -1,9 +1,9 @@
 """The arena and leaderboard pages and their scripts agree (second-thousand batch, lab-arena).
 
-Every element id that static/js/lab/arena.js, static/js/ui/results.js or static/js/ui/viewer-check.js
-looks up by a literal selector exists in its page, and every form control in those pages has an
-accessible name: a wrapping <label>, a <label for>, aria-label or aria-labelledby. Offline; reads
-files only.
+Every element id that static/js/lab/arena.js, static/js/ui/results.js, static/js/bench/main.js or
+static/js/ui/viewer-check.js looks up by a literal selector exists in its page, and every form
+control in those pages has an accessible name: a wrapping <label>, a <label for>, aria-label or
+aria-labelledby. Offline; reads files only.
 """
 
 import re
@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGES = {
     "static/arena.html": ["static/js/lab/arena.js"],
     "static/results.html": ["static/js/ui/results.js"],
+    "static/bench.html": ["static/js/bench/main.js"],
     "static/viewer-check.html": ["static/js/ui/viewer-check.js"],
 }
 # $("#id"), $('#id'), $(`#id`) and document.getElementById("id"), with a literal id.

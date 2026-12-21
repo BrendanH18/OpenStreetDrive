@@ -568,7 +568,7 @@ export function mountPublishedReplay(root) {
       },
       direction < 0 ? "← Previous drive" : "Next drive →",
     );
-  const toolbar = h("div", { class: "published-replay-bar" }, neighbour(-1), select, neighbour(1), actions);
+  const toolbar = h("div", { class: "published-replay-bar" }, select, neighbour(-1), neighbour(1), actions);
   root.replaceChildren(toolbar, player);
   let request;
   async function load({ id, compare, time, speed, loop }, focus = false) {
@@ -1260,6 +1260,15 @@ export function showDrive(
     );
   }
 
+  const keys = interactive
+    ? h(
+        "p",
+        { class: "published-replay-keys results-note" },
+        other
+          ? "With the player focused, Space plays or pauses both drives. Use ← and → to step a second, or hold Shift to step five."
+          : "Keys with the player focused: Space plays or pauses, ← and → step a second (Shift for five), comma and full stop step between decisions, [ and ] change the speed, 0 to 9 jump to that tenth of the drive, Home and End jump to the ends, e and f go to the next event and flag (Shift for the previous), < and > step one frame, l turns looping on or off, g goes to a typed time.",
+      )
+    : null;
   const controls = interactive
     ? h(
         "div",
@@ -1316,41 +1325,47 @@ export function showDrive(
         ),
         detailed
           ? h(
-              "div",
-              { class: "published-replay-bar published-replay-tools" },
-              goToForm,
-              loopHere,
-              h("button", { class: "chip-button", type: "button", onclick: describe }, "Describe this moment"),
-              replay.choices.length
-                ? h("button", { class: "chip-button", type: "button", onclick: copyDecision }, "Copy decision")
-                : null,
+              "details",
+              { class: "page-fold published-replay-more" },
+              h("summary", {}, "More tools and keys"),
               h(
-                "button",
-                {
-                  class: "chip-button",
-                  type: "button",
-                  onclick: () => {
-                    const { headers, rows } = pathCsv(frames);
-                    downloadCsv(`${replay.challenge}-${replay.model}-path.csv`, headers, rows);
-                  },
-                },
-                "Download path CSV",
-              ),
-              replay.events.length
-                ? h(
-                    "button",
-                    {
-                      class: "chip-button",
-                      type: "button",
-                      onclick: () => {
-                        const { headers, rows } = replayEventsCsv(replay.events, (m) => eventLabel(replay, m));
-                        downloadCsv(`${replay.challenge}-${replay.model}-events.csv`, headers, rows);
-                      },
+                "div",
+                { class: "published-replay-bar published-replay-tools" },
+                goToForm,
+                loopHere,
+                h("button", { class: "chip-button", type: "button", onclick: describe }, "Describe this moment"),
+                replay.choices.length
+                  ? h("button", { class: "chip-button", type: "button", onclick: copyDecision }, "Copy decision")
+                  : null,
+                h(
+                  "button",
+                  {
+                    class: "chip-button",
+                    type: "button",
+                    onclick: () => {
+                      const { headers, rows } = pathCsv(frames);
+                      downloadCsv(`${replay.challenge}-${replay.model}-path.csv`, headers, rows);
                     },
-                    "Download events CSV",
-                  )
-                : null,
-              toolStatus,
+                  },
+                  "Download path CSV",
+                ),
+                replay.events.length
+                  ? h(
+                      "button",
+                      {
+                        class: "chip-button",
+                        type: "button",
+                        onclick: () => {
+                          const { headers, rows } = replayEventsCsv(replay.events, (m) => eventLabel(replay, m));
+                          downloadCsv(`${replay.challenge}-${replay.model}-events.csv`, headers, rows);
+                        },
+                      },
+                      "Download events CSV",
+                    )
+                  : null,
+                toolStatus,
+              ),
+              keys,
             )
           : null,
       )
@@ -1370,65 +1385,12 @@ export function showDrive(
     );
   }
 
-  const wrapper = h(
-    "div",
-    {
-      class: "published-replay-player",
-      tabindex: interactive ? "0" : null,
-      onkeydown: interactive
-        ? (ev) => {
-            if (
-              ev.altKey ||
-              ev.ctrlKey ||
-              ev.metaKey ||
-              ev.defaultPrevented ||
-              ev.target?.matches?.("select, input, textarea")
-            )
-              return;
-            if (ev.key === " " && ev.target?.tagName !== "BUTTON") {
-              ev.preventDefault();
-              togglePlay();
-            } else if (ev.key === "ArrowLeft") {
-              ev.preventDefault();
-              stepTime(ev.shiftKey ? -5 : -1);
-            } else if (ev.key === "ArrowRight") {
-              ev.preventDefault();
-              stepTime(ev.shiftKey ? 5 : 1);
-            } else if (ev.target === wrapper && (ev.key === "Home" || ev.key === "End")) {
-              ev.preventDefault();
-              seek(ev.key === "Home" ? 0 : duration);
-            } else if ((ev.key === "," || ev.key === ".") && detailed && replay.choices.length) {
-              // (the previous or next logged decision, as the Prev and Next decision buttons do)
-              ev.preventDefault();
-              stepDecision(ev.key === "," ? -1 : 1);
-            } else if ((ev.key === "<" || ev.key === ">") && detailed) {
-              // (one recorded frame back or on)
-              ev.preventDefault();
-              stepFrame(ev.key === "<" ? -1 : 1);
-            } else if ((ev.key === "e" || ev.key === "E") && detailed && replay.events.length) {
-              ev.preventDefault();
-              stepEvent(ev.key === "E" ? -1 : 1);
-            } else if ((ev.key === "f" || ev.key === "F") && detailed && flaggedChoices.length) {
-              ev.preventDefault();
-              stepFlag(ev.key === "F" ? -1 : 1);
-            } else if (ev.key === "l" || ev.key === "L") {
-              ev.preventDefault();
-              loop.checked = !loop.checked;
-            } else if (ev.key === "g" && detailed) {
-              ev.preventDefault();
-              goTo.focus();
-            } else if (ev.key === "[" || ev.key === "]") {
-              ev.preventDefault();
-              changeSpeed(ev.key === "[" ? -1 : 1);
-            } else if (/^[0-9]$/.test(ev.key) && !ev.shiftKey) {
-              ev.preventDefault();
-              seek(digitReplayTime(Number(ev.key), duration));
-            }
-          }
-        : null,
-    },
-    other ? controls : primary.verdict,
-    comparison?.root,
+  const legend = h(
+    "p",
+    { class: "published-replay-legend results-note" },
+    "Driven car in mint (red tail = braking, amber = signal) · Traffic in white · Dashed line for the planned route",
+  );
+  const about = [
     detailed
       ? h(
           "p",
@@ -1482,30 +1444,93 @@ export function showDrive(
           ),
         )
       : null,
+  ];
+  const wrapper = h(
+    "div",
+    {
+      class: "published-replay-player",
+      tabindex: interactive ? "0" : null,
+      onkeydown: interactive
+        ? (ev) => {
+            if (
+              ev.altKey ||
+              ev.ctrlKey ||
+              ev.metaKey ||
+              ev.defaultPrevented ||
+              ev.target?.matches?.("select, input, textarea")
+            )
+              return;
+            if (ev.key === " " && ev.target?.tagName !== "BUTTON") {
+              ev.preventDefault();
+              togglePlay();
+            } else if (ev.key === "ArrowLeft") {
+              ev.preventDefault();
+              stepTime(ev.shiftKey ? -5 : -1);
+            } else if (ev.key === "ArrowRight") {
+              ev.preventDefault();
+              stepTime(ev.shiftKey ? 5 : 1);
+            } else if (ev.target === wrapper && (ev.key === "Home" || ev.key === "End")) {
+              ev.preventDefault();
+              seek(ev.key === "Home" ? 0 : duration);
+            } else if ((ev.key === "," || ev.key === ".") && detailed && replay.choices.length) {
+              // (the previous or next logged decision, as the Prev and Next decision buttons do)
+              ev.preventDefault();
+              stepDecision(ev.key === "," ? -1 : 1);
+            } else if ((ev.key === "<" || ev.key === ">") && detailed) {
+              // (one recorded frame back or on)
+              ev.preventDefault();
+              stepFrame(ev.key === "<" ? -1 : 1);
+            } else if ((ev.key === "e" || ev.key === "E") && detailed && replay.events.length) {
+              ev.preventDefault();
+              stepEvent(ev.key === "E" ? -1 : 1);
+            } else if ((ev.key === "f" || ev.key === "F") && detailed && flaggedChoices.length) {
+              ev.preventDefault();
+              stepFlag(ev.key === "F" ? -1 : 1);
+            } else if (ev.key === "l" || ev.key === "L") {
+              ev.preventDefault();
+              loop.checked = !loop.checked;
+            } else if (ev.key === "g" && detailed) {
+              ev.preventDefault();
+              const fold = goTo.closest("details");
+              if (fold) fold.open = true;
+              goTo.focus();
+            } else if (ev.key === "[" || ev.key === "]") {
+              ev.preventDefault();
+              changeSpeed(ev.key === "[" ? -1 : 1);
+            } else if (/^[0-9]$/.test(ev.key) && !ev.shiftKey) {
+              ev.preventDefault();
+              seek(digitReplayTime(Number(ev.key), duration));
+            }
+          }
+        : null,
+    },
+    // (one drive to play: the street and its controls, then what it held and chose, beside each other where
+    // there is room. Two drives: one set of controls, then a panel each. A drive shown beside another
+    // player's clock has only its picture and lines.)
     other
-      ? h("div", { class: "published-replay-pair" }, panel(primary, replay.model), panel(secondary, other.model))
-      : primary.canvas,
-    h(
-      "p",
-      { class: "published-replay-legend results-note" },
-      "Driven car in mint (red tail = braking, amber = signal) · Traffic in white · Dashed line for the planned route",
-    ),
-    interactive
-      ? h(
-          "p",
-          { class: "published-replay-keys results-note" },
-          other
-            ? "With the player focused, Space plays or pauses both drives. Use ← and → to step a second, or hold Shift to step five."
-            : "Keys with the player focused: Space plays or pauses, ← and → step a second (Shift for five), comma and full stop step between decisions, [ and ] change the speed, 0 to 9 jump to that tenth of the drive, Home and End jump to the ends, e and f go to the next event and flag (Shift for the previous), < and > step one frame, l turns looping on or off, g goes to a typed time.",
-        )
-      : null,
-    other ? null : controls,
-    chart ? sparkline : null,
-    other ? null : primary.choice,
-    other ? null : primary.event,
-    context,
-    logFilter,
-    logList,
+      ? [
+          controls,
+          comparison.root,
+          h("div", { class: "published-replay-pair" }, panel(primary, replay.model), panel(secondary, other.model)),
+          legend,
+          keys,
+        ]
+      : detailed
+        ? [
+            h("div", { class: "published-replay-main" }, primary.canvas, legend, controls, chart ? sparkline : null),
+            h(
+              "div",
+              { class: "published-replay-side" },
+              primary.verdict,
+              primary.choice,
+              primary.event,
+              context,
+              about,
+              logFilter,
+              logList,
+            ),
+          ]
+        : [primary.verdict, primary.canvas, legend, controls, primary.choice, primary.event],
   );
 
   root.replaceChildren(wrapper);

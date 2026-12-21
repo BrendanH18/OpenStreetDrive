@@ -86,6 +86,8 @@ import {
   trackJumps,
   youPanel,
 } from "./results-widgets.js";
+import { repeatRuns } from "../lab/results-standing.js";
+import { nextSteps, standingPanel, standingText, troubleCards, troubleList } from "./results-standing.js";
 
 const KITSILANO_REPLAY_SOURCE = "9b53a074ba6e4e17001d904d32fcb67151260eb1";
 const KITSILANO_REPLAY_TAG = "replay/kitsilano-city-2026-11-21";
@@ -121,23 +123,63 @@ let showDriver = () => false;
 const seconds = (s) => (Number.isFinite(s) ? `${s.toFixed(1)} s` : "duration unavailable");
 const submissionSource = (row) => (row?.submitter ? h("small", {}, source(row.sources[0], "Submission report")) : null);
 const runSource = (row) => (row?.sources[0] ? h("small", {}, source(row.sources[0], "Run report")) : null);
-// Open a gallery replay in the player further down the page, keeping the page's other settings.
-function watchReplayLink(id) {
+// Open a gallery replay in the player further down the page, keeping the page's other settings. With `play`
+// the drive starts as soon as it has loaded (not when the device asks for reduced motion).
+function watchReplayLink(id, { className = null, label = "Watch the replay", play = false } = {}) {
   return h(
     "a",
     {
+      class: className,
       href: publishedReplayUrl(location.href, id).href,
       onclick: (event) => {
         if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         history.pushState(history.state, "", publishedReplayUrl(location.href, id));
+        if (play && !matchMedia("(prefers-reduced-motion: reduce)").matches) playWhenLoaded($("#published-replay"));
         window.dispatchEvent(new Event("published-replay-navigation"));
         $("#replay-heading").scrollIntoView();
         $("#replay-heading").focus({ preventScroll: true });
       },
     },
-    "Watch the replay",
+    label,
   );
+}
+// Press Play on the drive the player loads next. Gives up if it has not loaded in a while.
+let stopWaiting = null;
+function playWhenLoaded(player) {
+  stopWaiting?.();
+  const before = player.querySelector(".published-replay-player");
+  const observer = new MutationObserver(() => {
+    const loaded = player.querySelector(".published-replay-player");
+    if (!loaded || loaded === before) return;
+    stopWaiting?.();
+    [...loaded.querySelectorAll("button")].find((button) => button.textContent === "Play replay")?.click();
+  });
+  observer.observe(player, { childList: true, subtree: true });
+  const timer = setTimeout(() => stopWaiting?.(), 20_000);
+  stopWaiting = () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    stopWaiting = null;
+  };
+}
+// Go to one drive's row in the tables, whatever their filters hide.
+function openDriveRow(suite, id) {
+  const section = suite === "open" ? "open" : "challenges";
+  const anchor = rowAnchor(section, id);
+  if (!document.getElementById(anchor)) $(`#results-${section}`).querySelector(".results-reset")?.click();
+  if (location.hash === `#${anchor}`) showTargetRow();
+  else location.hash = anchor;
+}
+// The tables show one run a driver. Where it drove the same set again that day, they say which run this is.
+function repeatText(data, run) {
+  const repeats = repeatRuns(
+    data.rows.filter((row) => suiteVersion(row) === suiteVersion(run)),
+    run.driver,
+    run.suite,
+  );
+  const index = repeats.indexOf(run);
+  return repeats.length > 1 && index >= 0 ? `run ${index + 1} of ${repeats.length}` : null;
 }
 function cellScore(cell) {
   if (!cell?.score_inputs) return null;
@@ -456,7 +498,13 @@ function summaryTable(data, { drivers, pilots }, version) {
                   : verdict(null, "not run"),
                 d.open?.failed?.length ? failedDriveLinks(d.open.failed, "open") : null,
                 d.open
-                  ? h("small", {}, `${d.open.flagged_choices ?? "Unmeasured"} flagged choices · `, timeEl(d.open.date))
+                  ? h(
+                      "small",
+                      {},
+                      `${d.open.flagged_choices ?? "Unmeasured"} flagged choices · `,
+                      timeEl(d.open.date),
+                      repeatText(data, d.open) ? `, ${repeatText(data, d.open)}` : null,
+                    )
                   : null,
                 submissionSource(d.open) ?? runSource(d.open),
               ),
@@ -606,7 +654,7 @@ function filterControls(section, state, config, render) {
     "button",
     {
       type: "button",
-      class: "chip-button",
+      class: "chip-button results-reset",
       onclick: () => {
         Object.assign(state, RESULTS_FILTERS);
         sync();
@@ -990,7 +1038,7 @@ function challengeTable(
             driverDisplayName(data, id),
             state.sort === `driver-${id}` ? state.direction : null,
             () => toggleSort(`driver-${id}`),
-            flaggedMeta,
+            [flaggedMeta, run && repeatText(data, run) ? h("span", { class: "th-meta" }, repeatText(data, run)) : null],
           );
         }),
         you ? h("th", { scope: "col", title: "Your own manual practice, saved on this browser" }, "You") : null,
@@ -1711,7 +1759,7 @@ function replayList(list, data) {
       ") and run the replay in another terminal.",
     ),
     h("div", { class: "results-toolbar" }, search, drivers, version, tracks, engine, counts, script),
-    items,
+    h("div", { class: "results-long", tabindex: 0, role: "region", "aria-label": "Terminal replays" }, items),
     h(
       "p",
       { class: "results-note" },
@@ -1732,6 +1780,48 @@ function showTargetRow(scroll = true) {
   if (!row || row.closest("[hidden]")) return;
   row.classList.add("row-target");
   if (scroll) row.scrollIntoView({ block: "center" });
+}
+
+// The answer at the top of the page, for the suite version shown.
+const standingState = { track: null };
+function renderStanding(data, version) {
+  const driveTitle = (id) => challenge(id)?.title ?? id;
+  const mapName = (map) => mapDisplayName(data, map);
+  const watchLink = (id, { class: className, label }) => watchReplayLink(id, { className, label, play: true });
+  const answer = standingText(data, version, standingState);
+  const custom = version === CUSTOM_SUITE;
+  $("#standing-answer").textContent = answer
+    ? answer.sentences.join(" ")
+    : custom
+      ? "Custom runs are pilots and one-off checks, so they are not ranked."
+      : `No driver has run the challenges on ${suiteLabel(version)}. Its city drives are in the tables below.`;
+  $("#standing-caution").textContent = answer?.caution ?? "";
+  $("#standing-caution").hidden = !answer?.caution;
+  const trouble = troubleList(data, version, publishedReplayOf);
+  const panel = standingPanel(data, version, {
+    state: standingState,
+    openDriver: (id) => showDriver(id),
+    driveTitle,
+    mapName,
+    openDrive: openDriveRow,
+    onTrack: (track) => {
+      standingState.track = track;
+      renderStanding(data, version);
+      $("#results-standing .segmented [aria-pressed='true']")?.focus();
+    },
+  });
+  $("#results-standing").replaceChildren(...[panel].filter(Boolean));
+  $("#results-next").replaceChildren(nextSteps(trouble, { driveTitle, watchLink }));
+  $("#results-trouble-section").hidden = !trouble.length;
+  $("#results-trouble").replaceChildren(
+    troubleCards(trouble, {
+      driveTitle,
+      driveText: (id) => challenge(id)?.description,
+      mapName,
+      watchLink,
+      openDrive: openDriveRow,
+    }),
+  );
 }
 
 const BASE_TITLE = document.title;
@@ -1795,6 +1885,7 @@ async function main() {
       const version = filter.value || LEGACY_SUITE;
       const rows = data.rows.filter((row) => suiteVersion(row) === version);
       const custom = version === CUSTOM_SUITE;
+      renderStanding(data, version);
       for (const id of ["challenges", "open", "city"]) {
         $(`#results-${id}`).closest("section").hidden = custom;
         $(`.results-jumps a[href="#${id}-heading"]`).hidden = custom;
