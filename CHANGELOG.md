@@ -2,15 +2,21 @@
 
 ## Unreleased
 
+- [Houses up close](docs/validation/house-detail-2026-12-21/README.md): windows stand back in their openings, with sills
+  and head boards that cast shadows, and no corner of a house cuts one in two any more. Wood houses get corner boards and
+  shadowed siding, every building a concrete foundation, and each house its own trim colour and wear. Eaves carry
+  gutters and downspouts, and gable roofs rake boards and a ridge cap. Front doors are painted, panelled doors in a
+  casing, with a threshold and a knob, and no window stands behind one. At night a porch lamp lights the wall round its
+  door, and a lit room's light on the ground falls under its own window. No extra draws on High or Low.
 - [Side and back yards](docs/validation/back-yards-2026-12-21/README.md): fences, hedges and gates down the lot lines,
   and sheds, patios, vegetable beds, swing sets and bins behind the houses, in a mix that suits each city. A parking
   lot's entrance lowers the curb where the map has no driveway. Nothing tall stands in front of a house or across a
   driver's view of the sidewalk. Drives are the same, and a street opens no later than before: the back yards arrive
   just after it appears.
 - [Residential streets at night](docs/validation/night-streets-2026-12-21/README.md): street lamps light the house
-  fronts, porches, hedges and tree trunks along the street. Porch lamps light their porches and front walks, lit rooms
-  spill a little light below street-facing windows, and low cloud glows over the city on wet, foggy and snowy nights.
-  Daylight is unchanged, and a night frame adds two draws (one on Low).
+  fronts, porches, hedges, yard fences and tree trunks along the street. Porch lamps light their porches and front
+  walks, lit rooms spill a little light below street-facing windows, and low cloud glows over the city on wet, foggy
+  and snowy nights. Daylight is unchanged, and a night frame adds two draws (one on Low).
 - [Natural lawns](docs/validation/natural-lawns-2026-12-21/README.md): grass changes from lot to lot and patch to patch
   without repeating, stays greener along curbs and hedges, wears thin beside the walks and darkens in rain. Sidewalks
   show slab-to-slab tone, stains and wear. Nothing draws more, and Low reads no more than it did.
