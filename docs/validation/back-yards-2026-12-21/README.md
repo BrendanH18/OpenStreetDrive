@@ -211,12 +211,14 @@ yards' rules, they now find:
 - nothing over 1 m tall except the side and back yards' fences and hedges (at most 2 m) and their sheds and
   play sets (2.3 m)
 - none of those in front of the front line of any street it is beside, which they work out again from the
-  buildings' outlines, one metre of street at a time, so a corner lot's side yard counts as a front yard
+  buildings' outlines, one metre of street at a time, so a corner lot's side yard counts as a front yard, nor
+  past the end of a dead end within that side's setback
 - no piece and no car in a lot covering a child on the sidewalk, or a car in a lane of the street ahead, from
   a driver's eye in a lane
 - every lot's curb cut in front of its entrance, clear of junctions, crossings, driveways, bus stops and
   anything standing in the grass
-- each city's side and back yards with a mix of fences and contents of their own
+- each city's side and back yards with a mix of fences and contents of their own, all of kinds the yards' batch
+  is built with (`LATER_KINDS`)
 
 [`test_yards.mjs`](../../../scripts/test_yards.mjs) checks the drawing: every kind the side and back yards
 place is in the batch from the start, their ground is drawn under them, they join the squares of pieces as a
@@ -240,6 +242,65 @@ place or on another side, and the beds between the curb and the sidewalk give wa
 keeps the same lots. Between 0.5% (Toronto, Edmonton) and 1.8% (Winnipeg) of the front-yard pieces moved or
 went, and slightly more went than came. The planner's speedups (below) left every plan of the 12 maps as it was
 without them.
+
+## Fixed after review
+
+An independent review found four problems. All four are fixed.
+
+**The planner stayed in memory for the whole drive.** The steps that draw the side and back yards held the
+planner and the front yards' plan until the page closed. They now let both go when they finish, though
+`main.js` still holds the steps. In Node, after a forced collection, that frees 51 MiB on Victoria, 76 MiB on
+Saskatoon, 85 MiB on Kitsilano and 104 MiB on Ottawa, the same on each of two runs. The new
+[`test_back_yard_slices.mjs`](../../../scripts/test_back_yard_slices.mjs) checks that the planner is collected.
+
+**Some slices took 11 to 18 ms, not 4.** The last look over the back fences judged every panel in one step. It
+now yields every 512 pieces. The ground of a wide square without multi-draw now yields every 4,096 quads, and
+choosing the street each house faces yields after every side. The longest step on each map, the shortest of
+three builds in Node on Boat:
+
+| Map | With multi-draw | Without |
+| --- | ---: | ---: |
+| Kitsilano | 12.3 → 1.8 ms | 12.7 → 2.4 ms |
+| Mount Pleasant | 5.5 → 0.8 ms | 6.4 → 1.3 ms |
+| Victoria | 2.6 → 1.2 ms | 2.6 → 0.8 ms |
+| Toronto | 11.1 → 1.6 ms | 10.9 → 1.5 ms |
+| Montréal | 5.6 → 1.4 ms | 5.0 → 0.8 ms |
+| Calgary | 5.2 → 1.1 ms | 5.2 → 0.9 ms |
+| Ottawa | 17.5 → 2.1 ms | 16.5 → 2.6 ms |
+| Québec City | 3.2 → 0.7 ms | 2.8 → 0.7 ms |
+| Halifax | 3.6 → 0.8 ms | 3.2 → 0.7 ms |
+| Winnipeg | 2.2 → 1.8 ms | 2.6 → 1.3 ms |
+| Edmonton | 5.9 → 1.0 ms | 6.1 → 1.3 ms |
+| Saskatoon | 7.2 → 1.3 ms | 8.3 → 1.3 ms |
+
+The work as a whole takes as long as before: 173 ms on Ottawa with multi-draw, against 170 ms.
+`test_back_yard_slices.mjs` fails a step over 8 ms on Kitsilano and Ottawa, with and without multi-draw.
+
+**Tall hedges stood just past the end of a dead end.** Cedar hedges 1.7 m tall stood up to 0.7 m past the end
+of a dead end's sidewalk on Kitsilano, Mount Pleasant and Ottawa. The planner and the check had both looked only
+beside a street. The ground before the front now runs on round the end of a dead end, as deep as that side's
+setback, and the check measures it there too. On the 12 maps, 274 of the 208,124 pieces of the side and back
+yards moved or went, 259 of them taller than a metre: 102 on Mount Pleasant, 79 on Ottawa, 36 on Kitsilano, 30
+on Québec City, 16 on Calgary, 7 on Victoria and 4 on Winnipeg. Edmonton, Halifax, Toronto, Montréal and
+Saskatoon did not change. In their place came 273, mostly lower fences and hedges (`slat`, `box`). The front
+yards are the same.
+
+Both had also skipped streets under 8 m, which are too short to measure. Those now take the least setback
+there is (6 m) in both. On the 12 maps there are 199 of them, one a dead end, and no piece taller than a metre
+stands within 6.6 m of one's sidewalk, so no plan changed.
+
+**Only Saskatoon's side and back yards were checked against `LATER_KINDS`.** The yard plan checks now fail on
+any kind outside it on all 12 maps.
+
+Four faults were planted on purpose, one at a time, and the checks failed on each:
+
+- no front past a dead end: 6, 42 and 14 front faults on Kitsilano, Mount Pleasant and Ottawa
+- a planner kept after the back yards
+- a sweep that never yields: a 12.4 ms step on Kitsilano
+- `veg` left out of `LATER_KINDS`
+
+The code as reviewed failed the new check too. A fifth fault, no front beside a street under 8 m, changed no
+plan, because nothing tall stands near one, so no check could fail on it.
 
 ## How it was measured
 
