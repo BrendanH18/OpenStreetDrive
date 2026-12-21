@@ -341,6 +341,28 @@ assert.ok(
   "a plan is typed arrays",
 );
 assert.ok(same(bakeLawnField(structuredClone(plan)), entered), "a worker bakes the same field");
+// (the worker itself: lawn-worker.js bakes what it is sent and hands the field's buffer over, or says why not)
+const listeners = {},
+  posted = [],
+  workerGlobals = ["addEventListener", "postMessage"].map((key) => [
+    key,
+    Object.hasOwn(globalThis, key),
+    globalThis[key],
+  ]);
+globalThis.addEventListener = (type, listener) => {
+  listeners[type] = listener;
+};
+globalThis.postMessage = (data, transfer = []) => posted.push({ data, transfer });
+await import("../static/js/render/lawn-worker.js");
+listeners.message({ data: structuredClone(plan) });
+listeners.message({ data: null });
+for (const [key, had, value] of workerGlobals) {
+  if (had) globalThis[key] = value;
+  else delete globalThis[key];
+}
+assert.ok(posted.length === 2 && same(posted[0].data.field, entered), "lawn-worker.js bakes the same field");
+assert.ok(posted[0].transfer[0] === posted[0].data.field.data.buffer, "and hands its buffer over");
+assert.ok(typeof posted[1].data.error === "string" && !posted[1].data.field, "and says why when it cannot");
 
 // lawnFieldLater with a stand-in worker that bakes what it is sent, and frames run by hand.
 const frames = [];
@@ -395,30 +417,54 @@ worker.reply();
 fading.finish();
 frames.shift()(5000);
 assert.ok(L.LAWN.lawnShow.value === 1 && frames.length === 0, "finish ends a fade");
-// (with no worker, or one that fails, the page bakes it in slices once the street is on screen)
+// (with no worker, or one that fails or cannot be read before the street is on screen, the page bakes it in
+// slices straight away, so the first frame has it whole)
 const settle = async (test) => {
   for (let t = 0; t < 200 && !test(); t++) await new Promise((resolve) => setTimeout(resolve, 25));
   return test();
 };
-for (const [how, begin] of [
+for (const [how, begin, fail] of [
   [
     "no worker",
     () => {
       throw new Error("no workers here");
     },
+    () => {},
   ],
-  ["a worker that fails", start],
+  ["a worker that fails", start, () => worker.reply("it failed")],
+  ["a worker whose reply cannot be read", start, () => worker.onmessageerror({})],
+  ["a worker that cannot load", start, () => worker.onerror({ preventDefault() {} })],
 ]) {
   was = L.LAWN.lawnField.value;
   const alone = L.lawnFieldLater(plan, { start: begin });
-  if (how !== "no worker") worker.reply("it failed");
-  await new Promise((resolve) => setTimeout(resolve, 200));
-  assert.ok(L.LAWN.lawnField.value === was, `${how}: nothing is baked before the street is on screen`);
+  fail();
+  assert.ok(await settle(() => swapped(was)), `${how}: the page bakes it before the street is on screen`);
+  assert.ok(worker.terminated || how === "no worker", `${how}: and lets the worker go`);
   alone.showing();
-  assert.ok(await settle(() => swapped(was)), `${how}: the page bakes it after`);
-  assert.equal(L.LAWN.lawnShow.value, 0, `${how}: and fades it in`);
+  assert.ok(L.LAWN.lawnShow.value === 1 && frames.length === 0, `${how}: and shows it whole`);
   alone.finish();
-  frames.length = 0;
 }
+// (one that fails once the street is on screen: the page bakes it between frames, and it fades in)
+was = L.LAWN.lawnField.value;
+const failsLate = L.lawnFieldLater(plan, { start });
+failsLate.showing();
+worker.reply("it failed");
+assert.ok(await settle(() => swapped(was)), "a worker that fails late: the page bakes it after");
+assert.equal(L.LAWN.lawnShow.value, 0, "and fades it in");
+failsLate.finish();
+frames.length = 0;
+// (one that never answers: once the street has been on screen for waitMs, the page bakes it)
+was = L.LAWN.lawnField.value;
+const hangs = L.lawnFieldLater(plan, { start, waitMs: 50 });
+await new Promise((resolve) => setTimeout(resolve, 100));
+assert.ok(
+  L.LAWN.lawnField.value === was && !worker.terminated,
+  "a silent worker is waited for while the street builds",
+);
+hangs.showing();
+assert.ok(await settle(() => swapped(was)), "and the page bakes the field once the street has been shown a while");
+assert.ok(worker.terminated && L.LAWN.lawnShow.value === 0, "letting the worker go, and fading the field in");
+hangs.finish();
+frames.length = 0;
 delete globalThis.requestAnimationFrame;
 console.log("lawn checks passed");

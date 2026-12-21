@@ -513,7 +513,10 @@ its mip chain. While the streets are built, the page turns the map's curbs, walk
 shapes in typed arrays (`lawnPlanSteps`, under 4 ms in Node on Boat), and a worker draws them into the field
 (`lawnFieldLater`, `render/lawn-worker.js` running `map/lawn-field.js`, 50 to 110 ms) while the rest of the
 street is built. The street does not wait for it: the lawns show plain grass until it comes, and a field that
-comes once the street is on screen fades in over a second (`lawnShow`). The blades are one 512-pixel tile 2.3 m
+comes once the street is on screen fades in over a second (`lawnShow`). With no worker, or one that fails before
+the street is on screen, the page bakes the field itself in 4 ms slices while the street is built, so the first frame
+has it as before. A worker that fails later, or has sent nothing 5 s after the street is on screen
+(`LAWN_WORKER_WAIT_MS`), is replaced by the same bake between frames. The blades are one 512-pixel tile 2.3 m
 across (1.3 MiB). Low reads three textures for each pixel of lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
 scaled so that no repeat shows, a larger noise and the blades' tilt.
 

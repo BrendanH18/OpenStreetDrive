@@ -612,7 +612,9 @@ before the field followed the streets past the map, plus the 0.5 MiB that added)
   the rest of the street is built, and the street doesn't wait for it. Against the integration tree, building the
   scenery took 0.13 s less on Kitsilano and 0.22 s less on Ottawa, and the street was ready 0.07 and 0.14 s sooner
   (paired medians of 14 turns). The worker answered over a second before the street was ready in all 28 visits.
-  A field that comes after the street is on screen fades in over a second.
+  A field that comes after the street is on screen fades in over a second. If the worker can't start or fails while
+  the street is being built, the page bakes the field in 4 ms slices before the first frame; if it fails later, or
+  sends nothing for 5 s once the street is on screen, the page bakes it between frames.
 
 Keep new lawn detail inside `#ifdef LAWN_DETAIL`, so Low keeps its three reads. `scripts/test_lawn.mjs` counts them.
 

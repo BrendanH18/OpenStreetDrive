@@ -43,6 +43,9 @@ export { FIELD_FAR, FIELD_NEAR, LAWN_CELL_M, LAWN_MAX_TEXELS, lawnGrid } from ".
 export const LAWN_MARGIN_M = 150; // how far past the map's extent the field follows the streets
 export const LAWN_FADE_M = 30; // and the last metres inside its edge, where it fades to plain lawn
 export const LAWN_REVEAL_MS = 1000; // how long a field that comes once the street is on screen takes to fade in
+// How long, once the street is on screen, the page waits for the worker's field before it bakes its own (a worker
+// that hangs, or whose reply cannot be read)
+export const LAWN_WORKER_WAIT_MS = 5000;
 const FIELD_SPAN = FIELD_FAR - FIELD_NEAR;
 const SHOWN = new Set(["porch", "porch_step", "hedge"]);
 
@@ -160,20 +163,21 @@ export function* lawnFieldSteps(map, roads = {}) {
 }
 
 // A plan's field baked away from the page's thread, for a page that should not wait for it (main.js): the
-// lawns keep the plain grass until it comes. A field that comes once the street is on screen (`showing`)
-// fades in over LAWN_REVEAL_MS; one that comes before is simply there. `finish` gives the lawns the whole
-// field now, baked here if it has not come: headless pictures and checks advance the clock by hand and must
-// all see the same lawns. With no worker, the page bakes it after the street is on screen, in 4 ms slices.
-export function lawnFieldLater(plan, { start = startLawnWorker } = {}) {
-  let worker = null,
+// lawns keep the plain grass until it comes. A field that comes once the street is on screen (`showing`, called
+// once its first frame is drawn) fades in over LAWN_REVEAL_MS; one that comes before is simply there. `finish`
+// gives the lawns the whole field now, baked here if it has not come: headless pictures and checks advance the
+// clock by hand and must all see the same lawns. With no worker, or one that fails, the page bakes the field
+// itself in 4 ms slices: straight away while the street is still being built, so its first frame has the field as
+// before, and between frames once it is on screen. So it does too if the worker has sent nothing `waitMs` after
+// the street is on screen. The plan is let go once the field is in.
+export function lawnFieldLater(lawnPlan, { start = startLawnWorker, waitMs = LAWN_WORKER_WAIT_MS } = {}) {
+  let plan = lawnPlan,
+    worker = null,
     done = false,
     onScreen = false,
     here = false,
     fading = 0,
-    showing = null;
-  const shownNow = new Promise((resolve) => {
-    showing = resolve;
-  });
+    timer = null;
   const fadeIn = () => {
     const id = ++fading;
     let from = null;
@@ -190,6 +194,8 @@ export function lawnFieldLater(plan, { start = startLawnWorker } = {}) {
   const show = (field, fade = onScreen) => {
     if (done || !field) return;
     done = true;
+    plan = null;
+    clearTimeout(timer);
     worker?.terminate();
     worker = null;
     setLawnField(field);
@@ -198,24 +204,21 @@ export function lawnFieldLater(plan, { start = startLawnWorker } = {}) {
   const bakeHere = () => {
     if (here || done) return;
     here = true;
+    clearTimeout(timer);
     worker?.terminate();
     worker = null;
-    shownNow
-      .then(() => shown())
-      .then(() =>
-        inSlices(
-          unless(() => done, lawnRasterSteps(plan)),
-          { sliceMs: 4 },
-        ),
-      )
+    const steps = unless(() => done, lawnRasterSteps(plan));
+    (onScreen ? shown() : Promise.resolve())
+      .then(() => inSlices(steps, { sliceMs: 4 }))
       .then((field) => show(field))
       .catch((error) => console.error("The lawns could not be shaded.", error));
   };
   try {
     worker = start();
     worker.onmessage = ({ data }) => (data?.field ? show(data.field) : bakeHere());
+    worker.onmessageerror = () => bakeHere();
     worker.onerror = (event) => {
-      event.preventDefault?.();
+      event?.preventDefault?.();
       bakeHere();
     };
     worker.postMessage(plan);
@@ -225,7 +228,7 @@ export function lawnFieldLater(plan, { start = startLawnWorker } = {}) {
   return {
     showing() {
       onScreen = true;
-      showing();
+      if (!done && !here) timer = setTimeout(bakeHere, waitMs);
     },
     finish() {
       if (!done) show(atOnce(lawnRasterSteps(plan)), false);

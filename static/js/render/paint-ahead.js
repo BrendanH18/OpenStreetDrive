@@ -78,11 +78,12 @@ export async function paintedSoon(name, waitMs = PAINT_WAIT_MS) {
 }
 
 // Once every picture a texture waits for is in it: before the first frame. Pictures still to come after
-// PAINT_WAIT_MS are painted here. The worker's other pictures are let go: a texture made from now on paints its own.
+// PAINT_WAIT_MS, and any a texture made during the wait asked for, are painted here. The worker's other pictures
+// are let go: a texture made from now on paints its own.
 export async function paintsDone(waitMs = PAINT_WAIT_MS) {
   const waiting = [...jobs].filter(([, job]) => job.waiting.length);
   if (waiting.length) await within(Promise.all(waiting.map(([, job]) => job.came)), waitMs);
-  for (const [name] of waiting) arrive(name, null);
+  for (const [name, job] of jobs) if (job.pixels === undefined) arrive(name, null);
   jobs.clear();
   worker?.terminate();
   worker = null;

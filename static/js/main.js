@@ -303,6 +303,7 @@ export async function boot() {
   const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances, lawnLater: true }));
   // (the lawns' field bakes in a worker while the rest of the street is built)
   const lawnField = lawnFieldLater(roads.lawnPlan);
+  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
   // (one multi-draw per road surface and building material where the browser has multi-draw)
   view.addScenery(batchStaticMeshes(roads.group));
   await pause();
@@ -2353,8 +2354,10 @@ export async function boot() {
       manual = false;
     }
   };
-  requestAnimationFrame(frame);
-  lawnField.showing(); // (a field that comes from now on fades in)
+  requestAnimationFrame((now) => {
+    frame(now);
+    lawnField.showing(); // (the street is drawn: a field that comes from now on fades in)
+  });
   // (after the first frame is up, between frames)
   shown()
     .then(() => inSlices(backYards, { sliceMs: 4 }))

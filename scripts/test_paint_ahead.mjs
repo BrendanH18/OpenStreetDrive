@@ -205,6 +205,22 @@ await A.paintsDone(40);
 assert.ok(used?.[0] === 1 && here === 1, "paintsDone paints what still waits");
 assert.ok(performance.now() - started < 1000 && worker.terminated, "and lets the worker go");
 
+// A texture made while paintsDone waits, for a picture it was not waiting for, is filled too.
+worker = standIn();
+A.paintAhead({ start: () => worker });
+used = null;
+let later = null;
+here = 0;
+A.paintedLater("hedge", own, (pixels) => {
+  used = pixels;
+});
+const waited = A.paintsDone(40);
+A.paintedLater("bark", own, (pixels) => {
+  later = pixels;
+});
+await waited;
+assert.ok(used?.[0] === 1 && later?.[0] === 1 && here === 2, "paintsDone fills what came to wait during it");
+
 // The textures: the lawn's blades come after the scene has made their texture; the house walls' finish has come
 // before the buildings make theirs; the blocks' has not, so they paint their own; the grass, the needles' mip
 // chain, the asphalt's surface maps and the yards' atlas take the worker's.
