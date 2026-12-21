@@ -1185,6 +1185,8 @@ export async function boot() {
     getTouch: () => touch,
     blocked: () => photo.active || settingsOpen(),
   });
+  assists.hear({ camera: view.camera, city: status.map.id, wiper: () => wiperSweep(world.t) });
+  hud.onNotice = (kind) => assists.notice(kind);
   assists.onMotionChange = applyMotion;
   applyMotion();
   // A gamepad and, on touch screens, the on-screen controls drive through the same input (ui/gamepad.js,
@@ -2248,7 +2250,8 @@ export async function boot() {
       signal: world.ego.signal,
       nav: autopilot.enabled ? autopilot.snap?.nav : routeNav(now),
       autopilot: autopilot.enabled,
-      finished: !!drive?.finished,
+      finished: drive?.finished || false,
+      clean: drive?.finished === "arrived" && !drive.incidents.length,
       reversing: world.ego.v < -0.3,
     });
     const blink = !!world.ego.signal && world.t % 0.8 < 0.45;

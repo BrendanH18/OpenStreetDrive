@@ -1180,6 +1180,7 @@ export class Hud {
     this.badgeText = text;
     this.badgeKind = kind;
     this.badgeRepeat = repeat;
+    if (repeat === 1) this.onNotice?.(kind); // (its tone: ui/drive-assists.js)
     // (a notice in capitals is shown as written and read to screen readers in sentence case, which
     // they say as words instead of spelling out)
     const body = isShouting(text)

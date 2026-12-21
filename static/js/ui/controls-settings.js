@@ -44,6 +44,13 @@ export const touchRangePreference = preference("touch-steer-range", "standard", 
 export const ambienceVolumePreference = preference("ambience-volume", 100, undefined, {
   valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
 });
+export const streetVolumePreference = preference("street-volume", 100, undefined, {
+  valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
+});
+export const weatherVolumePreference = preference("weather-volume", 100, undefined, {
+  valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
+});
+export const toneCuesPreference = preference("tone-cues", true);
 export const parkingSensorPreference = preference("parking-sensor", true);
 export const soundAutostartPreference = preference("sound-autostart", false);
 export const tiltPreference = preference("tilt-steering", false);
@@ -76,6 +83,8 @@ export function controlsSettings({
   onTouchRange,
   onAlertVolume,
   onAmbienceVolume = null,
+  onStreetVolume = null,
+  onWeatherVolume = null,
   onPadButtons = null,
   onTouch = null,
   padFamily = () => "xbox",
@@ -337,6 +346,40 @@ export function controlsSettings({
     ambience.setAttribute("aria-valuetext", `${value} percent`);
   };
   showAmbience(ambienceVolumePreference.read());
+  // One more group's level: { input, row }.
+  const groupVolume = (suffix, name, saved, apply) => {
+    const output = h("output", { class: "muted", for: `${id}-${suffix}` });
+    const show = (value) => {
+      output.textContent = `${value}%`;
+      input.setAttribute("aria-valuetext", `${value} percent`);
+    };
+    const input = h("input", {
+      type: "range",
+      id: `${id}-${suffix}`,
+      min: 0,
+      max: 100,
+      step: 1,
+      value: saved.read(),
+      "aria-describedby": `${id}-${suffix}-help`,
+      oninput: (ev) => {
+        const value = Number(ev.target.value);
+        saved.write(value);
+        show(value);
+        apply?.(value / 100);
+      },
+    });
+    show(saved.read());
+    const row = h(
+      "label",
+      { class: "wide" },
+      h("span", { class: "label" }, name),
+      h("span", { class: "range-row" }, input, output),
+    );
+    return { input, row };
+  };
+  const street = groupVolume("street", "street volume", streetVolumePreference, onStreetVolume);
+  const weather = groupVolume("weather", "weather and birds volume", weatherVolumePreference, onWeatherVolume);
+  const tones = checkbox("tones", toneCuesPreference.read(), (ev) => toneCuesPreference.write(ev.target.checked));
   const sensor = checkbox("sensor", parkingSensorPreference.read(), (ev) =>
     parkingSensorPreference.write(ev.target.checked),
   );
@@ -484,7 +527,10 @@ export function controlsSettings({
         h("span", { class: "label" }, "engine and road volume"),
         h("span", { class: "range-row" }, ambience, ambienceValue),
       ),
+      street.row,
+      weather.row,
       h("label", { class: "check" }, chime, " Speeding chime"),
+      h("label", { class: "check" }, tones, " Notice and limit tones"),
       h("label", { class: "check" }, sensor, " Parking sensor"),
       h("label", { class: "check" }, autostart, " Start sound with the first key or tap"),
       h("div", { class: "binding-footer" }, test),
@@ -506,7 +552,10 @@ export function controlsSettings({
     help("analog", "The higher your finger on a pedal, the harder it presses."),
     help("actions", "Hides the row of autopilot, indicator, camera and other buttons; the pedals and steering stay."),
     help("tilt", "Steer by tilting the device like a wheel. The touch pedals still set the speed."),
-    help("ambience", "The engine, road, wind, rain and city sounds, relative to the sound volume."),
+    help("ambience", "Your car's engine, tyres, wind and wipers, relative to the sound volume."),
+    help("street", "Passing vehicles, bicycle bells and car doors, relative to the sound volume."),
+    help("weather", "Rain, wind in the trees, birds, crickets and the city's hum, relative to the sound volume."),
+    help("tones", "One soft note when the road asks for something, and two when the speed limit changes."),
     help("sensor", "Beeps faster as you reverse towards something, with a steady tone when very close."),
     help(
       "autostart",
@@ -521,6 +570,9 @@ export function controlsSettings({
     touchRange: () => STEER_RANGES[range.value],
     alertVolume: () => Number(alerts.value) / 100,
     ambienceVolume: () => Number(ambience.value) / 100,
+    streetVolume: () => Number(street.input.value) / 100,
+    weatherVolume: () => Number(weather.input.value) / 100,
+    toneCues: () => tones.checked,
     parkingSensor: () => sensor.checked,
     autostart: () => autostart.checked,
     touchOptions,

@@ -1,6 +1,7 @@
-// Sound captions: a short on-screen line for each sound the drive makes (the horn, an indicator,
-// a siren and whether it is coming or going, a warning bell, the reversing beeper and parking
-// sensor, chimes and impacts), for drivers who cannot hear them. Captions follow the drive's events,
+// Sound captions: a short on-screen line for each sound the drive makes that tells the driver something
+// (the horn, an indicator, a siren and whether it is coming or going, a warning bell, a cyclist's bell, a
+// car door opening ahead, the reversing beeper and parking sensor, chimes and impacts), for drivers who
+// cannot hear them. Captions follow the drive's events,
 // not the audio device, so they show with sound off too. A caption that keeps sounding (an
 // indicator ticking) holds one line rather than stacking, and each line goes once its sound has
 // stopped. Display only.
@@ -53,7 +54,9 @@ export class CaptionQueue {
 // The caption for a feature's sound `name` at `distance` m and its trend ("approaching", "leaving"
 // or ""): its own words where the catalog has them.
 export function soundCaption(name, distance, trend = "") {
-  const metres = Math.max(0, Math.round(distance / 10) * 10);
+  // (to 10 m, and to 5 m close by)
+  const step = distance < 15 ? 5 : 10,
+    metres = Math.max(step === 5 ? 5 : 0, Math.round(distance / step) * step);
   if (name === "siren") {
     const key = trend ? `caption.siren.${trend}` : "caption.siren";
     return t(key, { distance: metres });

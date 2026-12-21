@@ -18,6 +18,8 @@ fails the Lint job when it is out of date.
 | `scripts/arena_node.mjs` | Run the drive lab's challenges and road tests under Node against a running local server, with any driver, as the arena does (lab/evaluation.js evaluateChallenge), and record or replay a model run. |
 | `scripts/arena_reports.mjs` | Selection, report and summary helpers for scripts/arena_node.mjs: everything here is a pure function of drive definitions or finished results, so it is checked without a server (scripts/test_k3_arena-replay_cli.mjs). |
 | `scripts/arena_tape.mjs` | Arena replay can use historical partial recordings. |
+| `scripts/audio_render.py` | Render the sound of whole drives, and of each sound alone, without an audio device, and measure them. |
+| `scripts/audio_test_helpers.mjs` | A stand-in for the browser's Web Audio, for the sound checks: it records every node and what is connected to what, and a parameter's value is wherever it was last sent. |
 | `scripts/audit_building_clearance.py` | Find mapped buildings whose footprint reaches onto a street's asphalt, in every bundled map pack. |
 | `scripts/audit_jev_tokens.mjs` | Summarise provider-reported tokens from saved model tapes without replaying the drives. |
 | `scripts/audit_map_evidence.py` | Review turn connectivity and co-located driving features in prepared map bundles. |
