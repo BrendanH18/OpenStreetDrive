@@ -158,6 +158,26 @@ the previous obstruction while retaining framing for the recorded speed. The hoo
 keeps its own physical line of sight, including parked vehicles. The 360° camera glides
 to the distance a wheel or pinch asks for.
 
+The **hood** view is framed by the inside of the car (`static/js/ui/cockpit.js`). The eye sits on
+the car's centre line, so the frame is symmetric and has no steering wheel or instrument hood. Each
+A-pillar has a lit inner face, a shaded side, a rubber seal and the black frit band of the
+windshield. The frit's dots show on landscape screens wider than 960 px; narrower screens get a
+plain fade. The pillar edges bow slightly outward, and the trim covers none of the glass the earlier
+plain frame showed. The dashboard has a padded top with a lit front edge and three defroster
+grilles. A dark cowl and the lower frit band join it to the 3D hood. They cover only the car's own
+hood: the crossing replay check casts a ray through their top edge at four window sizes and meets
+the car's body. In bright sun the dashboard is faintly reflected in the lower glass. The reflection
+fades as the sun sets and is absent in rain, fog and snow. A tinted shade band runs along the top of
+the glass. At night the trim goes dark and the instruments cast a faint glow on the dashboard. High
+contrast, or a system preference for more contrast, removes the reflection, the shade band and the
+glow. Rain beads and both blades work as before. The frame is a page layer of SVG shapes and
+gradients with no filters, so it adds no draw calls and shadow and reflection passes never draw it.
+In rain and snow the cowl, beads and blades get a compositing layer of their own, so a sweep
+repaints neither the pillars nor the dashboard. In other weather the frame stays one layer. Photo
+mode hides the frame, as before, so the photo matches the view on screen. There is no rear-view
+mirror: it would cover signals overhead, and a mirror showing the real scene would need another
+render pass. [Before and after](../validation/driver-seat-2026-12-21/README.md).
+
 The **cinematic** camera cuts automatically between six shots: a roadside camera the car sweeps
 past, a low bumper chase, a slow helicopter orbit, a tracking shot from ahead, a wheel-height
 side profile and a low hero shot from ahead on a long lens. The chase shots follow a reversing car

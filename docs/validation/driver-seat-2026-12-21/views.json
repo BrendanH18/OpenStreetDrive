@@ -1,0 +1,638 @@
+[
+ {
+  "server": "before",
+  "map": "kitsilano",
+  "view": "street",
+  "pose": {
+   "x": -515.3689306833734,
+   "y": -500.81711305376484,
+   "psi": 3.1209587481719776
+  },
+  "eye": [
+   -517.6734400146267,
+   1.19,
+   500.76955527662886
+  ],
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 170,
+   "triangles": 1408008,
+   "passes": {
+    "shadow": {
+     "draws": 70,
+     "triangles": 471524
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 84,
+     "triangles": 936468
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 158248750,
+   "texture_bytes": 62301862,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 434486596,
+   "geometries": 585,
+   "textures": 196
+  },
+  "file": "kitsilano-street-hood-1440x900-before.jpg"
+ },
+ {
+  "server": "before",
+  "map": "kitsilano",
+  "view": "feature",
+  "pose": {
+   "x": -1186.4828092968635,
+   "y": -85.00124000898282,
+   "psi": 3.115572066504367
+  },
+  "eye": [
+   -1188.787029016618,
+   1.19,
+   84.94126932368702
+  ],
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 150,
+   "triangles": 573311,
+   "passes": {
+    "shadow": {
+     "draws": 73,
+     "triangles": 184245
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 61,
+     "triangles": 389050
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 158338096,
+   "texture_bytes": 62304134,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 434578214,
+   "geometries": 586,
+   "textures": 199
+  },
+  "file": "kitsilano-feature-hood-1440x900-before.jpg"
+ },
+ {
+  "server": "after",
+  "map": "kitsilano",
+  "view": "street",
+  "pose": {
+   "x": -515.3689306833734,
+   "y": -500.81711305376484,
+   "psi": 3.1209587481719776
+  },
+  "eye": [
+   -517.6734400146267,
+   1.19,
+   500.76955527662886
+  ],
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 170,
+   "triangles": 1408008,
+   "passes": {
+    "shadow": {
+     "draws": 70,
+     "triangles": 471524
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 84,
+     "triangles": 936468
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 158248750,
+   "texture_bytes": 62301862,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 434486596,
+   "geometries": 585,
+   "textures": 196
+  },
+  "file": "kitsilano-street-hood-1440x900-after.jpg"
+ },
+ {
+  "server": "after",
+  "map": "kitsilano",
+  "view": "feature",
+  "pose": {
+   "x": -1186.4828092968635,
+   "y": -85.00124000898282,
+   "psi": 3.115572066504367
+  },
+  "eye": [
+   -1188.787029016618,
+   1.19,
+   84.94126932368702
+  ],
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 150,
+   "triangles": 573311,
+   "passes": {
+    "shadow": {
+     "draws": 73,
+     "triangles": 184245
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 61,
+     "triangles": 389050
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 158338096,
+   "texture_bytes": 62304134,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 434578214,
+   "geometries": 586,
+   "textures": 199
+  },
+  "file": "kitsilano-feature-hood-1440x900-after.jpg"
+ },
+ {
+  "server": "before",
+  "map": "toronto",
+  "view": "street",
+  "pose": {
+   "x": -409.92089314179185,
+   "y": -530.9931780850259,
+   "psi": 1.854745878194636
+  },
+  "eye": [
+   -410.56663709647444,
+   1.19,
+   528.7804784341489
+  ],
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 316,
+   "triangles": 1928131,
+   "passes": {
+    "shadow": {
+     "draws": 84,
+     "triangles": 408387
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 216,
+     "triangles": 1519728
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 128012600,
+   "texture_bytes": 64334238,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 406282822,
+   "geometries": 567,
+   "textures": 200
+  },
+  "file": "toronto-street-hood-1440x900-before.jpg"
+ },
+ {
+  "server": "before",
+  "map": "toronto",
+  "view": "feature",
+  "pose": {
+   "x": 90.39748970773267,
+   "y": -354.84853612211566,
+   "psi": -1.2885703999880522
+  },
+  "eye": [
+   91.03941884155454,
+   1.19,
+   357.0623455057688
+  ],
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 166,
+   "triangles": 854661,
+   "passes": {
+    "shadow": {
+     "draws": 69,
+     "triangles": 363363
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 81,
+     "triangles": 491282
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 128012600,
+   "texture_bytes": 64334238,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 406282822,
+   "geometries": 567,
+   "textures": 200
+  },
+  "file": "toronto-feature-hood-1440x900-before.jpg"
+ },
+ {
+  "server": "after",
+  "map": "toronto",
+  "view": "street",
+  "pose": {
+   "x": -409.92089314179185,
+   "y": -530.9931780850259,
+   "psi": 1.854745878194636
+  },
+  "eye": [
+   -410.56663709647444,
+   1.19,
+   528.7804784341489
+  ],
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 316,
+   "triangles": 1928131,
+   "passes": {
+    "shadow": {
+     "draws": 84,
+     "triangles": 408387
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 216,
+     "triangles": 1519728
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 128012600,
+   "texture_bytes": 64334238,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 406282822,
+   "geometries": 567,
+   "textures": 200
+  },
+  "file": "toronto-street-hood-1440x900-after.jpg"
+ },
+ {
+  "server": "after",
+  "map": "toronto",
+  "view": "feature",
+  "pose": {
+   "x": 90.39748970773267,
+   "y": -354.84853612211566,
+   "psi": -1.2885703999880522
+  },
+  "eye": [
+   91.03941884155454,
+   1.19,
+   357.0623455057688
+  ],
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 166,
+   "triangles": 854661,
+   "passes": {
+    "shadow": {
+     "draws": 69,
+     "triangles": 363363
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 81,
+     "triangles": 491282
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 128012600,
+   "texture_bytes": 64334238,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 406282822,
+   "geometries": 567,
+   "textures": 200
+  },
+  "file": "toronto-feature-hood-1440x900-after.jpg"
+ },
+ {
+  "server": "before",
+  "map": "calgary",
+  "view": "street",
+  "pose": {
+   "x": -39.25930269984311,
+   "y": -455.9300140361901,
+   "psi": 1.5701065419917746
+  },
+  "eye": [
+   -39.257712745998,
+   1.19,
+   453.62501458455307
+  ],
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 431,
+   "triangles": 2400883,
+   "passes": {
+    "shadow": {
+     "draws": 78,
+     "triangles": 565373
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 337,
+     "triangles": 1835494
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 150011348,
+   "texture_bytes": 60932409,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 424879741,
+   "geometries": 623,
+   "textures": 203
+  },
+  "file": "calgary-street-hood-1440x900-before.jpg"
+ },
+ {
+  "server": "before",
+  "map": "calgary",
+  "view": "feature",
+  "pose": {
+   "x": -199.29980320598725,
+   "y": 360.5683107452933,
+   "psi": 3.096818687019408
+  },
+  "eye": [
+   -201.6024931658739,
+   1.19,
+   -360.67148025938104
+  ],
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 202,
+   "triangles": 1515181,
+   "passes": {
+    "shadow": {
+     "draws": 72,
+     "triangles": 557755
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 114,
+     "triangles": 957410
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 150011348,
+   "texture_bytes": 60932409,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 424879741,
+   "geometries": 623,
+   "textures": 203
+  },
+  "file": "calgary-feature-hood-1440x900-before.jpg"
+ },
+ {
+  "server": "after",
+  "map": "calgary",
+  "view": "street",
+  "pose": {
+   "x": -39.25930269984311,
+   "y": -455.9300140361901,
+   "psi": 1.5701065419917746
+  },
+  "eye": [
+   -39.257712745998,
+   1.19,
+   453.62501458455307
+  ],
+  "frame": {
+   "frame_id": 2,
+   "cascade_mask": 7,
+   "draw_calls": 431,
+   "triangles": 2400883,
+   "passes": {
+    "shadow": {
+     "draws": 78,
+     "triangles": 565373
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 337,
+     "triangles": 1835494
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 150011348,
+   "texture_bytes": 60932409,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 424879741,
+   "geometries": 623,
+   "textures": 203
+  },
+  "file": "calgary-street-hood-1440x900-after.jpg"
+ },
+ {
+  "server": "after",
+  "map": "calgary",
+  "view": "feature",
+  "pose": {
+   "x": -199.29980320598725,
+   "y": 360.5683107452933,
+   "psi": 3.096818687019408
+  },
+  "eye": [
+   -201.6024931658739,
+   1.19,
+   -360.67148025938104
+  ],
+  "frame": {
+   "frame_id": 4,
+   "cascade_mask": 7,
+   "draw_calls": 202,
+   "triangles": 1515181,
+   "passes": {
+    "shadow": {
+     "draws": 72,
+     "triangles": 557755
+    },
+    "reflection": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "prepass": {
+     "draws": 0,
+     "triangles": 0
+    },
+    "main": {
+     "draws": 114,
+     "triangles": 957410
+    },
+    "post": {
+     "draws": 16,
+     "triangles": 16
+    }
+   }
+  },
+  "memory": {
+   "geometry_bytes": 150011348,
+   "texture_bytes": 60932409,
+   "target_bytes": 113272688,
+   "shadow_bytes": 100663296,
+   "total_bytes": 424879741,
+   "geometries": 623,
+   "textures": 203
+  },
+  "file": "calgary-feature-hood-1440x900-after.jpg"
+ }
+]
