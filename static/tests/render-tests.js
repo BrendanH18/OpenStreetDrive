@@ -533,9 +533,17 @@ export function runRenderTests() {
       return true;
     }),
   );
+  const swayOf = (material, { vertexShader, fragmentShader }) => {
+    const shader = { uniforms: {}, vertexShader, fragmentShader };
+    material.onBeforeCompile(shader, fakeRenderer);
+    return /float sway = [\s\S]*?transformed\.z \+= sway[^;]*;/.exec(shader.vertexShader)?.[0];
+  };
+  const sway = swayOf(leafMesh.material, THREE.ShaderLib.standard);
   check(
     "leaf shadows sway with the leaves",
-    leafMesh.customDepthMaterial.customProgramCacheKey().startsWith("wind-") && leafMesh.material.alphaToCoverage,
+    !!sway &&
+      swayOf(leafMesh.customDepthMaterial, THREE.ShaderLib.depth) === sway &&
+      leafMesh.material.alphaToCoverage,
   );
   const wetMirror = new GroundReflection(fakeRenderer, new THREE.Scene(), camera);
   check(

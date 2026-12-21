@@ -10,6 +10,7 @@
 import { KITSILANO, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 import assert from "./safe_assert.mjs";
 
+const { treeAtlasLevels } = await import("../static/js/paint/tree-atlas.js");
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildBuildings } = await import("../static/js/render/buildings.js");
 const { BAND, SPECIES, VARIANTS, treeLevels } = await import("../static/js/render/tree-shapes.js");
@@ -143,6 +144,16 @@ for (const multi of [true, false]) {
   }
 }
 setMultiDraw(true);
+
+// --- the leaves' edges ---
+// A texel outside a leaf still colours the edge beside it (filtering, mip levels): black ones draw a dark rim.
+treeAtlasLevels()
+  .slice(0, 4)
+  .forEach(({ data }, level) => {
+    let black = 0;
+    for (let i = 0; i < data.length; i += 4) if (!data[i + 3] && data[i] + data[i + 1] + data[i + 2] < 30) black++;
+    assert.equal(black, 0, `level ${level} of the trees' atlas has black texels round its leaves`);
+  });
 
 // --- snow over a surface's own colours ---
 {

@@ -38,10 +38,14 @@ class Picture {
     this.data = new Uint8ClampedArray(CELL * CELL * 4);
   }
 
+  // (over what is there by how much of it there is: nothing lies under the first edge, and black under it would
+  // draw a dark rim round every leaf)
   put(x, y, color, k, a) {
     const { data } = this;
     const i = (y * CELL + x) * 4;
-    for (let c = 0; c < 3; c++) data[i + c] = data[i + c] * (1 - a) + color[c] * k * a;
+    const under = (data[i + 3] / 255) * (1 - a);
+    if (a + under <= 0) return;
+    for (let c = 0; c < 3; c++) data[i + c] = (data[i + c] * under + color[c] * k * a) / (a + under);
     data[i + 3] = Math.max(data[i + 3], a * 255);
   }
 
