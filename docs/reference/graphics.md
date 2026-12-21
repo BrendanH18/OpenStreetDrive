@@ -354,7 +354,11 @@ props smaller than half a prepass texel. See [rendering performance](../render-p
 
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
 in `static/js/render/textures.js` from height fields that tile exactly like the colour maps they
-sit on (no image assets). Asphalt shows its coarse aggregate, with pale stones polished smooth.
+sit on (no image assets). The pictures that need neither a map nor a canvas (the road, sidewalk and roof surfaces, the
+walls' fine finish, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
+map downloads ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)); keep those
+modules free of Three.js, the document and random numbers, and give a picture the page waits for to
+`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate, with pale stones polished smooth.
 Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
 from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
 asphalt shader also knows where each fragment lies across the street: every lane has two
@@ -615,7 +619,8 @@ they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 Mi
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
 behind it, and the lots have no cars. The front yards are planned in slices while the street loads, and the
-pictures their shapes share (`atlasSteps`) are painted while the map pack downloads. The side and back yards
+pictures their shapes share (`atlasSteps`, in `paint/yard-atlas.js`) are painted in a worker while the map pack downloads
+([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)). The side and back yards
 follow in 4 ms slices once the first frame is shown, with their ground as one more batch (two more squares'
 worth without multi-draw), so the street is ready no later than it was before them.
 

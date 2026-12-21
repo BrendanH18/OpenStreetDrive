@@ -667,7 +667,8 @@ timings, the costs and the pictures.
   drive, 51 to 104 MiB of JavaScript memory on the maps measured. The steps now drop them, even though `main.js`
   still holds the steps for `__jev.advance`.
 - **The yards' pictures are painted while the map downloads.** `atlasSteps` needs no map, so `main.js` starts it beside
-  the map request and hands the pixels to `yardSteps`.
+  the map request and hands the pixels to `yardSteps`. The paint worker now paints them, and their mip chain
+  ([pictures painted ahead](#pictures-painted-ahead-2026-12-21)).
 - **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
 - **The roads are built after the yards**, so `roadSteps` can drop the curb at each lot's entrance (`entrances`).
 - **The planner looks less.** The squares a driver looks across have a grid of their own, one cell to a 2 m square,
@@ -677,6 +678,51 @@ A builder that needs the yards' plan, as the curb cuts do, comes after `yardStep
 place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with, and the yard
 plan checks on a kind outside it on any of the 12 maps. `scripts/test_back_yard_slices.mjs` fails a step over 8 ms,
 or a planner a forced collection does not free, on Kitsilano and Ottawa with and without multi-draw.
+
+## Pictures painted ahead (2026-12-21)
+
+The graphics overhaul painted new pictures on the page's thread while the street was built (the lawn's blades, the
+walls' fine finish, the yards' atlas), and the street opened later than on `main`. A worker now paints every startup
+picture that needs no map and no canvas while the map downloads and the graphics are set up, and the street opens no
+later than on `main`. The [summary page](validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) has the
+timings.
+
+- **21 pictures move off the page's thread.** `render/paint-worker.js` paints them in the order the street makes them:
+  the walls' finish, the shingles, flat roofs and their surface maps, hedges, sidewalk concrete, the yards' atlas with
+  its mip chain, curbs, asphalt and their surface maps, crack sealing, mulch, the conifers' needles with their mip
+  chain, bark, the garden grass, the water's ripples and the lawn's blades (`PAINTERS` in `paint/pictures.js`). The
+  recipes moved unchanged from `textures.js` and `yard-kit.js` into `static/js/paint/`, which the textures and the
+  worker share.
+- **The same bytes.** Under Node, the 50 textures, pictures and mip chains a one-off check made hash the same as before
+  the move. The 24 recorded views are the same to the byte on High and on Low, with the same draws, triangles and
+  estimated memory.
+- **A texture takes what has come.** `painted("name", recipe)` gives the worker's pixels if they have come and paints
+  them on the page otherwise, so the first frame is the same either way. The lawn's blades are made in the scene's
+  constructor, before the worker can answer: `paintedLater` fills them in as they come, and `paintsDone` waits for them
+  (2 s at most) before the scenery phase ends. The yards wait for their atlas the same way (`paintedSoon`). With no
+  worker, with one that fails, and in Node, every texture paints its own.
+- **The worker starts without a message.** A message to a worker that is still loading waits for the page's thread
+  to pass it on, and that thread sets up the graphics in one task of about 1.4 s. When the page sent the worker its
+  list, the worker had loaded by 0.6 s but began to paint at 1.9 s, after the scenery had started. Now it paints as
+  soon as it loads, and all 21 pictures reach the page within 10 ms of the scenery starting.
+- **What it saves.** Against the overhaul before it (`08bba9a2`), the page's thread spends 0.36 s less CPU building
+  Kitsilano's scenery and 0.33 s less on Ottawa, 66 ms less setting up the graphics and 32 ms less waiting for the
+  drive's status (paired medians of 20 turns). Against `main` it spends 0.17 s less on the scenery of both maps.
+- **What it costs.** The worker takes the joined script the browser has kept and compiles it in about 0.1 s, then paints
+  for about 0.6 s on its own thread. With SwiftShader, which draws on the same CPU, the graphics setup took 0.09 to
+  0.21 s longer than on `08bba9a2`, about as long as on `main`; on a GPU it should not, but that was not measured.
+  A picture a map doesn't use (the water's ripples where there is no water) is painted and let go.
+
+**Agent rules.**
+
+- Give the worker a picture only if it needs no map, no canvas and no document. Put its recipe in `static/js/paint/`,
+  which may not reach Three.js (`scripts/import_graph.mjs` holds it to the headless layer) and draws no random number.
+- List it in `PAINTERS` where the street first makes it, and have its texture ask for it with a literal name,
+  `painted("name", recipe)`, `paintedLater` or `paintedSoon`. `scripts/test_paint_ahead.mjs` fails on a painter no one
+  asks for, a name with no painter, a picture that differs from the page's or draws a random number, and the
+  fallbacks.
+- Don't send the worker anything during startup: the message would wait for the graphics setup.
+- A texture the page makes before the scenery (in the scene's constructor) must take its pixels with `paintedLater`.
 
 ## Bicycles, road furniture and pass culling (2026-11-29)
 

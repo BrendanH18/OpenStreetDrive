@@ -713,8 +713,8 @@ export function walksOf(buildings) {
 }
 
 // Plans and draws a map's yards in steps (slices.js). `buildings` is the group buildingSteps made, before
-// its meshes are batched, `furniture` streetFurniture(map) and `atlas` the pictures atlasSteps (yard-kit.js)
-// paints, if the caller has them. The group's userData.cars are the cars in the lots, for the parked car batches,
+// its meshes are batched, `furniture` streetFurniture(map) and `atlas` the mip chain of the pictures atlasSteps
+// paints (yard-kit.js yardMaterialSteps), if the caller has it. The group's userData.cars are the cars in the lots, for the parked car batches,
 // and its userData.entrances where their entrances cross the curbs, for roadSteps. The side and back yards come
 // later: userData.later(add) gives the steps that plan and draw them, into this group's batches where they can,
 // handing `add` anything else they make (a batch of ground, with multi-draw). Once they are done the planner and
