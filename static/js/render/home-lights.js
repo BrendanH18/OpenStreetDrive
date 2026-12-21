@@ -8,7 +8,7 @@
 // - Lit rooms spill a faint warm patch on the ground below their ground-floor windows. One strip
 //   per wall that faces a street, instanced, lies on the ground along it (High and Ultra; Low
 //   leaves the spill out). Each strip carries its wall's facade as the wall itself does
-//   (buildings.js facadeWalls: its corners, its door, its style and seed, its plane), and its shader
+//   (buildings.js facadeWalls: its run's corners and plane, its door, its style and seed), and its shader
 //   lays the windows and seeds the rooms with the facade shader's own GLSL (buildings.js
 //   FACADE_ROOMS), so a patch lies under each window the wall draws, from a lit room only, in its
 //   lamp's colour, and goes dark at the window's bedtime. Shop fronts spill more until the shop
@@ -27,7 +27,6 @@ import {
   facadeWindows,
   FACADE_ROOMS,
   groundWindowTable,
-  NOT_A_CORNER,
 } from "./buildings.js";
 import { LAYER, FOG_PATCHED } from "./scene.js";
 import { skipInMirror } from "./reflection.js";
@@ -95,10 +94,11 @@ function decalMaterial(name, vertexShader, fragmentShader) {
 // --- Porch lamps ---------------------------------------------------------------------------------
 
 // The quads one porch lamp lights, in sim coordinates: [corners, normal, albedo]. `door` and the
-// porch's `boxes` come from map/building-scenery.js houseExterior (via buildings.js); `wall`, for a door
-// the facade shader draws on its wall (buildings.js houseDoors: face), is the point of the wall's face
-// at the door's centre and the wall's outward normal.
-export function porchQuads({ x, y, z, door, wall, boxes }) {
+// porch's `boxes` come from map/building-scenery.js houseExterior (via buildings.js); `wall`, the face of
+// the wall behind the door (buildings.js houseDoors: the point of it at the door's centre and its outward
+// normal), `span`, how far that face runs on either side of the door's centre, `drawn`, whether the facade
+// shader draws the door in the wall, and `top`, the wall's height.
+export function porchQuads({ x, y, z, door, wall, span, drawn, top: wallTop, boxes }) {
   const quads = [];
   const nx = wall ? wall.nx : door.ux,
     ny = wall ? wall.ny : door.uy; // out of the house
@@ -120,23 +120,33 @@ export function porchQuads({ x, y, z, door, wall, boxes }) {
   if (deck) quads.push([top(deck, deck.z1), [0, 0, 1], ALBEDO.deck]);
   for (const step of boxes.filter((b) => b.part === "porch_step"))
     quads.push([top(step, step.z1), [0, 0, 1], ALBEDO.step]);
-  // the wall the door is in, from the deck to the porch roof, laid just before the door's face (a box
-  // door stands 6 cm proud of the wall; a drawn one is in it) so the door takes the light too
-  const wx = wall ? wall.x + nx * 0.005 : door.cx + nx * (door.hl + 0.005),
-    wy = wall ? wall.y + ny * 0.005 : door.cy + ny * (door.hl + 0.005);
+  // the wall the door is in, from the deck to the porch roof (no higher than the wall), laid just before
+  // its face and only as far as it runs (span), so no light hangs past the house's corner; a drawn door
+  // takes its light with the wall
   const z0 = deck ? deck.z1 : door.z0,
-    z1 = roof ? roof.z0 : door.z1 + 0.3,
-    half = 2.1;
-  quads.push([
-    [
-      [wx - tx * half, wy - ty * half, z0],
-      [wx + tx * half, wy + ty * half, z0],
-      [wx + tx * half, wy + ty * half, z1],
-      [wx - tx * half, wy - ty * half, z1],
-    ],
-    [nx, ny, 0],
-    ALBEDO.wall,
-  ]);
+    z1 = Math.min(roof ? roof.z0 : door.z1 + 0.3, Number.isFinite(wallTop) ? wallTop : Infinity);
+  const upright = (cx, cy, ux, uy, from, to, zTop, albedo) => {
+    if (!(to - from > 0.05 && zTop - z0 > 0.05)) return;
+    quads.push([
+      [
+        [cx + ux * from, cy + uy * from, z0],
+        [cx + ux * to, cy + uy * to, z0],
+        [cx + ux * to, cy + uy * to, zTop],
+        [cx + ux * from, cy + uy * from, zTop],
+      ],
+      [uy, -ux, 0],
+      albedo,
+    ]);
+  };
+  if (wall && span) upright(wall.x + nx * 0.005, wall.y + ny * 0.005, tx, ty, span[0], span[1], z1, ALBEDO.wall);
+  // a door the shader does not draw is a box (6 cm deep) standing on or before the wall: its own face
+  if (!drawn) {
+    const dx = -door.uy,
+      dy = door.ux;
+    const fx = door.cx + door.ux * (door.hl + 0.005),
+      fy = door.cy + door.uy * (door.hl + 0.005);
+    upright(fx, fy, dx, dy, -door.hw, door.hw, door.z1, ALBEDO.wall);
+  }
   if (roof) quads.push([top(roof, roof.z0), [0, 0, -1], ALBEDO.ceiling]);
   // the ground before the porch, the front walk and the lawn beside it, as far as the lamp reaches
   // (the deck hides the part under it)
@@ -248,11 +258,6 @@ function* porchSteps(porchLamps) {
 
 // --- Window spill --------------------------------------------------------------------------------
 
-// A strip's facade code: 1 where its wall starts at a corner of the outline, 2 where it ends at one
-// (aWall: the bays are laid from them), 4 on a block (a shop row, lit until the shop closes).
-export const SPILL_START_CORNER = 1,
-  SPILL_END_CORNER = 2,
-  SPILL_SHOP = 4;
 // Whether a style's ground storey has any window (a strip on a wall without one would light nothing).
 const groundLitStyles = new Map();
 function groundLit(kind, style) {
@@ -270,52 +275,70 @@ function groundLit(kind, style) {
 }
 
 // One strip per wall of a building that faces a street near it: [x0, y0, x1, y1] (sim, with the
-// outside on the right), the wall's plane (floor(2 n.p + 0.5): the room seed's third coordinate), its
-// aFacade, its code above and its aDoor, as buildings.js facadeWalls gives them (`doors`: the buildings'
-// userData.facadeDoors).
-export function spillWalls(shapes = [], map = null, doors = null) {
-  return atOnce(spillWallSteps(shapes, map, doors));
+// outside on the right), the wall's plane (its run's, as its aWall carries it: the room seed's third
+// coordinate), its aFacade (a block's FACADE_STYLES.house.length more: its row of the window table, and a
+// shop's), its distances along its run to the run's corners at its start and its end (aWall) and its
+// aDoor, as buildings.js facadeWalls gives them (`faces`: the buildings' userData.facadeWalls, the very
+// walls the facade was built from; without it they are worked out again, with no doors).
+export function spillWalls(shapes = [], map = null, faces = null) {
+  return atOnce(spillWallSteps(shapes, map, faces));
 }
 // The same in steps (slices.js), a step to every 16 buildings.
-function* spillWallSteps(shapes, map, doors) {
+function* spillWallSteps(shapes, map, faces) {
   const walls = [];
   let done = 0;
-  const near = typeof map?.roadDistance === "function" ? (x, y) => map.roadDistance(x, y).distance : () => 0;
+  const near = typeof map?.roadDistance === "function" ? (x, y) => map.roadDistance(x, y).distance : null;
   for (const shape of shapes) {
     const { pts, kind } = shape ?? {};
     if ((kind !== "house" && kind !== "block") || !Array.isArray(pts) || pts.length < 3) continue;
+    if (++done % 16 === 0) yield;
     const style = facadeStyle(kind, shape.i, shape.h);
     if (!groundLit(kind, style)) continue;
-    const facade = facadeCode(kind, style, shape.i);
+    // (a building the facade did not draw has none)
+    const own = faces ? faces.get(shape) : facadeWalls(shape);
+    if (!own) continue;
+    // (a building none of whose walls can come within reach of a street: one look from its middle)
+    if (near) {
+      let cx = 0,
+        cy = 0,
+        reach = 0;
+      for (const [x, y] of pts) {
+        cx += x / pts.length;
+        cy += y / pts.length;
+      }
+      for (const [x, y] of pts) reach = Math.max(reach, Math.hypot(x - cx, y - cy));
+      if (near(cx, cy) - reach > SPILL_NEAR_ROAD_M) continue;
+    }
+    const facade = facadeCode(kind, style, shape.i) + (kind === "block" ? FACADE_STYLES.house.length : 0);
     // (in the order buildings.js draws the walls, so the frame is the facade's own: the outside
     // of a counter-clockwise footprint, which buildingShapes ensures, is on the right)
-    for (const { p, q, l, s0, s1, door } of facadeWalls(shape, doors?.get(shape))) {
+    for (const { p, q, l, s0, s1, plane, door } of own) {
       if (!(l > 1.2) || !Number.isFinite(l)) continue;
-      // the outward normal (the facade's own, from the wall's winding: geo.js normalOf)
-      const nx = (q[1] - p[1]) / l,
-        ny = -(q[0] - p[0]) / l;
-      // only a wall that faces a street: a step out from it comes nearer the road
-      const mx = (p[0] + q[0]) / 2,
-        my = (p[1] + q[1]) / 2;
-      const d0 = near(mx, my);
-      if (d0 > SPILL_NEAR_ROAD_M) continue;
-      const toward = Math.min(SPILL_FACING_M / 3, d0 / 2);
-      if (map && !(near(mx + nx * SPILL_FACING_M, my + ny * SPILL_FACING_M) < d0 - toward)) continue;
-      const plane = Math.floor((p[0] * nx + p[1] * ny) * 2 + 0.5);
-      const code =
-        (s0 === 0 ? SPILL_START_CORNER : 0) + (s1 === 0 ? SPILL_END_CORNER : 0) + (kind === "block" ? SPILL_SHOP : 0);
-      walls.push([p[0], p[1], q[0], q[1], plane, facade, code, door]);
+      if (near) {
+        // the outward normal (the facade's own, from the wall's winding: geo.js normalOf)
+        const nx = (q[1] - p[1]) / l,
+          ny = -(q[0] - p[0]) / l;
+        // only a wall that faces a street: a step out from it comes nearer the road
+        const mx = (p[0] + q[0]) / 2,
+          my = (p[1] + q[1]) / 2;
+        const d0 = near(mx, my);
+        if (d0 > SPILL_NEAR_ROAD_M) continue;
+        const toward = Math.min(SPILL_FACING_M / 3, d0 / 2);
+        if (!(near(mx + nx * SPILL_FACING_M, my + ny * SPILL_FACING_M) < d0 - toward)) continue;
+      }
+      walls.push([p[0], p[1], q[0], q[1], plane, facade, s0, s1, door]);
     }
-    if (++done % 16 === 0) yield;
   }
   return walls;
 }
 
 const SPILL_VERTEX = `
 attribute vec4 aWall; // start x, z and the wall's run x, z (Three axes)
-attribute vec4 aSpill; // the wall's plane, its aFacade, its code (spillWallSteps) and its aDoor
+attribute vec4 aSpill; // the wall's plane, its aFacade (a block's in its row), its run distances (aWall)
+attribute float aDoor; // its aDoor
 varying vec3 vWall; // along the wall from its start (m), out from it (m), and its planar u (m)
 varying vec4 vSpill;
+varying float vDoor;
 varying float vLength;
 #include <fog_pars_vertex>
 void main() {
@@ -326,9 +349,10 @@ void main() {
 	vec2 xz = aWall.xy + run * position.x + away * ( position.y * ${SPILL.depth.toFixed(2)} );
 	vec4 world = modelMatrix * vec4( xz.x, ${DECAL_Y}, xz.y, 1.0 );
 	// (the planar u: the position along the wall's tangent, in sim axes, as geo.js planarUV lays the
-	// facade of a wall that has no corner)
+	// facade of a wall laid in world space)
 	vWall = vec3( position.x * len, position.y * ${SPILL.depth.toFixed(2)}, dot( world.xz, along ) );
 	vSpill = aSpill;
+	vDoor = aDoor;
 	vLength = len;
 	vec4 mvPosition = viewMatrix * world;
 	gl_Position = projectionMatrix * mvPosition;
@@ -339,6 +363,7 @@ const SPILL_FRAGMENT = `
 uniform float uNight, uLate, uClosed, uTime;
 varying vec3 vWall;
 varying vec4 vSpill;
+varying float vDoor;
 varying float vLength;
 ${FOG_PARS}
 ${FACADE_ROOMS}
@@ -346,18 +371,17 @@ ${groundWindowTable("SPILL_WINDOWS")}
 void main() {
 	if ( uNight <= 0.0 ) discard;
 	float along = vWall.x, away = vWall.y;
-	// (whole numbers again: an interpolated varying can arrive a hair off, and the bits would flicker)
-	float plane = floor( vSpill.x + 0.5 ), code = floor( vSpill.z + 0.5 );
-	float shop = step( ${SPILL_SHOP - 0.5}, code );
-	// the wall's distances to its corners, as its aWall carries them
-	float fromStart = along + ( mod( code, 2.0 ) > 0.5 ? 0.0 : ${NOT_A_CORNER.toFixed(1)} );
-	float toEnd = vLength - along + ( mod( floor( code / 2.0 ), 2.0 ) > 0.5 ? 0.0 : ${NOT_A_CORNER.toFixed(1)} );
+	// (a whole number again: an interpolated varying can arrive a hair off)
+	float plane = floor( vSpill.x + 0.5 ), row = floor( vSpill.y );
+	float shop = step( ${(FACADE_STYLES.house.length - 0.5).toFixed(1)}, row );
+	// the wall's distances along its run to the run's corners, as its aWall carries them
+	float fromStart = vSpill.z + along, toEnd = vSpill.w + vLength - along;
 	// the window above this patch, where the facade shader lays it, unless a corner or a door leaves it out
 	float wallU = facadeWallU( fromStart, toEnd, facadeBayFirst( facadeWear( fract( vSpill.y ) ) ), vWall.z );
 	float tileX = fract( wallU / ${FACADE_TILE.toFixed(1)} ) * ${FACADE_TILE.toFixed(1)};
 	float bay = clamp( floor( tileX / ${BAY.toFixed(1)} ), 0.0, 3.0 );
-	vec4 win = SPILL_WINDOWS[ int( ( floor( vSpill.y ) + shop * ${FACADE_STYLES.house.length.toFixed(1)} ) * 4.0 + bay ) ];
-	if ( win.z <= win.x || facadeCut( win, tileX, fromStart, toEnd, facadeDoor( vSpill.w ), true ) > 0.5 ) discard;
+	vec4 win = SPILL_WINDOWS[ int( row * 4.0 + bay ) ];
+	if ( win.z <= win.x || facadeCut( win, tileX, fromStart, toEnd, facadeDoor( vDoor ), true ) > 0.5 ) discard;
 	// the room behind it, as the facade shader seeds and lights it
 	vec4 room = facadeRoomLight( facadeRoom( vec2( floor( wallU / ${BAY.toFixed(1)} ), 0.0 ), plane ), shop, uNight, uLate, uClosed, uTime );
 	if ( room.a <= 0.0 ) discard;
@@ -380,15 +404,17 @@ export function buildWindowSpill(walls = []) {
   quad.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
   quad.setIndex([0, 2, 1, 0, 3, 2]);
   const wall = new Float32Array(walls.length * 4),
-    spill = new Float32Array(walls.length * 4);
+    spill = new Float32Array(walls.length * 4),
+    door = new Float32Array(walls.length);
   let x0 = Infinity,
     z0 = Infinity,
     x1 = -Infinity,
     z1 = -Infinity;
-  walls.forEach(([ax, ay, bx, by, plane, facade, code, door], i) => {
+  walls.forEach(([ax, ay, bx, by, plane, facade, s0, s1, aDoor], i) => {
     // sim (x, y) to Three (x, -z); the run's outward side stays on the right in both
     wall.set([ax, -ay, bx - ax, -(by - ay)], i * 4);
-    spill.set([plane, facade, code, door], i * 4);
+    spill.set([plane, facade, s0, s1], i * 4);
+    door[i] = aDoor;
     x0 = Math.min(x0, ax, bx);
     x1 = Math.max(x1, ax, bx);
     z0 = Math.min(z0, -ay, -by);
@@ -396,12 +422,13 @@ export function buildWindowSpill(walls = []) {
   });
   quad.setAttribute("aWall", new THREE.InstancedBufferAttribute(wall, 4));
   quad.setAttribute("aSpill", new THREE.InstancedBufferAttribute(spill, 4));
+  quad.setAttribute("aDoor", new THREE.InstancedBufferAttribute(door, 1));
   // (the strips are placed by their attributes: bound them by hand)
   const pad = SPILL.depth + 1;
   quad.boundingBox = new THREE.Box3(new THREE.Vector3(x0 - pad, 0, z0 - pad), new THREE.Vector3(x1 + pad, 1, z1 + pad));
   quad.boundingSphere = quad.boundingBox.getBoundingSphere(new THREE.Sphere());
   const material = decalMaterial("Window spill", SPILL_VERTEX, SPILL_FRAGMENT);
-  material.customProgramCacheKey = () => "window-spill-v2";
+  material.customProgramCacheKey = () => "window-spill-v3";
   const mesh = new THREE.Mesh(quad, material);
   mesh.name = "Window spill";
   mesh.userData.walls = walls.length;
@@ -418,8 +445,10 @@ export function* homeLightSteps(buildings, map = null) {
   const group = new THREE.Group();
   group.name = "Home lights";
   const porch = yield* porchSteps(buildings?.userData?.porchLamps ?? []);
-  const { shapes = [], facadeDoors = null } = buildings?.userData ?? {};
-  const spill = buildWindowSpill(yield* spillWallSteps(shapes, map, facadeDoors));
+  const { shapes = [], facadeWalls: faces = null } = buildings?.userData ?? {};
+  const spill = buildWindowSpill(yield* spillWallSteps(shapes, map, faces));
+  // (the buildings' walls were kept only to lay the spill by: let them go)
+  if (buildings?.userData) buildings.userData.facadeWalls = null;
   if (spill) drawnAboveLow(spill);
   for (const mesh of [porch, spill]) {
     if (!mesh) continue;

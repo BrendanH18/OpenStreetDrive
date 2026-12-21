@@ -11,6 +11,29 @@ export function setMaxAnisotropy(n) {
   maxAnisotropy = Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1;
 }
 
+// High and Ultra trace the relief of the facades near the camera (buildings.js wallMaterial:
+// FACADE_TRACE); Low draws them as their textures paint them, with a smaller program. The scene sets
+// it from the preset before it precompiles (scene.js setQuality), as it does the lawn's detail.
+let facadeRelief = true;
+const reliefMaterials = new Set();
+const markRelief = (material) => {
+  if (facadeRelief) material.defines = { ...material.defines, FACADE_TRACE: "" };
+  else if (material.defines) delete material.defines.FACADE_TRACE;
+  material.needsUpdate = true;
+};
+export function setFacadeRelief(quality) {
+  const next = quality !== "low";
+  if (next === facadeRelief) return;
+  facadeRelief = next;
+  for (const m of reliefMaterials) markRelief(m);
+}
+export function facadeReliefMaterial(material) {
+  reliefMaterials.add(material);
+  material.addEventListener("dispose", () => reliefMaterials.delete(material));
+  markRelief(material);
+  return material;
+}
+
 function hash(x, y, seed) {
   let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(seed + 1, 1442695041);
   h = Math.imul(h ^ (h >>> 13), 1274126177);

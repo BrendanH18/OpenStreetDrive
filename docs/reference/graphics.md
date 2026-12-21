@@ -121,20 +121,26 @@ take the nearest of those lamps only:
 fading in and out of that set as the camera moves. On an upright face a lamp reaches half as far
 again as on the ground, but it lights nothing above its head, so the house fronts across the street
 read and their upper storeys stay darker. Tree trunks take these lamps in place of the real point
-lights. By day the lamp count is zero and the shader skips the loop.
+lights. The driven car's own beams light all of them through its two real spot lights only: their
+shader skips that car's slot of the analytic beams (`EGO_SPOTLIGHTS`), which would light them a second
+time. By day the lamp count is zero and the shader skips the loop.
 
 About two porch lamps in three are on at night. Each lights its deck, steps, door wall, porch
-ceiling and the front walk with a warm pool. A lit ground-floor room spills a faint patch of its own
+ceiling and the front walk with a warm pool. It lights the door wall only where the wall is, within
+2.1 m of the door and no higher than the wall; a door that stands as a box in front of the wall it lights
+on the box's own face (`scripts/test_k2_render-world_doors.mjs` checks every lit porch of the 12 maps). A lit ground-floor room spills a faint patch of its own
 lamp's colour on the ground below its window, on the walls that face a street, and a shop front
 spills more until it closes. Both are additive decals in two draws
 ([`home-lights.js`](../../static/js/render/home-lights.js)), hidden by day and kept out of the
 wet-road mirror. Low keeps the porch lamps and leaves out the window spill. Each strip of the spill
-carries its wall's facade as the wall itself does (its corners, its door, its style and seed:
-`facadeWalls` in `buildings.js`), and its shader lays the windows and lights their rooms with the facade
-shader's own GLSL (`FACADE_ROOMS`). So a patch lies under each window the wall draws, laid from the
-house's corners, a dark window spills nothing and a window that goes dark at bedtime takes its patch
-with it. `scripts/test_home_lights.mjs` checks that every strip carries its wall's values and lights
-that wall's windows, on walls laid from their corners and under gables.
+carries its wall's facade as the wall itself does (its run's corners and plane, its door, its style and
+seed: `facadeWalls` in `buildings.js`, the very walls the buildings were drawn from), and its shader lays
+the windows and lights their rooms with the facade shader's own GLSL (`FACADE_ROOMS`). So a patch lies
+under each window the wall draws, laid from the house's corners, a dark window spills nothing and a
+window that goes dark at bedtime takes its patch with it. `scripts/test_home_lights.mjs` checks that
+every strip carries its wall's values and lights that wall's windows, on walls laid from their corners,
+runs and under gables, and runs the spill's and the facade's own layout statements at points along every
+strip, which must agree.
 
 Under the low cloud of rain, fog and snow the night sky and the cloud deck reflect the city's warm
 glow back down, so roofs and trees stand dark against them, and the skylight is a little warmer and
@@ -362,15 +368,23 @@ floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-sh
 and the facade's own normal map sets glass back in its opening behind raised trim and sills.
 
 Within about 15 to 35 m of the camera (while a pixel covers less than 3.5 to 7.5 cm of wall), the facade
-shader also traces the relief the texture only paints, with no extra geometry: the glass stands back
+shader on High and Ultra also traces the relief the texture only paints, with no extra geometry (Low
+draws the facade as its textures paint it, with a smaller program: `FACADE_TRACE`, set from the preset
+before the start compiles the shaders): the glass stands back
 11 to 20 cm in its opening, so the jambs, head and stool show their sides as you pass; the sill (and a
 wood house's head board, a brick wall's lintel) stands out of the wall; and a wood house has a corner
 board at each corner of its outline. In sunshine each of them casts its shadow, sunlight reaches into an
 opening only past its head, and on lap siding and shakes the butt of every course shades the course
-below it, at any distance. A house wall lays its window bays from the corners of its outline: between
+below it, at any distance. The traced detail fades out as a pixel grows, and the parts finer than a
+pixel (a door's grooves, glazing bars and knob, the shadow line round its casing) go first; further off
+the door and the corner boards are drawn as their share of each pixel, so they do not shimmer as the
+camera moves. A house wall lays its window bays from the corners of its outline: between
 two corners as many whole 3 m bays as fit are centred on the wall, so no corner cuts a window in two, and
-a gable end above a wall lays its bays as that wall does. (A jog or a bay narrower than 2 m is no corner,
-and a block's walls run the tile on in world space.) Every building
+a gable end above a wall lays its bays as that wall does. Where the outline runs straight on (it turns
+by less than 3 degrees, as where a neighbour's footprint added a point), the walls either side are one
+run: its bays are laid from the run's corners and its rooms seeded by the run's plane, so no window is
+cut or changes its room at the point. (A jog or a bay narrower than 2 m is no corner, a run with no
+corner lays the tile on from its start, and a block's walls run the tile on in world space.) Every building
 stands on a concrete foundation band at grade. Each house takes one of four trim colours from its city
 (`trims` in `city-identity.js`, stylised cues rather than surveyed colours) for its casings, sills,
 head boards, corner boards, soffit and fascia, and its own wear: more dirt under the sills and splash-back

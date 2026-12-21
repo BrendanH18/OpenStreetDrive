@@ -100,7 +100,10 @@ The [house detail](validation/house-detail-2026-12-21/README.md) draws window re
 corner boards and front doors in the facade shader, so they add no draws. The distances to the wall's
 corners on each facade vertex, a house wall's door, and the gutters, downspouts, rake boards and ridge caps
 took Ottawa's batched building buffers from 111.9 MiB to 113.3 MiB (+1.2%); a door drawn on its wall drops
-its box. Low leaves the gutters, downspouts, rake boards and ridge caps out of the far chunks.
+its box. Low leaves the gutters, downspouts, rake boards and ridge caps out of the far chunks, and compiles
+the facade without its traced relief (`FACADE_TRACE`, set from the preset before the start compiles). The
+plane of each house wall's run (a third number in `aWall`, so a window across a point where the outline
+runs straight on keeps one room) takes Ottawa to 113.95 MiB (+1.8% over main).
 
 ## Parked wheels and sky refreshes
 
@@ -635,7 +638,10 @@ and the pictures.
 
 The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
 checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
-carries its wall's facade (corners, door, style: 32 bytes a wall) and lights the windows that wall draws.
+carries its wall's facade (its run's corners and plane, door, style: 36 bytes a wall) and lights the windows
+that wall draws. The spill takes the walls the buildings were drawn from (`userData.facadeWalls`, let go once
+it is laid) rather than working them out again, and one road lookup from each building's middle skips the
+buildings out of reach of a street.
 
 ## Back yards after the first frame (2026-12-21)
 

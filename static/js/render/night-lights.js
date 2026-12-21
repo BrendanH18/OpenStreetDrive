@@ -253,7 +253,9 @@ export function withoutPointLights(chunk) {
 export function facadeLit(material) {
   if (material.userData.facadeLit) return material;
   material.userData.facadeLit = true;
-  material.defines = { ...material.defines, NIGHT_FACADE: "" };
+  // (the driven car's own beams light it through its two real spot lights, which withoutPointLights
+  // leaves on: EGO_SPOTLIGHTS skips that car's analytic beam, which would light it a second time)
+  material.defines = { ...material.defines, NIGHT_FACADE: "", EGO_SPOTLIGHTS: "" };
   const prev = material.onBeforeCompile;
   // (Three's own key is the hook's source, which would then be this one's for every material: key
   // such a material by its old hook. A material's own key stays, since the define above already

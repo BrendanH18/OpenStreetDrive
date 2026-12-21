@@ -1,8 +1,8 @@
 // The windows of a wall's ground storey as the facade shader lays them (render/buildings.js
-// FACADE_ROOMS: facadeWallU, facadeCut), worked out here from what the wall carries: its corner
-// distances (aWall), its door (aDoor), its style and seed (aFacade) and the planar u at its start. For
-// the door check (test_k2_render-world_doors.mjs) and the window spill's (test_home_lights.mjs). Import
-// it after k2_render_world_env.mjs.
+// FACADE_ROOMS: facadeWallU, facadeCut), worked out here from what the wall carries: its distances along
+// its run to the run's corners and its run's plane (aWall), its door (aDoor), its style and seed (aFacade)
+// and the planar u at its start. For the door and straight-split checks (test_k2_render-world_doors.mjs)
+// and the window spill's (test_home_lights.mjs). Import it after k2_render_world_env.mjs.
 const B = await import("../static/js/render/buildings.js");
 const { FACADE_STYLES, FACADE_TILE, facadeLayout } = await import("../static/js/render/textures.js");
 
@@ -20,8 +20,9 @@ export function decodeDoor(raw) {
 }
 
 // The walls of a group's facades of `kind` ("house" or "block"), by their ground corners (keyOf(p) >
-// keyOf(q), in the order the wall runs): { p, q, l, n, s0, s1, door, facade, u, kind }, read from the
-// vertices at the foot of each wall (n: its outward normal, as the shader has it).
+// keyOf(q), in the order the wall runs): { p, q, l, h, n, s0, s1, plane, door, facade, u, kind }, read
+// from the vertices at the foot of each wall (h: its height; n: its outward normal, as the shader has it;
+// plane: a house wall's run's, as its aWall carries it, null on a block, whose shader works it out).
 export function facadeWallsOf(group, kind = "house") {
   const walls = new Map();
   for (const mesh of group.children) {
@@ -35,8 +36,10 @@ export function facadeWallsOf(group, kind = "house") {
       normal = g.getAttribute("normal");
     const index = g.index ? g.index.array : Array.from({ length: pos.count }, (_, k) => k);
     for (let t = 0; t < index.length; t += 3) {
-      const ground = [index[t], index[t + 1], index[t + 2]].filter((k) => pos.getY(k) === 0);
+      const tri = [index[t], index[t + 1], index[t + 2]];
+      const ground = tri.filter((k) => pos.getY(k) === 0);
       if (ground.length !== 2) continue;
+      const h = pos.getY(tri.find((k) => pos.getY(k) !== 0));
       // (a house wall runs the way aWall's distance from its start grows; a block's the way its u does)
       const [a, c] = ground.sort((m, n) => (kind === "house" ? wall.getX(m) - wall.getX(n) : uv.getX(m) - uv.getX(n)));
       // (Three's x, y, z are the map's x, z, -y)
@@ -49,9 +52,16 @@ export function facadeWallsOf(group, kind = "house") {
         p,
         q,
         l,
+        h,
         n: [normal.getX(a), -normal.getZ(a)],
         s0: wall.getX(a),
         s1: wall.getY(c),
+        // (aWall and the planar u at both ends as stored, for a check that interpolates them as the GPU does)
+        ends: [a, c].map((k) => ({
+          wall: [0, 1, 2].slice(0, wall.itemSize).map((j) => wall.getComponent(k, j)),
+          u: uv.getX(k),
+        })),
+        plane: wall.itemSize > 2 ? wall.getZ(a) : null,
         door: door ? door.getX(a) : B.DOOR_NONE,
         facade: facade.getX(a),
         u: uv.getX(a) * FACADE_TILE,
@@ -73,9 +83,10 @@ export function tileStart({ l, s0, s1, facade, u }) {
   const wear = Math.min(1, Math.max(0, fract(seed * 4) * 2 - 0.5));
   const bayFirst = (Math.floor(wear * 64) % 4) * B.BAY;
   const half = B.NOT_A_CORNER / 2;
-  if (s0 < half && s1 < half) return -B.bayMargin(s0 + l + s1) + bayFirst;
-  if (s0 < half) return bayFirst;
+  if (s0 < half && s1 < half) return s0 - B.bayMargin(s0 + l + s1) + bayFirst;
+  if (s0 < half) return s0 + bayFirst;
   if (s1 < half) return bayFirst - l - s1;
+  if (B.WORLD_LAID && s0 < B.WORLD_LAID / 2) return s0 - B.NOT_A_CORNER;
   return u;
 }
 // The ground storey's windows of wall `w` (its glass, from and to metres along it from its start, and

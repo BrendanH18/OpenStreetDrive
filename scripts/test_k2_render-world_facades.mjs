@@ -232,6 +232,52 @@ for (let span = 0.6; span < 25; span += 0.137) {
   ];
   assert.equal(B.gableWall(B.wallEdges(ell), r, 1), null);
   assert.equal(B.gableOrigin(null, 3), 0);
+  // a point where the outline runs straight on (a neighbour's footprint added it) splits the end wall:
+  // its two walls are one run, laid from the run's corners and seeded by one plane, and the gable over
+  // them lays its bays as over the whole run
+  const split = [
+    [0, 0],
+    [10, 0],
+    [10, 2.6],
+    [10.03, 7],
+    [0, 7],
+  ];
+  const parts = B.wallEdges(split);
+  assert.ok(parts[1].run === parts[2].run && parts[1].plane === parts[2].plane, "the split wall is one run");
+  assert.ok(parts[1].s0 === 0 && Math.abs(parts[2].s0 - parts[1].l) < 1e-9 && parts[2].s1 === 0);
+  assert.ok(Math.abs(parts[1].s1 - parts[2].l) < 1e-9, "each piece counts to the run's far corner");
+  const under = B.gableWall(parts, r, 1);
+  assert.ok(under && under.s0 === 0 && under.s1 === 0 && Math.abs(under.l - parts[1].l - parts[2].l) < 1e-9);
+  assert.equal(B.gableWall(parts, r, 1).plane, parts[1].plane);
+  // (a run's bays run on across its points: each piece's bay boundaries continue the one before's)
+  // (straight on at B, C and F; corners at A, D, H and I; bends of about 4 degrees at E and G, so the
+  // run E-F-G has no corner and lays its tile on from its start)
+  const outline = [
+    [0, 0],
+    [6, 0],
+    [12, 0.2],
+    [20, 0.3],
+    [21, 4],
+    [21.8, 8],
+    [22.5, 12],
+    [23.5, 16],
+    [0, 16],
+  ];
+  const runs = B.wallEdges(outline);
+  let joins = 0;
+  runs.forEach((e, k) => {
+    const next = runs[(k + 1) % runs.length];
+    if (next.run !== e.run) return;
+    joins++;
+    const gap = (((B.bayOrigin(e) - e.l - B.bayOrigin(next)) % B.BAY) + B.BAY) % B.BAY;
+    assert.ok(Math.min(gap, B.BAY - gap) < 1e-9, `bays run on across point ${k + 1}`);
+  });
+  assert.equal(joins, 3, "the outline's straight points");
+  assert.ok(runs[0].s0 === 0 && runs[2].s1 === 0 && Math.abs(runs[2].s0 - runs[0].l - runs[1].l) < 1e-9);
+  assert.ok(
+    [runs[4], runs[5]].every((e) => e.s0 > B.NOT_A_CORNER - 1 && e.s1 > B.NOT_A_CORNER - 1),
+    "a run between two bends has no corner",
+  );
 }
 
 // --- the review view: Rue de la Tourelle, Québec City ---

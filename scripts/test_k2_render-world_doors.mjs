@@ -2,13 +2,19 @@
 // shader lays it, comes near a front door, its casing or its porch lamp, or a paired entrance
 // (frontage.js); every door that lost its box is drawn by the shader where the box stood; and a
 // door's paint and kind, and its aDoor, read the same in the shader's float32 as in JavaScript.
+// Where a house's outline runs straight on (it turns by less than 3 degrees, as where a neighbour's
+// footprint added a point), no window is cut: each window across the point runs on, glass and room, on
+// the wall past it. A lit porch lamp (home-lights.js porchQuads) lights no wall past its end or off its
+// face, and its door's box only on the box's face; its deck, steps and walk keep their light.
 // The windows are worked out from the house walls' own vertices (aWall, aDoor, aFacade) as the shader
-// lays them (facade_layout.mjs); the doors, lamps and entrances from the boxes and the entrances themselves.
+// lays them (facade_layout.mjs); the doors, lamps and entrances from the boxes and the entrances
+// themselves; the straight points and the walls behind a porch from the outlines and the drawn walls.
 import assert from "node:assert/strict";
 import { loadMap, patched } from "./k2_render_world_env.mjs";
 import { names } from "./drive_lab_maps.mjs";
 
 const B = await import("../static/js/render/buildings.js");
+const { porchQuads } = await import("../static/js/render/home-lights.js");
 const { FACADE_STYLES, casingWidth, headBoard } = await import("../static/js/render/textures.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { decodeDoor, f, facadeWallsOf, groundWindows, keyOf } = await import("./facade_layout.mjs");
@@ -91,7 +97,18 @@ const total = {
   without: 0,
   pairOverlaps: 0,
   pairWithout: 0,
+  splits: 0,
+  across: 0,
+  cut: 0,
+  otherRoom: 0,
+  porches: 0,
+  uprights: 0,
+  offWall: 0,
+  boxFaces: 0,
+  floorsUnlit: 0,
 };
+const STRAIGHT = Math.cos((3 * Math.PI) / 180);
+const cutAt = {};
 for (const id of Object.keys(names)) {
   const style = CITY_STYLES[id];
   const group = B.buildBuildings(loadMap(names[id]), {
@@ -105,6 +122,7 @@ for (const id of Object.keys(names)) {
     s.pts.map((p, k) => walls.get(`${keyOf(...p)}>${keyOf(...s.pts[(k + 1) % s.pts.length])}`)).filter(Boolean);
   let overlaps = 0;
   const drawnAt = new Set();
+  const drawnBoxes = new Set();
   for (const w of walls.values()) if (decode(w.door).kind === 0) drawnAt.add(w);
   for (const s of group.userData.shapes) {
     if (s.kind !== "house" || !s.pitched) continue;
@@ -144,8 +162,10 @@ for (const id of Object.keys(names)) {
           total.without += touches(groundWindows(w, false), w.l, zone);
         }
       }
-      if (drawn) total.drawn++;
-      else total.boxes++;
+      if (drawn) {
+        total.drawn++;
+        drawnBoxes.add(box);
+      } else total.boxes++;
     }
   }
   // a paired entrance: its frame and lintel, 1.32 m each side of its centre, on its wall and any wall
@@ -175,11 +195,125 @@ for (const id of Object.keys(names)) {
   // (a door the shader draws has a door box behind it)
   assert.equal(drawnAt.size, 0, `${id}: a drawn door with no door box`);
   total.overlaps += overlaps;
+
+  // --- a point where a house's outline runs straight on cuts no window ---
+  cutAt[id] = 0;
+  for (const s of group.userData.shapes) {
+    if (s.kind !== "house") continue;
+    const n = s.pts.length;
+    for (let k = 0; k < n; k++) {
+      const a = s.pts[(k + n - 1) % n],
+        p = s.pts[k],
+        c = s.pts[(k + 1) % n];
+      const ux = p[0] - a[0],
+        uy = p[1] - a[1],
+        vx = c[0] - p[0],
+        vy = c[1] - p[1];
+      const lu = Math.hypot(ux, uy),
+        lv = Math.hypot(vx, vy);
+      if (!(lu > 0 && lv > 0) || (ux * vx + uy * vy) / (lu * lv) <= STRAIGHT) continue;
+      const before = walls.get(`${keyOf(...a)}>${keyOf(...p)}`),
+        after = walls.get(`${keyOf(...p)}>${keyOf(...c)}`);
+      if (!before || !after) continue;
+      total.splits++;
+      // each window across the point, on either wall, runs on on the other: the same glass (3 mm) and
+      // the same room (its cell along the tile, and the plane that seeds it)
+      const l = before.l;
+      const pairs = [
+        [groundWindows(before), groundWindows(after), l, -l],
+        [groundWindows(after), groundWindows(before), 0, l],
+      ];
+      for (const [from, to, at, shift] of pairs)
+        for (const [x0, x1, cell] of from) {
+          if (!(x0 < at - 1e-3 && x1 > at + 1e-3)) continue;
+          total.across++;
+          const on = to.find(([y0, y1]) => Math.abs(y0 - x0 - shift) < 3e-3 && Math.abs(y1 - x1 - shift) < 3e-3);
+          if (!on) {
+            total.cut++;
+            cutAt[id]++;
+          } else if (on[2] !== cell || before.plane !== after.plane) total.otherRoom++;
+        }
+    }
+  }
+
+  // --- a porch lamp lights the wall round its door only where it is, and its door's box on its face ---
+  const ownerOf = new Map();
+  for (const s of group.userData.shapes) for (const b of s.boxes ?? []) ownerOf.set(b, s);
+  for (const lamp of group.userData.porchLamps ?? []) {
+    total.porches++;
+    const s = ownerOf.get(lamp.door);
+    const mine = (s ? wallsOf(s) : []).map((w) => {
+      const tx = (w.q[0] - w.p[0]) / w.l,
+        ty = (w.q[1] - w.p[1]) / w.l;
+      return { ...w, tx, ty, nx: ty, ny: -tx };
+    });
+    const quads = porchQuads(lamp);
+    const floors = lamp.boxes.filter((b) => b.part === "porch" || b.part === "porch_step").length;
+    if (quads.filter(([, n]) => n[2] === 1).length !== floors + 1) total.floorsUnlit++;
+    const box = lamp.door;
+    // (a box the shader draws in the wall instead is no face to light)
+    const boxShown = !drawnBoxes.has(box);
+    for (const [corners, n] of quads) {
+      if (n[2] !== 0) continue;
+      total.uprights++;
+      const onBox =
+        boxShown &&
+        corners.every(([x, y, z]) => {
+          const dx = x - box.cx,
+            dy = y - box.cy;
+          const out = dx * box.ux + dy * box.uy - box.hl,
+            side = -dx * box.uy + dy * box.ux;
+          return (
+            out > -2e-3 && out < 0.012 && Math.abs(side) <= box.hw + 1e-3 && z >= box.z0 - 1e-3 && z <= box.z1 + 1e-3
+          );
+        });
+      if (onBox) {
+        total.boxFaces++;
+        continue;
+      }
+      // every point of its foot lies on the face of a wall of the house facing its way (within 3 cm, with
+      // the 5 mm it stands before it), along that wall, and its top no higher than the wall
+      const [c0, c1, c2] = corners;
+      const top = Math.max(c2[2], corners[3][2]);
+      const len = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]);
+      const m = Math.max(2, Math.ceil(len / 0.05));
+      let off = false;
+      for (let j = 0; j <= m && !off; j++) {
+        const f = (1e-3 + ((len - 2e-3) * j) / m) / len;
+        const x = c0[0] + (c1[0] - c0[0]) * f,
+          y = c0[1] + (c1[1] - c0[1]) * f;
+        off = !mine.some((w) => {
+          if (w.nx * n[0] + w.ny * n[1] < 0.99) return false;
+          const along = (x - w.p[0]) * w.tx + (y - w.p[1]) * w.ty,
+            out = (x - w.p[0]) * w.nx + (y - w.p[1]) * w.ny;
+          return along > -1e-3 && along < w.l + 1e-3 && out > -0.035 && out < 0.04 && top <= w.h + 1e-3;
+        });
+      }
+      if (off) total.offWall++;
+    }
+  }
 }
 console.log(
   `${total.doors} house doors (${total.drawn} drawn on their wall, ${total.boxes} boxes, ${total.noWall} with no wall), ${total.entrances} paired entrances; ` +
     `windows over a door, its casing or its lamp: ${total.overlaps} (${total.without} without the rule), over a paired entrance: ${total.pairOverlaps} (${total.pairWithout})`,
 );
+console.log(
+  `${total.splits} points where a house's outline runs straight on, ${total.across} window pieces across them (each wall's): ` +
+    `${total.cut} cut (${Object.entries(cutAt)
+      .filter(([, v]) => v)
+      .map(([k, v]) => `${k} ${v}`)
+      .join(", ")}), ${total.otherRoom} with another room past the point`,
+);
+console.log(
+  `${total.porches} lit porches, ${total.uprights} upright lit quads (${total.boxFaces} on a door's box): ` +
+    `${total.offWall} past or off their wall; ${total.floorsUnlit} porches with a floor unlit`,
+);
 assert.ok(total.drawn > 5000 && total.entrances > 50, "the maps have doors and entrances to check");
 assert.equal(total.overlaps, 0, "no window comes near a door, its casing or its lamp");
 assert.equal(total.pairOverlaps, 0, "no window comes near a paired entrance");
+assert.ok(total.splits > 1000 && total.across > 1000, "the maps have straight points with windows across them");
+assert.equal(total.cut, 0, "no window is cut where an outline runs straight on");
+assert.equal(total.otherRoom, 0, "a window across a straight point has one room");
+assert.ok(total.porches > 1000 && total.boxFaces > 50, "the maps have lit porches, with doors' boxes");
+assert.equal(total.offWall, 0, "no porch light lies past its wall or off it");
+assert.equal(total.floorsUnlit, 0, "every porch's deck, steps and walk are lit");
