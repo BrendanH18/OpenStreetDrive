@@ -51,6 +51,11 @@ export function cloneState(value, shared = new Set(), seen = new Map()) {
   return copy;
 }
 
+// How long after the driver starts on a decision a checkpoint is taken at the soonest (three steps: another frame,
+// at 60 frames a second and at 30). They are the two longest jobs there are, both due every half second or so, and
+// a frame with both was late. Decisions are at least 0.25 s apart, so a checkpoint never waits for long.
+const AFTER_DECISION_S = 3 / 60;
+
 export class DriveRecorder {
   constructor({ seconds = 120, interval = 0.5 } = {}) {
     this.capacity = Math.ceil(seconds / interval) + 1;
@@ -118,8 +123,9 @@ export class DriveRecorder {
     return shared;
   }
   record(context, force = false) {
-    const t = context.world.t;
-    if (!force && t - this.at < this.interval - 1e-9) return;
+    const t = context.world.t,
+      thinking = t - context.autopilot.lastStart / 1000;
+    if (!force && (t - this.at < this.interval - 1e-9 || (thinking >= 0 && thinking < AFTER_DECISION_S - 1e-9))) return;
     const shared = this.sharedFor(context);
     // Pending API operations must never be resurrected by a checkpoint.
     // (and the clone's pilot, a shallow shell to leave them out, points at the clone's world)
