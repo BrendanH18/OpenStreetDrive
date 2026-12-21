@@ -544,12 +544,33 @@ REPLAY_PERSON = """async () => {
   const { sceneryFor } = await import('/js/map/scenery.js');
   const person = world.crowd.list.find(p => p.id === 'ped_7');
   const sign = sceneryFor(world.map).crosswalkSigns.find(s => s.id === 'crosswalk_post:x8523090445:e149');
-  const trim = document.querySelector('.cockpit > path');
+  const trim = document.querySelector('.cockpit-frame');
   if (view.mode === "hood" && innerWidth === 390) {
     // The 113° vertical lens used to show the asphalt again through the nose
     // below the hood. Probe both ends of that band in the cockpit's viewBox.
     if (![240, 800, 1360].every(x => trim.isPointInFill(new DOMPoint(x, 740))) ||
         trim.isPointInFill(new DOMPoint(800, 580))) throw Error('Portrait dashboard misses the hood');
+  }
+  if (view.mode === "hood") {
+    // The cowl and frit drawn above the dashboard cover only the driven car's own hood: a ray
+    // through the top of them meets the car's body first.
+    const cowl = [...document.querySelectorAll('.cockpit-cowl path')];
+    for (const x of [240, 800, 1360]) {
+      let top = null;
+      for (let y = 900; y > 760; y -= 0.5) {
+        const p = new DOMPoint(x, y);
+        if (cowl.some(path => path.isPointInFill(p) || path.isPointInStroke(p))) top = y;
+      }
+      const s = new DOMPoint(x, top - 1).matrixTransform(cowl[0].getScreenCTM());
+      ray.setFromCamera({ x: s.x / innerWidth * 2 - 1, y: 1 - s.y / innerHeight * 2 }, view.camera);
+      ray.near = 0;
+      ray.far = Infinity;
+      const hits = [];
+      egoMesh.traverseVisible(part => {
+        if (part.isMesh && ![part.material].flat().every(mat => mat.transparent)) part.raycast(ray, hits);
+      });
+      if (!hits.length) throw Error('The cowl covers more than the hood at ' + Math.round(s.x) + ', ' + Math.round(s.y));
+    }
   }
   const project = (item, height) => {
     const target = view.camera.position.clone().set(item.x, height, -item.y);

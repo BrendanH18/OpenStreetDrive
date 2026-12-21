@@ -353,14 +353,103 @@ export async function runUiTests() {
     );
     check("Snow sweeps without rain droplets", cockpit.lastAngle === "53.00" && cockpit.drops.style.display === "none");
     cockpit.update("hood", "rain", 0);
+    // Each parked blade lies inside the trim, which is drawn over the blades.
+    const parked = cockpit.blades.every(({ g }) => {
+      const edge = g.children[1];
+      const toFrame = cockpit.frame.getScreenCTM().inverse().multiply(edge.getScreenCTM());
+      const length = edge.getTotalLength();
+      return Array.from({ length: 11 }, (_, i) => edge.getPointAtLength((length * i) / 10).matrixTransform(toFrame))
+        .filter((p) => p.x >= 0)
+        .every((p) => cockpit.frame.isPointInFill(p));
+    });
     check(
       "Switching the blades off parks them behind the dash",
-      cockpit.lastAngle === "-47.00" && cockpit.root.lastElementChild.tagName === "path",
+      cockpit.lastAngle === "-47.00" &&
+        parked &&
+        !!(cockpit.wipers.compareDocumentPosition(cockpit.frame) & Node.DOCUMENT_POSITION_FOLLOWING),
     );
     cockpit.update("hood", "dry", 0);
     check(
       "Dry weather hides the rain droplets and parks the wipers",
       cockpit.drops.style.display === "none" && cockpit.blades[0].g.getAttribute("transform").startsWith("rotate(-47"),
+    );
+    // The plain frame this trim replaced: straight pillars from (75, 0) and the same dashboard edge.
+    const plain = (fov) => {
+      const scale = Math.tan((32 * Math.PI) / 180) / Math.tan((Math.max(64, fov) * Math.PI) / 360);
+      const sides = 500 + scale * 400,
+        centre = 500 + scale * 335;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute(
+        "d",
+        `M0 0 L75 0 L185 ${sides} Q800 ${centre} 1415 ${sides} L1525 0 L1600 0 L1600 1000 L0 1000 Z`,
+      );
+      return path;
+    };
+    const opening = (fov) => {
+      cockpit.update("hood", "dry", 0, fov);
+      const old = plain(fov);
+      cockpit.root.append(old);
+      try {
+        for (let y = 5; y < 1000; y += 10)
+          for (let x = 5; x < 1600; x += 10) {
+            const p = new DOMPoint(x, y);
+            if (!old.isPointInFill(p) && cockpit.frame.isPointInFill(p)) return false;
+          }
+        return true;
+      } finally {
+        old.remove();
+      }
+    };
+    check("The trim covers none of the glass the plain frame showed", opening(64) && opening(113));
+    cockpit.update("hood", "dry", 0, 64);
+    const shown = (node) => node.style.display !== "none" && Number(node.getAttribute("fill-opacity")) > 0;
+    const sun = { day: 1, night: 0, sunGlow: 1, mist: 0.12 };
+    cockpit.update("hood", "dry", 0, 64, sun);
+    check(
+      "Bright sun reflects the dashboard in the glass and lights the trim",
+      shown(cockpit.glare) && !shown(cockpit.dim) && !shown(cockpit.glow),
+    );
+    observer.takeRecords();
+    cockpit.update("hood", "dry", 0, 64, sun);
+    cockpit.update("hood", "dry", 0, 64, { ...sun, mist: 0.121 });
+    check("The same light writes nothing to the cockpit", observer.takeRecords().length === 0);
+    cockpit.update("hood", "fog", 0, 64, { day: 1, night: 0, sunGlow: 0, mist: 1 });
+    check("Overcast and fog leave no reflection", !shown(cockpit.glare) && !shown(cockpit.dim));
+    cockpit.update("hood", "rain", 0, 64, { day: 0, night: 1, sunGlow: 0, mist: 0.6 });
+    check(
+      "At night the trim goes dark with a faint instrument glow",
+      !shown(cockpit.glare) &&
+        Number(cockpit.dim.getAttribute("fill-opacity")) >= 0.7 &&
+        cockpit.dim.getAttribute("d") === cockpit.frame.getAttribute("d") &&
+        shown(cockpit.glow) &&
+        cockpit.drops.style.display === "block",
+    );
+    cockpit.update("hood", "dry", 0, 64, sun);
+    document.body.classList.add("high-contrast");
+    const hidden = (node) => getComputedStyle(node).display === "none";
+    check(
+      "High contrast keeps the trim and leaves the glass clear",
+      hidden(cockpit.glare) && hidden(cockpit.shade) && hidden(cockpit.glow) && !hidden(cockpit.frame),
+    );
+    document.body.classList.remove("high-contrast");
+    const layered = () => getComputedStyle(cockpit.outside).willChange === "transform";
+    const sweepLayer = ["rain", "snow", "fog", "dry"].map((weather) => {
+      cockpit.update("hood", weather, 0.3);
+      return layered();
+    });
+    check(
+      "Only rain and snow put the blades on a layer of their own",
+      sweepLayer.join() === "true,true,false,false" &&
+        [cockpit.cowl, cockpit.drops, cockpit.wipers].every((node) => cockpit.outside.contains(node)) &&
+        !!(cockpit.outside.compareDocumentPosition(cockpit.frame) & Node.DOCUMENT_POSITION_FOLLOWING),
+    );
+    check(
+      "The cockpit is drawn with shapes and gradients only",
+      !cockpit.root.querySelector("filter, mask, image, foreignObject") &&
+        [...cockpit.root.querySelectorAll("*")].every((node) => {
+          const style = getComputedStyle(node);
+          return style.filter === "none" && style.mixBlendMode === "normal";
+        }),
     );
   } finally {
     observer.disconnect();
