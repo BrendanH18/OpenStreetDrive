@@ -259,6 +259,8 @@ def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=No
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    # (a program that does not compile is still counted, and its meshes are missing from the picture)
+    page.on("console", lambda said: errors.append(said.text[:2000]) if "THREE.WebGLProgram" in said.text else None)
     page.add_init_script("window.requestAnimationFrame = () => 0;" if manual else FIRST_FRAME_COMPLETE)
     if not multi_draw:
         hide_multi_draw(page)

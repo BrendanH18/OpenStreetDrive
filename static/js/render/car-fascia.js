@@ -1,311 +1,780 @@
-// In a rear view the glass, lamp pockets and lower bumper describe the body
-// even in silhouette. Each profile is drawn from inside to outside on one
-// half of the car. Horizontal coordinates are fractions of half width.
-// Vertical coordinates are metres above the axis of the rear lamps.
+// Each model's face: its headlamps and running-light signature, grille and intakes, and its rear lamps,
+// plate recess and lower bumper. Everything is laid on the body's own skin (car-loft.js band and disc),
+// so a lamp wraps round the corner with the panel it sits in.
+//
+// Places are [metres round from the middle of the nose or tail, low, high]. A rear lamp has a running
+// signature (`blade`) that glows whenever the lights are on and a `stop` area that only the brakes light.
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
+import { band, disc } from "./car-loft.js";
+import { finished, FINISH } from "./car-finish.js";
 
-const REAR = {
+const BLACK = 0x0b0c0e,
+  DARK = 0x17191c,
+  SLAT = 0x3b3f45,
+  CHROME = 0xd8dde2,
+  AMBER = 0xb5661a;
+
+const FACES = {
   sedan: {
-    pocket: [
-      [0.68, 0.113],
-      [0.9, 0.097],
-      [0.88, -0.071],
-      [0.54, -0.109],
-      [0.39, -0.052],
+    lamp: [
+      [0.47, 0.68, 0.714],
+      [0.72, 0.662, 0.744],
+      [1.0, 0.684, 0.804],
+      [1.12, 0.73, 0.826],
+    ],
+    drl: [
+      [
+        [0.49, 0.702, 0.712],
+        [0.72, 0.73, 0.743],
+        [1.0, 0.786, 0.802],
+        [1.1, 0.812, 0.824],
+      ],
+      [
+        [0.49, 0.682, 0.694],
+        [0.66, 0.668, 0.682],
+      ],
+    ],
+    projectors: [
+      [0.74, 0.698, 0.021],
+      [0.86, 0.712, 0.021],
+    ],
+    grille: [
+      [0, 0.392, 0.634],
+      [0.3, 0.4, 0.64],
+      [0.43, 0.432, 0.634],
+    ],
+    slats: 4,
+    bright: [
+      [
+        [0, 0.646, 0.656],
+        [0.47, 0.684, 0.694],
+      ],
+    ],
+    intakes: [
+      [
+        [0, 0.262, 0.34],
+        [0.52, 0.27, 0.34],
+      ],
+      [
+        [0.7, 0.33, 0.48],
+        [0.8, 0.33, 0.5],
+        [0.9, 0.38, 0.49],
+      ],
+    ],
+    fog: [0.79, 0.385],
+    signal: [
+      [0.93, 0.694, 0.717],
+      [1.08, 0.738, 0.764],
+    ],
+    housing: [
+      [0, 0.868, 0.915],
+      [0.42, 0.866, 0.92],
+      [0.56, 0.806, 0.926],
+      [0.94, 0.815, 0.937],
+      [1.1, 0.85, 0.935],
     ],
     blade: [
-      [0.175, 0.05],
-      [0.813, 0.082],
-      [0.869, 0.055],
-      [0.849, -0.047],
-      [0.757, -0.055],
-      [0.774, 0.023],
-      [0.238, 0.014],
+      [
+        [0, 0.888, 0.899],
+        [0.44, 0.888, 0.9],
+        [0.6, 0.893, 0.912],
+        [1.07, 0.9, 0.925],
+      ],
+      [
+        [0.565, 0.822, 0.888],
+        [0.6, 0.822, 0.892],
+      ],
     ],
-    inset: [
-      [0.4, -0.004],
-      [0.734, -0.009],
-      [0.714, -0.052],
-      [0.49, -0.069],
+    stop: [
+      [0.62, 0.838, 0.884],
+      [0.94, 0.844, 0.89],
     ],
-    glow: 0.68,
-    plate: -0.235,
+    rearSignal: [
+      [0.63, 0.815, 0.829],
+      [0.93, 0.822, 0.836],
+    ],
+    plate: 0.72,
+    badge: 0.952,
   },
-  // Tall outer hooks follow the short, upright hatch.
   hatch: {
-    pocket: [
-      [0.45, 0.016],
-      [0.82, 0.136],
-      [0.921, 0.094],
-      [0.855, -0.126],
-      [0.55, -0.097],
-      [0.42, -0.055],
+    lamp: [
+      [0.5, 0.708, 0.745],
+      [0.7, 0.687, 0.8],
+      [0.92, 0.705, 0.855],
+      [1.08, 0.755, 0.877],
+    ],
+    drl: [
+      [
+        [0.54, 0.691, 0.708],
+        [0.7, 0.687, 0.703],
+        [0.92, 0.705, 0.723],
+        [1.06, 0.753, 0.769],
+      ],
+      [
+        [0.88, 0.72, 0.845],
+        [0.905, 0.723, 0.849],
+      ],
+    ],
+    projectors: [
+      [0.7, 0.764, 0.023],
+      [0.8, 0.782, 0.023],
+    ],
+    grille: [
+      [0, 0.6, 0.717],
+      [0.48, 0.618, 0.729],
+    ],
+    slats: 1,
+    bright: [],
+    intakes: [
+      [
+        [0, 0.27, 0.47],
+        [0.42, 0.28, 0.46],
+        [0.56, 0.31, 0.42],
+      ],
+      [
+        [0.74, 0.36, 0.5],
+        [0.86, 0.38, 0.49],
+      ],
+    ],
+    fog: [0.8, 0.43],
+    signal: [
+      [0.72, 0.709, 0.723],
+      [0.87, 0.719, 0.735],
+    ],
+    housing: [
+      [0.6, 0.79, 0.985],
+      [0.78, 0.76, 0.99],
+      [1.0, 0.785, 0.98],
+      [1.08, 0.83, 0.96],
     ],
     blade: [
-      [0.484, 0.001],
-      [0.812, 0.105],
-      [0.888, 0.076],
-      [0.834, -0.093],
-      [0.753, -0.081],
-      [0.788, 0.036],
-      [0.538, -0.031],
+      [
+        [0.625, 0.945, 0.97],
+        [0.82, 0.95, 0.976],
+        [1.04, 0.935, 0.962],
+      ],
+      [
+        [0.85, 0.8, 0.945],
+        [0.89, 0.8, 0.945],
+      ],
     ],
-    inset: [
-      [0.565, -0.053],
-      [0.734, -0.032],
-      [0.718, -0.075],
-      [0.6, -0.079],
+    stop: [
+      [0.645, 0.86, 0.925],
+      [0.825, 0.86, 0.928],
     ],
-    glow: 0.785,
-    plate: -0.213,
+    rearSignal: [
+      [0.7, 0.8, 0.838],
+      [0.83, 0.79, 0.838],
+    ],
+    plate: 0.72,
+    badge: 0.9,
   },
-  // Two narrow bars either side of a recessed panel below the spoiler.
   sport: {
-    pocket: [
-      [0.74, 0.078],
-      [0.913, 0.074],
-      [0.881, -0.041],
-      [0.602, -0.084],
-      [0.305, -0.04],
+    lamp: [
+      [0.52, 0.57, 0.6],
+      [0.76, 0.562, 0.642],
+      [1.02, 0.595, 0.71],
+      [1.16, 0.65, 0.74],
+    ],
+    drl: [
+      [
+        [0.53, 0.588, 0.599],
+        [0.76, 0.628, 0.641],
+        [1.02, 0.694, 0.709],
+        [1.14, 0.726, 0.738],
+      ],
+    ],
+    projectors: [
+      [0.78, 0.595, 0.018],
+      [0.88, 0.607, 0.018],
+      [0.98, 0.622, 0.018],
+    ],
+    grille: [
+      [0, 0.225, 0.45],
+      [0.42, 0.23, 0.46],
+      [0.56, 0.27, 0.435],
+    ],
+    slats: 3,
+    bright: [],
+    intakes: [
+      [
+        [0.72, 0.24, 0.42],
+        [0.86, 0.25, 0.45],
+        [0.96, 0.32, 0.45],
+      ],
+    ],
+    fog: [0.82, 0.31],
+    signal: [
+      [0.93, 0.595, 0.61],
+      [1.1, 0.642, 0.66],
+    ],
+    housing: [
+      [0, 0.79, 0.85],
+      [0.6, 0.782, 0.858],
+      [0.96, 0.782, 0.872],
+      [1.12, 0.815, 0.87],
     ],
     blade: [
-      [0.115, 0.042],
-      [0.886, 0.056],
-      [0.858, 0.02],
-      [0.168, 0.011],
+      [
+        [0, 0.828, 0.84],
+        [0.6, 0.832, 0.846],
+        [1.09, 0.848, 0.863],
+      ],
     ],
-    inset: [
-      [0.323, -0.009],
-      [0.853, 0],
-      [0.808, -0.031],
-      [0.566, -0.049],
+    stop: [
+      [0.42, 0.8, 0.82],
+      [1.0, 0.8, 0.832],
     ],
-    glow: 0.61,
-    plate: -0.207,
+    rearSignal: [
+      [0.72, 0.785, 0.795],
+      [0.98, 0.786, 0.796],
+    ],
+    plate: 0.6,
+    badge: 0.88,
   },
-  // The wagon lamp climbs the outer pillars at the edge of the tailgate.
   wagon: {
-    pocket: [
-      [0.69, 0.061],
-      [0.8, 0.157],
-      [0.9, 0.151],
-      [0.879, -0.096],
-      [0.72, -0.104],
-      [0.36, -0.035],
+    lamp: [
+      [0.48, 0.705, 0.743],
+      [0.72, 0.691, 0.771],
+      [1.0, 0.71, 0.825],
+      [1.12, 0.755, 0.847],
+    ],
+    drl: [
+      [
+        [0.5, 0.731, 0.742],
+        [0.72, 0.757, 0.77],
+        [1.0, 0.808, 0.824],
+        [1.1, 0.833, 0.845],
+      ],
+      [
+        [0.6, 0.697, 0.753],
+        [0.622, 0.696, 0.757],
+      ],
+    ],
+    projectors: [
+      [0.72, 0.725, 0.021],
+      [0.84, 0.737, 0.021],
+    ],
+    grille: [
+      [0, 0.41, 0.675],
+      [0.36, 0.42, 0.681],
+      [0.46, 0.45, 0.675],
+    ],
+    slats: 5,
+    bright: [
+      [
+        [0, 0.687, 0.697],
+        [0.46, 0.697, 0.708],
+      ],
+    ],
+    intakes: [
+      [
+        [0, 0.28, 0.355],
+        [0.55, 0.288, 0.355],
+      ],
+      [
+        [0.7, 0.35, 0.5],
+        [0.8, 0.35, 0.52],
+        [0.9, 0.4, 0.5],
+      ],
+    ],
+    fog: [0.79, 0.4],
+    signal: [
+      [0.93, 0.72, 0.743],
+      [1.08, 0.761, 0.785],
+    ],
+    housing: [
+      [0.5, 0.836, 0.905],
+      [0.7, 0.816, 0.96],
+      [0.95, 0.825, 0.99],
+      [1.12, 0.87, 0.985],
     ],
     blade: [
-      [0.298, 0.022],
-      [0.737, 0.043],
-      [0.811, 0.128],
-      [0.866, 0.125],
-      [0.84, -0.05],
-      [0.766, -0.024],
-      [0.356, -0.015],
+      [
+        [0.52, 0.858, 0.876],
+        [0.74, 0.86, 0.88],
+        [0.78, 0.862, 0.884],
+      ],
+      [
+        [0.78, 0.862, 0.965],
+        [0.81, 0.864, 0.97],
+      ],
+      [
+        [0.81, 0.955, 0.974],
+        [1.09, 0.96, 0.98],
+      ],
     ],
-    inset: [
-      [0.498, -0.029],
-      [0.727, -0.04],
-      [0.783, -0.076],
-      [0.66, -0.068],
+    stop: [
+      [0.83, 0.88, 0.94],
+      [1.04, 0.89, 0.945],
     ],
-    glow: 0.766,
-    plate: -0.237,
+    rearSignal: [
+      [0.74, 0.832, 0.846],
+      [1.0, 0.846, 0.86],
+    ],
+    plate: 0.72,
+    badge: 0.9,
   },
   suv: {
-    pocket: [
-      [0.385, 0.094],
-      [0.875, 0.112],
-      [0.926, 0.039],
-      [0.87, -0.122],
-      [0.51, -0.11],
-      [0.383, -0.062],
+    lamp: [
+      [0.62, 0.8, 0.96],
+      [0.84, 0.8, 0.966],
+      [1.0, 0.82, 0.97],
+      [1.08, 0.85, 0.968],
+    ],
+    drl: [
+      [
+        [0.635, 0.938, 0.952],
+        [0.84, 0.944, 0.958],
+        [1.06, 0.95, 0.962],
+      ],
+      [
+        [0.635, 0.812, 0.94],
+        [0.655, 0.812, 0.94],
+      ],
+      [
+        [0.655, 0.812, 0.826],
+        [0.86, 0.814, 0.828],
+      ],
+    ],
+    projectors: [
+      [0.74, 0.88, 0.036],
+      [0.88, 0.884, 0.036],
+    ],
+    grille: [
+      [0, 0.8, 0.96],
+      [0.56, 0.8, 0.96],
+    ],
+    slats: 2,
+    posts: 7,
+    bright: [],
+    intakes: [
+      [
+        [0, 0.49, 0.68],
+        [0.5, 0.49, 0.68],
+        [0.6, 0.53, 0.65],
+      ],
+    ],
+    fog: [0.86, 0.62],
+    signal: [
+      [0.94, 0.84, 0.862],
+      [1.05, 0.862, 0.884],
+    ],
+    housing: [
+      [0.74, 0.84, 1.1],
+      [0.88, 0.83, 1.105],
+      [1.04, 0.85, 1.1],
+      [1.1, 0.87, 1.09],
     ],
     blade: [
-      [0.426, 0.064],
-      [0.845, 0.08],
-      [0.89, 0.024],
-      [0.844, -0.084],
-      [0.794, -0.066],
-      [0.807, 0.023],
-      [0.484, 0.014],
+      [
+        [0.76, 0.86, 1.085],
+        [0.785, 0.86, 1.085],
+      ],
+      [
+        [0.785, 1.065, 1.085],
+        [1.07, 1.067, 1.087],
+      ],
+      [
+        [0.785, 0.86, 0.88],
+        [1.05, 0.872, 0.892],
+      ],
     ],
-    inset: [
-      [0.449, -0.015],
-      [0.767, -0.022],
-      [0.743, -0.078],
-      [0.523, -0.069],
+    stop: [
+      [0.81, 0.945, 1.045],
+      [1.0, 0.95, 1.045],
     ],
-    glow: 0.706,
-    plate: -0.248,
+    rearSignal: [
+      [0.81, 0.895, 0.93],
+      [0.98, 0.9, 0.935],
+    ],
+    plate: 0.86,
+    badge: 1.06,
   },
   pickup: {
-    pocket: [
-      [0.218, 0.073],
-      [0.64, 0.071],
-      [0.694, 0.114],
-      [0.918, 0.105],
-      [0.897, -0.213],
-      [0.694, -0.195],
-      [0.673, 0.005],
-      [0.239, 0.016],
+    lamp: [
+      [0.66, 0.83, 1.05],
+      [0.88, 0.83, 1.055],
+      [1.02, 0.85, 1.058],
+      [1.1, 0.88, 1.055],
+    ],
+    drl: [
+      [
+        [0.675, 0.845, 1.035],
+        [0.705, 0.845, 1.035],
+      ],
+      [
+        [0.705, 1.02, 1.036],
+        [1.08, 1.026, 1.042],
+      ],
+      [
+        [0.705, 0.845, 0.86],
+        [0.92, 0.848, 0.863],
+      ],
+    ],
+    projectors: [
+      [0.8, 0.945, 0.036],
+      [0.93, 0.95, 0.036],
+    ],
+    grille: [
+      [0, 0.8, 1.05],
+      [0.6, 0.8, 1.05],
+    ],
+    slats: 3,
+    bright: [
+      [
+        [0, 0.905, 0.945],
+        [0.6, 0.905, 0.945],
+      ],
+    ],
+    intakes: [
+      [
+        [0, 0.54, 0.66],
+        [0.56, 0.54, 0.66],
+      ],
+    ],
+    bumper: [
+      [0, 0.68, 0.775],
+      [0.9, 0.68, 0.775],
+      [1.1, 0.7, 0.77],
+    ],
+    fog: [0.8, 0.6],
+    signal: [
+      [0.96, 0.88, 0.915],
+      [1.07, 0.9, 0.93],
+    ],
+    housing: [
+      [0.8, 0.8, 1.17],
+      [0.92, 0.8, 1.17],
+      [1.06, 0.8, 1.17],
     ],
     blade: [
-      [0.724, 0.084],
-      [0.887, 0.076],
-      [0.87, -0.17],
-      [0.797, -0.166],
-      [0.808, 0.026],
-      [0.724, 0.027],
+      [
+        [0.815, 0.98, 1.155],
+        [0.838, 0.98, 1.155],
+      ],
+      [
+        [0.838, 1.137, 1.155],
+        [1.045, 1.137, 1.155],
+      ],
+      [
+        [0.838, 0.98, 0.998],
+        [1.045, 0.98, 0.998],
+      ],
     ],
-    inset: [
-      [0.717, -0.009],
-      [0.774, -0.009],
-      [0.768, -0.146],
-      [0.724, -0.153],
+    stop: [
+      [0.86, 1.02, 1.115],
+      [1.03, 1.02, 1.115],
     ],
-    glow: 0.819,
-    plate: -0.36,
+    rearSignal: [
+      [0.83, 0.885, 0.955],
+      [1.04, 0.885, 0.955],
+    ],
+    plate: 0.68,
+    badge: 1.02,
+  },
+  liftback: {
+    lamp: [
+      [0.58, 0.655, 0.683],
+      [0.8, 0.641, 0.725],
+      [1.02, 0.67, 0.785],
+      [1.14, 0.72, 0.805],
+    ],
+    drl: [
+      [
+        [0, 0.687, 0.694],
+        [0.58, 0.675, 0.685],
+        [0.8, 0.711, 0.724],
+        [1.02, 0.769, 0.784],
+        [1.12, 0.793, 0.804],
+      ],
+    ],
+    projectors: [
+      [0.82, 0.675, 0.02],
+      [0.93, 0.687, 0.02],
+    ],
+    intakes: [
+      [
+        [0, 0.25, 0.35],
+        [0.5, 0.255, 0.35],
+        [0.62, 0.28, 0.335],
+      ],
+      [
+        [0.82, 0.32, 0.46],
+        [0.89, 0.33, 0.465],
+      ],
+    ],
+    bright: [],
+    fog: [0.72, 0.3],
+    signal: [
+      [0.96, 0.677, 0.697],
+      [1.1, 0.72, 0.742],
+    ],
+    housing: [
+      [0, 0.93, 0.985],
+      [0.6, 0.925, 0.99],
+      [0.98, 0.905, 0.995],
+      [1.13, 0.92, 0.985],
+    ],
+    blade: [
+      [
+        [0, 0.957, 0.969],
+        [0.6, 0.958, 0.972],
+        [1.1, 0.96, 0.978],
+      ],
+    ],
+    stop: [
+      [0.56, 0.936, 0.95],
+      [1.02, 0.926, 0.95],
+    ],
+    rearSignal: [
+      [0.72, 0.914, 0.922],
+      [1.0, 0.908, 0.919],
+    ],
+    plate: 0.72,
+    badge: 0.86,
+  },
+  crossover: {
+    lamp: [
+      [0.56, 0.72, 0.752],
+      [0.78, 0.708, 0.77],
+      [1.0, 0.72, 0.79],
+      [1.1, 0.745, 0.8],
+    ],
+    drl: [
+      [
+        [0.46, 0.812, 0.824],
+        [0.7, 0.822, 0.838],
+        [1.06, 0.85, 0.868],
+      ],
+    ],
+    projectors: [
+      [0.74, 0.735, 0.018],
+      [0.85, 0.742, 0.018],
+      [0.95, 0.75, 0.018],
+    ],
+    grille: [
+      [0, 0.61, 0.79],
+      [0.42, 0.62, 0.795],
+      [0.52, 0.66, 0.785],
+    ],
+    slats: 4,
+    bright: [],
+    intakes: [
+      [
+        [0, 0.4, 0.53],
+        [0.52, 0.41, 0.53],
+        [0.62, 0.44, 0.52],
+      ],
+    ],
+    fog: [0.8, 0.53],
+    signal: [
+      [0.72, 0.806, 0.817],
+      [1.04, 0.833, 0.846],
+    ],
+    housing: [
+      [0, 0.905, 0.95],
+      [0.5, 0.9, 0.96],
+      [0.76, 0.845, 0.985],
+      [1.0, 0.85, 1.0],
+      [1.1, 0.89, 0.99],
+    ],
+    blade: [
+      [
+        [0, 0.924, 0.934],
+        [0.5, 0.926, 0.942],
+        [0.76, 0.955, 0.974],
+        [1.08, 0.966, 0.985],
+      ],
+      [
+        [0.8, 0.868, 0.882],
+        [1.04, 0.874, 0.89],
+      ],
+    ],
+    stop: [
+      [0.79, 0.9, 0.94],
+      [1.02, 0.905, 0.948],
+    ],
+    rearSignal: [
+      [0.82, 0.852, 0.862],
+      [1.0, 0.856, 0.866],
+    ],
+    plate: 0.76,
+    badge: 0.86,
   },
 };
 
-// The lamp seats and lower bumper wrap back into the rounded body. Even the
-// parked shell needs their sides in a three-quarter view. Only the lenses lie
-// close enough to their backing to use just the rear face at that distance.
-// The silhouette uses just the dark rear faces, in its existing trim draw.
-export function rearFascia(st, { paint, trim, chrome, tails }, detail = "full") {
-  const shell = detail !== "full";
-  const design = REAR[st.name];
-  const section = (part, points, back, depth, side = 1, flat = false) => {
-    const path = points.map(([z, y]) => new THREE.Vector2(side * z * st.width * 0.5, y + st.tailY));
-    const face = new THREE.Shape(path);
-    const geometry = flat
-      ? new THREE.ShapeGeometry(face)
-      : new THREE.ExtrudeGeometry(face, { depth, bevelEnabled: false });
-    geometry.rotateY(-Math.PI / 2).translate(st.xr - back + (flat ? 0 : depth), 0, 0);
-    geometry.userData.part = part;
-    return geometry;
+const tag = (name, part) => {
+  part.userData.part = name;
+  return part;
+};
+
+// Where the rest of the car hangs its lights and plates.
+export function facePlaces(tub) {
+  const { d } = tub,
+    face = FACES[d.name],
+    wide = d.half / 0.95;
+  const on = (end, a, y) => {
+    const g = tub.gOf(end, a * wide);
+    return tub.point(g, tub.vAt(tub.xOf(g), y));
   };
-  const across = (part, edge, back, depth) =>
-    section(part, [...edge, ...[...edge].reverse().map(([z, y]) => [-z, y])], back, depth, 1, detail === "silhouette");
-  const sill = st.sill - st.tailY;
-  const plate = design.plate;
-  const top = Math.min(sill + (st.name === "pickup" ? 0.28 : 0.17), plate - 0.098);
-  trim.push(
-    across("lamp-panel", design.pocket, 0.043, 0.245),
-    across(
-      "plate-pocket",
-      [
-        [0.338, plate + 0.103],
-        [0.287, plate - 0.099],
-      ],
-      0.046,
-      0.196,
-    ),
-    across(
-      "valance",
-      [
-        [0.54, top],
-        [0.916, top + 0.05],
-        [0.87, sill + 0.005],
-        [0.605, sill - 0.023],
-      ],
-      0.051,
-      0.242,
-    ),
-  );
-  if (detail === "silhouette") return;
-  for (const side of [-1, 1]) {
-    tails.push(
-      section("light-blade", design.blade, 0.057, 0.022, side, shell),
-      section("light-return", design.inset, 0.058, 0.021, side, shell),
-    );
-  }
-  if (!shell) {
-    // The painted shoulder and the lip of the plate recess catch separate
-    // highlights. The pocket sits behind the plate, clear of the amber lamps.
-    if (st.name === "sedan" || st.name === "sport")
-      paint.push(
-        across(
-          "deck-lip",
-          [
-            [0.71, 0.187],
-            [0.86, 0.156],
-            [0.82, 0.133],
-            [0.5, 0.119],
-          ],
-          0.038,
-          0.19,
-        ),
-      );
-    chrome.push(
-      across(
-        "deck-grip",
-        [
-          [0.35, plate + 0.122],
-          [0.315, plate + 0.094],
-        ],
-        0.054,
-        0.09,
-      ),
-    );
-    for (const s of [-1, 1]) {
-      paint.push(
-        section(
-          "bumper-cheek",
-          [
-            [0.344, plate + 0.082],
-            [0.606, plate + 0.037],
-            [0.872, plate + 0.087],
-            [0.843, top + 0.038],
-            [0.307, top],
-          ],
-          0.037,
-          0.13,
-          s,
-        ),
-      );
-      chrome.push(
-        section(
-          "valance-trim",
-          [
-            [0.548, top - 0.024],
-            [0.859, top + 0.021],
-            [0.841, top - 0.005],
-            [0.604, top - 0.041],
-          ],
-          0.057,
-          0.028,
-          s,
-        ),
-      );
-      chrome.push(
-        section(
-          "crest",
-          [
-            [0.006, -0.028],
-            [0.108, 0.046],
-            [0.053, 0.046],
-            [0.006, 0.012],
-          ],
-          0.055,
-          0.036,
-          s,
-        ),
-      );
+  const reach = [-0.08, -0.04, 0, 0.04, 0.08],
+    frontY = d.sill(d.xf) + 0.16;
+  const [a, y] = face.projectors[Math.floor(face.projectors.length / 2)];
+  const middle = (stations) => {
+    const [first, last] = [stations[0], stations.at(-1)];
+    return [(first[0] + last[0]) / 2, (first[1] + first[2] + last[1] + last[2]) / 4];
+  };
+  return {
+    head: on("front", a, y),
+    tail: on("rear", ...middle(face.stop)),
+    plateY: face.plate,
+    // (a plate is flat: it clears the panel's furthest reach behind it)
+    plateX: Math.min(...reach.map((t) => on("rear", 0, face.plate + t)[0])),
+    frontPlate: [Math.max(...reach.map((t) => on("front", 0, frontY + t)[0])), frontY],
+    fog: on("front", ...face.fog),
+    reverse: on("rear", 0.42, d.sill(d.xr) + 0.17),
+    fogAt: face.fog,
+    wide,
+  };
+}
+
+// How far the whole face stands off the panel, over each piece's own few millimetres.
+export const LIFT = { full: 0.0055, shell: 0.018, distant: 0.02 };
+
+// The face's shapes, sorted by what lights them. `detail`: "full", "shell" (flat lenses a parked car at
+// 30 m shows) or "distant" (the outlines, coloured into the body's one dark draw).
+export function carFace(tub, detail = "full") {
+  const { d } = tub,
+    face = FACES[d.name],
+    wide = d.half / 0.95;
+  const full = detail === "full";
+  // (a coarser body's flat panels stand further off the true surface between their corners)
+  const up = full ? LIFT.full : detail === "shell" ? LIFT.shell : LIFT.distant;
+  const step = full ? 0.055 : detail === "shell" ? 0.26 : 0.6;
+  const scaled = (stations) => stations.map(([a, low, high]) => [a * wide, low, high]);
+  // (a tall opening follows the curve of the panel in rows, or the panel would show through its middle)
+  const tall = full ? 0.055 : 0.13;
+  const strip = (end, stations, lift, options = {}) => {
+    const rows = Math.ceil(Math.max(...stations.map(([, low, high]) => high - low)) / tall);
+    return band(tub, end, scaled(stations), { lift: up + lift, step, rows, edges: full, ...options });
+  };
+  const part = (list, name, shape, color, finish) => list.push(tag(name, finished(shape, color, finish)));
+  const out = { trim: [], chrome: [], plate: [], head: [], drl: [], tail: [], left: [], right: [], fog: [] };
+  const { trim, chrome } = out;
+
+  // The nose: dark openings, slats across them, and lamps behind a smoked cover.
+  if (face.grille) {
+    part(trim, "grille", strip("front", face.grille, 0.006), BLACK, FINISH.gloss);
+    if (full) {
+      const low = Math.max(...face.grille.map((s) => s[1])),
+        high = Math.min(...face.grille.map((s) => s[2]));
+      const reach = face.grille.at(-1)[0] - 0.02;
+      for (let i = 1; i <= face.slats; i++) {
+        const y = low + ((high - low) * i) / (face.slats + 1);
+        part(
+          chrome,
+          "grille-slat",
+          strip(
+            "front",
+            [
+              [0, y - 0.006, y + 0.006],
+              [reach, y - 0.005, y + 0.005],
+            ],
+            0.014,
+            { step: 0.12, edges: false },
+          ),
+          SLAT,
+          FINISH.gloss,
+        );
+      }
+      for (let i = 1; i <= (face.posts ?? 0); i++) {
+        const a = (reach * i) / (face.posts + 0.5);
+        part(
+          chrome,
+          "grille-slat",
+          strip(
+            "front",
+            [
+              [a - 0.014, low + 0.012, high - 0.012],
+              [a + 0.014, low + 0.012, high - 0.012],
+            ],
+            0.018,
+            { edges: false },
+          ),
+          SLAT,
+          FINISH.gloss,
+        );
+      }
     }
   }
-  return {
-    plateY: st.tailY + plate,
-    rearLampZ: (design.glow * st.width) / 2,
-    indicatorY: st.tailY + Math.min(...design.blade.concat(design.inset).map((point) => point[1])) - 0.058,
+  for (const opening of face.intakes) part(trim, "intake", strip("front", opening, 0.006), BLACK, FINISH.satin);
+  if (full)
+    part(
+      trim,
+      "fog-surround",
+      disc(tub, "front", face.fog[0] * wide, face.fog[1], 0.05, { lift: up + 0.007, sides: 12 }),
+      BLACK,
+      FINISH.satin,
+    );
+  if (face.bumper) part(chrome, "bumper", strip("front", face.bumper, 0.022), CHROME, FINISH.metal);
+  part(trim, "headlamp-housing", strip("front", face.lamp, 0.006), DARK, FINISH.gloss);
+  if (detail !== "distant") {
+    for (const line of face.bright) part(chrome, "bright-line", strip("front", line, 0.0165), CHROME, FINISH.metal);
+    const lens = full ? { sides: 12 } : { sides: 6 };
+    for (const [a, y, r] of face.projectors) {
+      out.head.push(disc(tub, "front", a * wide, y, r, { lift: up + 0.014, ...lens }));
+      if (full)
+        part(
+          chrome,
+          "projector-bezel",
+          disc(tub, "front", a * wide, y, r * 1.28, { hole: r, lift: up + 0.0152, sides: 12 }),
+          CHROME,
+          FINISH.metal,
+        );
+    }
+    for (const line of face.drl) out.drl.push(strip("front", line, 0.0135, { edges: false }));
+  }
+
+  // The tail: a dark housing with the signature proud of it, and the plate's recess.
+  part(trim, "lamp-panel", strip("rear", face.housing, 0.006), 0x240607, FINISH.gloss);
+  const pocket = [
+    [0, face.plate - 0.1, face.plate + 0.1],
+    [0.3, face.plate - 0.096, face.plate + 0.096],
+  ];
+  part(trim, "plate-pocket", strip("rear", pocket, 0.006), DARK, FINISH.satin);
+  const lamp = (name, stations, brake) => {
+    const shape = strip("rear", stations, 0.011, { edges: full });
+    const uv = shape.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 1, brake);
+    out.tail.push(tag(name, shape));
   };
+  for (const line of face.blade) lamp("light-blade", line, 0);
+  if (detail !== "distant") lamp("light-return", face.stop, 1);
+  if (!full) return out;
+
+  part(chrome, "badge", disc(tub, "rear", 0, face.badge, 0.026, { lift: up + 0.006, sides: 10 }), CHROME, FINISH.metal);
+  part(
+    chrome,
+    "badge",
+    disc(tub, "front", 0, d.closedNose ? 0.6 : face.grille[0][2] + 0.032, 0.026, { lift: up + 0.007, sides: 10 }),
+    CHROME,
+    FINISH.metal,
+  );
+  part(trim, "signal-lens", strip("rear", face.rearSignal, 0.009, { edges: false }), AMBER, FINISH.gloss);
+  for (const [list, side] of [
+    [out.left, -1],
+    [out.right, 1],
+  ])
+    list.push(strip("front", face.signal, 0.0125, { side }), strip("rear", face.rearSignal, 0.0125, { side }));
+  return out;
 }
 
 // Fictional mountain plate, only on the driven car. Use one cached texture across paint and
 // model changes. The frame and inset sit directly on the rear plate in the shared body.
 let plateMaterial;
-export function addTouringPlate(body, spec, plateY) {
+export function addTouringPlate(body, [x, y]) {
   if (!plateMaterial) {
     const canvas = document.createElement("canvas");
     canvas.width = 256;
@@ -350,9 +819,9 @@ export function addTouringPlate(body, spec, plateY) {
     });
     shareActorResources([plateMaterial]);
   }
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.422, 0.166).rotateY(-Math.PI / 2), plateMaterial);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.165).rotateY(-Math.PI / 2), plateMaterial);
   plate.name = "touring-plate";
-  plate.position.set(-spec.rearOverhang - 0.06, plateY, 0);
+  plate.position.set(x, y, 0);
   plate.receiveShadow = true;
   body.add(plate);
   return plate;

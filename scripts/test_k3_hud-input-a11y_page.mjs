@@ -146,6 +146,11 @@ test("the pointer sits on the map's edge toward a destination outside the view",
   const behind = edgePointer(ego, { x: -1000, y: 0 }, view);
   assert.equal(close(behind.v, 0.92), true);
   assert.equal(behind.angle, 180);
+  // (wider insets hold it off the sides and the bottom, and leave the top edge alone)
+  const inset = { side: 0.12, bottom: 0.17 };
+  assert.equal(close(edgePointer(ego, { x: 0, y: -1000 }, view, inset).u, 0.88), true);
+  assert.equal(close(edgePointer(ego, { x: -1000, y: 0 }, view, inset).v, 0.83), true);
+  assert.equal(close(edgePointer(ego, { x: 1000, y: 0 }, view, inset).v, 0.08), true);
   // (north up: the car's heading does not turn the map)
   const north = edgePointer({ x: 0, y: 0, psi: 1.2 }, { x: 0, y: 1000 }, { span: 200, northUp: true });
   assert.equal(close(north.u, 0.5), true);

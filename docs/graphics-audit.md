@@ -259,11 +259,11 @@ avoidable submissions at this location. Measure the effect on a GPU and repeat a
 
 **Treat the fallback as its own performance target.** Hiding `WEBGL_multi_draw` at the
 same dry start produced **5.2× the calls and 3.5× the triangles**. The three largest
-labels in the [instanced parked group](../static/js/render/cars.js#L1149-L1223) account
+labels in the [instanced parked group](../static/js/render/parked-instances.js) account
 for 21.04 million triangles, including 10.31 million in shadows. I verified the unnamed
 root by checking its instance lookup against the actual parked list. It held 3,181 of
 3,183 cars. Only a subset of those cars is visible. The
-[fallback](../static/js/render/cars.js#L1115-L1148) groups cars by 360 m cell and style.
+[fallback](../static/js/render/parked-instances.js) groups cars by 360 m cell and style.
 Test smaller spatial cells, a shared low-detail shadow proxy, then packing only visible
 instances by style and material into reusable buffers. Use separate lists for shadow
 and mirror visibility. Compare CPU work, calls and triangles because a finer grid can
@@ -367,7 +367,7 @@ Track extra calls as well as triangles.
 
 **Spend less on parked cars at distance.** [The current batches](../static/js/render/parked-batch.js#L1-L16)
 swap the wheels around 12–16 m and retain full body detail to 180–200 m. The
-[distant shell](../static/js/render/cars.js#L1079-L1112) still uses a loft. Add an intermediate shell
+[distant shell](../static/js/render/car-body.js) still uses a loft. Add an intermediate shell
 with no interior, underside, fine arches or shut lines. Use a very low polygon body,
 glass area and tire silhouette for the last level. Select by screen height, with a conservative
 floor near a door, reversing car, crossing or parking manoeuvre. Preserve style and paint
@@ -405,7 +405,7 @@ Check the live trend across weather switches and restarts before calling growth 
 * **Daylight.** Start with a neutral asphalt, concrete, foliage, skin and paint reference
   strip viewed in sun and shade. Balance hemisphere fill, sky reflection and direct light
   together. Test restrained contact shading along building bases, hedge bottoms and tire
-  contact patches on High. The existing [car contact decal](../static/js/render/cars.js#L715-L727)
+  contact patches on High. The existing [car contact decal](../static/js/render/car-contact.js)
   and Ultra ambient occlusion need a shared strength budget to avoid two black halos.
 * **Night.** Tune actual headlight energy, analytic beams, emissive fixtures, glow sprites
   and bloom in that order. Save the same corner with each contributor disabled for diagnosis.

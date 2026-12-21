@@ -11,6 +11,7 @@ const { springToward, SUSPENSION, resetActorMotion } = await import("../static/j
 const ego = await import("../static/js/render/ego-effects.js");
 const { retireActor } = await import("../static/js/render/actor-resources.js");
 const { TrafficCarBatches } = await import("../static/js/render/traffic-cars.js");
+const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
 
 const pose = { x: 0, y: 0, psi: 0, v: 5, ax: 0, latAccel: 0, delta: 0 };
 const STYLES = [0, 2, 3, 5, 6, 7]; // sedan, hatch, suv, sport, wagon, pickup
@@ -36,8 +37,62 @@ test("every car has reversing lamps that light only while it backs up, in the pl
     const lit = box(u.reverse.geometry),
       body = box(car.getObjectByName("bodywork").geometry);
     assert.ok(lit.max.x < body.min.x + 0.1, `${style}: at the rear`);
-    assert.ok(lit.min.y > 0.25 && lit.max.y < 0.6, `${style}: in the bumper`);
+    assert.ok(lit.min.y > 0.25 && lit.max.y < u.windshield.base[1] - 0.3, `${style}: in the bumper`);
   }
+});
+
+test("a garage car stands alone: any model by its id and paint, with no scene, vehicle or frame loop", () => {
+  for (const model of VEHICLE_MODELS) {
+    const car = cars.createGarageCar(model.id, 0xa32932);
+    const u = car.userData;
+    assert.equal(car.parent, null);
+    assert.equal(u.modelId, model.id);
+    assert.equal(car.getObjectByName("bodywork").material.color.getHex(), 0xa32932);
+    assert.equal(car.getObjectByName("windows").material.transparent, true, "a cabin to look into");
+    assert.ok(u.plate, "its plate");
+    car.updateMatrixWorld(true);
+    const bounds = new THREE.Box3();
+    for (const { wheel } of u.wheels) bounds.union(new THREE.Box3().setFromObject(wheel));
+    assert.ok(Math.abs(bounds.min.y) < 0.02, `${model.id}: its tires on the ground`);
+    bounds.union(new THREE.Box3().setFromObject(car.getObjectByName("bodywork")));
+    const size = bounds.getSize(new THREE.Vector3());
+    assert.ok(Math.abs(size.x - model.spec.length) < 0.12 && size.y <= model.height + 0.02, `${model.id}: its size`);
+    // the same car with someone in it, for a drive
+    const driven = createCarMesh(0xa32932, "ego", model.id);
+    const parts = (mesh) => mesh.getObjectByName("trim-and-interior").geometry.attributes.position.count;
+    assert.ok(parts(driven) > parts(car), "no driver unless asked for");
+    syncCar(car, { ...pose, v: 0, ax: -3, hazards: true }, 0.1, 0.1);
+    assert.ok(u.blinkers.left.visible && u.blinkers.right.visible && u.tail.emissiveIntensity > 1, "its lamps work");
+    retireActor(car);
+  }
+});
+
+test("snow and road dirt lie on a car's own colour, and black paint keeps something to shade", () => {
+  // Batched cars carry their colour per instance: multiplied in last, it would turn the snow on a black car black.
+  const { material } = createCarMesh(0x0f1114).getObjectByName("bodywork");
+  const { vertexShader, fragmentShader } = THREE.ShaderLib.physical;
+  const shader = { vertexShader, fragmentShader, uniforms: {} };
+  material.onBeforeCompile(shader);
+  const code = shader.fragmentShader;
+  const steps = ["#include <color_fragment>", "carInk = max", "diffuseColor.rgb, mix(", "snowColor, snowCover"];
+  const at = steps.map((step) => code.indexOf(step));
+  assert.ok(at[0] > 0, "the colour");
+  for (let i = 1; i < at.length; i++) assert.ok(at[i] > at[i - 1], `${steps[i]} after ${steps[i - 1]}`);
+  assert.equal(code.split(steps[0]).length, 2, "the colour goes on once");
+  // (a name used before its declaration fails the whole shader, and the bodywork is not drawn at all)
+  for (const [type, name] of [
+    ["vec3", "snowColor"],
+    ["float", "snowCover"],
+    ["float", "carDirt"],
+  ]) {
+    const declared = code.indexOf(`${type} ${name} =`);
+    assert.ok(
+      declared > 0 && code.search(new RegExp(`\\b${name}\\b`)) === declared + type.length + 1,
+      `${name} declared first`,
+    );
+  }
+  // what the panels mirror below the horizon follows the light on the car, so it never falls to black by day
+  assert.match(code, /carRoad = [^;]*irradiance/);
 });
 
 test("hazard lights flash both indicators together", () => {
@@ -102,8 +157,9 @@ test("new trim: a roof antenna, mirror glass, a rear wiper on hatchbacks, wagons
   const wheel = byStyle[0].userData.wheels[0].wheel;
   const rim = wheel.geometry.groups.find((g) => g.materialIndex === 1);
   let inside = 0;
-  const p = wheel.geometry.attributes.position;
-  for (let i = rim.start; i < rim.start + rim.count; i++) if (Math.abs(p.getZ(i)) < 0.015) inside++;
+  const { index } = wheel.geometry,
+    p = wheel.geometry.attributes.position;
+  for (let i = rim.start; i < rim.start + rim.count; i++) if (Math.abs(p.getZ(index.getX(i))) < 0.015) inside++;
   assert.ok(inside >= 40, "disc vertices at the wheel's mid-plane");
 });
 

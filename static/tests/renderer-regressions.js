@@ -546,6 +546,15 @@ function minimapChecks(check) {
   const ahead = drive.ahead;
   drive.setExpanded(true);
   drive.draw(fringe);
+  const [frameWest, frameSouth, frameEast, frameNorth] = drive.frame;
+  check(
+    "The full map takes the neighbourhood's shape, with no empty bands",
+    Math.abs(drive.width / drive.height - (frameEast - frameWest) / (frameNorth - frameSouth)) < 0.01,
+  );
+  // (a band above the streets, as when a long, low neighbourhood reaches the map's smallest height)
+  drive.logical = [480, 480];
+  drive.syncSize();
+  drive.draw(fringe);
   const [fx, fy] = drive.toPx(-60, 100);
   const marker = drive.toPx(100, 100);
   const margin = drive.toPx(100, 380).map(Math.floor);

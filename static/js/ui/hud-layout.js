@@ -72,7 +72,18 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
   const menu = find("#compact-menu");
   const map = find("#compact-map");
   const toggleMap = () => find("#map-view-toggle").click();
-  compact.addEventListener("change", () => store.set({ tools: false }));
+  // The neighbourhood's name heads the driving map. A compact screen hides that map, so there the
+  // name (the way to Explore cities) heads the Menu.
+  const place = () => {
+    const city = find("#explore-world");
+    const home = find(compact.matches ? "#drive-place" : "#map-place");
+    if (city && home && city.parentNode !== home) home.prepend(city);
+  };
+  place();
+  compact.addEventListener("change", () => {
+    store.set({ tools: false });
+    place();
+  });
   menu.addEventListener("click", () => {
     // (Insights is a sheet over the menu: opening the menu puts it away)
     store.set(({ tools }) => (tools ? { tools: false } : { tools: true, insights: false }));

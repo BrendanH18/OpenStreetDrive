@@ -1,12 +1,4 @@
-import {
-  addActorDetails,
-  boxDetail as detail,
-  mirroredDetails as sides,
-  RUBBER,
-  STEEL,
-  REFLECT_RED,
-  REFLECT_AMBER,
-} from "./actor-details.js";
+import { REFLECT_AMBER, REFLECT_RED } from "./actor-details.js";
 import {
   CABIN_LIGHT,
   followAnimation,
@@ -15,75 +7,73 @@ import {
   syncCabinLights,
   syncHeadMaterial,
 } from "./actor-motion.js";
-// Streetcars (sim/streetcar.js), their tracks and the trolley wire above them. A Flexity Outlook built
-// from boxes at its simulated size: five sections in TTC red joined by dark bellows, a band of
-// windows over a white stripe, a black-glass cab at the front with the route and destination lit
-// above it, four double doors on the curb side that slide open at a stop, the pantograph and the
-// equipment pods on the roof, bogies under a skirt, headlamps and brake lamps. Local +X is forward,
-// +Z is right, its reference point (the rear axle, for other vehicles) at the origin. The tracks are a
-// pair of rails along the lane each run of each streetcar route is laid in, with the wire 5.6 m over
-// their middle.
+import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
+import {
+  addCoachwork,
+  addContact,
+  block,
+  brakeLamp,
+  Coach,
+  Fittings,
+  merged,
+  model,
+  rail,
+  rod,
+  spot,
+} from "./coachwork.js";
+// Streetcars (sim/streetcar.js), their tracks and the trolley wire above them. A Flexity Outlook at its
+// simulated size: five sections in TTC red joined by dark bellows, a band of windows over a white
+// stripe with seats and riders behind it, a raked black-glass cab at the front with the route and
+// destination lit above it, four double doors on the curb side that slide open at a stop, the
+// pantograph and the equipment pods on the roof, bogies under a skirt, headlamps and brake lamps.
+// Local +X is forward, +Z is right, its reference point (the rear axle, for other vehicles) at the
+// origin. The tracks are a pair of rails along the lane each run of each streetcar route is laid in,
+// with the wire 5.6 m over their middle.
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { STREETCAR } from "../sim/vehicle.js";
 import { DOOR_M } from "../sim/streetcar.js";
 import { GeoBuilder } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
-import { blobTexture, glowTexture } from "./textures.js";
+import { glowTexture } from "./textures.js";
 import { addHeadlampPool, syncHeadlampPool, trolleyArcing } from "./rail.js";
-import { snowable } from "./weather.js";
 
 const GAUGE_M = 1.495; // the TTC's track gauge, between the rails' inner faces
 const RAIL_M = 0.07; // a rail's head, as seen from above
 const WIRE_Y = 5.6;
-const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
-const merge = (parts) =>
-  mergeGeometries(
-    parts.map((p) => p.toNonIndexed()),
-    false,
-  );
+const RED = 0xc4122c,
+  WHITE = 0xf0f0ea,
+  ROOF = 0x9da2a6,
+  BLACK = 0x14171a,
+  SEAM = 0x4a0a12,
+  AMBER = 0x9a5c12;
+const FLOOR = 0.36,
+  BELT = 1.42;
+const XR = -STREETCAR.rearOverhang,
+  XF = STREETCAR.length - STREETCAR.rearOverhang;
+// The cabin behind the glass, in metres along the car and up from the road.
+const CABIN = {
+  front: XF - 1.9,
+  rear: XR + 0.3,
+  belt: BELT,
+  roof: 2.96,
+  half: 1.17,
+  pitch: 0.84,
+  riders: 0.35,
+  seat: 0x7c1c22,
+  light: CABIN_LIGHT,
+};
 const shared = {
-  red: snowable(
-    new THREE.MeshPhysicalMaterial({ color: 0xc8102e, metalness: 0.12, roughness: 0.38, clearcoat: 0.6 }),
-    "car",
-  ),
-  white: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.5 }),
-  roof: snowable(new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.6, metalness: 0.3 }), "car"),
-  black: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.6 }),
-  bellows: new THREE.MeshStandardMaterial({ color: 0x232527, roughness: 0.95 }),
   // (the windows glow warm from the cabin lights after dark: syncCabinLights)
-  glass: new THREE.MeshPhysicalMaterial({
-    color: 0x111820,
-    emissive: CABIN_LIGHT,
-    emissiveIntensity: 0,
-    metalness: 0.2,
-    roughness: 0.08,
-    clearcoat: 1,
-    envMapIntensity: 1.6,
-  }),
-  door: new THREE.MeshPhysicalMaterial({ color: 0x1b232b, metalness: 0.2, roughness: 0.1, clearcoat: 1 }),
-  inside: new THREE.MeshStandardMaterial({
-    color: 0xd8d4c4,
-    emissive: 0x403a2a,
-    emissiveIntensity: 0.4,
-    roughness: 0.9,
-  }),
-  frame: new THREE.MeshStandardMaterial({ color: 0x2b2d30, metalness: 0.6, roughness: 0.5 }),
+  glass: coachGlass(CABIN),
+  inside: coachGlass(CABIN, true),
   head: new THREE.MeshStandardMaterial({
     color: 0xdfe6ee,
     emissive: 0xfff1dc,
     emissiveIntensity: 0.6,
     roughness: 0.1,
     metalness: 0.4,
-  }),
-  blob: new THREE.MeshBasicMaterial({
-    map: blobTexture(),
-    transparent: true,
-    depthWrite: false,
-    color: 0x000000,
-    opacity: 0.6,
   }),
   rail: new THREE.MeshStandardMaterial({ color: 0x8c8f93, metalness: 0.85, roughness: 0.35 }),
   wire: new THREE.MeshBasicMaterial({ color: 0x1c1c1c }),
@@ -125,78 +115,335 @@ function destination(text) {
 // between its five sections.
 const DOORS = [STREETCAR.length - 3.4, STREETCAR.length * 0.62, STREETCAR.length * 0.36, DOOR_M + 0.6];
 const JOINTS = [8.2, 13.0, 17.2, 22.0];
+const BOGIES = [3.6, 15.1, 26.4]; // under the first, middle and last sections
 const DOOR_W = 1.3;
+
+// One section's outline: straight sides that turn in to the roof. `front` and `rear` say how far each row
+// stands back from an end that is a cab or the car's tail.
+function section(from, to, front = null, rear = null) {
+  const heights = [0.3, 0.44, 1.0, BELT, 2.06, 2.74, 3.02, 3.24, 3.4, 3.48];
+  const half = [1.225, 1.258, 1.27, 1.27, 1.268, 1.255, 1.215, 1.12, 0.94, 0.74];
+  return new Coach({
+    stations: [from + (to - from) / 3, from + ((to - from) * 2) / 3],
+    rows: heights.map((y, i) => ({
+      y,
+      half: half[i],
+      front: to - (front?.[i] ?? 0),
+      rear: from + (rear?.[i] ?? 0),
+      nose: front ? 0.5 + 0.012 * i : 0.03,
+      tail: rear ? 0.42 : 0.03,
+      bow: front ? 0.16 : 0,
+      color: y >= 3.24 ? ROOF : RED,
+    })),
+  });
+}
+
+function streetcarShapes() {
+  const w = STREETCAR.width;
+  const ends = [0, ...JOINTS, STREETCAR.length].map((d) => XR + d);
+  const last = ends.length - 2;
+  const sections = ends
+    .slice(1)
+    .map((end, i) =>
+      section(
+        ends[i] + (i ? 0.25 : 0),
+        end - (i < last ? 0.25 : 0),
+        i === last ? [0.2, 0.05, 0, 0.05, 0.26, 0.62, 0.82, 1.04, 1.34, 1.72] : null,
+        i === 0 ? [0.1, 0.03, 0, 0.01, 0.07, 0.18, 0.28, 0.42, 0.64, 0.92] : null,
+      ),
+    );
+  const [tail, cab] = [sections[0], sections[last]];
+  const doorsAt = DOORS.map((d) => XR + d);
+  const paint = [],
+    glass = [],
+    doorways = [],
+    leaves = [];
+  const f = new Fittings();
+  sections.forEach((car, i) => {
+    const a = ends[i] + (i ? 0.25 : 0),
+      b = ends[i + 1] - (i < last ? 0.25 : 0);
+    paint.push(car.skin(0.02));
+    // (straight to the last of the flat side: the tail and the cab carry on round their corners)
+    const from = i ? a + 0.02 : a + 0.5,
+      to = i < last ? b - 0.02 : b - 0.62;
+    for (const side of [-1, 1]) {
+      paint.push(finished(car.patch("side", from, to, 1.2, 1.31, { side, lift: 0.003 }), WHITE, 0));
+      f.add(
+        car.line(
+          "side",
+          [
+            [from, 0.62],
+            [to, 0.62],
+          ],
+          0.012,
+          { side, lift: 0.003 },
+        ),
+        SEAM,
+      );
+      // the window band, a pane at a time, broken by the doors on the curb side
+      const low = i ? a + 0.16 : a + 0.55,
+        high = i < last ? b - 0.16 : XF - 1.42;
+      const door = side > 0 ? doorsAt.find((x) => x > a && x < b) : undefined;
+      const spans =
+        door === undefined
+          ? [[low, high]]
+          : [
+              [low, door - DOOR_W / 2 - 0.07],
+              [door + DOOR_W / 2 + 0.07, high],
+            ];
+      for (const [x0, x1] of spans) {
+        if (x1 - x0 < 0.3) continue;
+        f.add(car.patch("side", x0, x1, BELT - 0.04, 2.74, { side, lift: 0.005, round: 0.1 }), BLACK, FINISH.gloss);
+        const n = Math.max(1, Math.round((x1 - x0) / 1.6)),
+          each = (x1 - x0 - 0.06) / n;
+        for (let k = 0; k < n; k++) {
+          const p = x0 + 0.03 + k * each + 0.025,
+            q = p + each - 0.05;
+          glass.push(car.patch("side", p, q, BELT + 0.02, 2.68, { side, lift: 0.01, round: 0.07 }));
+          if (each > 1) f.add(car.patch("side", p, q, 2.3, 2.325, { side, lift: 0.0125 }), BLACK, 0.3);
+        }
+      }
+      // vents low on the skirt over the bogies, a rail along the edge of the roof
+      f.add(
+        block(
+          b - a - (i === last ? 1.9 : i ? 0.1 : 0.9),
+          0.12,
+          0.1,
+          (a + b) / 2 - (i === last ? 0.85 : i ? 0 : -0.4),
+          3.46,
+          side * 0.86,
+          0.03,
+        ),
+        ROOF,
+        0.4,
+      );
+      if (i % 2 === 0)
+        for (let k = 0; k < 6; k++)
+          f.add(
+            car.patch("side", (a + b) / 2 - 0.72 + k * 0.25, (a + b) / 2 - 0.55 + k * 0.25, 0.36, 0.54, {
+              side,
+              lift: 0.004,
+            }),
+            BLACK,
+            0.2,
+          );
+    }
+    f.add(car.liner(0.3), 0x111214, 0, null, 0.35);
+  });
+  // bellows: a dark tube in even folds, a little inside the skin
+  const fold = (dx, scale, depth) => {
+    const outline = [
+      [1.2, 0.4],
+      [1.2, 2.9],
+      [1.13, 3.12],
+      [0.9, 3.3],
+    ];
+    const shape = new THREE.Shape(
+      [...outline, ...outline.map(([z, y]) => [-z, y]).reverse()].map(([z, y]) => new THREE.Vector2(z * scale, y)),
+    );
+    return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).rotateY(Math.PI / 2).translate(dx, 0, 0);
+  };
+  for (const joint of JOINTS) {
+    f.add(fold(XR + joint - 0.26, 0.94, 0.52), 0x17181a, 0);
+    for (let k = 0; k < 5; k++) f.add(fold(XR + joint + (k - 2) * 0.1 - 0.02, 1, 0.04), 0x2d2f33, 0.05, "bellows-ribs");
+  }
+  // doors: a yellow edge to the step in each doorway, frames on the leaves
+  for (const x of doorsAt) {
+    const car = sections[ends.findIndex((end) => end > x) - 1];
+    const half = DOOR_W / 2,
+      on = { side: 1 };
+    f.add(
+      car.patch("side", x - half - 0.05, x + half + 0.05, FLOOR - 0.03, 2.74, { ...on, lift: 0.004, round: 0.05 }),
+      BLACK,
+      0.3,
+    );
+    doorways.push(car.patch("side", x - half, x + half, FLOOR, 2.68, { ...on, lift: 0.0065 }));
+    f.add(block(DOOR_W, 0.04, 0.08, x, FLOOR - 0.01, w / 2 + 0.01, 0.01), REFLECT_AMBER, 0.2, "platform-threshold");
+    for (const side of [-1, 1]) {
+      const [p, q] = [x + (side < 0 ? -half : 0.008), x + (side < 0 ? -0.008 : half)];
+      const frame = new Fittings();
+      const outline = [
+        [p + 0.03, FLOOR + 0.05],
+        [q - 0.03, FLOOR + 0.05],
+        [q - 0.03, 2.64],
+        [p + 0.03, 2.64],
+      ];
+      frame.add(car.line("side", outline, 0.06, { ...on, closed: true, lift: 0.024 }), BLACK, 0.3);
+      leaves.push({
+        side,
+        pane: car.patch("side", p, q, FLOOR + 0.02, 2.67, { ...on, lift: 0.02 }),
+        frame: frame.shape(),
+      });
+    }
+  }
+  // the cab: one dark mask from the bumper to the roof that holds the windshield and the sign over it
+  f.add(cab.patch("front", -1.16, 1.16, 1.12, 2.98, { lift: 0.005, round: 0.2, cols: 10 }), BLACK, FINISH.gloss);
+  glass.push(cab.patch("front", [-1.12, -1.02], [1.12, 1.02], 1.3, 2.5, { lift: 0.01, round: 0.12, cols: 10 }));
+  for (const side of [-1, 1]) {
+    f.add(
+      cab.pane(
+        "side",
+        [
+          [XF - 1.36, BELT - 0.04],
+          [XF - 0.7, BELT - 0.04],
+          [XF - 0.98, 2.5],
+          [XF - 1.36, 2.74],
+        ],
+        { side, round: 0.08, lift: 0.005 },
+      ),
+      BLACK,
+      FINISH.gloss,
+    );
+    glass.push(
+      cab.pane(
+        "side",
+        [
+          [XF - 1.32, BELT + 0.02],
+          [XF - 0.78, BELT + 0.02],
+          [XF - 1.02, 2.44],
+          [XF - 1.32, 2.66],
+        ],
+        { side, round: 0.06, lift: 0.01 },
+      ),
+    );
+    // the red corner posts beside the windshield
+    f.add(
+      cab.patch("front", [side * 1.17, side * 1.1], [side * 1.24, side * 1.18], 1.3, 2.6, { lift: 0.006, cols: 2 }),
+      RED,
+      0.5,
+      "cab-corner-post",
+    );
+    f.add(
+      cab.patch("front", side * 0.52, side * 1.1, 0.72, 1.02, { lift: 0.008, round: 0.08, cols: 5 }),
+      BLACK,
+      FINISH.gloss,
+    );
+    f.add(cab.patch("front", side * 0.58, side * 1.07, 0.755, 0.795, { lift: 0.013, cols: 5 }), AMBER, FINISH.gloss);
+    f.add(
+      tail.patch("rear", side * 0.78, side * 1.1, 0.72, 1.12, { lift: 0.008, round: 0.08, cols: 3 }),
+      BLACK,
+      FINISH.gloss,
+    );
+    f.add(spot(tail, "rear", side * 0.94, 0.8, 0.055, { lift: 0.014 }), AMBER, FINISH.gloss);
+    f.add(
+      block(0.03, 0.09, 0.13, XR + 0.27, 3.0, side * 0.62, 0.01),
+      REFLECT_RED,
+      FINISH.gloss,
+      "rear-visibility-marker",
+    );
+    f.add(
+      block(0.28, 0.062, 0.025, XR + 4.5, FLOOR + 0.23, side * 1.27, 0.008),
+      REFLECT_AMBER,
+      FINISH.gloss,
+      "low-side-reflector",
+    );
+    // a camera arm on each corner, in place of a mirror
+    f.add(block(0.2, 0.09, 0.2, XF - 1.05, 2.66, side * 1.33, 0.03), BLACK, 0.4);
+  }
+  f.add(
+    cab.line(
+      "front",
+      [
+        [-0.1, 1.33],
+        [0.62, 1.52],
+      ],
+      0.024,
+      { lift: 0.03 },
+    ),
+    BLACK,
+    0.2,
+  );
+  for (const [car, face] of [
+    [cab, "front"],
+    [tail, "rear"],
+  ]) {
+    paint.push(
+      finished(car.patch(face, -0.98, 0.98, 1.1, 1.18, { lift: face === "front" ? 0.008 : 0.004, cols: 8 }), WHITE, 0),
+    );
+    f.add(car.patch(face, -1.05, 1.05, 0.33, 0.6, { lift: 0.03, round: 0.05, cols: 8 }), 0x24272b, 0.2);
+  }
+  f.add(tail.patch("rear", -0.96, 0.96, 1.36, 2.6, { lift: 0.005, round: 0.16, cols: 6 }), BLACK, FINISH.gloss);
+  glass.push(tail.patch("rear", -0.9, 0.9, 1.44, 2.5, { lift: 0.01, round: 0.12, cols: 6 }));
+  f.add(block(0.19, 0.17, 0.39, XF + 0.1, FLOOR + 0.1, 0, 0.03), 0x8c969b, FINISH.alloy, "front-coupler-socket");
+  // bogies: their frames, and wheels just showing under the skirt
+  for (const d of BOGIES) {
+    f.add(block(2.3, 0.26, 1.7, XR + d, 0.3, 0, 0.05), 0x15171a, 0.1);
+    for (const x of [-0.9, 0.9])
+      for (const z of [-1, 1])
+        f.add(
+          new THREE.CylinderGeometry(0.3, 0.3, 0.12, 16)
+            .rotateX(Math.PI / 2)
+            .translate(XR + d + x, 0.3, (z * GAUGE_M) / 2),
+          0x5b6066,
+          FINISH.alloy,
+          null,
+          0.7,
+        );
+  }
+  // on the roof: pods with sloped sides, the vents on one of them
+  for (const [d, length, tall] of [
+    [4.5, 3.2, 0.42],
+    [25.2, 3.2, 0.42],
+    [10.6, 2.6, 0.3],
+    [19.6, 2.6, 0.3],
+  ]) {
+    f.add(block(length, tall, w - 0.95, XR + d, 3.48 + tall / 2, 0, 0.09), ROOF, 0.35);
+    for (const x of [-0.25, 0.25])
+      f.add(block(0.02, tall + 0.01, w - 0.94, XR + d + x * length, 3.48 + tall / 2, 0, 0.004), 0x767b80, 0.2);
+  }
+  for (let k = 0; k < 7; k++)
+    f.add(block(0.064, 0.03, 1.15, XR + 24.7 + k * 0.16, 3.905, 0, 0.008), 0x24272a, 0, "roof-vent-slats");
+  // the pantograph over the middle section: a lower arm to its knee, an upper one to the head on the wire
+  const px = XR + 15.1,
+    armTop = WIRE_Y - 0.08;
+  f.add(block(0.55, 0.16, 0.66, px, 3.6, 0, 0.03), 0xad6f4e, 0.3, "pantograph-insulator");
+  const pantograph = new Fittings();
+  pantograph.add(block(1.1, 0.07, 0.8, px, 3.72, 0, 0.02), 0x33363a, 0.4);
+  for (const z of [-0.16, 0.16]) {
+    pantograph.add(rod([px + 0.45, 3.76, z], [px - 0.75, 4.6, z * 0.6], 0.03), 0x33363a, 0.4);
+    pantograph.add(rod([px - 0.75, 4.6, z * 0.6], [px, armTop, z * 1.6], 0.02), 0x33363a, 0.4);
+  }
+  for (const x of [-0.14, 0.14])
+    pantograph.add(
+      rail(
+        [
+          [px + x, armTop - 0.16, -0.86],
+          [px + x, armTop + 0.05, -0.62],
+          [px + x, armTop + 0.05, 0.62],
+          [px + x, armTop - 0.16, 0.86],
+        ],
+        0.022,
+      ),
+      0x33363a,
+      0.4,
+    );
+  return {
+    paint: merged(paint),
+    glass: merged(glass),
+    fittings: f.shape(),
+    pantograph: pantograph.shape(),
+    head: merged(
+      [-1, 1].flatMap((side) => [
+        spot(cab, "front", side * 0.68, 0.905, 0.065, { lift: 0.014 }),
+        spot(cab, "front", side * 0.87, 0.905, 0.065, { lift: 0.014 }),
+      ]),
+    ),
+    brake: merged([-1, 1].map((side) => spot(tail, "rear", side * 0.94, 0.98, 0.085, { lift: 0.014 }))),
+    sign: cab.patch("front", 0.92, -0.92, 2.6, 2.86, { lift: 0.011, cols: 6 }),
+    doorways: merged(doorways),
+    leaves,
+  };
+}
 
 // `text`: its route number and where it goes, for its destination sign.
 export function createStreetcarMesh(id = "streetcar", text = "") {
-  const spec = STREETCAR,
-    xr = -spec.rearOverhang,
-    xf = spec.length - spec.rearOverhang,
-    w = spec.width,
-    h = 3.55,
-    floor = 0.36;
   const g = new THREE.Group();
   g.name = `streetcar-${id}`;
   const body = new THREE.Group();
   g.add(body);
-  const add = (geometry, material, shadow, name) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = name;
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    body.add(mesh);
-    return mesh;
-  };
-  // sections between the joints, the cabs' ends tapered back a little above the windscreen
-  const ends = [0, ...JOINTS, spec.length];
-  const shells = [],
-    windows = [],
-    stripes = [],
-    bellows = [],
-    roofPanels = [];
-  for (let i = 0; i < ends.length - 1; i++) {
-    const a = xr + ends[i] + (i ? 0.25 : 0),
-      b = xr + ends[i + 1] - (i < ends.length - 2 ? 0.25 : 0),
-      len = b - a,
-      mid = (a + b) / 2;
-    shells.push(box(len, h - floor, w, mid, floor + (h - floor) / 2, 0));
-    windows.push(box(len - 0.5, 1.15, w + 0.02, mid, 2.25, 0));
-    roofPanels.push(box(len - 0.1, 0.25, w - 0.3, mid, h + 0.12, 0));
-    stripes.push(box(len + 0.01, 0.12, w + 0.02, mid, 1.55, 0));
-  }
-  for (const j of JOINTS) bellows.push(box(0.5, h - floor - 0.25, w - 0.12, xr + j, floor + (h - floor) / 2, 0));
-  add(merge(shells), shared.red, true, "bodywork");
-  add(merge(stripes), shared.white, false, "stripe");
-  add(merge(bellows), shared.bellows, true, "bellows");
-  // the windscreen, wrapping round the cab, and the rear window
-  windows.push(box(0.06, 1.7, w - 0.2, xf + 0.005, 2.1, 0), box(0.06, 1.0, w - 0.5, xr - 0.005, 2.3, 0));
-  add(merge(windows), shared.glass, false, "windows");
-  add(merge(roofPanels), shared.roof, true, "roof");
-  // pods on the roof and the pantograph over the middle section, its head up on the wire
-  add(
-    merge([
-      box(3.2, 0.42, w - 0.6, xr + 4.5, h + 0.45, 0),
-      box(3.2, 0.42, w - 0.6, xr + 25.6, h + 0.45, 0),
-      box(2.4, 0.3, w - 0.9, xr + 15.1, h + 0.4, 0),
-    ]),
-    shared.roof,
-    true,
-    "roof-pods",
-  );
-  const px = xr + 15.1,
-    armTop = WIRE_Y - 0.08;
-  add(
-    merge([
-      box(0.9, 0.1, 0.9, px, h + 0.3, 0),
-      box(0.05, armTop - h - 0.35, 0.05, px - 0.25, (h + 0.35 + armTop) / 2, 0),
-      box(0.05, armTop - h - 0.35, 0.05, px + 0.25, (h + 0.35 + armTop) / 2, 0),
-      box(0.55, 0.05, 0.05, px, armTop, 0),
-      box(0.12, 0.05, 1.5, px, armTop + 0.04, 0),
-    ]),
-    shared.frame,
-    true,
-    "pantograph",
-  );
+  const shapes = model("streetcar", streetcarShapes);
+  const add = addCoachwork(body, shapes, shared.glass);
+  add(shapes.pantograph, carMaterials.part, "pantograph", true);
   // the pantograph head arcs on the wire now and then after dark (render/rail.js trolleyArcing)
   const arc = new THREE.Sprite(
     new THREE.SpriteMaterial({
@@ -208,99 +455,24 @@ export function createStreetcarMesh(id = "streetcar", text = "") {
     }),
   );
   arc.name = "pantograph-arc";
-  arc.position.set(px, armTop + 0.1, 0);
+  arc.position.set(XR + 15.1, WIRE_Y + 0.02, 0);
   arc.visible = false;
   body.add(arc);
-  add(
-    merge([box(0.3, 0.32, w + 0.04, xf + 0.02, floor + 0.12, 0), box(0.3, 0.32, w + 0.04, xr - 0.02, floor + 0.12, 0)]),
-    shared.black,
-    false,
-    "bumpers",
-  );
-  const head = shared.head.clone();
-  add(
-    merge([box(0.06, 0.16, 0.3, xf + 0.03, 0.85, -(w / 2 - 0.3)), box(0.06, 0.16, 0.3, xf + 0.03, 0.85, w / 2 - 0.3)]),
-    head,
-    false,
-    "headlamps",
-  );
-  const sign = add(box(0.04, 0.3, w - 0.5, xf + 0.02, h - 0.22, 0), destination(text || " "), false, "destination");
-  const signMaterial = sign.material;
-  sign.castShadow = false;
-  // bogies and the skirt over them
-  add(
-    merge(
-      [0.0, 7.1, 15.1, 23.1, 30.2].map((d) =>
-        box(2.0, 0.42, w - 0.35, Math.min(xf - 1.1, Math.max(xr + 1.1, xr + d)), 0.3, 0),
-      ),
-    ),
-    shared.black,
-    true,
-    "bogies",
-  );
-  // doors on the curb side (+Z): double leaves that slide apart, a lit inside behind them
-  const doors = [];
-  for (const d of DOORS) {
-    const x = xr + d;
-    add(box(DOOR_W, 2.3, 0.02, x, floor + 1.18, w / 2 + 0.002), shared.inside, false, "doorway");
-    for (const side of [-1, 1]) {
-      const leaf = add(
-        box(DOOR_W / 2, 2.3, 0.04, x + (side * DOOR_W) / 4, floor + 1.18, w / 2 + 0.015),
-        shared.door,
-        false,
-        "door",
-      );
-      doors.push({ leaf, x: x + (side * DOOR_W) / 4, side });
-    }
-  }
-  const brake = new THREE.MeshStandardMaterial({
-    color: 0x6a0b0b,
-    emissive: 0xff1a1a,
-    emissiveIntensity: 0.3,
-    roughness: 0.3,
+  const head = shared.head.clone(),
+    brake = brakeLamp();
+  add(shapes.head, head, "headlamps", false);
+  add(shapes.brake, brake, "brake-lamps", false);
+  const sign = add(shapes.sign, destination(text || " "), "destination", false);
+  // doors on the curb side (+Z): double leaves that slide apart, the lit cabin behind them
+  add(shapes.doorways, shared.inside, "doorway", false);
+  const doors = shapes.leaves.map(({ side, pane, frame }) => {
+    const leaf = add(pane, shared.glass, "door", false);
+    const edge = new THREE.Mesh(frame, carMaterials.part);
+    edge.name = "door-frame";
+    leaf.add(edge);
+    return { leaf, side };
   });
-  add(
-    merge([
-      box(0.05, 0.25, 0.25, xr - 0.03, 1.0, -(w / 2 - 0.25)),
-      box(0.05, 0.25, 0.25, xr - 0.03, 1.0, w / 2 - 0.25),
-    ]),
-    brake,
-    false,
-    "brake-lamps",
-  );
-  addActorDetails(body, "streetcar", () => [
-    ...JOINTS.flatMap((joint) =>
-      Array.from({ length: 5 }, (_, i) =>
-        detail(
-          "bellows-ribs",
-          0x303239,
-          0.03,
-          h - floor - 0.39,
-          w - 0.09,
-          xr + joint + (i - 2) * 0.1,
-          (floor + h) / 2,
-          0,
-        ),
-      ),
-    ),
-    ...DOORS.map((offset) =>
-      detail("platform-threshold", REFLECT_AMBER, DOOR_W, 0.04, 0.065, xr + offset, floor + 0.05, w / 2 + 0.026),
-    ),
-    ...sides((side) => [
-      detail("cab-corner-post", RUBBER, 0.055, 1.42, 0.05, xf + 0.033, 2.16, side * (w / 2 - 0.12)),
-      detail("rear-visibility-marker", REFLECT_RED, 0.031, 0.12, 0.13, xr - 0.026, h - 0.38, side * (w / 2 - 0.15)),
-      detail("low-side-reflector", REFLECT_AMBER, 0.28, 0.062, 0.025, xr + 4.5, floor + 0.23, side * (w / 2 + 0.02)),
-    ]),
-    ...Array.from({ length: 7 }, (_, i) =>
-      detail("roof-vent-slats", RUBBER, 0.064, 0.02, 1.15, xr + 25.05 + i * 0.16, h + 0.67, 0),
-    ),
-    detail("front-coupler-socket", STEEL, 0.19, 0.17, 0.39, xf + 0.21, floor + 0.12, 0),
-    detail("pantograph-insulator", 0xad6f4e, 0.55, 0.16, 0.66, px, h + 0.43, 0),
-  ]);
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(spec.length + 0.6, w + 0.6).rotateX(-Math.PI / 2), shared.blob);
-  blob.position.set((xr + xf) / 2, 0.02, 0);
-  blob.renderOrder = 1;
-  g.add(blob);
+  addContact(g, STREETCAR);
   g.userData = {
     head,
     streetcar: true,
@@ -310,12 +482,12 @@ export function createStreetcarMesh(id = "streetcar", text = "") {
     brakeLevel: 0,
     open: 0,
     body,
-    swayPivot: [(xr + xf) / 2, 1.2],
-    sign: signMaterial,
+    swayPivot: [(XR + XF) / 2, 1.2],
+    sign: sign.material,
     arc,
     arcSeed: id,
     // (its headlamps light the road ahead after dark: rail vehicles get no road beam of their own)
-    pool: addHeadlampPool(g, xf + 7),
+    pool: addHeadlampPool(g, XF + 7),
   };
   return g;
 }
@@ -325,7 +497,7 @@ export function syncStreetcar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay
   mesh.rotation.y = vehicle.psi;
   const u = mesh.userData;
   syncHeadMaterial(u.head, lightsOn);
-  syncCabinLights(shared.glass, lightsOn);
+  syncCabinLights(shared.glass, lightsOn, shared.inside);
   // the leaves slide out and apart, over about a second
   u.open = followAnimation(u.open, Number(!!vehicle.doors), dt, 3);
   for (const d of u.doors) {

@@ -18,8 +18,9 @@ export function mapPoint(ego, destination, { span, northUp = false } = {}) {
 
 // A pointer on the map's edge toward a destination outside the view: { u, v } on the edge (inset by
 // `margin`), `angle` in degrees clockwise from up, and the straight-line distance. Null when the
-// destination is in view or unknown.
-export function edgePointer(ego, destination, view, margin = 0.08) {
+// destination is in view or unknown. `side` and `bottom` hold the pointer further in on those edges,
+// where its label would otherwise run off the map or under the attribution.
+export function edgePointer(ego, destination, view, { margin = 0.08, side = margin, bottom = margin } = {}) {
   const point = mapPoint(ego, destination, view);
   if (!point) return null;
   const inside = point.u >= margin && point.u <= 1 - margin && point.v >= margin && point.v <= 1 - margin;
@@ -29,8 +30,8 @@ export function edgePointer(ego, destination, view, margin = 0.08) {
   const du = point.u - cu,
     dv = point.v - cv;
   // (the furthest along the line from the car that stays inside the inset frame)
-  const limit = (d, centre) => (d > 0 ? (1 - margin - centre) / d : d < 0 ? (margin - centre) / d : Infinity);
-  const k = Math.min(limit(du, cu), limit(dv, cv));
+  const limit = (d, centre, low, high) => (d > 0 ? (1 - high - centre) / d : d < 0 ? (low - centre) / d : Infinity);
+  const k = Math.min(limit(du, cu, side, side), limit(dv, cv, margin, bottom));
   return {
     u: cu + du * k,
     v: cv + dv * k,
