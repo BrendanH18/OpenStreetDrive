@@ -229,11 +229,14 @@
 @media print {
   .arena .history-controls, .arena .arena-table-tools, .arena-setup, .arena .arena-showing, .arena .saved-actions, .arena-again,
   .arena-page .page-fold, .arena #arena-load-form, .arena .arena-nav, .arena .arena-keys, .arena .arena-drop-hint,
-  .arena button:not(.result-button, .difference-outcome, .driver-card-link), .arena input, .arena select { display: none !important; }
+  .arena button:not(.result-button, .difference-outcome, .driver-card-link, .table-sort, .sort-btn), .arena input, .arena select { display: none !important; }
   .arena table { font-size: 9pt; }
   .arena-page :is(p, td, th, small, strong, dt, li, .agent-name) { color: black !important; }
   .arena-page :is(.agent-summary, .arena-go, .run-details) { background: none; border: 0; }
   .arena-page #arena-table-wrap { max-height: none; overflow: visible; }
   .arena-page :is(#arena-table-wrap thead th, #arena-result-table :is(td, th):first-child) { position: static; background: none; }
+  /* (a sortable column's name is a button: on paper it is only the name) */
+  .arena th :is(.table-sort, .sort-btn) { color: black !important; background: none; }
+  .arena .sort-arrow { display: none; }
   .arena :is(.result-button, .difference-outcome) { color: inherit; background: none; text-decoration: none; }
 }

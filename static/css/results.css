@@ -276,6 +276,8 @@ html:has(body.results) { scroll-padding-top: 68px; }
 }
 @media print {
   .results-long { max-height: none; overflow: visible; border: 0; }
+  /* (a section whose whole content is a control has nothing to print) */
+  .results section:has(:is(.published-replay, .recorded-decisions, .results-replay)), .standing-context label { display: none; }
   .results .standing-next, .trouble-actions, .standing .segmented, .results-jumps, .results-toolbar, .results-page-tools, .results-legend, .results-compare, .results-insights:not([open]), .published-replay, .results-replay, .recorded-decisions, .results .row-permalink, .results-hardest, .results-copy-btn { display: none !important; }
   .results :is(.standing-head p, .standing-name small, .standing-measure small, .trouble-text, .trouble-outcomes li, .strip-legend, h3, strong) { color: black !important; }
   .trouble-drive { background: none; padding: 6pt 0; break-inside: avoid; }

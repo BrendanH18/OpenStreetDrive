@@ -134,7 +134,7 @@
 /* Printing keeps the run and leaves out the controls. */
 @media print {
   .bench-setup, .bench-results-head :is(label, button), .bench-table-tools, .bench-take, .page-empty, .bench .watch { display: none !important; }
-  .bench :is(.bench-verdict, .value, .label, th, td, p, span) { color: black !important; }
+  .bench :is(.bench-verdict, .value, .label, th, td, p, span, .bench-reasons button) { color: black !important; }
   .bench .table-wrap { max-height: none; overflow: visible; }
   #results { font-size: 7pt; }
   #results :is(th, td) { position: static !important; padding: 3pt; background: none !important; }

@@ -68,6 +68,9 @@ def check_page_frame(page, url):
     page.emulate_media(media="print")
     expect(page.locator("#results-summary .results-toolbar")).to_be_hidden()
     expect(page.locator("#results-summary table")).to_be_visible()
+    # (a sortable column's name is a button, and still prints: a table needs its drivers' names)
+    for name in page.locator("#results-challenges thead .sort-btn").all():
+        expect(name).to_be_visible()
     page.emulate_media(media="screen")
     print("✓ k3 results: status, suite counts, title, legend, compact rows, footer, jump mark, print", flush=True)
 

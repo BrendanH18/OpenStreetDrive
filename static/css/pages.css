@@ -151,7 +151,7 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
   body.page { background: white; color: black; }
   .page main { max-width: none; padding: 0; }
   .page-head { min-height: 0; margin-bottom: 12pt; }
-  .page-nav, .page .skip-link, .strip-tip { display: none !important; }
-  .page :is(h1, h2, h3, .page-lede, .page-note, .measure-value), .page .page-head .brand { color: black !important; }
+  .page-nav, .page .skip-link, .strip-tip, .page-fold:not([open]) { display: none !important; }
+  .page :is(h1, h2, h3, .page-lede, .page-note, .measure-value, .standing-columns, .standing-measure dt, .page-fold > summary), .page .page-head .brand { color: black !important; }
   .drive-strip > span, .measure-bar > span { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
