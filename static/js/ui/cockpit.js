@@ -20,6 +20,11 @@ const minAngle = PARK - tilt(OUTER) - 3;
 const maxAngle = PARK + ARC - tilt(INNER) + 3;
 const inside = Math.hypot(...INNER) - 14;
 const outside = Math.hypot(...OUTER) + 14;
+// Each blade's own sheet holds the blade as drawn at rest, strokes included: its box in the frame's
+// units, from the pivot's x.
+const BLADE_BOX = { left: -340, top: 495, width: 345, height: 500 };
+// The rain beads' rows start this far down the screen; the tallest bead is 8 units high.
+const BEADS_FROM = 35;
 
 // A blade sweeps an annular sector. Leave room for its rubber edge and
 // the longest bead, so a moving blade never passes through a stationary drop.
@@ -54,6 +59,8 @@ function along(x0, x1, dy = 0, move = "M") {
 const band = (x0, x1, top, bottom) => `${along(x0, x1, top)} ${along(x1, x0, bottom, "L")} Z`;
 const EDGE_L = -40;
 const EDGE_R = 1640;
+// The top of the cowl, which rises 24 units above the dashboard's crown.
+const COWL_TOP = FOOT_Y - CROWN - 26;
 // The defroster grilles at the foot of the glass: left, centre and right, mirrored about the centre line.
 const VENTS = [
   [330, 700],
@@ -61,11 +68,23 @@ const VENTS = [
   [900, 1270],
 ];
 
-// The frit band's dots, from the solid band toward the clear glass: how far from the glass edge, and how big.
+// The frit band between the glass and the solid black, which starts 10 units out from the glass edge.
+// Its halftone: rows of dots 3 apart, each row's inset from the glass edge, dot size and place along
+// the pitch. Every other row is shifted half a pitch, so neighbouring dots sit about 3.5 apart, none
+// touch, and the largest stays clear of the solid edge.
+const FRIT_PITCH = 3.5;
 const FRIT = [
-  [9.8, "3.2"],
-  [12.4, "2.2"],
-  [14.6, "1.4"],
+  [7.6, 2.4, 0],
+  [4.6, 1.7, FRIT_PITCH / 2],
+  [1.6, 1, 0],
+];
+// Under the dots, a fade that follows the pillar's curve: nested strips from each inset to the solid
+// edge, together about 12%, 35%, 65% and 90% dark in each quarter of the band.
+const FADE = [
+  [0, 0.12],
+  [2.5, 0.26],
+  [5, 0.46],
+  [7.5, 0.71],
 ];
 
 // The glass edge of the left pillar, `inset` units out from the glass (into the trim) at the top and
@@ -95,26 +114,32 @@ let instances = 0;
 
 // The view from the driver's seat in the hood camera: the pillars, dashboard, cowl and frit band
 // around the glass, the dashboard's reflection in bright sun, the shade band, and the rain beads
-// and two sweeping blades. Only SVG shapes and gradients (no filters), in a DOM layer that shadow
+// and two sweeping blades. Only SVG shapes and gradients (no filters), in a page layer that shadow
 // and reflection passes never see. The camera sits on the car's centre line, so the frame is
 // symmetric and carries no steering wheel or instrument hood.
+//
+// Sheets stacked in one frame, lowest first: what lies beyond the glass (the cowl and the rain beads),
+// each blade, and the inside of the car. Only the blades move. Each has a small sheet of its own,
+// turned about its pivot by a CSS transform (turnBlades), so while the blades sweep their sheets get
+// compositing layers (app.css) that the compositor turns without painting anything again.
 export class Cockpit {
   constructor() {
     const n = instances++;
     const id = (name) => `cockpit${n}-${name}`;
-    this.root = svgNode("svg", {
-      class: "cockpit",
-      viewBox: "0 0 1600 1000",
-      preserveAspectRatio: "none",
-      "aria-hidden": "true",
-    });
+    const sheet = (name) =>
+      svgNode("svg", { class: `cockpit-${name}`, viewBox: "0 0 1600 1000", preserveAspectRatio: "none" });
+    this.sheets = { outside: sheet("outside"), inside: sheet("inside") };
+    this.root = document.createElement("div");
+    this.root.className = "cockpit";
+    this.root.setAttribute("aria-hidden", "true");
     this.root.style.display = "none";
     const defs = svgNode("defs");
-    const gradient = (name, attrs, stops, tag = "linearGradient") => {
+    const outsideDefs = svgNode("defs");
+    const gradient = (name, attrs, stops, tag = "linearGradient", into = defs) => {
       const g = svgNode(tag, { id: id(name), ...attrs });
       for (const [offset, color, opacity = 1] of stops)
         g.append(svgNode("stop", { offset, "stop-color": color, "stop-opacity": opacity }));
-      defs.append(g);
+      into.append(g);
       return `url(#${id(name)})`;
     };
     const user = { gradientUnits: "userSpaceOnUse" };
@@ -133,13 +158,6 @@ export class Cockpit {
         [0, "#16191c"],
         [1, "#090a0c"],
       ]),
-      // the frit band's dots fading out toward the clear glass
-      frit: gradient("frit", user, [
-        [0, "#050607", 0],
-        [0.35, "#050607", 0.25],
-        [0.7, "#050607", 0.7],
-        [1, "#050607", 0.95],
-      ]),
       // the padded top of the dashboard, lit at its front edge and darker toward the driver
       dash: gradient("dash", { ...user, x1: 0, y1: 830, x2: 0, y2: 1240 }, [
         [0, "#2a2f34"],
@@ -147,10 +165,16 @@ export class Cockpit {
         [0.3, "#16191c"],
         [1, "#0b0c0e"],
       ]),
-      cowl: gradient("cowl", { ...user, x1: 0, y1: 845, x2: 0, y2: 870 }, [
-        [0, "#1a1f23"],
-        [1, "#0b0e10"],
-      ]),
+      cowl: gradient(
+        "cowl",
+        { ...user, x1: 0, y1: 845, x2: 0, y2: 870 },
+        [
+          [0, "#1a1f23"],
+          [1, "#0b0e10"],
+        ],
+        "linearGradient",
+        outsideDefs,
+      ),
       haze: gradient("haze", { ...user, x1: 0, y1: 705, x2: 0, y2: 872 }, [
         [0, "#dfe6ea", 0],
         [0.55, "#dfe6ea", 0.05],
@@ -207,6 +231,20 @@ export class Cockpit {
 
     this.drops = svgNode("g", { class: "windshield-drops", opacity: ".28" });
     this.blades = [550, 1030].map((x) => {
+      const box = { ...BLADE_BOX, left: x + BLADE_BOX.left };
+      const sheet = svgNode("svg", {
+        class: "cockpit-blade",
+        viewBox: `${box.left} ${box.top} ${box.width} ${box.height}`,
+        preserveAspectRatio: "none",
+      });
+      // (the same place in the frame as the other sheets, and the pivot as the centre of the turn)
+      Object.assign(sheet.style, {
+        left: `${box.left / 16}%`,
+        top: `${box.top / 10}%`,
+        width: `${box.width / 16}%`,
+        height: `${box.height / 10}%`,
+        transformOrigin: `${(100 * (x - box.left)) / box.width}% ${(100 * (PIVOT_Y - box.top)) / box.height}%`,
+      });
       const g = svgNode("g");
       const edge = `M${x - INNER[0]} ${PIVOT_Y - INNER[1]} L${x - OUTER[0]} ${PIVOT_Y - OUTER[1]}`;
       g.append(
@@ -232,14 +270,9 @@ export class Cockpit {
           "stroke-width": "2",
         }),
       );
-      return { g, x };
+      sheet.append(g);
+      return { sheet, g, x };
     });
-    this.wipers = svgNode("g");
-    this.wipers.append(...this.blades.map((b) => b.g));
-    // Outside the glass: the cowl, the beads and the blades. In rain and snow they get a compositing
-    // layer of their own (app.css), so a sweep repaints neither the pillars nor the dashboard.
-    this.outside = svgNode("g", { class: "cockpit-outside" });
-    this.outside.append(this.cowl, this.drops, this.wipers);
 
     // On the inside of the glass: the dashboard reflected in bright sun (veiling glare) and the tinted
     // shade band along the top.
@@ -306,15 +339,29 @@ export class Cockpit {
     this.fills = fills;
     this.faceLight = defs.querySelector(`#${id("face")}`);
     this.sideLight = defs.querySelector(`#${id("side")}`);
-    this.fritFade = defs.querySelector(`#${id("frit")}`);
     // Night takes the light off the trim; the instruments' glow falls faintly on the dashboard.
     this.dim = svgNode("path", { class: "cockpit-dim", fill: "#000", "fill-opacity": "0" });
     this.glow = svgNode("ellipse", { class: "cockpit-glow", cx: 800, cy: 990, rx: 430, ry: 110, fill: fills.glow });
     this.trim = svgNode("g", { class: "cockpit-trim" });
     this.trim.append(...this.pillars, this.dash, this.dim, this.glow);
-    this.root.append(defs, this.outside, this.glare, this.shade, this.frame, this.trim);
+    this.sheets.outside.append(outsideDefs, this.cowl, this.drops);
+    this.sheets.inside.append(defs, this.glare, this.shade, this.frame, this.trim);
+    this.root.append(this.sheets.outside, ...this.blades.map((b) => b.sheet), this.sheets.inside);
     this.light(DAYLIGHT);
     document.body.append(this.root);
+    // The frame's x scale over its y scale on the screen, which a blade's turn needs (turnBlades): read
+    // when the frame is shown, and again whenever its box changes size.
+    this.aspect = 1;
+    this.resizes = new ResizeObserver(([entry]) => {
+      if (this.measure(entry.contentRect) && this.angle !== undefined) this.turnBlades(this.angle);
+    });
+    this.resizes.observe(this.root);
+  }
+
+  measure({ width, height } = this.root.getBoundingClientRect()) {
+    if (!(width > 0 && height > 0)) return false;
+    this.aspect = (0.625 * width) / height;
+    return true;
   }
 
   // At a wider portrait lens the hood projects closer to the horizon. Keep
@@ -337,15 +384,17 @@ export class Cockpit {
       `L${1600 - r1(edge.foot[0])} ${sides} Q${pt(mirror(edge.bend))} ${pt(mirror(edge.top))} L1600 -4 L1600 1000 L0 1000 Z`;
     this.frame.setAttribute("d", d);
     this.dim.setAttribute("d", d);
-    for (const g of [this.wipers, this.cowl, this.glare, this.dash]) g.setAttribute("transform", glass);
+    for (const g of [this.cowl, this.glare, this.dash]) g.setAttribute("transform", glass);
     this.glow.setAttribute("transform", glass);
+    this.scale = scale;
+    this.fitSheets();
     this.drawPillars(sides);
     // Preserve the distribution on the glass as the lens changes, testing
     // each bead in the unscaled coordinates of the wiper mechanism.
     this.drops.replaceChildren();
     for (let i = 0; i < 80; i++) {
       const x = 170 + ((i * 317) % 1250);
-      const y = 35 + ((i * 173) % 710);
+      const y = BEADS_FROM + ((i * 173) % 710);
       const dy = PIVOT_Y - (500 + (y - 500) / scale);
       if (this.blades.some((blade) => swept(x - blade.x, dy))) continue;
       this.drops.append(
@@ -360,6 +409,34 @@ export class Cockpit {
         }),
       );
     }
+  }
+
+  // The outside sheet spans the rows from the top of the cowl down, or from the first row of beads in
+  // rain. Its viewBox is cut to the same rows of the 1600 x 1000 frame as its box, so a point of the
+  // frame lands on the same pixel as in the inside sheet.
+  fitSheets() {
+    const top = this.raining ? BEADS_FROM - 10 : r1(500 + (COWL_TOP - 500) * this.scale);
+    const height = r1(1000 - top);
+    const sheet = this.sheets.outside;
+    sheet.setAttribute("viewBox", `0 ${top} 1600 ${height}`);
+    sheet.style.top = `${(top / 10).toFixed(2)}%`;
+    sheet.style.height = `${(height / 10).toFixed(2)}%`;
+  }
+
+  // Turn each blade's sheet `angle` degrees about its pivot. The turn is in the frame's units and the
+  // glass's squeeze (fitGlass) follows it, so on the screen it is a rotation between the frame's
+  // stretch (`aspect`) and its inverse, with the pivot raised to where the glass puts it.
+  turnBlades(angle) {
+    this.angle = angle;
+    const degrees = angle.toFixed(2);
+    const turn = `${degrees} ${this.scale} ${this.aspect}`;
+    if (this.turn === turn) return;
+    this.turn = turn;
+    const [s, k, a] = [this.scale, this.aspect, (Number(degrees) * Math.PI) / 180];
+    const matrix = [Math.cos(a), (s * Math.sin(a)) / k, -k * Math.sin(a), s * Math.cos(a)].map((v) => v.toFixed(5));
+    const lift = (100 * (PIVOT_Y - 500) * (s - 1)) / BLADE_BOX.height;
+    const transform = `translateY(${lift.toFixed(3)}%) matrix(${matrix.join(", ")}, 0, 0)`;
+    for (const blade of this.blades) blade.sheet.style.transform = transform;
   }
 
   // The left pillar from the glass outward (the right one is its mirror image): the frit band's dots,
@@ -380,21 +457,26 @@ export class Cockpit {
     };
     aim(this.faceLight, 23, 70);
     aim(this.sideLight, 70, 150);
-    aim(this.fritFade, 0, 10);
     const stroke = (d, color, width, extra = {}) =>
       svgNode("path", { d, fill: "none", stroke: color, "stroke-width": width, ...extra });
+    // (between the silhouette, 10 units out, and the glass edge; the dots only where they have room: app.css)
     const frit = () => {
       const g = svgNode("g", { class: "cockpit-frit-dots" });
       g.append(
-        ...FRIT.map(([dy, width]) =>
-          stroke(pillarEdge(sides, 18 - dy), "#050607", width, {
+        ...FRIT.map(([inset, size, offset]) =>
+          stroke(pillarEdge(sides, inset), "#050607", size, {
             "stroke-linecap": "round",
-            "stroke-dasharray": "0 6",
+            "stroke-dasharray": `0 ${FRIT_PITCH}`,
+            "stroke-dashoffset": offset,
           }),
         ),
       );
       return g;
     };
+    const fade = () =>
+      FADE.map(([inset, alpha]) =>
+        svgNode("path", { d: pillarBand(sides, inset, inset, 10, 10), fill: "#050607", "fill-opacity": alpha }),
+      );
     const parts = () => [
       svgNode("path", { d: pillarBand(sides, 60, 78, 140, 260), fill: fills.side }),
       svgNode("path", { d: pillarBand(sides, 23, 23, 60, 78), fill: fills.face }),
@@ -402,8 +484,7 @@ export class Cockpit {
       stroke(pillarEdge(sides, 60, 78), "#07090a", "2.5"),
       stroke(pillarEdge(sides, 26, 26), "#555e66", "2", { "stroke-opacity": ".5" }),
       stroke(pillarEdge(sides, 21.5, 21.5), "#121518", "5"),
-      // (between the silhouette, 10 units out, and the glass edge; the dots only where they have room: app.css)
-      svgNode("path", { d: pillarBand(sides, 0, 0, 10, 10), fill: fills.frit }),
+      ...fade(),
       frit(),
     ];
     for (const g of this.pillars) g.replaceChildren(...parts());
@@ -433,31 +514,36 @@ export class Cockpit {
     }
   }
 
-  update(mode, weather, sweep, fov = HOOD_FOV, atmosphere = DAYLIGHT) {
+  // `wipers` says the wipers are switched on (`sweep` already parks the blades when they are off). Only
+  // then, in the weathers they sweep in (render/cars.js: rain and snow), are the blades drawn, each on a
+  // layer of its own. At other times they are parked behind the dashboard, where the trim hides them.
+  update(mode, weather, sweep, fov = HOOD_FOV, atmosphere = DAYLIGHT, wipers = false) {
     const hood = mode === "hood";
     if (this.hood !== hood) {
       this.hood = hood;
       this.root.style.display = hood ? "block" : "none";
+      if (hood) this.measure();
     }
     if (!hood) return;
     this.fitGlass(fov);
     this.light(atmosphere ?? DAYLIGHT);
-    // (the weathers the exterior blades sweep in: render/cars.js)
-    const sweeping = weather === "rain" || weather === "snow";
+    const sweeping = wipers === true && (weather === "rain" || weather === "snow");
     if (this.sweeping !== sweeping) {
       this.sweeping = sweeping;
-      this.outside.classList.toggle("cockpit-sweeping", sweeping);
+      for (const { sheet } of this.blades) {
+        sheet.classList.toggle("cockpit-sweeping", sweeping);
+        sheet.style.display = sweeping ? "" : "none";
+      }
     }
     const raining = weather === "rain";
     if (this.raining !== raining) {
       this.raining = raining;
       this.drops.style.display = raining ? "block" : "none";
+      this.fitSheets();
     }
     // Match the exterior sweep timing. The glass uses screen angles so the blades park behind the dashboard.
     const angle = PARK + sweep * ARC;
-    const transform = angle.toFixed(2);
-    if (this.lastAngle === transform) return;
-    this.lastAngle = transform;
-    for (const blade of this.blades) blade.g.setAttribute("transform", `rotate(${transform} ${blade.x} ${PIVOT_Y})`);
+    this.lastAngle = angle.toFixed(2);
+    this.turnBlades(angle);
   }
 }

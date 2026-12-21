@@ -2217,7 +2217,14 @@ export async function boot() {
       );
       adaptive?.update(dt * 1000);
     }
-    cockpit.update(view.mode, weatherView.name, wiperSweep(renderTime), view.camera.fov, view.atmosphere);
+    cockpit.update(
+      view.mode,
+      weatherView.name,
+      wiperSweep(renderTime),
+      view.camera.fov,
+      view.atmosphere,
+      wipers.checked,
+    );
     audio.update(
       world.ego,
       world.weather,

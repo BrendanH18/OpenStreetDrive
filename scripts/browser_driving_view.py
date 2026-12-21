@@ -551,11 +551,12 @@ REPLAY_PERSON = """async () => {
     if (![240, 800, 1360].every(x => trim.isPointInFill(new DOMPoint(x, 740))) ||
         trim.isPointInFill(new DOMPoint(800, 580))) throw Error('Portrait dashboard misses the hood');
   }
+  const cowlHits = [];
   if (view.mode === "hood") {
     // The cowl and frit drawn above the dashboard cover only the driven car's own hood: a ray
-    // through the top of them meets the car's body first.
+    // through the top of them meets a drawn part of the car's body (beyond the near plane) first.
     const cowl = [...document.querySelectorAll('.cockpit-cowl path')];
-    for (const x of [240, 800, 1360]) {
+    for (let x = 200; x <= 1400; x += 100) {
       let top = null;
       for (let y = 900; y > 760; y -= 0.5) {
         const p = new DOMPoint(x, y);
@@ -563,13 +564,17 @@ REPLAY_PERSON = """async () => {
       }
       const s = new DOMPoint(x, top - 1).matrixTransform(cowl[0].getScreenCTM());
       ray.setFromCamera({ x: s.x / innerWidth * 2 - 1, y: 1 - s.y / innerHeight * 2 }, view.camera);
-      ray.near = 0;
+      const forward = view.camera.getWorldDirection(ray.ray.direction.clone());
+      ray.near = view.camera.near / forward.dot(ray.ray.direction);
       ray.far = Infinity;
       const hits = [];
       egoMesh.traverseVisible(part => {
         if (part.isMesh && ![part.material].flat().every(mat => mat.transparent)) part.raycast(ray, hits);
       });
+      hits.sort((a, b) => a.distance - b.distance);
       if (!hits.length) throw Error('The cowl covers more than the hood at ' + Math.round(s.x) + ', ' + Math.round(s.y));
+      const part = hits[0].object;
+      cowlHits.push([Math.round(s.x), Math.round(s.y), part.name || part.parent?.name || part.type]);
     }
   }
   const project = (item, height) => {
@@ -595,7 +600,7 @@ REPLAY_PERSON = """async () => {
   };
   const points = [0.15, 0.95, 1.65].map(height => project(person, height));
   points.push(project(sign, 2.67));
-  return { points, camera: view.mode, fov: view.camera.fov };
+  return { points, camera: view.mode, fov: view.camera.fov, cowl: cowlHits };
 }"""
 
 
@@ -628,6 +633,7 @@ def check_drive_replay(browser, url, shots=None):
                 projection = page.evaluate(REPLAY_PERSON)
                 print(f"Crossing and sign at {width} × {height} {projection}", flush=True)
                 assert projection["camera"] == camera and all(p[2] == "view" for p in projection["points"]), projection
+                assert len(projection["cowl"]) == (13 if camera == "hood" else 0), projection
                 for selector in ("#brake-status", "#pedestrian-status"):
                     assert page.locator(selector).is_visible(), (camera, selector)
                 if shots:
