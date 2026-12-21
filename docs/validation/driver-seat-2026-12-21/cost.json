@@ -1,230 +1,998 @@
 {
-  "about": "West 8th, rain at night, hood view; the app's frame loop stopped and only the cockpit updated for 120 frames. Chrome 151 with SwiftShader on Boat. before = ab6baade, after = this branch. Desktop 1440x900 at 1x on High; phone 390x844 at 3x on Low with touch. Times in ms; memory from a Chrome memory-infra dump in MB.",
-  "gpu_process_swap_ms_120_frames": {
-    "desktop": {
-      "before": [
-        2852.3,
-        2753.5
-      ],
-      "after": [
-        1347.5,
-        1368.1
-      ]
+ "about": "West 8th, rain at night, hood view. The app's frame loop is stopped and only the cockpit is updated for 120 animation frames (blades sweeping in rain; parked in dry weather), then a Chrome trace, the layer tree and a memory-infra dump are recorded. Chrome 151 with SwiftShader on Boat. Desktop 1440x900 at 1x on High; phone 390x844 at 3x on Low with touch. before = ab6baade (plain frame), e76b207d = the first version of this frame, now = this branch (a sheet per blade, turned by a CSS transform). Times in ms; memory in MB.",
+ "rain_sweeping_120_frames": {
+  "phone": {
+   "now": [
+    {
+     "wall_ms": 1978,
+     "main_thread_ms_per_frame": 0.52,
+     "main_thread_ms": {
+      "prepaint": 16.77,
+      "layerize": 45.58
+     },
+     "gpu_swap_ms": 341.8,
+     "gpu_raster_flush_ms": 0.0,
+     "layers": 12,
+     "drawing": 8,
+     "svg_nodes": 157
     },
-    "phone": {
-      "before": [
-        744.4,
-        722.5
-      ],
-      "after": [
-        899.9,
-        856.2
-      ]
-    },
-    "phone_without_the_blade_layer": [
-      2528.3,
-      2842.0
-    ],
-    "desktop_without_the_blade_layer": [
-      7512.5,
-      8305.3
-    ]
-  },
-  "sweeping": {
-    "after/phone": {
-      "layers_rain": {
-        "layers": 12,
-        "drawing": 7
-      },
-      "layers_dry": {
-        "layers": 9,
-        "drawing": 5
-      },
-      "sweep_120_frames": {
-        "wall_ms": 2001,
-        "main_thread_ms_per_frame": 0.937,
-        "paint": 25.91,
-        "layerize": 54.78,
-        "raster": 13.38
-      }
-    },
-    "before/phone": {
-      "layers_rain": {
-        "layers": 9,
-        "drawing": 5
-      },
-      "layers_dry": {
-        "layers": 9,
-        "drawing": 5
-      },
-      "sweep_120_frames": {
-        "wall_ms": 1992,
-        "main_thread_ms_per_frame": 0.645,
-        "paint": 15.85,
-        "layerize": 31.14,
-        "raster": 14.74
-      }
-    },
-    "after2/phone": {
-      "layers_rain": {
-        "layers": 12,
-        "drawing": 7
-      },
-      "layers_dry": {
-        "layers": 9,
-        "drawing": 5
-      },
-      "sweep_120_frames": {
-        "wall_ms": 1993,
-        "main_thread_ms_per_frame": 0.803,
-        "paint": 19.84,
-        "layerize": 47.66,
-        "raster": 12.15
-      }
-    },
-    "before2/phone": {
-      "layers_rain": {
-        "layers": 9,
-        "drawing": 5
-      },
-      "layers_dry": {
-        "layers": 9,
-        "drawing": 5
-      },
-      "sweep_120_frames": {
-        "wall_ms": 1992,
-        "main_thread_ms_per_frame": 0.66,
-        "paint": 17.71,
-        "layerize": 32.03,
-        "raster": 14.34
-      }
-    },
-    "after/desktop": {
-      "layers_rain": {
-        "layers": 15,
-        "drawing": 10
-      },
-      "layers_dry": {
-        "layers": 10,
-        "drawing": 6
-      },
-      "sweep_120_frames": {
-        "wall_ms": 1984,
-        "main_thread_ms_per_frame": 0.796,
-        "paint": 21.23,
-        "layerize": 49.85,
-        "raster": 7.92
-      }
-    },
-    "before/desktop": {
-      "layers_rain": {
-        "layers": 10,
-        "drawing": 6
-      },
-      "layers_dry": {
-        "layers": 10,
-        "drawing": 6
-      },
-      "sweep_120_frames": {
-        "wall_ms": 3229,
-        "main_thread_ms_per_frame": 0.893,
-        "paint": 15.39,
-        "layerize": 44.25,
-        "raster": 30.09
-      }
-    },
-    "after2/desktop": {
-      "layers_rain": {
-        "layers": 14,
-        "drawing": 9
-      },
-      "layers_dry": {
-        "layers": 10,
-        "drawing": 6
-      },
-      "sweep_120_frames": {
-        "wall_ms": 1991,
-        "main_thread_ms_per_frame": 0.721,
-        "paint": 17.53,
-        "layerize": 46.8,
-        "raster": 8.25
-      }
-    },
-    "before2/desktop": {
-      "layers_rain": {
-        "layers": 10,
-        "drawing": 6
-      },
-      "layers_dry": {
-        "layers": 10,
-        "drawing": 6
-      },
-      "sweep_120_frames": {
-        "wall_ms": 3094,
-        "main_thread_ms_per_frame": 0.792,
-        "paint": 12.61,
-        "layerize": 41.86,
-        "raster": 25.77
-      }
+    {
+     "wall_ms": 1992,
+     "main_thread_ms_per_frame": 0.45,
+     "main_thread_ms": {
+      "prepaint": 14.78,
+      "layerize": 39.22
+     },
+     "gpu_swap_ms": 291.2,
+     "gpu_raster_flush_ms": 0.0,
+     "layers": 12,
+     "drawing": 8,
+     "svg_nodes": 157
     }
+   ],
+   "e76b207d": [
+    {
+     "wall_ms": 1992,
+     "main_thread_ms_per_frame": 1.107,
+     "main_thread_ms": {
+      "layout": 10.33,
+      "prepaint": 15.65,
+      "paint": 31.2,
+      "layerize": 61.62,
+      "raster": 13.99
+     },
+     "gpu_swap_ms": 714.5,
+     "gpu_raster_flush_ms": 77.5,
+     "layers": 12,
+     "drawing": 7,
+     "svg_nodes": 153
+    },
+    {
+     "wall_ms": 1990,
+     "main_thread_ms_per_frame": 0.891,
+     "main_thread_ms": {
+      "layout": 8.06,
+      "prepaint": 12.73,
+      "paint": 22.99,
+      "layerize": 51.26,
+      "raster": 11.88
+     },
+     "gpu_swap_ms": 629.6,
+     "gpu_raster_flush_ms": 54.1,
+     "layers": 12,
+     "drawing": 7,
+     "svg_nodes": 153
+    }
+   ],
+   "before": [
+    {
+     "wall_ms": 1992,
+     "main_thread_ms_per_frame": 0.698,
+     "main_thread_ms": {
+      "layout": 7.03,
+      "prepaint": 11.53,
+      "paint": 16.06,
+      "layerize": 33.68,
+      "raster": 15.41
+     },
+     "gpu_swap_ms": 594.4,
+     "gpu_raster_flush_ms": 68.6,
+     "layers": 9,
+     "drawing": 5,
+     "svg_nodes": 67
+    },
+    {
+     "wall_ms": 1993,
+     "main_thread_ms_per_frame": 0.742,
+     "main_thread_ms": {
+      "layout": 7.26,
+      "prepaint": 11.9,
+      "paint": 17.51,
+      "layerize": 35.72,
+      "raster": 16.64
+     },
+     "gpu_swap_ms": 586.3,
+     "gpu_raster_flush_ms": 75.6,
+     "layers": 9,
+     "drawing": 5,
+     "svg_nodes": 67
+    }
+   ]
   },
-  "still_frames_main_thread_ms_per_frame": {
-    "after/desktop": 0.027,
-    "after/phone": 0.024,
-    "before/desktop": 0.027,
-    "before/phone": 0.028,
-    "after2/desktop": 0.025,
-    "after2/phone": 0.051,
-    "before2/desktop": 0.021,
-    "before2/phone": 0.024
-  },
-  "memory": {
-    "phone_rain": {
-      "before": {
-        "page_tile_mb": 5.5,
-        "gpu_shared_images_mb": 42.7,
-        "gpu_skia_resources_mb": 6.92
-      },
-      "after": {
-        "page_tile_mb": 10.41,
-        "gpu_shared_images_mb": 47.61,
-        "gpu_skia_resources_mb": 14.68
-      },
-      "nolayer": {
-        "page_tile_mb": 5.56,
-        "gpu_shared_images_mb": 42.76,
-        "gpu_skia_resources_mb": 12.65
-      }
+  "desktop": {
+   "now": [
+    {
+     "wall_ms": 1977,
+     "main_thread_ms_per_frame": 0.702,
+     "main_thread_ms": {
+      "prepaint": 18.74,
+      "layerize": 65.51
+     },
+     "gpu_swap_ms": 1127.4,
+     "gpu_raster_flush_ms": 0.0,
+     "layers": 13,
+     "drawing": 9,
+     "svg_nodes": 145
     },
-    "phone_dry": {
-      "before": {
-        "page_tile_mb": 4.28,
-        "gpu_shared_images_mb": 41.48,
-        "gpu_skia_resources_mb": 6.02
-      },
-      "after": {
-        "page_tile_mb": 4.28,
-        "gpu_shared_images_mb": 41.48,
-        "gpu_skia_resources_mb": 7.43
-      },
-      "nolayer": {
-        "page_tile_mb": 4.28,
-        "gpu_shared_images_mb": 41.48,
-        "gpu_skia_resources_mb": 7.36
-      }
+    {
+     "wall_ms": 1986,
+     "main_thread_ms_per_frame": 0.545,
+     "main_thread_ms": {
+      "prepaint": 14.53,
+      "layerize": 50.9
+     },
+     "gpu_swap_ms": 1007.4,
+     "gpu_raster_flush_ms": 0.0,
+     "layers": 13,
+     "drawing": 9,
+     "svg_nodes": 145
+    }
+   ],
+   "e76b207d": [
+    {
+     "wall_ms": 1990,
+     "main_thread_ms_per_frame": 0.978,
+     "main_thread_ms": {
+      "layout": 9.64,
+      "prepaint": 13.58,
+      "paint": 24.93,
+      "layerize": 59.54,
+      "raster": 9.72
+     },
+     "gpu_swap_ms": 1154.5,
+     "gpu_raster_flush_ms": 0.0,
+     "layers": 14,
+     "drawing": 9,
+     "svg_nodes": 141
     },
-    "desktop_rain": {
-      "before": {
-        "page_tile_mb": 23.55,
-        "gpu_shared_images_mb": 118.01,
-        "gpu_skia_resources_mb": 27.15
-      },
-      "after": {
-        "page_tile_mb": 33.31,
-        "gpu_shared_images_mb": 127.77,
-        "gpu_skia_resources_mb": 21.98
-      }
+    {
+     "wall_ms": 1983,
+     "main_thread_ms_per_frame": 1.239,
+     "main_thread_ms": {
+      "layout": 12.79,
+      "prepaint": 17.55,
+      "paint": 32.93,
+      "layerize": 74.15,
+      "raster": 11.22
+     },
+     "gpu_swap_ms": 1273.1,
+     "gpu_raster_flush_ms": 0.0,
+     "layers": 14,
+     "drawing": 9,
+     "svg_nodes": 141
+    }
+   ],
+   "before": [
+    {
+     "wall_ms": 3028,
+     "main_thread_ms_per_frame": 1.116,
+     "main_thread_ms": {
+      "layout": 8.87,
+      "prepaint": 14.57,
+      "paint": 20.09,
+      "layerize": 56.24,
+      "raster": 34.12
+     },
+     "gpu_swap_ms": 2603.0,
+     "gpu_raster_flush_ms": 143.3,
+     "layers": 10,
+     "drawing": 6,
+     "svg_nodes": 55
     },
-    "note": "nolayer: this branch with the blades' layer turned off (will-change: auto)"
+    {
+     "wall_ms": 3856,
+     "main_thread_ms_per_frame": 1.577,
+     "main_thread_ms": {
+      "layout": 12.41,
+      "prepaint": 19.94,
+      "paint": 28.28,
+      "layerize": 80.23,
+      "raster": 48.37
+     },
+     "gpu_swap_ms": 3408.4,
+     "gpu_raster_flush_ms": 228.2,
+     "layers": 10,
+     "drawing": 6,
+     "svg_nodes": 55
+    }
+   ]
   }
+ },
+ "page_tile_memory_mb": {
+  "phone": {
+   "dry": {
+    "before": [
+     4.69,
+     4.28,
+     4.69,
+     4.34
+    ],
+    "e76b207d": [
+     4.28,
+     4.69,
+     4.28,
+     4.28
+    ],
+    "now": [
+     4.28
+    ]
+   },
+   "rain": {
+    "before": [
+     5.5,
+     6.72,
+     5.5,
+     5.5
+    ],
+    "e76b207d": [
+     11.3,
+     11.61,
+     9.64,
+     8.83
+    ],
+    "now": [
+     7.59,
+     7.66
+    ]
+   },
+   "snow": {
+    "before": [
+     5.5,
+     5.5,
+     5.5,
+     5.5
+    ],
+    "e76b207d": [
+     7.17,
+     6.98,
+     5.7,
+     6.17
+    ],
+    "now": [
+     5.77,
+     5.36
+    ]
+   }
+  },
+  "desktop": {
+   "dry": {
+    "before": [
+     14.94,
+     14.94,
+     16.38,
+     16.38
+    ],
+    "e76b207d": [
+     15.0,
+     16.38,
+     14.94,
+     14.94
+    ],
+    "now": [
+     16.38
+    ]
+   },
+   "rain": {
+    "before": [
+     23.62,
+     23.56,
+     23.56,
+     23.56
+    ],
+    "e76b207d": [
+     30.34,
+     34.72,
+     36.16,
+     33.78
+    ],
+    "now": [
+     26.12,
+     26.12
+    ]
+   },
+   "snow": {
+    "before": [
+     23.56,
+     23.56,
+     23.62,
+     23.56
+    ],
+    "e76b207d": [
+     31.53,
+     30.16,
+     30.84,
+     28.78
+    ],
+    "now": [
+     18.88,
+     18.88
+    ]
+   }
+  }
+ },
+ "rain_tiles_blades_still_vs_sweeping_mb": {
+  "phone": {
+   "now": {
+    "still": 7.59,
+    "sweeping": [
+     7.59,
+     7.66
+    ]
+   },
+   "e76b207d": {
+    "still": 7.83,
+    "sweeping": [
+     11.3,
+     11.61,
+     9.64,
+     8.83
+    ]
+   }
+  },
+  "desktop": {
+   "now": {
+    "still": 26.06,
+    "sweeping": [
+     26.12,
+     26.12
+    ]
+   },
+   "e76b207d": {
+    "still": 26.41,
+    "sweeping": [
+     30.34,
+     34.72,
+     36.16,
+     33.78
+    ]
+   }
+  }
+ },
+ "middle_version_one_sheet_for_both_blades": {
+  "about": "both blades in one top-level SVG sheet, turned by an SVG transform inside it: the sheet was painted again every frame",
+  "desktop_rain_page_tile_mb": [
+   39.5,
+   45.06
+  ],
+  "phone_rain_page_tile_mb": [
+   9.81,
+   9.69
+  ]
+ },
+ "layers_last_run": {
+  "phone": {
+   "dry": {
+    "before": {
+     "layers": 9,
+     "drawing": 5,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "e76b207d": {
+     "layers": 9,
+     "drawing": 5,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "now": {
+     "layers": 9,
+     "drawing": 5,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "div.cockpit"
+      }
+     ]
+    }
+   },
+   "rain": {
+    "before": {
+     "layers": 9,
+     "drawing": 5,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "e76b207d": {
+     "layers": 12,
+     "drawing": 7,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "rect.cockpit-shade"
+      },
+      {
+       "width": 1246,
+       "height": 709,
+       "node": "g.windshield-drops"
+      },
+      {
+       "width": 1700,
+       "height": 90,
+       "node": "g.cockpit-cowl"
+      }
+     ]
+    },
+    "now": {
+     "layers": 12,
+     "drawing": 8,
+     "drawing_layers": [
+      {
+       "width": 84,
+       "height": 422,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 84,
+       "height": 422,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "div.cockpit"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "svg.cockpit-inside"
+      }
+     ]
+    }
+   },
+   "snow": {
+    "before": {
+     "layers": 9,
+     "drawing": 5,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "e76b207d": {
+     "layers": 12,
+     "drawing": 7,
+     "drawing_layers": [
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "rect.cockpit-shade"
+      },
+      {
+       "width": 1056,
+       "height": 615,
+       "node": "g."
+      },
+      {
+       "width": 1700,
+       "height": 90,
+       "node": "g.cockpit-cowl"
+      }
+     ]
+    },
+    "now": {
+     "layers": 12,
+     "drawing": 8,
+     "drawing_layers": [
+      {
+       "width": 84,
+       "height": 422,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 84,
+       "height": 422,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 390,
+       "height": 208,
+       "node": "div.touch-controls autopilot"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "canvas.view"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "#document."
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "div.cockpit"
+      },
+      {
+       "width": 390,
+       "height": 844,
+       "node": "svg.cockpit-inside"
+      }
+     ]
+    }
+   }
+  },
+  "desktop": {
+   "dry": {
+    "before": {
+     "layers": 10,
+     "drawing": 6,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "e76b207d": {
+     "layers": 10,
+     "drawing": 6,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "now": {
+     "layers": 10,
+     "drawing": 6,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "div.cockpit"
+      }
+     ]
+    }
+   },
+   "rain": {
+    "before": {
+     "layers": 10,
+     "drawing": 6,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "e76b207d": {
+     "layers": 14,
+     "drawing": 9,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1094,
+       "height": 590,
+       "node": "g."
+      },
+      {
+       "width": 1246,
+       "height": 404,
+       "node": "g.windshield-drops"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "rect.cockpit-shade"
+      },
+      {
+       "width": 1700,
+       "height": 90,
+       "node": "g.cockpit-outside cockpit-sweeping"
+      }
+     ]
+    },
+    "now": {
+     "layers": 13,
+     "drawing": 9,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 311,
+       "height": 450,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 311,
+       "height": 450,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "div.cockpit"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "svg.cockpit-inside"
+      }
+     ]
+    }
+   },
+   "snow": {
+    "before": {
+     "layers": 10,
+     "drawing": 6,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "svg.cockpit"
+      }
+     ]
+    },
+    "e76b207d": {
+     "layers": 13,
+     "drawing": 8,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 1054,
+       "height": 615,
+       "node": "g."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "rect.cockpit-shade"
+      },
+      {
+       "width": 1700,
+       "height": 90,
+       "node": "g.cockpit-outside cockpit-sweeping"
+      }
+     ]
+    },
+    "now": {
+     "layers": 13,
+     "drawing": 9,
+     "drawing_layers": [
+      {
+       "width": 35,
+       "height": 26,
+       "node": "span.map-pointer"
+      },
+      {
+       "width": 220,
+       "height": 220,
+       "node": "canvas.minimap"
+      },
+      {
+       "width": 311,
+       "height": 450,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 311,
+       "height": 450,
+       "node": "svg.cockpit-blade cockpit-sweeping"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "canvas.view"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "#document."
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "div.cockpit"
+      },
+      {
+       "width": 1440,
+       "height": 900,
+       "node": "svg.cockpit-inside"
+      }
+     ]
+    }
+   }
+  }
+ }
 }
