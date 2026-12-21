@@ -376,8 +376,9 @@ export class NearLights {
     this.jumped = false;
     this.fadeLamps(jumped ? Infinity : step / LAMP_FADE_S);
     this.fadeFacades(jumped ? Infinity : step / LAMP_FADE_S);
-    this.fadeRealLights(jumped ? Infinity : step / LAMP_FADE_S, k);
-    this.writeUniforms(k);
+    const bright = k * lighting.lamps.value;
+    this.fadeRealLights(jumped ? Infinity : step / LAMP_FADE_S, bright);
+    this.writeUniforms(bright);
   }
 
   // The nearest facadeLamps.wanted of the chosen lamps light the facades, fading in and out of that

@@ -30,6 +30,7 @@ import { sceneCensus } from "./scene-census.js";
 import { describeAtmosphere } from "./atmosphere-report.js";
 import { setNightQuality } from "./night-lights.js";
 import { estimateGPUMemory, viewTargets } from "./gpu-memory.js";
+import { TONE_MAPPING } from "./tone.js";
 
 export const toThree = (x, y, z = 0) => new THREE.Vector3(x, z, -y);
 
@@ -325,7 +326,7 @@ export function skyMaterial() {
         // the warm band along the horizon on the sun's side at dawn and dusk
         vec2 across = normalize(d.xz + 1e-5), sunFlat = normalize(sunDir.xz + 1e-5);
         float toward = max(dot(across, sunFlat), 0.0);
-        col += glowColor * (0.25 + 0.75 * pow(toward, 4.0)) * exp(-max(h, 0.0) * 7.0);
+        col += glowColor * (0.1 + 0.9 * pow(toward, 4.0)) * exp(-max(h, 0.0) * 7.0);
         // The clear daytime sky keeps the tuned brightness from horizon to zenith but takes its
         // colour and its variation around the sky from single scattering: brighter and whiter
         // toward the sun, deepest blue a quarter-turn away, reddened when the sun is low.
@@ -547,7 +548,7 @@ export class SceneView {
     this.canvas = canvas;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = TONE_MAPPING; // (tone.js: Low applies it in each material)
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -581,7 +582,11 @@ export class SceneView {
     this.scene.add(this.sky);
     this.environmentScene = new THREE.Scene();
     const environmentMaterial = this.sky.material.clone();
-    environmentMaterial.uniforms = { ...this.sky.material.uniforms, stars: { value: 0 } };
+    // (its own sunset colours, held back: setAtmosphere)
+    this.environmentGlow = Object.fromEntries(
+      ["glowColor", "cloudLit", "cirrusLit"].map((name) => [name, { value: new THREE.Color() }]),
+    );
+    environmentMaterial.uniforms = { ...this.sky.material.uniforms, stars: { value: 0 }, ...this.environmentGlow };
     environmentMaterial.depthTest = true;
     this.environmentScene.add(new THREE.Mesh(this.sky.geometry, environmentMaterial));
     this.environmentGenerator = new THREE.PMREMGenerator(renderer);
@@ -709,6 +714,7 @@ export class SceneView {
     this.applyLook();
     tintBackdrop(this.backdrop, a);
     lighting.night.value = a.night;
+    lighting.lamps.value = a.lamps ?? 1;
     lighting.wet.value = a.wet;
     lighting.mist.value = a.mist ?? 0;
     lighting.dew.value = a.dew ?? 0;
@@ -725,6 +731,13 @@ export class SceneView {
       this.environmentWeather !== a.weather ||
       this.environmentSun.dot(a.sun.dir) < ENVIRONMENT_SUN_DOT
     ) {
+      // The band of sunset and the clouds it paints are narrow and bright: averaged over the whole sky as
+      // skylight they turned every pavement at dusk pink. The street gets the blue of the rest of the sky.
+      for (const [name, uniform] of Object.entries(this.environmentGlow ?? {})) {
+        const c = uniform.value.copy(this.sky.material.uniforms[name].value);
+        if (name === "glowColor") c.multiplyScalar(0.35);
+        else c.lerp(new THREE.Color().setScalar(0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b), 0.65);
+      }
       const next = this.environmentGenerator.fromScene(this.environmentScene, 0.02, 0.1, 1000);
       this.scene.environment = next.texture;
       this.environmentTarget?.dispose();
@@ -736,11 +749,16 @@ export class SceneView {
   }
 
   // Ease the exposure toward the atmosphere's over about a second, as eyes adjust, so a change of
-  // weather or a jump of the clock does not flash the whole frame.
+  // weather or a jump of the clock does not flash the whole frame. It moves in even steps of
+  // brightness (stops), so going dark takes as long as going light.
   adaptExposure(dt) {
     const target = this.atmosphere?.exposure;
     if (!Number.isFinite(target) || !Number.isFinite(this.exposure) || this.exposure === target) return;
-    const next = this.exposure + (target - this.exposure) * (1 - Math.exp(-dt / EXPOSURE_ADAPT_S));
+    const share = 1 - Math.exp(-dt / EXPOSURE_ADAPT_S);
+    const next =
+      this.exposure > 0 && target > 0
+        ? this.exposure * (target / this.exposure) ** share
+        : this.exposure + (target - this.exposure) * share;
     this.exposure = Math.abs(next - target) < 1e-3 ? target : next;
     this.applyLook();
   }
@@ -760,6 +778,7 @@ export class SceneView {
     this.renderer.toneMappingExposure = exposure * 2 ** THREE.MathUtils.clamp(this.look.exposure, -16, 16);
     if (this.post) {
       const g = a.grade;
+      this.post.setOcclusion(a.occlusion);
       this.post.setGrade({
         contrast: Math.max(0.5, g.contrast + this.look.contrast),
         saturation: Math.max(0, g.saturation + this.look.saturation),

@@ -46,6 +46,20 @@ a continuous low deck in rain or snow; fog hides it. At dusk the clouds take the
 at night they reflect the city's glow. Wet roads and car paint reflect the same clouds through the
 environment map.
 
+The light where no sun, lamp or headlight reaches is a table by sun elevation (`FILL` in
+`static/js/render/atmosphere.js`): the skylight on what faces up, the light that comes back off the
+ground, and the exposure an eye adapts to. It falls off smoothly through dusk and stops at the glow of a
+lit city, so shade keeps its shape and a cool colour at every hour. A low sun is a warm key light over those
+cool shadows, the blue hour follows it, and moonlight shows only once the twilight has gone. Cloud evens the
+skylight out, and snow throws it back up. Street lamps come up to full strength as the last daylight goes
+(`lighting.lamps`). `scripts/test_light.mjs` checks that asphalt in the shade is never black and that an
+evening only gets darker, every quarter hour in each weather from Victoria to Halifax.
+
+`scripts/light_sheet.py` photographs a street at a list of hours in every weather on one sheet and measures
+the ground half of each photo: the brightness 5%, 50% and 95% of it stay below, and how much is black (under
+10 of 255) or blown out. `--maps all` covers the 12 maps, `--base COMMIT` adds an earlier commit beside this
+one, and `--check` fails a street with more than 5% black or 6% white. Run it after changing any light.
+
 ## Sky and aerial perspective
 
 In clear daylight the sky's colour and its variation around the sky come from single scattering
@@ -180,8 +194,16 @@ comparisons.
 
 ## Grading, cameras and detail
 
-On High and Ultra, a grade pass after tone mapping sets contrast, saturation, a time-of-day tint
-(warm at golden hour, cool at night) and a soft vignette. It also adds a ±½-step dither that removes
+One display transform turns the scene's light into screen colour on every preset (`static/js/render/tone.js`):
+in the display pass on High and Ultra, and in each material on Low. It starts in a straight line at black, so
+a dark street keeps its shape, rolls off softly toward white, and holds a strong red or blue to its hue. It
+fills in Three's `CustomToneMapping`; if a Three upgrade changes that chunk, the game falls back to Three's
+film curve with a console warning. `static/tests/render-light-tests.js` compares the shader with its
+JavaScript twin.
+
+On High and Ultra, a light grade follows it: contrast (an S-curve that never clips to black), saturation, a
+faint time-of-day tint (warm at golden hour, cool at night) and a slight vignette. Ultra's ambient occlusion
+is half as strong at night, because the pass darkens lamplight as well as skylight. It also adds a ±½-step dither that removes
 8-bit banding in smooth sky gradients.
 
 The **chase** camera trails the car along a heading that follows the car's with a short lag, so a

@@ -7,6 +7,7 @@ import { solarAngles } from "../sim/solar.js";
 
 export const lighting = {
   night: { value: 0 }, // 0 in daylight, 1 once it is dark enough that street lights are on
+  lamps: { value: 1 }, // how much of its light a street lamp gives: it comes up as the last daylight goes
   wet: { value: 0 }, // 0 dry, 1 soaked: puddles, shine
   time: { value: 0 }, // seconds, for anything animated in a shader (wind in the trees)
   sunDir: { value: new THREE.Vector3(0, 1, 0) },
@@ -86,14 +87,44 @@ export function sunPosition(hour, location = null) {
 
 // Sky keyframes by sun elevation (degrees). glow is the warm band on the horizon toward the sun.
 const KEYS = [
-  { el: -14, zenith: 0x03050b, horizon: 0x0a0f1b, ground: 0x040507, glow: 0x000000, sun: 0x000000 },
-  { el: -6, zenith: 0x0d1630, horizon: 0x2c3150, ground: 0x0d0f14, glow: 0x6b3b3a, sun: 0x000000 },
-  { el: -1.5, zenith: 0x243c6c, horizon: 0x9f7f7e, ground: 0x2e2d2c, glow: 0xff7a3c, sun: 0xff5a1e },
-  { el: 3, zenith: 0x35599a, horizon: 0xe8b089, ground: 0x5d5a4e, glow: 0xff9a4d, sun: 0xff9a55 },
-  { el: 10, zenith: 0x3c6fb6, horizon: 0xe3cfb4, ground: 0x7c826f, glow: 0x7a4a24, sun: 0xffd29a },
-  { el: 25, zenith: 0x3f79c4, horizon: 0xc9dbea, ground: 0x8d9a86, glow: 0x000000, sun: 0xfff0dc },
-  { el: 90, zenith: 0x3a76c6, horizon: 0xc4d8ea, ground: 0x8d9a86, glow: 0x000000, sun: 0xfff4e6 },
+  { el: -14, zenith: 0x0a1228, horizon: 0x1b2338, ground: 0x0c0f16, glow: 0x000000, sun: 0x000000 },
+  { el: -6, zenith: 0x18305f, horizon: 0x42587f, ground: 0x1a2029, glow: 0x7c4636, sun: 0x000000 },
+  { el: -1.5, zenith: 0x2b528e, horizon: 0x8c99b2, ground: 0x394049, glow: 0xff8246, sun: 0xff5a1e },
+  { el: 3, zenith: 0x3a62a6, horizon: 0xe8b996, ground: 0x5d5a4e, glow: 0xff9a4d, sun: 0xff9448 },
+  { el: 10, zenith: 0x3d70b8, horizon: 0xe3cfb4, ground: 0x7c826f, glow: 0x7a4a24, sun: 0xffb873 },
+  { el: 25, zenith: 0x3b78c8, horizon: 0xc9dbea, ground: 0x8d9a86, glow: 0x000000, sun: 0xffe8cb },
+  { el: 90, zenith: 0x3674ca, horizon: 0xc4d8ea, ground: 0x8d9a86, glow: 0x000000, sun: 0xfff2e0 },
 ];
+
+// Skylight and exposure by sun elevation (degrees), the light a street has where no sun, lamp or
+// headlight reaches it. `sky` falls on what faces up and `ground` comes back up from the pavement and
+// lawns, both as the brightness of a white surface. They fall off through dusk by about a third for every
+// four degrees, as a real sky's light does in stops once an eye (`exposure`) has adapted to part of it, and
+// stop at the glow of a lit city, so shade keeps its shape and its colour at every hour.
+const FILL = [
+  { el: -14, sky: [0.05, 0.06, 0.085], ground: [0.048, 0.048, 0.051], exposure: 1.54 },
+  { el: -6, sky: [0.051, 0.067, 0.102], ground: [0.048, 0.05, 0.057], exposure: 1.48 },
+  { el: -1.5, sky: [0.056, 0.075, 0.114], ground: [0.051, 0.052, 0.058], exposure: 1.4 },
+  { el: 3, sky: [0.072, 0.088, 0.124], ground: [0.076, 0.066, 0.058], exposure: 1.34 },
+  { el: 10, sky: [0.098, 0.111, 0.138], ground: [0.108, 0.094, 0.073], exposure: 1.28 },
+  { el: 25, sky: [0.1, 0.113, 0.134], ground: [0.114, 0.107, 0.083], exposure: 1.17 },
+  { el: 90, sky: [0.1, 0.113, 0.134], ground: [0.114, 0.107, 0.083], exposure: 1.14 },
+];
+function fillAt(elDeg) {
+  const i = Math.max(
+    0,
+    FILL.findLastIndex((k, j) => j < FILL.length - 1 && elDeg > k.el),
+  );
+  const a = FILL[i],
+    b = FILL[i + 1];
+  const t = Math.max(0, Math.min(1, (elDeg - a.el) / (b.el - a.el)));
+  const mix = (x, y) => new THREE.Color().fromArray(x).lerp(new THREE.Color().fromArray(y), t);
+  return {
+    sky: mix(a.sky, b.sky),
+    ground: mix(a.ground, b.ground),
+    exposure: a.exposure + (b.exposure - a.exposure) * t,
+  };
+}
 
 // How the weather changes the sky: cloud cover hides the sun and greys the sky; fog closes in.
 // `deck` is how much of the visible sky the drawn cloud layer covers (fog hides it entirely).
@@ -130,9 +161,9 @@ const WEATHER = {
   },
 };
 
-// How much of the city's glow low cloud sends back down at night: on the overcast sky itself and
-// on a drawn cloud deck under it (a clear night keeps the faint glow scatter.cityGlow gives).
-const OVERCAST_GLOW = 1.3;
+// The city's light on low cloud at night: slate overhead and a little warmer over the rooftops (a clear
+// night keeps the faint glow scatter.cityGlow gives), and on a drawn cloud deck under it.
+const CITY_CLOUD = { zenith: 0x232c3e, horizon: 0x3d3d47, ground: 0x181b22 };
 const DECK_GLOW = 0.5;
 
 const smooth = (a, b, x) => {
@@ -195,6 +226,25 @@ function keyed(elDeg) {
 // The moon stands high in the south-east (the sky shader draws it where its light comes from).
 export const MOON_DIR = new THREE.Vector3(0.35, 0.72, 0.6).normalize();
 
+// The hemisphere light for a sun elevation and weather (FILL): colours on one intensity.
+function skylight(elDeg, day, cloud, weather) {
+  const { sky, ground } = fillAt(elDeg);
+  // a closed deck scatters by day what the sun would have thrown, and evens the colour out; at night it
+  // sends the city's light back down, a little warmer
+  const grey = (c, warm) => {
+    const level = luma(c);
+    return c.lerp(new THREE.Color(level * (1 + warm), level, level * (1.12 - warm)), 0.6 * cloud);
+  };
+  const lift = 1 + cloud * (0.55 * day + 0.12 * (1 - day));
+  grey(sky, 0).multiplyScalar(lift);
+  grey(ground, 0.04).multiplyScalar(lift);
+  // (snow on the ground throws back a cool, bright light from below)
+  if (weather === "snow") ground.lerp(sky.clone().multiplyScalar(1.7), 0.7);
+  const intensity = Math.PI * Math.max(sky.r, sky.g, sky.b);
+  const share = Math.PI / intensity;
+  return { sky: sky.multiplyScalar(share), ground: ground.multiplyScalar(share), intensity };
+}
+
 // Everything the renderer needs for one time of day and weather.
 export function atmosphereFor(hour, weather = "dry", location = null) {
   if (!Object.hasOwn(WEATHER, weather)) weather = "dry";
@@ -206,60 +256,60 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
   const day = smooth(-6, 12, elDeg); // 0 at night, 1 in full daylight
   const night = nightLevel(sun.elevation); // street lights on
   const sunUp = smooth(-1, 6, elDeg);
+  // the blue hour: strongest with the sun about four degrees down, when the sky still lights the street
+  const blueHour = smooth(-12, -5, elDeg) * (1 - smooth(-3, 4, elDeg));
   if (W.overcast) {
-    // an overcast sky is as bright as the daylight behind it; at night it reflects the city's
-    // sodium-orange glow back down, as low cloud over Vancouver does, bright enough that roofs and
-    // trees stand dark against it
+    // an overcast sky is as bright as the daylight behind it, blue as that goes; at night it sends the
+    // city's glow back down, bright enough that roofs and trees stand dark against it
     const k = W.cloud;
-    const lum = 0.08 + 0.92 * day;
-    const cityGlow = col(0x3a2a22).multiplyScalar(night * OVERCAST_GLOW);
+    const lum = 0.06 + 0.94 * day;
+    const dusk = col(0x66799a).multiplyScalar(0.24 * blueHour);
     for (const key of ["zenith", "horizon", "ground"]) {
-      const grey = col(W.overcast[key])
-        .multiplyScalar(lum)
-        .add(key === "zenith" ? cityGlow.clone().multiplyScalar(0.5) : cityGlow);
+      const grey = col(W.overcast[key]).multiplyScalar(lum).add(dusk).add(col(CITY_CLOUD[key]).multiplyScalar(night));
       sky[key].lerp(grey, k);
     }
     sky.glow.multiplyScalar(1 - k);
   }
   const cloud = W.cloud;
   // the light the sun gives, reddened and weakened near the horizon and behind cloud
-  const sunIntensity = 3.2 * sunUp * (1 - 0.82 * cloud) * (0.55 + 0.45 * smooth(2, 20, elDeg));
-  // moonlight: a cool, faint key light from high in the south-east when the sun is down
-  const moonUp = 1 - sunUp;
+  const sunIntensity = 4.1 * sunUp * (1 - 0.84 * cloud) * (0.72 + 0.28 * smooth(2, 20, elDeg));
+  // moonlight: a cool, faint key light from high in the south-east, which shows once the twilight has gone
+  const moonUp = 1 - smooth(-12, -4, elDeg);
   const moonDir = MOON_DIR.clone();
   const key =
     sunUp > 0.02
-      ? { dir: sun.dir, color: sky.sun.clone(), intensity: sunIntensity }
-      : { dir: moonDir, color: col(0x9db4ff), intensity: 0.35 * moonUp * (1 - 0.85 * cloud) };
+      ? { dir: sun.dir, color: sky.sun.clone().lerp(col(0xfff6ec), 0.8 * cloud), intensity: sunIntensity }
+      : { dir: moonDir, color: col(0xa9bdf6), intensity: 0.4 * moonUp * (1 - 0.88 * cloud) };
   // Fair-weather clouds are bright on top and blue-grey underneath; storm decks are a darker grey.
   // At dusk the lit side takes the sun's colour, and at night the deck reflects the city's glow.
-  const cloudLum = 0.05 + 0.95 * day;
+  const cloudLum = 0.05 + 0.95 * day + 0.12 * blueHour;
   // After sunset the clouds are still lit from below by the sun behind the horizon: a pink and
   // orange afterglow on the undersides that fades as twilight deepens (strongest on broken cloud).
-  const afterglow = smooth(-7, -1.5, elDeg) * (1 - smooth(-1.5, 2.5, elDeg)) * (1 - 0.7 * cloud);
+  const afterglow = smooth(-7, -1.5, elDeg) * (1 - smooth(-1.5, 2.5, elDeg)) * (1 - 0.95 * cloud);
   const clouds = {
     cover: W.deck,
     lit: col(0xffffff)
-      .lerp(sky.sun, 0.55 * (1 - smooth(4, 22, elDeg)) * sunUp)
+      .lerp(sky.sun, 0.55 * (1 - smooth(4, 22, elDeg)) * sunUp * (1 - 0.75 * cloud))
       .multiplyScalar(cloudLum * (1 - 0.35 * cloud))
-      .add(col(0x3a2a22).multiplyScalar(night * (0.6 + DECK_GLOW * cloud)))
-      .add(col(0xd9785a).multiplyScalar(0.55 * afterglow)),
+      .add(col(0x37343a).multiplyScalar(night * (0.5 + DECK_GLOW * cloud)))
+      .add(col(0xd9785a).multiplyScalar(0.42 * afterglow)),
     shade: sky.zenith
       .clone()
       .lerp(col(0x9aa3ad), 0.55)
       .multiplyScalar(cloudLum * (0.82 - 0.25 * cloud))
-      .add(col(0x22191a).multiplyScalar(night * (0.6 + DECK_GLOW * cloud))),
+      .add(col(0x1e2029).multiplyScalar(night * (0.6 + DECK_GLOW * cloud))),
   };
-  // A gentle cinematic grade per light: warmer and richer at the ends of the day, cooler and a
-  // little flatter at night, muted under cloud. Applied after tone mapping (see post.js).
+  // A gentle grade after the display transform (tone.js, post.js). The light itself is warm at the ends
+  // of the day and cool at night, so this only leans the same way: a strong tint here would warm the cool
+  // shadows of a golden hour too, and Low draws without it.
   const golden = sunUp * (1 - smooth(6, 20, elDeg)) * (1 - cloud);
   const grade = {
-    contrast: 1.06 + 0.04 * golden - 0.04 * cloud * day,
-    saturation: 1.08 + 0.08 * golden - 0.12 * cloud - 0.1 * night,
+    contrast: 1.02 + 0.08 * day * (1 - 0.5 * cloud),
+    saturation: 1.06 + 0.06 * golden - 0.04 * cloud - 0.08 * night,
     tint: col(0xffffff)
-      .lerp(col(0xffe2c4), 0.45 * golden)
-      .lerp(col(0xd8e4ff), 0.35 * night),
-    vignette: 0.22 + 0.08 * night,
+      .lerp(col(0xffe9d2), 0.3 * golden)
+      .lerp(col(0xe4ecff), 0.25 * night),
+    vignette: 0.07 + 0.03 * night,
   };
   // The clear-sky scattering model takes over from the keyframes as the sun clears the horizon
   // and gives way to the overcast greys under cloud. Twilight adds the Belt of Venus while the sun
@@ -325,25 +375,17 @@ export function atmosphereFor(hour, weather = "dry", location = null) {
     key,
     sunGlow: sunUp * (1 - cloud),
     stars: (1 - smooth(-10, -3, elDeg)) * (1 - cloud),
-    hemi: {
-      sky: sky.zenith
-        .clone()
-        .lerp(col(0xcfe0f2), 0.6 * day)
-        .lerp(col(0x4a5a80).lerp(col(0x6e5e54), cloud), 0.5 * night),
-      // (snow on the ground throws back a cool, bright light from below)
-      ground: col(0x6c7358)
-        .multiplyScalar(0.2 + 0.8 * day)
-        .lerp(col(0x3a3028), 0.6 * night)
-        .lerp(col(0xdfe4ea).multiplyScalar(0.15 + 0.85 * day), weather === "snow" ? 0.55 : 0),
-      // Skylight keeps the shaded side of a person visible between the pools of street light.
-      // (under low cloud the city's glow comes back down as a little more warm skylight)
-      intensity: 0.12 + 0.43 * day + 0.45 * cloud * day + (0.62 + 0.12 * cloud) * night,
-    },
-    env: 0.2 + 0.35 * day + 0.25 * cloud * day,
-    exposure: 1.0 + 0.3 * night - 0.05 * cloud * day,
+    hemi: skylight(elDeg, day, cloud, weather),
+    // (at dusk the lamps are lit but the sky still lights the street, so they stand out less)
+    lamps: 0.5 + 0.38 * (1 - smooth(-12, -3, elDeg)),
+    // The sky's own light and its reflections (the environment map): as bright as the sky after sunset,
+    // and held back by day, when the sun is what shapes the street.
+    env: 0.42 + 0.58 * (1 - day) + 0.3 * cloud * day,
+    exposure: fillAt(elDeg).exposure - 0.08 * cloud * day,
     wet: W.wet,
+    occlusion: 1 - 0.5 * night, // how much Ultra's ambient occlusion darkens (post.js)
     // Keep the bloom around a lamp, clear of the adjoining signal and the road markings.
-    bloom: { strength: 0.1 + 0.14 * night, threshold: 1.35 + 0.3 * day },
+    bloom: { strength: 0.1 + 0.12 * night, threshold: 1.35 + 0.3 * day },
   };
 }
 

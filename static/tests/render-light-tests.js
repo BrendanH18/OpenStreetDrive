@@ -11,6 +11,7 @@ import { retireActor } from "../js/render/actor-resources.js";
 import { BEAM, beamCones, nightLights } from "../js/render/night-lights.js";
 import { LAYER, grassGeometry, groundLayer, setSkyUniforms, skyMaterial } from "../js/render/scene.js";
 import { atmosphereFor } from "../js/render/atmosphere.js";
+import { TONE_GLSL, toneMap } from "../js/render/tone.js";
 
 const SIZE = 64;
 
@@ -213,6 +214,75 @@ function checkSky(check, renderer) {
     checkNightSky(check, renderer, scene, material.uniforms);
   } finally {
     material.dispose();
+  }
+}
+
+// The display transform the materials and the display pass share, beside its JavaScript twin.
+function checkTone(check, renderer) {
+  const color = { value: new THREE.Color() };
+  const material = new THREE.ShaderMaterial({
+    uniforms: { color, toneMappingExposure: { value: 1.3 } },
+    toneMapped: false,
+    vertexShader: "void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
+    fragmentShader: `uniform vec3 color; uniform float toneMappingExposure;
+      ${TONE_GLSL}
+      void main() { gl_FragColor = vec4( CustomToneMapping( color ), 1.0 ); }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene().add(quad);
+  try {
+    const off = [
+      [0, 0, 0],
+      [0.01, 0.012, 0.02],
+      [0.18, 0.18, 0.18],
+      [0.05, 0.1, 0.9],
+      [12, 0.6, 0.3],
+      [900, 700, 500],
+    ].map((rgb) => {
+      color.value.setRGB(...rgb);
+      const drawn = shoot(renderer, scene, topDown(1), 2, 2)(0.5, 0.5);
+      return Math.max(...toneMap(rgb, 1.3).map((v, i) => Math.abs(v * 255 - drawn[i])));
+    });
+    check(`the display transform draws what tone.js works out (${off.map((v) => v.toFixed(1))})`, Math.max(...off) < 2);
+  } finally {
+    quad.geometry.dispose();
+    material.dispose();
+  }
+}
+
+// The live street as the player sees it after sunset, away from every lamp (the caller's frames switch none
+// on): the share of its ground half under 10 of 255, which was more than half with the old film curve.
+export function checkDarkStreet(check, view) {
+  const before = view.atmosphere,
+    exposure = view.exposure;
+  const canvas = view.renderer.domElement;
+  const copy = document.createElement("canvas");
+  copy.width = 240;
+  copy.height = 150;
+  const g = copy.getContext("2d", { willReadFrequently: true });
+  try {
+    const middles = [19.4, 23].map((hour) => {
+      const a = atmosphereFor(hour, "dry");
+      view.exposure = a.exposure;
+      view.setAtmosphere(a);
+      view.render(0);
+      g.drawImage(canvas, 0, 0, copy.width, copy.height);
+      const px = g.getImageData(0, 68, copy.width, copy.height - 68).data;
+      const lumas = [];
+      for (let i = 0; i < px.length; i += 4) lumas.push(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+      lumas.sort((x, y) => x - y);
+      const black = lumas.findIndex((v) => v >= 10) / lumas.length;
+      check(
+        `an unlit street keeps its shape at ${hour} h (${(black * 100).toFixed(1)}% black)`,
+        black >= 0 && black < 0.12,
+      );
+      return lumas[lumas.length >> 1];
+    });
+    check(`night is darker than dusk (${middles.map(Math.round)})`, middles[1] < middles[0]);
+  } finally {
+    view.exposure = exposure;
+    view.setAtmosphere(before);
   }
 }
 
@@ -584,6 +654,7 @@ function checkFog(check, renderer) {
 }
 
 export function runRenderLightTests(check, renderer) {
+  checkTone(check, renderer);
   const gl = renderer.getContext();
   for (let i = 0; i < 10 && gl.getError() !== gl.NO_ERROR; i++) {
     /* drain earlier errors */
