@@ -279,7 +279,10 @@ export function treeBases(spots) {
   if (b.empty) return null;
   const mesh = new THREE.Mesh(
     b.toGeometry(),
-    snowable(new THREE.MeshStandardMaterial({ map: mulchTexture(), vertexColors: true, roughness: 1 }), "grass"),
+    snowable(
+      new THREE.MeshStandardMaterial({ map: mulchTexture(), vertexColors: true, roughness: 1, alphaTest: 0.5 }),
+      "grass",
+    ),
   );
   mesh.name = "Tree bases";
   groundLayer(mesh, TREE_BASE_LAYER);

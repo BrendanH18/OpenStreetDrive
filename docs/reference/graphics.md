@@ -297,8 +297,8 @@ props smaller than half a prepass texel. See [rendering performance](../render-p
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
 in `static/js/render/textures.js` from height fields that tile exactly like the colour maps they
 sit on (no image assets). Asphalt shows its coarse aggregate, with pale stones polished smooth.
-Sidewalk slabs have recessed tooled joints and a broom finish, and curbs have a control joint
-every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
+Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
+from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
 asphalt shader also knows where each fragment lies across the street: every lane has two
 darker, smoother wheel paths, which shine first in the rain. Thin bands of black crack sealant
 run over a 48 m pattern, and grime gathers along the gutters. Lane paint wears through in
@@ -390,6 +390,43 @@ over the shallows near a shore (English Bay's beaches among them). Larger parks 
 paths, buildings and water (`parkGrounds`). Ponds have patches of reeds and cattails along their banks
 (`reedBeds`) and ducks paddling on them, and by day gulls wheel over the coastal cities (`birds.js`).
 Everything here is render-only.
+
+### Lawns and sidewalks
+
+The base ground, traffic islands and park lawns share one grass (`static/js/render/lawn.js`), worked out
+from the place on the map rather than from a tiled picture. Fresh, deep, blue-green and yellowed grass come
+and go in patches at several scales, and a dry patch browns blade by blade. Each house's lot is kept its own
+way, so neighbouring lawns differ in care, seed and mowing. The grass is a deeper green along curbs, walls and
+hedges, thin under the eaves, and worn to soil in stretches beside the sidewalk. Near the car the blades tilt
+the light, so a low sun picks them out; the tilt fades out by 40 m, so the far lawn stays calm. Rain darkens
+the bare soil and gives it a little shine. Snow, fog and the night lights work as before. The mulch ring under
+a street tree has a clear edge, so the lawn around it shows through instead of a ring of the old flat grass.
+
+A small field, baked once per map while the streets are built (`lawnFieldSteps`), tells the shader how far
+each point is from the nearest curb, the nearest sidewalk or driveway, and the nearest building or hedge, and
+which lot it is in. It has a texel every 2 m, a little more on the largest maps, and takes 1.8 to 2.6 MiB with
+its mip chain on the 12 maps. It is baked a street or a few buildings at a time (0.25 to 0.57 s in Node on
+Boat). The blades are one 512-pixel tile 2.3 m across (1.3 MiB). Low reads three textures for each pixel of
+lawn, as before: the field, the noise and the blades. High and Ultra add a second blade sample, turned and
+scaled so that no repeat shows, a larger noise and the blades' tilt.
+
+Sidewalk slabs differ a shade in tint as well as tone. Soil washes onto their edges in stretches, the middle
+where people walk is a little cleaner, and some slabs have a hairline crack. The joints, curb ramps, tactile
+plates and painted crossings are as they were. The sidewalk reads no extra texture: its one sample of the
+noise now carries three fields. [Before and after](../validation/natural-lawns-2026-12-21/README.md).
+
+**Agent rules.**
+
+- The lawns are render-only. The field comes from map geometry and hashes of building indices, never from a
+  simulation random stream, and it changes colour and light only: nothing grows, so nothing can hide a road
+  user, a signal or a sign.
+- Make a lawn with `naturalLawn(material)`. It adds the snow itself, and the material keeps no `map`.
+- Keep Low at three texture reads a pixel of lawn: put new detail inside `#ifdef LAWN_DETAIL`.
+- Each channel of the field holds one kind of edge, so filtering rebuilds distances exactly along straight
+  edges. A sidewalk narrower than two texels reads up to about 0.3 m long beside it (`scripts/test_lawn.mjs`
+  measures it), so keep effects at a walk's edge soft and broken into stretches.
+- The lot value is filtered, so derive a lot's looks from it with smooth functions (no `fract` of it), or the
+  line between two lots shows bands of other lawns.
 
 ### Yards and parking lots
 

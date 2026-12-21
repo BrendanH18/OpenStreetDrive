@@ -579,6 +579,27 @@ through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
 
+## Natural lawns (2026-12-21)
+
+The ground, traffic islands and park lawns now share one [world-space grass](reference/graphics.md#lawns-and-sidewalks)
+instead of a picture repeated every 14 m. It adds no draw call and no triangle on any preset: the 24 recorded views draw
+what they drew, on High and Low, in every weather and at night. Kitsilano's first frame draws 276 calls on High and 260
+on Low as it did (397 and 284 in rain), and its estimated GPU memory rises 1.0 to 1.1 MiB. The
+[results](validation/natural-lawns-2026-12-21/README.md) have the pictures and the tables.
+
+- **Low reads what it read.** A pixel of lawn reads three textures on Low, as the old ground did: the map's lawn field,
+  the shared noise and the blades. High and Ultra add a second blade sample, a larger noise and the blades' tilt, behind
+  the `LAWN_DETAIL` define, which `SceneView.setQuality` sets before the startup precompile.
+- **One field per map.** The field (1.8 to 2.6 MiB with its mip chain) and the blades (1.3 MiB) are the new memory. The
+  old grass picture goes where no park garden bed uses it. Each map holds 1.8 to 3.6 MiB more on either preset.
+- **The estimate counted a copy.** The old ground's copy of the grass picture shared its upload but was counted as a
+  second texture. The noise was never counted, because the streets bind it inside their shaders, and the lawns list it.
+  So the estimate rises 0.8 to 2.6 MiB, less than the card holds.
+- **The bake runs in slices.** `lawnFieldSteps` yields after each street and every few buildings, 526 times in Kitsilano,
+  with no step over about 12 ms in Node. It takes 0.25 to 0.57 s on the 12 maps.
+
+Keep new lawn detail inside `#ifdef LAWN_DETAIL`, so Low keeps its three reads. `scripts/test_lawn.mjs` counts them.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
