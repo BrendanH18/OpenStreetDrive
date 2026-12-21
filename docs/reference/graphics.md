@@ -267,17 +267,16 @@ hour and `R` to reset the look, a strip of the session's last six photos, **Shar
 browser shares files, and a shutter sound. It remembers the last look and the saving options
 (`static/js/ui/photo-mode.js`).
 
-Car bodies are lofted (`static/js/render/car-loft.js`): each of the six styles is a run of rounded
-cross-sections along its side profile, as tall as the profile and as wide as a plan view with rounded
-nose and tail corners, with a crowned hood and flanks that lean in toward the roof. The greenhouse is
-lofted the same way, so the windshield and rear glass curve across the car, and the painted roof is
-a skin a few millimetres over its top. Sedans and coupes have a trunk lid recessed between the rear
-fenders. Every body has door shut lines, dark wheel-arch liners, a rear diffuser (four strakes on the
-coupe), a lower front intake, a high-mounted stop lamp, side repeaters on the mirrors and exhaust
-tips. Trim, pillars and lamps are placed on the lofted surface. Merged car parts are indexed and keep
-named vertex ranges (`geometry.userData.parts`). The driver's hood has pressed creases. Each
-tire has a contact shadow. The Wipers setting controls the exterior and cockpit blades
-together in rain and snow.
+Each car style is a [design](../../static/js/render/car-designs.js): curves along the body for its shoulder,
+character line, sill and roof, with its own lamps, grille, wheels and paint finish. `car-loft.js` turns the
+design into one smooth skin at each level of detail, with open wheel arches, and a greenhouse with pillars
+round the glass. `car-body.js` adds the shut lines, handles, mirrors, trim and cabin, and `car-wheels.js` the
+tires, rims and brake discs. Body, glass and parts each use one material
+([`car-finish.js`](../../static/js/render/car-finish.js)) with no textures: vertex numbers say how glossy or
+metallic a part is and how much sky it sees. Paint has a clear coat, flake on the metallic colours, road dirt
+near the sills, and a wet film or snow by the weather. Merged parts keep named vertex ranges
+(`geometry.userData.parts`). The Wipers setting controls the exterior and cockpit blades together in rain and
+snow. `createGarageCar(modelId, paint)` in `cars.js` builds one model with no scene or drive round it.
 
 [Rear bodywork](../../static/js/render/car-fascia.js) gives each style a different set
 of lamp outlines, a shaped bumper and an inset for the plate. The driver gets a fictional
@@ -287,16 +286,26 @@ including when backing up. In a live drive the lamps stay lit across the display
 frames between physics ticks and fade out on release. Replay shows the recorded state
 immediately at each checkpoint.
 
-The garage models have a full cabin behind the glass. The seat height and backrest
+The garage models have a full cabin behind tinted glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and
 three o'clock and the driver's heels stay on the floor. The coupe has a lower seat
-under its sloping roof. Parked and moving street cars have opaque windows and skip
-the interior geometry.
+under its sloping roof. Parked and moving street cars draw their seats, wheel and dashboard in the glass's
+shader, which costs no triangles.
 
-The nearest parked vehicles use the same rear panels as traffic. When their wheels
-get smaller on screen, flat spokes keep the gaps in each rim visible. The simpler
-body retains the lamp lenses, dark pockets, bumper, mirror mounts and window frames.
-The distant silhouette keeps the dark shapes at the grille and tail. About a third
+A street car's body, paint, wheels and roof rack come from a hash of its ID, so they stay the same when it
+parks or a replay seeks. Colours follow what Canadians drive: mostly white, black, grey and silver, some blue
+and red. The simulation never sees them.
+
+Buses, the streetcar, trucks, vans and emergency vehicles are built from
+[`coachwork.js`](../../static/js/render/coachwork.js). A `Coach` joins a stack of outlines into one skin, and
+windows, lamps, stripes and lettering are laid on it by their place on the front, side or rear. They share one
+paint material with the colour in the vertices, so each has a handful of draws. The bus, school bus and
+streetcar show their seats, poles and riders behind the glass, lit at night. `scripts/vehicle_shots.py`
+photographs any car or commercial vehicle from several angles, by day, at night and in rain or snow.
+
+The nearest parked vehicles use the same bodies as traffic. When their wheels
+get smaller on screen, plain wheels take over. The simpler body keeps the outline, the
+window band, the lamps and the wheel arches, and the distant one the dark shapes at the grille and tail. About a third
 of parked cars rest with
 their front wheels turned toward the kerb. A car leaving a bay gets a new traffic
 ID. If it has no explicit body style, the renderer matches the original vehicle at

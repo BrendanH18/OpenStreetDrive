@@ -8,6 +8,7 @@ const { mountActorViews, mountFeatureScenery, mountFeatureViews, replayActorPose
   "../static/js/render/feature-views.js"
 );
 const { createCarMesh, addHeadlights, createDoorMesh, parkedSteer } = await import("../static/js/render/cars.js");
+const { streetLook } = await import("../static/js/render/car-body.js");
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { SOLE } = await import("../static/js/render/walk-cycle.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
@@ -366,7 +367,10 @@ test("braking traffic keeps its lamps through a seek, playback and the last chec
 test("moving car batches follow the animated parts and release draws as cars leave", () => {
   const { view, world } = sample();
   const first = pose("first", { x: 29, style: 0, signal: "left" });
-  const second = pose("second", { x: 38, style: 0, psi: 0.45, signal: "left" });
+  // (a second sedan on the same rims, which share a draw)
+  const { key } = streetLook("first", 0);
+  const twin = Array.from({ length: 99 }, (_, i) => `twin_${i}`).find((id) => streetLook(id, 0).key === key);
+  const second = pose(twin, { x: 38, style: 0, psi: 0.45, signal: "left" });
   const fleet = { vehicles: [first, second] };
   const actors = mountActorViews(view, world, fleet);
   const draw = () => {
