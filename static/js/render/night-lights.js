@@ -50,6 +50,12 @@ export const LAMP_COLOR = 0xffe4bf; // 4000 K LED, a touch warm
 // receives the full original beam.
 export const BEAM = { low: { intensity: 300, range: 70 }, high: { intensity: 700, range: 125 } };
 export const GRAZE = 0.5;
+// The driven car's two real spot lights (cars.js addHeadlights): their cone and penumbra (rad, as Three
+// takes them) and where they aim, `ahead` metres on at the height of `aim` (low and high beam), from a
+// lamp at the beam's own height. A material that takes them (EGO_SPOTLIGHTS) takes that car's beam only
+// as far as their cone falls off.
+export const EGO_SPOT = Object.freeze({ angle: 0.42, penumbra: 0.55, ahead: 20, aim: { low: -0.6, high: 0.2 } });
+const glslFloat = (v) => (Number.isInteger(v) ? v.toFixed(1) : String(v));
 // Rain, snow and spray in a beam glow less than they would at the road's floor.
 const BEAM_AIR = 0.25;
 const BEAM_SEEN_M = 90; // headlights further than this from the camera light nothing near it
@@ -214,9 +220,6 @@ export const NIGHT_LIGHT_FRAGMENT = `
 		#endif
 		for ( int i = 0; i < ${BEAM_SLOTS}; i ++ ) {
 			if ( i >= nightBeamCount ) break;
-			#ifdef EGO_SPOTLIGHTS
-				if ( i == nightEgoBeam ) continue;
-			#endif
 			vec4 beam = nightBeams[ i ];
 			vec4 aim = nightBeamAims[ i ];
 			vec3 L = beam.xyz - nightWorld;
@@ -224,12 +227,23 @@ export const NIGHT_LIGHT_FRAGMENT = `
 			if ( d2 >= aim.z * aim.z ) continue;
 			float d = sqrt( d2 );
 			vec3 toLamp = L / max( d, 1e-3 );
+			float nightShare = 1.0;
+			#ifdef EGO_SPOTLIGHTS
+				// The driven car's real spot lights light this inside their cone; its beam here takes over
+				// as their cone falls off (Three's spot attenuation, EGO_SPOT), so the surface is lit once
+				// and keeps the beam the ground beside it takes past the spots' edge.
+				if ( i == nightEgoBeam ) {
+					vec3 spotAxis = normalize( vec3( aim.x * ${glslFloat(EGO_SPOT.ahead)}, mix( ${glslFloat(EGO_SPOT.aim.low)}, ${glslFloat(EGO_SPOT.aim.high)}, aim.w ) - beam.y, aim.y * ${glslFloat(EGO_SPOT.ahead)} ) );
+					nightShare = 1.0 - smoothstep( ${Math.cos(EGO_SPOT.angle).toFixed(6)}, ${Math.cos(EGO_SPOT.angle * (1 - EGO_SPOT.penumbra)).toFixed(6)}, dot( - toLamp, spotAxis ) );
+					if ( nightShare <= 0.0 ) continue;
+				}
+			#endif
 			directLight.direction = nightView * toLamp;
 			float graze = max( dot( geometryNormal, directLight.direction ), 1e-3 );
 			float lift = mix( 1.0, max( graze, ${GRAZE} ) / graze, nightUp );
 			float nearPool = 1.0 - smoothstep( 5.0, 22.0, d );
 			float pool = nightFalloff( sqrt( d2 + 16.0 * nearPool ), aim.z, 1.6 ) * ( 1.0 - 0.32 * nearPool );
-			directLight.color = nightBeamColor * ( beam.w * lift * pool * nightBeamShape( - toLamp, aim ) );
+			directLight.color = nightBeamColor * ( beam.w * lift * pool * nightBeamShape( - toLamp, aim ) * nightShare );
 			directLight.visible = true;
 			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 		}
@@ -254,7 +268,8 @@ export function facadeLit(material) {
   if (material.userData.facadeLit) return material;
   material.userData.facadeLit = true;
   // (the driven car's own beams light it through its two real spot lights, which withoutPointLights
-  // leaves on: EGO_SPOTLIGHTS skips that car's analytic beam, which would light it a second time)
+  // leaves on: EGO_SPOTLIGHTS takes that car's analytic beam only past their cone, where it would
+  // otherwise light it a second time)
   material.defines = { ...material.defines, NIGHT_FACADE: "", EGO_SPOTLIGHTS: "" };
   const prev = material.onBeforeCompile;
   // (Three's own key is the hook's source, which would then be this one's for every material: key

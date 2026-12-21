@@ -2,6 +2,7 @@
 // weather.js, weather-particles.js, tire-spray.js) without a GPU: which lamps and headlights fill
 // the shader slots, how they fade, outages, the shader injection, and precipitation tinting.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 
 const vendor = new URL("../static/vendor/three/", import.meta.url);
@@ -39,7 +40,8 @@ const { LAMP_FADE_S, LAMP_LIGHT, LAMP_WANTED, NearLights, lampWarmth } = await i
 );
 const { PARTICLES, WeatherView, snowable } = await import("../static/js/render/weather.js");
 const { tintPrecipitation } = await import("../static/js/render/weather-particles.js");
-const { BEAM, BEAM_SLOTS, HeadlightBeams, LAMP_SLOTS, nightLights, syncBeamCones, withoutPointLights } = night;
+const { BEAM, BEAM_SLOTS, EGO_SPOT, HeadlightBeams, LAMP_SLOTS, nightLights, syncBeamCones, withoutPointLights } =
+  night;
 
 let passed = 0;
 function test(_name, fn) {
@@ -307,7 +309,7 @@ test("weather surfaces swap point lights for analytic lamps and beams, keeping t
   assert.equal(carShader.fragmentShader.includes("snowAt"), false, "a moving car keeps even snow");
   assert.equal(carShader.uniforms.nightEgoBeam, nightLights.nightEgoBeam);
   assert.match(carShader.fragmentShader, /#define EGO_SPOTLIGHTS/);
-  assert.match(carShader.fragmentShader, /if \( i == nightEgoBeam \) continue/);
+  assert.match(carShader.fragmentShader, /if \( i == nightEgoBeam \) \{/);
   assert.doesNotMatch(shader.fragmentShader, /#define EGO_SPOTLIGHTS/, "asphalt still takes the driver's grazing beam");
   // a facade-lit wall, trunk, hedge or fence takes the driven car's beams from its real spot lights,
   // which the night loop leaves on (it switches only the point lights off), and not again from the beam
@@ -320,6 +322,107 @@ test("weather surfaces swap point lights for analytic lamps and beams, keeping t
   assert.ok(begin.includes("#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )\n"), "the spot lights stay on");
   assert.ok(!/NUM_SPOT_LIGHTS > 0 \) && defined\( RE_Direct \) && 0/.test(begin));
   assert.notEqual(material.customProgramCacheKey(), paint.customProgramCacheKey());
+});
+
+// The driven car's two real spot lights (cars.js addHeadlights) light a surface that takes them
+// (EGO_SPOTLIGHTS) inside their cone; past it that car's analytic beam takes over as their cone falls
+// off, so a hedge or wall beside the lit lawn is not left dark. The shader's share is checked against
+// Three's own spot attenuation for the cone EGO_SPOT names, which must be the cone cars.js builds.
+test("past the driven car's spot cone its analytic beam lights what the spots no longer reach", () => {
+  const cars = readFileSync(new URL("../static/js/render/cars.js", import.meta.url), "utf8").replace(/\s+/g, " ");
+  const n = (v) => String(v).replace(".", "\\.");
+  assert.match(
+    cars,
+    new RegExp(
+      `new THREE\\.SpotLight\\( ?0xfff1dc, 0, 70, ${n(EGO_SPOT.angle)}, ${n(EGO_SPOT.penumbra)}, 1\\.6,? ?\\)`,
+    ),
+    "EGO_SPOT names the cone of the car's spot lights",
+  );
+  assert.match(
+    cars,
+    new RegExp(
+      `target\\.position\\.set\\( ?lamp\\.x \\+ ${n(EGO_SPOT.ahead)}, ${n(EGO_SPOT.aim.low)}, z \\* 0\\.4,? ?\\)`,
+    ),
+    "and where they aim on low beam",
+  );
+  assert.match(
+    cars,
+    new RegExp(`l\\.target\\.position\\.y = high \\? ${n(EGO_SPOT.aim.high)} : ${n(EGO_SPOT.aim.low)};`),
+    "and on high beam",
+  );
+  const paint = snowable(new THREE.MeshStandardMaterial(), "car");
+  const shader = {
+    uniforms: {},
+    vertexShader: "#include <common>",
+    fragmentShader: "#include <common>\n#include <map_fragment>\n#include <lights_fragment_begin>",
+  };
+  paint.onBeforeCompile(shader, null);
+  const loop = shader.fragmentShader.replace(/\s+/g, " ");
+  const [, axisAt, shareAt] =
+    loop.match(
+      /#ifdef EGO_SPOTLIGHTS (?:\/\/[^#]*?)?if \( i == nightEgoBeam \) \{ vec3 spotAxis = ([^;]+); nightShare = ([^;]+); if \( nightShare <= 0\.0 \) continue; \} #endif/,
+    ) ?? [];
+  assert.equal(typeof shareAt, "string", "the driven car's beam slot takes its share under EGO_SPOTLIGHTS");
+  assert.match(
+    loop,
+    /directLight\.color = nightBeamColor \* \( beam\.w \* lift \* pool \* nightBeamShape\( - toLamp, aim \) \* nightShare \);/,
+    "and the beam is scaled by it",
+  );
+  // the share's GLSL, run as JavaScript
+  const vec3 = (x, y, z) => [x, y, z];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const normalize = (a) => a.map((v) => v / Math.hypot(...a));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (e0, e1, x) => {
+    const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+    return k * k * (3 - 2 * k);
+  };
+  const js = (glsl) => glsl.replace(/- toLamp/g, "toLamp.map((v) => -v)");
+  const shareOf = new Function(
+    "vec3",
+    "dot",
+    "normalize",
+    "mix",
+    "smoothstep",
+    "aim",
+    "beam",
+    "toLamp",
+    `const spotAxis = ${js(axisAt)}; return ${js(shareAt)};`,
+  );
+  // Three's spot attenuation for the cone (WebGLLights: coneCos, penumbraCos; getSpotAttenuation)
+  const coneCos = Math.cos(EGO_SPOT.angle),
+    penumbraCos = Math.cos(EGO_SPOT.angle * (1 - EGO_SPOT.penumbra));
+  const lamp = [0, 0.72, 0];
+  let checked = 0,
+    beside = 0;
+  for (const high of [0, 1])
+    for (const deg of [0, 5, 10, 14, 18, 22, 24, 26.6, 30, 35, 45, 60])
+      for (const d of [3, 6, 12, 25])
+        for (const y of [0, 0.5, 1.2, 2.5]) {
+          const a = (deg * Math.PI) / 180;
+          const at = [d * Math.cos(a), y, -d * Math.sin(a)];
+          const L = at.map((v, k) => v - lamp[k]);
+          const target = [EGO_SPOT.ahead, high ? EGO_SPOT.aim.high : EGO_SPOT.aim.low, 0];
+          const along = dot(normalize(L), normalize(target.map((v, k) => v - lamp[k])));
+          const spot = smoothstep(coneCos, penumbraCos, along);
+          const share = shareOf(
+            vec3,
+            dot,
+            normalize,
+            mix,
+            smoothstep,
+            { x: 1, y: 0, z: 70, w: high },
+            { x: lamp[0], y: lamp[1], z: lamp[2], w: 300 },
+            normalize(L).map((v) => -v),
+          );
+          assert.equal(Math.abs(share - (1 - spot)) < 1e-4, true, `share at ${deg}°, ${d} m, ${y} m high`);
+          if (along >= penumbraCos + 1e-6) assert.equal(share, 0, "inside the spots' full cone the beam stays off");
+          if (along <= coneCos - 1e-6) assert.equal(share, 1, "past their cone it is whole");
+          if (deg === 26.6 && share === 1) beside++;
+          checked++;
+        }
+  assert.equal(checked, 2 * 12 * 4 * 4);
+  assert.equal(beside, 2 * 4 * 4, "a hedge 26.6° off the heading takes the whole beam");
 });
 
 test("rain darkens and glosses roofs, lawns and foliage as well as paving", () => {
