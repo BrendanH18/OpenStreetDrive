@@ -47,7 +47,7 @@
 .cap-arrows .keycap:first-child { grid-column: 2; }
 .cap-arrows .keycap:nth-child(2) { grid-column: 1; }
 .keys-groups { columns: 2; column-gap: 36px; }
-.keys-group { break-inside: avoid; margin-top: 16px; }
+.keys-group { break-inside: avoid; padding-top: 16px; }
 .keys-help .keys-group .keys-section-heading { margin-top: 0; }
 @media (max-width: 760px) {
   .keys-help { padding: 16px; }
