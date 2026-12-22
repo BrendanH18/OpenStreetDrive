@@ -95,7 +95,7 @@ import { setWeather } from "./sim/weather.js";
 import { advanceNotice, approachPhase, pedPhase } from "./sim/signals.js";
 import { atmosphereFor, parseHour, TIME_PRESETS, lighting } from "./render/atmosphere.js";
 import { buildSurroundings, tintSurroundings, inVancouver } from "./render/surroundings.js";
-import { DriveScore, readHistory, saveDrive } from "./sim/drive-score.js";
+import { DriveScore, readHistory, saveDrive, SPEED_GRACE_MPS } from "./sim/drive-score.js";
 import { DriveReport } from "./ui/drive-report.js";
 import { Explorer } from "./ui/explorer.js";
 import { ExplorerRoutePlan } from "./ui/explorer-route-plan.js";
@@ -103,6 +103,9 @@ import { plannedTrip, startAt } from "./ui/trip-link.js";
 import { buildStreetSigns } from "./render/signs.js";
 import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
+import { DriverSeat } from "./render/driver-seat.js";
+import { speedingLevel } from "./ui/guidance.js";
+import { formatClockIn, limitIn, steadySpeed, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
@@ -945,6 +948,8 @@ export async function boot() {
     volumePreference.write(Number(volume.value));
   });
   const cockpit = new Cockpit();
+  const driverSeat = new DriverSeat(view);
+  let seatSpeed = null;
   function cameraChanged() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
@@ -2063,7 +2068,7 @@ export async function boot() {
     const key = street.join();
     stillFrames = key === stillStreet ? stillFrames + 1 : 0;
     stillStreet = key;
-    return stillFrames > 1;
+    return stillFrames > 1 && view.arrived;
   }
   function frame(now) {
     // Consume this once. A failed frame must not get a later frame's timings.
@@ -2269,6 +2274,20 @@ export async function boot() {
         ? 0
         : dt;
     lastReplayTime = lab.reviewing ? renderTime : null;
+    // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
+    driverSeat.update(egoMesh, renderEgo, dt, () => {
+      const limit = world._road?.limit ?? null;
+      seatSpeed = steadySpeed(world.ego.v, seatSpeed, hud.units);
+      return {
+        speed: seatSpeed ?? 0,
+        unit: unitLabel(hud.units),
+        limit: limitIn(limit, hud.units),
+        over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",
+        blink: world.t % 0.8 < 0.45 ? world.ego.signal : null,
+        clock: formatClockIn(hour, hud.clockStyle),
+        night: lighting.night.value,
+      };
+    });
     const drawnEgo = actors.updateEgo(egoMesh, renderEgo, actorDt, lightsOn, renderTime, lab.reviewing);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
     featureViews.updateSignals();
@@ -2365,20 +2384,14 @@ export async function boot() {
       );
     }
     cockpit.update(
-      view.mode,
+      view.arrived ? view.mode : null, // (drawn round the glass, so only once the camera is behind it)
       weatherView.name,
       wiperSweep(renderTime),
       view.camera.fov,
       view.atmosphere,
       wipers.checked,
     );
-    audio.update(
-      world.ego,
-      world.weather,
-      world.paused,
-      view.mode === "hood",
-      assists.soundScene(world, input.throttle),
-    );
+    audio.update(world.ego, world.weather, world.paused, view.inside, assists.soundScene(world, input.throttle));
     assists.frame({
       speed: world.ego.v,
       limit: world._road?.limit,

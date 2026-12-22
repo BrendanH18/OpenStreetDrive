@@ -52,6 +52,7 @@ export class TitleView {
     this.saved = { mode: view.mode, fov: view.photoFov, orbit: view.orbit.state(), turntable: view.orbit.turntable };
     this.start = this.now();
     view.setCamera("orbit");
+    view.snapCamera = true; // (the menu opens on it: a cut)
     view.orbit.setTurntable(false);
     this.hide(true);
   }
@@ -62,11 +63,10 @@ export class TitleView {
     view.photoFov = saved.fov;
     view.orbit.restore(saved.orbit);
     view.orbit.setTurntable(saved.turntable);
-    view.setCamera(saved.mode);
+    // With camera motion on, the driving view is flown to rather than cut to (render/view-blend.js).
+    view.setCamera(saved.mode, { seconds: GLIDE_MS / 1000 });
     this.hide(false);
-    // With camera motion on, the driving view is flown to rather than cut to.
-    if (view.cameraMotion !== false && saved.mode === "chase") {
-      view.snapCamera = false;
+    if (view.cameraMotion !== false && saved.mode !== "cinematic") {
       this.leaving = this.now();
       this.from = this.shift ?? [0, 0];
     } else this.shiftBy([0, 0]);

@@ -160,9 +160,11 @@ function cameraChecks(check) {
     "Place the profile view to the left of the actual vehicle heading",
     profile.shot === "profile" && profile.position[0] < ego.x,
   );
+  // (metres of street across a 16:9 picture, at the car)
+  const taken = 2 * Math.abs(profile.position[0] - ego.x) * Math.tan((profile.fov * Math.PI) / 360) * (16 / 9);
   check(
-    "Give the narrow profile shot a tighter field of view than the bumper camera",
-    profile.fov < 50 && profile.look[2] > profile.position[2],
+    "Look up at the car from beside it in the profile shot, with the whole of it in the picture",
+    profile.look[2] > profile.position[2] && taken > ego.spec.length,
   );
 
   const camera = new THREE.PerspectiveCamera();
