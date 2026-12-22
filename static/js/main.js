@@ -105,7 +105,7 @@ import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
 import { DriverSeat } from "./render/driver-seat.js";
 import { speedingLevel } from "./ui/guidance.js";
-import { formatClockIn, limitIn, steadySpeed, unitLabel } from "./ui/units.js";
+import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
@@ -955,7 +955,6 @@ export async function boot() {
   });
   const cockpit = new Cockpit();
   const driverSeat = new DriverSeat(view);
-  let seatSpeed = null;
   function cameraChanged() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
@@ -2284,9 +2283,8 @@ export async function boot() {
     // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
     driverSeat.update(egoMesh, renderEgo, dt, () => {
       const limit = world._road?.limit ?? null;
-      seatSpeed = steadySpeed(world.ego.v, seatSpeed, hud.units);
       return {
-        speed: seatSpeed ?? 0,
+        speed: hud.shownKmh ?? 0, // (the same figure as the panel below it)
         unit: unitLabel(hud.units),
         limit: limitIn(limit, hud.units),
         over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",
