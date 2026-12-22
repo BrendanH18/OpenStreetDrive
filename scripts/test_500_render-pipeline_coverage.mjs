@@ -102,6 +102,12 @@ tintSurroundings({ fogColor, weather: "dry", day: 0 });
 assert.equal(Math.abs(haze.k.value - 0.00042) < 1e-12, true);
 tintSurroundings({ fogColor, weather: "dry", day: 1 });
 assert.equal(Math.abs(haze.k.value - 0.00022) < 1e-12, true);
+// (and only snow whitens the roofs and bares the trees out there)
+assert.equal(haze.snow.value, 0);
+tintSurroundings({ fogColor, weather: "snow", day: 1 });
+assert.equal(haze.snow.value, 1);
+tintSurroundings({ fogColor, weather: "dry", day: 1 });
+assert.equal(haze.snow.value, 0);
 
 // 8. The outskirts are the same every time they are built, and outside Vancouver have no water,
 // towers or forest.
