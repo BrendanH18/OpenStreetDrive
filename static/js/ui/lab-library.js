@@ -102,6 +102,7 @@ export const SKILLS = {
   Awareness: "What is behind and beside you",
 };
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
+const GLANCE_ROOM = 100; // px left bare under Practice that its figures may fill
 const GRID_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
 
 // The committed results (data/results.json through /api/results), fetched once when the library first
@@ -671,6 +672,7 @@ export function driveLibrary(lab) {
     ),
     restore.panel,
   ];
+  const practiceView = h("div", { class: "library-practice" }, practicePanel);
 
   // ---- Road tests and compound drives, then the whole screen
 
@@ -702,8 +704,23 @@ export function driveLibrary(lab) {
         compoundGrid,
       ),
     },
-    { id: "practice", title: "Practice", content: h("div", { class: "library-practice" }, practicePanel) },
+    { id: "practice", title: "Practice", content: practiceView },
   ]);
+
+  // The figures stand open where the page would be bare below them, until you open or close them yourself.
+  summarySlot.addEventListener("click", (event) => {
+    const details = event.target.closest("summary")?.parentNode;
+    if (details && details === summarySlot.firstChild) lab.glance = !details.open;
+  });
+  function glance() {
+    const bare = scroller.getBoundingClientRect().bottom - practiceView.getBoundingClientRect().bottom;
+    summarySlot.firstChild.open = lab.glance ?? (summarySlot.firstChild.open || bare >= GLANCE_ROOM);
+  }
+  if (globalThis.IntersectionObserver) {
+    const seen = new IntersectionObserver(([{ isIntersecting }]) => isIntersecting && glance());
+    seen.observe(summarySlot);
+    events.signal.addEventListener("abort", () => seen.disconnect());
+  }
 
   function render() {
     writeLibraryFilters(filters);

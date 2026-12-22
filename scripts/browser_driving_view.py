@@ -274,6 +274,25 @@ def check_menu_first(browser, url):
         page.close()
 
 
+def check_practice_glance(page, lab):
+    """The figures stand open where Practice would be bare below them, and stay as someone leaves them."""
+    page.evaluate("window.__jev.lab.challenges()")
+    lab.get_by_role("tab", name="Practice").click()
+    figures = lab.locator(".practice-summary")
+    assert figures.get_attribute("open") is None  # (a phone has no room)
+    lab.get_by_role("tab", name="Challenges").click()
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    lab.get_by_role("tab", name="Practice").click()
+    page.wait_for_function("document.querySelector('.practice-summary').open", polling=100)
+    figures.locator("> summary").click()
+    lab.get_by_role("tab", name="Challenges").click()
+    lab.get_by_role("tab", name="Practice").click()
+    page.wait_for_timeout(200)
+    assert figures.get_attribute("open") is None
+    lab.get_by_role("tab", name="Challenges").click()
+    lab.locator(".lab-back").click()
+
+
 def check_way_forward(page, lab):
     """The browser's forward button returns to Explore after its back button has left it, and only then."""
     explore, title = page.locator(".explorer-dialog"), lab.get_by_role("button", name="Explore cities")
@@ -372,6 +391,7 @@ def check_drive_picker(browser, url):
         assert search.input_value() == "door zone" and card.is_visible()
         lab.locator(".lab-back").tap()
 
+        check_practice_glance(page, lab)
         check_way_forward(page, lab)
 
         # Move directly between the two pausing dialogs and restore both possible starting states.
