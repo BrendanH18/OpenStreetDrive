@@ -14,6 +14,8 @@ import { shown } from "../slices.js";
 import { challengeById } from "../lab/challenges.js";
 import { agentDefinitions, registerAgent, agentOptionLabel } from "../brain/registry.js";
 import { replayPosition } from "../lab/playback.js";
+import { checkpointAt, clockText, momentAt } from "./replay-moments.js";
+import { ReplayTimeline } from "./replay-timeline.js";
 
 // Opening or closing the replay deck moves the target under the pointer.
 // The second tap may reach the canvas, and some touch browsers start a
@@ -213,6 +215,23 @@ export class DriveLab {
     );
     this.eyes.setAttribute("aria-controls", this.perception.id);
     $("#hud-right").append(this.perception);
+    this.slider = h("input", {
+      id: "slider",
+      type: "range",
+      min: 0,
+      max: 0,
+      step: 1,
+      value: 0,
+      "aria-label": "Replay time",
+      oninput: () => this.seek(Number(this.slider.value)),
+    });
+    this.incidentTicks = h("div", { class: "replay-ticks", "aria-hidden": "true" });
+    this.timeline = new ReplayTimeline({
+      slider: this.slider,
+      marks: this.incidentTicks,
+      onScrub: (t) => this.scrub(t),
+      onHold: (held) => this.holdScrub(held),
+    });
     this.replay = h(
       "section",
       { class: "replay-deck panel", hidden: true, "aria-label": "Recorded drive replay" },
@@ -240,25 +259,16 @@ export class DriveLab {
       (this.controls = h(
         "div",
         { class: "replay-controls", hidden: true },
-        h(
-          "div",
-          { class: "replay-slider-wrap" },
-          (this.slider = h("input", {
-            id: "slider",
-            type: "range",
-            min: 0,
-            max: 0,
-            step: 1,
-            value: 0,
-            "aria-label": "Replay time",
-            oninput: () => this.seek(Number(this.slider.value)),
-          })),
-          (this.incidentTicks = h("div", { class: "replay-ticks", "aria-hidden": "true" })),
-        ),
+        h("p", { class: "replay-now" }, (this.replayClock = h("b", {}, "")), (this.replayMoment = h("span", {}, ""))),
+        this.timeline.el,
         h(
           "div",
           { class: "replay-buttons" },
           (this.play = h("button", { class: "chip-button", onclick: () => this.togglePlayback() }, "Play replay")),
+          h("button", { class: "chip-button", onclick: () => this.goToMoment("previous") }, "Previous moment"),
+          h("button", { class: "chip-button", onclick: () => this.goToMoment("next") }, "Next moment"),
+          h("button", { class: "chip-button", onclick: () => this.stepFrame(-1) }, "−0.5 s"),
+          h("button", { class: "chip-button", onclick: () => this.stepFrame(1) }, "+0.5 s"),
           (this.speedSelect = h(
             "select",
             {
@@ -275,26 +285,37 @@ export class DriveLab {
             h("option", { value: "2" }, "2×"),
             h("option", { value: "4" }, "4×"),
           )),
-          h("button", { class: "chip-button", onclick: () => this.jump(0) }, "Oldest"),
-          h("button", { class: "chip-button", onclick: () => this.stepFrame(-1) }, "−0.5 s"),
-          h("button", { class: "chip-button", onclick: () => this.stepFrame(1) }, "+0.5 s"),
-          h("button", { class: "chip-button", onclick: () => this.jump(Infinity) }, "Latest"),
-          h("button", { class: "chip-button", onclick: () => this.previousIncident() }, "Before incident"),
-          h("button", { class: "chip-button", onclick: () => this.nextIncident() }, "Next incident"),
-          h("button", { class: "chip-button", onclick: () => this.branch("manual") }, "Take over here"),
-          (this.branchAgent = h("select", { "aria-label": "Branch driver" })),
-          h("button", { class: "chip-button", onclick: () => this.branch(this.branchAgent.value) }, "Try this driver"),
-          (this.branchCandidate = h("select", { "aria-label": "Alternate manoeuvre" })),
-          (this.tryCandidate = h(
-            "button",
-            {
-              class: "chip-button",
-              onclick: () => {
-                if (this.branchCandidate.value) this.branch(`candidate:${this.branchCandidate.value}`);
+          h("button", { class: "chip-button replay-branch", onclick: () => this.branch("manual") }, "Take over here"),
+        ),
+        h(
+          "details",
+          { class: "replay-more" },
+          h("summary", {}, "More ways through this drive"),
+          h(
+            "div",
+            { class: "replay-buttons" },
+            h("button", { class: "chip-button", onclick: () => this.jump(0) }, "Oldest"),
+            h("button", { class: "chip-button", onclick: () => this.jump(Infinity) }, "Latest"),
+            h("button", { class: "chip-button", onclick: () => this.previousIncident() }, "Before incident"),
+            h("button", { class: "chip-button", onclick: () => this.nextIncident() }, "Next incident"),
+            (this.branchAgent = h("select", { "aria-label": "Branch driver" })),
+            h(
+              "button",
+              { class: "chip-button", onclick: () => this.branch(this.branchAgent.value) },
+              "Try this driver",
+            ),
+            (this.branchCandidate = h("select", { "aria-label": "Alternate manoeuvre" })),
+            (this.tryCandidate = h(
+              "button",
+              {
+                class: "chip-button",
+                onclick: () => {
+                  if (this.branchCandidate.value) this.branch(`candidate:${this.branchCandidate.value}`);
+                },
               },
-            },
-            "Try manoeuvre",
-          )),
+              "Try manoeuvre",
+            )),
+          ),
         ),
       )),
     );
@@ -790,30 +811,72 @@ export class DriveLab {
     this.rejections.replaceChildren(...rows);
     if (wasFocused) (this.rejections.querySelector(".perception-more") || this.eyes).focus({ preventScroll: true });
   }
-  renderIncidentTicks() {
-    if (!this.incidentTicks || !this.recorder?.frames?.length) return;
-    const frames = this.recorder.frames;
-    const firstT = frames[0].t;
-    const span = Math.max(0.001, frames.at(-1).t - firstT);
-    const markers = this.recorder.markers || [];
-    // (a tick rewinds to three seconds before its event, as Before incident does; keyboard users
-    // reach the same moments with the incident buttons, so the ticks stay out of the tab order)
-    this.incidentTicks.replaceChildren(
-      ...markers.map((m) =>
-        h("button", {
-          type: "button",
-          tabindex: "-1",
-          class: "replay-tick",
-          style: { left: `${Math.max(0, Math.min(100, ((m.t - firstT) / span) * 100))}%` },
-          title: `${m.t.toFixed(1)} s · ${m.type.replaceAll("_", " ")} · rewind to just before it`,
-          onclick: () => this.rewindTo(m.t),
-        }),
-      ),
-    );
+  // Shows time `t` of the recording, between two checkpoints where it falls between them. A drag asks for
+  // many times a frame: only the last is shown (update).
+  scrub(t) {
+    if (!this.reviewing || !this.recorder?.frames.length) return;
+    if (this.timeline.held) this.scrubTo = t;
+    else {
+      this.pausePlayback();
+      this.showTime(t);
+    }
+  }
+  // A drag pauses playback, which goes on from where the drag ends.
+  holdScrub(held) {
+    if (held) {
+      this.playOn = this.playing;
+      this.playing = false;
+      return;
+    }
+    if (this.scrubTo !== null) this.showTime(this.scrubTo);
+    this.scrubTo = null;
+    if (this.playOn) this.togglePlayback();
+  }
+  showTime(t) {
+    const { index, elapsed, alpha } = checkpointAt(this.timeline.trace, t);
+    const from = Number(this.slider.value);
+    // (the camera follows on from the checkpoint before, and starts afresh from anywhere else)
+    if (index !== from) this.seek(index, index === from + 1);
+    this.replayElapsed = elapsed;
+    this.replayAlpha = alpha;
+    this.showReplayTime();
+  }
+  pausePlayback() {
+    this.playing = false;
+    this.play.textContent = "Play replay";
+  }
+  get replayTime() {
+    return (this.recorder.frames[Number(this.slider.value)]?.t ?? 0) + this.replayElapsed;
+  }
+  // The clock, the playhead, and what is happening at this point of the drive.
+  showReplayTime() {
+    const { timeline } = this;
+    if (!timeline?.trace.length) return;
+    const t = this.replayTime;
+    timeline.show(t);
+    const at = clockText(t - timeline.zero),
+      end = clockText(timeline.trace.at(-1).t - timeline.zero);
+    const driver = timeline.trace[Number(this.slider.value)]?.autopilot ? "Autopilot driving" : "You driving";
+    const words = [at, end, momentAt(timeline.moments, t)?.label ?? driver];
+    if (words.join() === this.replayWords) return;
+    this.replayWords = words.join();
+    this.replayClock.textContent = `${at} / ${end}`;
+    this.replayMoment.textContent = words[2];
+  }
+  // The lead-in to the moment after or before this one; past the last, the end of the recording.
+  goToMoment(which) {
+    if (!this.reviewing || !this.recorder?.frames.length) return;
+    const { trace } = this.timeline;
+    this.pausePlayback();
+    this.showTime(this.timeline[which](this.replayTime) ?? (which === "next" ? trace.at(-1).t : trace[0].t));
   }
   update(recorder, now) {
     this.recorder = recorder;
     this.replay.hidden = recorder.frames.length < 2;
+    if (this.reviewing && this.scrubTo !== null && this.scrubTo !== undefined) {
+      this.showTime(this.scrubTo);
+      this.scrubTo = null;
+    }
     if (this.reviewing && this.playing) {
       const rate = this.replaySpeed || 1;
       const position = replayPosition(
@@ -829,6 +892,7 @@ export class DriveLab {
         this.play.textContent = "Play replay";
       }
       this.lastTick = now;
+      this.showReplayTime();
     }
     if (this.modelPlayer) {
       const at = recorder.frames[Number(this.slider.value)].state.drive.elapsed + this.replayElapsed;
@@ -894,7 +958,9 @@ export class DriveLab {
     this.playing = false;
     this.play.textContent = "Play replay";
     this.slider.max = this.recorder.frames.length - 1;
-    this.renderIncidentTicks();
+    this.scrubTo = null;
+    this.replayWords = "";
+    this.timeline?.open(this.recorder.frames, this.recorder.markers);
     this.seek(index === undefined ? Math.max(0, this.recorder.frames.length - 11) : index);
   }
   seek(index, continuous = false) {
@@ -922,20 +988,7 @@ export class DriveLab {
       "aria-valuetext",
       Number.isFinite(elapsed) ? `${elapsed.toFixed(1)} seconds into the drive` : `checkpoint ${position}`,
     );
-  }
-  // Paused, three seconds before simulation time `t` (or the oldest checkpoint).
-  rewindTo(t) {
-    if (!this.reviewing || !this.recorder?.frames.length) return;
-    const frames = this.recorder.frames;
-    const target = Math.max(frames[0].t, t - 3);
-    this.playing = false;
-    this.play.textContent = "Play replay";
-    this.seek(
-      Math.max(
-        0,
-        frames.findLastIndex((f) => f.t <= target),
-      ),
-    );
+    this.showReplayTime();
   }
   previousIncident() {
     if (!this.recorder?.frames.length) return;

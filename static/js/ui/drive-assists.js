@@ -22,6 +22,7 @@ import {
 } from "./controls-settings.js";
 import { SpeedingCue } from "./drive-audio.js";
 import { BUTTON, buttonName, getPedalLayout } from "./gamepad.js";
+import { HelpView } from "./help-view.js";
 import { SHORTCUT_KEYS } from "./input.js";
 import { InputMonitor } from "./input-monitor.js";
 import { bindingKeys, bindingsPreference, copyBindings } from "./key-bindings.js";
@@ -86,6 +87,7 @@ export class DriveAssists {
     settingsRoot = $("#settings"),
     keysHelp = $("#keys-help"),
     blocked = () => false,
+    onFirstDrive = null,
   }) {
     Object.assign(this, { input, audio, getTouch });
     this.pad = null;
@@ -161,6 +163,8 @@ export class DriveAssists {
     else if (footer) footer.before(...sections);
     else settingsRoot?.append(...sections);
     this.extendHelp(keysHelp);
+    if (keysHelp?.querySelector(".keys-section-heading"))
+      this.help = new HelpView(keysHelp, { getBindings: () => input.bindings, onFirstDrive });
     this.showBindings();
     input.onDevice = () => this.monitor.update();
     this.autostart();
@@ -288,6 +292,7 @@ export class DriveAssists {
     $("#keyboard-drive-keys")?.replaceChildren(...bindingKeys(b, ["throttle", "left", "brake", "right"]));
     $("#keyboard-hard-brake-keys")?.replaceChildren(...bindingKeys(b, ["hardBrake"]));
     this.controls.refreshKeys();
+    this.help?.refresh();
   }
 
   // Feedback for this step's drive events.
