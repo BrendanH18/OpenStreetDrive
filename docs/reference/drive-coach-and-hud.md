@@ -248,7 +248,7 @@ for full control tables and validation notes.
 | **Explore cities** / **Explore drives** | Pick a city or suggested route |
 | **Finish & review** / **History** | Review the current drive / saved drives |
 | **Inspect JSON** | Open the decision inspector, from the Pilot tab or **Settings → Agents** |
-| **Settings** | A sheet beside the trip card with its pages in a list: **World**, **Garage**, **City life**, **Graphics**, **Driving**, **Controls**, **Sound**, **Voice**, **Display**, **Notices**, **Accessibility**, **Agents** and **Backup and reset**. On a phone the list comes first and a page opens over it. **Find a setting** searches every page |
+| **Settings** or `G` | A sheet beside the trip card (`G` puts the focus in it, and back as it closes) with its pages in a list: **World**, **Garage**, **City life**, **Graphics**, **Driving**, **Controls**, **Sound**, **Voice**, **Display**, **Notices**, **Accessibility**, **Agents** and **Backup and reset**. On a phone the list comes first and a page opens over it. **Find a setting** searches every page |
 | **Sound** | Toggle procedural driving audio |
 
 **Touch controls** (`?touch=1` to show on desktop, `?touch=0` to hide): a slide-to-steer pad on

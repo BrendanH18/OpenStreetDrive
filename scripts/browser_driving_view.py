@@ -758,6 +758,7 @@ def check_hud_views(browser, url):
         page.evaluate(START_DRIVE)
         check_driver_seat(page)
         check_covered_controls(page)
+        check_settings_key(page)
     finally:
         page.close()
 
@@ -866,6 +867,18 @@ def check_covered_controls(page):
     page.keyboard.press("Escape")
     assert page.locator("#compact-map:focus").is_visible()
     page.set_viewport_size({"width": 1440, "height": 900})
+
+
+def check_settings_key(page):
+    """G opens Settings with the focus in it, and the focus goes back as it closes."""
+    page.locator("#view").focus()
+    page.keyboard.press("g")
+    assert page.locator('#settings [role="tab"]:focus').get_attribute("aria-selected") == "true"
+    page.keyboard.press("g")
+    assert not page.locator("#settings").is_visible() and page.locator("#view:focus").count() == 1
+    page.keyboard.press("g")
+    page.keyboard.press("Escape")
+    assert not page.locator("#settings").is_visible() and page.locator("#view:focus").count() == 1
 
 
 def check_drive_replay(browser, url, shots=None):
