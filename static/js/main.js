@@ -810,6 +810,12 @@ export async function boot() {
     llm: preference("llm", "", undefined, { legacy: true }),
   };
   const remembered = { decision: modelPreference.decision.read(), llm: modelPreference.llm.read() };
+  // What the street goes back to when a panel over it closes. The browser's back button opens the menu before
+  // that panel's close event comes: the menu then keeps it, rather than the street setting off behind it.
+  const giveBack = (paused) => {
+    if (!paused && lab?.dialog.open) pausedBeforeLab = false;
+    else world.paused = paused;
+  };
   let pausedBeforeSetup = false;
   const pillarDefault = (pillar) => {
     const current = pillarOf(autopilot.brainName) === pillar ? autopilot.brainName : remembered[pillar];
@@ -871,7 +877,7 @@ export async function boot() {
         pausedBeforeSetup = world.paused;
         world.paused = true;
         input.clear();
-      } else world.paused = pausedBeforeSetup;
+      } else giveBack(pausedBeforeSetup);
     },
   });
   setup.setStatus("decision", status.decision);
@@ -1358,7 +1364,7 @@ export async function boot() {
       world.paused = true;
     },
     onClose: () => {
-      world.paused = lab?.reviewing ? true : pausedBeforeReport;
+      giveBack(lab?.reviewing ? true : pausedBeforeReport);
     },
   });
   insights.adopt("coach", driveReport.card); // (the drive coach lives in the insights drawer)
@@ -1511,7 +1517,7 @@ export async function boot() {
       world.paused = true;
     },
     onClose: () => {
-      world.paused = pausedBeforeExplorer;
+      giveBack(pausedBeforeExplorer);
     },
     onDrive: async (d) => {
       const installed = await routeRequests.choose(d.destination, {
