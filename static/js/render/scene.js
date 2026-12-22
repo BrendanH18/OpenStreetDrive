@@ -784,7 +784,7 @@ export class SceneView {
     this.renderer.toneMappingExposure = exposure * 2 ** THREE.MathUtils.clamp(this.look.exposure, -16, 16);
     if (this.post) {
       const g = a.grade;
-      this.post.setOcclusion(a.occlusion);
+      this.post.setOcclusion(a.occlusion, a.fogDensity);
       this.post.setGrade({
         contrast: Math.max(0.5, g.contrast + this.look.contrast),
         saturation: Math.max(0, g.saturation + this.look.saturation),

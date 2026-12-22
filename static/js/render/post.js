@@ -160,6 +160,7 @@ export class PostFX {
     this.depthRT = null;
     this.ao = null;
     this.occlusion = 1;
+    this.fogDensity = { value: 0 };
     this.prepassMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     this.prepassHidden = [];
     this.prepassSwapped = [];
@@ -246,11 +247,14 @@ export class PostFX {
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 3, rings: 2, samples: 8 });
     this.ao.blendIntensity = this.occlusion;
     // depth-reconstructed normals are noise a few hundred meters out (depth precision runs out),
-    // and occlusion there is invisible anyway: fade it away with distance
+    // and occlusion there is invisible anyway: fade it away with distance. It darkens the finished picture,
+    // so it fades with the fog too, which lies in front of what is occluded.
     const m = this.ao.gtaoMaterial;
-    m.fragmentShader = m.fragmentShader.replace(
+    m.uniforms.fogDensity = this.fogDensity;
+    m.fragmentShader = `uniform float fogDensity;\n${m.fragmentShader}`.replace(
       "ao = pow(ao, scale);",
-      `ao = pow(ao, scale);\n\t\t\tao = mix(ao, 1.0, smoothstep(${AO_FADE_M[0].toFixed(1)}, ${AO_FADE_M[1].toFixed(1)}, -viewPos.z));`,
+      `ao = pow(ao, scale);\n\t\t\tao = mix(ao, 1.0, smoothstep(${AO_FADE_M[0].toFixed(1)}, ${AO_FADE_M[1].toFixed(1)}, -viewPos.z));
+			ao = mix(1.0, ao, exp(-2.0 * pow2(fogDensity * viewPos.z)));`,
     );
     m.needsUpdate = true;
     namePassMaterials(this);
@@ -279,8 +283,9 @@ export class PostFX {
 
   // How strongly the occlusion darkens (Ultra). It stands for skylight that a corner hides, but it darkens
   // the light of lamps and headlights with it, so it gives way at night.
-  setOcclusion(strength) {
+  setOcclusion(strength, fogDensity = 0) {
     this.occlusion = strength;
+    this.fogDensity.value = fogDensity;
     if (this.ao) this.ao.blendIntensity = strength;
   }
 
