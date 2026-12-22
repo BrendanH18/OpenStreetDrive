@@ -241,11 +241,16 @@ export function* groundSteps(root, chunks, more = null) {
   }
   const mesh = builder.build();
   shareSites([mesh]);
+  mesh.letGo();
   root.add(groundLayer(mesh, YARD_GROUND));
   const lod = new BatchLOD(GROUND_LIMITS, { projected: true, kind: "yardGround" });
   lod.name = "Yard ground detail";
   // (by the nearest edge: cars and plants are drawn by where they stand, and need their ground under them)
-  for (const { x, z, radius, ...part } of parts) lod.addObject(x, z, [part], radius);
+  for (const { x, z, radius, ...part } of parts) {
+    lod.addObject(x, z, [part], radius);
+    delete part.levels; // (the batch has its own copy of the squares)
+  }
+  mesh.userData.geometryIds.clear();
   root.add(lod);
   yield;
   return done;

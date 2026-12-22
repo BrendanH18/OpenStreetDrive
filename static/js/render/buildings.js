@@ -14,6 +14,7 @@
 import * as THREE from "three";
 import { segmentHitsBox } from "../sim/crosswalk.js";
 import { atOnce } from "../slices.js";
+import { multiDrawAvailable } from "./batching.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
 import { IndexedGeoBuilder, hash01, planarUV } from "./geo.js";
@@ -3247,9 +3248,12 @@ export function* buildingSteps(
   for (const chunk of chunks.values()) {
     for (const name of Object.keys(makeMaterial)) {
       const b = chunk[name];
-      if (b.empty) continue;
+      const geometry = b.empty
+        ? null
+        : b.toGeometry({ smallNormals: !LAID_BY_NORMAL.has(name), own: multiDrawAvailable() });
+      b.release();
+      if (!geometry) continue;
       mats[name] ??= makeMaterial[name]();
-      const geometry = b.toGeometry({ smallNormals: !LAID_BY_NORMAL.has(name) });
       const mesh = new THREE.Mesh(geometry, mats[name]);
       // (lamps, signs, beacons and the panels lying on a roof cast no shadow worth a shadow draw)
       mesh.castShadow = !NO_SHADOW.has(name);
@@ -3265,6 +3269,7 @@ export function* buildingSteps(
       "concrete",
     );
     const mesh = new THREE.Mesh(paths.toGeometry(), wetReflective(material, 0.35));
+    paths.release();
     mesh.name = "Garden walks";
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;

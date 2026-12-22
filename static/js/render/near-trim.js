@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { detailLimits } from "./far-detail.js";
 import { IndexedGeoBuilder } from "./geo.js";
 import { MIRROR_SKIP_LAYER } from "./reflection.js";
+import { letGoOnceSent } from "./sent-arrays.js";
 
 export const NEAR_CELL_M = 60;
 export const NEAR_TRIM_M = [88, 104]; // from the square's nearest edge: made within the first, dropped past the second
@@ -97,7 +98,11 @@ export class NearTrim extends THREE.Object3D {
         if (cell.at < cell.fronts.length) continue;
         cell.made = true;
         mesh.visible = !cell.builder.empty;
-        if (mesh.visible) mesh.geometry = cell.builder.toGeometry();
+        if (mesh.visible) {
+          mesh.geometry = cell.builder.toGeometry();
+          mesh.geometry.computeBoundingBox(); // (which the scene inspection measures)
+          letGoOnceSent(mesh.geometry);
+        }
         cell.builder = null;
       }
       mesh.castShadow = away < SHADOW_M;
