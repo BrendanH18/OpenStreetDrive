@@ -88,13 +88,44 @@ gl_FragColor.rgb += disc * ( lampFogHue( diffuse, diffuseColor.a ) - 1.0 );`,
     );
 }
 
+// Light added to pale fog hardly shows, least of all to eyes that see little red or green. Where fog hides much of a
+// lamp, its glow covers part of the fog with the lamp's own deep colour. Red, a dark colour, is a solid disc: darker
+// than the fog by day and lighter after dark. Amber and green keep a bright core and by day wear a rim, as if the
+// lamp's housing showed round them. Low blends in the display's colours, the others in light before the tone curve.
+const LAMP_THROUGH_FOG = `
+gl_FragColor = vec4( gl_FragColor.rgb * gl_FragColor.a, 0.0 );
+#ifdef USE_FOG
+	vec3 hue = vSignalColor / max( 0.001, max( vSignalColor.r, max( vSignalColor.g, vSignalColor.b ) ) );
+	float vivid = smoothstep( 0.7, 0.9, 1.0 - min( hue.r, min( hue.g, hue.b ) ) );
+	float redness = smoothstep( 0.7, 0.9, hue.r - max( hue.g, hue.b ) );
+	float deep = mix( 0.58, 0.7, hue.r );
+	float pale = dot( fogColor, vec3( 0.2126, 0.7152, 0.0722 ) );
+	#ifdef TONE_MAPPING
+		float day = smoothstep( 0.4, 0.7, pale );
+		vec3 solid = mix( vec3( 1.0, 0.22, 0.16 ), vec3( 0.85, 0.04, 0.03 ), day );
+		vec3 rim = pow( hue, vec3( 0.4545 ) ) * deep;
+	#else
+		float day = smoothstep( 0.16, 0.45, pale );
+		vec3 solid = pale * mix( vec3( 10.0, 0.8, 0.5 ), vec3( 1.0, 0.03, 0.02 ), day );
+		vec3 rim = pale * hue * deep * deep;
+	#endif
+	float a = diffuseColor.a;
+	float covers = mix( 0.85 * vivid * day * smoothstep( 0.05, 0.2, a ) * ( 1.0 - smoothstep( 0.35, 0.6, a ) ),
+		smoothstep( 0.05, 0.5, a ), redness );
+	covers *= clamp( vSignalStrength, 0.0, 1.0 ) * smoothstep( 0.25, 0.55, fogFactor );
+	gl_FragColor = vec4( mix( gl_FragColor.rgb, mix( rim, solid, redness ), covers ), covers );
+#endif`;
+
 // Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
 // colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour. Round a wide
 // glow (head-glare.js) the fog's disc would be a ghost: a glow whose strength is negative only dims.
 export function signalGlowMaterial() {
   const material = new THREE.MeshBasicMaterial({
     map: glowTexture(),
-    blending: THREE.AdditiveBlending,
+    // (light added to what is behind it, but for the share it covers, the shader's alpha: LAMP_THROUGH_FOG)
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     depthWrite: false,
     transparent: true,
     opacity: 0.9,
@@ -125,7 +156,8 @@ export function signalGlowMaterial() {
           "#include <fog_fragment>",
           `#include <fog_fragment>${FOG_DISC}
         gl_FragColor.rgb = ( gl_FragColor.rgb - disc ) * abs( vSignalStrength )
-          + disc * lampFogHue( vSignalColor, diffuseColor.a ) * step( 0.0, vSignalStrength );`,
+          + disc * lampFogHue( vSignalColor, diffuseColor.a ) * step( 0.0, vSignalStrength );
+        ${LAMP_THROUGH_FOG}`,
         )}`;
   };
   return material;

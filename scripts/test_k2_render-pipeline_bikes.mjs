@@ -177,7 +177,7 @@ const shown = (batch) => {
   assert.ok(mesh?.isInstancedMesh);
   assert.equal(mesh.count, lit.length);
   assert.equal(mesh.renderOrder, BRAKE_GLOW_ORDER);
-  assert.equal(mesh.material.blending, THREE.AdditiveBlending);
+  assert.equal(mesh.material.blendSrc, THREE.OneFactor, "a glow adds light");
   assert.equal(
     lit.every((s) => s.layers.mask === 0),
     true,

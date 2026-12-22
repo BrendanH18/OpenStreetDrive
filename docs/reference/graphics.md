@@ -325,7 +325,10 @@ frames between physics ticks and fade out on release. Replay shows the recorded 
 immediately at each checkpoint.
 In fog a far signal or a car's tail lamp shows as a disc in its own hue round a pale core (`signalGlowMaterial`
 in `signal-lamps.js`), so red and green can be told apart as far off as the lamps can be seen. Draw a lamp's own glow with
-`glowSprite` from the same file, which fog tints the same way.
+`glowSprite` from the same file, which fog tints the same way. Pale fog would still drown them for a
+driver who sees little red or green, so a lamp deep in fog covers part of it with its own deep colour: a red signal,
+tail or brake lamp is a solid disc, darker than the fog by day and lighter after dark, and by day an amber or green
+one wears a rim round its bright core.
 
 A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
 seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.

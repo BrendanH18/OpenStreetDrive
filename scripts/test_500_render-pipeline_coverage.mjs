@@ -32,9 +32,12 @@ pedestrian.onBeforeCompile(lensShader);
 assert.ok(lensShader.fragmentShader.includes("if (vSignalStrength < 0.0) discard;"), "a hidden face discards");
 assert.ok(lensShader.fragmentShader.includes("totalEmissiveRadiance = vSignalColor * vSignalStrength;"));
 
-// 2. Glows add light without writing depth, and an unlit glow leaves the screen entirely.
+// 2. Glows add light without writing depth, and an unlit glow leaves the screen entirely. The shader's alpha is the
+// share of what is behind that a glow covers.
 const glow = signalGlowMaterial();
-assert.equal(glow.blending === THREE.AdditiveBlending && glow.transparent && !glow.depthWrite, true);
+assert.equal(glow.transparent && !glow.depthWrite, true);
+assert.equal(glow.blending, THREE.CustomBlending);
+assert.equal(glow.blendSrc === THREE.OneFactor && glow.blendDst === THREE.OneMinusSrcAlphaFactor, true);
 const glowShader = {
   uniforms: {},
   vertexShader: THREE.ShaderLib.basic.vertexShader,
@@ -49,6 +52,11 @@ assert.ok(
 assert.match(
   glowShader.fragmentShader,
   /#include <fog_fragment>[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* lampFogHue\( vSignalColor, diffuseColor\.a \) \* step\( 0\.0, vSignalStrength \);/,
+);
+// It covers the fog only where the lamp is coloured, lit and well into the fog.
+assert.match(
+  glowShader.fragmentShader,
+  /gl_FragColor = vec4\( gl_FragColor\.rgb \* gl_FragColor\.a, 0\.0 \);\s+#ifdef USE_FOG[\s\S]*covers = [\s\S]*vivid \* day[\s\S]*redness \);\s+covers \*= clamp\( vSignalStrength, 0\.0, 1\.0 \)[\s\S]*fogFactor \);/,
 );
 // The glow sprites the driven car, a car backing out and a streetcar's wire draw alone take the same tint.
 const lampSprite = glowSprite({ color: 0xff1a0a, opacity: 0.5 });
