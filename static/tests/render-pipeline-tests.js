@@ -337,11 +337,14 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       );
     }
     // (a glow counts when the batches took its car and it shows: every object above it visible)
-    const shownSprites = [];
+    const shownSprites = [],
+      glares = [];
     view.scene.traverse((o) => {
+      if (o.userData.glare) glares.push(...o.userData.glare);
       if (!o.isSprite) return;
       let car = o.parent;
-      while (car && !car.userData?.brake?.includes(o)) car = car.parent;
+      // (a truck's brake lamps are a material, not a list of glows)
+      while (car && !(Array.isArray(car.userData?.brake) && car.userData.brake.includes(o))) car = car.parent;
       if (!car?.userData.brakesBatched || unseen.has(car)) return;
       let shown = o.visible;
       for (let p = o.parent; shown && p; p = p.parent) shown = p.visible;
@@ -351,6 +354,11 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       "lit brake glows draw as one instanced batch, not a sprite each",
       shownSprites.every((sprite) => sprite.layers.mask === 0),
       { lit: shownSprites.length },
+    );
+    check(
+      "headlamps' glare never draws a sprite of its own",
+      glares.every((sprite) => !sprite.visible),
+      { marks: glares.length },
     );
     let passedOver = 0;
     const drawn = drawsIn(view, () => true);
