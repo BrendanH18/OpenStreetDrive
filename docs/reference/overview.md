@@ -55,8 +55,11 @@ decision requests to TypeSafe. To connect another driver, see [Connecting a mode
 
 The city picker includes neighbourhood-sized extracts of real roads, one-way streets, lane
 and speed-limit tags, traffic controls and buildings. All twelve processed map packs are bundled.
-Search by city or neighbourhood, and filter by region and road character. The explorer keeps
+**Explore cities** opens a neighbourhood's map across the window, with the others along the bottom. Search by city
+or neighbourhood, and filter by region and road character. It keeps
 your search and keyboard focus while loading maps or finding routes, and offers retries on errors.
+**Plan a route** draws one between two places you choose and says how hard it is before you set off
+([Explore cities](drive-coach-and-hud.md#explore-cities)).
 
 | City | Neighbourhood | Direct simulator URL |
 |---|---|---|

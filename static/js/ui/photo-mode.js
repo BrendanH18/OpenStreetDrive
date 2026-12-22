@@ -1,6 +1,7 @@
-// Photo mode: freeze the world, hide the HUD, frame the car with the free or cinematic camera, adjust
-// exposure and grade, and save the rendered frame as a PNG. Only the WebGL canvas is captured, so
-// the controls never appear in the photo.
+// Photo mode: freeze the world, hide the HUD, frame the car with the free or cinematic camera, choose the
+// lens, the light and the look, and save the rendered frame. The picture steps back to leave room for the
+// controls beside it, so nothing lies over what is being framed, with its crop, border and stamp shown as
+// they will be saved. Only the WebGL canvas is captured, so the controls never appear in the photo.
 //
 // Saving can wait on a self-timer, render at twice the screen's resolution, crop to the square, 4:5
 // or 2.39:1 guide, and stamp the place and time in a corner. The car can be hidden, the time of day
@@ -10,6 +11,7 @@
 
 import { h } from "../common.js";
 import { TIME_PRESETS, formatClock } from "../sim/world-clock.js";
+import { driveIcon } from "./drive-icons.js";
 import { preference } from "./preferences.js";
 import { t } from "./strings.js";
 import { clockPreference, formatClockIn } from "./units.js";
@@ -113,15 +115,20 @@ export const PHOTO_FORMATS = Object.freeze({
 export const photoFormat = (name) => PHOTO_FORMATS[name] ?? PHOTO_FORMATS.png;
 
 // A border round the saved photo, as a share of its shorter side, and its colour.
+// A print has a deeper foot, where the place, the time and the lens are written.
 export const PHOTO_FRAMES = Object.freeze({
   none: { label: "No border", share: 0, colour: "" },
   white: { label: "White border", share: 0.035, colour: "#ffffff" },
   black: { label: "Black border", share: 0.035, colour: "#000000" },
+  print: { label: "Print, signed below", share: 0.045, foot: 0.085, colour: "#f6f4ef", ink: "#20262c" },
 });
 export function frameWidth(width, height, frame) {
   const share = PHOTO_FRAMES[frame]?.share ?? 0;
   return share ? Math.max(2, Math.round(Math.min(width, height) * share)) : 0;
 }
+// What a frame adds below the border at the foot of the picture.
+export const frameFoot = (width, height, frame) =>
+  Math.round(Math.min(width, height) * (PHOTO_FRAMES[frame]?.foot ?? 0));
 
 // The corners a stamp can sit in.
 export const STAMP_CORNERS = Object.freeze({
@@ -149,7 +156,7 @@ export function outputSize(width, height, { scale = 1, guide = "none", crop = fa
   const area = cropRect(width * k, height * k, crop ? guide : "none");
   const border = frameWidth(area.width, area.height, frame);
   const w = area.width + border * 2,
-    hgt = area.height + border * 2;
+    hgt = area.height + border * 2 + frameFoot(area.width, area.height, frame);
   return { width: w, height: hgt, megapixels: Math.round((w * hgt) / 1e5) / 10 };
 }
 
@@ -160,7 +167,71 @@ export function fileSize(bytes) {
 }
 
 // The photo field of view: 0 keeps the camera's own, otherwise degrees.
-export const FOV_RANGE = Object.freeze({ min: 20, max: 100, step: 1 });
+export const FOV_RANGE = Object.freeze({ min: 10, max: 100, step: 1 });
+// The lenses offered, by their focal length on 35 mm film: a wide one, the street as the eye sees it, a
+// portrait lens and a long one. The field of view is up and down the frame, which is 24 mm tall.
+export const FOCAL_LENGTHS = Object.freeze([24, 35, 50, 85, 135]);
+export const fovOf = (millimetres) => clampFov((Math.atan(12 / millimetres) * 360) / Math.PI);
+export const focalOf = (fov) => {
+  const named = FOCAL_LENGTHS.find((mm) => fovOf(mm) === fov);
+  return named ?? Math.round(12 / Math.tan((fov * Math.PI) / 360));
+};
+// How open the lens is: 0 keeps everything sharp, and the lower the number the less is in focus.
+export const F_STOPS = Object.freeze([0, 5.6, 2.8, 1.4]);
+// The focus slider's ends, in metres. Its steps are even in ratio, as a lens's are.
+export const FOCUS_RANGE = Object.freeze({ min: 1, max: 200, steps: 100 });
+export const focusAt = (step) =>
+  FOCUS_RANGE.min * (FOCUS_RANGE.max / FOCUS_RANGE.min) ** Math.min(1, Math.max(0, step / FOCUS_RANGE.steps));
+export const focusStep = (metres) =>
+  Math.round(
+    (Math.log(Math.min(FOCUS_RANGE.max, Math.max(FOCUS_RANGE.min, metres)) / FOCUS_RANGE.min) /
+      Math.log(FOCUS_RANGE.max / FOCUS_RANGE.min)) *
+      FOCUS_RANGE.steps,
+  );
+export const focusText = (metres) =>
+  metres >= FOCUS_RANGE.max * 0.98 ? "Far away" : `${metres < 10 ? metres.toFixed(1) : Math.round(metres)} m`;
+
+// Where the picture goes in a window: `width` × `height` (the window, which the canvas fills) scaled about
+// its top left corner by `k` and moved by [x, y], so the part that will be saved, border and all, sits in the
+// middle of `box`, the room the controls leave. `area`, `edge` and `foot` are that part on screen.
+export function framePicture(width, height, box, { guide = "none", crop = false, frame = "none", margin = 0 } = {}) {
+  const area = cropRect(width, height, crop ? guide : "none");
+  const edge = frameWidth(area.width, area.height, frame),
+    foot = frameFoot(area.width, area.height, frame);
+  const room = [Math.max(1, box.width - 2 * margin), Math.max(1, box.height - 2 * margin)];
+  const k = Math.min(1, room[0] / (area.width + 2 * edge), room[1] / (area.height + 2 * edge + foot));
+  const left = box.x + (box.width - (area.width + 2 * edge) * k) / 2 + edge * k,
+    top = box.y + (box.height - (area.height + 2 * edge + foot) * k) / 2 + edge * k;
+  return {
+    k,
+    x: left - area.x * k,
+    y: top - area.y * k,
+    area: { x: left, y: top, width: area.width * k, height: area.height * k },
+    edge: edge * k,
+    foot: foot * k,
+  };
+}
+
+const GROUPS = Object.freeze([
+  ["camera", "Camera"],
+  ["lens", "Lens"],
+  ["light", "Light"],
+  ["look", "Look"],
+  ["frame", "Frame"],
+  ["save", "Save"],
+  ["keys", "Keys"],
+]);
+const KEYS = Object.freeze([
+  ["Space", "Save"],
+  ["H", "Hide the controls"],
+  ["Arrows", "Turn the camera"],
+  ["+ −", "Nearer, further"],
+  ["G", "Guides"],
+  ["[ ]", "Looks"],
+  [", .", "A quarter hour"],
+  ["R", "Reset the look"],
+]);
+const TAP_PX = 6; // a press that moves less than this picks the focus; more turns the camera
 export function clampFov(value) {
   const v = Number(value);
   if (!Number.isFinite(v) || v <= 0) return 0;
@@ -217,6 +288,8 @@ export class PhotoMode {
     zoom,
     setCarVisible = null,
     onShutter = null,
+    lens = null,
+    subject = null,
   }) {
     Object.assign(this, {
       view,
@@ -231,6 +304,8 @@ export class PhotoMode {
       zoom,
       setCarVisible,
       onShutter,
+      lens, // render/photo-lens.js, or null where the view has none
+      subject, // where the car is, in the scene
     });
     this.lookPreference = preference("photo-look", null, undefined, { valid: () => true });
     this.gallery = [];
@@ -268,13 +343,22 @@ export class PhotoMode {
       oninput: (ev) => {
         this.setHour(String(ev.target.value));
         this.updateTimeLabel(Number(ev.target.value));
+        this.changed();
       },
     });
     this.weather = setWeather
       ? h(
           "select",
-          { onchange: (ev) => this.setWeather(ev.target.value) },
-          ["dry", "rain", "fog", "snow"].map((name) => h("option", { value: name }, name)),
+          {
+            "aria-label": "Weather",
+            onchange: (ev) => {
+              this.setWeather(ev.target.value);
+              this.changed();
+            },
+          },
+          Object.entries({ dry: "Dry", rain: "Rain", fog: "Fog", snow: "Snow" }).map(([value, name]) =>
+            h("option", { value }, name),
+          ),
         )
       : null;
     this.grid = h("div", { class: "photo-grid", "aria-hidden": "true", hidden: true });
@@ -316,6 +400,47 @@ export class PhotoMode {
       "aria-valuetext": "Automatic",
       oninput: (ev) => this.setFov(ev.target.value),
     });
+    this.focalButtons = [0, ...FOCAL_LENGTHS].map((mm) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "data-photo-focal": String(mm),
+          "aria-pressed": String(!mm),
+          "aria-label": mm ? `${mm} mm lens` : "The camera's own lens",
+          onclick: () => this.setFov(mm ? fovOf(mm) : 0),
+        },
+        mm ? String(mm) : "Auto",
+      ),
+    );
+    this.stopButtons = F_STOPS.map((stop) =>
+      h(
+        "button",
+        {
+          type: "button",
+          "data-photo-stop": String(stop),
+          "aria-pressed": String(!stop),
+          "aria-label": stop ? `Aperture f/${stop}` : "Everything in focus",
+          onclick: () => this.setStop(stop),
+        },
+        stop ? `f/${stop}` : "All sharp",
+      ),
+    );
+    this.focusOutput = h("output", { class: "photo-value" }, "");
+    this.focusInput = h("input", {
+      type: "range",
+      min: 0,
+      max: FOCUS_RANGE.steps,
+      step: 1,
+      value: focusStep(8),
+      "aria-label": "Focus distance",
+      oninput: (ev) => this.focusOn(focusAt(Number(ev.target.value))),
+    });
+    this.focusCar = h(
+      "button",
+      { type: "button", class: "chip-button", "aria-pressed": "true", onclick: () => this.focusOn("car") },
+      "The car",
+    );
     this.cameraButtons = ["orbit", "cinematic", "chase", "hood"].map((mode) =>
       h(
         "button",
@@ -394,11 +519,112 @@ export class PhotoMode {
       "aria-label": "Photos this session",
       hidden: true,
     });
+    const slider = (name, input, output) =>
+      h("label", { class: "photo-slider" }, h("span", { class: "label" }, name), input, output);
+    const row = (label, ...parts) => h("div", { class: "photo-row", role: "group", "aria-label": label }, parts);
+    const choose = (label, buttons) => h("div", { class: "segmented", role: "group", "aria-label": label }, buttons);
+    const field = (label, control) =>
+      h("label", { class: "photo-field" }, h("span", { class: "label" }, label), control);
+    const check = (box, text) => h("label", { class: "check" }, box, ` ${text}`);
+    const chip = (text, act) => h("button", { type: "button", class: "chip-button", onclick: act }, text);
+    this.copyButton = h(
+      "button",
+      { type: "button", class: "button quiet", hidden: !canCopyImages(), onclick: () => this.copy() },
+      "Copy",
+    );
+    this.shareButton = h(
+      "button",
+      { type: "button", class: "button quiet", hidden: !canShareFiles(), onclick: () => this.share() },
+      "Share",
+    );
+    this.captureButton = h(
+      "button",
+      {
+        type: "button",
+        class: "button primary photo-capture",
+        "aria-keyshortcuts": "Space",
+        onclick: () => this.capture(),
+      },
+      "Save photo",
+    );
+    this.hint = h("p", { class: "photo-status photo-hint" });
+    const parts = {
+      camera: [
+        h("div", { class: "segmented", role: "group", "aria-label": "Photo camera" }, this.cameraButtons),
+        check(this.carCheck, "Show the car"),
+        this.hint,
+      ],
+      lens: [
+        row(
+          "Focal length and exposure",
+          choose("Focal length, millimetres", this.focalButtons),
+          slider("Zoom", this.fovInput, this.fovOutput),
+          slider("Exposure", this.inputs.exposure.input, this.inputs.exposure.output),
+        ),
+        this.lens &&
+          row(
+            "Focus",
+            choose("Aperture", this.stopButtons),
+            h("div", { class: "photo-focus" }, slider("Focus", this.focusInput, this.focusOutput), this.focusCar),
+          ),
+      ],
+      light: [
+        h("div", { class: "photo-times", role: "group", "aria-label": "Time of day" }, this.timeButtons),
+        slider("Time of day", this.timeInput, this.timeOutput),
+        this.weather && field("Weather", this.weather),
+        chip("Reset conditions", () => this.resetConditions()),
+      ],
+      look: [
+        h("div", { class: "photo-presets", role: "group", "aria-label": "Look presets" }, this.presetButtons),
+        sliders.slice(1),
+        chip("Reset look", () => this.resetLook()),
+      ],
+      frame: [
+        field("Guides", this.guide),
+        (this.cropPart = check(this.cropCheck, "Crop to guide")),
+        field("Border", this.frameSelect),
+        check(this.stampCheck, "Stamp place and time"),
+        (this.cornerPart = field("Corner", this.cornerSelect)),
+        this.captionInput,
+      ],
+      save: [
+        field("Timer", this.timerSelect),
+        field("Size", this.scaleSelect),
+        field("File", this.formatSelect),
+        this.sizeNote,
+      ],
+      keys: [
+        h(
+          "dl",
+          { class: "photo-keys" },
+          KEYS.map(([key, does]) => h("div", {}, h("dt", {}, h("kbd", {}, key)), h("dd", {}, does))),
+        ),
+      ],
+    };
+    this.groups = GROUPS.map(([id, label]) => ({
+      id,
+      tab: h(
+        "button",
+        {
+          type: "button",
+          role: "tab",
+          id: `photo-tab-${id}`,
+          "aria-controls": `photo-group-${id}`,
+          onclick: () => this.showGroup(id),
+        },
+        label,
+      ),
+      body: h(
+        "div",
+        { class: "photo-group", role: "tabpanel", id: `photo-group-${id}`, "aria-labelledby": `photo-tab-${id}` },
+        parts[id],
+      ),
+    }));
     this.panel = h(
       "section",
       {
         id: "photo-panel",
-        class: "photo-panel panel",
+        class: "photo-panel",
         tabindex: "-1",
         "aria-label": "Photo mode",
         hidden: true,
@@ -412,109 +638,56 @@ export class PhotoMode {
       },
       h(
         "div",
-        { class: "card-heading" },
-        h("span", { class: "label" }, "Photo mode"),
+        { class: "photo-top" },
+        h(
+          "button",
+          { type: "button", class: "button quiet photo-done", onclick: () => this.exit() },
+          driveIcon("back"),
+          h("span", {}, "Done"),
+        ),
+        h(
+          "div",
+          { class: "tab-strip", role: "tablist", "aria-label": "Photo controls", onkeydown: (ev) => this.moveTab(ev) },
+          this.groups.map(({ tab }) => tab),
+        ),
         h(
           "button",
           {
             type: "button",
-            class: "chip-button",
+            class: "button quiet photo-hide",
             "aria-label": "Hide photo controls",
+            "aria-keyshortcuts": "H",
+            "data-tip": "Hide photo controls",
             onclick: () => this.collapse(true),
           },
           "Hide",
         ),
       ),
-      h("div", { class: "photo-cameras", role: "group", "aria-label": "Photo camera" }, ...this.cameraButtons),
-      h("div", { class: "photo-presets", role: "group", "aria-label": "Look presets" }, ...this.presetButtons),
-      ...sliders,
-      h(
-        "label",
-        { class: "photo-slider" },
-        h("span", { class: "label" }, "Field of view"),
-        this.fovInput,
-        this.fovOutput,
-      ),
-      h(
-        "label",
-        { class: "photo-slider" },
-        h("span", { class: "label" }, "Time of day"),
-        this.timeInput,
-        this.timeOutput,
-      ),
-      h("div", { class: "photo-times", role: "group", "aria-label": "Time of day" }, ...this.timeButtons),
-      this.weather && h("label", { class: "photo-weather" }, "Weather ", this.weather),
-      h("label", { class: "photo-weather" }, "Guides ", this.guide),
       h(
         "div",
-        { class: "photo-options", role: "group", "aria-label": "Saving" },
-        this.timerSelect,
-        this.scaleSelect,
-        h("label", { class: "check" }, this.cropCheck, " Crop to guide"),
-        h("label", { class: "check" }, this.stampCheck, " Stamp place and time"),
-        h("label", { class: "check" }, this.carCheck, " Show the car"),
-        this.formatSelect,
-        this.frameSelect,
-        this.cornerSelect,
-        this.captionInput,
-      ),
-      this.sizeNote,
-      (this.hint = h("p", { class: "photo-status" })),
-      h(
-        "p",
-        { class: "photo-status photo-keys" },
-        "Keys: Space saves, H hides the panel, G changes the guide, [ and ] change the look, comma and full stop change the time, R resets the look, arrows orbit, + and − zoom.",
-      ),
-      this.status,
-      this.galleryEl,
-      this.clearGallery,
-      h(
-        "div",
-        { class: "photo-actions" },
-        h("button", { type: "button", class: "chip-button", onclick: () => this.resetLook() }, "Reset look"),
+        { class: "photo-body" },
+        h("div", { class: "photo-shots" }, this.status, this.galleryEl, this.clearGallery),
         h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button",
-            onclick: () => this.resetConditions(),
-          },
-          "Reset conditions",
+          "div",
+          { class: "photo-groups" },
+          this.groups.map(({ body }) => body),
         ),
-        h("button", { type: "button", class: "toggle", onclick: () => this.exit() }, "Done"),
-        (this.copyButton = h(
-          "button",
-          {
-            type: "button",
-            class: "chip-button",
-            hidden: !canCopyImages(),
-            onclick: () => this.copy(),
-          },
-          "Copy",
-        )),
-        (this.shareButton = h(
-          "button",
-          { type: "button", class: "chip-button", hidden: !canShareFiles(), onclick: () => this.share() },
-          "Share",
-        )),
-        (this.captureButton = h(
-          "button",
-          {
-            type: "button",
-            class: "toggle photo-capture",
-            "aria-keyshortcuts": "Space",
-            onclick: () => this.capture(),
-          },
-          "Save photo",
-        )),
+        h("div", { class: "photo-actions" }, this.copyButton, this.shareButton, this.captureButton),
       ),
     );
+    this.showGroup("camera");
     this.reveal = h(
       "button",
-      { type: "button", class: "chip-button photo-reveal", hidden: true, onclick: () => this.collapse(false) },
+      { type: "button", class: "button photo-reveal", hidden: true, onclick: () => this.collapse(false) },
       "Show photo controls",
     );
-    document.body.append(this.grid, this.panel, this.reveal);
+    // The crop, the border and the stamp as they will be saved, over the picture.
+    this.stampView = h("span", { class: "photo-stamp" });
+    this.footView = h("span", { class: "photo-foot" }, h("b", {}), h("span", {}));
+    this.mount = h("div", { class: "photo-mount", "aria-hidden": "true", hidden: true }, this.stampView, this.footView);
+    this.spot = h("div", { class: "photo-spot", "aria-hidden": "true", hidden: true });
+    this.sizes = globalThis.ResizeObserver && new ResizeObserver(() => this.layOut());
+    document.body.append(this.mount, this.grid, this.spot, this.panel, this.reveal);
   }
 
   describe(key, value) {
@@ -545,6 +718,9 @@ export class PhotoMode {
     this.collapse(false);
     this.setGuide(this.guide.value);
     this.setFov(0);
+    this.setStop(0);
+    this.focusOn("car");
+    this.watch();
     this.syncConditions();
     // (the look from the last photo session, if one was kept)
     const remembered = this.lookPreference.read();
@@ -568,9 +744,13 @@ export class PhotoMode {
     if (!this.carCheck.checked) this.showCar(true);
     this.view.setLook(this.previousLook);
     this.view.photoFov = 0;
-    this.grid.hidden = true;
-    this.panel.hidden = true;
-    this.reveal.hidden = true;
+    this.setStop(0);
+    this.lens?.release();
+    this.watching?.abort();
+    this.sizes?.disconnect();
+    for (const part of [this.grid, this.panel, this.reveal, this.mount, this.spot]) part.hidden = true;
+    const canvas = this.view.renderer?.domElement;
+    if (canvas?.style) canvas.style.transform = "";
     document.body.classList.remove("photo-mode");
     this.view.setCamera(this.previousCamera || "chase");
     this.onExit?.();
@@ -581,12 +761,207 @@ export class PhotoMode {
   updateTimeLabel(hour) {
     this.timeOutput.textContent = formatClock(hour);
     this.timeInput.setAttribute("aria-valuetext", this.timeOutput.textContent);
+    this.layOut();
   }
 
   collapse(hidden) {
     this.panel.hidden = hidden || !this.active;
     this.reveal.hidden = !hidden || !this.active;
     (hidden ? this.reveal : this.panel).focus({ preventScroll: true });
+    this.layOut();
+  }
+
+  showGroup(id) {
+    this.group = id;
+    for (const { id: name, tab, body } of this.groups) {
+      const on = name === id;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      body.hidden = !on;
+      if (on) tab.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+    this.layOut();
+  }
+
+  // Left and right go along the tabs, and round.
+  moveTab(ev) {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    if (!step || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const at = this.groups.findIndex(({ id }) => id === this.group);
+    const next = this.groups[(at + step + this.groups.length) % this.groups.length];
+    this.showGroup(next.id);
+    next.tab.focus();
+  }
+
+  // ---- The picture and the room round it
+
+  // Follows the window and the controls, and a tap on the picture, until photo mode closes.
+  watch() {
+    this.watching?.abort();
+    const { signal } = (this.watching = new AbortController());
+    this.sizes?.observe(this.panel);
+    globalThis.addEventListener?.("resize", () => this.layOut(), { signal });
+    const canvas = this.view.renderer?.domElement;
+    let from = null;
+    canvas?.addEventListener?.("pointerdown", (ev) => (from = ev.button ? null : [ev.clientX, ev.clientY]), { signal });
+    canvas?.addEventListener?.(
+      "pointerup",
+      (ev) => {
+        const still = from && Math.hypot(ev.clientX - from[0], ev.clientY - from[1]) < TAP_PX;
+        from = null;
+        if (still) this.focusAtPoint(ev.clientX, ev.clientY);
+      },
+      { signal },
+    );
+    this.layOut();
+  }
+
+  // Steps the picture back into the room the controls leave, with its crop, border and stamp round it.
+  layOut() {
+    const canvas = this.view.renderer?.domElement;
+    if (!this.active || !canvas?.style || !this.mount) return;
+    const [width, height] = [window.innerWidth, window.innerHeight];
+    const box = { x: 0, y: 0, width, height };
+    const open = !this.panel.hidden;
+    if (open) {
+      const dock = this.panel.getBoundingClientRect();
+      // (beside the picture on a phone on its side, below it everywhere else)
+      if (dock.height > height * 0.9) box.width = Math.max(1, dock.left);
+      else box.height = Math.max(1, dock.top);
+    }
+    const guide = this.guide.value,
+      crop = this.cropCheck.checked && Object.hasOwn(CROPS, guide),
+      frame = this.frameSelect.value;
+    const at = framePicture(width, height, box, {
+      guide,
+      crop,
+      frame,
+      margin: open || crop || frame !== "none" ? Math.min(16, height * 0.02) : 0,
+    });
+    this.placed = at;
+    canvas.style.transform = at.k === 1 ? "" : `translate(${at.x}px, ${at.y}px) scale(${at.k})`;
+    const put = (node, x, y, w, hgt) =>
+      Object.assign(node.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hgt}px` });
+    put(this.grid, at.x, at.y, width * at.k, height * at.k);
+    // (a crop that will be made shows as made, so its guide has nothing left to shade)
+    this.grid.hidden = guide === "none" || crop;
+    const { area } = at;
+    const [left, top] = [Math.round(area.x), Math.round(area.y)];
+    put(this.mount, left, top, Math.round(area.x + area.width) - left, Math.round(area.y + area.height) - top);
+    const { colour, ink } = PHOTO_FRAMES[frame] ?? PHOTO_FRAMES.none;
+    this.mount.hidden = !crop && frame === "none" && !this.stampCheck.checked;
+    // (whole pixels, so the border's own edges stay clean)
+    const [edge, foot] = [Math.round(at.edge), Math.round(at.foot)];
+    Object.assign(this.mount.style, {
+      margin: `-${edge}px`,
+      borderWidth: `${edge}px ${edge}px ${edge + foot}px`,
+      borderColor: colour || "transparent",
+      boxShadow: crop || edge ? "0 0 0 200vmax var(--bg)" : "none",
+    });
+    // Only what applies to the guide, the border and the stamp that are chosen.
+    this.cropPart.hidden = !Object.hasOwn(CROPS, guide);
+    this.cornerPart.hidden = !this.stampCheck.checked || !!foot;
+    this.captionInput.hidden = !this.stampCheck.checked && !foot;
+    const words = this.words();
+    const size = Math.max(12 * at.k, area.height * 0.028);
+    this.stampView.hidden = !this.stampCheck.checked || !!foot;
+    this.stampView.textContent = words.stamp;
+    this.stampView.dataset.corner = this.cornerSelect.value;
+    this.stampView.style.fontSize = `${size}px`;
+    this.footView.hidden = !foot;
+    this.footView.style.cssText = `top: 100%; height: ${edge + foot}px; color: ${ink ?? ""}; font-size: ${foot * 0.3}px`;
+    this.footView.firstChild.textContent = words.title;
+    this.footView.lastChild.textContent = words.detail;
+  }
+
+  // What is written on a photo: over a corner, or in a print's foot.
+  words() {
+    const hour = Number(this.timeInput.value);
+    const caption = this.captionInput.value;
+    const detail = [
+      caption.trim() ? this.place : "",
+      stampText("", hour, "", this.clockStyle),
+      this.view.photoFov > 0 ? `${focalOf(this.view.photoFov)} mm` : "",
+      this.lens?.on ? `f/${this.lens.stop}` : "",
+    ];
+    return {
+      stamp: stampText(this.place, hour, caption, this.clockStyle),
+      title: stampText(caption.trim() ? "" : this.place, Number.NaN, caption),
+      detail: detail.filter(Boolean).join(" · "),
+    };
+  }
+
+  // One frame of the live picture (main.js calls this while photo mode is open).
+  draw(dt) {
+    if (!this.lens) return this.view.render(dt, true);
+    if (this.focused === "car") this.followCar();
+    return this.lens.draw(dt);
+  }
+
+  // The light or the scene is different: a picture that was settling starts again.
+  changed() {
+    this.lens?.restart();
+  }
+
+  // ---- The lens
+
+  setStop(stop) {
+    const chosen = F_STOPS.includes(stop) ? stop : 0;
+    if (this.lens) this.lens.stop = chosen;
+    this.changed();
+    for (const button of this.stopButtons)
+      button.setAttribute("aria-pressed", String(Number(button.dataset.photoStop) === chosen));
+    this.focusInput.disabled = this.focusCar.disabled = !chosen;
+    this.layOut();
+    return chosen;
+  }
+
+  // Focuses on the car, wherever the camera goes, or on a distance in metres.
+  focusOn(target) {
+    this.focused = target;
+    this.focusCar.setAttribute("aria-pressed", String(target === "car"));
+    if (target === "car") this.followCar();
+    else this.showFocus(Math.min(FOCUS_RANGE.max, Math.max(FOCUS_RANGE.min, Number(target) || FOCUS_RANGE.min)));
+  }
+
+  showFocus(metres) {
+    if (this.lens) this.lens.focus = metres;
+    const text = focusText(metres);
+    if (this.focusOutput.textContent === text) return;
+    this.focusInput.value = String(focusStep(metres));
+    this.focusOutput.textContent = text;
+    this.focusInput.setAttribute("aria-valuetext", text);
+  }
+
+  // How far ahead of the camera the car stands.
+  followCar() {
+    const car = this.subject?.(),
+      camera = this.view.camera;
+    if (!car || !camera?.matrixWorld) return;
+    const at = camera.position,
+      e = camera.matrixWorld.elements;
+    // (the camera looks down its own −z)
+    const ahead = -((car.x - at.x) * e[8] + (car.y + 0.7 - at.y) * e[9] + (car.z - at.z) * e[10]);
+    if (Number.isFinite(ahead)) this.showFocus(Math.max(FOCUS_RANGE.min, ahead));
+  }
+
+  // Focuses on whatever is under a point of the window, opening the lens if everything was sharp.
+  focusAtPoint(x, y) {
+    if (!this.lens || !this.placed) return;
+    const { k } = this.placed;
+    const u = (x - this.placed.x) / (window.innerWidth * k),
+      v = (y - this.placed.y) / (window.innerHeight * k);
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return;
+    const metres = this.lens.distanceAt(u, v);
+    if (!this.lens.on) this.setStop(2.8);
+    this.focusOn(Math.min(FOCUS_RANGE.max, metres));
+    this.status.textContent = `Focused at ${focusText(this.lens.focus).toLowerCase()}`;
+    Object.assign(this.spot.style, { left: `${x}px`, top: `${y}px` });
+    this.spot.hidden = false;
+    clearTimeout(this.spotting);
+    this.spotting = setTimeout(() => (this.spot.hidden = true), 900);
   }
 
   // Keys photo mode takes while the view (not a control) has focus.
@@ -623,6 +998,7 @@ export class PhotoMode {
       caption: this.captionInput.value.slice(0, CAPTION_MAX),
     });
     this.showSize();
+    this.layOut();
   }
 
   // "Saves 3840 × 2160 px · 8.3 MP" under the saving options, for the choices as they stand.
@@ -672,6 +1048,7 @@ export class PhotoMode {
     this.timeInput.value = String(value);
     this.setHour(String(value));
     this.updateTimeLabel(value);
+    this.changed();
     this.status.textContent = `Time ${formatClock(value)}`;
     return value;
   }
@@ -682,11 +1059,13 @@ export class PhotoMode {
     this.setHour(name);
     this.timeInput.value = String(Math.round(hour * 4) / 4);
     this.updateTimeLabel(hour);
+    this.changed();
   }
 
   showCar(on) {
     this.carCheck.checked = !!on;
     this.setCarVisible?.(!!on);
+    this.changed();
     if (this.active) this.status.textContent = t(on ? "photo.carShown" : "photo.carHidden");
   }
 
@@ -706,6 +1085,7 @@ export class PhotoMode {
     this.grid.className = `photo-grid photo-guide-${guide}`;
     this.grid.hidden = !this.active || guide === "none";
     this.showSize();
+    this.layOut();
     return guide;
   }
 
@@ -720,8 +1100,13 @@ export class PhotoMode {
     const fov = clampFov(value);
     this.view.photoFov = fov;
     this.fovInput.value = String(fov);
-    this.fovOutput.textContent = fov ? `${fov}°` : "Auto";
+    this.fovOutput.textContent = fov ? `${focalOf(fov)} mm` : "Auto";
     this.fovInput.setAttribute("aria-valuetext", fov ? `${fov} degrees` : "Automatic");
+    for (const button of this.focalButtons) {
+      const mm = Number(button.dataset.photoFocal);
+      button.setAttribute("aria-pressed", String(mm ? fovOf(mm) === fov : !fov));
+    }
+    this.layOut();
     return fov;
   }
 
@@ -745,7 +1130,7 @@ export class PhotoMode {
       button.setAttribute("aria-pressed", String(button.dataset.photoCamera === mode));
     const hint =
       mode === "orbit"
-        ? "Drag to orbit · scroll to zoom"
+        ? `Drag to orbit · scroll to zoom${this.lens ? " · tap to focus" : ""}`
         : mode === "cinematic"
           ? "The director cuts between shots"
           : "Fixed to the car";
@@ -764,6 +1149,7 @@ export class PhotoMode {
   resetConditions() {
     this.setHour(String(this.previousHour));
     if (this.previousWeather) this.setWeather?.(this.previousWeather);
+    this.changed();
     this.syncConditions();
   }
 
@@ -828,24 +1214,36 @@ export class PhotoMode {
         renderer.setPixelRatio(ratio * scale);
         this.view.resize?.();
       }
-      this.view.render(0, true);
+      if (this.lens?.on) this.lens.expose();
+      else this.view.render(0, true);
       // Restoring the pixel ratio clears the WebGL drawing buffer. Only an
       // unscaled, undecorated shot can be encoded directly from the live canvas.
       if (scale === 1 && !crop && !stamp && !frameWidth(canvas.width, canvas.height, frame))
         return { source: canvas, width: canvas.width, height: canvas.height, scaled: false };
       const area = cropRect(canvas.width, canvas.height, crop ? this.guide.value : "none");
-      const edge = frameWidth(area.width, area.height, frame);
+      const edge = frameWidth(area.width, area.height, frame),
+        foot = frameFoot(area.width, area.height, frame);
       const out = document.createElement("canvas");
       out.width = area.width + edge * 2;
-      out.height = area.height + edge * 2;
+      out.height = area.height + edge * 2 + foot;
       const g = out.getContext("2d");
       if (edge) {
         g.fillStyle = PHOTO_FRAMES[frame].colour;
         g.fillRect(0, 0, out.width, out.height);
       }
       g.drawImage(canvas, area.x, area.y, area.width, area.height, edge, edge, area.width, area.height);
-      if (stamp) {
-        const text = stampText(this.place, Number(this.timeInput.value), this.captionInput.value, this.clockStyle);
+      if (foot) {
+        const words = this.words();
+        const line = area.height + edge * 1.5 + foot / 2;
+        g.textBaseline = "middle";
+        g.fillStyle = PHOTO_FRAMES[frame].ink;
+        g.font = `650 ${Math.round(foot * 0.3)}px system-ui, sans-serif`;
+        g.fillText(words.title, edge, line, area.width * 0.6);
+        g.font = `400 ${Math.round(foot * 0.3)}px system-ui, sans-serif`;
+        g.textAlign = "right";
+        g.fillText(words.detail, out.width - edge, line, area.width * 0.38);
+      } else if (stamp) {
+        const text = this.words().stamp;
         const size = Math.max(12, Math.round(area.height * 0.028));
         const at = stampAnchor(out.width, out.height, size, this.cornerSelect.value, edge);
         g.font = `600 ${size}px system-ui, sans-serif`;

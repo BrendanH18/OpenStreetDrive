@@ -1,6 +1,7 @@
 // A heading-up street view for driving and a north-up overview for choosing a destination.
 
 import { pointAt } from "../map/mapdata.js";
+import { MAP_PALETTE, mapLayers, paintRoute, paintStreets, readPalette, routeStrokes } from "./street-map.js";
 
 // (`marks`: how a kind of vehicle is marked, "emergency" or "transit"; the features that draw those kinds
 // say so in their views, render/feature-views.js)
@@ -8,6 +9,8 @@ const NO_MARKS = new Map();
 // How many metres the heading-up view spans across its shorter side, nearest first; + and − step through.
 export const FOLLOW_SPANS_M = Object.freeze([90, 175, 350]);
 const FOLLOW_SPAN_M = 175;
+const CAR_AT = 0.64; // how far down the heading-up view the car sits, for more of the road ahead
+const SLACK_PX = 90; // how far the car can go before the streets drawn round it are drawn again
 const SCALE_STEPS_M = [10, 20, 25, 50, 100, 200, 250, 500];
 
 // An OSM way can continue past the rectangle used to select destinations.
@@ -31,68 +34,6 @@ export function driveExtent(extent, route, ego) {
   if (ego) include(ego.x, ego.y);
   for (const [x, y] of route?.pts ?? []) include(x, y);
   return frame.every((value, i) => value === extent[i]) ? extent : frame;
-}
-
-// The map's colours. Each follows a CSS token (hud.css's --map-* and the accent and status tokens), so
-// the light HUD theme recolours the map; these are the dark values, used where styles cannot be read.
-export const MAP_PALETTE = Object.freeze({
-  ground: "#11151c",
-  land: "#171d26",
-  building: "#1c222c",
-  park: "#253b31",
-  water: "#213b51",
-  shore: "#325979",
-  minor: "#3a4250",
-  major: "#586275",
-  rail: "#b29479",
-  junction: "#e0b33c",
-  traffic: "#ffd166",
-  transit: "#38d9f5",
-  emergency: "#ff4fd8",
-  bike: "#9be564",
-  route: "#4cc2ff",
-  routeHalo: "#11263b",
-  routeDone: "#3d6d8a",
-  destination: "#57d27f",
-  ego: "#4cc2ff",
-  egoOutline: "#102530",
-  text: "#d6e2ea",
-  chip: "rgba(11, 14, 19, 0.72)",
-  halo: "rgba(11, 14, 19, 0.85)",
-});
-const PALETTE_TOKENS = Object.freeze({
-  ground: "--map-ground",
-  land: "--map-land",
-  building: "--map-building",
-  park: "--map-park",
-  water: "--map-water",
-  shore: "--map-shore",
-  minor: "--map-minor",
-  major: "--map-major",
-  rail: "--map-rail",
-  junction: "--map-junction",
-  traffic: "--map-traffic",
-  transit: "--map-transit",
-  emergency: "--map-emergency",
-  bike: "--map-bike",
-  route: "--accent",
-  routeHalo: "--map-route-halo",
-  routeDone: "--map-route-done",
-  destination: "--good",
-  ego: "--accent",
-  text: "--map-text",
-  chip: "--map-chip",
-  halo: "--map-halo",
-});
-
-// The palette from a computed style (getPropertyValue), falling back to MAP_PALETTE for each unset token.
-export function readPalette(style) {
-  const palette = { ...MAP_PALETTE };
-  for (const [name, token] of Object.entries(PALETTE_TOKENS)) {
-    const value = style?.getPropertyValue?.(token)?.trim();
-    if (value) palette[name] = value;
-  }
-  return palette;
 }
 
 // The nearest named street to a world point within `maxM` metres, or "" (for the overview's readout).
@@ -128,17 +69,6 @@ export function spotLine(street, metres = null) {
   if (!Number.isFinite(metres) || metres < 0) return base;
   const away = metres < 1000 ? `${Math.max(10, Math.round(metres / 10) * 10)} m` : `${(metres / 1000).toFixed(1)} km`;
   return `${base} · ${away} away`;
-}
-
-// The part of a route still ahead of `s` metres along it, as points from the car's place on it.
-export function routeAhead(pts, cum, s) {
-  if (!Array.isArray(pts) || !Array.isArray(cum) || cum.length !== pts.length || !Number.isFinite(s)) return null;
-  if (s <= 0) return pts;
-  const start = pointAt(pts, cum, s);
-  if (!start) return null;
-  const ahead = [start];
-  for (let i = 0; i < pts.length; i++) if (cum[i] > s) ahead.push(pts[i]);
-  return ahead;
 }
 
 // The full map takes the shape of the neighbourhood, within a box, instead of a square with empty bands.
@@ -427,12 +357,9 @@ export class Minimap {
     this.scale = dx > 0 && dy > 0 ? Math.min(w / dx, h / dy) : 0;
     this.ox = this.scale > 0 ? (w - dx * this.scale) / 2 + (this.x0 - x0) * this.scale : 0;
     this.oy = this.scale > 0 ? (h - dy * this.scale) / 2 + (y1 - this.y1) * this.scale : 0;
-    // Keep the static base sharp at street scale without allocating a city-sized texture.
     this.zoom = this.scale ? Math.max(1, Math.min(w, h) / this.followSpan / this.scale) : 1;
-    const detail = Math.min((this.expanded ? 1 : this.zoom) * ratio, 2048 / Math.max(w, h));
-    this.roads.width = Math.round(w * detail);
-    this.roads.height = Math.round(h * detail);
-    if (this.scale > 0) this.drawRoads();
+    this.base = null;
+    if (this.expanded && this.scale > 0) this.drawRoads();
   }
 
   dispose() {
@@ -442,6 +369,7 @@ export class Minimap {
     this.scale = 0;
     if (this.clearButton) this.clearButton.hidden = true;
     this.roads.width = this.roads.height = 0;
+    this.base = null;
     this.framePoints = null;
     this.routePoints = null;
     this.routePath = null;
@@ -495,76 +423,53 @@ export class Minimap {
     }
   }
 
-  drawRoads() {
+  // The view (street-map.js) of the unturned map, enlarged `zoom` times.
+  view(zoom = 1) {
+    return {
+      scale: this.scale * zoom,
+      ox: (this.ox - this.x0 * this.scale) * zoom,
+      oy: (this.oy + this.y1 * this.scale) * zoom,
+      width: this.width * zoom,
+      height: this.height * zoom,
+    };
+  }
+
+  // The streets, drawn once and shown until they no longer cover the view: the whole neighbourhood with
+  // its names, or, following the car, as much as it can turn and drive through, as sharp as the screen.
+  // `base` is where that picture lies on the unturned map: { left, top, width, height }.
+  drawRoads(centre = null) {
     const c = this.roads.getContext("2d");
     if (!c) return;
-    c.save();
-    c.scale(this.roads.width / this.width, this.roads.height / this.height);
-    const detail = this.expanded ? 1 : this.zoom;
-    const colour = this.palette;
-    c.fillStyle = colour.ground;
-    c.fillRect(0, 0, this.width, this.height);
+    const zoom = centre ? this.zoom : 1;
+    const view = this.view(zoom);
+    if (centre) {
+      const half = Math.ceil(Math.hypot(this.width / 2, this.height * CAR_AT) + SLACK_PX);
+      const left = Math.round(centre[0] * zoom - half),
+        top = Math.round(centre[1] * zoom - half);
+      Object.assign(view, { ox: view.ox - left, oy: view.oy - top, width: 2 * half, height: 2 * half });
+      this.base = { centre, left: left / zoom, top: top / zoom, width: (2 * half) / zoom, height: (2 * half) / zoom };
+    } else this.base = { centre, left: 0, top: 0, width: this.width, height: this.height };
+    const ratio = Math.min(this.ratio, 2048 / Math.max(view.width, view.height));
+    this.roads.width = Math.round(view.width * ratio);
+    this.roads.height = Math.round(view.height * ratio);
     // Even when the western edge expands, keep unrelated streets out
     // of the letterbox above and below the map.
-    const [left, top, right, bottom] = this.projectedBounds(this.frame);
-    c.beginPath();
-    c.rect(left, top, right - left, bottom - top);
-    c.clip();
-    const [x0, y0, x1, y1] = this.extent;
-    c.fillStyle = colour.land;
-    c.fillRect(this.ox, this.oy, (x1 - x0) * this.scale, (y1 - y0) * this.scale);
+    paintStreets(c, mapLayers(this.map), view, this.palette, {
+      ratio,
+      land: this.extent,
+      frame: this.frame,
+      names: centre ? this.northUp : this.width >= 280,
+      insets: { left: 6, top: 6, right: 6, bottom: 6 },
+    });
+    this.baseNorthUp = this.northUp;
+  }
 
-    for (const area of this.map.parks ?? []) {
-      if (area.closed) {
-        c.fillStyle = area.kind === "water" ? colour.water : colour.park;
-        c.beginPath();
-        for (const ring of area.rings) this.trace(c, ring);
-        c.fill("evenodd");
-      }
-      if (area.lines?.length) {
-        c.strokeStyle = colour.shore;
-        c.lineWidth = 1.5 / detail;
-        c.beginPath();
-        for (const line of area.lines) this.trace(c, line);
-        c.stroke();
-      }
-    }
-    c.fillStyle = colour.building;
-    for (const b of this.map.pack.buildings ?? []) {
-      c.beginPath();
-      this.trace(c, b.pts);
-      c.fill();
-    }
-    c.lineCap = "round";
-    // Arterials stay visible where minor streets meet them.
-    const minor = (e) => e.cls === "residential" || e.cls === "living_street";
-    for (const isMinor of [true, false]) {
-      c.strokeStyle = isMinor ? colour.minor : colour.major;
-      for (const e of this.map.edges.values()) {
-        if (minor(e) !== isMinor) continue;
-        c.lineWidth = Math.max(1 / detail, e.width * this.scale * 0.8);
-        c.beginPath();
-        this.trace(c, e.pts);
-        c.stroke();
-      }
-    }
-    if (this.map.rail?.tracks?.length) {
-      c.strokeStyle = colour.rail;
-      c.lineWidth = 1 / detail;
-      c.setLineDash([2 / detail, 3 / detail]);
-      c.beginPath();
-      for (const track of this.map.rail.tracks) this.trace(c, track.pts);
-      c.stroke();
-      c.setLineDash([]);
-    }
-    for (const inter of this.map.intersections.values()) {
-      const [px, py] = this.toPx(inter.x, inter.y);
-      c.fillStyle = colour.junction;
-      c.beginPath();
-      c.arc(px, py, 1.6 / detail, 0, Math.PI * 2);
-      c.fill();
-    }
-    c.restore();
+  // Draws the streets again when the picture kept of them no longer reaches round the car.
+  coverRoads(centre) {
+    const from = this.base?.centre;
+    const near = centre && from && Math.hypot(centre[0] - from[0], centre[1] - from[1]) * this.zoom <= SLACK_PX;
+    if (this.base && (centre ? near && this.baseNorthUp === this.northUp : !from)) return;
+    this.drawRoads(centre);
   }
 
   drawCompass(c, rotation) {
@@ -674,17 +579,19 @@ export class Minimap {
     const rotation = follow && !this.northUp ? ego.psi - Math.PI / 2 : 0;
     const zoom = follow ? this.zoom : 1;
     c.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
+    const at = follow ? this.toPx(ego.x, ego.y) : null;
+    this.coverRoads(at);
     c.save();
     if (follow) {
-      const [px, py] = this.toPx(ego.x, ego.y);
+      const [px, py] = at;
       c.fillStyle = colour.ground;
       c.fillRect(0, 0, this.width, this.height);
-      c.translate(this.width / 2, this.height * (this.northUp ? 0.5 : 0.64));
+      c.translate(this.width / 2, this.height * (this.northUp ? 0.5 : CAR_AT));
       c.rotate(rotation);
       c.scale(zoom, zoom);
       c.translate(-px, -py);
     }
-    c.drawImage(this.roads, 0, 0, this.width, this.height);
+    c.drawImage(this.roads, this.base.left, this.base.top, this.base.width, this.base.height);
     // A replacement route can extend beyond the overview being picked.
     const [left, top, right, bottom] = this.projectedBounds(this.frame);
     c.save();
@@ -700,19 +607,18 @@ export class Minimap {
       c.save();
       c.lineCap = "round";
       c.lineJoin = "round";
-      c.strokeStyle = colour.routeHalo;
-      c.lineWidth = 4 / zoom;
-      c.stroke(this.routePath);
-      // (the part already driven fades; what is still ahead stays bright)
+      // (the part already driven fades; what is still ahead stays bright, from just past the car's nose)
       const tracked = Number.isFinite(progress) && !!route.cum;
-      const ahead = tracked ? this.aheadPath(route, progress) : null;
-      c.strokeStyle = tracked ? colour.routeDone : colour.route;
-      c.lineWidth = 2 / zoom;
-      c.stroke(this.routePath);
-      if (ahead) {
-        c.strokeStyle = colour.route;
-        c.stroke(ahead);
+      if (tracked) {
+        c.strokeStyle = colour.routeDone;
+        c.lineWidth = 2 / zoom;
+        c.stroke(this.routePath);
       }
+      const strokes = this.routeAheadStrokes(route, tracked ? progress : 0, zoom);
+      c.save();
+      c.scale(1 / zoom, 1 / zoom);
+      paintRoute(c, strokes, colour, { width: this.expanded ? 3.5 : 3 });
+      c.restore();
       // (a ring where the next turn is)
       const turn = Number.isFinite(turnAt) && route.cum ? pointAt(route.pts, route.cum, turnAt) : null;
       if (turn) {
@@ -729,7 +635,7 @@ export class Minimap {
     } else {
       this.routePoints = null;
       this.routePath = null;
-      this.aheadKey = null;
+      this.aheadRoute = null;
     }
     // (a faint cone ahead of the car while driving, so its heading reads at a glance)
     if (follow) {
@@ -784,13 +690,15 @@ export class Minimap {
       c.strokeStyle = colour.routeHalo;
       c.lineWidth = 4 / zoom;
       c.beginPath();
-      c.arc(px, py, 5 / zoom, 0, Math.PI * 2);
+      c.arc(px, py, 5.5 / zoom, 0, Math.PI * 2);
       c.stroke();
       c.strokeStyle = colour.destination;
       c.lineWidth = 2 / zoom;
       c.stroke();
       c.fillStyle = colour.destination;
-      c.fillRect(px - 1 / zoom, py - 1 / zoom, 2 / zoom, 2 / zoom);
+      c.beginPath();
+      c.arc(px, py, 2 / zoom, 0, Math.PI * 2);
+      c.fill();
       // (the full map says how far the destination is along the route)
       if (this.expanded && Number.isFinite(remaining) && remaining > 0) {
         const text = remaining < 1000 ? `${Math.round(remaining / 10) * 10} m` : `${(remaining / 1000).toFixed(1)} km`;
@@ -811,9 +719,9 @@ export class Minimap {
       if (follow) c.scale(1 / zoom, 1 / zoom);
       c.fillStyle = colour.ego;
       c.beginPath();
-      c.moveTo(7, 0);
-      c.lineTo(-5, 4);
-      c.lineTo(-5, -4);
+      c.moveTo(9, 0);
+      c.lineTo(-6, 5.5);
+      c.lineTo(-6, -5.5);
       c.closePath();
       c.strokeStyle = colour.egoOutline;
       c.lineWidth = 2;
@@ -828,19 +736,25 @@ export class Minimap {
     this.drawScale(c, zoom);
   }
 
-  // The route ahead of `progress` as a path, rebuilt when the car has moved a couple of metres along it.
-  aheadPath(route, progress) {
-    if (!Number.isFinite(progress) || !route.cum) return null;
-    const key = Math.round(progress / 2);
+  // The route ahead of `progress` as strokes at the view's own size, worked out again when the car has
+  // moved a couple of metres along it.
+  routeAheadStrokes(route, progress, zoom) {
+    const sound = route.cum?.length === route.pts.length && Number.isFinite(progress);
+    const key = `${Math.round(progress / 2)}|${zoom}`;
     if (this.aheadKey === key && this.aheadRoute === route) return this.ahead;
-    const pts = routeAhead(route.pts, route.cum, progress);
+    const view = this.view(zoom);
+    const nose = progress > 0 ? 10 / view.scale : 0;
     this.aheadKey = key;
     this.aheadRoute = route;
-    this.ahead = null;
-    if (pts && pts.length > 1) {
-      this.ahead = new Path2D();
-      this.trace(this.ahead, pts);
-    }
+    this.ahead = sound
+      ? routeStrokes(
+          route.pts,
+          route.cum,
+          (route.turns ?? []).map((turn) => turn.at_m),
+          view,
+          progress + nose,
+        )
+      : { lines: [route.pts.map(([x, y]) => this.toPx(x, y).map((v) => v * zoom))], chevrons: [] };
     return this.ahead;
   }
 
