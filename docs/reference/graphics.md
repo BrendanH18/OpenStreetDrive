@@ -870,7 +870,7 @@ carriageways' raised curbs. On divided roads, it tries the other lanes before it
 the changes on every map.
 Bridges and overpasses from the bridges layer (`bridges.js`) get concrete parapets
 with steel railings along the outer edges of their sidewalks (left out where a road passes under the
-deck, since the world is flat) and steel expansion joints across both ends of the deck.
+deck, since the world is flat) and expansion joints across both ends of the deck: worn steel plates with a rubber seal between, too dull to mirror the sky.
 
 ### Road surface and markings
 
