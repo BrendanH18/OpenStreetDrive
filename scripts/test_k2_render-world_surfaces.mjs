@@ -647,12 +647,10 @@ const shapes = buildingShapes(kits);
   );
   assert.equal(buildingShapes(kits).length, shapes.length, "the driving map has no generated housing");
   index.add(buildingSites(homes));
-  const paths = shapes
-    .concat(homes)
-    .map((b) => gardenWalk(kits, b.boxes, index))
-    .filter(Boolean);
+  // (from the houses as drawn: one with a flat roof has a stoop of its own, or a door at the sidewalk)
+  const paths = buildings.userData.shapes.map((b) => gardenWalk(kits, b.boxes, index)).filter(Boolean);
   assert.ok(paths.length > 100);
-  assert.equal(paths.length, counts.gardenWalks);
+  assert.equal(paths.length + counts.streetDoors, counts.gardenWalks);
   for (const { x, y, ux, uy, length } of paths) {
     for (let s = 0; s < length; s += 0.5) {
       const near = fixedScenery(kits).near(x + ux * s, y + uy * s, 1);

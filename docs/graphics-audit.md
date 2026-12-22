@@ -505,11 +505,10 @@ and keep ordering deterministic. Never delay a collision surface or a signal nee
 **Give Low an actual geometry budget.** Low and High currently share the 1× cap and most
 scene geometry. Lower the distant body and canopy cost, shrink secondary shadow work and
 protect sign, pedestrian and road-marking visibility. Preserve an explicit quality choice.
-[Adaptive resolution](../static/js/render/adaptive-resolution.js) is opt-in and changes only
-pixel ratio. Use it for sustained pixel pressure. Use CPU measurements to target work on the main thread.
-The controller ignores gaps of at least a second, yet
-[the caller](../static/js/main.js#L1666-L1674) passes an interval already capped at 250 ms.
-Feed it an uncapped visible-frame interval and reset on tab return, seek and photo capture.
+[Adaptive resolution](../static/js/render/adaptive-resolution.js) changes only pixel ratio. It is
+[on by default](render-performance.md#resolution-that-follows-the-device) since 2026-12-21, reads the
+uncapped time between frames, and holds still for photos and replays. Use it for sustained pixel
+pressure. Use CPU measurements to target work on the main thread.
 
 **Make repeatable shots possible.** The car uses interpolated simulation or replay poses.
 [Clouds and wind](../static/js/render/scene.js#L1124-L1131) and [precipitation](../static/js/render/weather.js)

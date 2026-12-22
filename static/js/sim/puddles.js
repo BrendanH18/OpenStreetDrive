@@ -37,6 +37,7 @@
 // (render/puddles.js).
 
 import { rng } from "../common.js";
+import { cellKey, laneKey } from "../map/keys.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { GUTTER } from "../map/streets.js";
 import { CAR } from "./vehicle.js";
@@ -224,11 +225,11 @@ export class Puddles {
       const r = Math.max(h.a, h.b) + 0.5;
       for (let i = Math.floor((h.x - r) / CELL); i <= Math.floor((h.x + r) / CELL); i++)
         for (let j = Math.floor((h.y - r) / CELL); j <= Math.floor((h.y + r) / CELL); j++) {
-          const key = `${i},${j}`;
+          const key = cellKey(i, j);
           if (!this.grid.has(key)) this.grid.set(key, []);
           this.grid.get(key).push(h);
         }
-      const key = `${h.edge}:${h.lane}`;
+      const key = laneKey(h.edge, h.lane);
       if (!this.byLane.has(key)) this.byLane.set(key, []);
       this.byLane.get(key).push(h);
     }
@@ -241,14 +242,14 @@ export class Puddles {
     const out = new Set();
     for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
       for (let j = Math.floor((y - r) / CELL); j <= Math.floor((y + r) / CELL); j++) {
-        for (const h of this.grid.get(`${i},${j}`) || [])
+        for (const h of this.grid.get(cellKey(i, j)) || [])
           if (Math.abs(h.x - x) <= r + h.a + 1 && Math.abs(h.y - y) <= r + h.a + 1) out.add(h);
       }
     return [...out];
   }
 
   onLane(edge, lane) {
-    return this.byLane.get(`${edge}:${lane}`) || null;
+    return this.byLane.get(laneKey(edge, lane)) || null;
   }
 }
 

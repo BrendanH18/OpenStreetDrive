@@ -3,6 +3,7 @@
 // and the driving checks count it as road (`surfaceDistance`): where a wide street starts at a node, the
 // corner between it and a narrower one is paved there but lies outside both streets' strips, and a turn
 // through it is no off-road excursion. No browser dependency.
+import { cellKey } from "./keys.js";
 import { pointAt, headingAt } from "./mapdata.js";
 import { analyzeStreets, surfaceHalf } from "./scenery.js";
 
@@ -81,7 +82,7 @@ export function junctionFills(map) {
     }
     for (let gx = Math.floor(x0 / CELL); gx <= Math.floor(x1 / CELL); gx++)
       for (let gy = Math.floor(y0 / CELL); gy <= Math.floor(y1 / CELL); gy++) {
-        const key = `${gx},${gy}`;
+        const key = cellKey(gx, gy);
         if (!grid.has(key)) grid.set(key, []);
         grid.get(key).push(fill);
       }
@@ -94,7 +95,7 @@ export function junctionFills(map) {
 export function onJunctionFill(map, x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   junctionFills(map);
-  const cell = cache.get(map).grid.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`);
+  const cell = cache.get(map).grid.get(cellKey(Math.floor(x / CELL), Math.floor(y / CELL)));
   if (!cell) return false;
   for (const { poly } of cell) {
     let inside = poly.length >= 3;

@@ -129,11 +129,11 @@ export default {
     at: "clearing",
     run(world, vehicle, front) {
       let cap = Infinity;
-      if (!world.amberLights) return cap;
+      if (!world.amberLights || !vehicle.amberChoices?.size) return cap;
       const { path } = vehicle;
       const { map } = world;
       for (const edge of path.edges) {
-        const choice = edge.control && vehicle.amberChoices?.get(key(edge.id, edge.control));
+        const choice = edge.control && vehicle.amberChoices.get(key(edge.id, edge.control));
         if (!choice || choice.stop || world.t >= choice.stop_until) continue;
         const line = pathLine(edge, map.edges.get(edge.id).length, edge.control.s_line);
         if (front >= line && path.s - vehicle.spec.rearOverhang <= edge.sEnd + map.crossingHalfWidth(edge.id))

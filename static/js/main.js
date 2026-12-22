@@ -40,7 +40,7 @@ import { buildStreetFurniture, streetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
 import { FrameStats, StartupStats } from "./render/frame-stats.js";
-import { AdaptiveResolution } from "./render/adaptive-resolution.js";
+import { AdaptiveResolution, followsDevice, GOAL_FPS } from "./render/adaptive-resolution.js";
 import { boxNotice } from "./sim/junction-box.js";
 import { ZONE_NAMES, mapClock } from "./sim/speed-zones.js";
 import { frontTo, looked, stoppedAt } from "./sim/crosswalk.js";
@@ -88,7 +88,7 @@ import { stepWorld } from "./sim/step.js";
 import { setupScenario } from "./bench/runner.js";
 import { DriveMetrics, decidedByCounts } from "./bench/metrics.js";
 import { challengeScoreInputs } from "./lab/score-inputs.js";
-import { laterGroup } from "./render/precompile.js";
+import { laterGroup, ProgramPrimer } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
 import { setWeather } from "./sim/weather.js";
@@ -252,8 +252,20 @@ export async function boot() {
   }
   // `?stats=1`: live frame rate, draw calls and triangles (render/frame-stats.js)
   const frameStats = startup ? new FrameStats(view.renderer, { view }) : null;
-  // `?adaptive=1`: the pixel ratio steps down while frames run long (render/adaptive-resolution.js)
-  const adaptive = params.get("adaptive") === "1" ? new AdaptiveResolution(view) : null;
+  // The pixel ratio steps down while frames run long (render/adaptive-resolution.js)
+  const adaptive = new AdaptiveResolution(view, {
+    goalMs: 1000 / GOAL_FPS[coarsePointer?.matches ? "mobile" : "desktop"],
+  });
+  const adaptiveSetting = preference("adaptive-resolution", true);
+  adaptive.setEnabled(
+    followsDevice({
+      link: params.get("adaptive"),
+      setting: adaptiveSetting.read(),
+      timed: !!frameStats,
+      recorded: !!showcase,
+      scripted: navigator.webdriver === true,
+    }),
+  );
   startup?.endPhase("graphics");
   loadingText.textContent = "Building the neighbourhood…";
   const graphicsNotice = h(
@@ -293,6 +305,7 @@ export async function boot() {
       frontage: cityStyle?.frontage,
       trims: cityStyle?.trims,
       doors: cityStyle?.doors,
+      look: cityStyle?.look,
     }),
   );
   await pause();
@@ -323,6 +336,7 @@ export async function boot() {
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
   view.addScenery(buildings.userData.roofSnow);
+  view.addScenery(buildings.userData.nearTrim);
   await pause();
   // (bare trees or leafy ones first: the other season's are made if the weather changes)
   const winter = (challenge?.weather ?? replay?.weather ?? params.get("weather")) === "snow";
@@ -521,6 +535,7 @@ export async function boot() {
   // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
   // air are made on first use, so they are made here too. The frame sets both again before it draws.
   // Every precompile covers what the drive may show later too.
+  actors.makeBatches(egoMesh);
   view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
   const precompileLit = (lightsOn) => {
     lightHeadlamps(egoMesh, lightsOn);
@@ -539,6 +554,7 @@ export async function boot() {
   startup?.endPhase("simulation");
   await breathe();
   const precompiled = await precompileNextFrame();
+  const primer = new ProgramPrimer(view.renderer); // (what the first frame does not draw with is primed after it)
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
     world.weather = setWeather(name).name;
@@ -1017,6 +1033,17 @@ export async function boot() {
     motionOverride = cameraMotion.checked ? "on" : "off";
     motionPreference.write(motionOverride);
     applyMotion();
+  });
+  const adaptiveControl = $("#adaptive-resolution");
+  adaptiveControl.checked = adaptive.enabled;
+  adaptiveControl.addEventListener("change", () => {
+    adaptive.setEnabled(adaptiveControl.checked);
+    const saved = adaptiveSetting.write(adaptiveControl.checked);
+    // (the choice replaces the link's, on a reload too)
+    const next = new URL(location.href);
+    if (saved) next.searchParams.delete("adaptive");
+    else next.searchParams.set("adaptive", adaptiveControl.checked ? "1" : "0");
+    if (next.href !== location.href) history.replaceState(history.state, "", next);
   });
   for (const id of ["wipers", "letter-shortcuts", "left-handed-touch"]) {
     const control = $(`#${id}`);
@@ -1872,7 +1899,7 @@ export async function boot() {
     seed: Number(runningWorld.seed),
     traffic: trafficCount,
     driver: autopilot.enabled ? autopilot.brainName : "manual",
-    adaptive: !!adaptive,
+    adaptive: adaptive.enabled,
   });
   if (frameStats) {
     const { driveTiming } = await import("./ui/drive-timing.js");
@@ -1954,6 +1981,8 @@ export async function boot() {
   // (a menu closed while the street was being built stays closed)
   lab.streetReady();
 
+  // (the junctions with a signal to light: most have none)
+  const signalled = [...map.intersections.values()].filter(({ id }) => roads.signals.has?.(id));
   let last = performance.now();
   let acc = 0;
   const announcedFeatures = new Map();
@@ -2013,7 +2042,8 @@ export async function boot() {
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
-    const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
+    const sinceLast = now - last;
+    const dt = Math.max(0, Math.min(0.25, sinceLast / 1000));
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
@@ -2149,7 +2179,7 @@ export async function boot() {
       : Number.isFinite(previousEgo.x)
         ? interpolatePose(world.ego, previousEgo, alpha)
         : world.ego;
-    for (const inter of map.intersections.values()) {
+    for (const inter of signalled) {
       // (with an advance green, each approach shows its own lights; a feature may put them out)
       const dark = featureSignalLamp(world, inter.id) === "dark";
       roads.signals.set(
@@ -2264,6 +2294,10 @@ export async function boot() {
     weatherView.update(dt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
+      // (before the street is drawn: a new size clears the canvas)
+      adaptive.hold(photo.active || lab.reviewing);
+      if (!first && !manual) adaptive.update(sinceLast);
+      if (!first) primer.update();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
@@ -2279,7 +2313,6 @@ export async function boot() {
         weatherView.name,
         clock.hour,
       );
-      adaptive?.update(dt * 1000);
     }
     cockpit.update(
       view.mode,

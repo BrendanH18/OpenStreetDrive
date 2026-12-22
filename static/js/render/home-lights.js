@@ -28,6 +28,7 @@ import {
   FACADE_ROOMS,
   groundWindowTable,
 } from "./buildings.js";
+import { lookOf } from "./house-looks.js";
 import { LAYER, FOG_PATCHED } from "./scene.js";
 import { skipInMirror } from "./reflection.js";
 import { lighting, showsAtNight } from "./atmosphere.js";
@@ -279,12 +280,13 @@ function groundLit(kind, style) {
 // coordinate), its aFacade (a block's FACADE_STYLES.house.length more: its row of the window table, and a
 // shop's), its distances along its run to the run's corners at its start and its end (aWall) and its
 // aDoor, as buildings.js facadeWalls gives them (`faces`: the buildings' userData.facadeWalls, the very
-// walls the facade was built from; without it they are worked out again, with no doors).
-export function spillWalls(shapes = [], map = null, faces = null) {
-  return atOnce(spillWallSteps(shapes, map, faces));
+// walls the facade was built from; without it they are worked out again, with no doors). `look`: its city's
+// (house-looks.js), which sets each house's style.
+export function spillWalls(shapes = [], map = null, faces = null, look = undefined) {
+  return atOnce(spillWallSteps(shapes, map, faces, look));
 }
 // The same in steps (slices.js), a step to every 16 buildings.
-function* spillWallSteps(shapes, map, faces) {
+function* spillWallSteps(shapes, map, faces, look) {
   const walls = [];
   let done = 0;
   const near = typeof map?.roadDistance === "function" ? (x, y) => map.roadDistance(x, y).distance : null;
@@ -292,7 +294,7 @@ function* spillWallSteps(shapes, map, faces) {
     const { pts, kind } = shape ?? {};
     if ((kind !== "house" && kind !== "block") || !Array.isArray(pts) || pts.length < 3) continue;
     if (++done % 16 === 0) yield;
-    const style = facadeStyle(kind, shape.i, shape.h);
+    const style = facadeStyle(kind, shape.i, shape.h, look);
     if (!groundLit(kind, style)) continue;
     // (a building the facade did not draw has none)
     const own = faces ? faces.get(shape) : facadeWalls(shape);
@@ -457,7 +459,7 @@ export function* homeLightSteps(buildings, map = null) {
   group.name = "Home lights";
   const porch = yield* porchSteps(buildings?.userData?.porchLamps ?? []);
   const { shapes = [], facadeWalls: faces = null } = buildings?.userData ?? {};
-  const spill = buildWindowSpill(yield* spillWallSteps(shapes, map, faces));
+  const spill = buildWindowSpill(yield* spillWallSteps(shapes, map, faces, lookOf(buildings?.userData?.look)));
   // (the buildings' walls were kept only to lay the spill by: let them go)
   if (buildings?.userData) buildings.userData.facadeWalls = null;
   if (spill) drawnAboveLow(spill);

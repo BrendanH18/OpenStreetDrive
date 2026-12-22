@@ -264,6 +264,16 @@ export function gardenWalk(map, boxes, sites) {
   return walkToSidewalk(map, x, y, ux, uy, 0.62, sites);
 }
 
+// Whether a point is off the street it is nearest to: past the far edge of its sidewalk.
+export function offStreet(map, x, y) {
+  const near = map.nearestLane(x, y, null, 30);
+  if (!near) return true;
+  const { lane, lateral, distance } = near;
+  const back =
+    Math.abs(sidewalkOffset(lane.edgeRef, lateral > 0 ? 1 : -1) - lane.offset) + streetOf(lane.edgeRef)[1] / 2;
+  return Math.max(Math.abs(lateral), distance) > back;
+}
+
 // The front edge of a porch step or a street-level threshold. A pair of
 // entrances needs a wider path and the same clearance on both sides.
 export function walkToSidewalk(map, x, y, ux, uy, halfWidth, sites) {

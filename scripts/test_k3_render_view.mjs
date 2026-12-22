@@ -11,7 +11,10 @@ const THREE = await import("three");
 const { SceneView, SUN_CASCADES, CASCADE_MAP, presetName } = await import("../static/js/render/scene.js");
 const { chunkLOD } = await import("../static/js/render/lod.js");
 const space = await import("../static/js/render/screen-space.js");
-const { AdaptiveResolution, ADAPTIVE } = await import("../static/js/render/adaptive-resolution.js");
+const { AdaptiveResolution, ADAPTIVE, GOAL_FPS, followsDevice } = await import(
+  "../static/js/render/adaptive-resolution.js"
+);
+const { DEVICES } = await import("../static/js/ui/device-check-result.js");
 const { OrbitCamera } = await import("../static/js/render/orbit-camera.js");
 const { CinematicCamera } = await import("../static/js/render/cinematic-camera.js");
 const { ChaseCamera, CHASE } = await import("../static/js/render/chase-camera.js");
@@ -344,54 +347,147 @@ const run = (adaptive, ms, seconds) => {
   for (let t = 0; t < seconds * 1000; t += ms) adaptive.update(ms);
 };
 
+// Frames from a graphics chip that needs `ms` at the preset's resolution, on a 60 Hz display.
+const chip = (adaptive, ms, seconds) => {
+  for (let t = 0; t < seconds; ) {
+    const length = Math.max(1000 / 60, ms * adaptive.scale ** 2);
+    adaptive.update(length);
+    t += length / 1000;
+  }
+};
+const { settleS, slowS, fastS, retryS, restS } = ADAPTIVE;
+
 test("11: a step up that has to be undone doubles the wait before the next try", () => {
   const { view } = adaptiveView();
-  const adaptive = new AdaptiveResolution(view);
-  run(adaptive, 50, 1.2);
-  assert.equal(adaptive.scale, 0.75);
-  run(adaptive, 16, ADAPTIVE.fastS + 0.5);
+  const adaptive = new AdaptiveResolution(view, { startS: 0 });
+  chip(adaptive, 24, slowS + settleS);
+  assert.equal(adaptive.scale, 0.85);
+  chip(adaptive, 24, fastS + settleS + 0.2);
   assert.equal(adaptive.scale, 1, "quick again: back up after the usual wait");
-  run(adaptive, 50, 2); // and at once too slow at full size
-  assert.equal(adaptive.scale, 0.75);
-  assert.equal(adaptive.snapshot().step_up_wait_s, ADAPTIVE.fastS * 2);
-  run(adaptive, 16, ADAPTIVE.fastS + 0.5);
-  assert.equal(adaptive.scale, 0.75, "no flip back after the usual wait");
-  run(adaptive, 16, ADAPTIVE.fastS);
+  chip(adaptive, 24, slowS + settleS + 0.2); // and at once too slow at full size
+  assert.equal(adaptive.scale, 0.85);
+  assert.equal(adaptive.snapshot().step_up_wait_s, fastS * 2);
+  chip(adaptive, 24, fastS + settleS + 0.2);
+  assert.equal(adaptive.scale, 0.85, "no flip back after the usual wait");
+  chip(adaptive, 16, fastS);
   assert.equal(adaptive.scale, 1, "but after twice it");
   // a step up that holds brings the usual wait back
-  run(adaptive, 16, ADAPTIVE.retryS + 1);
-  assert.equal(adaptive.snapshot().step_up_wait_s, ADAPTIVE.fastS);
+  chip(adaptive, 16, retryS + 1);
+  assert.equal(adaptive.snapshot().step_up_wait_s, fastS);
   // the wait never grows past its limit
-  const stubborn = new AdaptiveResolution(view, { maxFastS: 8 });
-  for (let i = 0; i < 6; i++) {
-    run(stubborn, 50, 1.8);
-    run(stubborn, 16, 9);
-  }
-  assert.equal(stubborn.snapshot().step_up_wait_s, 8);
+  const stubborn = new AdaptiveResolution(view, { startS: 0, maxFastS: 16 });
+  chip(stubborn, 24, 150);
+  assert.equal(stubborn.snapshot().step_up_wait_s, 16);
+  // and a chip that needs one step only changes size a few times in ten minutes
+  const settled = new AdaptiveResolution(view, { log: 100 });
+  chip(settled, 24, 600);
+  assert.ok(settled.snapshot().changes.length <= 13, `${settled.snapshot().changes.length} changes`);
 });
 
 test("12: the dynamic resolution reports its state and its latest changes", () => {
   const { view } = adaptiveView();
-  const adaptive = new AdaptiveResolution(view);
+  const adaptive = new AdaptiveResolution(view, { startS: 0 });
   assert.deepEqual(adaptive.snapshot().changes, []);
-  run(adaptive, 50, 2.2);
+  chip(adaptive, 34, 2 * (slowS + settleS) + 1);
   const state = adaptive.snapshot();
-  assert.equal(state.scale, 0.5);
+  assert.equal(state.scale, 0.7);
   assert.deepEqual(
     state.changes.map((c) => [c.from, c.to]),
     [
-      [1, 0.75],
-      [0.75, 0.5],
+      [1, 0.85],
+      [0.85, 0.7],
     ],
   );
-  assert.ok(state.changes[0].at_s > 0.9 && state.changes[1].at_s > state.changes[0].at_s);
-  assert.ok(state.average_ms === null || state.average_ms > 40);
+  assert.ok(state.changes[0].at_s >= slowS && state.changes[1].at_s > state.changes[0].at_s + slowS);
+  assert.ok(state.average_ms > 16 && state.average_ms < 21, `${state.average_ms}`);
+  assert.deepEqual([state.enabled, state.held, state.goal_ms], [true, false, 1000 / 60]);
   state.changes.length = 0;
   assert.equal(adaptive.snapshot().changes.length, 2, "a copy, not the log itself");
-  const short = new AdaptiveResolution(view, { log: 1 });
-  run(short, 50, 2.2);
+  const short = new AdaptiveResolution(view, { startS: 0, log: 1 });
+  chip(short, 34, 2 * (slowS + settleS) + 1);
   assert.equal(short.snapshot().changes.length, 1);
-  assert.equal(short.snapshot().changes[0].to, 0.5);
+  assert.equal(short.snapshot().changes[0].to, 0.7);
+});
+
+test("12b: a device that fewer pixels do not help gets its full resolution back, and is left alone", () => {
+  const { view, resizes } = adaptiveView();
+  const adaptive = new AdaptiveResolution(view, { startS: 0 });
+  run(adaptive, 33.4, 12); // (a busy page thread, or a browser saving power at 30 frames a second)
+  assert.deepEqual(
+    adaptive.snapshot().changes.map((c) => c.to),
+    [0.85, 0.7, 1],
+  );
+  assert.ok(adaptive.snapshot().rest_s > restS - 10);
+  run(adaptive, 33.4, restS - 12);
+  assert.equal(resizes(), 3, "no second try within a minute");
+  run(adaptive, 33.4, 20);
+  assert.equal(resizes(), 6);
+  assert.equal(adaptive.scale, 1);
+  assert.ok(adaptive.snapshot().rest_s > 1.5 * restS, "and a longer wait after each");
+  // most of ten such minutes are at the full resolution
+  const long = new AdaptiveResolution(view);
+  let lowered = 0;
+  for (let t = 0; t < 600; t += 0.0334) if (long.update(33.4) < 1) lowered += 0.0334;
+  assert.ok(lowered < 30, `${lowered.toFixed(1)} s of 600`);
+});
+
+test("12b2: a device several times slower than its goal is judged by how long its frames really are", () => {
+  const { view } = adaptiveView();
+  const slow = new AdaptiveResolution(view, { startS: 0 });
+  chip(slow, 300, 40); // (three frames a second: every length is past the cap for a single long frame)
+  assert.equal(slow.scale, 0.6, JSON.stringify(slow.snapshot().changes));
+  chip(slow, 300, 60);
+  assert.equal(slow.scale, 0.6, "and it stays there");
+  const busy = new AdaptiveResolution(view, { startS: 0 });
+  run(busy, 200, 20);
+  assert.equal(busy.scale, 1, "one whose page is that slow still gets its pixels back");
+  // one long frame among quick ones still changes nothing
+  const once = new AdaptiveResolution(view, { startS: 0 });
+  for (let i = 0; i < 40; i++) {
+    run(once, 1000 / 60, 1);
+    once.update(900);
+  }
+  assert.deepEqual(once.snapshot().changes, []);
+});
+
+test("12c: a phone is judged by a phone's goal, and both goals are the device check's", () => {
+  for (const kind of ["mobile", "desktop"]) assert.equal(GOAL_FPS[kind], DEVICES[kind].fps);
+  const { view } = adaptiveView();
+  const phone = new AdaptiveResolution(view, { startS: 0, goalMs: 1000 / GOAL_FPS.mobile });
+  run(phone, 34, 20);
+  assert.equal(phone.scale, 1, "30 frames a second is a phone's goal");
+  run(phone, 50, slowS + settleS);
+  assert.equal(phone.scale, 0.85);
+});
+
+test("12d: photos, replays and a turned-off setting have the preset's own resolution", () => {
+  const { view, renderer } = adaptiveView();
+  const adaptive = new AdaptiveResolution(view, { startS: 0 });
+  chip(adaptive, 34, 2 * (slowS + settleS) + 1);
+  assert.equal(adaptive.scale, 0.7);
+  adaptive.hold(true);
+  assert.deepEqual([adaptive.scale, view.resolutionScale, renderer.getPixelRatio()], [1, 1, 1]);
+  run(adaptive, 60, 20);
+  assert.equal(adaptive.scale, 1, "nothing changes while it is held");
+  adaptive.hold(false);
+  assert.equal(adaptive.scale, 0.7, "and the drive has its own back afterwards");
+  adaptive.setEnabled(false);
+  assert.deepEqual([adaptive.scale, view.resolutionScale, renderer.getPixelRatio()], [1, 1, 1]);
+  run(adaptive, 60, 20);
+  adaptive.hold(true);
+  adaptive.hold(false);
+  assert.equal(adaptive.scale, 1);
+  assert.equal(adaptive.snapshot().enabled, false);
+});
+
+test("12e: timed drives, recorded comparisons and scripted browsers keep one resolution unless the link asks", () => {
+  assert.equal(followsDevice({}), true, "a drive follows the device");
+  assert.equal(followsDevice({ setting: false }), false);
+  assert.equal(followsDevice({ link: "0" }), false);
+  for (const fixed of ["timed", "recorded", "scripted"]) {
+    assert.equal(followsDevice({ [fixed]: true }), false, fixed);
+    assert.equal(followsDevice({ [fixed]: true, link: "1" }), true);
+  }
 });
 
 const { atmosphereFor } = await import("../static/js/render/atmosphere.js");

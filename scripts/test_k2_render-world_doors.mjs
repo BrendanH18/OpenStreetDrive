@@ -118,6 +118,7 @@ for (const id of Object.keys(names)) {
     frontage: style?.frontage,
     trims: style?.trims,
     doors: style?.doors,
+    look: style?.look,
   });
   const walls = facadeWallsOf(group);
   const wallsOf = (s) =>
@@ -127,7 +128,7 @@ for (const id of Object.keys(names)) {
   const drawnBoxes = new Set();
   for (const w of walls.values()) if (decode(w.door).kind === 0) drawnAt.add(w);
   for (const s of group.userData.shapes) {
-    if (s.kind !== "house" || !s.pitched) continue;
+    if (s.kind !== "house") continue;
     for (const box of s.boxes ?? []) {
       if (box.part !== "door") continue;
       total.doors++;

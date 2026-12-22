@@ -360,6 +360,7 @@ export class StopMemory {
   constructor() {
     this.controlId = null;
     this.state = "approaching";
+    this.stoppedFor = 0.5; // (a decimal first, as in sim/vehicle.js)
     this.stoppedFor = 0;
     this.stops = 0;
   }

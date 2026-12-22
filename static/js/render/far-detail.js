@@ -22,6 +22,7 @@ export const FAR_DETAIL = {
     trim: [120, 135], // a chunk's railings, gutters, curb faces and other parts a pixel or two wide
     bank: [80, 95], // a snowbank: every third step along the kerb and across it
     ground: [85, 100], // mulch rings, fallen leaves and potholes, whose far side is a fraction of a pixel deep
+    fronts: [48, 56], // the railings, brackets and other fine woodwork of the houses (near-trim.js): none past it
     yard: [80, 92], // fences, walls and plants (yards.js): none past it
     yardGround: [110, 125], // beds, paving and parking lots: plain lawn past it
     lotCars: [85, 95], // the cars parked in those lots: none past it
