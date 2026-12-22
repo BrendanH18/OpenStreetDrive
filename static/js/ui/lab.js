@@ -225,14 +225,7 @@ export class DriveLab {
           "button",
           {
             class: "chip-button",
-            onclick: (event) => {
-              guardReplayTap(event);
-              if (this.reviewing) this.live();
-              else {
-                this.openReplay();
-                if (this.reviewing) this.play.focus();
-              }
-            },
+            onclick: (event) => this.toggleReview(event),
           },
           "Rewind",
         )),
@@ -863,6 +856,16 @@ export class DriveLab {
     const next = Math.max(0, Math.min(this.recorder.frames.length - 1, Number(this.slider.value) + delta));
     this.seek(next);
   }
+  // Rewind, or back to the drive. (`event`: the tap, so the second of a double tap can't land on what opens)
+  toggleReview(event) {
+    guardReplayTap(event);
+    if (this.reviewing) this.live();
+    else {
+      this.openReplay();
+      if (this.reviewing) this.play.focus();
+    }
+  }
+
   openReplay(index, comparison) {
     if (!this.recorder?.frames.length || (this.reviewing && index === undefined)) return;
     let modelView = null,

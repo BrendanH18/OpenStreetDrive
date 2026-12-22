@@ -62,6 +62,7 @@ import {
   bindCompactHud,
   bindLayout,
   createStore,
+  holdUnderSheets,
   watchReplayDeck,
 } from "./ui/hud-layout.js";
 import { HudExtras } from "./ui/hud-extras.js";
@@ -71,6 +72,7 @@ import { GamepadInput, connectMessage } from "./ui/gamepad.js";
 import { DriveAssists } from "./ui/drive-assists.js";
 import { navigate as navigateFocus } from "./ui/focus-nav.js";
 import { TouchControls, touchWanted } from "./ui/touch.js";
+import { bindSheets } from "./ui/sheet.js";
 import { Panel } from "./ui/panel.js";
 import { Autopilot } from "./brain/brain.js";
 import { agentDefinitions, agentAvailable, pillarOf } from "./brain/registry.js";
@@ -1149,6 +1151,7 @@ export async function boot() {
     camera: switchCamera,
     signalLeft: () => signal("left"),
     signalRight: () => signal("right"),
+    rewind: (event) => lab?.toggleReview(event),
     horn: () => {
       if (!assists.horn()) hud.badge("Sound is off · press M or Sound to hear the horn", "", 1600);
     },
@@ -1282,6 +1285,23 @@ export async function boot() {
     announcer: assists.announcer,
     captions: assists.captions,
   });
+  // On a small screen the panels are sheets: a drag on the header puts one away (ui/sheet.js), and a drive by
+  // hand waits while one lies over the pedals.
+  const compactHud = window.matchMedia(COMPACT_HUD);
+  bindSheets(hud.el.root, {
+    compact: compactHud,
+    closeMenu: () => layout.set({ tools: false }),
+    closeInsights: () => insights.close(),
+    closeMap: () => minimap.setExpanded(false),
+    closeSettings: () => hud.toggleSettings(false),
+  });
+  holdUnderSheets(layout, {
+    compact: compactHud,
+    byHand: () => !(world.paused || autopilot.enabled || photo.active || lab?.reviewing || simulationError),
+    hold: (on) => {
+      if (!simulationError && !graphicsLost) world.paused = on;
+    },
+  });
   let touch = null;
   const touchSetting = $("#touch-setting");
   const touchPreference = preference("touch", "auto", undefined, {
@@ -1307,6 +1327,8 @@ export async function boot() {
     if (on && !touch) {
       touch = input.addSource(new TouchControls({ actions: input.actions, range: assists.touchRange() }));
       assists.applyTouch(touch);
+      // (an Insights left open last time would start the drive under a sheet)
+      if (compactHud.matches) layout.set({ insights: false });
       input.refreshShortcutHints(touch.el);
     }
     if (touch) {

@@ -22,6 +22,7 @@
   }
   </script>
   <link rel="stylesheet" href="/css/a11y.css">
+  <link rel="stylesheet" href="/css/touch.css">
 </head>
 <body>
   <canvas id="view" tabindex="0" inert aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown" aria-label="Driving view" aria-describedby="camera-help" aria-description="Interactive view of the simulated street.">This browser cannot display the driving canvas.</canvas>
@@ -50,9 +51,8 @@
     <a id="skip-drive-map" class="skip-link" href="#minimap">Skip to route minimap</a>
     <div id="hud-left" class="hud-column hud-left">
       <section id="trip-panel" class="hud-top-left panel" aria-label="Trip">
-        <button id="compact-map" class="tool" type="button" aria-controls="minimap" aria-expanded="false" aria-label="Open full map">Map</button>
-        <button id="compact-menu" class="tool" type="button" aria-expanded="false" aria-controls="drive-place pilot-row drive-tools orbit-toolbar compact-finish">Menu</button>
-        <div class="world-heading" id="drive-place"></div>
+        <button id="compact-map" class="tool" type="button" data-drive-icon="map" aria-controls="minimap" aria-expanded="false" aria-label="Open full map"><span>Map</span></button>
+        <button id="compact-menu" class="tool" type="button" data-drive-icon="menu" aria-expanded="false" aria-controls="drive-menu"><span>Menu</span></button>
         <div id="guide" class="hud-card guide">
           <div id="nav-card" class="nav-card idle" role="group" aria-label="Route guidance">
             <span id="nav-arrow" class="nav-arrow" aria-hidden="true"></span>
@@ -68,7 +68,11 @@
           </div>
           <div class="street-line"><span class="sr-only">On</span><span id="street">–</span><span id="street-heading" class="street-heading" title="Direction of travel"></span><small id="nav-remaining" class="nav-remaining"></small></div>
         </div>
-        <div class="hud-card drive-controls">
+        <div id="drive-menu" class="hud-card drive-controls">
+          <div class="sheet-head">
+            <div class="world-heading" id="drive-place"></div>
+            <button id="menu-close" type="button" class="icon-button" data-drive-icon="close" aria-label="Close the menu"></button>
+          </div>
           <div class="orbit-toolbar" id="orbit-toolbar" role="group" aria-label="Who is driving">
             <button id="autopilot" class="driver-switch" role="switch" aria-checked="false" aria-label="Autopilot" data-tip="Swap between you and the autopilot" data-drive-shortcut="J"><span class="driver-side" data-side="you" data-drive-icon="wheel">You</span><span class="driver-side" data-side="autopilot" data-drive-icon="autopilot">Autopilot</span></button>
           </div>
@@ -112,8 +116,8 @@
               <span id="last-device" class="muted last-device" role="status"></span>
             </div>
           </div>
+          <button id="compact-finish" class="button" type="button" hidden>Finish &amp; review</button>
         </div>
-        <button id="compact-finish" class="tool" type="button" hidden>Finish &amp; review</button>
       </section>
     </div>
 

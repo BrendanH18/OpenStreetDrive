@@ -305,7 +305,6 @@ select option { background: var(--panel-solid); color: var(--text); }
 .panel-inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .panel-inline { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .panel-inline-row input { flex: 1; min-width: 8ch; }
-.touch-buttons [aria-label="Hold hard brake"] { touch-action: none; }
 
 /* "What Jev sees" drawer */
 .drawer { position: fixed; top: var(--gap); right: calc(var(--hud-map) + var(--gap) * 2); bottom: calc(96px * var(--hud-zoom, 1) + var(--gap) + 8px); width: 440px; z-index: var(--z-drawer); display: flex; flex-direction: column; overflow: hidden; background: var(--panel); }
@@ -469,8 +468,6 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
   .dock-bottom .replay-deck { align-self: stretch; width: auto; }
   /* (the toast joins the bottom dock, above the cluster and any replay deck) */
   .badge { position: static; transform: none; max-width: 100%; align-self: center; animation-name: toast-fade; }
-  /* An open insights drawer becomes a sheet along the bottom, above the dock and any touch controls. */
-  #hud[data-insights="open"] .insights { position: fixed; z-index: var(--z-drawer); left: var(--gap); right: var(--gap); bottom: calc(var(--gap) + var(--touch-h, 0px)); max-height: 55dvh; background: var(--panel-solid); }
 }
 @media (max-width: 540px) {
   .drawer header { flex-wrap: wrap; }
@@ -508,46 +505,6 @@ body.photo-mode canvas#view { cursor: grab; }
 .photo-actions .photo-capture { margin-left: auto; border-color: var(--accent); color: var(--accent); }
 .photo-reveal { position: fixed; right: var(--gap); bottom: var(--gap); z-index: 30; background: var(--panel); }
 @media (max-width: 520px) { .photo-panel { left: var(--gap); width: auto; } }
-/* Touch driving controls (ui/touch.js): a strip along the bottom, with the HUD lifted above it so
-   no readout sits under a thumb. Photo mode hides them with everything else. */
-body.touch-driving { --touch-h: 140px; }
-/* (the replay deck is docked in the HUD, so it stands above the controls with everything else) */
-body.touch-driving .hud { bottom: var(--touch-h); }
-/* Keep Settings above the pedals. The JSON inspector follows the HUD in
-   the same stacking layer, so its controls stay on top of Settings. */
-body.touch-driving #hud[data-settings="open"] { z-index: var(--z-drawer); }
-.touch-controls { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; height: var(--touch-h, 140px); padding: 8px var(--gap) calc(var(--gap) + env(safe-area-inset-bottom, 0px));
-  display: grid; grid-template-columns: minmax(150px, min(320px, 30vw)) 1fr auto; grid-template-areas: "steer buttons pedals"; align-items: end; gap: 10px;
-  pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; background: linear-gradient(to top, rgba(11, 14, 19, 0.55), transparent); }
-.touch-controls > * { pointer-events: auto; }
-.touch-steer { grid-area: steer; position: relative; height: 104px; border-radius: 18px; background: var(--panel); border: 1px solid var(--border); touch-action: none; --steer: 0; }
-.touch-steer-track { position: absolute; left: 30px; right: 30px; top: 46%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--border-strong); }
-.touch-steer-knob { position: absolute; top: 46%; left: calc(50% + var(--steer) * (50% - 40px)); width: 62px; height: 62px; margin: -31px 0 0 -31px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 11px; letter-spacing: 0.1em; color: var(--muted); background: var(--panel-solid); border: 1px solid var(--border-strong); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
-.touch-steer.active { border-color: var(--accent-line); }
-.touch-steer.active .touch-steer-knob { border-color: var(--accent); color: var(--accent); }
-.touch-caption { position: absolute; left: 0; right: 0; bottom: 7px; text-align: center; font-size: 9px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
-.touch-buttons { grid-area: buttons; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; align-self: end; }
-.touch-button { min-width: 44px; height: 36px; padding: 0 10px; border-radius: 10px; font: 600 11px var(--sans); letter-spacing: 0.04em; color: var(--text); background: var(--panel); border: 1px solid var(--border-strong); touch-action: manipulation; }
-.touch-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.touch-pedals { grid-area: pedals; display: flex; align-items: end; gap: 10px; }
-.touch-pedal { width: 74px; height: 92px; display: grid; place-items: end center; padding-bottom: 12px; border-radius: 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
-  background: var(--panel); border: 1px solid var(--border-strong); touch-action: none; cursor: pointer; }
-.touch-throttle { height: 112px; color: var(--good); border-color: var(--good-line); }
-.touch-brake { color: var(--bad); border-color: var(--bad-line); }
-.touch-throttle.active { background: var(--good-strong); }
-.touch-brake.active { background: var(--bad-strong); }
-.touch-controls.autopilot .touch-steer, .touch-controls.autopilot .touch-pedal { opacity: 0.6; }
-@media (max-width: 760px) {
-  body.touch-driving { --touch-h: 178px; }
-  .touch-controls { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "buttons buttons" "steer pedals"; gap: 8px; }
-  .touch-steer { height: 100px; }
-  .touch-pedal { width: 66px; height: 88px; }
-  .touch-throttle { height: 100px; }
-  .touch-button { height: 34px; padding: 0 8px; flex: 1 1 0; }
-}
-@media (max-height: 460px) { body.touch-driving { --touch-h: 112px; } .touch-steer { height: 80px; } .touch-pedal, .touch-throttle { height: 80px; } }
-
 /* Driving controls remain reachable independently of the road canvas. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #view:focus-visible { outline-offset: -4px; }
@@ -557,10 +514,6 @@ body.touch-driving #hud[data-settings="open"] { z-index: var(--z-drawer); }
 .map-readout { display: none; }
 [data-map-view="overview"] .map-readout { display: flex; }
 #minimap-cursor { position: absolute; width: 13px; height: 13px; border: 2px solid var(--sign-white); border-radius: 50%; box-shadow: 0 0 0 2px var(--sign-ink); translate: -50% -50%; pointer-events: none; }
-body.left-handed-touch .touch-controls { grid-template-columns: auto minmax(0, 1fr) minmax(150px, min(320px, 30vw)); grid-template-areas: "pedals buttons steer"; }
-@media (max-width: 760px) {
-  body.left-handed-touch .touch-controls { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "buttons buttons" "pedals steer"; }
-}
 @media (max-height: 540px) {
   #photo-panel { max-height: calc(100dvh - 2 * var(--gap)); overflow: auto; }
 }

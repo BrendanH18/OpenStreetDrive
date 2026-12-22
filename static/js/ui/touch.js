@@ -3,16 +3,18 @@
 //
 // Left: a steering pad. Put a finger down anywhere on it and slide sideways; the wheel turns with the
 // slide, up to full lock at STEER_RANGE_PX, and centres when the finger lifts. Right: the brake and
-// accelerator pedals, held while pressed (the brake reverses once the car is stopped, as S does). In
-// between, a row of the essential toggles. Every control tracks its own pointer, so steering and a
-// pedal work together. Shown on coarse-pointer (touch) screens, or with ?touch=1 (?touch=0 hides
-// them); photo mode hides them with the rest of the HUD.
+// accelerator pedals, held while pressed (the brake reverses once the car is stopped, as S does).
+// Over the pad are the indicators, over the pedals the autopilot and a button that opens the rest, so
+// the road stays clear between them. Every control tracks its own pointer, so steering and a pedal work
+// together. Shown on coarse-pointer (touch) screens, or with ?touch=1 (?touch=0 hides them); photo mode
+// hides them with the rest of the HUD. css/touch.css draws them.
 //
 // Options (Settings > Controls): analog pedals, where how high the finger sits on a pedal sets its
-// travel; the controls' size and opacity; hiding the row of actions; and a light haptic detent as
-// the steering crosses the centre or reaches full lock.
+// travel; the controls' size and opacity; hiding the actions; and light haptics as a pedal or an action
+// takes the press and as the steering crosses the centre or reaches full lock.
 
 import { h } from "../common.js";
+import { driveIcon } from "./drive-icons.js";
 
 export const STEER_RANGE_PX = 90;
 // The steering slide the settings offer: shorter turns the wheel faster.
@@ -71,22 +73,25 @@ export function detent(before, after) {
 }
 export const TOUCH_SIZES = Object.freeze(["compact", "standard", "large"]);
 
-// The toggles under the thumbs, named as in ui/input.js's keyboard map.
+// The actions beside the thumbs, named as in ui/input.js's keyboard map. `place` is where each stands: over
+// the steering pad, over the pedals, or folded behind "More". (Pause is on the trip card, a tap away.)
 export const TOUCH_BUTTONS = Object.freeze([
+  { action: "signalLeft", place: "signals", icon: "signal-left", name: "Left indicator", key: "Q", toggle: true },
+  { action: "signalRight", place: "signals", icon: "signal-right", name: "Right indicator", key: "E", toggle: true },
   {
     action: "autopilot",
+    place: "quick",
+    icon: "autopilot",
     label: "Auto",
-    title: "Autopilot on or off (J)",
     name: "Auto, autopilot",
     key: "J",
     toggle: true,
   },
-  { action: "signalLeft", label: "◀", title: "Left indicator (Q)", name: "Left indicator", key: "Q", toggle: true },
-  { action: "signalRight", label: "▶", title: "Right indicator (E)", name: "Right indicator", key: "E", toggle: true },
-  { action: "camera", label: "View", title: "Next camera (C)", name: "View, next camera", key: "C" },
-  { action: "pause", label: "Pause", title: "Pause (P)", name: "Pause", key: "P", toggle: true },
-  { action: "reset", label: "Reset", title: "Reset to lane (R)", name: "Reset to lane", key: "R" },
-  { action: "horn", label: "Horn", title: "Horn (H)", name: "Horn", key: "H" },
+  { action: "camera", place: "more", icon: "view", label: "View", name: "View, next camera", key: "C" },
+  { action: "horn", place: "more", icon: "horn", label: "Horn", name: "Horn", key: "H" },
+  // (`leaves`: once done, there is nothing more to do in the tray; the replay also guards against a double tap)
+  { action: "rewind", place: "more", icon: "rewind", label: "Rewind", name: "Rewind", leaves: true },
+  { action: "reset", place: "more", icon: "return", label: "Reset", name: "Reset to lane", key: "R", leaves: true },
 ]);
 
 let controlCount = 0;
@@ -121,7 +126,7 @@ export class TouchControls {
       { id: `${helpId}-pedal`, hidden: true },
       "Hold Space or Enter while focused, or press and hold with a pointer.",
     );
-    this.knob = h("span", { class: "touch-steer-knob", "aria-hidden": "true" }, "◀ ▶");
+    this.knob = h("span", { class: "touch-steer-knob", "aria-hidden": "true" }, driveIcon("wheel"));
     this.wheel = h(
       "div",
       {
@@ -136,9 +141,8 @@ export class TouchControls {
         "aria-valuemax": "100",
         "aria-valuenow": "0",
       },
-      h("span", { class: "touch-steer-track", "aria-hidden": "true" }),
+      h("span", { class: "touch-steer-track", "aria-hidden": "true" }, h("i", { class: "touch-steer-fill" })),
       this.knob,
-      h("span", { class: "touch-caption" }, "steer"),
     );
     this.pedalEls = {
       brake: h(
@@ -170,34 +174,62 @@ export class TouchControls {
           type: "button",
           class: "touch-button",
           "data-action": b.action,
-          title: b.title,
           "aria-label": b.name,
-          "data-drive-shortcut": b.key,
+          "data-drive-shortcut": b.key ?? null,
           "aria-pressed": b.toggle ? "false" : null,
-          onclick: () => {
-            if (!this.el.hidden) this.actions[b.action]?.();
+          onclick: (event) => {
+            if (this.el.hidden) return;
+            this.tap(8);
+            if (b.leaves) this.openTray(false);
+            if (b.action === "rewind") this.actions.rewind?.(event);
+            else this.actions[b.action]?.();
           },
         },
-        b.label,
+        driveIcon(b.icon),
+        b.label && h("span", {}, b.label),
       ),
     );
+    const placed = (place) => this.buttons.filter((_, i) => TOUCH_BUTTONS[i].place === place);
     this.pedalEls.hardBrake = h(
       "button",
       { type: "button", class: "touch-button", "aria-label": "Hold hard brake", "aria-pressed": "false" },
-      "Hard brake",
+      h("span", {}, "Hard brake"),
+    );
+    this.tray = h(
+      "div",
+      { id: `${helpId}-more`, class: "touch-tray", role: "group", "aria-label": "More driving actions" },
+      placed("more"),
+      this.pedalEls.hardBrake,
+    );
+    this.more = h(
+      "button",
+      {
+        type: "button",
+        class: "touch-button touch-more",
+        "aria-label": "More driving actions",
+        "aria-expanded": "false",
+        "aria-controls": this.tray.id,
+        onclick: () => {
+          this.tap(8);
+          this.openTray(!this.trayOpen);
+        },
+      },
+      driveIcon("more"),
     );
     this.el = h(
       "div",
       { id: "touch-controls", class: "touch-controls", role: "group", "aria-label": "Touch driving controls" },
       steerHelp,
       pedalHelp,
+      h("div", { class: "touch-signals", role: "group", "aria-label": "Indicators" }, placed("signals")),
       this.wheel,
       h(
         "div",
-        { class: "touch-buttons", role: "group", "aria-label": "Touch driving actions" },
-        this.buttons,
-        this.pedalEls.hardBrake,
+        { class: "touch-quick", role: "group", "aria-label": "Touch driving actions" },
+        placed("quick"),
+        this.more,
       ),
+      this.tray,
       h(
         "div",
         { class: "touch-pedals", role: "group", "aria-label": "Driving pedals" },
@@ -205,7 +237,18 @@ export class TouchControls {
         this.pedalEls.throttle,
       ),
     );
+    this.openTray(false);
+    this.tray.addEventListener("keydown", (ev) => {
+      if (ev.key !== "Escape" || !this.trayOpen) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.openTray(false);
+      this.more.focus({ preventScroll: true });
+    });
     this.el.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    // (from the screen's edge a phone would take the slide as "back", and a held finger as a selection)
+    for (const el of [this.wheel, ...Object.values(this.pedalEls)])
+      el.addEventListener("touchstart", (ev) => ev.cancelable && ev.preventDefault(), { passive: false });
     this.bindSteering();
     for (const [name, el] of Object.entries(this.pedalEls)) {
       el.setAttribute("aria-describedby", pedalHelp.id);
@@ -225,6 +268,7 @@ export class TouchControls {
     this.wheel.addEventListener("pointerdown", (ev) => {
       if (this.el.hidden || ev.button !== 0 || this.steerPointer != null) return;
       ev.preventDefault();
+      this.openTray(false);
       this.steerPointer = ev.pointerId;
       this.steerKeys.clear();
       this.setSteer(0);
@@ -288,6 +332,8 @@ export class TouchControls {
     el.addEventListener("pointerdown", (ev) => {
       if (this.el.hidden || ev.button !== 0) return;
       ev.preventDefault();
+      if (name !== "hardBrake") this.openTray(false);
+      if (!held.size) this.tap(name === "throttle" ? 6 : 12);
       measure(ev);
       held.add(ev.pointerId);
       try {
@@ -366,6 +412,19 @@ export class TouchControls {
     }
   }
 
+  // The lighter tick of a press the control has taken (Settings > Controls > Vibration).
+  tap(ms) {
+    return this.haptics && this.buzz(ms);
+  }
+
+  // The folded actions stay open until a hand goes back to driving, or "More" closes them.
+  openTray(open) {
+    if (this.trayOpen === !!open) return;
+    this.trayOpen = !!open;
+    this.el.dataset.tray = open ? "open" : "closed";
+    this.more.setAttribute("aria-expanded", String(this.trayOpen));
+  }
+
   // Analog pedals (see the top of this file); off, a held pedal is always fully pressed.
   setAnalogPedals(on) {
     this.analogPedals = !!on;
@@ -382,6 +441,7 @@ export class TouchControls {
     this.el.style.setProperty("--touch-opacity", String(value / 100));
     return value;
   }
+  // (hidden, only the hard brake keeps a button)
   showActions(on) {
     document.body.classList.toggle("touch-actions-hidden", !on);
   }
@@ -416,6 +476,7 @@ export class TouchControls {
   }
   // Let go of everything (the page lost focus, or a dialog opened over the controls).
   release() {
+    this.openTray(false);
     if (this.steerPointer != null || this.steerKeys.size || this.steer) {
       const pointer = this.steerPointer;
       this.steerPointer = null;
