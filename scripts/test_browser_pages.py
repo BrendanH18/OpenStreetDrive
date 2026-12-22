@@ -6,10 +6,10 @@ the simulator page, a layout check that the pilot controls fit the HUD panel, an
 page on desktop and phone (scripts/browser_viewer_check.py). Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
---group runs one part, so CI can run them side by side (each takes about 5 minutes there):
-pages (the /tests page, renderer and HUD layout), practice (Pothole season finishes) and parking
-(Squeeze in finishes, debrief replay and simulation error recovery). Without it, all three run.
-Use --group ui to run just the driving app controls and startup recovery from the pages group.
+--group runs one part, so CI can run them side by side: pages (the /tests page, the explorer, viewer check
+and published replays, the renderer and the HUD layout), ui (Drive Lab, the driving view, its controls and
+startup recovery), practice (Pothole season finishes) and parking (Squeeze in finishes, debrief replay and
+simulation error recovery). Without it, all four run.
 --group render-matrix (never part of the default run) runs the renderer assertions in each of Low, High
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
 WebGL error. --group ui-matrix runs the live HUD and driving controls across the same cases.
@@ -1434,7 +1434,7 @@ def check_public_demo(browser):
     return report("public demo (Phase 8 exit)", results)
 
 
-GROUPS = ["pages", "practice", "parking"]
+GROUPS = ["pages", "ui", "practice", "parking"]
 MATRIX_QUALITIES = ("low", "high", "ultra")
 MATRIX_WEATHERS = ("dry", "rain", "fog", "snow")
 # The renderer tests on the live page, then whatever WebGL left in its error queue.
@@ -1903,7 +1903,7 @@ def check_live_hud(page, report_check=report):
     return ok
 
 
-def check_driving_controls(page, fixtures=True, report_check=report):
+def check_driving_controls(page, report_check=report):
     ok = True
     ok &= check_driving_ui(page, report_check)
     ok &= report_check(
@@ -1923,8 +1923,7 @@ def check_driving_controls(page, fixtures=True, report_check=report):
                 }
             ],
         )
-    if fixtures:
-        ok &= report_check("UI fixtures", page.evaluate("import('/tests/ui-tests.js').then(m => m.runUiTests())"))
+    ok &= report_check("UI fixtures", page.evaluate("import('/tests/ui-tests.js').then(m => m.runUiTests())"))
     page.set_viewport_size({"width": 320, "height": 360})
     page.emulate_media(contrast="more", forced_colors="active")
     ok &= report_check(
@@ -2082,7 +2081,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= check_live_hud(page)
             page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
 
-        if "pages" in groups or "ui" in groups:
+        if "ui" in groups:
             # Each check closes its own page. Report either failure and still exercise
             # the remaining controls, including startup recovery.
             for label, fixture in [
@@ -2106,7 +2105,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page.set_viewport_size({"width": 860, "height": 900})
             page.goto(url.rstrip("/") + "/?drive=manual&quality=low", wait_until="domcontentloaded")
             page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
-            ok &= check_driving_controls(page, fixtures="ui" in groups)
+            ok &= check_driving_controls(page)
             page.close()
             page = open_page(None)
             ok &= check_startup_recovery(page, url)
@@ -2249,7 +2248,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--group", choices=(*GROUPS, "ui", "demo", "render-matrix", "ui-matrix"), help="one part")
+    parser.add_argument("--group", choices=(*GROUPS, "demo", "render-matrix", "ui-matrix"), help="one part")
     parser.add_argument("--record", help="with a matrix group: write each case's results here as JSON")
     parser.add_argument(
         "--case",
