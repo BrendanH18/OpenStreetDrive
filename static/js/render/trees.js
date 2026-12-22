@@ -495,7 +495,13 @@ export function buildTrees(map, { winter = false } = {}) {
   if (!spots.length) return group;
   const trees = spots.map((t) => [t, partsOf(t, forms)]);
   const dressed = multiDrawAvailable() ? batchedTrees(group, trees, winter) : chunkedTrees(group, trees, winter);
-  group.userData.onWeather = (name) => dressed.setWinter(name === "snow");
+  // (ambient occlusion fills the gaps between bare twigs with black smudges: post.js prepassRole)
+  const { leaves } = treeMaterials();
+  leaves.userData.unshaded = winter;
+  group.userData.onWeather = (name) => {
+    leaves.userData.unshaded = name === "snow";
+    dressed.setWinter(name === "snow");
+  };
   return group;
 }
 

@@ -139,6 +139,7 @@ export function prepassRole(object) {
   let cutout = false;
   for (const m of materials) {
     if (!m || m.transparent || m.depthWrite === false || m.depthTest === false || m.colorWrite === false) return "hide";
+    if (m.userData?.unshaded) return "hide"; // (bare trees: trees.js)
     if (m.alphaTest > 0 || m.alphaToCoverage) cutout = true;
   }
   if (!cutout) return "depth";

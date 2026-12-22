@@ -28,6 +28,9 @@ assert.equal(prepassRole(mixed), "hide");
 assert.equal(prepassRole(points), "hide");
 assert.equal(prepassRole(leaves), "cutout", "leaves draw with their shadow depth material");
 assert.equal(prepassRole(bareCutout), "hide", "a cut-out without a depth material is left out");
+leaves.material.userData.unshaded = true;
+assert.equal(prepassRole(leaves), "hide", "bare winter twigs take no ambient occlusion");
+leaves.material.userData.unshaded = false;
 assert.equal(prepassRole(new THREE.Group()), "hide");
 
 // Run the prepass against a fake renderer: it sees only the depth-writing objects, cut-outs with
