@@ -218,6 +218,10 @@ body.high-contrast .touch-controls :is(.touch-steer, button) { border-width: 2px
   body.touch-driving:not(.ui-scaled) #hud:not([data-replay="controls"]) .cluster-line > * { height: auto; padding: 4px 11px; font-size: 12px; line-height: 1.25; border-radius: var(--radius-pill); background: var(--panel); }
   body.touch-driving:not(.ui-scaled) #hud:not([data-replay="controls"]) .cluster-extra:not([hidden]) { position: absolute; left: 50%; bottom: calc(100% + 33px); translate: -50% 0; flex-direction: row; gap: 10px; padding: 3px 9px; white-space: nowrap; border-radius: var(--radius-pill); background: var(--panel); }
   body.touch-driving:not(.ui-scaled) #hud:not([data-replay="controls"]) .cluster:has(.cluster-extra:not([hidden])) { margin-top: 55px; }
+  /* (in the driver's seat the car's own cluster has the figures: the words take their place, off the wheel) */
+  body.touch-driving:not(.ui-scaled) #hud[data-seat="on"] .cluster:not(:has(.zone, .limit-changed)) { background: none; border-color: transparent; box-shadow: none; backdrop-filter: none; }
+  body.touch-driving:not(.ui-scaled) #hud[data-seat="on"] .cluster:not(:has(.zone, .limit-changed)) .cluster-mode { bottom: 12px; max-width: calc(100vw - 268px); }
+  body.touch-driving:not(.ui-scaled) #hud[data-seat="on"] .cluster:not(:has(.zone, .limit-changed)) .cluster-line > * { text-align: center; border-radius: 12px; }
 }
 /* (two fingers on what lies over the road never zoom the page; the sheets still let them) */
 body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hud .dock-bottom, body.touch-driving .first-hint { touch-action: pan-x pan-y; }
@@ -322,6 +326,10 @@ body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hu
   #hud[data-replay="controls"] .replay-buttons > * { padding-inline: 10px; }
   #hud[data-tools="open"] .toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #hud[data-tools="open"] .toolbar .tool { min-height: 52px; font-size: 11.5px; }
+}
+/* A tablet's or a small window's: the full map stops short of the instruments along the top, so Rewind stays in reach. */
+@media (min-width: 761px) and (max-width: 1100px) and (min-height: 501px) and (max-height: 800px) {
+  .hud .hud-top-right[data-map-view="overview"] { max-height: calc((100dvh - 82px) / var(--hud-text, 1)); }
 }
 @keyframes sheet-in { from { transform: translateY(28px); opacity: 0; } }
 /* Settings and the dialogs, wherever they would fill the screen anyway. */

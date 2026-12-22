@@ -223,7 +223,7 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 
 /* HUD frame: guidance and the driving controls on the left, the map and Insights on the right, the
    instruments along the bottom. ui/hud-layout.js writes data-settings, data-insights, data-replay,
-   data-touch, data-map, data-trip and data-tools on #hud, so no region measures another. */
+   data-touch, data-map, data-trip, data-tools and data-seat on #hud, so no region measures another. */
 .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-panel); }
 .hud { position: fixed; inset: 0; pointer-events: none; z-index: var(--z-hud); }
 .hud .panel { pointer-events: auto; }

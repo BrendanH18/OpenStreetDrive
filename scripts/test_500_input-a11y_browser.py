@@ -712,6 +712,7 @@ def check_case(browser, url, case, *, matrix):
             )
             ready = "window.__testFrameRendered === true" if matrix else "!!window.__jev?.advance"
             page.wait_for_function(ready, timeout=TIMEOUT_MS)
+            page.evaluate("window.__jev.advance(0)")  # (no shortcut answers until the loading page has gone)
             if checks == CHECKS:
                 page.emulate_media(reduced_motion="reduce")
             if not pseudo:

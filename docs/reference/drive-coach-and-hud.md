@@ -65,7 +65,7 @@ quarter of the viewport, which the browser pages check measures (`HUD_ROAD_SHARE
 |---|---|
 | Guidance (top left) | The turn, how far away it is and the street, then the turn after it, the current street and what is left of the trip. The arrow turns blue close to the turn. A challenge puts its lesson under this card |
 | Drive controls (under guidance) | **You** and **Autopilot** share one switch; the driver at the wheel is filled in. Under it, choose the pilot: **Rules**, **Decision** or **LLM**. The toolbar has icons for pause, camera, sound, photo, insights, settings, **Drive Lab**, keyboard shortcuts and **More**; point at one or tab to it for its name and shortcut. **More** reveals world conditions, 360° view, focus mode, the drive library, AI eyes and telemetry. The card remembers this choice |
-| Instruments (bottom) | The speed limit, the speed inside a dial from 0 to 100 km/h, and who is driving. The dial marks the limit in white and the pilot's set speed in blue; the part over the limit turns amber, then red. A warning appears above the driver, the set speed or **Braking** below. Every part keeps its size, so a new figure moves nothing. A hairline shows route progress |
+| Instruments (bottom) | The speed limit, the speed inside a dial from 0 to 100 km/h, and who is driving. The dial marks the limit in white and the pilot's set speed in blue; the part over the limit turns amber, then red. A warning appears above the driver, the set speed or **Braking** below. Every part keeps its size, so a new figure moves nothing. A hairline shows route progress. From the driver's seat [the car's own cluster](#in-the-drivers-seat) shows the figures |
 | Rewind (beside the instruments) | Its red dot means the drive is being recorded. Its [timeline](#replay-timeline) opens above the instruments |
 | Map (top right) | The heading-up street map under the city's name, which opens **Explore cities**. Its buttons appear when you point at the card or tab into it, and always on touch screens. **Full map** or **Choose destination** opens the north-up destination picker with the map key and road counts |
 | Insights (under the map) | One line with incidents and score, and **Finish** during a drive. Opened, a drawer with six tabs. **Pilot** says what the pilot is doing and why, then lists its options and its numbers: latency, tokens, cost and fallbacks. The others cover **Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** |
@@ -75,10 +75,21 @@ opens it on the AI eyes tab. The drawer and its tab are remembered for the next 
 
 The HUD's regions dock by state rather than by measuring each other: one small store
 (`static/js/ui/hud-layout.js`) records which regions are open and writes them on `#hud` as
-`data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip` and
-`data-tools`; `hud.js` adds `data-driver` (`you` or `autopilot`). The layout rules live in `app.css` and
+`data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip`,
+`data-tools` and `data-seat`; `hud.js` adds `data-driver` (`you` or `autopilot`). The layout rules live in `app.css` and
 `hud.css`, and the touch controls and sheets in `touch.css`. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
 which `lab.css` uses too (`scripts/test_500_hud_tokens.mjs` checks it).
+
+### In the driver's seat
+
+The car's own cluster shows the speed, the limit, the gear and the indicators, so in this view the instruments
+panel leaves them out. It keeps the pilot, the set speed, the warnings and route progress, and stands to the right with
+**Rewind**, clear of the steering wheel and the mirrors. The limit sign comes back in a school or playground zone and
+for a few seconds after a change of limit. Screen readers find every figure as before. The panel stays whole where
+the cluster is not enough (`clusterInCar` in `hud-layout.js`): with high contrast or forced colours, under the full
+replay controls, which cover the cluster, and with resized text in the compact layout.
+
+### Guidance and cues
 
 The trip card gives turn-by-turn guidance during both manual and autopilot driving. Speed and
 limit highlights use the same 5 km/h speeding grace as the drive coach. While the car slows
@@ -119,7 +130,11 @@ The menu, the map, Insights, Settings, the keyboard help and the drive report ar
 (`static/js/ui/sheet.js`): they rise from the bottom edge, keep their header in view and close with a drag
 down on it, a tap outside, their button or `Escape`. A drive by hand waits while one covers the pedals
 (`holdUnderSheets` in `hud-layout.js`). On a phone's side the menu, the map and Insights take the right of
-the screen and leave the road beside them.
+the screen and leave the road beside them. There is one at a time: the menu and the map put each other away
+(only Insights lies over the menu it opens from).
+On a landscape window taller than 500 px without touch the full map opens below the instruments, and on a desktop above them, so
+**Rewind** and **Finish** stay in reach. Controls that Settings, the full map or Insights lies over can't take the
+focus until it closes (`static/js/ui/covered.js`).
 Compact notices fade in place. On phones up to 540 × 720 the standard notice sits just below the trip card.
 Choose **Top of the screen** or **Above the instruments** to keep one placement
 as the phone turns.
@@ -142,12 +157,14 @@ then the streets, bus stops and, once they fit, street names. On the left are wh
 for and what makes driving there hard (`neighbourhoods.js`), the ways to start, and three suggested drives.
 The twelve neighbourhoods run along the bottom, west to east, each with a sketch of its own streets; the
 arrow keys move along them, and the search and filters are there too. Escape, a gamepad's `B` and the browser's back
-button return to where you came from.
+button return to where you came from. On a page that opened on the title screen, the forward button then
+returns to Explore. All three drives show without scrolling in a window of 1024 × 768 or larger.
 
 **Plan a route** (`explorer-route-plan.js`) takes a start and an end, by clicking the map or by typing a street
 or a corner. The route is drawn before you commit to it, with its distance, its turns, lights and stop
 signs, and how hard it is: easy, medium or hard, with the two things that weigh most
-(`route-brief.js`). `scripts/test_explore_map.mjs` checks the maps, the notes and the difficulty.
+(`route-brief.js`). Where the same two streets meet more than once, each corner says which it is: "(north)",
+"(middle)" or "(2nd from the west)". `scripts/test_explore_map.mjs` checks the maps, the notes and the difficulty.
 
 ## The first drive
 
@@ -233,11 +250,11 @@ for full control tables and validation notes.
 | `I` / `V` / `T` | Toggle the decision inspector, AI Eyes, or the insights drawer |
 | `M` / `X` / `L` | Toggle sound, open Explorer, or open Drive Lab |
 | `?` or `/` | Toggle keyboard shortcuts |
-| `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings, Insights, the destination map or the compact menu |
+| `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings, Insights, the destination map or the compact menu; with none open, return from a replay to the drive. In Explore's trip planner it steps back to the neighbourhood and keeps the trip |
 | **Explore cities** / **Explore drives** | Pick a city or suggested route |
 | **Finish & review** / **History** | Review the current drive / saved drives |
 | **Inspect JSON** | Open the decision inspector, from the Pilot tab or **Settings → Agents** |
-| **Settings** | A sheet beside the trip card with its pages in a list: **World**, **Garage**, **City life**, **Graphics**, **Driving**, **Controls**, **Sound**, **Voice**, **Display**, **Notices**, **Accessibility**, **Agents** and **Backup and reset**. On a phone the list comes first and a page opens over it. **Find a setting** searches every page |
+| **Settings** or `G` | A sheet beside the trip card (`G` puts the focus in it, and back as it closes) with its pages in a list: **World**, **Garage**, **City life**, **Graphics**, **Driving**, **Controls**, **Sound**, **Voice**, **Display**, **Notices**, **Accessibility**, **Agents** and **Backup and reset**. On a phone the list comes first and a page opens over it. **Find a setting** searches every page |
 | **Sound** | Toggle procedural driving audio |
 
 **Touch controls** (`?touch=1` to show on desktop, `?touch=0` to hide): a slide-to-steer pad under

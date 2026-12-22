@@ -441,7 +441,7 @@ export class PhotoMode {
       { type: "button", class: "chip-button", "aria-pressed": "true", onclick: () => this.focusOn("car") },
       "The car",
     );
-    this.cameraButtons = ["orbit", "cinematic", "chase", "hood"].map((mode) =>
+    this.cameraButtons = ["orbit", "cinematic", "chase", "driver", "hood"].map((mode) =>
       h(
         "button",
         {
@@ -451,7 +451,7 @@ export class PhotoMode {
           "aria-pressed": "false",
           onclick: () => this.setCamera(mode),
         },
-        { orbit: "Free", cinematic: "Cinematic", chase: "Chase", hood: "Hood" }[mode],
+        { orbit: "Free", cinematic: "Cinematic", chase: "Chase", driver: "Driver", hood: "Hood" }[mode],
       ),
     );
     this.status = h("p", { class: "photo-status", role: "status", "aria-live": "polite" });

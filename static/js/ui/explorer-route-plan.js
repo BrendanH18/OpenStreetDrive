@@ -2,13 +2,32 @@
 // length, its difficulty and its directions before anyone sets off (ui/explorer.js holds the map).
 import { copyText, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
+import { ordinal } from "./guidance.js";
 import { turnInstruction } from "./narrator.js";
 import { PlaceField } from "./place-field.js";
 import { distanceText, routeDifficulty, routeFacts, routeMinutes } from "./route-brief.js";
 import { startSpot } from "./trip-link.js";
 
 const metres = (number) => `${Math.round(number)} m`;
+// How far along a turn is: as a route's own length reads, with one more figure past a kilometre.
+const alongText = (number) => (number < 995 ? distanceText(number) : `${(number / 1000).toFixed(2)} km`);
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
+// Corners of the same two streets are told apart by where each lies among them, along the way they are
+// furthest apart: "(north)" and "(south)", with "(middle)" for a third, or "(2nd from the west)" of more.
+function tellApart(corners) {
+  const spread = (axis) => {
+    const along = corners.map(({ point }) => point[axis]);
+    return Math.max(...along) - Math.min(...along);
+  };
+  const upright = spread(1) >= spread(0);
+  const [first, last] = upright ? ["north", "south"] : ["west", "east"];
+  corners.sort((a, b) => (upright ? b.point[1] - a.point[1] : a.point[0] - b.point[0]));
+  for (const [i, corner] of corners.entries()) {
+    const where = [first, ...(corners.length === 3 ? ["middle"] : []), last][i];
+    corner.name += ` (${corners.length > 3 ? `${ordinal(i + 1)} from the ${first}` : where})`;
+  }
+}
 
 // Every corner where named streets meet, as something to search for or click: { id, name, point }.
 export function intersections(map) {
@@ -21,15 +40,11 @@ export function intersections(map) {
     const names = [...new Set(roads.map((road) => road.name).filter(Boolean))];
     if (names.length < 2) continue;
     const name = names.sort((a, b) => a.localeCompare(b)).join(" & ");
-    byName.set(name, (byName.get(name) || 0) + 1);
-    places.push({ id: node.id, name, point: [node.x, node.y] });
+    const place = { id: node.id, name, point: [node.x, node.y] };
+    places.push(place);
+    byName.set(name, [...(byName.get(name) ?? []), place]);
   }
-  for (const place of places) {
-    if (byName.get(place.name) > 1) {
-      const [x, y] = place.point;
-      place.name += ` (${metres(Math.abs(x))} ${x < 0 ? "W" : "E"}, ${metres(Math.abs(y))} ${y < 0 ? "S" : "N"} of map origin)`;
-    }
-  }
+  for (const corners of byName.values()) if (corners.length > 1) tellApart(corners);
   return places.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -48,8 +63,9 @@ function difference(route, primary) {
   const roads = chosen
     .slice(start, chosen.length - commonEnd)
     .map((edge) => route.map.edges.get(edge)?.name || "Unnamed street");
-  const change = Math.round(route.length) - Math.round(primary.length);
-  const distance = change ? `${metres(Math.abs(change))} ${change > 0 ? "longer" : "shorter"}` : "same distance";
+  const change = route.length - primary.length;
+  const distance =
+    Math.abs(change) < 5 ? "same distance" : `${distanceText(Math.abs(change))} ${change > 0 ? "longer" : "shorter"}`;
   const via = roads.filter((name, i) => name !== roads[i - 1]).join(" → ");
   return `Compared with Route 1: ${distance}.${via ? ` Different section: ${via}.` : ""}`;
 }
@@ -66,7 +82,7 @@ export function routeSheet(route, place, number, primary) {
     difficulty: routeDifficulty(facts),
     minutes: routeMinutes(route, facts),
     metrics: [
-      metres(route.length),
+      distanceText(route.length),
       count(facts.turns, "turn"),
       count(facts.lights, "signal"),
       count(facts.stops, "stop sign"),
@@ -76,9 +92,9 @@ export function routeSheet(route, place, number, primary) {
       `Start on ${name(route.edges[0])}`,
       ...route.turns.map((turn) => {
         const action = turnInstruction({ next_turn: turn.dir, turn_street: turn.street, exit: turn.exit });
-        return `${metres(turn.at_m)} · ${action}`;
+        return `${alongText(turn.at_m)} · ${action}`;
       }),
-      `${metres(route.length)} · arrive on ${name(route.edges.at(-1))}${
+      `${alongText(route.length)} · arrive on ${name(route.edges.at(-1))}${
         place?.id === undefined ? "" : `, ${metres(offset)} from the chosen corner`
       }`,
     ],
@@ -155,7 +171,7 @@ export class ExplorerRoutePlan {
   open(to = null) {
     this.view.hidden = false;
     if (to) this.set("to", to);
-    else this.say();
+    else if (!this.request && !this.plans.length) this.say(); // (a trip left waiting says its own piece)
   }
 
   reset() {

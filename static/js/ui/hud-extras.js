@@ -1077,7 +1077,7 @@ export class HudExtras {
     actions.lastNotice = () => {
       if (!this.hud.repeatLast()) this.hud.badge("No notices yet on this drive", "", 1200);
     };
-    actions.settings = () => this.hud.toggleSettings();
+    actions.settings = () => this.hud.sheet.key();
     actions.tripStatus = () => this.speakTrip();
     actions.cruise = () => this.toggleCruise();
     actions.cruiseSlower = () => this.adjustCruise(-1);

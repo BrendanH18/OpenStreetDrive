@@ -35,6 +35,8 @@ from browser_driving_view import (
     check_drive_picker,
     check_drive_replay,
     check_drive_timing,
+    check_hud_views,
+    check_loading_page,
     check_menu_first,
 )
 from browser_photos import check_photos
@@ -417,9 +419,9 @@ DEBRIEF_REPLAY = """async () => {
   const oldButton = app.driveReport.dialog.querySelector('.incident-replay');
   app.recorder.branch(0); oldButton.click();
   const revalidated = app.driveReport.dialog.open && !app.lab.playing
-    && app.driveReport.dialog.textContent.includes('Replay unavailable');
+    && app.driveReport.dialog.textContent.includes('no longer in the replay');
   app.driveReport.showHistory(); app.driveReport.dialog.querySelector('.history-entry').click();
-  const history = app.driveReport.dialog.textContent.includes('Replay unavailable')
+  const history = app.driveReport.dialog.textContent.includes('no longer in the replay')
     && !app.driveReport.dialog.querySelector('.incident-replay');
   app.driveReport.showHistory();
   const deleteDrive = app.driveReport.dialog.querySelector('.history-delete');
@@ -428,7 +430,7 @@ DEBRIEF_REPLAY = """async () => {
   const keptNewDrive = readHistory()[0]?.title === 'Drive saved while history was open'
     && app.driveReport.dialog.querySelector('.history-entry').textContent.includes('Drive saved while history was open');
   app.recorder.reset(); app.driveReport.show(report);
-  const replaced = app.driveReport.dialog.textContent.includes('Replay unavailable')
+  const replaced = app.driveReport.dialog.textContent.includes('no longer in the replay')
     && !app.driveReport.dialog.querySelector('.incident-replay');
   return [{ name: 'Real report opens paused replay before incident', ok: replay,
     detail: JSON.stringify({ focused, eventTime, chosen }) },
@@ -1689,7 +1691,8 @@ def check_driving_ui(page, report_check=report):
           const settings = $('settings-toggle');
           app.view.render = () => {};
           app.world.paused = true;
-          check('The road canvas becomes focusable only after startup', !$('view').inert);
+          app.advance(0); // (the loading page has gone: until then nothing behind it takes the focus)
+          check('The road canvas becomes focusable only after startup', $('loading').hidden && !$('view').inert);
           const cluster = $('speed-warning').closest('.cluster');
           cluster.classList.add('speeding'); $('speed-warning').hidden = false;
           check('Compact instruments keep the overspeed warning visible', $('speed-warning').getBoundingClientRect().height > 0);
@@ -2241,11 +2244,13 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             # the remaining controls, including startup recovery.
             for label, fixture in [
                 ("Drive Lab before the street", check_menu_first),
+                ("The loading page", check_loading_page),
                 ("Drive Lab and keyboard navigation", check_drive_picker),
                 ("Drive timing and export", check_drive_timing),
                 ("device check", check_device_check),
                 ("school bus visibility", check_bus_view),
                 ("crossing replay", check_drive_replay),
+                ("the HUD's views and panels", check_hud_views),
                 ("photo export", check_photos),
             ]:
                 try:
