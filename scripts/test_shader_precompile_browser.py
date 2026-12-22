@@ -45,8 +45,8 @@ EXCUSED = (
 )
 
 # The most triangles one of the driver's mirrors may draw (render/rear-mirrors.js), by day and in the dry, and
-# with the lamps lit or in rain or snow. Low, which draws half as much of the street, has half of it.
-MIRROR_BUDGET = {"low": (200_000, 250_000), "high": (350_000, 500_000), "ultra": (350_000, 500_000)}
+# with the lamps lit or in rain or snow. Low draws about half as much of the street, but the same cars.
+MIRROR_BUDGET = {"low": (250_000, 275_000), "high": (350_000, 500_000), "ultra": (350_000, 500_000)}
 # Where they look: from the start of the drive, down a residential street and a main street of the default map.
 MIRROR_VIEWS = {
     "start": None,

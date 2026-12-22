@@ -231,13 +231,14 @@ A change of view is a glide of 0.45 s, measured from the moving car (`view-blend
 two outside views, over the roof into or out of the car. The cinematic view is cut to and from. With camera
 motion off, or while time stands still, every view is cut to. `view.arrived` is false during a glide.
 
-The **driver** view sits in the driver's seat (`driver-seat.js`). The cabin is built from the car's own body
-the first time the view is chosen: dashboard, pillars, a wheel that turns 14 times as far as the front wheels,
+The **driver** view sits in the driver's seat (`driver-seat.js`). The cabin is built from the car's own body,
+a part to a frame once the street has settled: dashboard, pillars, a wheel that turns 14 times as far as the front wheels,
 a cluster with the speed, limit, gear and indicators, and a clock. It is on a layer only the main camera
 draws. The centre and left mirrors show the road behind (`rear-mirrors.js`), each through a small camera of its own
-with a range of 140 m. They take turns: on High and Ultra one of them is drawn every second frame, which
-adds about 90 draw calls to that frame, and on Low every third frame. Traffic only a mirror can see is kept
-(`reach.js`). No other view draws them.
+that reaches 240 m, where a thicker haze hides the end. They leave out small clutter such as fallen leaves and
+puddles. They take turns: on High and Ultra one of them is drawn every second frame, which adds 50 to 100 draw calls
+and [at most half a million triangles](../render-performance.md#the-drivers-mirrors-2026-12-22) to that frame, and
+on Low every third frame. Traffic only a mirror can see is kept (`reach.js`). No other view draws them.
 
 The **hood** view is framed by the inside of the car (`static/js/ui/cockpit.js`). The eye sits on
 the car's centre line, so the frame is symmetric and has no steering wheel or instrument hood. Each

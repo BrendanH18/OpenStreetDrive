@@ -14,7 +14,8 @@ const { seatSurfaces } = await import("../static/js/render/car-body.js");
 const { cabinShape, drawInstruments, driverEye, DriverSeat, CABIN_LAYER } = await import(
   "../static/js/render/driver-seat.js"
 );
-const { MIRROR, RearMirrors, UNSEEN } = await import("../static/js/render/rear-mirrors.js");
+const { MIRROR, RearMirrors, UNSEEN_PAST } = await import("../static/js/render/rear-mirrors.js");
+const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { createCarMesh, addHeadlights } = await import("../static/js/render/cars.js");
 const { Reach } = await import("../static/js/render/reach.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
@@ -307,7 +308,9 @@ test("a mirror leaves out clutter by name, the sea away from the shore and nothi
     parent.add(object);
     return object;
   };
-  for (const name of UNSEEN) assert.equal(mirrors.omit(named(name)), true, name);
+  mirrors.camera = mirrors.centre.camera;
+  for (const [name, near] of Object.entries(UNSEEN_PAST))
+    if (!near) assert.equal(mirrors.omit(named(name)), true, name);
   const group = new THREE.Group();
   group.name = "potholes";
   assert.equal(mirrors.omit(named("", group)), true, "and whatever is in a group of that name");
@@ -319,6 +322,34 @@ test("a mirror leaves out clutter by name, the sea away from the shore and nothi
   assert.equal(mirrors.omit(sea), true);
   near = true;
   assert.equal(mirrors.omit(sea), false);
+  const railing = named("Near trim");
+  railing.geometry = new THREE.BoxGeometry(2, 1, 2);
+  const at = (metres) => {
+    railing.position.copy(mirrors.camera.position).add(new THREE.Vector3(metres + 1, 0, 0));
+    railing.updateMatrixWorld(true);
+    return mirrors.omit(railing);
+  };
+  assert.equal(at(UNSEEN_PAST["Near trim"] - 1), false, "a porch railing close behind is there");
+  assert.equal(at(UNSEEN_PAST["Near trim"] + 1), true, "and one down the block is not");
+  mirrors.view.farTable = {};
+  assert.equal(at(UNSEEN_PAST["Near trim"] / 2 + 1), true, "nor, on Low, one half as far");
+});
+
+test("Low's mirrors take the plainer shapes of still things, but keep a curb's face and every car as it is", () => {
+  const { mesh } = stand();
+  const mirrors = mirrorsOn(mesh);
+  mirrors.view.farTable = {};
+  mesh.updateMatrixWorld(true);
+  const [{ farShapes }] = mirrors.eyes();
+  const batch = (farKind, layers = new THREE.Layers()) => ({ farKind, layers, farOf: [1, -1], plainOf: [1, 1] });
+  assert.equal(farShapes(batch("trim")).join(), "1,1", "nothing goes missing for want of a far shape");
+  for (const kind of ["parked", "traffic", "lotCars"]) assert.equal(farShapes(batch(kind)), null, kind);
+  const ground = new THREE.Layers();
+  ground.set(MIRROR_SKIP_LAYER);
+  assert.equal(farShapes(batch("yardGround", ground)), null, "the ground stays too");
+  assert.equal(farShapes({ farOf: [2], layers: new THREE.Layers() }).join(), "2", "a tree has only the one table");
+  mirrors.view.farTable = null;
+  assert.equal(mirrors.eyes()[0].farShapes, null, "the other presets draw everything as it is");
 });
 
 test("a mirror reaches as far as its haze hides the end, and no farther than the fog lets it", () => {

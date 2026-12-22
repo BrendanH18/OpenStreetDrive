@@ -62,7 +62,8 @@ Render cost is measured with `scripts/render_compare.sh` and
 `scripts/render_profile.py` ([rendering performance](../render-performance.md#measuring)); run both
 on Boat. `scripts/test_shader_precompile_browser.py`, which CI runs, fails when the first two frames
 of a drive link a shader program the startup precompile left out
-([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)). `--cases high:rain`
+([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)), when the driver's seat wasn't
+made ready ahead of time, or when a mirror goes over [its triangle budget](../render-performance.md#the-drivers-mirrors-2026-12-22). `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
 `scripts/startup_times.py` times a whole opening, from the click, on two or more commits in turns

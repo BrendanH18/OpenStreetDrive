@@ -5,7 +5,7 @@
 // A mirror is a few hundred pixels across, so a pass has a triangle budget (scripts/test_shader_precompile_browser.py):
 //   - it draws nothing past MIRROR.reach metres, each instance of a batch by itself, and thickens the haze enough
 //     that a house end comes and goes at that range as part of it;
-//   - it leaves out what a mirror has no pixels for (UNSEEN), and anything a few pixels across.
+//   - it leaves out what a mirror has no pixels for (UNSEEN_PAST), and anything a few pixels across.
 // Every road user behind, their lamps, the lane lines, curbs, house fronts and trees stay.
 //
 // Where the scene is drawn into a target of its own (High and Ultra: post.js) so is the mirror. On Low it
@@ -27,19 +27,24 @@ export const MIRROR = Object.freeze({
 });
 
 // Clutter the size of a hand or lying flat, most of it drawn as one mesh for the whole map: the groups and meshes
-// that go by these names.
-export const UNSEEN = Object.freeze([
-  "Under the trees", // mulch rings and fallen leaves
-  "Near trim", // the fine woodwork of the house fronts
-  "Garden walks",
-  "potholes",
-  "Chimney smoke",
-]);
+// that go by these names, and how near a mirror still has pixels for one, in metres to its edge (half that on Low).
+export const UNSEEN_PAST = Object.freeze({
+  "Under the trees": 0, // mulch rings and fallen leaves
+  "Garden walks": 0,
+  potholes: 0,
+  puddles: 0,
+  "Chimney smoke": 0,
+  "Near trim": 45, // the railings and other fine woodwork of the house fronts, a square of the map in each mesh
+});
 
 // Low has a cheaper shape for the far end of a street (far-detail.js). Its mirrors draw the houses, trees and
-// street furniture that way at any distance, but not the vehicles, nor the curbs and the rest of the ground.
+// street furniture that way at any distance, but not the vehicles, nor the ground. What has no shape at all for the
+// far end (a curb's face, a hedge) keeps its own.
 const VEHICLES = ["parked", "traffic", "lotCars"];
-const plainer = (batch) => !VEHICLES.includes(batch.farKind) && batch.layers.mask !== 1 << MIRROR_SKIP_LAYER;
+function plainer(batch) {
+  const asEver = VEHICLES.includes(batch.farKind) || batch.layers.mask === 1 << MIRROR_SKIP_LAYER;
+  return asEver ? null : (batch.plainOf ?? batch.farOf ?? null);
+}
 
 const DARK = new THREE.Color(0x0b0e13);
 
@@ -82,7 +87,9 @@ export class RearMirrors {
     }
     this.reach = MIRROR.reach;
     this.haze = MIRROR.haze;
-    this.unseen = new WeakMap(); // object -> whether a mirror leaves it out
+    this.unseen = new WeakMap(); // object -> how near a mirror shows it, in metres
+    this.box = new THREE.Box3();
+    this.camera = null; // whose turn it is
     this.position = new THREE.Vector3();
     this.target = new THREE.Vector3();
     this.forward = new THREE.Vector3();
@@ -91,7 +98,7 @@ export class RearMirrors {
     this.culled = [];
     this.masks = [];
     // (the sea is one mesh too, and stays only by the shore: surroundings.js)
-    this.omit = (object) => this.leavesOut(object) || object.userData.within?.(this.position, this.reach) === false;
+    this.omit = (object) => !this.shows(object) || object.userData.within?.(this.camera.position, this.reach) === false;
   }
 
   get materials() {
@@ -141,14 +148,22 @@ export class RearMirrors {
     return camera;
   }
 
-  // Whether a mirror leaves `object` out, by its own name or that of a group it is in.
-  leavesOut(object) {
-    let out = this.unseen.get(object);
-    if (out === undefined) {
-      out = UNSEEN.includes(object.name) || (object.parent ? this.leavesOut(object.parent) : false);
-      this.unseen.set(object, out);
+  // Whether the mirror being drawn has pixels for `object`, by its own name or that of a group it is in.
+  shows(object) {
+    const near = this.nearOf(object);
+    if (!object.geometry || near === 0 || near === Infinity) return near > 0;
+    if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+    this.box.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld);
+    return this.box.distanceToPoint(this.camera.position) < (this.view.farTable ? near / 2 : near);
+  }
+
+  nearOf(object) {
+    let near = this.unseen.get(object);
+    if (near === undefined) {
+      near = UNSEEN_PAST[object.name] ?? (object.parent ? this.nearOf(object.parent) : Infinity);
+      this.unseen.set(object, near);
     }
-    return out;
+    return near;
   }
 
   // The mirrors whose turn it is this frame: one at most, unless a glass in view has nothing to show yet.
@@ -197,7 +212,7 @@ export class RearMirrors {
   draw(mirror) {
     const { renderer, scene, post } = this.view;
     const { width, height } = MIRROR[mirror.name];
-    const camera = this.aim(mirror);
+    const camera = (this.camera = this.aim(mirror));
     const material = mirror.material;
     cullForPass(
       scene,

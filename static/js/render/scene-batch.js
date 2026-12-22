@@ -352,9 +352,10 @@ export class SceneBatch extends THREE.BatchedMesh {
     this.giveBack();
   }
 
-  // The cheapest shapes, when `camera` draws them: `farShapes` is true, or says so of each batch.
+  // The cheapest shapes, when `camera` draws them: `farShapes` is true, or gives the shapes for a batch.
   farFor({ farShapes }) {
-    return (typeof farShapes === "function" ? farShapes(this) : farShapes) ? this.farOf : null;
+    if (typeof farShapes === "function") return farShapes(this);
+    return farShapes ? this.farOf : null;
   }
 
   // Whether a camera sees any of it: known already when the frame has listed it for that camera.

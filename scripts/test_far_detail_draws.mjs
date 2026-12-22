@@ -49,6 +49,7 @@ const holds = (batch, far, own, what, slack = 1e-4) => {
   chunks.setFarDetail(low);
   for (const { parts } of chunks.objects)
     for (const { batch, ids, farId } of parts) {
+      assert.equal(batch.plainOf[ids[0]], farId < 0 ? ids[0] : farId, "a mirror draws it, or the shape it has");
       if (farId < 0) continue;
       const own = new Set(trianglesOf(cornersOf(batch, ids[0])).map(String)),
         far = trianglesOf(cornersOf(batch, farId)).map(String);
@@ -61,6 +62,24 @@ const holds = (batch, far, own, what, slack = 1e-4) => {
       if (batch._geometryInfo[farId].vertexStart > 0) later++;
     }
   assert.ok(later > 0, "chunks past the first in a batch count from their own vertices");
+}
+
+// (a mirror's plainer shapes, `plainOf`, leave out no chunk for want of a far one)
+{
+  const group = new THREE.Group();
+  const stone = new THREE.MeshBasicMaterial();
+  for (let i = 0; i < 2; i++) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(4, 0.15, 0.1).translate(i * 90, 0, 0), stone);
+    curb.geometry.clearGroups();
+    curb.geometry.userData.near = true;
+    curb.matrixAutoUpdate = false;
+    group.add(curb);
+  }
+  const [lod] = lodsOf(batchStaticMeshes(group));
+  lod.setFarDetail(low);
+  const [{ batch }] = lod.objects[0].parts;
+  assert.equal([...batch.farOf].join(), "-1,-1", "two curbs have nothing for the far end");
+  assert.equal([...batch.plainOf].join(), "0,1", "and a mirror draws them as they are");
 }
 
 // 2. The far sun shadow draws every caster's cheapest shape wherever it stands, and only on a camera marked so.
