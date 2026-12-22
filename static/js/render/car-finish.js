@@ -351,7 +351,7 @@ export const LAMP_SIGNATURE = `
   float lampLevel = totalEmissiveRadiance.r;
   float lampBrake = smoothstep( 0.36, 0.75, lampLevel );
   totalEmissiveRadiance *= mix( mix( 2.3, 1.0, lampBrake ), lampBrake, step( 0.5, vCarUv.y ) );
-  totalEmissiveRadiance += lampBrake * ( totalEmissiveRadiance + vec3( 0.0, 0.12, 0.06 ) );`;
+  totalEmissiveRadiance += lampBrake * ( totalEmissiveRadiance + vec3( 0.0, 0.42, 0.24 ) );`;
 export const LAMP_VARYING = CAR_VERTEX;
 export function rearLamp() {
   const material = patch(

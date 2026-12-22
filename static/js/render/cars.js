@@ -437,7 +437,7 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   for (const sprite of u.brake) {
     sprite.material.opacity = u.headlights
       ? brake * 0.26 + lightsOn * 0.08
-      : brake * (0.8 - 0.25 * lightsOn) + lightsOn * 0.25;
+      : brake * (1 - 0.4 * lightsOn) + lightsOn * 0.25;
     sprite.visible = sprite.material.opacity > 0.02;
   }
 }
