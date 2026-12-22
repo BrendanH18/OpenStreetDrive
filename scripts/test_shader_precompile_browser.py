@@ -4,8 +4,8 @@ Each case loads `/?drive=manual&stats=1` in a fresh page with the frame loop hel
 programs Three holds once startup has finished, draws the first two frames by hand and lists every
 program they linked: the pass it belongs to, the material and object that asked for it, and how its
 parameters differ from the programs that material already had. With no options it runs CHECKS and
-fails on any program EXCUSED does not explain. `--check-group dry` or `wet` runs part of that gate.
-`--cases` lists the misses for other cases instead,
+fails on any program EXCUSED does not explain, a WebGL error or a WebGL console message.
+`--check-group dry` or `wet` runs part of that gate. `--cases` lists the misses for other cases instead,
 `--changes` also what a camera, weather, time and quality change links in the frame after it, and
 `--timing N` measures startup N times per case with the frame loop free.
 """
@@ -20,12 +20,15 @@ TIMEOUT_MS = 300_000
 
 # The cases CI checks: the canvas, the HDR target with its reflection and the Ultra prepass, the
 # driven car's headlamps (which add two spot lights, one with a shadow, to every lit program), snow
-# with its flakes and black ice, night, and the traffic drawn without WEBGL_multi_draw.
+# with its flakes and black ice, fog, night, and the traffic drawn without WEBGL_multi_draw. Every
+# quality and every weather is drawn at least once.
 CHECKS = (
     ("low", "rain", None, True),
     ("high", "rain", None, True),
     ("ultra", "dry", None, True),
     ("high", "snow", None, True),
+    ("low", "fog", None, True),
+    ("ultra", "snow", None, True),
     ("high", "dry", "night", False),
 )
 
@@ -255,10 +258,16 @@ def change_steps(quality, weather):
     ]
 
 
+# What Chromium and Three.js write to the console about WebGL: errors, lost contexts and GPU stalls.
+def is_webgl_message(text):
+    return "WebGL" in text or "GL_" in text or "GL ERROR" in text
+
+
 def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, manual=True):
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    errors = []
+    errors, messages = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda msg: messages.append(msg.text) if is_webgl_message(msg.text) else None)
     page.add_init_script("window.requestAnimationFrame = () => 0;" if manual else FIRST_FRAME_COMPLETE)
     if not multi_draw:
         hide_multi_draw(page)
@@ -266,12 +275,12 @@ def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=No
     if time_of_day:
         query += f"&time={time_of_day}"
     page.goto(f"{url.rstrip('/')}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
-    return page, errors
+    return page, errors, messages
 
 
 def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, changes=False):
     started = time.monotonic()
-    page, errors = open_case(browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day)
+    page, errors, messages = open_case(browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day)
     try:
         page.evaluate(HOOK_PRECOMPILE)
         page.wait_for_function("!!window.__jev?.advance", polling=250, timeout=TIMEOUT_MS)
@@ -297,6 +306,7 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
                 record["changes"].append({"change": label, **page.evaluate(NEXT_DRAW, [script, 0.02])})
         record["programs_at_end"] = page.evaluate("window.__jev.view.renderer.info.programs.length")
         record["page_errors"] = errors[:10]
+        record["webgl_messages"] = messages[:10]
         return record
     finally:
         page.close()
@@ -325,7 +335,7 @@ FIRST_FRAME_COMPLETE = """{
 
 # Startup timing only: the frame loop runs as it does for a visitor.
 def run_timing(browser, url, quality, weather, *, multi_draw=True, time_of_day=None):
-    page, errors = open_case(
+    page, errors, _ = open_case(
         browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day, manual=False
     )
     try:
@@ -437,12 +447,13 @@ def report(record):
             f"on the change, {len(step['linked'])} linked in the next frame"
         )
         print_groups(step["linked"], indent="      ")
-    if record["page_errors"]:
-        print("  page errors:", record["page_errors"])
+    for name in ("page_errors", "webgl_messages"):
+        if record[name]:
+            print(f"  {name.replace('_', ' ')}:", record[name])
 
 
 # What a checked case got wrong: a program the first two frames linked that EXCUSED does not explain,
-# a precompile that failed or never ran, a page error or a GL error.
+# a precompile that failed or never ran, a page error, a GL error or a WebGL message in the console.
 def failures(record):
     out = []
     for setting, wanted in record["requested"].items():
@@ -460,6 +471,8 @@ def failures(record):
             ]
     if record["page_errors"]:
         out.append(f"page errors: {record['page_errors']}")
+    if record["webgl_messages"]:
+        out.append(f"WebGL messages: {record['webgl_messages']}")
     if record["gl_error"]:
         out.append(f"GL error {record['gl_error']} after the first frame")
     if record["second_gl_error"]:

@@ -86,12 +86,15 @@ Render cost is measured with `scripts/render_compare.sh` and
 `scripts/render_profile.py` ([rendering performance](../render-performance.md#measuring)); run both
 on Boat. `scripts/test_shader_precompile_browser.py`, which CI runs, fails when the first two frames
 of a drive link a shader program the startup precompile left out
-([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)). `--cases high:rain`
+([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)) or cause a WebGL
+error or console message. `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
-On every pull request CI runs the default browser suites and three `ui-matrix` cases
-(`low:fog`, `high:rain`, `ultra:snow`). The shader checks split across `--check-group dry` and
-`--check-group wet`. Both check the first two frames for new shader programs and WebGL errors.
+On every pull request CI runs the default browser suites and the shader check, split across
+`--check-group dry` and `--check-group wet`. Between them its seven cases draw every quality and every
+weather. The live HUD and control assertions give the same answers in any weather, so CI runs them once
+and leaves `ui-matrix` to Boat. Those checks run with 3D drawing stopped. The live garage check draws one
+real frame of the newly chosen car.
 Use [Boat checks](#boat-checks) for targeted checks and the full matrices.
 
 ### Node checks without memory blow-ups

@@ -829,7 +829,7 @@ after Biome's formatting:* `sim/npc.js` 3,953 lines with a 959-line `NpcFleet.st
   *22 December:* the browser job that last held up merges took 12–18 minutes. The
   [CI workflow](docs/reference/ci.md#required-checks) now splits its independent checks and runs
   three Node checks per runner. It also checks the ten-minute device loop, real benchmark workers
-  and their fallback, and the driving controls in fog, rain and snow.
+  and their fallback, and the first frames in fog and in snow on Ultra.
 - [x] **3.8 Keep the duplicated rules in step.** (S) The sharp-turn rule and the lane-join geometry
   each exist in Python and in JavaScript. Add a check that runs both on the same cases.
   *Done 14 November:* `tests/test_parity.py` compares both sides on

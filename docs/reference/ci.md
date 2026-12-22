@@ -20,7 +20,7 @@ benchmark's fog, rain and snow legs run only on the schedule and on manual runs)
 | [CodeQL](../../.github/workflows/codeql.yml) | push to main; pull request; Monday at 08:29 UTC; manual run | `analyze` | 3 | 30 min | — |
 | [Browser demo](../../.github/workflows/demo.yml) | push to main; pull request; manual run | Python checks and Jev fixtures | 1 | 30 min | — |
 |  |  | `node` | 3 | 30 min | — |
-|  |  | `browser` | 17 | 30 min | — |
+|  |  | `browser` | 13 | 30 min | — |
 |  |  | Build the browser demo | 1 | 10 min | — |
 |  |  | Demo checks passed (required) | 1 | 5 min | python, node, browser, build |
 |  |  | Deploy the demo to GitHub Pages | 1 | 20 min | demo-passed |
@@ -72,6 +72,17 @@ timing checks each get their runner to themselves and print their measurements i
 `scripts/test_ci_shard.mjs` compares the Node runner's selection with the shard plan and checks
 the browser matrix for omitted or repeated groups. A failed case fails its gate, and the other
 matrix jobs keep running so one run shows all the failures.
+
+Two things lengthen the wait without any check getting slower:
+
+- **Uneven Node shards.** Checks that share a runner slow each other down by different amounts, so
+  the times in `scripts/ci_test_times.json` come from CI's own reports. When one shard finishes well
+  after the others, or a job summary lists checks over twice their time, download the
+  `node-checks-*` artifacts of a passing run and pass the three files to
+  `node scripts/ci_shard.mjs --shards 3 --from-run A,B,C --timings`.
+- **Too many jobs.** With 32 to 34 jobs in a run, some waited up to two minutes for a runner. The
+  26 jobs of earlier runs all started at once. A browser leg can list several short scripts, one to
+  a line, to share a runner.
 
 The benchmark gate includes the full ten-minute simulated device drive around Kitsilano. The
 Node suite also checks a short route that forces an early switch to the next lap. Reproduce

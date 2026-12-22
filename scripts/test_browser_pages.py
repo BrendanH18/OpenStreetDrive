@@ -40,6 +40,7 @@ from browser_driving_view import (
 from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 from browser_viewer_check import check_viewer_check
+from test_shader_precompile_browser import is_webgl_message
 
 # Software WebGL (SwiftShader) is slow; the first simulator frame can take a while on CI runners.
 TIMEOUT_MS = 240_000
@@ -156,6 +157,16 @@ LIVE_GARAGE = """() => {
   $('[data-vehicle="sedan"]').click();
   const refused = app.vehicle.id === 'suv' && $('#badge').textContent.includes('Stop the car');
   app.world.ego.v = 0;
+  // The checks around this one stub view.render. Draw the new car once, through the real renderer,
+  // so a swap that leaves something the GPU cannot draw fails here.
+  const { view } = app, gl = view.renderer.getContext();
+  let drawnParts = 0;
+  app.egoMesh.traverse(part => {
+    const after = part.onAfterRender;
+    part.onAfterRender = function (...args) { drawnParts++; return after.apply(this, args); };
+  });
+  Object.getPrototypeOf(view).render.call(view, 0);
+  const glError = gl.getError(), drawn = drawnParts > 0 && !glError && !gl.isContextLost();
   $('[data-vehicle="sedan"]').click();
   $('[data-paint="1f5fd6"]').click();
   const restored = app.vehicle.id === 'sedan' && app.world.ego.spec.length === spec.length;
@@ -214,6 +225,8 @@ LIVE_GARAGE = """() => {
     { name: 'The page title names the drive', ok: document.title.startsWith($('#current-city').textContent + ' · OpenStreetDrive') },
     { name: 'A paint choice repaints the car in the live scene and the URL', ok: painted },
     { name: 'A vehicle choice swaps the body and its physics spec without a reload', ok: swapped },
+    { name: 'The swapped car draws in the live scene without a WebGL error', ok: drawn,
+      detail: JSON.stringify({ drawnParts, glError, lost: gl.isContextLost() }) },
     { name: 'The vehicle does not swap while the car is moving', ok: refused },
     { name: 'The original car comes back the same way', ok: restored },
     { name: 'T opens the insights drawer on the pilot tab', ok: drawer && $('#insights-body').hidden },
@@ -1476,10 +1489,6 @@ RENDER_MATRIX_JS = """async () => {
 }"""
 
 
-def is_webgl_message(text):
-    return "WebGL" in text or "GL_" in text or "GL ERROR" in text
-
-
 def allow_one_driving_frame(page):
     # Keep input and HUD animation running after the first real draw so SwiftShader cannot
     # queue more frames while Playwright exercises the controls.
@@ -1933,6 +1942,7 @@ def check_live_hud(page, report_check=report):
     ok &= report_check("HUD layout", page.evaluate(PILOT_ROW_FITS))
     ok &= report_check("HUD road share", page.evaluate(HUD_ROAD_SHARE))
     ok &= report_check("live garage", page.evaluate(LIVE_GARAGE))
+    wait_for_ui_frame(page)  # (the garage check drew one frame)
     check_snapshot_form(page)
     page.evaluate("() => document.querySelector('#panel-close')?.click()")
     ok &= report_check("second-thousand HUD", page.evaluate(K2_HUD_LIVE))

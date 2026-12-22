@@ -15,7 +15,8 @@ class ShaderChecks(unittest.TestCase):
         self.assertCountEqual(dry + wet, CHECKS)
         self.assertEqual(len(set(dry + wet)), len(CHECKS))
         self.assertIn(("high", "dry", "night", False), dry)
-        self.assertEqual({case[1] for case in wet}, {"rain", "snow"})
+        self.assertEqual({case[1] for case in wet}, {"rain", "fog", "snow"})
+        self.assertEqual({case[0] for case in CHECKS}, {"low", "high", "ultra"})
 
     def test_gate_rejects_wrong_settings_incomplete_startup_and_frame_errors(self):
         settings = {"quality": "high", "weather": "dry", "multi_draw": False}
@@ -24,6 +25,7 @@ class ShaderChecks(unittest.TestCase):
             **settings,
             "precompile": [{"ok": True}],
             "page_errors": [],
+            "webgl_messages": [],
             "gl_error": 0,
             "second_gl_error": 0,
             "lost": False,
@@ -41,6 +43,7 @@ class ShaderChecks(unittest.TestCase):
             ("second_gl_error", 1282, "second frame"),
             ("lost", True, "context lost"),
             ("page_errors", ["startup failed"], "startup failed"),
+            ("webgl_messages", ["GPU stall due to ReadPixels"], "GPU stall"),
         ]:
             with self.subTest(field=field, value=value):
                 self.assertIn(reason, "\n".join(failures({**clean, field: value})))

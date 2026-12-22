@@ -103,23 +103,19 @@ jobs:
             script: scripts/test_browser_pages.py --group finishes
           - title: debrief replay and simulation error recovery
             script: scripts/test_browser_pages.py --group recovery
-          - title: HUD and controls on Low in fog
-            script: scripts/test_browser_pages.py --group ui-matrix --case low:fog
-          - title: HUD and controls on High in rain
-            script: scripts/test_browser_pages.py --group ui-matrix --case high:rain
-          - title: HUD and controls on Ultra in snow
-            script: scripts/test_browser_pages.py --group ui-matrix --case ultra:snow
-          - title: arena evaluation, history and comparisons
-            script: scripts/test_arena_browser.py
           - title: drive lab, arena and leaderboard additions
             script: scripts/test_500_lab_arena_browser.py
           - title: input and accessibility additions
             script: scripts/test_500_input-a11y_browser.py
-          - title: benchmark workers, recovery and saved results
-            script: scripts/test_k2_bench_results_browser.py
+          # Two short scripts, one to a line, share a runner: over 30 jobs in a run left some queued
+          # for up to two minutes.
+          - title: benchmark workers and results, arena evaluation and history
+            script: |-
+              scripts/test_k2_bench_results_browser.py
+              scripts/test_arena_browser.py
           - title: shader precompile in dry weather
             script: scripts/test_shader_precompile_browser.py --check-group dry
-          - title: shader precompile in rain and snow
+          - title: shader precompile in rain, fog and snow
             script: scripts/test_shader_precompile_browser.py --check-group wet
           # (builds and serves the static demo itself: Phase 8's exit, with no key and no server API)
           - title: public demo, a challenge beside the models and the replay gallery
@@ -148,8 +144,11 @@ jobs:
         env:
           BROWSER_SCRIPT: ${{ matrix.script }}
         run: |
-          read -r -a arguments <<< "$BROWSER_SCRIPT"
-          uv run --locked --with "$PLAYWRIGHT" python "${arguments[@]}"
+          result=0
+          while read -r -a arguments; do
+            uv run --locked --with "$PLAYWRIGHT" python "${arguments[@]}" < /dev/null || result=1
+          done <<< "$BROWSER_SCRIPT"
+          exit "$result"
       - name: Server log
         if: failure() && hashFiles('server.log') != ''
         run: tail -n 200 server.log

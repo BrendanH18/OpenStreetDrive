@@ -101,8 +101,8 @@ const bad = spawnSync(
 );
 assert.notEqual(bad.status, 0, "a shard out of range is an error");
 
-// No browser check can disappear or run twice when a slow group gets split. Include the
-// opt-in conditions separately: --cases on the shader script only reports, it does not gate.
+// No browser check can disappear or run twice when a slow group gets split or short ones share a
+// job (one script to a line). --cases on the shader script only reports, so CI must not use it.
 const pages = readFileSync(`${root}scripts/test_browser_pages.py`, "utf8");
 const defaults = pages.match(/^GROUPS\s*=\s*\[([^\]]+)\]/m)[1];
 const groups = [...defaults.matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
@@ -111,15 +111,12 @@ assert.equal(new Set(legs.map((leg) => leg.title)).size, legs.length, "browser j
 const standalone = readdirSync(`${root}scripts`).filter(
   (name) => /^test_.*_browser\.py$/.test(name) && name !== "test_shader_precompile_browser.py",
 );
-const scripts = legs.map((leg) => leg.script);
+const scripts = legs.flatMap((leg) => leg.script.split("\n"));
 assert.deepEqual(
   scripts.sort(),
   [
     ...groups.map((group) => `scripts/test_browser_pages.py --group ${group}`),
     "scripts/test_browser_pages.py --group demo",
-    ...["low:fog", "high:rain", "ultra:snow"].map(
-      (which) => `scripts/test_browser_pages.py --group ui-matrix --case ${which}`,
-    ),
     "scripts/test_shader_precompile_browser.py --check-group dry",
     "scripts/test_shader_precompile_browser.py --check-group wet",
     ...standalone.map((name) => `scripts/${name}`),
