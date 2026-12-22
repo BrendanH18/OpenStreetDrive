@@ -286,19 +286,20 @@ export default {
   trafficLane: {
     at: "laneMoves",
     run(world, n, front, busy, dt, { offset, moves }) {
+      const asks = world.puddles?.enabled && n.kind !== "bike" && !n.transit?.tram;
+      if (!asks && !n.pdShift) return null;
       const pdBusy = busy || moves.some((m) => m.easing) || Math.abs(offset) > 0.05;
-      const pd =
-        world.puddles?.enabled && n.kind !== "bike" && !n.transit?.tram
-          ? npcPuddle(
-              world,
-              n,
-              front,
-              offset,
-              pdBusy,
-              moves.reduce((h, m) => h + m.aim - m.now, offset),
-            )
-          : null;
-      if (!(pd || n.pdShift)) return { result: pd, shift: undefined };
+      const pd = asks
+        ? npcPuddle(
+            world,
+            n,
+            front,
+            offset,
+            pdBusy,
+            moves.reduce((h, m) => h + m.aim - m.now, offset),
+          )
+        : null;
+      if (!(pd || n.pdShift)) return null;
       const to = pd && !pdBusy ? pd.shift : 0;
       n.pdShift = (n.pdShift || 0) + Math.max(-NPC_SHIFT_MPS * dt, Math.min(NPC_SHIFT_MPS * dt, to - (n.pdShift || 0)));
       return { result: pd, shift: n.pdShift };

@@ -198,7 +198,7 @@ function endTailgate(world, n) {
     limit = world.map.edges.get(n.path?.currentEdge()?.id)?.limit ?? 11.2;
   n.driver = tg.driver;
   n.v0 = Math.max(tg.v0 || 0, limit * TAIL_AFTER);
-  delete n.tailgate;
+  n.tailgate = undefined;
   state.active = null;
   state.next = world.t + TAIL_COOLDOWN_S;
   state.hist = [];

@@ -1,6 +1,7 @@
 // The simulation world: map, ego car, traffic, signals, time, and honest counters.
 
-import { Vehicle, CAR } from "./vehicle.js";
+import { CAR } from "./vehicle.js";
+import { DrivenVehicle } from "./traffic-vehicle.js";
 import { headingAt, projectPoint } from "../map/mapdata.js";
 import { surfaceDistance } from "../map/junctions.js";
 import { approachPhase, movementSignal, phaseOf, STOP_ZONE_M, StopMemory } from "./signals.js";
@@ -30,6 +31,7 @@ import {
   specialSignalPhase,
   featureNeedsDay,
   featureNeedsUtcOffset,
+  anyHook,
   featureObstacle,
   firstHookResult,
   phaseBansRedTurns,
@@ -156,6 +158,12 @@ function collisionFault(ego, n, egoCenterAhead, relHeading) {
 }
 
 export class World {
+  // (noted as it drives, each with a place from the start: sim/features/index.js WORLD_FIELDS)
+  _road;
+  stuckFor;
+  crosswalkYields;
+  challenge;
+
   // And the option of each registered feature (sim/features/index.js), with any option it reads beside
   // its own (hidden hazards' `stepOuts`, say).
   constructor(
@@ -178,9 +186,10 @@ export class World {
     this.weather = setWeather(weather).name;
     // (nobody parks where a registered feature keeps the kerb clear: the bus zones while buses run, say)
     this.parked = new ParkedCars(map, { seed, density: parked, zones: firstHookResult(PARKING_ZONES, this, map) });
+    this.t = this.egoPeekAt = 0.5; // (decimals first, as in sim/vehicle.js)
     this.t = 0;
     this.tick = 0;
-    this.ego = new Vehicle(0, 0, 0, 0, vehicleSpec);
+    this.ego = new DrivenVehicle(0, 0, 0, 0, vehicleSpec);
     this.npcs = [];
     this.route = null;
     this.destination = null;
@@ -238,22 +247,30 @@ export class World {
 
   // Dynamic/roadside objects near (x, y). Buildings use a separate footprint index so traffic
   // controllers do not mistake a large building's center for a vehicle in their lane.
-  obstaclesNear(x, y, r) {
+  // (`parked: false`: without the parked cars, for a caller that has looked at them already)
+  obstaclesNear(x, y, r, parked = true) {
+    const obstacles = [];
     // (a vehicle by its reference point, its rear axle: a long one's front is up to its length away)
-    const out = this.npcs.filter((n) => {
+    for (const n of this.npcs) {
       const m = r + Math.max(5, n.spec?.length || 0);
-      return Math.abs(n.x - x) < m && Math.abs(n.y - y) < m;
-    });
-    let obstacles = out.concat(this.parked.near(x, y, r), this.parked.doorsNear(x, y, r), this.crowd.near(x, y, r));
+      if (Math.abs(n.x - x) < m && Math.abs(n.y - y) < m) obstacles.push(n);
+    }
+    if (parked) for (const car of this.parked.near(x, y, r)) obstacles.push(car);
+    if (this.parked.activeDoors.length) for (const door of this.parked.doorsNear(x, y, r)) obstacles.push(door);
+    for (const ped of this.crowd.near(x, y, r)) obstacles.push(ped);
     for (const near of OBSTACLES_NEAR) {
       const more = near(this, x, y, r);
-      if (more) obstacles = obstacles.concat(more);
+      if (more) for (const o of more) obstacles.push(o);
     }
     return obstacles;
   }
 
   visibleObstaclesNear(x, y, r, observer = this.ego) {
-    return this.obstaclesNear(x, y, r).filter((o) => this.sees(observer, o));
+    const near = this.obstaclesNear(x, y, r);
+    let seen = 0;
+    for (let i = 0; i < near.length; i++) if (this.sees(observer, near[i])) near[seen++] = near[i];
+    near.length = seen;
+    return near;
   }
 
   // Line of sight: buildings, weather and darkness hide anything, and a vehicle in traffic hides a
@@ -267,23 +284,23 @@ export class World {
 
   // (`reach`: looking further along a street by clear daylight, see sim/visibility.js PASS_SIGHT_M)
   sees(observer, o, reach = 0) {
-    const enhanced = VISION_RANGE.some((extend) => extend(this, observer));
+    const enhanced = anyHook(VISION_RANGE, this, observer);
     if (!(enhanced ? this.visibility.sees(observer, o, reach, true) : this.visibility.sees(observer, o, reach)))
       return false;
     // (what a registered feature hides from the car: a high snowbank at a corner, say, hides people,
     // cyclists and cars behind it)
-    for (const hides of HIDES) if (hides(this, observer, o)) return false;
+    if (anyHook(HIDES, this, observer, o)) return false;
     const visible = featureObstacle(o)?.visible;
     if (visible) return visible(this, observer, o);
     if (o.kind === "pedestrian") {
       let standing = [];
-      for (const near of STANDING_HIDES) {
-        const more = near(this, observer, o);
+      for (let i = 0; i < STANDING_HIDES.length; i++) {
+        const more = STANDING_HIDES[i](this, observer, o);
         if (more) standing = standing.length ? standing.concat(more) : more;
       }
       return !hiddenByTraffic(observer, o, this.npcs, standing);
     }
-    return !VEHICLE_HIDES.some((hides) => hides(this, observer, o, reach));
+    return !anyHook(VEHICLE_HIDES, this, observer, o, reach);
   }
 
   // Middle of a long residential edge near the map center, facing along it.
