@@ -108,6 +108,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .library-tabs button span { margin-left: 6px; color: var(--faint); font-size: var(--type-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .library-tabs button:hover { color: var(--text); }
 .library-tabs [aria-selected="true"] { color: var(--text); background: var(--fill-selected); }
+.library-tabs [aria-selected="true"] span, .library-skills [aria-pressed="true"] .skill-count { color: var(--text-soft); }
 .challenge-driver { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--type-body); }
 .challenge-driver select { max-width: 200px; }
 .lab-dialog select { min-height: 40px; padding: 6px 28px 6px 12px; font-size: var(--type-body); }

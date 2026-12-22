@@ -93,6 +93,7 @@
 .segmented .menu-toggle { padding-inline: 5px; }
 .segmented .menu-toggle[aria-expanded="true"] { color: var(--accent); }
 .hud[data-driver="autopilot"] .pilot-row [aria-checked="true"] { color: var(--accent); background: var(--accent-soft); }
+:root[data-hud-theme="light"] .hud[data-driver="autopilot"] .pilot-row [aria-checked="true"] { color: var(--accent-hover); }
 
 /* Tools: a row of icons, named by their tooltips. The rarely used ones fold away behind More. */
 .toolbar { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
