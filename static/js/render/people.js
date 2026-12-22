@@ -32,7 +32,8 @@ const CHASE_LENS = 1 / Math.tan((58 / 2) * (Math.PI / 180));
 const RUN_MPS = 2.2; // a runner leans in, bends their elbows and lifts their heels higher
 const KEEP_CLOTHES_M = 45; // nobody changes clothes within sight when the weather turns
 
-const seasonOf = (weather) => (weather === true || weather === "rain" ? "rain" : weather === "snow" ? "snow" : "dry");
+const seasonOf = (weather) =>
+  weather === true ? "rain" : weather === "rain" || weather === "fog" || weather === "snow" ? weather : "dry";
 
 // Dress someone for a season. Only the geometry changes; the skeleton stays.
 function dress(mesh, season, seated = false) {

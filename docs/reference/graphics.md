@@ -366,7 +366,7 @@ steer and forward motion take precedence. This leaves the recording unchanged.
 A person is built from their look, a seeded id. `personTraits` ([`person-look.js`](../../static/js/render/person-look.js))
 gives the body: height, build, age, skin, hair, a beard, glasses, a headscarf or turban, how long their steps are
 and how they stand and wait. `outfitFor` dresses it for the weather: raincoats, hoods and rubber boots in rain;
-parkas, toques, scarves, gloves and boots in snow. `personGeometry`
+a jacket or a coat in fog; parkas, toques, scarves, gloves and boots in snow. `personGeometry`
 ([`person-shape.js`](../../static/js/render/person-shape.js)) makes both into one skinned mesh over 15 bones, so
 a person is one draw and one shadow draw. When the weather changes, people dress for it on a seek or past 45 m, so
 nobody changes clothes in view.
@@ -391,11 +391,14 @@ and hold their straps; older people take shorter steps. On a tight turn or as a 
 slide slightly. Two small contact shadows fade as the feet lift.
 
 **At night** the driven car's dipped beams light people and riders out to about 60 m (`personBeam` in the material), since a
-real beam is brightest just under its cut-off: legs and coat well, the face only dimly. `setPersonBeam` makes it stronger in
+real beam is brightest just under its cut-off: legs and coat well, the face only dimly. `setPersonWeather` makes it stronger in
 rain, fog and snow. The simulation counts on a driver seeing a person 45 m ahead on dipped beams, 40 m in snow and 28 m in
-fog. `scripts/people_shots.py --measure` stands people at those distances where no lamp reaches and prints how far their
-pixels are from the street behind them, in lightness and in lightness and colour together. Run it, and again with `--root` on
-an older checkout, after changing people, clothes, headlights or fog.
+fog. `scripts/people_shots.py --measure` stands people at those distances (or at `--sight`) where no lamp reaches and prints how
+far their pixels are from the street behind them, in lightness and in lightness and colour together. Run it, and again with
+`--root` on an older checkout, after changing people, clothes, headlights or fog.
+
+**By day in rain and fog** a person shows as a dark figure against a paler street, so damp cloth is darker (`personDamp`),
+more so far down the road than close by. Hi-vis vests, yellow raincoats and other vivid clothes keep their colour.
 
 Every bicycle shares one copy of each part ([`bicycle-shape.js`](../../static/js/render/bicycle-shape.js)): a tubed frame,
 laced spokes, a fork that turns with the bars, a chainring and a saddle on its post. The rider is a person with fists.

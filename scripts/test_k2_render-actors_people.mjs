@@ -330,7 +330,7 @@ test("in the snow people hunch against the cold, but nobody opens an umbrella", 
   assert.ok(person.geometry.drawRange.count > person.userData.umbrellaStart, "the weather's name opens it in rain");
 });
 
-test("people dress for the weather, by their look alone", () => {
+test("people dress for the weather, by their look alone", async () => {
   const worn = (weather) => looks.slice(0, 120).map((look) => createPersonMesh(look, { weather }).userData);
   const hats = (list) => list.filter((u) => u.hat).length;
   const [dry, rain, snow] = ["dry", "rain", "snow"].map(worn);
@@ -340,6 +340,10 @@ test("people dress for the weather, by their look alone", () => {
     rain.every((u) => !(u.carries && u.hat === "hood")),
     "a hood stays down under an umbrella",
   );
+  // (pale shirts would vanish in the fog)
+  const { outfitFor, personTraits } = await import("../static/js/render/person-look.js");
+  const tops = new Set(looks.slice(0, 120).map((look) => outfitFor(personTraits(look), "fog").top.cut));
+  assert.deepEqual([...tops].sort(), ["coat", "jacket"], "everybody has a jacket or a coat on in the fog");
   // The same person at the kerb, waiting, held or about to run out is dressed the same.
   const person = createPersonMesh(looks[8]);
   const clothes = person.geometry;
@@ -419,14 +423,20 @@ test("the driven car's beams reach a person down the road, more in rain, fog and
   };
   material.onBeforeCompile(shader, null);
   assert.equal(shader.fragmentShader.split("personBeam(").length, 3, "defined once and used once");
-  const strength = shader.uniforms.personBeamGain;
+  const strength = shader.uniforms.personBeamGain,
+    damp = shader.uniforms.personDamp;
   const weather = new WeatherView({ scene: new THREE.Scene(), camera });
-  const seen = {};
+  const seen = {},
+    cloth = {};
   for (const name of ["dry", "rain", "fog", "snow"]) {
     weather.apply(name);
     seen[name] = strength.value;
+    cloth[name] = damp.value;
   }
   // (measured with people_shots.py --measure: weaker beams leave someone at an unlit kerb harder to find)
   assert.ok(seen.dry >= 1, `in clear air (${seen.dry})`);
   for (const name of ["rain", "fog", "snow"]) assert.ok(seen[name] >= 2, `in ${name} (${seen[name]})`);
+  // By day it is damp, darker cloth that shows them against a wet street or pale fog (measured the same way).
+  assert.ok(cloth.rain <= 0.35 && cloth.fog <= 0.4, `darker in rain (${cloth.rain}) and fog (${cloth.fog})`);
+  assert.equal(cloth.dry === 1 && cloth.snow === 1, true);
 });

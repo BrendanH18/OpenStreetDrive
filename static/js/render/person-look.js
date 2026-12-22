@@ -1,7 +1,7 @@
 // Who a person is and what they wear, all seeded by their look (render-only: the simulation never sees any
 // of it, and nothing here hints at what a person will do). `personTraits` gives the body, which never
-// changes; `outfitFor` the clothes, which follow the weather: jackets and hoods in the rain, coats, toques,
-// scarves, gloves and boots in the snow.
+// changes; `outfitFor` the clothes, which follow the weather: jackets and hoods in the rain, a jacket or a coat
+// in the fog, coats, toques, scarves, gloves and boots in the snow.
 import { hash01 } from "./geo.js";
 
 const SKIN = [0xffdfc4, 0xf3cfb0, 0xe8b893, 0xdca47c, 0xcf9468, 0xb87a50, 0x9c6240, 0x7f4e32, 0x633c27, 0x4c2e1f];
@@ -22,8 +22,8 @@ const JACKETS = [
 // (no white or pale grey coats: their wearers would vanish against the snow)
 const COATS = [0x7c6248, 0x2f3947, 0x5c5f66, 0x7b2f38, 0xa38b6d, 0x3f5a52, 0x24282f, 0x7d2f4a, 0x4a4f7a];
 const PARKAS = [0x31435c, 0xa63a2f, 0x3d5a4a, 0x6b7078, 0xc7832b, 0x23272d, 0x2d6f8f, 0x7a3e63, 0xb8452f];
-// (nor any raincoat or umbrella the grey of a wet street)
-const RAINWEAR = [0xe0b42c, 0x2d6fa3, 0x2f5a46, 0xc4553b, 0x1f3357, 0x23282f, 0xd9722e];
+// (nor any raincoat or umbrella as light as a wet street, but for a yellow one)
+const RAINWEAR = [0xe0b42c, 0x1f5483, 0x264a3a, 0xa33c2b, 0x1f3357, 0x23282f, 0x6a2a4a];
 const DENIM = [0x2c3e58, 0x3f5878, 0x1f2a3c, 0x6d84a0];
 const TROUSERS = [0x24272d, 0x8d7b60, 0x4a4e55, 0x5a5f4c, 0x343b48, 0x6d5a48];
 const BRIGHT = [0xd9483b, 0x2f8fd0, 0xf0b429, 0x3aa776, 0xe07aa8, 0x7a5cc7, 0xf07c35, 0x35b0b8];
@@ -125,7 +125,7 @@ export function personTraits(look, { child = false, worker = false, helmet = fal
   };
 }
 
-// The clothes for a season: "dry", "rain" or "snow".
+// The clothes for a season: "dry", "rain", "fog" or "snow".
 //   top: { cut: tee | shirt | hoodie | jacket | coat | puffer | raincoat | vest, color, inner, hem (m) }
 //   legs: { cut: trousers | shorts | bare | tights, color, fabric }   skirt: { color, hem } or null
 //   feet: { cut: shoes | boots, color }   head: toque | cap | hardhat | hood | null
@@ -134,7 +134,8 @@ export function outfitFor(traits, season = "dry", { hardHat = false, seated = fa
   const r = (i) => hash01(look, i);
   const pick = (list, i) => list[Math.floor(r(i) * list.length)];
   const wet = season === "rain",
-    cold = season === "snow";
+    cold = season === "snow",
+    raw = season === "fog"; // (nobody walks a foggy street in a T-shirt)
   const lively = child || r(50) < (helmet ? 0.65 : 0.07);
   const denim = r(51) < 0.5;
   const out = {
@@ -211,8 +212,11 @@ export function outfitFor(traits, season = "dry", { hardHat = false, seated = fa
         rubber: true,
       };
   } else {
-    const cut =
-      kind < 0.24
+    const cut = raw
+      ? kind < 0.6
+        ? "jacket"
+        : "coat"
+      : kind < 0.24
         ? "tee"
         : kind < 0.4
           ? "shirt"
@@ -245,7 +249,7 @@ export function outfitFor(traits, season = "dry", { hardHat = false, seated = fa
           : ({ tee: 0.93, shirt: 0.91, hoodie: 0.94, knit: 0.92 }[cut] ?? 0.88),
     };
     if (cut === "tee" && r(61) < 0.35) out.top.stripe = pick(SHIRTS, 62);
-    if (!old && r(63) < (cut === "tee" ? 0.42 : 0.06) + (child ? 0.15 : 0) + (helmet ? 0.25 : 0))
+    if (!old && !raw && r(63) < (cut === "tee" ? 0.42 : 0.06) + (child ? 0.15 : 0) + (helmet ? 0.25 : 0))
       out.legs = { cut: "shorts", color: pick(TROUSERS, 3), fabric: "cloth" };
   }
   if (extras.skirt && !helmet && !seated) {
