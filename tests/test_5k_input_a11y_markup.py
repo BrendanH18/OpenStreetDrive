@@ -114,7 +114,7 @@ ELEMENTS = {
         ("insights-toggle", "button", {"aria-controls": "insights-body", "aria-expanded": "false"}, "Insights"),
         ("feature-switches-all", "button", {"aria-label": "All on, enable every free-drive feature"}, None),
         ("feature-switches-none", "button", {"aria-label": "All off, disable every free-drive feature"}, None),
-        ("feature-switches-apply", "button", {"aria-label": "Apply switches for free drive"}, None),
+        ("feature-switches-apply", "button", {}, "Start new world"),
         ("panel-inline-input", "input", {"spellcheck": "false"}, None),
         ("limit-sign", "div", {"role": "group", "aria-label": "Speed limit in kilometres per hour"}, None),
         ("speed-readout", "div", {"role": "group", "aria-label": "Current speed"}, None),
@@ -133,7 +133,7 @@ ELEMENTS = {
         ("keyboard-drive-help", "dd", {}, "brake and reverse"),
         ("gamepad-triggers-help", "dd", {}, "Without triggers"),
         ("shortcut-help-keys", "dd", {}, "Show or hide this list"),
-        ("world-seed-label", "label", {"for": "world-seed"}, "world seed"),
+        ("world-seed-label", "label", {"for": "world-seed"}, "World seed"),
         ("keys-toggle", "button", {"aria-expanded": "false"}, None),
     ),
     "arena": (

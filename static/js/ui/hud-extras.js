@@ -753,13 +753,7 @@ export class HudExtras {
                 ),
               ),
             )
-          : [
-              h(
-                "li",
-                { class: "muted" },
-                "No setting matches. Feature switches have their own filter on the Features tab.",
-              ),
-            ]),
+          : [h("li", { class: "muted" }, "No setting matches. Try another word, such as sound or snow.")]),
       );
       setHidden(list, false);
     });

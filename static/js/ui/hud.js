@@ -8,21 +8,17 @@ import { FEATURES } from "../sim/features/index.js";
 import { freeDriveOptions } from "../sim/free-drive.js";
 import { getDeadZone, setDeadZone } from "./gamepad.js";
 import { displaySource, noticeHoldMs, noticePriority, orderedProbabilities } from "./readouts.js";
-import {
-  COMPACT_HUD,
-  HUD_DEFAULTS,
-  SETTINGS_TABS,
-  createStore,
-  incidentCount,
-  insightsSummary,
-  routeProgress,
-  tabAfter,
-} from "./hud-layout.js";
+import { COMPACT_HUD, HUD_DEFAULTS, createStore, incidentCount, insightsSummary, routeProgress } from "./hud-layout.js";
 import { bindHudLook } from "./hud-look.js";
 import { driveIcon } from "./drive-icons.js";
 import { bindTooltips } from "./tooltip.js";
 import { decisionWhy } from "./decision-why.js";
-import { SWITCH_LABELS, groupCount, groupSwitches, switchMatches, switchTip } from "./feature-groups.js";
+import { CityLife } from "./city-life.js";
+import { SWITCH_LABELS } from "./feature-groups.js";
+import { SettingsSheet } from "./settings-sheet.js";
+import { showAgents } from "./agents-page.js";
+import { showChoices } from "./choice-group.js";
+import { WorldPage } from "./world-page.js";
 import { NOTICE_LEVELS, NoticeLog, enqueue, formatStamp, logRows, noticeShown, takeNext } from "./notices.js";
 import { HOLD_FOREVER_MS, NOTICE_TIMES, holdFor, sentenceCase, waitingLabel } from "./notice-tools.js";
 import { preference } from "./preferences.js";
@@ -186,6 +182,8 @@ export class Hud {
       weather: find("#weather"),
       time: find("#time"),
       quality: find("#quality"),
+      clockRate: find("#clock-rate"),
+      traffic: find("#traffic-density"),
       worldSeed: find("#world-seed"),
       randomizeSeed: find("#randomize-seed"),
       deadzone: find("#gamepad-deadzone"),
@@ -198,10 +196,15 @@ export class Hud {
       featureFilter: find("#feature-switches-filter"),
       featureNoMatch: find("#feature-switches-no-match"),
       featureFilterClear: find("#feature-switches-filter-clear"),
+      cityPresets: find("#city-presets"),
+      restartWorld: find("#restart-world"),
+      worldNote: find("#world-settings-note"),
+      settingsFooter: find("#settings .world-settings-footer"),
       autopilot: find("#autopilot"),
       settingsToggle: find("#settings-toggle"),
       settings: find("#settings"),
       settingsClose: find("#settings-close"),
+      settingsBack: find("#settings-back"),
       settingsTabs: [...root.querySelectorAll("[data-settings-tab]")],
       settingsPanels: [...root.querySelectorAll("[data-settings-panel]")],
       tripMore: find("#trip-more"),
@@ -255,10 +258,10 @@ export class Hud {
     const born = globalThis.performance?.now() ?? 0;
     this.noticeTime = () => ((globalThis.performance?.now() ?? 0) - born) / 1000;
     this.initNotices(storage);
-    // (Settings > Controls > Display: km/h or mph, and a 24-hour or 12-hour clock; ui/units.js)
+    // (Settings > Display: km/h or mph, and a 24-hour or 12-hour clock; ui/units.js)
     this.units = unitsPreference(storage).read();
     this.clockStyle = clockPreference(storage).read();
-    // (Settings > Controls > Display: HUD size, panels and theme on <html>)
+    // (Settings > Display: HUD size, panels and theme on <html>)
     this.look = bindHudLook({
       selects: { scale: find("#hud-scale"), surface: find("#hud-surface"), theme: find("#hud-theme") },
       storage,
@@ -271,19 +274,7 @@ export class Hud {
     this.shownDecision = null;
     this.shownAutopilot = null;
     this._keysReturnFocus = null;
-    this._settingsKeyboard = false;
-    this.el.settingsToggle.addEventListener("click", (event) => {
-      this._settingsKeyboard = event.detail === 0;
-      this.toggleSettings();
-    });
-    this.el.settings.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      this.toggleSettings(false);
-    });
-    this.el.settingsClose?.addEventListener("click", () => this.toggleSettings(false));
-    this.initSettingsTabs(storage);
+    this.initSettings(storage);
     this.initTripMore(storage);
     this.el.keysToggle.addEventListener("click", () => this.toggleKeys());
     // (the ? button carries a dot until the shortcut help has been opened once)
@@ -315,160 +306,62 @@ export class Hud {
         this.el.deadzone.setAttribute("aria-valuetext", `${shown} percent`);
       });
     }
-    if (this.el.featureSwitchesList) {
-      this.initFeatureSwitches(new URLSearchParams(globalThis.location?.search || ""));
-    }
+    this.initFeatureSwitches(new URLSearchParams(globalThis.location?.search || ""));
   }
 
-  // Settings > Features: the free-drive switches in groups, each with its count, a filter box, a mark on
-  // every switch that differs from the running drive (and on the tab), Undo changes and Apply.
+  // The Settings sheet (ui/settings-sheet.js) and its World and Graphics pages (ui/world-page.js).
+  initSettings(storage) {
+    this.sheet = new SettingsSheet(this.el, { layout: this.layout, storage });
+    this.el.settingsToggle.addEventListener("click", (event) => {
+      this.sheet.keyboard = event.detail === 0;
+      this.toggleSettings();
+    });
+    this.worldPage = new WorldPage(this, { visible: () => this.sheet.shown === "world" });
+    showChoices(this.el.settings);
+    this.sheet.onShow = (page) => {
+      if (page === "world") this.worldPage.sync();
+      this.onSettingsPage?.(page);
+    };
+    // (a new world takes everything that waits for one: main.js starts it, and undoes its own part)
+    this.el.featureSwitchesApply?.addEventListener("click", () => this.startWorld());
+    this.el.featureSwitchesReset?.addEventListener("click", () => {
+      this.city?.undo();
+      this.onUndoWorld?.();
+    });
+  }
+
+  // Settings > City life: the free-drive switches (ui/city-life.js), as `params` (the drive's link) has them.
   initFeatureSwitches(params = new URLSearchParams()) {
-    const container = this.el.featureSwitchesList;
-    if (!container) return;
-    const groups = groupSwitches(freeDriveSwitchList());
-    container.replaceChildren(
-      ...groups.map((group) =>
-        h(
-          "div",
-          {
-            class: "feature-group",
-            role: "group",
-            "aria-labelledby": `feature-group-${group.id}`,
-            "data-feature-group": group.id,
-          },
-          h(
-            "div",
-            { class: "feature-group-title", id: `feature-group-${group.id}` },
-            group.title,
-            h("span", { class: "feature-group-count" }),
-          ),
-          ...group.items.map(([flag, label]) =>
-            h(
-              "label",
-              // (the tooltip names the switch's own query flag, for links that turn a feature off)
-              { class: "check", "data-switch": `${label} ${flag} ${group.title}`, title: switchTip(flag) },
-              h("input", { type: "checkbox", "data-feature-flag": flag, checked: params.get(flag) !== "0" }),
-              label,
-            ),
-          ),
-        ),
-      ),
-    );
-    const controls = [this.el.featureSwitchesAll, this.el.featureSwitchesNone, this.el.featureSwitchesApply];
-    const boxes = () => [...container.querySelectorAll("[data-feature-flag]")];
-    const featuresTab = this.el.settingsTabs.find((tab) => tab.dataset.settingsTab === "features");
-    const sync = () => {
-      const entries = boxes();
-      const enabled = entries.filter((box) => box.checked).length;
-      // (All on and All off judge the switches the filter shows)
-      const shown = entries.filter((box) => !box.parentElement.hidden);
-      const shownOn = shown.filter((box) => box.checked).length;
-      const dirty = entries.some((box) => box.checked !== box.defaultChecked);
-      if (controls[0]) controls[0].disabled = shownOn === shown.length;
-      if (controls[1]) controls[1].disabled = shownOn === 0;
-      if (controls[2]) controls[2].disabled = !dirty;
-      if (this.el.featureSwitchesReset) this.el.featureSwitchesReset.disabled = !dirty;
-      // (with a filter typed, how many switches it shows)
-      const filtered = !!this.el.featureFilter?.value.trim();
-      this.featureCount.textContent = `${enabled} of ${entries.length} enabled${filtered ? ` · ${shown.length} shown` : ""}${dirty ? " · apply to restart" : ""}`;
-      for (const box of entries) box.parentElement.classList.toggle("changed", box.checked !== box.defaultChecked);
-      for (const group of container.querySelectorAll("[data-feature-group]")) {
-        const inside = [...group.querySelectorAll("[data-feature-flag]")];
-        const count = group.querySelector(".feature-group-count");
-        if (count) count.textContent = ` · ${groupCount(inside.filter((box) => box.checked).length, inside.length)}`;
-      }
-      // (the Features tab carries a dot while switches wait to be applied)
-      if (featuresTab) featuresTab.dataset.pending = String(dirty);
-    };
-    const filter = () => {
-      const query = this.el.featureFilter?.value ?? "";
-      let shown = 0;
-      for (const group of container.querySelectorAll("[data-feature-group]")) {
-        let inGroup = 0;
-        for (const label of group.querySelectorAll("[data-switch]")) {
-          const match = switchMatches(query, label.dataset.switch);
-          label.hidden = !match;
-          if (match) inGroup++;
-        }
-        group.hidden = !inGroup;
-        shown += inGroup;
-      }
-      if (this.el.featureNoMatch) this.el.featureNoMatch.hidden = shown > 0;
-      const filtered = !!query.trim();
-      for (const [button, all, some, allLabel, someLabel] of [
-        [
-          this.el.featureSwitchesAll,
-          "All on",
-          "Shown on",
-          "All on, enable every free-drive feature",
-          "Shown on, enable the switches the filter shows",
-        ],
-        [
-          this.el.featureSwitchesNone,
-          "All off",
-          "Shown off",
-          "All off, disable every free-drive feature",
-          "Shown off, disable the switches the filter shows",
-        ],
-      ]) {
-        if (!button) continue;
-        setText(button, filtered ? some : all);
-        button.setAttribute("aria-label", filtered ? someLabel : allLabel);
-      }
-      this.syncFeatureSwitches?.();
-    };
-    this.syncFeatureSwitches = sync;
-    if (!this._featureSwitchesBound) {
-      this.featureCount = h("p", { class: "muted", role: "status" });
-      container.before(this.featureCount);
-      container.addEventListener("change", () => this.syncFeatureSwitches());
-      this._featureSwitchesBound = true;
-      // (with a filter typed, All on and All off change only the switches it shows)
-      const shownBoxes = () => boxes().filter((box) => !box.parentElement.hidden);
-      this.el.featureSwitchesAll?.addEventListener("click", () => {
-        for (const box of shownBoxes()) box.checked = true;
-        this.syncFeatureSwitches();
-      });
-      this.el.featureSwitchesNone?.addEventListener("click", () => {
-        for (const box of shownBoxes()) box.checked = false;
-        this.syncFeatureSwitches();
-      });
-      this.el.featureSwitchesReset?.addEventListener("click", () => {
-        for (const box of boxes()) box.checked = box.defaultChecked;
-        this.syncFeatureSwitches();
-      });
-      this.el.featureFilter?.addEventListener("input", () => this.filterFeatureSwitches());
-      // (Escape empties a filled filter box first, without closing Settings)
-      this.el.featureFilter?.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || !this.el.featureFilter.value) return;
-        event.preventDefault();
-        event.stopPropagation();
-        this.el.featureFilter.value = "";
-        this.filterFeatureSwitches();
-      });
-      this.el.featureFilterClear?.addEventListener("click", () => {
-        this.el.featureFilter.value = "";
-        this.filterFeatureSwitches();
-        this.el.featureFilter.focus();
-      });
-      this.el.featureSwitchesApply?.addEventListener("click", () => {
-        const entries = boxes();
-        if (entries.every((box) => box.checked === box.defaultChecked)) return;
-        const next = new URL(location.href);
-        next.searchParams.delete("replay");
-        next.searchParams.delete("challenge");
-        next.searchParams.delete("explore");
-        for (const box of entries) {
-          const flag = box.dataset.featureFlag;
-          if (box.checked) next.searchParams.delete(flag);
-          else next.searchParams.set(flag, "0");
-        }
-        this.navigate(next);
-      });
-    }
-    this.filterFeatureSwitches = filter;
-    sync();
-    filter();
+    if (!this.el.featureSwitchesList) return;
+    this.city ??= new CityLife(this.el, {
+      switches: freeDriveSwitchList(),
+      onChange: (switches) => this.sheet.setPending({ switches }),
+      conditions: () => ({ weather: this.el.weather.value, hour: this.worldPage.hour() }),
+      suit: ({ weather, time }) => {
+        if (time) this.chooseTime(time);
+        if (!weather) return;
+        this.el.weather.value = weather;
+        this.el.weather.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+    });
+    this.city.draw(params);
+  }
+
+  get featureCount() {
+    return this.city?.count ?? null;
+  }
+
+  // What the traffic and seed settings hold back for a new world, in words.
+  setWorldChanges(changes) {
+    this.sheet.setPending({ changes });
+  }
+
+  // Start new world, from either page. main.js replaces this with one that also ends the drive.
+  startWorld() {
+    const next = new URL(location.href);
+    for (const name of ["replay", "challenge", "explore"]) next.searchParams.delete(name);
+    this.city?.write(next.searchParams);
+    this.navigate(next);
   }
 
   show() {
@@ -491,96 +384,35 @@ export class Hud {
     if (style !== "24" && style !== "12") return false;
     this.clockStyle = style;
     this.lastUpdate = -Infinity;
+    this.worldPage?.sync();
     return true;
   }
 
-  toggleSettings(force = this.el.settings.hidden) {
-    if (force === !this.el.settings.hidden) return;
-    if (!force && this.el.settings.contains(document.activeElement))
-      this.el.settingsToggle.focus({ preventScroll: true });
-    this.el.settings.hidden = !force;
-    this.el.settingsToggle.setAttribute("aria-expanded", String(force));
-    this.layout.set({ settings: force });
-    if (force && this._settingsKeyboard) {
-      const panel = this.settingsPanel(this.layout.get().settingsTab);
-      (
-        panel?.querySelector("select:not([disabled]), input:not([disabled]), button:not([disabled])") ||
-        this.el.settingsTabs.find((tab) => tab.getAttribute("aria-selected") === "true")
-      )?.focus();
-    }
+  toggleSettings(force) {
+    this.sheet.toggle(force);
+    this.sheet.keyboard = false;
   }
 
   settingsPanel(name) {
-    return this.el.settingsPanels.find((panel) => panel.dataset.settingsPanel === name) || null;
-  }
-
-  // Settings tabs: World, Garage, Controls, Agents and Features, with the last one used remembered. A
-  // change made inside a hidden tab (a script, assistive technology) brings that tab forward first, so
-  // focus and the result stay visible.
-  initSettingsTabs(storage) {
-    const tabs = this.el.settingsTabs;
-    if (!tabs.length) return;
-    this.settingsTab = preference("settings-tab", "world", storage, { valid: (v) => SETTINGS_TABS.includes(v) });
-    for (const tab of tabs) {
-      tab.addEventListener("click", () => this.selectSettingsTab(tab.dataset.settingsTab));
-      tab.addEventListener("keydown", (event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
-        const visible = tabs.filter((t) => !t.hidden);
-        const next = tabAfter(visible, tab, event.key);
-        if (!next) return;
-        event.preventDefault();
-        event.stopPropagation();
-        this.selectSettingsTab(next.dataset.settingsTab);
-        next.focus();
-      });
-    }
-    const reveal = (event) => {
-      const panel = event.target?.closest?.("[data-settings-panel]");
-      if (panel?.hidden) this.selectSettingsTab(panel.dataset.settingsPanel);
-    };
-    this.el.settings.addEventListener("change", reveal, true);
-    this.el.settings.addEventListener("input", reveal, true);
-    this.selectSettingsTab(this.settingsTab.read(), false);
+    return this.sheet.panel(name);
   }
 
   selectSettingsTab(name, remember = true) {
-    const tab = this.el.settingsTabs.find((t) => t.dataset.settingsTab === name && !t.hidden);
-    if (!tab) return false;
-    // (each tab keeps its scroll position, so switching away and back returns to the same place)
-    this.settingsScroll ??= new Map();
-    const current = this.settingsPanel(this.layout.get().settingsTab);
-    if (current && !current.hidden) this.settingsScroll.set(current.dataset.settingsPanel, current.scrollTop);
-    for (const t of this.el.settingsTabs) {
-      const selected = t === tab;
-      t.setAttribute("aria-selected", String(selected));
-      t.tabIndex = selected ? 0 : -1;
-    }
-    for (const panel of this.el.settingsPanels) panel.hidden = panel.dataset.settingsPanel !== name;
-    const next = this.settingsPanel(name);
-    if (next) next.scrollTop = this.settingsScroll.get(name) ?? 0;
-    this.layout.set({ settingsTab: name });
-    if (remember) this.settingsTab?.write(name);
-    return true;
+    return this.sheet.select(name, { remember });
   }
 
-  // Hides a settings tab that does not apply (Features in a challenge); its panel cannot stay selected.
+  // Hides a Settings page that does not apply.
   setSettingsTabAvailable(name, available) {
-    const tab = this.el.settingsTabs.find((t) => t.dataset.settingsTab === name);
-    if (!tab) return;
-    tab.hidden = !available;
-    if (!available && this.layout.get().settingsTab === name) this.selectSettingsTab("world", false);
+    this.sheet.setAvailable(name, available);
   }
 
-  // The drive lab appends its agent controls to #settings (ui/lab.js); they belong on the Agents tab.
   adoptSettings(name = "agents") {
-    const panel = this.settingsPanel(name);
-    if (!panel) return 0;
-    const strays = [...this.el.settings.children].filter((node) => !node.hasAttribute("data-settings-part"));
-    panel.append(...strays);
-    return strays.length;
+    const count = this.sheet.adopt(name);
+    if (name === "agents") showAgents(this.sheet.panel(name));
+    return count;
   }
 
-  // Settings > Controls > Reset HUD layout: every remembered region back to its first view.
+  // Settings > Backup and reset > Reset HUD layout: every remembered region back to its first view.
   resetLayout() {
     this.toggleTripMore(false);
     this.selectSettingsTab("world");
@@ -711,14 +543,24 @@ export class Hud {
   setWeather(name) {
     this.el.weather.value = name;
   }
+  // fn(time, { live, preview }): a preset's name or "17:35". `live` marks a time from the strip of sky, and
+  // `preview` one it is only passing over.
   onTimeChange(fn) {
-    this.el.time.addEventListener("change", () => fn(this.el.time.value));
+    this.el.time.addEventListener("change", (event) => {
+      const { value } = this.el.time;
+      fn(value === "custom" ? this.customTime.textContent : value, event.detail ?? {});
+    });
   }
   setTime(name) {
     const preset = [...this.el.time.options].some((option) => option !== this.customTime && option.value === name);
     this.customTime.hidden = preset;
     if (!preset) setText(this.customTime, name);
     this.el.time.value = preset ? name : "custom";
+  }
+  // Any time of day, as if it had been chosen from the list.
+  chooseTime(clock, { preview = false } = {}) {
+    this.setTime(clock);
+    this.el.time.dispatchEvent(new CustomEvent("change", { bubbles: true, detail: { live: true, preview } }));
   }
   onQualityChange(fn) {
     this.el.quality.addEventListener("change", () => fn(this.el.quality.value));
@@ -846,6 +688,7 @@ export class Hud {
       setText(this.el.streetHeading, point ? `heading ${point}` : "");
     }
     this.updateNav(nav, paused, hasRoute, { speed, limit, clockHour, routeLength, turns });
+    this.worldPage?.follow(clockHour);
     this.updateProgress(nav && hasRoute ? nav.remaining_m : null, routeLength);
     if (this.el.insightsSummary) {
       const summary = insightsSummary(violations, score);
@@ -1222,7 +1065,7 @@ export class Hud {
     if (b.getAttribute("aria-live") !== live) b.setAttribute("aria-live", live);
     b.hidden = false;
     clearTimeout(this.badgeTimer);
-    // (Settings > Controls > notice time: longer, or until dismissed)
+    // (Settings > Notices > notice time: longer, or until dismissed)
     this.badgeHold = holdFor(noticeHoldMs(text, holdMs), this.noticeTimeValue);
     if (!this.badgeHover && this.badgeHold < HOLD_FOREVER_MS)
       this.badgeTimer = setTimeout(() => this.expireBadge(), this.badgeHold);
@@ -1270,7 +1113,7 @@ export class Hud {
     if (next) this.showBadge(next.text, next.kind, next.holdMs, 1);
   }
 
-  // Settings > Controls > Notices, the log in the insights drawer and its Clear button.
+  // Settings > Notices, the log in the insights drawer and its Clear button.
   initNotices(storage) {
     this.noticeLevelSetting = preference("notices", "all", storage, { valid: (v) => NOTICE_LEVELS.includes(v) });
     this.noticeLevelValue = this.noticeLevelSetting.read();

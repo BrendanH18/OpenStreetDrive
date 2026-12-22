@@ -2,6 +2,7 @@
 // minimap's zoom and HiDPI helpers (render/minimap.js), without a browser.
 // node --experimental-default-type=module scripts/test_500_hud_layout.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { CHALLENGES, COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
 import { CHALLENGE_CUES } from "../static/js/ui/challenge-cues.js";
 import {
@@ -240,7 +241,14 @@ await test("tab keys wrap with arrows and jump with Home and End", () => {
   assert.equal(tabAfter(tabs, "a", "End"), "c");
   assert.equal(tabAfter(tabs, "a", "Enter"), null);
   assert.equal(tabAfter(tabs, "z", "ArrowRight"), null);
-  assert.deepEqual([...SETTINGS_TABS], ["world", "garage", "controls", "agents", "features"]);
+  // (the order of the list in the page)
+  const html = readFileSync(new URL("../static/index.html", import.meta.url), "utf8");
+  assert.deepEqual(
+    [...SETTINGS_TABS],
+    [...html.matchAll(/data-settings-tab="([a-z]+)"/g)].map((match) => match[1]),
+  );
+  for (const tab of ["world", "garage", "features", "graphics", "sound", "accessibility", "agents", "backup"])
+    assert.ok(SETTINGS_TABS.includes(tab), tab);
   assert.deepEqual([...INSIGHTS_TABS], ["pilot", "incidents", "coach", "eyes", "log", "trip"]);
 });
 

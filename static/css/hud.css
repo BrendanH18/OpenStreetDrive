@@ -1,5 +1,5 @@
 /* The driving HUD's second layer (the "second thousand" batch, area 04): cluster, guidance, notices,
-   insights, settings, garage, minimap, loading and responsive rules added on top of app.css. Colours
+   insights, minimap, loading and responsive rules added on top of app.css. Colours
    come from app.css's token layer; scripts/test_k2_hud-ui_styles.mjs keeps colour literals out of the
    rules and checks every var() resolves. */
 
@@ -243,36 +243,15 @@
 .decision-age { margin-left: auto; font-size: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
 .decision-age.stale { color: var(--warn); }
 
-/* Settings > Features: groups with counts, a filter, and marks on switches waiting to be applied. */
-.feature-filter { width: 100%; margin: 4px 0 2px; font: inherit; font-size: 12px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
-.feature-filter:focus-visible { border-color: var(--accent-line); }
-.feature-switches-list { display: flex; flex-direction: column; gap: 12px; }
-.feature-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
-.feature-group-title { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; color: var(--text); padding-bottom: 5px; border-bottom: 1px solid var(--border); }
-.feature-group-count { color: var(--muted); font-weight: 400; }
-.feature-switches-list .check.changed { color: var(--text); }
-/* (a switch waiting to be applied keeps a dot beside its name) */
-.feature-switches-list .check.changed { box-shadow: inset 2px 0 0 var(--warn); padding-left: 8px; }
-.feature-no-match { font-size: 11.5px; }
-[data-settings-tab][data-pending="true"]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; vertical-align: middle; border-radius: 50%; background: var(--warn); }
-@media (max-width: 760px) { .feature-group { grid-template-columns: minmax(0, 1fr); } }
-
-/* Garage previews, the Settings subtitle and the drive link. */
-.vehicle-spec.previewing { color: var(--text-soft); }
-.settings-subtitle { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-share { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
-.settings-share a.chip-button { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; text-decoration: none; }
-
 /* Display: HUD size (Large only on wide screens, where the columns have room), solid panels. */
 :root[data-hud-scale="compact"] { --hud-zoom: 0.88; }
 @media (min-width: 1200px) { :root[data-hud-scale="large"] { --hud-zoom: 1.15; } }
 .hud-column, .dock-bottom { zoom: var(--hud-zoom, 1); }
 /* (in a short window the timeline and the instruments leave the road ahead in view) */
 @media (min-width: 1101px) and (max-height: 640px) { .dock-bottom { zoom: calc(var(--hud-zoom, 1) * 0.85); } }
-/* (the sheet and the inspector stand clear of the zoomed columns, and of an open drawer) */
+/* (Settings and the inspector stand clear of the zoomed columns, and of an open drawer) */
 #hud[data-insights="open"], #hud[data-insights="open"] ~ .drawer { --hud-side: var(--hud-drawer); }
 @media (min-width: 1081px) {
-  .settings-sheet { left: calc(var(--hud-trip) * var(--hud-zoom, 1) + 2 * var(--gap)); width: min(560px, calc(100vw - (var(--hud-trip) + var(--hud-side, var(--hud-map))) * var(--hud-zoom, 1) - 4 * var(--gap))); }
   .drawer { right: calc(var(--hud-side, var(--hud-map)) * var(--hud-zoom, 1) + var(--gap) * 2); }
 }
 :root[data-hud-surface="solid"] { --panel: var(--panel-solid); }
@@ -463,9 +442,6 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 @media (max-height: 500px) and (max-width: 950px) {
   .hud-top-left .street-line, .camera-help { display: none; }
 }
-/* Tab strips that scroll sideways fade at the edge, so hidden tabs read as more to come. */
-.settings-tabs { mask-image: linear-gradient(to right, black calc(100% - 18px), transparent); }
-@media (min-width: 761px) { .settings-tabs { mask-image: none; } }
 /* Phones: the insights bottom sheet carries a grabber bar, as sheets do. */
 @media (max-width: 760px) {
   #hud[data-insights="open"] .insights { padding-top: 14px; box-shadow: var(--shadow-dialog); }
@@ -498,7 +474,6 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
   .drive-timing input[type="text"], .timing-actions select { font-size: 16px; }
   .timing-actions :is(button, select) { min-height: 44px; }
 }
-.feature-switches > p.muted[role="status"] { margin: 6px 0 2px; font-size: 11.5px; }
 /* Leave the centre of the street clear. The map, drive tools, lesson and replay
    each open independently, without changing the driver's saved desktop layout. */
 #compact-map, #compact-menu, #compact-credit, #compact-finish { display: none; }

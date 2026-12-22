@@ -108,10 +108,10 @@ import { formatClockIn, limitIn, steadySpeed, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
-import { getVehicleModel, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
+import { VEHICLE_MODELS, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
 import { OrbitControls } from "./ui/orbit-controls.js";
 import { bindMapPicker } from "./ui/map-picker.js";
-import { bindGaragePreview } from "./ui/garage.js";
+import { GaragePage } from "./ui/garage-page.js";
 import { preference } from "./ui/preferences.js";
 import { describeClock } from "./ui/readouts.js";
 import { readWatchReplay } from "./ui/replay-link.js";
@@ -578,9 +578,13 @@ export async function boot() {
     autopilot.bumpEpoch();
     rememberConditions();
   }
-  hud.onTimeChange((name) => {
+  // (a time the strip of sky is dragged over only lights the street, until the drag ends)
+  let skyPreview = false;
+  hud.onTimeChange((name, { live = false, preview = false } = {}) => {
+    skyPreview = preview;
+    if (preview) return applySky(parseHour(name), world.weather, true);
     setHour(name);
-    hud.badge(`time: ${formatClock(hour)}`, "", 800);
+    if (!live) hud.badge(`time: ${formatClock(hour)}`, "", 800);
   });
   $("#clock-rate").value = String(clock.rate);
   $("#clock-rate").addEventListener("change", (ev) => {
@@ -595,51 +599,32 @@ export async function boot() {
   }
   trafficSelect.value = String(trafficCount);
   $("#world-seed").value = String(replay ? replay.scenario.traffic_seed : options.seed);
-  // Start new world lights up, and says what it will change, once traffic or the seed differ from this world.
+  // Start new world lights up, and says what it will change, once a setting differs from this world
+  // (the traffic and the seed here, the city life switches in ui/hud.js).
   const runningWorld = { traffic: trafficSelect.value, seed: $("#world-seed").value };
   hud.setSettingsSubtitle(
     `${challenge?.title || (pack.synthetic ? "Practice grid" : status.map.label)} · seed ${runningWorld.seed} · ${trafficCount} traffic car${trafficCount === 1 ? "" : "s"}`,
   );
-  const worldNote = $("#world-settings-note"),
-    worldNoteText = worldNote.textContent;
   function showPendingWorld() {
     const changes = [];
     if (trafficSelect.value !== runningWorld.traffic)
       changes.push(`traffic ${trafficSelect.selectedOptions[0]?.textContent || trafficSelect.value}`);
     if ($("#world-seed").value !== runningWorld.seed) changes.push(`seed ${$("#world-seed").value || "–"}`);
-    $("#restart-world").classList.toggle("on", changes.length > 0);
-    worldNote.textContent = changes.length ? `Start a new world to apply ${changes.join(" and ")}.` : worldNoteText;
+    hud.setWorldChanges(changes);
   }
   trafficSelect.addEventListener("change", showPendingWorld);
   $("#world-seed").addEventListener("input", showPendingWorld);
   $("#world-seed").addEventListener("change", showPendingWorld);
+  hud.onUndoWorld = () => {
+    trafficSelect.value = runningWorld.traffic;
+    $("#world-seed").value = runningWorld.seed;
+    showPendingWorld();
+  };
   // The garage swaps the car in the live scene (ROADMAP R3.2): paint at once, the vehicle once the car
   // stands still in a free drive. A challenge or a watched benchmark keeps the car it was set up with.
   let selectedVehicle = garage.vehicle,
     selectedPaint = garage.paint;
   const vehicleLocked = Boolean(challenge || replay);
-  function updateGarage() {
-    $("#vehicle-options").style.setProperty("--vehicle-paint", `#${selectedPaint}`);
-    document.querySelectorAll("[data-vehicle]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.vehicle === selectedVehicle.id));
-      button.disabled = vehicleLocked && button.dataset.vehicle !== selectedVehicle.id;
-    });
-    document.querySelectorAll("[data-paint]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.paint === selectedPaint));
-    });
-    restoreGarageSpec();
-  }
-  // (hovering or focusing a vehicle previews its spec against the car in use; a paint, its colour)
-  const restoreGarageSpec = bindGaragePreview({
-    vehicles: $("#vehicle-options"),
-    paints: $("#paint-options"),
-    spec: $("#vehicle-spec"),
-    current: () => ({ model: selectedVehicle, paint: selectedPaint }),
-    modelFor: getVehicleModel,
-  });
-  $("#garage-mode").textContent = vehicleLocked
-    ? `${challenge ? "This challenge" : showcase ? "This drive" : "This replay"} keeps its car. Paint changes straight away.`
-    : "Changes apply to the car you are driving";
   // Keep the car on reload and in shared links, without adding history entries.
   function rememberGarage() {
     if (vehicleLocked) return;
@@ -705,25 +690,31 @@ export async function boot() {
     hud.badge(hadRoute ? `car: ${model.name} · choose the destination again` : `car: ${model.name}`, "", 1800);
     return true;
   }
-  $("#vehicle-options").addEventListener("click", (ev) => {
-    const button = ev.target.closest("[data-vehicle]");
-    if (!button) return;
-    if (chooseVehicle(getVehicleModel(button.dataset.vehicle))) {
-      updateGarage();
+  const garagePage = new GaragePage(document, {
+    models: VEHICLE_MODELS,
+    current: () => ({ model: selectedVehicle, paint: selectedPaint }),
+    choose(model) {
+      if (!chooseVehicle(model)) return false;
       rememberGarage();
-    }
+      return true;
+    },
+    paint(hex) {
+      if (!PAINT_COLORS.includes(hex)) return;
+      selectedPaint = hex;
+      rebuildEgoMesh();
+      rememberGarage();
+    },
+    locked: vehicleLocked ? (challenge ? "This challenge" : showcase ? "This drive" : "This replay") : "",
+    moving: () => Math.abs(world.ego.v) > 0.5,
+    routed: () => !!world.route,
+    view,
+    relight: () => shineCars(),
+    still: () => assists.reducedMotion(),
   });
-  $("#paint-options").addEventListener("click", (ev) => {
-    const button = ev.target.closest("[data-paint]");
-    if (!button || !PAINT_COLORS.includes(button.dataset.paint) || button.dataset.paint === selectedPaint) return;
-    selectedPaint = button.dataset.paint;
-    rebuildEgoMesh();
-    updateGarage();
-    rememberGarage();
-  });
-  updateGarage();
-  $("#restart-world").addEventListener("click", () => {
+  hud.onSettingsPage = (page) => garagePage.show(page === "garage");
+  hud.startWorld = () => {
     const seed = $("#world-seed");
+    if (!seed.checkValidity()) hud.selectSettingsTab("world"); // (where the seed can say what is wrong with it)
     if (!seed.reportValidity()) return;
     if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("world restarted")));
     autopilot.setEnabled(false);
@@ -739,8 +730,10 @@ export async function boot() {
     next.searchParams.set("weather", world.weather);
     next.searchParams.set("quality", view.quality);
     next.searchParams.set("clock", String(clock.rate));
+    if (!challenge && !replay) hud.city?.write(next.searchParams);
     navigateAfterFinish(next);
-  });
+  };
+  $("#restart-world").addEventListener("click", () => hud.startWorld());
   hud.onQualityChange((name) => {
     // (the rain or snow at the new preset's count now, not in the next frame, so it compiles too)
     view.setQuality(name, () => weatherView.update(0));
@@ -1130,6 +1123,8 @@ export async function boot() {
   pauseButton.addEventListener("click", togglePause);
   const conditionsReadout = $("#world-conditions");
   const wipers = $("#wipers");
+  const shineCars = () =>
+    syncCarLights(lighting.night.value, weatherView.name !== "dry", weatherView.name, wipers.checked);
   const leftIndicator = $("#left-indicator");
   const rightIndicator = $("#right-indicator");
   function signal(side) {
@@ -1253,12 +1248,9 @@ export async function boot() {
         if (document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
         if (!root) return;
-        const onBack = photo.active
-          ? () => photo.exit()
-          : root === settingsSheet
-            ? () => hud.toggleSettings(false)
-            : null;
+        const onBack = photo.active ? () => photo.exit() : root === settingsSheet ? () => hud.sheet.leave() : null;
         if (photo.active && photo.panel.hidden && action !== "back") photo.collapse(false);
+        else if (root === settingsSheet && hud.sheet.turnPage(action)) return;
         else navigateFocus(root, action, { onBack });
       },
       canLook: () => !input.isBlocked() && !settingsOpen() && !lab?.reviewing,
@@ -1324,7 +1316,8 @@ export async function boot() {
     }
     if (touch) {
       if (!on && touch.el.contains(document.activeElement)) {
-        const focusTarget = touchSetting.getClientRects().length ? touchSetting : $("#settings-toggle");
+        const { choices } = touchSetting; // (the buttons in front of the list)
+        const focusTarget = choices.el.getClientRects().length ? choices : $("#settings-toggle");
         focusTarget.focus({ preventScroll: true });
       }
       touch.el.hidden = !on;
@@ -1920,7 +1913,7 @@ export async function boot() {
       },
       notify: (text) => hud.badge(text, "", 4000),
     });
-    $("#settings-panel-world").append(timing.element);
+    $("#settings-panel-graphics").append(timing.element);
   }
   window.__jev = {
     world,
@@ -2156,7 +2149,7 @@ export async function boot() {
     hour = clock.update(world.t);
     syncClock();
     if (world.t - skyAt >= 1) {
-      if (clock.rate) applySky();
+      if (clock.rate && !skyPreview) applySky();
       skyAt = world.t;
     }
     const clockLabel = formatClock(hour);
@@ -2215,7 +2208,7 @@ export async function boot() {
         manualSignal = null;
       }
     }
-    const lightsOn = syncCarLights(lighting.night.value, weatherView.name !== "dry", weatherView.name, wipers.checked);
+    const lightsOn = shineCars();
     const renderTime = actorTime(world.t, replayNext?.world.t, replayAlpha);
     // A frame step starts with a fresh pose. While playing, animate wheels
     // and springs by time travelled on the recording, even at half speed.
