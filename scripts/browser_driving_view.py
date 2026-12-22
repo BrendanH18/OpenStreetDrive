@@ -698,6 +698,126 @@ REPLAY_PAD = """() => {
 }"""
 
 
+# What the HUD covers of the car's own wheel, mirrors and cluster, from where their triangles land on screen.
+SEAT_VIEW = """() => {
+  const { view, egoMesh } = window.__jev;
+  view.resize();
+  view.camera.updateMatrixWorld();
+  const canvas = document.querySelector('#view').getBoundingClientRect();
+  const boxOf = name => {
+    const part = egoMesh.getObjectByName(name), at = part.geometry.attributes.position;
+    part.updateWorldMatrix(true, false);
+    const xs = [], ys = [], p = view.camera.position.clone();
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(part.matrixWorld).project(view.camera);
+      xs.push(canvas.left + (1 + p.x) * canvas.width / 2);
+      ys.push(canvas.top + (1 - p.y) * canvas.height / 2);
+    }
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+  const panels = [...document.querySelectorAll('#hud .panel, #compact-credit')].filter(e => e.checkVisibility());
+  const over = name => {
+    const box = boxOf(name);
+    return panels.filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.right > box.left && r.left < box.right && r.top < box.bottom && r.bottom > box.top;
+    }).map(e => e.id || e.className);
+  };
+  const size = id => Math.round(document.querySelector(id).getBoundingClientRect().width);
+  return { seat: document.querySelector('#hud').dataset.seat, wheel: over('steering-wheel'),
+    mirrors: [...over('centre-mirror'), ...over('left-mirror')], cluster: over('instruments'),
+    speed: size('#speed-readout'), limit: size('.cluster-limit'), mode: size('#drive-mode') };
+}"""
+
+
+# A drive with somewhere to go, 1.5 s along it: it is recorded, and can be finished.
+START_DRIVE = """async () => {
+  const { view, advance, map, world, setDestination } = window.__jev, { ego } = world;
+  view.render = () => {};
+  const far = p => Math.abs(Math.hypot(p.x - ego.x, p.y - ego.y) - 420);
+  for (const p of [...map.intersections.values()].sort((a, b) => far(a) - far(b)).slice(0, 6)) {
+    await setDestination([p.x, p.y]);
+    if (world.route) break;
+  }
+  for (let i = 0; i < 15; i++) advance(0.1, 10);
+}"""
+OPEN_REPLAY = """() => {
+  const { lab, recorder } = window.__jev;
+  lab.update(recorder, performance.now());
+  lab.openReplay(0);
+}"""
+
+
+def check_hud_views(browser, url):
+    """What the HUD shows and covers in one drive, without drawing the street."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    try:
+        page.add_init_script(MANUAL_FRAMES)
+        page.goto(url.rstrip("/") + "/?drive=manual&seed=1&quality=low", wait_until="domcontentloaded")
+        page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
+        page.evaluate(START_DRIVE)
+        check_driver_seat(page)
+    finally:
+        page.close()
+
+
+def check_driver_seat(page):
+    """The car's own cluster takes over the panel's figures, and the wheel and the mirrors stay clear."""
+    page.evaluate("() => { window.__jev.view.setCamera('driver'); window.__jev.view.snapCamera = true; }")
+
+    def seen():
+        page.evaluate("window.__jev.advance(0.1, 10)")
+        return page.evaluate(SEAT_VIEW)
+
+    for width, height, touch in ((1440, 900, False), (1024, 768, False), (844, 390, True)):
+        page.set_viewport_size({"width": width, "height": height})
+        setting = page.locator("#touch-setting")
+        setting.select_option("show" if touch else "hide", force=True)
+        view = seen()
+        assert view["seat"] == "on" and view["mode"] > 80, (width, view)
+        assert not view["wheel"] and not view["mirrors"], (width, view)
+        assert view["speed"] <= 1 and view["limit"] <= 1, (width, view)
+        # A screen reader still finds both figures.
+        for group, figure in (("#speed-readout", "#speed"), ("#limit-sign", "#limit")):
+            assert page.locator(figure).text_content() in page.locator(group).aria_snapshot(), (width, group)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.locator("#touch-setting").select_option("hide", force=True)
+    # The sign returns for what the car's own does not say.
+    zone = page.evaluate("""() => {
+      const sign = document.querySelector('#limit-sign');
+      sign.classList.add('zone');
+      const { width } = sign.getBoundingClientRect();
+      sign.classList.remove('zone');
+      return width;
+    }""")
+    assert zone > 40, zone
+    # More contrast keeps the panel whole, and so do the replay's controls, which cover the car's cluster.
+    page.emulate_media(contrast="more")
+    whole = seen()
+    assert whole["seat"] == "off" and whole["speed"] > 80 and whole["limit"] > 40, whole
+    page.emulate_media(contrast="no-preference")
+    assert seen()["seat"] == "on"
+    page.evaluate(OPEN_REPLAY)
+    replay = seen()
+    assert replay["seat"] == "off" and replay["speed"] > 80, replay
+    page.evaluate("window.__jev.lab.live()")
+    # The warning is never cut, in this view or any other.
+    for camera in ("driver", "chase"):
+        page.evaluate("camera => window.__jev.view.setCamera(camera)", camera)
+        for _ in range(6):  # (the glide between them)
+            page.evaluate("window.__jev.advance(0.1, 10)")
+        assert seen()["seat"] == ("on" if camera == "driver" else "off")
+        fits = page.evaluate("""() => {
+          const warning = document.querySelector('#speed-warning'), was = [warning.hidden, warning.textContent];
+          warning.hidden = false;
+          warning.textContent = '12 km/h over the limit';
+          const fits = warning.clientWidth > 80 && warning.scrollWidth <= warning.clientWidth;
+          [warning.hidden, warning.textContent] = was;
+          return fits;
+        }""")
+        assert fits, camera
+
+
 def check_drive_replay(browser, url, shots=None):
     page = browser.new_page(viewport={"width": 960, "height": 600}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)

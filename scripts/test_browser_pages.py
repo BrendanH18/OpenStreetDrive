@@ -35,6 +35,7 @@ from browser_driving_view import (
     check_drive_picker,
     check_drive_replay,
     check_drive_timing,
+    check_hud_views,
     check_menu_first,
 )
 from browser_photos import check_photos
@@ -2237,6 +2238,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
                 ("device check", check_device_check),
                 ("school bus visibility", check_bus_view),
                 ("crossing replay", check_drive_replay),
+                ("the HUD's views and panels", check_hud_views),
                 ("photo export", check_photos),
             ]:
                 try:

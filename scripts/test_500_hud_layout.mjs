@@ -12,6 +12,7 @@ import {
   bindCompactHud,
   bindLayout,
   bindNoticePosition,
+  clusterInCar,
   createStore,
   insightsSummary,
   layoutAttributes,
@@ -76,6 +77,7 @@ await test("layout attributes name every docked region and reject unknown replay
     "data-insights",
     "data-map",
     "data-replay",
+    "data-seat",
     "data-settings",
     "data-tools",
     "data-touch",
@@ -88,6 +90,19 @@ await test("layout attributes name every docked region and reject unknown replay
   assert.equal(open["data-replay"], "controls");
   assert.equal(open["data-touch"], "on");
   assert.equal(layoutAttributes({ replay: "sideways" })["data-replay"], "none");
+});
+
+await test("the panel leaves its figures to the car's own cluster only where that is enough", () => {
+  assert.equal(HUD_DEFAULTS.seat, false);
+  assert.equal(clusterInCar({}), false);
+  const seated = { seated: true, replay: "deck" };
+  assert.equal(clusterInCar(seated), true);
+  assert.equal(clusterInCar({ ...seated, replay: "none", compact: true }), true);
+  assert.equal(clusterInCar({ ...seated, replay: "controls" }), false); // (they cover the car's cluster)
+  assert.equal(clusterInCar({ ...seated, contrast: true }), false);
+  assert.equal(clusterInCar({ ...seated, resized: true }), true);
+  assert.equal(clusterInCar({ ...seated, resized: true, compact: true }), false);
+  assert.equal(layoutAttributes({ seat: true })["data-seat"], "on");
 });
 
 await test("bindLayout writes only attributes that changed", () => {
@@ -103,7 +118,7 @@ await test("bindLayout writes only attributes that changed", () => {
   const store = createStore(HUD_DEFAULTS);
   bindLayout(root, store);
   const initial = writes;
-  assert.equal(initial, 7);
+  assert.equal(initial, 8);
   store.set({ mapOverview: true });
   assert.equal(writes, initial + 1);
   assert.equal(attrs.get("data-map"), "overview");

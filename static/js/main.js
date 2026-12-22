@@ -55,7 +55,7 @@ import {
   wiperSweep,
 } from "./render/cars.js";
 import { FOLLOW_SPANS_M, Minimap } from "./render/minimap.js";
-import { Overlays } from "./render/overlays.js";
+import { Overlays, highContrast } from "./render/overlays.js";
 import { Hud } from "./ui/hud.js";
 import { STREET_DONE, leaveLoading, placeLines } from "./ui/loading.js";
 import { drawStreets, showDone } from "./ui/title-backdrop.js";
@@ -65,6 +65,7 @@ import {
   HUD_DEFAULTS,
   bindCompactHud,
   bindLayout,
+  clusterInCar,
   createStore,
   watchReplayDeck,
 } from "./ui/hud-layout.js";
@@ -259,6 +260,8 @@ export async function boot() {
   document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
   // (a touch device starts on Low; a saved choice or a link that names a setting wins)
   const coarsePointer = window.matchMedia?.("(pointer: coarse)");
+  const compactHud = window.matchMedia(COMPACT_HUD),
+    forcedColors = window.matchMedia("(forced-colors: active)");
   const qualitySetting = preference("quality", coarsePointer?.matches ? "low" : "high", undefined, {
     legacy: true,
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
@@ -2375,6 +2378,15 @@ export async function boot() {
         clock: formatClockIn(hour, hud.clockStyle),
         night: lighting.night.value,
       };
+    });
+    layout.set({
+      seat: clusterInCar({
+        seated: driverSeat.seated,
+        replay: layout.get().replay,
+        contrast: highContrast() || forcedColors.matches,
+        resized: document.body.classList.contains("ui-scaled"),
+        compact: compactHud.matches,
+      }),
     });
     const drawnEgo = actors.updateEgo(egoMesh, renderEgo, actorDt, lightsOn, renderTime, lab.reviewing);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);

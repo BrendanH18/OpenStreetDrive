@@ -65,7 +65,7 @@ quarter of the viewport, which the browser pages check measures (`HUD_ROAD_SHARE
 |---|---|
 | Guidance (top left) | The turn, how far away it is and the street, then the turn after it, the current street and what is left of the trip. The arrow turns blue close to the turn. A challenge puts its lesson under this card |
 | Drive controls (under guidance) | **You** and **Autopilot** share one switch; the driver at the wheel is filled in. Under it, choose the pilot: **Rules**, **Decision** or **LLM**. The toolbar has icons for pause, camera, sound, photo, insights, settings, **Drive Lab**, keyboard shortcuts and **More**; point at one or tab to it for its name and shortcut. **More** reveals world conditions, 360° view, focus mode, the drive library, AI eyes and telemetry. The card remembers this choice |
-| Instruments (bottom) | The speed limit, the speed inside a dial from 0 to 100 km/h, and who is driving. The dial marks the limit in white and the pilot's set speed in blue; the part over the limit turns amber, then red. A warning appears above the driver, the set speed or **Braking** below. Every part keeps its size, so a new figure moves nothing. A hairline shows route progress |
+| Instruments (bottom) | The speed limit, the speed inside a dial from 0 to 100 km/h, and who is driving. The dial marks the limit in white and the pilot's set speed in blue; the part over the limit turns amber, then red. A warning appears above the driver, the set speed or **Braking** below. Every part keeps its size, so a new figure moves nothing. A hairline shows route progress. From the driver's seat [the car's own cluster](#in-the-drivers-seat) shows the figures |
 | Rewind (beside the instruments) | Its red dot means the drive is being recorded. Its [timeline](#replay-timeline) opens above the instruments |
 | Map (top right) | The heading-up street map under the city's name, which opens **Explore cities**. Its buttons appear when you point at the card or tab into it, and always on touch screens. **Full map** or **Choose destination** opens the north-up destination picker with the map key and road counts |
 | Insights (under the map) | One line with incidents and score, and **Finish** during a drive. Opened, a drawer with six tabs. **Pilot** says what the pilot is doing and why, then lists its options and its numbers: latency, tokens, cost and fallbacks. The others cover **Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** |
@@ -75,11 +75,22 @@ opens it on the AI eyes tab. The drawer and its tab are remembered for the next 
 
 The HUD's regions dock by state rather than by measuring each other: one small store
 (`static/js/ui/hud-layout.js`) records which regions are open and writes them on `#hud` as
-`data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip` and
-`data-tools`; `hud.js` adds `data-driver` (`you` or `autopilot`). The layout rules live in `app.css` and
+`data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip`,
+`data-tools` and `data-seat`; `hud.js` adds `data-driver` (`you` or `autopilot`). The layout rules live in `app.css` and
 `hud.css`. On phones, **Rewind** sits beside them and opens playback controls
 in place of the pedals. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
 which `lab.css` uses too (`scripts/test_500_hud_tokens.mjs` checks it).
+
+### In the driver's seat
+
+The car's own cluster shows the speed, the limit, the gear and the indicators, so in this view the instruments
+panel leaves them out. It keeps the pilot, the set speed, the warnings and route progress, and stands to the right with
+**Rewind**, clear of the steering wheel and the mirrors. The limit sign comes back in a school or playground zone and
+for a few seconds after a change of limit. Screen readers find every figure as before. The panel stays whole where
+the cluster is not enough (`clusterInCar` in `hud-layout.js`): with high contrast or forced colours, under the full
+replay controls, which cover the cluster, and with resized text in the compact layout.
+
+### Guidance and cues
 
 The trip card gives turn-by-turn guidance during both manual and autopilot driving. Speed and
 limit highlights use the same 5 km/h speeding grace as the drive coach. While the car slows

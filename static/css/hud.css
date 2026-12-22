@@ -168,8 +168,9 @@
 .no-limit .dial-limit, .no-set .dial-set { display: none; }
 .cluster.speeding .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 0 5px var(--warn-line); }
 .cluster.well-over .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 0 5px var(--bad-line); }
-/* (who is driving stays in the middle, with a warning over it and the set speed under it) */
-.cluster-mode { display: grid; gap: 2px; width: 104px; font-size: var(--type-small); font-weight: 600; }
+/* (who is driving stays in the middle, with a warning over it and the set speed under it; as wide as
+   "12 km/h over the limit") */
+.cluster-mode { display: grid; gap: 2px; width: 126px; font-size: var(--type-small); font-weight: 600; }
 .cluster-line:last-child { order: -1; }
 .cluster-mode > * { display: flex; gap: 8px; height: 1.5em; line-height: 1.5; white-space: nowrap; overflow: hidden; }
 .cluster-line > * { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -201,6 +202,19 @@
 .replay-heading .label { display: none; }
 #hud[data-replay="controls"] .replay-heading button { min-height: 32px; font-weight: 600; color: var(--text); }
 
+/* From the driver's seat the car's own cluster shows the speed, the limit, the gear and the indicators
+   (clusterInCar, ui/hud-layout.js). The panel keeps who is driving, the set speed and the warnings, and stands
+   to the right with Rewind, off the steering wheel. Screen readers still find the figures, and the sign comes
+   back for what the car's does not say: a school or playground zone, and the limit it has just changed from. */
+#hud[data-seat="on"] .dock-bottom { grid-template-columns: minmax(0, 1fr) auto auto; margin-right: 0; }
+#hud[data-seat="on"] .dock-bottom > .cluster { grid-column: 2; justify-self: end; }
+#hud[data-seat="on"] .dock-bottom > .replay-deck { grid-column: 3; justify-self: end; }
+#hud[data-seat="on"] .cluster :is(#speed-readout, .cluster-limit:not(:has(.zone, .limit-changed))) {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+}
+#hud[data-seat="on"] .cluster .indicator { display: none; }
+#hud[data-seat="on"][data-insights="open"] .hud-right { bottom: 122px; }
+
 /* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
 .badge { pointer-events: auto; cursor: pointer; }
 .badge-repeat { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-soft); }
@@ -217,10 +231,6 @@
   .indicator.active { color: Highlight; opacity: 1; }
   #hud .replay-heading button::before { background: CanvasText; }
 }
-
-/* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
-.badge { pointer-events: auto; cursor: pointer; }
-.badge-repeat { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 
 /* Keep all six tabs on one line, including the counts on Incidents and Log. */
 .insights-tabs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 0; }
@@ -649,4 +659,10 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
     bottom: calc(var(--gap) + env(safe-area-inset-bottom, 0px)); margin-inline: auto;
     width: auto; max-width: 680px; max-height: max(148px, 30dvh);
   }
+}
+/* On a taller one, from the driver's seat, the instruments leave the top corner, where the car's mirror hangs, for
+   the bottom one. */
+@media (min-width: 761px) and (max-width: 1100px) and (min-height: 501px) and (max-height: 800px) {
+  #hud[data-seat="on"] .dock-bottom { top: auto; bottom: var(--gap); }
+  #hud[data-seat="on"] .dock-bottom :is(.badge, .pause-veil) { order: -2; } /* (it grows up from there) */
 }
