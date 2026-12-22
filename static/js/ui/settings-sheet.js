@@ -83,6 +83,11 @@ export class SettingsSheet {
     });
     el.settingsClose?.addEventListener("click", () => this.toggle(false));
     el.settingsBack?.addEventListener("click", () => this.back());
+    // (a page may name another that holds something close to it)
+    el.settings.addEventListener("click", (event) => {
+      const go = event.target.closest?.("[data-settings-go]");
+      if (go && this.select(go.dataset.settingsGo)) this.title()?.focus({ preventScroll: true });
+    });
     for (const tab of el.settingsTabs) {
       tab.addEventListener("click", (event) => {
         this.select(tab.dataset.settingsTab);
@@ -161,6 +166,23 @@ export class SettingsSheet {
     this.view = "list";
     this.focusShown();
     this.onShow?.(null);
+  }
+
+  // One step out, as the gamepad's B takes it: from a page over the list to the list, or out of Settings.
+  leave() {
+    if (this.narrow && this.view === "page") this.back();
+    else this.toggle(false);
+  }
+
+  // The gamepad's shoulder buttons where a page covers the list: straight to the next page or the one before.
+  turnPage(action) {
+    const step = { nextTab: 1, previousTab: -1 }[action];
+    if (!step || !this.narrow || this.view !== "page") return false;
+    const tabs = this.el.settingsTabs.filter((tab) => !tab.hidden);
+    const at = tabs.findIndex((tab) => tab.dataset.settingsTab === this.tab);
+    this.select(tabs[(at + step + tabs.length) % tabs.length].dataset.settingsTab);
+    this.title()?.focus({ preventScroll: true });
+    return true;
   }
 
   // Each page keeps its scroll position, so leaving it and coming back returns to the same place.

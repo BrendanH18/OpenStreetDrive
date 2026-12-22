@@ -1,5 +1,4 @@
 .lab-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.settings-grid .wide { grid-column: 1 / -1; }
 .lab-dialog { width: min(1000px, calc(100vw - 48px)); max-height: calc(100dvh - 48px); padding: 26px; color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--panel-solid); box-shadow: var(--shadow-dialog); overflow-y: auto; }
 .lab-dialog::backdrop { background: var(--backdrop); }
 .lab-dialog-top, .lab-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; }

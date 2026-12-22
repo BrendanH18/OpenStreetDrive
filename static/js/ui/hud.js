@@ -690,6 +690,7 @@ export class Hud {
       setText(this.el.streetHeading, point ? `heading ${point}` : "");
     }
     this.updateNav(nav, paused, hasRoute, { speed, limit, clockHour, routeLength, turns });
+    this.worldPage?.follow(clockHour);
     this.updateProgress(nav && hasRoute ? nav.remaining_m : null, routeLength);
     if (this.el.insightsSummary) {
       const summary = insightsSummary(violations, score);

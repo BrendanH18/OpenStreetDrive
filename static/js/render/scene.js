@@ -638,6 +638,7 @@ export class SceneView {
     this.backdrop = buildBackdrop(new THREE.Vector3((x0 + x1) / 2, 0, -(y0 + y1) / 2));
     this.scene.add(this.backdrop);
 
+    this.beforeFrame = null;
     this.post = null;
     this.reflection = new GroundReflection(renderer, this.scene, this.camera);
     this.setQuality(quality);
@@ -1233,6 +1234,7 @@ export class SceneView {
   }
 
   render(dt = 0, photoMode = false) {
+    this.beforeFrame?.(dt); // (the garage's turntable, while it is open: render/garage-stage.js)
     this.prepareFrame(dt, photoMode);
     const shadows = this.renderer.shadowMap.autoUpdate;
     if (this.shadowLights) this.scheduleShadows();

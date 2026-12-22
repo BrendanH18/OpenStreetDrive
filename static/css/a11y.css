@@ -24,7 +24,6 @@
 
 .a11y-heading { margin: 0; font-weight: inherit; }
 
-.settings > .seed-setting { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .settings :is(input, select, button, summary):focus { scroll-margin-block-end: 76px; }
 
 /* Use a dark inner ring on the road view so focus is readable on sky, snow and asphalt. */
@@ -57,11 +56,7 @@
   #minimap-cursor { forced-color-adjust: none; }
 }
 
-/* Controls and sound settings (ui/controls-settings.js): driving keys and input options. */
-.controls-settings { border-top: 1px solid var(--border); padding-top: 14px; }
-.controls-settings summary { cursor: pointer; font-size: 13px; font-weight: 600; }
-.controls-settings > :not(summary) { margin-top: 10px; }
-.controls-settings > .settings-section-heading { margin-top: 18px; font-size: 12.5px; color: var(--text-soft); }
+/* Settings > Controls (ui/key-bindings.js): each action with the keys that do it. */
 .binding-rows { display: grid; gap: 4px; }
 .binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 76px; gap: 6px; align-items: center; }
 .binding-action { min-width: 0; font-size: 12.5px; }
@@ -71,12 +66,6 @@
 .binding-footer { display: flex; justify-content: flex-end; }
 .binding-status { min-height: 1.3em; margin: 0; font-size: 12px; }
 .binding-status:empty { display: none; }
-.controls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; align-items: end; }
-.controls-grid > label:not(.check) { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.controls-grid > .wide { grid-column: 1 / -1; }
-.controls-grid .range-row { display: flex; gap: 8px; align-items: center; }
-.controls-grid input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
-@media (max-width: 520px) { .controls-grid { grid-template-columns: 1fr; } }
 
 /* Photo mode: look presets and composition guides (only the canvas is captured, never these). */
 .photo-presets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -147,9 +136,9 @@ body.ui-scaled :is(.hud-column, .keys-help, .settings-sheet, .drawer, .photo-pan
    Centre it and keep the bottom inside the physical viewport. */
 body.ui-scaled .settings-sheet {
   left: var(--gap); right: var(--gap); width: auto; margin-inline: auto;
-  max-height: calc(100dvh / var(--ui-scale, 1) - 2 * var(--gap));
+  height: min(740px, calc(100dvh / var(--ui-scale, 1) - 2 * var(--gap)));
 }
-@media (min-width: 761px) { body.ui-scaled .settings-sheet { max-width: 560px; } }
+@media (max-width: 760px) { body.ui-scaled .settings-sheet { inset: 8px; height: auto; } }
 
 /* Notices docked under guidance inherit the column's scale. */
 body.ui-scaled .hud-column .badge { zoom: 1; }

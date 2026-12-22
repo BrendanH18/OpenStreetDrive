@@ -342,7 +342,7 @@
         <div id="settings-panel-garage" class="settings-panel garage-panel" role="tabpanel" aria-labelledby="settings-tab-garage" data-settings-panel="garage" hidden>
           <h3 class="settings-page-title" id="garage-heading" tabindex="-1">Garage</h3>
           <div id="garage-stage" class="garage-stage">
-            <canvas id="garage-view" class="garage-view" role="slider" tabindex="0" aria-label="Turn the car" aria-valuemin="0" aria-valuemax="359" aria-valuenow="35" aria-describedby="garage-view-help" data-local-keys="" hidden>This browser cannot draw the car in 3D.</canvas>
+            <canvas id="garage-view" class="garage-view" role="slider" tabindex="0" aria-label="Turn the car" aria-valuemin="0" aria-valuemax="359" aria-valuenow="325" aria-valuetext="Showing its right side and front" aria-describedby="garage-view-help" data-local-keys="" hidden>This browser cannot draw the car in 3D.</canvas>
             <div id="garage-picture" class="garage-picture" aria-hidden="true"></div>
             <div class="garage-name"><strong id="garage-name">Touring sedan</strong><span id="garage-feel"></span></div>
             <div id="garage-lamps" class="segmented garage-lamps" role="group" aria-label="Lamps" hidden>
@@ -405,6 +405,7 @@
               <option value="ultra">Ultra</option>
             </select>
           </div>
+          <h4 class="settings-section-heading">Performance</h4>
           <label class="setting check"><span class="label">Frame rate</span><small id="show-fps-help" class="setting-help">Shows how many frames a second the street draws, beside the speed.</small><input id="show-fps" type="checkbox" aria-describedby="show-fps-help"></label>
           <div class="setting">
             <span class="label">Check this device</span>
@@ -499,6 +500,8 @@
           <h4 class="settings-section-heading">Pointer and focus</h4>
           <label class="setting check"><span class="label">Larger buttons</span><small id="large-targets-help" class="setting-help">Makes every button at least 44 pixels, for touch and unsteady pointers.</small><input id="large-targets" type="checkbox" aria-describedby="large-targets-help"></label>
           <label class="setting check"><span class="label">Stronger focus ring</span><small id="strong-focus-help" class="setting-help">A thicker ring around the control that has keyboard focus.</small><input id="strong-focus" type="checkbox" aria-describedby="strong-focus-help"></label>
+          <h4 class="settings-section-heading">On other pages</h4>
+          <p class="settings-actions settings-see-also"><button type="button" class="button quiet" data-settings-go="notices">Sound captions</button><button type="button" class="button quiet" data-settings-go="voice">Voice guidance</button><button type="button" class="button quiet" data-settings-go="driving">Sticky accelerator</button><button type="button" class="button quiet" data-settings-go="controls">Touch and keys</button></p>
         </div>
         <div id="settings-panel-agents" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-agents" data-settings-panel="agents" hidden>
           <h3 class="settings-page-title" tabindex="-1">Agents</h3>

@@ -1,0 +1,313 @@
+/* The Settings sheet: its list of pages, the rows a page is made of, and the pages with something to look
+   at (World, Garage, City life, Graphics, Agents). ui/settings-sheet.js sets data-settings-layout (wide:
+   list and page side by side; narrow: one at a time) and data-settings-view (which of them, when narrow).
+   Colours and components come from app.css. */
+
+/* The sheet stands beside the trip column and leaves the instruments clear. */
+.settings-sheet {
+  --cluster-room: calc(96px * var(--hud-zoom, 1) + 8px);
+  --nav: 200px;
+  --edge: 22px;
+  position: fixed; z-index: var(--z-sheet); top: var(--gap); left: calc(var(--hud-trip) * var(--hud-zoom, 1) + 2 * var(--gap));
+  width: min(880px, calc(100vw - (var(--hud-trip) + var(--hud-side, var(--hud-map))) * var(--hud-zoom, 1) - 4 * var(--gap)));
+  height: min(740px, calc(100dvh - 2 * var(--gap) - var(--cluster-room)));
+  display: grid; grid-template: "nav main" minmax(0, 1fr) "nav foot" auto / var(--nav) minmax(0, 1fr);
+  overflow: hidden; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog);
+}
+.settings-nav { grid-area: nav; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 18px 10px 12px; background: var(--fill-faint); }
+.settings-main { grid-area: main; min-width: 0; min-height: 0; container: settings / inline-size; }
+.settings-title { margin: 0; padding: 0 10px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.settings-subtitle { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 450; letter-spacing: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-close { position: absolute; z-index: 4; top: 13px; right: 13px; width: var(--control); height: var(--control); }
+.settings-back { display: none; }
+
+/* The list of pages, in groups. */
+.settings-tabs { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.settings-tabs-heading { padding: 12px 10px 5px; font-size: 11.5px; color: var(--faint); }
+.settings-tabs-heading:first-child { padding-top: 0; }
+.settings-tabs [role="tab"] { display: flex; align-items: center; gap: 11px; flex: none; min-height: 34px; padding: 5px 10px; font: inherit; font-size: var(--type-body); text-align: left; color: var(--text-soft); background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.settings-tabs [role="tab"] .drive-icon { width: 17px; height: 17px; color: var(--muted); }
+.settings-tabs [role="tab"]:hover { color: var(--text); background: var(--fill); }
+.settings-tabs [aria-selected="true"] { color: var(--text); font-weight: 600; background: var(--fill-selected); }
+.settings-tabs [aria-selected="true"] .drive-icon { color: var(--text); }
+/* (a dot on a page whose changes wait for a new world) */
+[data-settings-tab][data-pending="true"]::after { content: ""; width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--warn); }
+
+/* Search: over the list, with its results in front of it. */
+.settings-search { position: relative; }
+.settings-search .feature-filter { min-height: var(--control); margin: 0; padding: 6px 11px; }
+.settings-search-results { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: min(330px, calc(100vw - 40px)); margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 1px; max-height: min(420px, 60dvh); overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-dialog); }
+.settings-search-results .chip-button { display: block; width: 100%; padding: 8px 10px; text-align: left; font-size: var(--type-body); color: var(--text); background: none; }
+.settings-search-results .chip-button:is(:hover, :focus-visible) { background: var(--fill-strong); }
+.settings-search-results small { color: var(--muted); }
+.settings-search-results li.muted { padding: 8px 10px; font-size: var(--type-small); line-height: 1.5; }
+.setting-found { outline: 2px solid var(--accent); outline-offset: 5px; border-radius: 6px; }
+
+/* A page: its title stays while the settings scroll under it. */
+.settings-panel { height: 100%; padding: 0 var(--edge) 26px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 60px; }
+.settings-page-title { position: sticky; z-index: 3; top: 0; margin: 0 calc(-1 * var(--edge)) 4px; padding: 18px 60px 10px var(--edge); font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; background: var(--panel-solid); outline: none; }
+.settings-section-heading { display: flex; align-items: center; gap: 10px; margin: 26px 0 4px; font-size: var(--type-body); font-weight: 650; color: var(--text); }
+.settings-page-title + .settings-section-heading { margin-top: 4px; }
+.settings-tag { padding: 2px 8px; font-size: 11px; font-weight: 550; color: var(--warn); background: var(--warn-soft); border-radius: var(--radius-pill); }
+.settings-panel p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.settings-lead { max-width: 62ch; color: var(--text-soft); }
+
+/* A row: the setting's name and a line about it on the left, its control on the right. */
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 28px; align-items: center; padding: 10px 0; }
+.setting > * { grid-column: 1; min-width: 0; }
+.setting > .label { font-size: var(--type-body); line-height: 1.4; color: var(--text); }
+.setting-help { margin-top: 2px; max-width: 58ch; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.setting > :is(select, input, .range-row, .seed-row, .settings-actions, .segmented, output) { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+.setting > .setting-status { grid-column: 1 / -1; }
+.setting > :is(select, .range-row, .seed-row) { width: 230px; }
+.settings-sheet :is(select, input:is([type="number"], [type="text"])) { min-height: var(--control); padding-block: 5px; font: inherit; font-size: var(--type-body); color: var(--text); background-color: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.settings-sheet input:is([type="number"], [type="text"]) { min-width: 0; padding-inline: 10px; }
+.settings-sheet select:hover { background-color: var(--fill-strong); }
+.setting.stacked { display: block; }
+.setting.stacked > .label { display: block; }
+.setting.stacked > .setting-help { display: block; margin-bottom: 10px; }
+.setting-group > .setting:first-child { padding-top: 4px; }
+.setting-status { font-size: 12px; line-height: 1.45; color: var(--text-soft); }
+.setting-status:empty { display: none; }
+.settings-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.range-row, .seed-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.range-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.range-row output { flex: 0 0 4.5ch; font-size: 12px; text-align: right; color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.seed-row :is(input, select) { flex: 1; min-width: 0; }
+.seed-row .button { flex: none; }
+
+/* On or off: a switch at the end of the row. */
+.settings-sheet .check { --switch: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 28px; align-items: center; min-height: 36px; cursor: pointer; }
+.settings-sheet .check > input[type="checkbox"] { grid-area: 1 / 2 / span 2; margin: 0; }
+/* (high-contrast colours repaint a drawn switch, so there it stays the browser's own checkbox) */
+@media (forced-colors: none) {
+  .settings-sheet .check > input[type="checkbox"] {
+    appearance: none; position: relative; width: calc(var(--switch) * 1.7); height: var(--switch); cursor: pointer;
+    border-radius: var(--radius-pill); background: var(--fill-strong); box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .settings-sheet .check > input[type="checkbox"]::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: calc(var(--switch) - 6px); height: calc(var(--switch) - 6px);
+    border-radius: 50%; background: var(--knob); transition: transform var(--quick);
+  }
+  .settings-sheet .check:hover > input[type="checkbox"]:not(:checked) { box-shadow: inset 0 0 0 1px var(--muted); }
+  .settings-sheet .check > input[type="checkbox"]:checked { background: var(--accent); box-shadow: none; }
+  .settings-sheet .check > input[type="checkbox"]:checked::after { background: var(--accent-ink); transform: translateX(calc(var(--switch) * 0.7)); }
+  .settings-sheet .check > input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+}
+
+/* Less-used settings behind their own line. */
+.settings-fold { margin-top: 4px; border-top: 1px solid var(--border); }
+.settings-fold > summary { display: flex; align-items: center; gap: 9px; min-height: 48px; font-size: 14px; font-weight: 600; color: var(--text); list-style: none; cursor: pointer; }
+.settings-fold > summary::-webkit-details-marker { display: none; }
+.settings-fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px 0 2px; border: solid var(--muted); border-width: 0 1.8px 1.8px 0; transform: rotate(-45deg); transition: transform var(--quick); }
+.settings-fold[open] > summary::before { transform: rotate(45deg); }
+.settings-fold > summary:hover::before { border-color: var(--text); }
+.settings-fold[open] { padding-bottom: 14px; }
+.settings-page-title + .settings-fold { border-top: 0; margin-top: 0; }
+
+/* Choices in view: a list drawn as buttons (ui/choice-group.js). */
+.settings-sheet .segmented { max-width: 100%; }
+.settings-sheet .segmented button { min-height: 32px; padding: 5px 12px; font-size: 12.5px; }
+.settings-sheet .segmented button small { font-size: 11px; color: var(--faint); }
+.settings-sheet [aria-disabled="true"] button { opacity: .55; cursor: default; }
+.choices { display: grid; gap: 8px; }
+.choices button { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 12px; font: inherit; text-align: left; color: var(--text); background: var(--fill-faint); border: 0; border-radius: var(--radius); cursor: pointer; }
+.choices button:hover { background: var(--fill); }
+.choices button[aria-checked="true"] { background: var(--fill-selected); box-shadow: inset 0 0 0 2px var(--accent); }
+.choices .choice-name { font-size: var(--type-body); font-weight: 600; }
+.choices small { font-size: 12px; line-height: 1.4; color: var(--muted); }
+
+/* World: the day as a strip of sky to drag, and the weather as four pictures of one street. */
+.time-now { float: right; margin-top: -4px; font-size: 20px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.time-strip { position: relative; height: 92px; overflow: hidden; border-radius: var(--radius); background: var(--surface-sunken); }
+.time-day { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.settings-sheet .time-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.time-slider::-webkit-slider-thumb { width: 2px; height: 92px; appearance: none; }
+.time-slider::-moz-range-thumb { width: 2px; height: 92px; border: 0; }
+.time-strip:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-sheet .time-presets { display: flex; margin-top: 8px; }
+.settings-sheet .time-presets button { flex: 1 1 auto; padding-inline: 6px; }
+.weather-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.weather-choices button { padding: 0 0 10px; overflow: hidden; }
+.weather-choices button > :not(canvas) { padding-inline: 11px; }
+.weather-picture { display: block; width: 100%; aspect-ratio: 16 / 10; margin-bottom: 7px; }
+.weather-choices button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
+
+/* Graphics: a line for each preset. */
+.quality-choices button { grid-template-columns: 76px minmax(0, 1fr); align-items: baseline; padding: 12px 14px; }
+.quality-choices small { grid-column: 2; grid-row: 1; font-size: 12.5px; color: var(--text-soft); }
+
+/* Garage: the car on its turntable, the six to choose from, paint, and how it compares. */
+.garage-panel { --vehicle-paint: #1f5fd6; }
+.garage-stage { position: relative; height: clamp(190px, 36dvh, 300px); margin: 0 calc(-1 * var(--edge)); overflow: hidden; color: var(--text); }
+.garage-view { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+.garage-view:active { cursor: grabbing; }
+.garage-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--radius); }
+.garage-picture { position: absolute; inset: 24% 14% 16%; display: grid; place-items: end center; }
+.garage-picture .car-profile { width: 100%; height: 100%; }
+.garage-name { position: absolute; top: 0; left: var(--edge); max-width: min(290px, 60%); display: grid; gap: 3px; pointer-events: none; }
+.garage-name strong { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.garage-name span { font-size: 12.5px; line-height: 1.45; color: var(--text-soft); }
+.garage-lamps { position: absolute; right: var(--edge); bottom: 8px; background: var(--panel-solid); box-shadow: inset 0 0 0 100px var(--fill); }
+.garage-choose { display: grid; gap: 10px; margin-top: 6px; }
+.vehicle-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.vehicle-option { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 0; padding: 8px 4px 7px; font: inherit; color: var(--text-soft); background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
+.vehicle-option:hover { color: var(--text); background: var(--fill); }
+.vehicle-option[aria-pressed="true"] { color: var(--text); background: var(--fill-selected); }
+.vehicle-option strong { font-size: 12px; font-weight: 600; line-height: 1.35; text-align: center; }
+.vehicle-driving { font-size: 11px; line-height: 1.2; color: var(--accent); }
+.vehicle-picture { display: grid; place-items: center; width: 100%; aspect-ratio: 2.3; }
+.vehicle-picture > * { width: 100%; height: 100%; }
+.profile-paint { fill: var(--vehicle-paint); }
+.profile-glass { fill: #a9c4d2; }
+.profile-arch { fill: #0b0f15; }
+.profile-tire { fill: #1a1f27; }
+.profile-rim { fill: #aab4c0; }
+.garage-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.garage-row #garage-random { margin-left: auto; }
+.paint-options { display: flex; flex-wrap: wrap; gap: 4px; }
+.paint-option { position: relative; flex: none; width: 34px; height: 34px; padding: 4px; background: none; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.paint-option::before { content: ""; display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--paint); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.paint-option:hover { border-color: var(--border-strong); }
+.paint-option[aria-pressed="true"] { border-color: var(--text); }
+.garage-paint-name { font-size: 12.5px; color: var(--text-soft); }
+.settings-panel .garage-mode { min-height: 1.5em; color: var(--muted); }
+.garage-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 32px; margin: 16px 0 14px; }
+.garage-figure dt { float: left; font-size: 12.5px; color: var(--muted); }
+.garage-figure dd { margin: 0; }
+.figure-value { display: block; font-size: 12.5px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.figure-bar { position: relative; display: block; height: 6px; margin-top: 6px; background: var(--fill); border-radius: var(--radius-pill); }
+.figure-bar i { position: absolute; inset: 0; border-radius: inherit; background: var(--text); transform: scaleX(var(--share, 0)); transform-origin: left; transition: transform var(--quick); }
+/* (where the other five stand on the same bar) */
+.figure-bar b { position: absolute; top: -3px; bottom: -3px; left: var(--at, 0); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
+/* (which wheels the engine drives: the front's share from the right, as the cars above face) */
+[data-figure="drive"] .figure-bar { background: var(--muted); }
+[data-figure="drive"] .figure-bar i { transform-origin: right; }
+.settings-panel .vehicle-spec { color: var(--text-soft); }
+.vehicle-details { margin-top: 12px; }
+
+/* City life: sets of switches, then the switches themselves with a line each. */
+.city-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+.city-preset { display: grid; align-content: start; gap: 2px; padding: 11px 13px; font: inherit; text-align: left; color: var(--text); background: var(--fill-faint); border: 0; border-radius: var(--radius); cursor: pointer; }
+.city-preset:hover { background: var(--fill); }
+.city-preset[aria-pressed="true"] { background: var(--fill-selected); box-shadow: inset 0 0 0 2px var(--accent); }
+.city-preset strong { font-size: var(--type-body); font-weight: 600; }
+.city-preset small { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.city-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; color: var(--text-soft); }
+.settings-panel p.city-offer { margin-top: 10px; }
+.city-offer[hidden] { display: none; }
+.feature-switches-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 18px; }
+.feature-switches-tools .feature-filter { flex: 1 1 190px; min-height: var(--control); margin: 0 4px 0 0; }
+.settings-panel p.feature-count { margin-top: 8px; font-size: 12px; }
+.feature-switches-list { display: grid; gap: 4px; }
+.feature-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 34px; }
+.feature-group-title { grid-column: 1 / -1; margin-top: 18px; font-size: var(--type-body); font-weight: 650; color: var(--text); }
+.feature-group-count { font-weight: 450; color: var(--muted); }
+.settings-sheet .feature-group .check { align-items: start; column-gap: 16px; padding: 8px 0; }
+.feature-group .label { font-size: var(--type-body); line-height: 1.4; color: var(--text); }
+.feature-group .setting-help { grid-column: 1; }
+/* (a switch that waits for a new world) */
+.feature-group .check.changed > .label::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 8px; vertical-align: 1px; border-radius: 50%; background: var(--warn); }
+.settings-panel p.feature-no-match { margin-top: 12px; }
+.feature-filter { width: 100%; font: inherit; font-size: var(--type-body); color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 11px; }
+.feature-filter:focus-visible { border-color: var(--accent-line); }
+
+/* What waits for a new world, along the bottom of the pages it comes from and of every page once it does. */
+.world-settings-footer { grid-area: foot; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 58px; padding: 10px var(--edge); font-size: 12.5px; line-height: 1.45; color: var(--muted); border-top: 1px solid var(--border); }
+.world-settings-footer > span { flex: 1; min-width: 0; }
+.world-settings-footer > .button { flex: none; }
+.world-settings-footer[data-waiting="true"] { color: var(--text); background: var(--warn-soft); }
+.world-settings-footer .button:disabled { opacity: .5; cursor: default; }
+.world-settings-footer #feature-switches-reset:disabled { display: none; }
+
+/* Agents: what the drive lab adds to the page (ui/lab.js), in the same rows as the rest. */
+#settings-panel-agents > .settings-section-heading { margin-top: 22px; }
+#settings-panel-agents > label.wide { display: grid; gap: 6px; padding: 8px 0; }
+#settings-panel-agents > label.wide > .label { font-size: var(--type-body); color: var(--text); }
+#settings-panel-agents p.wide { max-width: 62ch; padding: 2px 0 8px; }
+.settings-panel .toggle { min-height: var(--control); padding: 0 14px; font-size: var(--type-body); font-weight: 600; }
+.agent-module { display: flex; align-items: flex-end; gap: 8px; padding: 8px 0; }
+.agent-module label { display: grid; flex: 1; gap: 6px; min-width: 0; }
+.settings-look-inside { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+
+/* A narrow sheet: the list, and the page over it. */
+.settings-sheet[data-settings-layout="narrow"] { --edge: 16px; grid-template: "bar" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
+[data-settings-layout="narrow"] .settings-nav { padding: 16px 10px 12px; background: none; }
+[data-settings-layout="narrow"] .settings-tabs [role="tab"] { min-height: 46px; font-size: 14.5px; }
+[data-settings-layout="narrow"] .settings-tabs [role="tab"]::before { content: ""; order: 3; width: 7px; height: 7px; margin: 0 6px 0 auto; border: solid var(--faint); border-width: 1.6px 1.6px 0 0; transform: rotate(45deg); }
+[data-settings-layout="narrow"] [data-settings-tab][data-pending="true"]::after { order: 2; margin-left: auto; }
+[data-settings-layout="narrow"] [data-settings-tab][data-pending="true"]::before { margin-left: 8px; }
+[data-settings-layout="narrow"] .settings-tabs [aria-selected="true"] { font-weight: inherit; background: none; }
+[data-settings-layout="narrow"] .settings-title { padding-right: 56px; }
+[data-settings-layout="narrow"] .settings-subtitle { margin-right: -8px; }
+[data-settings-layout="narrow"] .settings-search-results { right: 0; width: auto; }
+.settings-sheet[data-settings-layout="narrow"][data-settings-view="list"] .settings-main { display: none; }
+.settings-sheet[data-settings-layout="narrow"][data-settings-view="list"] { grid-template: "nav" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
+.settings-sheet[data-settings-layout="narrow"][data-settings-view="list"] .world-settings-footer:not([data-waiting="true"]) { display: none; }
+.settings-sheet[data-settings-layout="narrow"][data-settings-view="page"] .settings-nav { display: none; }
+.settings-sheet[data-settings-layout="narrow"][data-settings-view="page"] .settings-back { grid-area: bar; display: inline-flex; justify-self: start; margin: 10px 0 0 6px; padding-left: 8px; color: var(--accent); }
+[data-settings-layout="narrow"][data-settings-view="page"] .settings-page-title { padding-block: 4px 10px; }
+[data-settings-layout="narrow"] .settings-close { top: 9px; right: 9px; }
+[data-settings-layout="narrow"] .world-settings-footer { flex-wrap: wrap; }
+[data-settings-layout="narrow"] .world-settings-footer > span { flex-basis: 100%; }
+[data-settings-layout="narrow"] .world-settings-footer > .button { flex: 1; }
+
+/* By the room a page has. */
+@container settings (max-width: 600px) {
+  .setting > :is(select, .range-row, .seed-row) { width: 190px; }
+  .weather-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vehicle-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .feature-group { grid-template-columns: minmax(0, 1fr); }
+  .settings-sheet .time-presets { flex-wrap: wrap; }
+  .settings-sheet .time-presets button { flex: 1 1 22%; }
+}
+@container settings (max-width: 460px) {
+  .city-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setting:not(.check) { grid-template-columns: minmax(0, 1fr); }
+  .setting:not(.check) > :is(select, input, .range-row, .seed-row, .settings-actions, .segmented, output) { grid-column: 1; grid-row: auto; justify-self: stretch; margin-top: 8px; }
+  .setting > :is(select, .range-row, .seed-row) { width: auto; }
+  .setting > .segmented { display: flex; }
+  .setting > .segmented button { flex: 1 1 auto; }
+  .garage-name { max-width: 74%; }
+  .garage-row #garage-random { margin-left: 0; }
+  .garage-row #garage-apply { flex: 1; }
+}
+@container settings (max-width: 300px) {
+  .city-presets, .weather-choices, .garage-figures { grid-template-columns: minmax(0, 1fr); }
+  .vehicle-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .settings-sheet .segmented { flex-wrap: wrap; }
+}
+
+/* By the window: centred once the trip column can't stand beside it, and the whole screen on a phone. */
+@media (max-width: 1080px) {
+  .settings-sheet { left: var(--gap); right: var(--gap); width: auto; max-width: 880px; margin-inline: auto; }
+}
+@media (max-width: 760px) {
+  .settings-sheet { inset: 8px; height: auto; max-width: none; margin: 0; }
+}
+/* (in a short window the title, the list and the page's own bar scroll with everything else) */
+@media (max-height: 460px) {
+  .settings-sheet { inset-block: 6px; height: auto; }
+  .settings-nav { overflow-y: auto; }
+  .settings-tabs { flex: none; overflow: visible; }
+  .settings-page-title { position: static; }
+  .world-settings-footer { min-height: 0; padding-block: 6px; }
+  .garage-stage { height: 56dvh; }
+}
+@media (pointer: coarse) {
+  .settings-sheet { --control: 44px; --nav: 216px; }
+  .settings-tabs [role="tab"] { min-height: 44px; }
+  .settings-sheet .segmented button { min-height: 40px; }
+  .settings-sheet .check { min-height: 44px; }
+  .paint-option { width: 44px; height: 44px; padding: 6px; }
+  .settings-sheet :is(select, input, .feature-filter) { font-size: 16px; }
+}
+@media (forced-colors: active) {
+  .settings-tabs [aria-selected="true"], .choices button[aria-checked="true"], .city-preset[aria-pressed="true"], .vehicle-option[aria-pressed="true"], .settings-sheet .segmented button:is([aria-checked="true"], [aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .paint-option::before, .figure-bar, .figure-bar i, .figure-bar b, .profile-paint { forced-color-adjust: none; }
+  .figure-bar { background: GrayText; }
+  .figure-bar i { background: Highlight; }
+  .figure-bar b { background: CanvasText; }
+  [data-settings-tab][data-pending="true"]::after, .feature-group .check.changed > .label::after { background: Highlight; forced-color-adjust: none; }
+  .setting-found { outline-color: Highlight; }
+}

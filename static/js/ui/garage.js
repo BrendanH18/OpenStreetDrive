@@ -1,6 +1,6 @@
-// The Settings > Garage readouts: the spec line, how a vehicle compares with the one being driven, and
-// previews while the pointer or focus rests on a vehicle or a paint. The pure parts are checked under
-// Node (scripts/test_k2_hud-ui_settings.mjs); main.js keeps choosing and swapping the car.
+// What Settings > Garage says about the cars: names, the spec line, how a car feels and compares, and which
+// way the turntable faces. Pure, and checked under Node (scripts/test_garage.mjs); the page itself is
+// garage-page.js, and main.js keeps choosing and swapping the car being driven.
 
 export const PAINT_NAMES = Object.freeze({
   "1f5fd6": "Ocean blue",
@@ -35,52 +35,68 @@ export function specDelta(model, current) {
   return parts.length ? `${parts.join(" · ")} than the ${current.name}` : `Same size as the ${current.name}`;
 }
 
-// Hover or focus on a vehicle shows its spec and how it compares; on a paint, the silhouettes take the
-// colour. Leaving restores the car in use. `current()` returns { model, paint }; `modelFor(id)` a model.
-export function bindGaragePreview({ vehicles, paints, spec, current, modelFor, signal } = {}) {
-  if (!vehicles || !spec) return () => {};
-  const restore = () => {
-    const { model, paint } = current();
-    spec.textContent = specLine(model, paint);
-    spec.classList.remove("previewing");
-    vehicles.style.setProperty("--vehicle-paint", `#${paint}`);
-  };
-  const previewVehicle = (button) => {
-    const { model, paint } = current();
-    const next = modelFor(button.dataset.vehicle);
-    if (!next || next.id === model.id || button.disabled) return restore();
-    spec.textContent = `${specLine(next, null)} · ${specDelta(next, model)}`;
-    spec.classList.add("previewing");
-    vehicles.style.setProperty("--vehicle-paint", `#${paint}`);
-  };
-  const previewPaint = (button) => {
-    if (!button.dataset.paint) return;
-    vehicles.style.setProperty("--vehicle-paint", `#${button.dataset.paint}`);
-  };
-  const options = { signal };
-  for (const type of ["pointerover", "focusin"])
-    vehicles.addEventListener(
-      type,
-      (event) => {
-        const button = event.target.closest?.("[data-vehicle]");
-        if (button) previewVehicle(button);
-      },
-      options,
-    );
-  vehicles.addEventListener("pointerleave", restore, options);
-  vehicles.addEventListener("focusout", (event) => !vehicles.contains(event.relatedTarget) && restore(), options);
-  if (paints) {
-    for (const type of ["pointerover", "focusin"])
-      paints.addEventListener(
-        type,
-        (event) => {
-          const button = event.target.closest?.("[data-paint]");
-          if (button) previewPaint(button);
-        },
-        options,
-      );
-    paints.addEventListener("pointerleave", restore, options);
-    paints.addEventListener("focusout", (event) => !paints.contains(event.relatedTarget) && restore(), options);
-  }
-  return restore;
+// How each car is to drive, from what the physics gives it (sim/vehicle-models.js).
+export const FEEL = Object.freeze({
+  compact: "Light and easy to place. The least power here, so it gathers speed slowly.",
+  sedan: "Even and predictable. A good first car.",
+  sport: "Low, light and strong, driven from the back. Go gently in the wet.",
+  wagon: "Long and settled. All four wheels pull, so it stays calm in rain and snow.",
+  suv: "Tall and heavy. It leans in bends and pulls well through snow.",
+  pickup: "Big and heavy, with a wide turning circle. Leave it plenty of room.",
+});
+
+const kilowatts = (model) => Math.round(model.spec.power / 1000);
+const MEASURES = [
+  ["length", "Length", (m) => m.spec.length, (v) => `${v.toFixed(2)} m`],
+  ["power", "Power", kilowatts, (v) => `${v} kW`],
+  ["mass", "Weight", (m) => m.spec.mass, (v) => `${v.toLocaleString("en-CA")} kg`],
+];
+
+// What drives the car, in words, and the front wheels' share of it.
+export function driveShare(model) {
+  const front = Math.round((model.spec.driveFront ?? 1) * 100);
+  const text = front >= 100 ? "Front wheels" : front <= 0 ? "Rear wheels" : `All four, ${front}% front`;
+  return { front: front / 100, text };
+}
+
+// `model` against the rest of `models`, for bars that all start at zero: each figure's value in words, its
+// share of the largest and where the others stand on the same scale.
+export function garageFigures(model, models) {
+  return MEASURES.map(([id, name, value, words]) => {
+    const most = Math.max(...models.map(value));
+    return {
+      id,
+      name,
+      text: words(value(model)),
+      share: value(model) / most,
+      others: models.filter((m) => m.id !== model.id).map((m) => value(m) / most),
+    };
+  });
+}
+
+// Which way the car on the turntable faces, for someone who can't see it: `turn` in degrees, as the slider
+// has it, where 0 shows the car's right side and the car turns with its near side moving right.
+const SIDES = [
+  "right side",
+  "right side and rear",
+  "rear",
+  "left side and rear",
+  "left side",
+  "left side and front",
+  "front",
+  "right side and front",
+];
+export function facing(turn) {
+  const at = ((turn % 360) + 360) % 360;
+  return SIDES[Math.round(at / 45) % 8];
+}
+
+// Where a key takes the turntable from `turn` (whole degrees), or null for a key that doesn't turn it.
+export const FIRST_TURN = 325;
+const KEY_TURNS = { ArrowRight: 15, ArrowUp: 15, ArrowLeft: -15, ArrowDown: -15, PageUp: 45, PageDown: -45 };
+export function turnFor(key, turn) {
+  if (key === "Home") return FIRST_TURN;
+  if (key === "End") return (FIRST_TURN + 180) % 360;
+  if (!Object.hasOwn(KEY_TURNS, key)) return null;
+  return (((turn + KEY_TURNS[key]) % 360) + 360) % 360;
 }

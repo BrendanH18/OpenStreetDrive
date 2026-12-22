@@ -133,7 +133,8 @@
 .tool, .chip-button, select, .toggle { font: inherit; font-size: var(--type-small); color: var(--text); background: var(--fill); border: 1px solid transparent; border-radius: var(--radius-md); padding: 5px 10px; cursor: pointer; }
 .tool { min-width: 0; padding-inline: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-button { color: var(--text-soft); }
-.tool:hover, .chip-button:hover, .toggle:hover, select:hover { color: var(--text); background: var(--fill-strong); }
+/* (the colour alone: `background` would also wipe the arrow a list draws) */
+.tool:hover, .chip-button:hover, .toggle:hover, select:hover { color: var(--text); background-color: var(--fill-strong); }
 .toggle.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
 .chip-button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 select { appearance: none; -webkit-appearance: none; border-color: var(--border); padding-right: 24px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 13px) 52%, calc(100% - 9px) 52%; background-size: 4px 4px; background-repeat: no-repeat; }
@@ -228,104 +229,12 @@ span.label { display: inline-block; }
 .llm-menu .llm-menu-setup { color: var(--accent); }
 select option { background: var(--panel-solid); color: var(--text); }
 
-/* Settings: a tabbed sheet beside the trip card (ROADMAP R3.2), full width on narrower screens. */
-.settings-sheet { position: fixed; z-index: var(--z-sheet); top: var(--gap); left: calc(var(--hud-trip) + 2 * var(--gap)); width: min(560px, calc(100vw - var(--hud-trip) - var(--hud-map) - 4 * var(--gap))); --cluster-room: calc(96px * var(--hud-zoom, 1) + 8px); max-height: calc(100dvh - 2 * var(--gap) - var(--cluster-room)); display: flex; flex-direction: column; background: var(--panel-solid); box-shadow: var(--shadow-dialog); }
-.settings-sheet-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 14px 0; }
-.settings-title { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 650; }
-.settings-sheet-head .chip-button { flex: none; min-height: 34px; }
-.settings-sheet-head #settings-close { min-width: 34px; padding: 0; font-size: 18px; line-height: 1; }
-.settings-panel .chip-button { min-height: 32px; }
-.settings-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
-.settings-tabs { flex: none; padding: 8px 10px 0; }
-.settings-tabs [role="tab"] { flex: 0 0 auto; font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 9px 7px; cursor: pointer; }
-.settings-tabs [role="tab"]:hover { color: var(--text); }
-.settings-tabs [aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
-.settings-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
-.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; align-content: start; }
-.settings-grid[hidden] { display: none; }
-.settings-section-heading { grid-column: 1 / -1; margin: 0; font-size: 13px; font-weight: 600; }
-/* (a line above every section but the first) */
-.settings-grid > * + .settings-section-heading { margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--border); }
-:is(.settings-grid, .settings-checks) > label:not(.check), .seed-setting { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.settings-grid select { width: 100%; }
-.settings-grid :is(select, input:is([type="number"], [type="text"])) { min-height: 32px; font: inherit; font-size: 12.5px; color: var(--text); }
-.settings-grid input:is([type="number"], [type="text"]) { width: 100%; min-width: 0; background: var(--fill); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; }
-.settings-panel p { margin: 0; font-size: 12px; line-height: 1.5; }
-.settings-grid > .toggle { justify-self: start; min-height: 32px; padding-inline: 12px; font-size: 12.5px; }
-/* A group of less-used settings behind its own line. */
-.settings-more { border-top: 1px solid var(--border); padding-top: 12px; }
-.settings-more > summary { cursor: pointer; font-size: 12.5px; color: var(--text-soft); }
-.settings-more[open] > summary { margin-bottom: 10px; }
-.settings-more > :not(summary) + * { margin-top: 10px; }
+/* The trip card's line of conditions, and a checkbox with its name. (Settings has its own sheet: settings.css) */
 .world-conditions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 10px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .world-conditions .chip-button { flex-shrink: 0; }
 .world-conditions .chip-button[aria-pressed="true"] { color: var(--warn); border-color: var(--warn); }
-.world-settings-footer { flex: 0 0 auto; padding: 10px 16px 12px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
-/* (only World holds settings that wait for a new one) */
-[data-settings-panel="world"][hidden] ~ .world-settings-footer { display: none; }
-.world-settings-footer .toggle { flex-shrink: 0; min-height: 32px; padding-inline: 12px; font-size: 12.5px; }
-/* (a slider is as tall as the list beside it) */
-:is(.settings-grid, .controls-grid) .range-row { min-height: 32px; }
-/* Range rows: the slider takes the room and its value reads at control size. */
-.range-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.range-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
-.range-row output { flex: 0 0 4.5ch; font-size: 11.5px; text-align: right; font-variant-numeric: tabular-nums; }
-/* Garage choices fit the HUD settings and expand naturally inside a larger dialog. */
-.vehicle-garage { grid-column: 1 / -1; min-width: 0; }
-.garage-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-.garage-heading h3 { font-size: 13px; font-weight: 600; margin: 0; }
-.garage-heading > span { font-size: 11.5px; color: var(--muted); }
-.vehicle-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; --vehicle-paint: #1f5fd6; }
-.vehicle-option:disabled { opacity: 0.45; }
-.vehicle-option { display: flex; flex-direction: column; align-items: flex-start; position: relative; min-width: 0; padding: 8px 10px 10px; color: var(--text); background: var(--fill-faint); border: 1px solid var(--border); border-radius: 9px; text-align: left; font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
-.vehicle-option:hover { background: var(--fill); border-color: var(--border-strong); }
-.vehicle-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent-soft); }
-.vehicle-option[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 5px; right: 7px; font-size: 10px; color: var(--accent); }
-.vehicle-option strong { font-size: 12.5px; font-weight: 600; line-height: 1.5; }
-.vehicle-option > span { font-size: 11px; line-height: 1.4; color: var(--muted); margin-top: 2px; }
-.vehicle-silhouette { display: block; width: 100%; height: 39px; margin: 1px 0 5px; overflow: visible; }
-.vehicle-shadow { fill: #0005; }
-.vehicle-body { fill: var(--vehicle-paint); stroke: #ffffff24; stroke-width: 1; stroke-linejoin: round; }
-.vehicle-glass { fill: #a0c2d0; opacity: .7; }
-.vehicle-trim { fill: none; stroke: #182f45; stroke-width: 1.5; }
-.vehicle-tire { fill: #0a1018; stroke: #667383; stroke-width: 1; }
-.vehicle-rim { fill: #a9b6c5; }
-.garage-paint { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 14px; }
-.paint-options { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-.paint-option { position: relative; width: 28px; height: 28px; flex: 0 0 28px; padding: 3px; border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer; }
-.paint-option::before { content: ""; display: block; width: 100%; height: 100%; border-radius: 50%; background: var(--paint); border: 1px solid #ffffff30; box-shadow: inset 0 1px 2px #ffffff30, 0 2px 4px #0003; }
-.paint-option:hover { border-color: var(--border-strong); }
-.paint-option[aria-pressed="true"] { border-color: var(--accent); }
-.paint-option[aria-pressed="true"]::after { content: ""; position: absolute; inset: 10px; border: 1px solid #ffffffcc; border-radius: 50%; background: #0006; }
-.settings-panel .vehicle-spec { font-size: 12px; line-height: 1.5; color: var(--muted); margin: 12px 0 0; min-height: 36px; }
-@media (min-width: 700px) {
-  dialog .vehicle-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  dialog .vehicle-option { padding: 12px 14px; }
-  dialog .vehicle-silhouette { height: 48px; }
-}
-@media (max-width: 360px) {
-  .garage-paint { align-items: flex-start; flex-direction: column; }
-}
-.settings-checks { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
 .check { font-size: 12px; color: var(--text-soft); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
 .check input { accent-color: var(--accent); margin: 0; }
-/* In Settings a choice that is on or off is a row: its name, then a switch. */
-.settings-sheet .check { --switch: 18px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; min-height: 30px; font-size: 12.5px; line-height: 1.35; }
-.settings-sheet .check:hover { color: var(--text); }
-/* (high-contrast colours repaint a drawn switch, so there it stays the browser's own checkbox) */
-.settings-sheet .check input[type="checkbox"] { grid-area: 1 / 2; }
-@media (forced-colors: none) {
-  .settings-sheet .check input[type="checkbox"] {
-    appearance: none; position: relative; width: calc(var(--switch) * 1.7); height: var(--switch); cursor: pointer;
-    border-radius: var(--radius-pill); background: var(--fill-strong); box-shadow: inset 0 0 0 1px var(--border-strong); transition: background 0.15s;
-  }
-  .settings-sheet .check input[type="checkbox"]::after {
-    content: ""; position: absolute; top: 3px; left: 3px; width: calc(var(--switch) - 6px); height: calc(var(--switch) - 6px);
-    border-radius: 50%; background: var(--knob); transition: transform 0.15s;
-  }
-  .settings-sheet .check input[type="checkbox"]:checked { background: var(--accent); box-shadow: none; }
-  .settings-sheet .check input[type="checkbox"]:checked::after { background: var(--accent-ink); transform: translateX(calc(var(--switch) * 0.7)); }
-}
 
 #minimap { display: block; width: 220px; height: 220px; background: var(--map-ground); cursor: crosshair; }
 .note { color: var(--faint); font-size: 11px; line-height: 1.45; margin: 6px 2px 0; }
@@ -386,15 +295,7 @@ select option { background: var(--panel-solid); color: var(--text); }
 .keys-help h2.label { font-size: 15px; }
 #keys-close { min-width: 34px; min-height: 34px; padding: 0; font-size: 18px; line-height: 1; }
 .keys-help dd { margin: 0; color: var(--text-soft); }
-.seed-row { display: flex; align-items: center; gap: 6px; }
-.seed-row :is(input, select) { flex: 1; min-width: 0; }
-.seed-row .chip-button { flex: none; min-height: 32px; }
-.agent-module { display: flex; align-items: flex-end; gap: 8px; }
-.agent-module label { display: grid; flex: 1; gap: 5px; min-width: 0; }
-.agent-module .toggle { min-height: 32px; }
-.feature-switches summary { cursor: pointer; }
-.feature-switches-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-block: 8px; }
-.feature-switches-actions, .panel-inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.panel-inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .panel-inline { padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .panel-inline-row input { flex: 1; min-width: 8ch; }
 .touch-buttons [aria-label="Hold hard brake"] { touch-action: none; }
@@ -614,13 +515,12 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
 /* Short screens: drop the secondary detail before panels collide */
 @media (max-height: 760px) { .decision-options .option:not(.chosen):nth-child(n+4) { display: none; } }
 @media (max-height: 620px) { :root { --hud-map: 162px; } .drive-coach { display: none; } #minimap { width: 160px; height: 160px; } }
-/* Narrower windows: the map slims down, and Settings and the inspector take the width. */
+/* Narrower windows: the map slims down, and the inspector takes the width. */
 @media (max-width: 1080px) {
   :root { --hud-map: 162px; }
   #minimap { width: 160px; height: 160px; }
   .drawer { width: min(440px, calc(100vw - 230px)); }
   .badge { max-width: calc(100vw - 40px); }
-  .settings-sheet { left: var(--gap); right: var(--gap); width: auto; max-width: 640px; margin-inline: auto; }
 }
 @media (max-width: 900px) { :root { --hud-trip: 280px; } .drawer { inset: var(--gap); width: auto; } }
 
@@ -629,10 +529,6 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
   .dock-bottom .replay-deck { align-self: stretch; width: auto; }
   /* (the toast joins the bottom dock, above the cluster and any replay deck) */
   .badge { position: static; transform: none; max-width: 100%; align-self: center; animation-name: toast-fade; }
-  .settings-sheet { inset: var(--gap); max-width: none; margin: 0; max-height: none; }
-  .settings-grid { grid-template-columns: minmax(0, 1fr); }
-  .vehicle-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .world-settings-footer { flex-direction: column; align-items: stretch; }
   /* An open insights drawer becomes a sheet along the bottom, above the dock and any touch controls. */
   #hud[data-insights="open"] .insights { position: fixed; z-index: var(--z-drawer); left: var(--gap); right: var(--gap); bottom: calc(var(--gap) + var(--touch-h, 0px)); max-height: 55dvh; background: var(--panel-solid); }
 }
