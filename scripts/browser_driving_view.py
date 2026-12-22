@@ -317,6 +317,27 @@ def check_way_forward(page, lab):
     page.evaluate("window.__jev.lab.home()")
 
 
+def check_explore_fits(page, lab):
+    """On a laptop every suggested drive shows, and no neighbourhood's name is cut."""
+    lab.get_by_role("button", name="Explore cities").click()
+    for width, height in ((1280, 720), (1024, 768), (1440, 900)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(
+            "() => { const e = window.__jev.explorer; return !e.loading && !e.mapsLoading && e.drives.length === 3; }",
+            polling=100,
+        )
+        lost = page.evaluate("""() => {
+          const foot = document.querySelector('.atlas-words').getBoundingClientRect().bottom + 1;
+          const cards = [...document.querySelectorAll('.mission-card')];
+          const names = [...document.querySelectorAll('.city-card :is(strong, span)')];
+          return [cards.filter(card => card.getBoundingClientRect().bottom > foot).length,
+            ...names.filter(name => name.scrollWidth > name.clientWidth).map(name => name.textContent)];
+        }""")
+        assert lost == [0], (width, height, lost)
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 390, "height": 844})
+
+
 def check_drive_picker(browser, url):
     """A first drive and the library are usable from small phones through desktop."""
     page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, bypass_csp=True)
@@ -393,6 +414,7 @@ def check_drive_picker(browser, url):
 
         check_practice_glance(page, lab)
         check_way_forward(page, lab)
+        check_explore_fits(page, lab)
 
         # Move directly between the two pausing dialogs and restore both possible starting states.
         for paused, way in ((False, "Escape"), (False, "back"), (True, "Escape"), (True, "back")):

@@ -106,6 +106,7 @@ def check_explorer_route_plans(page, url, demo=False):
     assert shown == {"chosen": selected, "routes": 1 if demo else len(routes), "inside": True}, shown
     assert steps[0].startswith("Start on ") and "from the chosen corner" in steps[-1]
     summary = panel.locator(".plan-metrics").inner_text()
+    headline = panel.locator(".plan-headline strong").inner_text()
     page.context.grant_permissions(["clipboard-read", "clipboard-write"])
     panel.get_by_role("button", name="Copy directions").click()
     expect(panel.get_by_text("Directions copied.")).to_be_visible()
@@ -121,10 +122,14 @@ def check_explorer_route_plans(page, url, demo=False):
       return { edges: route.edges, endpoint: route.endPoint(), destination: world.destination,
                signals: route.controls.filter(c => c.control.type === 'signal').length,
                stops: route.controls.filter(c => c.control.type === 'stop').length,
-               metres: Math.round(route.length), turns: route.turns.length, title: drive.title };
+               metres: route.length, turns: route.turns.length, title: drive.title };
     }""")
     assert installed["endpoint"] == installed["destination"] and installed["title"] == "Drive to " + name
-    assert summary.startswith(f"{installed['metres']} m · ") and len(steps) == installed["turns"] + 2
+    # One distance for one route: over the sheet, in its details and where the directions end.
+    metres = installed["metres"]
+    said = f"{int(metres / 10 + 0.5) * 10} m" if metres < 995 else f"{metres / 1000:.1f} km"
+    assert headline == said and summary.startswith(said + " · "), (headline, summary, metres)
+    assert len(steps) == installed["turns"] + 2 and (metres >= 995 or steps[-1].startswith(said + " · ")), steps[-1]
     for key, noun in [("turns", "turn"), ("signals", "signal"), ("stops", "stop sign")]:
         n = installed[key]
         assert f"{n} {noun}{'' if n == 1 else 's'}" in summary

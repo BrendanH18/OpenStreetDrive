@@ -4,7 +4,7 @@ In free drive, open **Explore cities**, expand **Plan a route** for the current 
 
 The workflow delivers five improvements.
 
-1. **Find a destination by street name.** Search either cross street, or enter words from both. The list uses named streets that meet at a map node with at least three neighbouring nodes. Duplicate street combinations include their position relative to the map origin.
+1. **Find a destination by street name.** Search either cross street, or enter words from both. The list uses named streets that meet at a map node with at least three neighbouring nodes. Where the same streets meet more than once, each corner says where it lies among them, such as "(north)" or "(2nd from the west)".
 2. **Compare and drive a particular route.** The local app requests up to three plans from the car's current pose with the active routing options. Compare their distances, turn counts, signals and stop signs. **Drive this route** installs the chosen plan. The static demo displays the single plan its browser router returns.
 3. **Inspect the route on a street map.** The north-up preview keeps the same scale across choices and marks departure and arrival. On an alternative, a dashed line shows Route 1. The text identifies the distance change, the streets between divergence and rejoining, and the rejoining street when available.
 4. **Read the directions before departure.** The ordered sheet gives the starting street, the distance from departure at each turn, the arrival street and the distance between the route endpoint and the chosen intersection.

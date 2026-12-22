@@ -158,12 +158,13 @@ for and what makes driving there hard (`neighbourhoods.js`), the ways to start, 
 The twelve neighbourhoods run along the bottom, west to east, each with a sketch of its own streets; the
 arrow keys move along them, and the search and filters are there too. Escape, a gamepad's `B` and the browser's back
 button return to where you came from. On a page that opened on the title screen, the forward button then
-returns to Explore.
+returns to Explore. All three drives show without scrolling in a window of 1024 × 768 or larger.
 
 **Plan a route** (`explorer-route-plan.js`) takes a start and an end, by clicking the map or by typing a street
 or a corner. The route is drawn before you commit to it, with its distance, its turns, lights and stop
 signs, and how hard it is: easy, medium or hard, with the two things that weigh most
-(`route-brief.js`). `scripts/test_explore_map.mjs` checks the maps, the notes and the difficulty.
+(`route-brief.js`). Where the same two streets meet more than once, each corner says which it is: "(north)",
+"(middle)" or "(2nd from the west)". `scripts/test_explore_map.mjs` checks the maps, the notes and the difficulty.
 
 ## The first drive
 
