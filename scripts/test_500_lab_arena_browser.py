@@ -167,7 +167,8 @@ def check_app(page, url):
       tick.click();
       const atTick = Number(lab.slider.value);
       const target = Math.max(frames[0].t, app.recorder.markers.at(-1).t - 3);
-      const expected = frames.findLastIndex((f) => f.t <= target);
+      // (checkpoint times are sums of ticks: 4.499999999999977 and 4.499999999999989 are the same moment)
+      const expected = frames.findLastIndex((f) => f.t <= target + 1e-6);
       lab.jump(0);
       const oldest = Number(lab.slider.value);
       lab.jump(Infinity);
