@@ -15,7 +15,21 @@ export const HUD_DEFAULTS = Object.freeze({
   touch: false,
 });
 
-export const SETTINGS_TABS = Object.freeze(["world", "garage", "controls", "agents", "features"]);
+export const SETTINGS_TABS = Object.freeze([
+  "world",
+  "garage",
+  "features",
+  "graphics",
+  "driving",
+  "controls",
+  "sound",
+  "voice",
+  "display",
+  "notices",
+  "accessibility",
+  "agents",
+  "backup",
+]);
 export const INSIGHTS_TABS = Object.freeze(["pilot", "incidents", "coach", "eyes", "log", "trip"]);
 
 // A store with get, set and subscribe. set() merges a patch (or the result of patch(state)), notifies

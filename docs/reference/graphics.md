@@ -598,7 +598,7 @@ Time accepts presets or a clock value such as `?time=17:45`.
 
 To see whether a device meets its frame-rate goal, open
 [the device check](../render-performance.md#device-check) (`?check=1`) and tap **Start**.
-For a performance report on a drive of your own, add `?stats=1` and open **Settings → World → Drive timing**.
+For a performance report on a drive of your own, add `?stats=1` and open **Settings → Graphics → Drive timing**.
 Expand [Startup](../validation/startup-2026-12-13/README.md) to compare loading the streets,
 building the scene and submitting the first frame. Save the report before leaving the page.
 
@@ -929,7 +929,7 @@ Rules every view follows (`static/js/render/camera-lens.js`):
 
 `?quality=` starts the page in a graphics preset (`low`, `high`, `ultra`), whatever the capitals: `?quality=Ultra` works too.
 
-**Settings → World → Lower the resolution when frames run slow** draws the street with fewer pixels while a device misses its frame rate. It is on unless you turn it off, and `?adaptive=0` turns it off for one link ([how it decides](../render-performance.md#resolution-that-follows-the-device)).
+**Settings → Graphics → Lower the resolution when frames run slow** draws the street with fewer pixels while a device misses its frame rate. It is on unless you turn it off, and `?adaptive=0` turns it off for one link ([how it decides](../render-performance.md#resolution-that-follows-the-device)).
 
 Options, set on the view (`window.__jev.view` in the console):
 

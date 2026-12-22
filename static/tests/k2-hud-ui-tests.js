@@ -1,13 +1,13 @@
 // Browser checks for the second-thousand HUD work (area 04): cluster, guidance, notices and their log,
-// insights, Settings > Features, the garage previews, the display choices, help, the minimap's new
+// insights, Settings > City life, the garage, the display choices, help, the minimap's new
 // controls and the loading meter. The page markup runs in a detached root, as in ui-tests.js, so the
 // live HUD is untouched. Run on /tests, or: await import('/tests/k2-hud-ui-tests.js').then(m => m.runK2HudTests())
 import { Hud } from "../js/ui/hud.js";
 import { Insights } from "../js/ui/insights.js";
 import { HUD_DEFAULTS, createStore } from "../js/ui/hud-layout.js";
 import { FEATURE_GROUPS } from "../js/ui/feature-groups.js";
-import { bindGaragePreview } from "../js/ui/garage.js";
-import { getVehicleModel } from "../js/sim/vehicle-models.js";
+import { GaragePage } from "../js/ui/garage-page.js";
+import { VEHICLE_MODELS, getVehicleModel } from "../js/sim/vehicle-models.js";
 import { followLoading } from "../js/ui/loading.js";
 import { Minimap } from "../js/render/minimap.js";
 import { MAP_PALETTE } from "../js/render/street-map.js";
@@ -353,7 +353,7 @@ async function runChecks(check) {
   turnOn?.click();
   check("with a route set, the empty Pilot card offers the autopilot", !!turnOn && autopilotClicks === 1);
 
-  // Settings > Features
+  // Settings > City life
   const groups = [...root.querySelectorAll("[data-feature-group]")];
   check(
     "feature switches are grouped, each group with its count",
@@ -391,7 +391,7 @@ async function runChecks(check) {
     changedCount === shown.filter((b) => b.defaultChecked).length,
   );
   check(
-    "switches waiting to apply are marked, and so is the Features tab",
+    "switches waiting to apply are marked, and so is the City life tab",
     shown.every((box) => box.parentElement.classList.contains("changed") === (box.checked !== box.defaultChecked)) &&
       $("settings-tab-features").dataset.pending === "true",
   );
@@ -415,35 +415,84 @@ async function runChecks(check) {
       $("feature-switches-reset").disabled,
   );
 
-  // Garage
-  const sedan = getVehicleModel("sedan");
-  const restore = bindGaragePreview({
-    vehicles: $("vehicle-options"),
-    paints: $("paint-options"),
-    spec: $("vehicle-spec"),
-    current: () => ({ model: sedan, paint: "1f5fd6" }),
-    modelFor: getVehicleModel,
+  const preset = (id) => root.querySelector(`[data-city-preset="${id}"]`);
+  preset("quiet").click();
+  const quiet = boxes().filter((box) => box.checked);
+  check(
+    "a preset sets every switch, and shows as chosen while they stay so",
+    quiet.length > 10 &&
+      quiet.length < boxes().length &&
+      preset("quiet").getAttribute("aria-pressed") === "true" &&
+      preset("everything").getAttribute("aria-pressed") === "false" &&
+      /^Start a new world to apply \d+ city life switches\.$/.test($("world-settings-note").textContent),
+    $("world-settings-note").textContent,
+  );
+  quiet[0].checked = false;
+  quiet[0].dispatchEvent(new Event("change", { bubbles: true })); // (a click on a detached page sends none)
+  check("a switch of one's own leaves the preset", preset("quiet").getAttribute("aria-pressed") === "false");
+  $("feature-switches-reset").click();
+
+  // Garage (without a renderer, as where there is no 3D: the cars are drawings)
+  const driven = { model: getVehicleModel("sedan"), paint: "1f5fd6" };
+  let moving = false;
+  const garage = new GaragePage(root, {
+    models: VEHICLE_MODELS,
+    current: () => driven,
+    choose(model) {
+      if (moving) return false;
+      driven.model = model;
+      return true;
+    },
+    paint(hex) {
+      driven.paint = hex;
+    },
+    moving: () => moving,
   });
-  restore();
-  check("the garage spec names the paint", $("vehicle-spec").textContent.startsWith("Touring sedan in Ocean blue · "));
-  root.querySelector('[data-vehicle="pickup"]').dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  garage.show(true);
+  const car = (id) => root.querySelector(`[data-vehicle="${id}"]`);
+  const apply = $("garage-apply");
   check(
-    "hovering a vehicle previews it against the car in use",
-    $("vehicle-spec").textContent.startsWith("Utility pickup · ") &&
-      $("vehicle-spec").textContent.endsWith("than the Touring sedan"),
+    "the garage opens on the car being driven, and has a drawing of all six",
+    $("garage-name").textContent === "Touring sedan" &&
+      apply.disabled &&
+      apply.textContent === "Your car" &&
+      root.querySelectorAll("#vehicle-options svg").length === 6 &&
+      !!$("garage-picture").querySelector("svg") &&
+      $("garage-view").hidden &&
+      $("garage-lamps").hidden,
   );
-  $("vehicle-options").dispatchEvent(new PointerEvent("pointerleave"));
+  car("pickup").click();
   check(
-    "leaving the vehicles restores the spec",
-    $("vehicle-spec").textContent.startsWith("Touring sedan in Ocean blue"),
+    "choosing a car shows it against the one being driven, and leaves that one alone",
+    driven.model.id === "sedan" &&
+      car("pickup").getAttribute("aria-pressed") === "true" &&
+      !car("sedan").querySelector(".vehicle-driving").hidden &&
+      /longer .* than the Touring sedan/.test($("vehicle-spec").textContent) &&
+      $("garage-figures").querySelector('[data-figure="length"] .figure-value').textContent ===
+        `${getVehicleModel("pickup").spec.length.toFixed(2)} m` &&
+      !apply.disabled,
+    $("vehicle-spec").textContent,
   );
-  root.querySelector('[data-paint="a32932"]').dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
-  const previewPaint = $("vehicle-options").style.getPropertyValue("--vehicle-paint");
-  $("paint-options").dispatchEvent(new PointerEvent("pointerleave"));
+  moving = true;
+  garage.refresh();
+  const wait = $("garage-mode").textContent;
+  apply.click();
+  const refused = driven.model.id === "sedan" && !apply.disabled;
+  moving = false;
+  apply.click();
   check(
-    "hovering a paint previews it on the silhouettes",
-    previewPaint === "#a32932" && $("vehicle-options").style.getPropertyValue("--vehicle-paint") === "#1f5fd6",
+    "Drive this car waits for the car to stop, then takes its place",
+    refused && /^Stop the car first/.test(wait) && driven.model.id === "pickup" && apply.disabled,
+    wait,
   );
+  root.querySelector('[data-paint="a32932"]').click();
+  check(
+    "paint goes on straight away, on every drawing",
+    driven.paint === "a32932" &&
+      $("garage-paint-name").textContent === "Canyon red" &&
+      $("vehicle-options").style.getPropertyValue("--vehicle-paint") === "#a32932",
+  );
+  garage.show(false);
 
   // Settings: subtitle, link, display
   hud.setSettingsSubtitle("Practice grid · seed 7 · 16 traffic cars");

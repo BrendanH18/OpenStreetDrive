@@ -445,7 +445,7 @@ async function runChecks(check) {
   found[0]?.click();
   check(
     "choosing a result opens its tab and marks the setting",
-    !root.querySelector('[data-settings-panel="controls"]').hidden &&
+    !root.querySelector('[data-settings-panel="display"]').hidden &&
       $("speed-units").closest("label").classList.contains("setting-found") &&
       $("settings-search-results").hidden,
   );

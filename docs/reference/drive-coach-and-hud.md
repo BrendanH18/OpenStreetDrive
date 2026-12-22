@@ -233,8 +233,8 @@ for full control tables and validation notes.
 | `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings, Insights, the destination map or the compact menu |
 | **Explore cities** / **Explore drives** | Pick a city or suggested route |
 | **Finish & review** / **History** | Review the current drive / saved drives |
-| **Inspect JSON** | Open the decision inspector, from the Pilot tab or the Settings header |
-| **Settings** | A tabbed sheet beside the trip card: **World** (weather, time, graphics, daylight clock, traffic cars, world seed), **Garage** (6 vehicles, 6 paint colours), **Controls** (sound and input, display, notices and captions, voice and driving aids, back up and reset), **Agents** (**Active agent**, **Connect a model**, **Local agent module**) and **Features** (free-drive switches). **World** has **Start new world** in its footer |
+| **Inspect JSON** | Open the decision inspector, from the Pilot tab or **Settings → Agents** |
+| **Settings** | A sheet beside the trip card with its pages in a list: **World**, **Garage**, **City life**, **Graphics**, **Driving**, **Controls**, **Sound**, **Voice**, **Display**, **Notices**, **Accessibility**, **Agents** and **Backup and reset**. On a phone the list comes first and a page opens over it. **Find a setting** searches every page |
 | **Sound** | Toggle procedural driving audio |
 
 **Touch controls** (`?touch=1` to show on desktop, `?touch=0` to hide): a slide-to-steer pad on
@@ -250,29 +250,37 @@ accelerates, `LT` / D-pad ↓ brakes and reverses when stopped (pads without ana
 left stick vertically), `A` brakes hard, `B` sounds the horn, `X` cycles camera, `Y` toggles
 autopilot, `LB` / `RB` toggle indicators, `View` resets to the lane, `Menu` pauses and the right
 stick turns the 360° camera. In dialogs and photo mode the pad moves focus instead (`A` selects, `B`
-goes back). **Controls and sound** in Settings remaps the driving keys and sets the gamepad steering
-response, the touch steering slide, vibration, the alert volume and the speeding chime; see
+goes back); in Settings `LB` / `RB` turn the pages. **Settings → Controls** remaps the driving keys and
+sets the gamepad steering response, the touch steering slide and vibration, and **Settings → Sound** the
+alert volume and the speeding chime; see
 [Gamepad and touch](../drive-experience.md#gamepad-and-touch) and
 [Remapping the driving keys](../drive-experience.md#remapping-the-driving-keys).
 
-**Settings and free-drive switches**
+**Settings and free-drive switches** (`static/js/ui/settings-sheet.js`)
 
-- **Environment:** weather (`Dry`, `Rain`, `Fog`, `Snow`), time of day (`Dawn` through `Night`),
+- **World and graphics:** weather (`Dry`, `Rain`, `Fog`, `Snow`), time of day (`Dawn` through `Night`),
   graphics quality (`Low`, `High`, `Ultra`), daylight clock (`Fixed time`, `Real time`,
   `1 min / second`), traffic car density (`0`, `16`, `40`, `80`), world seed and a **Random** seed button.
-- **Your garage:** six vehicles (City hatch, Touring sedan, Sport coupe, Estate wagon, Trail SUV,
+  The strip of sky over **Time of day** takes any time in between, and the street follows it.
+- **Your garage:** the car on show stands on a turntable: drag it, or turn it with the arrow keys, `Page Up`
+  and `Page Down`, `Home` and `End`, and switch on its lamps. Choosing a car only shows it, with its
+  length, power, weight and driven wheels beside the other five's; **Drive this car** puts it on the street.
+  The street's own renderer draws the turntable while the page is open
+  (`static/js/render/garage-stage.js`); without 3D the cars are side views. There are six vehicles (City hatch, Touring sedan, Sport coupe, Estate wagon, Trail SUV,
   Utility pickup) and six paint colours. Both apply to the car you are driving without a reload:
   paint at once; a vehicle once the car stands still, in a free drive (a challenge or a watched
   benchmark keeps its car). A drive in progress is saved as "vehicle changed" first, since its
   score belongs to one car, and the replay recording restarts. The choice is kept in the URL.
 - **Start new world** applies traffic density and the world seed while keeping cyclists and
   pedestrians active; it lights up and names the change once either differs from the running world.
-- **Controls:** **Wipers**, **Camera motion** and **Reset HUD layout**, which folds the trip card,
-  closes the insights drawer and returns the Settings tab, the inspector tab and the minimap zoom
-  to their first views.
+- **Driving** has **Wipers** and **Camera motion**. **Reset HUD layout**, under **Backup and reset**, folds
+  the trip card, closes the insights drawer and returns the Settings page, the inspector tab and the
+  minimap zoom to their first views.
 - **Driving agents:** **Active agent** picker, **Connect a model** (on the local server) and
   **Local agent module** loader for custom JavaScript drivers.
-- **Free-drive feature switches** let you choose features and apply them to a fresh world. Free drives
+- **City life** holds the free-drive feature switches in groups, with a line on each and a filter. A preset
+  (**Everything**, **Quiet streets**, **School run**, **Road works**, **Winter hazards**, **After dark**) sets
+  them all at once. Changed switches are marked, and **Start new world** applies them. Free drives
   enable the switches by default through `static/js/sim/free-drive.js`. Each also accepts a URL query
   flag (for example `?buses=0`, `?roadside=0`, `?hazards=0`, `?park=0`, `?ice=0`, `?snowbanks=0`,
   `?puddles=0`, `?officers=0`, `?calming=0`, `?restrictions=0`; each feature's flag is listed on
@@ -294,7 +302,7 @@ and cornering motion. Procedural audio (`static/js/ui/drive-audio.js`) synthesiz
 vehicles passing it, the weather, birds, bells and sirens, and the player's own tones with no
 downloaded audio files. It starts only after enabling **Sound**. The **Volume** slider sets the
 master level on a squared curve, and the car, the street, the weather and the alerts each have a
-level of their own in **Settings → Controls**. A limiter stops overlapping sounds clipping. The world
+level of their own in **Settings → Sound**. A limiter stops overlapping sounds clipping. The world
 falls silent whenever it is paused or the browser tab moves into the background, and the audio device
 is suspended while there is nothing to hear
 ([Sound and spoken status](../drive-experience.md#sound-and-spoken-status)).

@@ -19,7 +19,7 @@ const { yardSteps } = await import("../static/js/render/yards.js");
 const { atOnce } = await import("../static/js/slices.js");
 
 const STEP_MS = 8;
-const RUNS = 3;
+const RUNS = 8;
 
 const only = process.argv.slice(2);
 const ids = only.includes("all") ? Object.keys(MAPS) : only.length ? only : ["kitsilano", "ottawa"];
