@@ -50,12 +50,47 @@ export function signalLensMaterial({ texturedFace = false, colorLens = false, te
   return material;
 }
 
-// Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
-// colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour.
 // Fog mixes its own colour into what it hides, so a glow, which adds light, adds a disc of that colour. The disc
 // shows where a far signal or car is. All white, it would hide which signal is lit and make a tail lamp pass for a
 // headlamp, so it takes the lamp's hue round a pale core, which keeps it bright for eyes that see little red or
-// green. Round a wide glow (head-glare.js) it would be a ghost: a glow whose strength is negative only dims.
+// green. FOG_DISC is the fog's share of a pixel, lampFogHue its tint where the glow is `a` strong.
+const LAMP_FOG_PARS = `
+vec3 lampFogHue( vec3 lamp, float a ) {
+	vec3 hue = lamp / max( 0.001, max( lamp.r, max( lamp.g, lamp.b ) ) );
+	return mix( hue, vec3( 1.0 ), 0.75 * smoothstep( 0.3, 0.7, a ) );
+}`;
+const FOG_DISC = `
+#ifdef USE_FOG
+	vec3 disc = fogColor * fogFactor;
+#else
+	vec3 disc = vec3( 0.0 );
+#endif`;
+
+// A glow drawn as a sprite of its own, its fog tinted the same way.
+export function glowSprite(options = {}) {
+  const material = new THREE.SpriteMaterial({
+    map: glowTexture(),
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    ...options,
+  });
+  material.onBeforeCompile = tintSpriteFog;
+  return new THREE.Sprite(material);
+}
+function tintSpriteFog(shader) {
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", `#include <common>${LAMP_FOG_PARS}`)
+    .replace(
+      "#include <fog_fragment>",
+      `#include <fog_fragment>${FOG_DISC}
+gl_FragColor.rgb += disc * ( lampFogHue( diffuse, diffuseColor.a ) - 1.0 );`,
+    );
+}
+
+// Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
+// colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour. Round a wide
+// glow (head-glare.js) the fog's disc would be a ghost: a glow whose strength is negative only dims.
 export function signalGlowMaterial() {
   const material = new THREE.MeshBasicMaterial({
     map: glowTexture(),
@@ -79,6 +114,7 @@ export function signalGlowMaterial() {
     shader.fragmentShader = `
       varying vec3 vSignalColor;
       varying float vSignalStrength;
+      ${LAMP_FOG_PARS}
       ${shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -87,16 +123,9 @@ export function signalGlowMaterial() {
         )
         .replace(
           "#include <fog_fragment>",
-          `#include <fog_fragment>
-        #ifdef USE_FOG
-          vec3 disc = fogColor * fogFactor;
-        #else
-          vec3 disc = vec3( 0.0 );
-        #endif
-        vec3 hue = vSignalColor / max( 0.001, max( vSignalColor.r, max( vSignalColor.g, vSignalColor.b ) ) );
-        hue = mix( hue, vec3( 1.0 ), 0.75 * smoothstep( 0.3, 0.7, diffuseColor.a ) );
+          `#include <fog_fragment>${FOG_DISC}
         gl_FragColor.rgb = ( gl_FragColor.rgb - disc ) * abs( vSignalStrength )
-          + disc * hue * step( 0.0, vSignalStrength );`,
+          + disc * lampFogHue( vSignalColor, diffuseColor.a ) * step( 0.0, vSignalStrength );`,
         )}`;
   };
   return material;

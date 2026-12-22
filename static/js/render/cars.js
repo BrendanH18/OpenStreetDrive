@@ -28,7 +28,8 @@ import {
 import { carMaterials, carPaint, finished, rearLamp, setCarFilm } from "./car-finish.js";
 import { BIKE, CAR } from "../sim/vehicle.js";
 import { getVehicleModel } from "../sim/vehicle-models.js";
-import { blobTexture, glowTexture, poolTexture } from "./textures.js";
+import { glowSprite } from "./signal-lamps.js";
+import { blobTexture, poolTexture } from "./textures.js";
 import { analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
 import { setHeadGlare } from "./head-glare.js";
@@ -183,16 +184,7 @@ export function createCarMesh(
   // Brake glows sit on this body's own rear lamps.
   const brake = [];
   for (const z of [-place.tail[2], place.tail[2]]) {
-    const sprite = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: glowTexture(),
-        color: 0xff1a0a,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        transparent: true,
-        opacity: 0,
-      }),
-    );
+    const sprite = glowSprite({ color: 0xff1a0a, opacity: 0 });
     sprite.position.set(place.tail[0] - 0.14, place.tail[1], z);
     sprite.scale.setScalar(0.75);
     sprite.visible = false;

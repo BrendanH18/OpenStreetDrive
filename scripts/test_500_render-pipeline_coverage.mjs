@@ -5,7 +5,9 @@ import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
 const THREE = await import("three");
-const { SignalBatch, signalGlowMaterial, signalLensMaterial } = await import("../static/js/render/signal-lamps.js");
+const { SignalBatch, glowSprite, signalGlowMaterial, signalLensMaterial } = await import(
+  "../static/js/render/signal-lamps.js"
+);
 const { chunkLOD } = await import("../static/js/render/lod.js");
 const { buildSurroundings, haze, isWater, tintSurroundings, CHUNK } = await import(
   "../static/js/render/surroundings.js"
@@ -46,8 +48,23 @@ assert.ok(
 // goes with a negative strength.
 assert.match(
   glowShader.fragmentShader,
-  /#include <fog_fragment>[\s\S]*vec3 hue = vSignalColor \/ [\s\S]*hue = mix\( hue, vec3\( 1\.0 \)[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* hue \* step\( 0\.0, vSignalStrength \);/,
+  /#include <fog_fragment>[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* lampFogHue\( vSignalColor, diffuseColor\.a \) \* step\( 0\.0, vSignalStrength \);/,
 );
+// The glow sprites the driven car, a car backing out and a streetcar's wire draw alone take the same tint.
+const lampSprite = glowSprite({ color: 0xff1a0a, opacity: 0.5 });
+assert.equal(lampSprite.isSprite && lampSprite.material.opacity, 0.5);
+const spriteShader = {
+  uniforms: {},
+  vertexShader: THREE.ShaderLib.sprite.vertexShader,
+  fragmentShader: THREE.ShaderLib.sprite.fragmentShader,
+};
+lampSprite.material.onBeforeCompile(spriteShader);
+assert.match(
+  spriteShader.fragmentShader,
+  /#include <fog_fragment>[\s\S]*gl_FragColor\.rgb \+= disc \* \( lampFogHue\( diffuse, diffuseColor\.a \) - 1\.0 \);/,
+);
+for (const { fragmentShader } of [glowShader, spriteShader])
+  assert.match(fragmentShader, /vec3 lampFogHue\([\s\S]*mix\( hue, vec3\( 1\.0 \)/);
 
 // 3. An empty batch releases its geometry and material and mounts nothing.
 let released = 0;
