@@ -49,6 +49,7 @@
         <button id="arena-run" class="primary-action" type="button" disabled aria-controls="arena-progress arena-results-section" aria-describedby="arena-plan">Run evaluation</button>
         <progress id="arena-progress" aria-label="Evaluation progress" hidden aria-describedby="arena-status"></progress>
         <p id="arena-status" role="status">Loading the arena…</p>
+        <p class="page-stuck" data-page-stuck>Still loading. If nothing changes soon, check your connection and <a href="">reload the page</a>.</p>
         <details id="arena-options" class="page-fold arena-fold"><summary>Options<span id="arena-options-now" class="fold-now"></span></summary>
           <label class="field" title="Guarded: the safety filter removes every manoeuvre that fails a road-rule check. Open: it flags them instead, and the driver's own judgment decides">Track <select id="arena-track" aria-describedby="arena-track-help"><option value="guarded">Guarded · the filter removes rule breaks</option><option value="open">Open · the filter flags them, the driver decides</option></select></label>
           <label class="field">Decision clock <select id="arena-mode" aria-describedby="arena-mode-help"><option value="lockstep">Lockstep · compare choices</option><option value="realtime">Realtime · include latency</option></select></label>

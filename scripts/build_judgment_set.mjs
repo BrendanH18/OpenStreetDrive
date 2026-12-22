@@ -239,7 +239,7 @@ export function buildDefinition({ latitude, sourceCommit, id = DEFAULT_ID }) {
       flagged_checks: count(drive.id, "flagged_checks"),
       reason: isCompound
         ? "compound drive"
-        : [ordinary > 0 && "ordinary", flagged > 0 && "flagged"].filter(Boolean).join(" and ") + " room to fail",
+        : `${[ordinary > 0 && "ordinary", flagged > 0 && "flagged"].filter(Boolean).join(" and ")} room to fail`,
     };
   }
   const sum = (kind, track, field) =>

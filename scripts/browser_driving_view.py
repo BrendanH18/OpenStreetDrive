@@ -315,6 +315,31 @@ def check_loading_page(browser, url):
         page.close()
 
 
+def check_stuck_page(browser, url):
+    """A page whose first script never arrives says so by itself, also with reduced motion; one that starts does not."""
+    stuck = "document.querySelector('[data-page-stuck]')"
+    for motion in ("no-preference", "reduce"):
+        page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion=motion)
+        page.route(
+            "**/*", lambda route: route.abort() if route.request.resource_type == "script" else route.continue_()
+        )
+        try:
+            for path in ("/", "/arena"):
+                page.goto(url.rstrip("/") + path, wait_until="domcontentloaded")
+                assert page.evaluate(f"getComputedStyle({stuck}).visibility") == "hidden", path
+                page.evaluate(f"{stuck}.getAnimations()[0].finish()")
+                assert page.evaluate(f"getComputedStyle({stuck}).visibility") == "visible", path
+                assert page.get_by_role("link", name="reload the page").is_visible(), path
+        finally:
+            page.close()
+    page = browser.new_page()
+    try:
+        page.goto(url.rstrip("/") + "/arena")
+        page.wait_for_function(f"!{stuck}", timeout=30_000)
+    finally:
+        page.close()
+
+
 def check_practice_glance(page, lab):
     """The figures stand open where Practice would be bare below them, and stay as someone leaves them."""
     page.evaluate("window.__jev.lab.challenges()")

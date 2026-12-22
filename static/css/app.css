@@ -208,6 +208,11 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 .overlay :is(.toggle, .chip-button) { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-md); font-size: 13px; text-decoration: none; color: var(--text); }
 .overlay #retry-start { color: var(--accent-ink); background: var(--accent); font-weight: 650; }
 .overlay p.noscript-note { max-width: 36ch; margin-top: 12px; color: var(--text); }
+/* A page whose first script never arrives says so by itself; the script removes this as it starts. (The delay is all
+   this animation does, so it also runs with reduced motion.) */
+.page-stuck { visibility: hidden; max-width: 44ch; margin: 12px 0 0; color: var(--text); font-size: 14px; line-height: 1.5; animation: page-stuck 0s 20s forwards !important; }
+@keyframes page-stuck { to { visibility: visible; } }
+@media (scripting: none) { .page-stuck { display: none; } }
 .loading-details { margin-top: 14px; text-align: left; font-size: 11px; color: var(--muted); }
 .loading-details pre { margin: 8px 0 0; padding: 8px 10px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--mono); background: var(--fill); border-radius: var(--radius-sm); }
 .loading-mark { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--lab-line); border-top-color: var(--lab); animation: spin 1.2s linear infinite; }

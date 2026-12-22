@@ -37,6 +37,7 @@ from browser_driving_view import (
     check_drive_timing,
     check_hud_views,
     check_loading_page,
+    check_stuck_page,
     check_menu_first,
 )
 from browser_photos import check_photos
@@ -2245,6 +2246,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             for label, fixture in [
                 ("Drive Lab before the street", check_menu_first),
                 ("The loading page", check_loading_page),
+                ("A page that never starts", check_stuck_page),
                 ("Drive Lab and keyboard navigation", check_drive_picker),
                 ("Drive timing and export", check_drive_timing),
                 ("device check", check_device_check),

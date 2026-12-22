@@ -72,6 +72,9 @@ body.touch-driving #hud[data-settings="open"] { z-index: var(--z-drawer); }
 .touch-pedal.active::after { transform: scaleY(var(--pedal, 1)); }
 .touch-pedal.active { border-color: var(--tread); }
 .touch-brake { --tread: var(--bad); }
+/* (slid up off its top, the brake stops the car hard) */
+.touch-brake.hard { box-shadow: 0 0 0 3px var(--bad); }
+.touch-brake.hard::after { background: var(--bad); }
 .touch-throttle { --tread: var(--good); }
 
 /* The buttons: indicators over the steering, the autopilot and More over the pedals. */
@@ -197,6 +200,7 @@ body.high-contrast .touch-controls :is(.touch-steer, button) { border-width: 2px
   .touch-steer-fill, .touch-pedal.active::after { background: Highlight; forced-color-adjust: none; }
   .touch-pedal::before { forced-color-adjust: none; color: ButtonText; }
   .touch-pedal.active, .touch-button[aria-pressed="true"] { border: 3px solid Highlight; }
+  .touch-brake.hard { outline: 3px solid Highlight; outline-offset: 2px; }
 }
 
 /* 2. The driver's figures. On an upright phone they stand between the thumbs' buttons, and leave the road above

@@ -104,7 +104,8 @@ strike rumbles the pad (and vibrates a phone that shows the touch controls), har
 Automatic shows the controls on coarse-pointer screens. A link can start with `?touch=1` for on
 or `?touch=0` for off. **Swap touch pedals and steering** reverses their placement. On the left, a steering pad: put a finger down anywhere
 on it and slide sideways, up to full lock at 90 px; it centres when the finger lifts. On the right,
-the brake and accelerator pedals, held while pressed (the brake reverses once stopped). Over them, the
+the brake and accelerator pedals, held while pressed (the brake reverses once stopped, and slides up
+off its top to brake hard). Over them, the
 ◀ / ▶ indicators, **Auto** and **More**, which holds **View**, **Horn**, **Rewind**, **Reset** and
 **Hard brake**. Each control follows its own finger,
 so steering and a pedal work together. While the autopilot drives the steering pad and pedals dim;
