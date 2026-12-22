@@ -29,9 +29,11 @@ import {
 } from "./sim/features/index.js";
 import { roadSteps } from "./render/roads.js";
 import { lawnFieldLater } from "./render/lawn.js";
+import { lampLights } from "./render/citylights.js";
 import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
-import { LotCars, yardSteps } from "./render/yards.js";
+import { LotCars, yardInputs, yardSteps } from "./render/yards.js";
+import { YardsAhead } from "./render/yards-ahead.js";
 import { paintAhead, paintedSoon, paintsDone } from "./render/paint-ahead.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
@@ -55,6 +57,8 @@ import {
 import { FOLLOW_SPANS_M, Minimap } from "./render/minimap.js";
 import { Overlays } from "./render/overlays.js";
 import { Hud } from "./ui/hud.js";
+import { STREET_DONE, leaveLoading, placeLines } from "./ui/loading.js";
+import { drawStreets, showDone } from "./ui/title-backdrop.js";
 import { CHALLENGE_CUES } from "./ui/challenge-cues.js";
 import {
   COMPACT_HUD,
@@ -93,7 +97,7 @@ import { challengeScoreInputs } from "./lab/score-inputs.js";
 import { laterGroup, ProgramPrimer } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
-import { setWeather } from "./sim/weather.js";
+import { setWeather, weatherNamed } from "./sim/weather.js";
 import { advanceNotice, approachPhase, pedPhase } from "./sim/signals.js";
 import { atmosphereFor, parseHour, TIME_PRESETS, lighting } from "./render/atmosphere.js";
 import { buildSurroundings, tintSurroundings, inVancouver } from "./render/surroundings.js";
@@ -107,7 +111,7 @@ import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
 import { DriverSeat } from "./render/driver-seat.js";
 import { speedingLevel } from "./ui/guidance.js";
-import { formatClockIn, limitIn, steadySpeed, unitLabel } from "./ui/units.js";
+import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
@@ -153,6 +157,7 @@ const FIXED_DT = 1 / 60;
 const CHECK_MODULE = "./ui/device-check.js";
 const CHECK_DRIVE =
   "drive=rules&stats=1&map=kitsilano&seed=1&traffic=40&weather=dry&time=afternoon&clock=0&roadclosures=0";
+const loadingPage = $("#loading");
 const loadingText = $("#loading-text");
 
 export async function boot() {
@@ -185,10 +190,9 @@ export async function boot() {
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
-  // (the loading page names the city it is fetching)
-  loadingText.textContent = status.map.label
-    ? `Loading streets and traffic controls for ${status.map.label}…`
-    : "Loading streets and traffic controls…";
+  // (the loading page names the neighbourhood on its way)
+  for (const [line, text] of Object.entries(placeLines(status.map))) $(`#loading-${line}`).textContent = text;
+  loadingText.textContent = "Loading streets and traffic controls…";
   // The three pillars: Rules, decision models (Jev plus decision:<name>) and LLMs (llm:<name>).
   registerDecisionAgents(status.decision, { demo: !!status.demo });
   registerLlmAgents(status.llm);
@@ -217,15 +221,31 @@ export async function boot() {
     menu.start();
     await shown();
   }
+  // How far the street has got, for the page over it: the line across the top, and its streets lighting up.
+  // `part` is how much of the piece after `name` is done.
+  const progress = (name, part = 0) => {
+    const reached = STREET_DONE[name] ?? 1;
+    const next = Math.min(1, ...Object.values(STREET_DONE).filter((done) => done > reached));
+    const done = reached + part * (next - reached);
+    menu?.setProgress(done);
+    showDone(loadingPage, done);
+  };
   const pack = await packRequest;
   menu?.setMap(pack);
-  menu?.setProgress(0.1);
+  progress("map");
   if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
+  // (behind the menu only once it has been closed early)
+  const lightStreets = () => loadingPage.hidden || drawStreets($("#loading-streets"), pack);
+  if (menu) menu.dialog.addEventListener("close", lightStreets, { once: true });
+  else lightStreets();
   // (it arrives beside the map, so a check's startup is timed like any other)
   const check = checkModule && (await checkModule).deviceCheck(params);
   startup?.endPhase("map_load");
   loadingText.textContent = `Building ${pack.edges.length} road segments…`;
   await breathe();
+  // (a worker plans the gardens and parking lots while the page builds the rest: render/yards-ahead.js)
+  const yardsAhead = new YardsAhead();
+  yardsAhead.send({ pack });
   const map = new MapData(pack);
   await breathe();
   const replay = showcase ? showcase(map) : watch;
@@ -252,9 +272,16 @@ export async function boot() {
   loadingText.textContent = "Starting 3D graphics…";
   await breathe();
   const canvas = $("#view");
+  // (the light the drive opens in: one the car's eyes need not adapt to, and one sky to make reflections of)
+  const openingWeather = weatherNamed(challenge?.weather ?? replay?.weather ?? params.get("weather"));
+  const place = {
+    latitude: pack.origin.lat,
+    longitude: pack.origin.lon,
+    utcOffset: status.map.utc_offset ?? -7,
+  };
   let view;
   try {
-    view = new SceneView(canvas, map.extent, { quality });
+    view = new SceneView(canvas, map.extent, { quality, atmosphere: atmosphereFor(hour, openingWeather, place) });
   } catch (error) {
     throw new Error("3D graphics could not start. Check that WebGL is enabled in your browser.", { cause: error });
   }
@@ -298,15 +325,22 @@ export async function boot() {
   hud.setQuality(view.quality);
   // Each piece of the street lets the page handle input and draw before the next (slices.js), so the menu
   // and the loading page stay responsive.
-  const PIECES = 13;
-  let pieces = 0;
-  const pause = () => {
-    menu?.setProgress(0.15 + (0.6 * ++pieces) / PIECES);
+  // (what draws the piece just finished is compiled while the next is built, for the lights the street will have)
+  const lights = {
+    point: lampLights(map),
+    spot: headlampLevel(lighting.night.value, openingWeather !== "dry") > 0 ? 2 : 0,
+  };
+  const breatheAndCompile = () => {
+    view.compileAhead(lights);
     return breathe();
+  };
+  const pause = (name) => {
+    progress(name);
+    return breatheAndCompile();
   };
   view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
-  await pause();
+  await pause("scene");
   const buildings = await inSlices(
     buildingSteps(map, {
       houseColors: cityStyle?.houses,
@@ -315,58 +349,77 @@ export async function boot() {
       doors: cityStyle?.doors,
       look: cityStyle?.look,
     }),
+    {
+      pause(part) {
+        if (part) progress("scene", part);
+        return breathe();
+      },
+    },
   );
-  await pause();
-  // (before the buildings are batched: it reads the garden walks they drew; and before the roads, which lower
-  // the curb at the entrance to each parking lot)
-  // (the yards keep clear of the street furniture, which is placed once for both)
+  await pause("buildings");
+  // The yards keep clear of the buildings, their garden walks (which are read before the buildings are batched) and the
+  // street furniture, which is placed once for both. While they are planned, the page builds what needs nothing of
+  // them; the roads wait for the entrances to the parking lots, where they lower the curb.
   const furniture = streetFurniture(map);
-  // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
-  const atlas = await paintedSoon("yardAtlas");
-  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
-  await pause();
-  const { entrances } = yards.userData;
-  const roads = await inSlices(
-    roadSteps(map, { city: status.map.id, stopText: cityStyle?.stopText, entrances, lawnLater: true }),
-  );
-  // (the lawns' field bakes in a worker while the rest of the street is built)
-  const lawnField = lawnFieldLater(roads.lawnPlan);
-  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
+  const yardPlan = yardInputs({ id: status.map.id, buildings, furniture });
+  yardsAhead.send({ inputs: yardPlan });
+  await pause("plans");
   // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.addScenery(batchStaticMeshes(roads.group));
-  await pause();
+  view.addScenery(batchStaticMeshes(buildings));
+  view.addScenery(buildings.userData.roofSnow);
+  view.addScenery(buildings.userData.nearTrim);
+  await pause("walls");
   // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
   const signs = mergeInstancedChunks(
     buildStreetSigns(map, { anisotropy: view.renderer.capabilities.getMaxAnisotropy() }),
   );
   view.addScenery(signs);
-  view.addScenery(yards);
-  await pause();
-  view.addScenery(batchStaticMeshes(buildings));
-  view.addScenery(buildings.userData.roofSnow);
-  view.addScenery(buildings.userData.nearTrim);
-  await pause();
+  await pause("signs");
   // (bare trees or leafy ones first: the other season's are made if the weather changes)
-  const winter = (challenge?.weather ?? replay?.weather ?? params.get("weather")) === "snow";
-  const trees = buildTrees(map, { winter });
+  const trees = buildTrees(map, { winter: openingWeather === "snow" });
   view.addScenery(trees);
-  await pause();
+  await pause("trees");
   view.addScenery(buildTreeGround(map));
-  await pause();
+  await pause("ground");
   mountFeatureScenery(view, map);
   view.scene.add(buildParks(map));
-  await pause();
+  await pause("parks");
   view.addScenery(batchStaticMeshes(buildStreetFurniture(map, furniture)));
   view.scene.add(buildBridges(map));
-  await pause();
+  await pause("furniture");
   view.addScenery(buildSurroundings(map));
-  await pause();
+  await pause("surroundings");
   view.scene.add(buildHarbour(map, { sea: !inVancouver(pack.origin) }));
   view.scene.add(buildCityIdentity(map, status.map.id));
-  await pause();
+  await pause("shore");
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
-  await pause();
+  await pause("sky");
+  const drawYards = async () => {
+    // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
+    const atlas = await paintedSoon("yardAtlas");
+    const front = await yardsAhead.part("front");
+    return inSlices(yardSteps(map, { id: status.map.id, inputs: yardPlan, atlas, front }));
+  };
+  const entrances = await yardsAhead.part("entrances");
+  // (without the worker the page plans them itself, and the yards have to come first)
+  const planned = entrances ? null : await drawYards();
+  const roads = await inSlices(
+    roadSteps(map, {
+      city: status.map.id,
+      stopText: cityStyle?.stopText,
+      entrances: entrances ?? planned.userData.entrances,
+      lawnLater: true,
+    }),
+  );
+  // (the lawns' field bakes in a worker while the rest of the street is built)
+  const lawnField = lawnFieldLater(roads.lawnPlan);
+  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
+  view.addScenery(batchStaticMeshes(roads.group));
+  await pause("roads");
+  const yards = planned ?? (await drawYards());
+  view.addScenery(yards);
+  await pause("yards");
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
   // (every picture the worker paints for a texture already made, the lawn's blades, is in it)
   await paintsDone();
@@ -455,17 +508,15 @@ export async function boot() {
     fleet = new NpcFleet(world, { count: options.traffic, seed: options.seed + 6, ...free.fleet });
     autopilot = new Autopilot(world, callbacks);
   }
-  menu?.setProgress(0.8);
-  await breathe();
+  await pause("world");
   view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
   const featureViews = mountFeatureViews(view, world);
-  await breathe();
+  await pause("features");
   const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
-  await breathe();
+  await pause("parked");
   const actors = mountActorViews(view, world, fleet, parkedCars);
   view.addScenery(new LotCars(yards.userData.lots, parkedCars));
-  menu?.setProgress(0.88);
-  await breathe();
+  await pause("actors");
   const previousEgo = {};
   world._road = world.roadInfo();
   if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
@@ -492,12 +543,7 @@ export async function boot() {
       featureNeedsDay(world) && world.clock?.day !== undefined
         ? { day: world.clock.day, utcOffset: world.clock.utc_offset ?? pack.origin.lon / 15 }
         : {};
-    const a = atmosphereFor(skyHour, skyWeather, {
-      latitude: pack.origin.lat,
-      longitude: pack.origin.lon,
-      utcOffset: status.map.utc_offset ?? -7,
-      ...sunDay,
-    });
+    const a = atmosphereFor(skyHour, skyWeather, { ...place, ...sunDay });
     view.setAtmosphere(a);
     tintSurroundings(a);
     tintChimneySmoke(chimneySmoke, a);
@@ -547,23 +593,38 @@ export async function boot() {
   // Every precompile covers what the drive may show later too.
   actors.makeBatches(egoMesh);
   view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
-  const precompileLit = (lightsOn) => {
+  const precompileLit = (lightsOn, options) => {
     lightHeadlamps(egoMesh, lightsOn);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
-    return view.precompile();
+    return view.precompile(undefined, options);
   };
-  const precompileNextFrame = () => {
+  const precompileNextFrame = (options) => {
     const lightsOn = headlampLevel(lighting.night.value, weatherView.name !== "dry");
     // (a running clock switches the headlamps at dusk and dawn: those programs compile now, ahead
     // of the drive, as a frame that needs them all at once would stop for them)
-    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1);
-    return precompileLit(lightsOn);
+    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1, { all: true });
+    return precompileLit(lightsOn, options);
   };
+  // The side and back yards (yards.js), and the porch lamps and lit windows, which show only after dark
+  // (home-lights.js; their programs are compiled now all the same: homeLightSamples). The first picture has them where
+  // they are ready or would be seen; otherwise they come after it, a few milliseconds at a time.
+  let backSteps = null;
+  const backYards = () => {
+    backSteps ??= yards.userData.later((object) => view.addScenery(object), yardsAhead.now("back"));
+    return backSteps;
+  };
+  const homeLights = (function* () {
+    view.scene.add(yield* homeLightSteps(buildings, map));
+  })();
+  if (yardsAhead.now("back")) await inSlices(backYards());
+  if (lighting.night.value > 0) await inSlices(homeLights);
+  progress("controls");
   loadingText.textContent = "Preparing the drive…";
   // (with the weather and light the drive starts in, rather than one by one in the first frame)
   startup?.endPhase("simulation");
   await breathe();
-  const precompiled = await precompileNextFrame();
+  const precompiled = await precompileNextFrame({ linked: (share) => progress("controls", share) });
+  progress("shaders");
   const primer = new ProgramPrimer(view.renderer); // (what the first frame does not draw with is primed after it)
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
@@ -815,6 +876,12 @@ export async function boot() {
     llm: preference("llm", "", undefined, { legacy: true }),
   };
   const remembered = { decision: modelPreference.decision.read(), llm: modelPreference.llm.read() };
+  // What the street goes back to when a panel over it closes. The browser's back button opens the menu before
+  // that panel's close event comes: the menu then keeps it, rather than the street setting off behind it.
+  const giveBack = (paused) => {
+    if (!paused && lab?.dialog.open) pausedBeforeLab = false;
+    else world.paused = paused;
+  };
   let pausedBeforeSetup = false;
   const pillarDefault = (pillar) => {
     const current = pillarOf(autopilot.brainName) === pillar ? autopilot.brainName : remembered[pillar];
@@ -876,7 +943,7 @@ export async function boot() {
         pausedBeforeSetup = world.paused;
         world.paused = true;
         input.clear();
-      } else world.paused = pausedBeforeSetup;
+      } else giveBack(pausedBeforeSetup);
     },
   });
   setup.setStatus("decision", status.decision);
@@ -951,7 +1018,6 @@ export async function boot() {
   });
   const cockpit = new Cockpit();
   const driverSeat = new DriverSeat(view);
-  let seatSpeed = null;
   function cameraChanged() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
@@ -1245,8 +1311,8 @@ export async function boot() {
   // A gamepad and, on touch screens, the on-screen controls drive through the same input (ui/gamepad.js,
   // ui/touch.js); they change nothing in the simulation.
   // While a dialog or photo mode holds the drive, the pad moves through its controls (ui/focus-nav.js).
-  // The Settings sheet is a section, not a native dialog: while it is open the pad moves through it
-  // (B closes it) rather than driving.
+  // The Settings sheet and the replay's deck are sections, not native dialogs: while one is open the pad
+  // moves through it (B closes the sheet, or returns to the drive) rather than driving.
   const settingsSheet = $("#settings");
   const settingsOpen = () => !!settingsSheet && !settingsSheet.hidden;
   const navigationRoot = () =>
@@ -1254,16 +1320,24 @@ export async function boot() {
       ? photo.panel.hidden
         ? photo.reveal
         : photo.panel
-      : [...document.querySelectorAll("dialog[open]")].at(-1) || (settingsOpen() ? settingsSheet : null);
+      : [...document.querySelectorAll("dialog[open]")].at(-1) ||
+        (settingsOpen() ? settingsSheet : lab?.reviewing ? lab.replay : null);
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => input.isBlocked() || photo.active || settingsOpen(),
+      blocked: () => input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
         if (!root) return;
-        const onBack = photo.active ? () => photo.exit() : root === settingsSheet ? () => hud.sheet.leave() : null;
+        const onBack = photo.active
+          ? () => photo.exit()
+          : root === settingsSheet
+            ? () => hud.sheet.leave()
+            : root === lab?.replay
+              ? () => lab.live()
+              : null;
         if (photo.active && photo.panel.hidden && action !== "back") photo.collapse(false);
         else if (root === settingsSheet && hud.sheet.turnPage(action)) return;
         else navigateFocus(root, action, { onBack });
@@ -1383,13 +1457,14 @@ export async function boot() {
     onReplay: (index, comparison) => {
       lab.update(recorder, performance.now());
       lab.openReplay(index, comparison);
+      lab.play.focus({ preventScroll: true });
     },
     onOpen: () => {
       pausedBeforeReport = world.paused;
       world.paused = true;
     },
     onClose: () => {
-      world.paused = lab?.reviewing ? true : pausedBeforeReport;
+      giveBack(lab?.reviewing ? true : pausedBeforeReport);
     },
   });
   insights.adopt("coach", driveReport.card); // (the drive coach lives in the insights drawer)
@@ -1542,7 +1617,7 @@ export async function boot() {
       world.paused = true;
     },
     onClose: () => {
-      world.paused = pausedBeforeExplorer;
+      giveBack(pausedBeforeExplorer);
     },
     onDrive: async (d) => {
       const installed = await routeRequests.choose(d.destination, {
@@ -2024,14 +2099,27 @@ export async function boot() {
       recorder.reset();
     },
   });
-  $("#loading").hidden = true;
   canvas.inert = false;
   hud.show();
   testStart?.button.focus({ preventScroll: true });
   if (params.has("explore")) explorer.open();
   if (trip) routeRequests.choose(trip.to);
+  // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
+  // A drive starts then too: when it can be seen.
+  let covered = true,
+    uncover = null;
+  const picture = new Promise((resolve) => {
+    uncover = resolve;
+  });
+  const showStreet = ({ fade = true } = {}) => {
+    if (!covered) return;
+    covered = false;
+    progress(null); // (all of it)
+    leaveLoading(loadingPage, { fade: fade && !lab.dialog.open });
+    uncover();
+  };
   // (a menu closed while the street was being built stays closed)
-  lab.streetReady();
+  lab.streetReady(picture);
   // The first minutes' hints (ui/first-drive.js), for a newcomer who came in through the title or a trip.
   const newcomer = (!!menu || !!trip) && !readHistory().length;
   const firstDrive = new FirstDrive({
@@ -2048,6 +2136,7 @@ export async function boot() {
       recorded: recorder.frames.length,
       device: input.lastDevice ?? (touch && !touch.el.hidden ? "touch" : "keyboard"),
       quiet:
+        covered ||
         (world.paused && !lab.reviewing) ||
         photo.active ||
         settingsOpen() ||
@@ -2125,7 +2214,7 @@ export async function boot() {
     frameStats?.startFrame();
     if (simulationError || graphicsLost) world.paused = true;
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
-    if (simulationError || world.paused || photo.active) input.stepped();
+    if (simulationError || world.paused || photo.active || covered) input.stepped();
     input.poll();
     testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
@@ -2138,7 +2227,7 @@ export async function boot() {
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
     let steps = 0;
-    if (!simulationError && !world.paused && !photo.active && !finishing.has(drive)) {
+    if (!simulationError && !world.paused && !photo.active && !covered && !finishing.has(drive)) {
       acc = Math.min(acc + dt, FIXED_DT * 5);
       while (acc >= FIXED_DT && steps < 5) {
         if (input.anyDriving && (!drive || drive.finished)) startDrive("Free drive");
@@ -2312,9 +2401,8 @@ export async function boot() {
     // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
     driverSeat.update(egoMesh, renderEgo, dt, () => {
       const limit = world._road?.limit ?? null;
-      seatSpeed = steadySpeed(world.ego.v, seatSpeed, hud.units);
       return {
-        speed: seatSpeed ?? 0,
+        speed: hud.shownKmh ?? 0, // (the same figure as the panel below it)
         unit: unitLabel(hud.units),
         limit: limitIn(limit, hud.units),
         over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",
@@ -2400,7 +2488,8 @@ export async function boot() {
       // (before the street is drawn: a new size clears the canvas)
       adaptive.hold(photo.active || lab.reviewing);
       if (!first && !manual) adaptive.update(sinceLast);
-      if (!first) primer.update();
+      // (what no frame has needed yet compiles between frames, each program once the last is done)
+      if (!first && primer.update()) view.compileMore();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
@@ -2519,13 +2608,6 @@ export async function boot() {
     } else if (first) timing.startupUnavailable();
     frameStats?.finishFrame();
   }
-  // The side and back yards come once the street is ready, a few milliseconds at a time (yards.js).
-  const backYards = yards.userData.later((object) => view.addScenery(object));
-  // Then the porch lamps and lit windows, which show only after dark (home-lights.js; their programs
-  // were compiled at the start: homeLightSamples).
-  const homeLights = (function* () {
-    view.scene.add(yield* homeLightSteps(buildings, map));
-  })();
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds), which finishes the back yards and the home
   // lights first.
@@ -2533,9 +2615,10 @@ export async function boot() {
   const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
+    showStreet({ fade: false });
     if (seconds * fps > 1) testStart?.begin(); // (one frame only draws the street it waits on)
     try {
-      atOnce(backYards);
+      atOnce(backYards());
       atOnce(homeLights);
       lawnField.finish();
       if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
@@ -2545,13 +2628,22 @@ export async function boot() {
     }
   };
   requestAnimationFrame((now) => {
-    frame(now);
-    lawnField.showing(); // (the street is drawn: a field that comes from now on fades in)
+    try {
+      frame(now);
+    } finally {
+      lawnField.showing(); // (the street is drawn: a field that comes from now on fades in)
+      view.drawn().then(shown).then(showStreet);
+    }
   });
   // (after the first frame is up, between frames)
   shown()
-    .then(() => inSlices(backYards, { sliceMs: 4 }))
+    .then(() => yardsAhead.part("back"))
+    .then(() => inSlices(backYards(), { sliceMs: 4 }))
     .catch((error) => console.error("The back yards could not be drawn.", error))
+    .then(() => yardsAhead.clear())
     .then(() => inSlices(homeLights, { sliceMs: 4 }))
-    .catch((error) => console.error("The home lights could not be drawn.", error));
+    .catch((error) => console.error("The home lights could not be drawn.", error))
+    // (and what the first snow would stop the drive to make)
+    .then(() => inSlices(buildings.userData.roofSnow.steps(), { sliceMs: 4 }))
+    .catch((error) => console.error("The snow on the roofs could not be made.", error));
 }

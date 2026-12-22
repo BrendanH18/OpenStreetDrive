@@ -147,7 +147,9 @@ def check_app(page, url):
     expect(library.locator('[data-challenge="flagger"]')).to_contain_text("Not clean yet")
     library.locator('[data-challenge="flagger"]').click()
     expect(library.locator(".detail-record")).to_contain_text("3 attempts")
-    expect(library.locator(".detail-lost")).to_contain_text("Claude Haiku 5.5 failed this challenge")
+    # (on the open track: its row in the list above is a pass, and the line says how both can be true)
+    expect(library.locator(".detail-lost")).to_contain_text("Claude Haiku 5.5 failed this challenge on the open track.")
+    expect(library.locator(".detail-lost")).to_contain_text("only flags a choice that breaks a road rule")
     library.get_by_role("button", name="Back to the library").click()
     expect(library.get_by_role("button", name="Surprise me")).to_be_enabled()
     library.get_by_role("button", name="Filters", exact=True).click()
@@ -453,8 +455,11 @@ def check_finish_before_navigation(page, url):
                 wait_until="domcontentloaded",
                 timeout=TIMEOUT_MS,
             )
-            page.wait_for_function("!!window.__jev?.lab", timeout=TIMEOUT_MS)
-            page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
+            page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
+            # (the loading page waits for a first picture, which a held frame loop never brings by itself)
+            page.evaluate(
+                "() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; window.__jev.advance(0); }"
+            )
             original = page.url
             lock = other.evaluate("import('/js/lab/practice.js').then(m => m.PRACTICE_LOCK)")
             other.evaluate(

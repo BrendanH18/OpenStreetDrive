@@ -898,6 +898,7 @@ function buildSignals(map, group, shadows) {
       shadows.add(shadowGeometry(mast), IDENTITY);
     }
     const glowMesh = glows.mount(group, false);
+    glowMesh.userData.drawsSoon = true; // (render/precompile.js)
     glowMesh.visible = false;
     vehicleHeads.get(key).push({ lamps, glows, glowMesh, mask: hasArrow ? 0b11111 : 0b00111 });
   }

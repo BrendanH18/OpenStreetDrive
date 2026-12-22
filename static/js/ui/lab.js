@@ -8,7 +8,7 @@ import { describe } from "./hud.js";
 import { driveIcon } from "./drive-icons.js";
 import { cityUrl, titleScreen } from "./lab-title.js";
 import { driveLibrary } from "./lab-library.js";
-import { drawStreets } from "./title-backdrop.js";
+import { drawStreets, showDone } from "./title-backdrop.js";
 import { $, appUrl, h } from "../common.js";
 import { shown } from "../slices.js";
 import { challengeById } from "../lab/challenges.js";
@@ -529,7 +529,8 @@ export class DriveLab {
     const find = (selector) => this.stage.querySelector(selector);
     let target;
     if (view === "title") {
-      const left = back && from === "library" ? find('[data-way="challenges"]') : null;
+      let left = back && from === "library" ? find('[data-way="challenges"]') : null;
+      if (this.exploring) left = find(".title-place button");
       target = left ?? find(".title-notice button") ?? find("[data-way]");
       find('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     } else if (view === "drive") target = find('[data-way="start"]');
@@ -569,8 +570,7 @@ export class DriveLab {
   }
   // How far the street has got (0 to 1): the line across the top, and the streets lighting up.
   setProgress(done) {
-    this.progressLine?.setAttribute("aria-valuenow", String(Math.round(done * 100)));
-    this.dialog.style.setProperty("--done", String(done));
+    if (showDone(this.dialog, done)) this.progressLine?.setAttribute("aria-valuenow", String(Math.round(done * 100)));
   }
   // Starts `run` on the street: now, or as soon as it is built. Until then the card says it is waiting,
   // and another choice takes its place.
@@ -592,13 +592,13 @@ export class DriveLab {
     const status = this.dialog.querySelector(".lab-waiting");
     if (status) status.textContent = choice ? "Starts when the street is ready" : "";
   }
-  streetReady() {
+  // The street can be used. `picture` resolves once its first picture is on screen (a page that is not drawing gets
+  // there all the same): the streets in the dark go then.
+  streetReady(picture = shown(600)) {
     if (this.ready) return;
     this.ready = true;
-    this.setProgress(1);
-    this.progressLine?.remove();
-    // (once its first picture is on screen; a page that is not drawing gets there all the same)
-    shown(600).then(() => {
+    picture.then(() => {
+      this.progressLine?.remove();
       this.dialog.dataset.street = "ready";
       setTimeout(() => this.backdrop.replaceChildren(), 400);
     });
@@ -627,13 +627,16 @@ export class DriveLab {
     this.dialog.addEventListener(
       "close",
       () => {
-        if (!this.dialog.open) this.returnFrom(this.onExplore());
+        if (this.dialog.open) return;
+        this.exploring = true;
+        this.returnFrom(this.onExplore());
       },
       { once: true },
     );
     this.close();
   }
-  // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from.
+  // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from. The
+  // browser's back button gets there by itself (follow), before `dialog` says it has closed.
   returnFrom(dialog) {
     const events = new AbortController();
     const { signal } = events;
@@ -650,9 +653,8 @@ export class DriveLab {
       "close",
       () => {
         events.abort();
-        if (!left) return;
-        this.home();
-        this.stage.querySelector(".title-place button")?.focus();
+        if (left) this.home();
+        this.exploring = false;
       },
       { signal },
     );

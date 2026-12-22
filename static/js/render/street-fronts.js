@@ -5,7 +5,7 @@ import { headingAt, pointAt } from "../map/mapdata.js";
 import { analyzeStreets } from "../map/scenery.js";
 import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
 import { segmentHitsBox } from "../sim/crosswalk.js";
-import { hash01 } from "./geo.js";
+import { sceneryHash as hash01 } from "../map/scenery-hash.js";
 import { PointGrid, apronSites, fixedScenery } from "./street-space.js";
 
 const CELL = 64;

@@ -20,7 +20,7 @@ import { detailLimits, farDetail, KEEP_M, NEVER } from "./far-detail.js";
 import { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } from "./lod.js";
 import { FramePasses } from "./frame-passes.js";
 import { FrameScene } from "./frame-scene.js";
-import { compileFrame } from "./precompile.js";
+import { compileFrame, compileObjects, compilePasses, compileRest, drawnIn } from "./precompile.js";
 import { CinematicCamera } from "./cinematic-camera.js";
 import { ChaseCamera } from "./chase-camera.js";
 import { ViewBlend } from "./view-blend.js";
@@ -547,7 +547,8 @@ function setFarShadows(cascades, on) {
 }
 
 export class SceneView {
-  constructor(canvas, extent, { quality = "high" } = {}) {
+  // `atmosphere`: the light the drive opens in (atmosphere.js), if it is known.
+  constructor(canvas, extent, { quality = "high", atmosphere = atmosphereFor(15.5, "dry") } = {}) {
     this.canvas = canvas;
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -645,7 +646,7 @@ export class SceneView {
     this.post = null;
     this.reflection = new GroundReflection(renderer, this.scene, this.camera);
     this.setQuality(quality);
-    this.setAtmosphere(atmosphereFor(15.5, "dry"));
+    this.setAtmosphere(atmosphere);
     window.addEventListener("resize", () => this.resize());
   }
 
@@ -1348,22 +1349,65 @@ export class SceneView {
     }
   }
 
+  get compileTargets() {
+    this.compileTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    this.shadowStandIns ??= new Map();
+    return { offscreen: this.compileTarget, depthMaterials: this.shadowStandIns };
+  }
+
+  // Compile what the scene has shown since the last call, while the rest of the street is built: the compiler works
+  // beside the page and not after it. `lights` is how many point lights and spot lights the street will have, since
+  // every lit program counts them: those not in the scene yet are stood in for.
+  compileAhead({ point = 0, spot = 0 } = {}) {
+    if (!this.renderer.compile) return;
+    this.compiledAhead ??= new WeakSet();
+    const fresh = this.scene.children.filter((child) => !this.compiledAhead.has(child));
+    if (!fresh.length) return;
+    this.scene.traverseVisible((object) => {
+      if (object.isPointLight) point--;
+      if (object.isSpotLight) spot--;
+    });
+    const coming = [];
+    for (; point > 0; point--) coming.push(new THREE.PointLight());
+    for (; spot > 0; spot--) {
+      const light = new THREE.SpotLight();
+      light.castShadow = !coming.some((other) => other.isSpotLight); // (as addHeadlights has them: cars.js)
+      coming.push(light);
+    }
+    try {
+      const targets = { ...this.compileTargets, coming };
+      if (!this.passesAhead) compilePasses(this, targets);
+      this.passesAhead = true;
+      compileObjects(
+        this,
+        targets,
+        fresh.flatMap((child) => drawnIn(child).shown),
+      );
+    } catch {
+      // (precompile, or the frame that needs them, compiles them)
+    }
+    for (const child of fresh) this.compiledAhead.add(child);
+  }
+
   // Compile the shader programs the next frame draws with, for every pass it draws (compileFrame in
-  // render/precompile.js: the main target, the shadow casters' depth materials, Ultra's prepass and
-  // the full-screen passes), so the frame links none of its own. Where the browser offers
+  // render/precompile.js: what the scene shows on the main target, the shadow casters' depth materials,
+  // Ultra's prepass and the full-screen passes), so the frame links none of its own. Where the browser offers
   // KHR_parallel_shader_compile the programs compile in parallel and this waits for them. Without it
   // the compiles are only issued here: the browser compiles them while setup goes on, and the frame
   // waits for whatever is left instead of creating programs. Resolves after `timeoutMs` at the
   // latest (whatever is still compiling then finishes on use): true once everything has compiled (or,
   // without the extension, has been issued), false when compiling failed or ran out of time.
-  precompile(timeoutMs = 4000) {
+  // What is hidden now and what may come later (`later`) follow with compileMore, or at once with `all`.
+  // `linked` is told the share of the programs that are ready, while it waits.
+  precompile(timeoutMs = 4000, { all = false, linked = null } = {}) {
     const renderer = this.renderer;
     if (!renderer.compile) return Promise.resolve(false);
     let pending;
     try {
-      this.compileTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-      this.shadowStandIns ??= new Map();
-      compileFrame(this, { offscreen: this.compileTarget, depthMaterials: this.shadowStandIns });
+      const targets = this.compileTargets;
+      compileFrame(this, targets);
+      this.toCompile = compileRest(this, targets);
+      if (all) while (this.compileMore(Infinity));
       // (every program, not only the new ones: the frame may share some that an earlier precompile
       // issued and that are still compiling)
       pending = [...(renderer.info?.programs ?? [])];
@@ -1372,7 +1416,8 @@ export class SceneView {
     }
     if (!renderer.extensions?.has?.("KHR_parallel_shader_compile")) return Promise.resolve(true);
     return new Promise((resolve) => {
-      const started = performance.now();
+      const started = performance.now(),
+        total = pending.length;
       const check = () => {
         try {
           // (a program released meanwhile, its material disposed, is no longer waited for)
@@ -1382,12 +1427,49 @@ export class SceneView {
           resolve(false);
           return;
         }
+        linked?.(1 - pending.length / Math.max(1, total));
         if (!pending.length) resolve(true);
         else if (performance.now() - started >= timeoutMs) resolve(false);
         else setTimeout(check, 10);
       };
       check();
     });
+  }
+
+  // Once the graphics card has finished the last frame drawn, or `limitMs` later: until then the page still shows what
+  // was there before it.
+  drawn(limitMs = 10_000) {
+    const gl = this.renderer.getContext();
+    const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) return Promise.resolve();
+    gl.flush();
+    const until = performance.now() + limitMs;
+    return new Promise((resolve) => {
+      const look = () => {
+        if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until)
+          return setTimeout(look, 8);
+        gl.deleteSync(fence);
+        resolve();
+      };
+      look();
+    });
+  }
+
+  // After a frame: the next of what it did not need, a program at a time (`budgetMs` for finding one). Whether
+  // there is more.
+  compileMore(budgetMs = 1) {
+    if (!this.toCompile) return false;
+    const { programs } = this.renderer.info ?? {};
+    const made = programs?.length,
+      until = performance.now() + budgetMs;
+    try {
+      do {
+        if (this.toCompile.next().done) this.toCompile = null;
+      } while (this.toCompile && programs?.length === made && performance.now() < until);
+    } catch {
+      this.toCompile = null; // (what is left compiles when it is first drawn)
+    }
+    return !!this.toCompile;
   }
 
   // Start compiling what `object` is drawn with by the main pass, before it is first shown.

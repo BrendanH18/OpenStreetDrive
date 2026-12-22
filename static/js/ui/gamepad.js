@@ -402,7 +402,8 @@ export function pickPad(pads, current = null, ignore = null) {
 // a pad appears in the poll once the browser exposes it (usually after its first button press).
 // With several pads connected, pressing a button on another one hands it the drive.
 // `navigate(action)` receives NAVIGATION while blocked; `look(dx, dy)` the right stick whenever
-// `canLook()` allows.
+// `canLook()` allows. While blocked and `acting()` (a replay: its camera, say), the buttons that do not
+// navigate keep their actions.
 export const DRIVING_RECENT_MS = 2000;
 export class GamepadInput {
   constructor({
@@ -412,6 +413,7 @@ export class GamepadInput {
     getPads = null,
     blocked = () => false,
     navigate = null,
+    acting = () => false,
     look = null,
     canLook = () => true,
     ignore = null,
@@ -429,6 +431,7 @@ export class GamepadInput {
       getPads || (() => (typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : []));
     this.blocked = blocked;
     this.navigate = navigate;
+    this.acting = acting;
     this.look = look;
     this.canLook = canLook;
     this.now = now;
@@ -635,6 +638,7 @@ export class GamepadInput {
       this.waitForNeutral = true;
       this.state = { ...IDLE };
       this.navigateFrom(pad, entering ? [] : edges, entering);
+      if (!entering && this.acting()) this.act(edges.filter((i) => NAVIGATION[i] == null));
       return this.state;
     }
     this.wasBlocked = false;
@@ -647,6 +651,11 @@ export class GamepadInput {
     this.state = state;
     if (state.steer || state.throttle || state.brake || state.hardBrake) this.lastDriveAt = now;
     if (resample) return state;
+    this.act(edges);
+    return this.state;
+  }
+  // The actions of the buttons just pressed, up to one that opens something over the drive.
+  act(edges) {
     for (const i of edges) {
       const name = this.buttonActions[i];
       if (name && typeof this.actions[name] === "function") this.actions[name]();
@@ -655,6 +664,5 @@ export class GamepadInput {
         break;
       }
     }
-    return this.state;
   }
 }

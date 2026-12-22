@@ -24,6 +24,7 @@ import { driverScores, driveScores, rankDrivers, scoresText } from "../bench/sco
 import { CUSTOM_SUITE, suiteVersion } from "../bench/suite-version.js";
 import { examine } from "./examiner.js";
 import {
+  aboutDriver,
   agentTallies,
   arenaCsv,
   arenaDrives,
@@ -300,8 +301,6 @@ function openLinked() {
 function exportName(run, suffix) {
   return `jev-agent-evaluation-${run.created_at.replace(/[^0-9]+/g, "-").replace(/-$/, "")}.${suffix}`;
 }
-// What a driver is, in a line, where its definition has no description of its own.
-const ABOUT_AGENT = { rules: "Code that scores every safe move. Free, and the same every time." };
 const DEFAULT_AGENTS = ["rules", "cautious"];
 let preferredAgents = null;
 function agents() {
@@ -316,33 +315,36 @@ function agents() {
         ? preferredAgents
         : DEFAULT_AGENTS,
   );
-  $("#agents").replaceChildren(
-    ...definitions.map((a) =>
-      h(
-        "label",
-        {
-          class: "agent-tile",
-          title:
-            a.decision || a.llm
-              ? `${(a.decision || a.llm).model} at ${(a.decision || a.llm).endpoint}`
-              : a.description || null,
-        },
-        h("input", {
-          type: "checkbox",
-          value: a.id,
-          checked: selection.has(a.id) && a.available !== false,
-          disabled: a.available === false || running || editingHistory || Boolean(targetedPlan),
-        }),
-        h(
-          "span",
-          {},
-          h("span", { class: "agent-name" }, a.label),
-          h("small", {}, a.note || a.description || ABOUT_AGENT[a.id] || null),
-        ),
-      ),
-    ),
-  );
+  const list = $("#agents");
+  const drawn = new Map([...list.children].map((tile) => [tile.querySelector("input").value, tile]));
+  const tiles = definitions.map((a) => {
+    const tile = drawn.get(a.id) ?? agentTile(a.id);
+    const model = a.decision || a.llm;
+    const title = model ? `${model.model} at ${model.endpoint}` : a.description;
+    if (title) tile.title = title;
+    else tile.removeAttribute("title");
+    const input = tile.querySelector("input");
+    input.checked = selection.has(a.id) && a.available !== false;
+    input.disabled = a.available === false || running || editingHistory || Boolean(targetedPlan);
+    write(tile.querySelector(".agent-name"), a.label);
+    write(tile.querySelector("small"), a.note || aboutDriver(a));
+    return tile;
+  });
+  if (tiles.length !== list.children.length || tiles.some((tile, i) => tile !== list.children[i]))
+    list.replaceChildren(...tiles);
 }
+// The tiles of the drivers every visit has are in the page (arena.html), so they are drawn with it, and stay
+// the same elements: scripts/test_k2_lab-arena_arena.mjs checks that they say what the drivers' definitions do.
+const agentTile = (id) =>
+  h(
+    "label",
+    { class: "agent-tile" },
+    h("input", { type: "checkbox", value: id }),
+    h("span", {}, h("span", { class: "agent-name" }), h("small")),
+  );
+const write = (element, text) => {
+  if (element.textContent !== text) element.textContent = text;
+};
 function historyControls(baseline = null) {
   const view = $("#arena-history").value;
   $("#arena-history").replaceChildren(

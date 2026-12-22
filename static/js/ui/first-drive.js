@@ -67,6 +67,13 @@ export class FirstDriveSteps {
   }
 }
 
+// A hint stays up while its step is being done: braking through the braking, and the autopilot's through the
+// moment it takes to count.
+export function holds(shown, now) {
+  if (now.quiet || now.reviewing) return false;
+  return shown === "brake" ? !now.autopilot : shown === "autopilot" && now.autopilot;
+}
+
 // Where a hint of `size` stands by its target: over one in the lower half of the window, under one in the
 // upper half, kept `gap` inside the window. `arrow` is how far along the hint its pointer stands.
 // `keep` is what it must not cover (the speed and the notices): it stands above those instead.
@@ -165,9 +172,8 @@ export class FirstDrive {
       this.hide(now);
     }
     const step = drive.quiet || now < this.restUntil ? null : this.steps.next(drive);
-    // (a hint stays until its step is done or no longer fits: braking stays up through the braking)
-    const stays = this.shown === "brake" && !drive.quiet && !drive.autopilot && !drive.reviewing;
-    if (!stays && step !== this.shown) this.show(step, drive.device, now);
+    if (!holds(this.shown, drive) && step !== this.shown) this.show(step, drive.device, now);
+    else if (this.shown && drive.device !== this.device) this.show(this.shown, drive.device, now);
     if (this.shown && !(now - this.placedAt < 250)) this.place(now);
   }
 

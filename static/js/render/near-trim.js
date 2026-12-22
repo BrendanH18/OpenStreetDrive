@@ -41,6 +41,7 @@ export class NearTrim extends THREE.Object3D {
         cell.mesh = Object.assign(new THREE.Mesh(NOTHING, material), { receiveShadow: true, matrixAutoUpdate: false });
         cell.mesh.name = this.name;
         cell.mesh.visible = false;
+        cell.mesh.userData.drawsSoon = true; // (render/precompile.js)
         // (a wet road never shows anything this fine)
         cell.mesh.layers.set(MIRROR_SKIP_LAYER);
         squares.set(id, cell);

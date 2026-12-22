@@ -95,8 +95,9 @@ pedal in the last two seconds, a manual drive pauses instead of coasting on.
 While a dialog or photo mode holds the drive, the pad moves through its controls instead
 (`static/js/ui/focus-nav.js`): the D-pad or left stick moves focus up and down (repeating while
 held), left and right change a focused slider, list or number, `A` activates and `B` goes back (it
-closes the dialog as Escape would, or leaves photo mode). A direction already held as the dialog
-opens waits for a release. With **Vibration on collisions** on (the default), a collision or kerb
+closes the dialog as Escape would, or leaves photo mode). In a replay it moves through the replay's
+controls and `B` returns to the drive; `X`, `Y` and `Menu` still change the camera, take over and play
+or pause. A direction already held as the dialog opens waits for a release. With **Vibration on collisions** on (the default), a collision or kerb
 strike rumbles the pad (and vibrates a phone that shows the touch controls), harder for a collision.
 
 **Touch** (`static/js/ui/touch.js`). In Settings, choose **Automatic**, **Show** or **Hide**.

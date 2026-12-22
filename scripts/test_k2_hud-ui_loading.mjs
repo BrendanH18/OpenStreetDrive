@@ -1,14 +1,18 @@
-// The loading page (ui/loading.js): its step meter, the slow-start note, the hint for a failed start and
-// the copyable report, with fake elements and timers; and the main.js messages it follows.
+// The loading page (ui/loading.js): the place it names, its progress line and steps, the slow-start note, the
+// hint for a failed start, the copyable report and how it leaves, with fake elements and timers; and the main.js
+// messages and pieces of work it follows.
 // node --experimental-default-type=module scripts/test_k2_hud-ui_loading.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   LOADING_STEPS,
   SLOW_START_MS,
+  STREET_DONE,
   causesOf,
   followLoading,
+  leaveLoading,
   loadingStep,
+  placeLines,
   startupHint,
   slowNote,
   startupReport,
@@ -32,14 +36,57 @@ test("each loading message maps to its step, the longest matching start winning"
   assert.equal(loadingStep(null), 0);
 });
 
-test("main.js still says each step, so the meter follows the real startup", () => {
-  const main = readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8");
+const main = readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8");
+test("main.js still says each step, so the page follows the real startup", () => {
   const said = [...main.matchAll(/loadingText\.textContent\s*=[^;]*?["`]([^"`$]+)/g)].map((m) => m[1]);
   for (const start of LOADING_STEPS)
     assert.ok(
       said.some((text) => text.startsWith(start)),
       `main.js no longer says "${start}…"`,
     );
+});
+
+test("the line reports every piece of the street as it is finished, in order, and never goes back", () => {
+  const boot = main.slice(main.indexOf("export async function boot("));
+  const reported = [...boot.matchAll(/\b(?:pause|progress)\(\s*"(\w+)"\s*\)/g)].map((match) => match[1]);
+  assert.deepEqual(reported, Object.keys(STREET_DONE));
+  const shares = [0, ...Object.values(STREET_DONE), 1];
+  for (const [i, share] of shares.entries()) assert.ok(!i || share > shares[i - 1], `${reported[i - 1]} at ${share}`);
+});
+
+test("the page names the neighbourhood, and says so when there is no real map", () => {
+  const map = { id: "mount_pleasant", label: "Mount Pleasant, Vancouver", city: "Vancouver" };
+  const known = placeLines({ ...map, province: "British Columbia", description: "Main Street traffic." });
+  assert.deepEqual(known, {
+    name: "Mount Pleasant",
+    where: "Vancouver, British Columbia",
+    about: "Main Street traffic.",
+  });
+  assert.deepEqual(placeLines({ id: "custom", label: "Custom neighbourhood" }), {
+    name: "Custom neighbourhood",
+    where: "",
+    about: "",
+  });
+  assert.equal(placeLines({ ...map, synthetic: true }).name, "Practice grid");
+  assert.equal(placeLines(undefined).name, "");
+  const html = readFileSync(new URL("../static/index.html", import.meta.url), "utf8");
+  for (const line of Object.keys(known)) assert.ok(html.includes(`<p id="loading-${line}"`), line);
+});
+
+test("the page fades off the street's first picture, or goes at once for a script", () => {
+  const make = () => {
+    const streets = { drawn: 2, replaceChildren: () => (streets.drawn = 0) };
+    return { hidden: false, dataset: {}, streets, querySelector: () => streets };
+  };
+  const slow = make();
+  let gone = null;
+  leaveLoading(slow, { wait: (fn) => (gone = fn) });
+  assert.deepEqual([slow.hidden, "leaving" in slow.dataset, slow.streets.drawn], [false, true, 2]);
+  gone();
+  assert.deepEqual([slow.hidden, slow.streets.drawn], [true, 0], "its pictures are let go");
+  const quick = make();
+  leaveLoading(quick, { fade: false });
+  assert.deepEqual([quick.hidden, quick.streets.drawn], [true, 0]);
 });
 
 const where = { href: "http://127.0.0.1:8322/?challenge=x&weather=rain" };
@@ -84,10 +131,8 @@ test("the slow-start note names the step still running", () => {
   assert.equal(slowNote(0).split(".")[0], "Still working");
 });
 
-test("following the message fills the meter, names the step and shows the slow note on time", () => {
-  const style = new Map();
+test("following the message names the step and shows the slow note on time", () => {
   const text = { textContent: "Starting 3D graphics…" };
-  const meter = { style: { setProperty: (k, v) => style.set(k, v) } };
   const step = { textContent: "" };
   const slow = { hidden: true };
   let fire = null,
@@ -95,7 +140,6 @@ test("following the message fills the meter, names the step and shows the slow n
     cleared = false;
   const stop = followLoading({
     text,
-    meter,
     step,
     slow,
     setTimer: (fn, ms) => {
@@ -107,7 +151,6 @@ test("following the message fills the meter, names the step and shows the slow n
       cleared = id === 7;
     },
   });
-  assert.equal(style.get("--loading"), String(4 / LOADING_STEPS.length));
   assert.equal(step.textContent, `Step 4 of ${LOADING_STEPS.length}`);
   assert.equal(delay, SLOW_START_MS);
   fire();

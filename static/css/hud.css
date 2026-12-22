@@ -93,6 +93,7 @@
 .segmented .menu-toggle { padding-inline: 5px; }
 .segmented .menu-toggle[aria-expanded="true"] { color: var(--accent); }
 .hud[data-driver="autopilot"] .pilot-row [aria-checked="true"] { color: var(--accent); background: var(--accent-soft); }
+:root[data-hud-theme="light"] .hud[data-driver="autopilot"] .pilot-row [aria-checked="true"] { color: var(--accent-hover); }
 
 /* Tools: a row of icons, named by their tooltips. The rarely used ones fold away behind More. */
 .toolbar { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
@@ -406,11 +407,9 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 .map-legend .key-bike { background: var(--map-bike); border-radius: 50%; width: 6px; height: 6px; }
 .map-legend .key-destination { border: 2px solid var(--good); border-radius: 50%; }
 
-/* Loading: a step meter, a slow-start note, and after a failure a hint and Copy details. */
-.loading-meter { width: min(180px, 100%); height: 3px; margin: 14px auto 0; border-radius: var(--radius-pill); background: var(--fill-strong); overflow: hidden; }
-.loading-meter i { display: block; height: 100%; width: calc(var(--loading, 0) * 100%); background: var(--accent); transition: width 0.3s ease-out; }
-.overlay p.loading-step { margin-top: 8px; font: 11px/1.5 var(--mono); color: var(--muted); }
-.overlay p.loading-slow, .overlay p.loading-hint { max-width: 40ch; margin: 12px auto 0; font-family: var(--sans); font-size: 12px; line-height: 1.5; color: var(--text-soft); }
+/* Loading: the step, a slow-start note, and after a failure a hint and Copy details. */
+.overlay p.loading-step { min-height: 1.5em; font-size: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.overlay p.loading-slow, .overlay p.loading-hint { max-width: 44ch; margin-top: 12px; font-size: var(--type-body); }
 .loading-hint span { display: block; }
 .loading-hint .chip-button { margin-top: 10px; }
 

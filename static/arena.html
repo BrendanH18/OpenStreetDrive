@@ -18,7 +18,11 @@
       <div class="arena-steps">
         <div class="arena-step">
           <h2><span class="step-number" aria-hidden="true">1</span>Choose drivers</h2>
-          <fieldset><legend class="visually-hidden">Drivers to compare</legend><div id="agents" class="arena-agents"></div></fieldset>
+          <fieldset><legend class="visually-hidden">Drivers to compare</legend><div id="agents" class="arena-agents">
+            <label class="agent-tile"><input type="checkbox" value="rules" checked disabled><span><span class="agent-name">Rules</span><small>Code that scores every safe move. Free, and the same every time.</small></span></label>
+            <label class="agent-tile" title="TypeSafe's Jev decision model, direct."><input type="checkbox" value="jev" disabled><span><span class="agent-name">Jev</span><small>TypeSafe's Jev decision model, direct.</small></span></label>
+            <label class="agent-tile" title="A free example agent that favours clearance and gentle acceleration."><input type="checkbox" value="cautious" checked disabled><span><span class="agent-name">Cautious starter</span><small>A free example agent that favours clearance and gentle acceleration.</small></span></label>
+          </div></fieldset>
           <p id="llm-status" class="page-note llm-status" role="status"></p>
           <details class="page-fold"><summary>Add a trusted local agent</summary><form id="arena-load-form"><label>Module path <input id="agent-module" required placeholder="./js/agents/my-agent.js" aria-describedby="agent-module-help" autocapitalize="none" spellcheck="false" autocomplete="off"></label><button id="arena-load" class="toggle" type="submit">Load agent</button></form><p class="page-note">Export a default definition with id, label and create(). JavaScript runs in this browser. See <a href="https://github.com/BrendanH18/OpenStreetDrive/blob/main/docs/agents.md">the adapter guide</a>.</p></details>
         </div>

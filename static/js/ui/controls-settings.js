@@ -51,6 +51,14 @@ export const streetVolumePreference = preference("street-volume", 100, undefined
 export const weatherVolumePreference = preference("weather-volume", 100, undefined, {
   valid: (v) => Number.isInteger(v) && v >= 0 && v <= 100,
 });
+// "Engine and road volume" once set the street and the weather too. Give both its level the first time, so that
+// someone who had turned it down does not find them loud; from then on each is its own.
+export function splitSoundLevels(storage = undefined) {
+  const levels = ["street-volume", "weather-volume"].map((name) => preference(name, -1, storage));
+  if (levels.some((level) => level.read() >= 0)) return;
+  const before = preference("ambience-volume", 100, storage).read();
+  for (const level of levels) level.write(Math.max(0, Math.min(100, Math.round(before))));
+}
 export const toneCuesPreference = preference("tone-cues", true);
 export const parkingSensorPreference = preference("parking-sensor", true);
 export const soundAutostartPreference = preference("sound-autostart", false);
@@ -327,6 +335,7 @@ export function controlsSettings({
   );
 
   // Sound: a level for each group under the master volume, and the cues.
+  splitSoundLevels();
   const volume = (suffix, saved, apply) =>
     percent(suffix, saved.read(), {
       onInput: (value) => {

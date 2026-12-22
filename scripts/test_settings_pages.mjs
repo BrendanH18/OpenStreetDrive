@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { agentDefinitions } from "../static/js/brain/registry.js";
 import { agentLine } from "../static/js/ui/agents-page.js";
 import { nextChoice } from "../static/js/ui/choice-group.js";
+import { splitSoundLevels } from "../static/js/ui/controls-settings.js";
 import { SETTINGS_TABS } from "../static/js/ui/hud-layout.js";
 import { searchSettings } from "../static/js/ui/settings-search.js";
 import { pendingText } from "../static/js/ui/settings-sheet.js";
@@ -120,6 +121,23 @@ test("the search puts a setting's own name above another word for it", () => {
   assert.deepEqual(
     searchSettings(index, "dark").map((entry) => entry.name),
     ["Dark roads", "Colour theme", "Snowbanks"],
+  );
+});
+
+test("a saved engine and road volume, which once set the street and the weather too, still does the first time", () => {
+  const key = (name) => `jev-fsd-ui-${name}-volume`;
+  const open = (saved) => {
+    const entries = new Map(Object.entries(saved));
+    splitSoundLevels({ getItem: (k) => entries.get(k) ?? null, setItem: (k, v) => entries.set(k, v) });
+    return ["ambience", "street", "weather"].map((name) => entries.get(key(name)));
+  };
+  assert.deepEqual(open({ [key("ambience")]: "0" }), ["0", "0", "0"], "turned off");
+  assert.deepEqual(open({ [key("ambience")]: "40" }), ["40", "40", "40"], "turned down");
+  assert.deepEqual(open({}), [undefined, "100", "100"], "never touched");
+  assert.deepEqual(
+    open({ [key("ambience")]: "0", [key("street")]: "100", [key("weather")]: "100" }),
+    ["0", "100", "100"],
+    "turned down since: each is its own",
   );
 });
 
