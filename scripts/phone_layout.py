@@ -11,6 +11,7 @@ from a fresh load shows. At every size the script fails on:
   - a control smaller than 44 px either way (links within a sentence and the map credit are exempt),
   - a page, sheet or dialog that scrolls sideways (a strip of tabs, cities or skills may),
   - two parts of the driving HUD over each other, or part of one off the screen,
+  - a settings page left with no room to scroll in,
   - text cut off inside a button, or words that run off the screen.
 
 It prints the share of the screen the road keeps on the driving screens. --report prints the findings without
@@ -187,6 +188,10 @@ AUDIT = """name => {
       found.push(`sideways ${el === document.scrollingElement ? 'page' : label(el).slice(0, 40)} .${String(el.className).slice(0, 40)} ${el.scrollWidth}>${el.clientWidth}`);
   }
 
+  // Settings keeps room for its settings, between the bar and what waits at the foot.
+  const page = scope.matches('#settings') && [...scope.querySelectorAll('.settings-panel')].find(seen);
+  if (page && page.getBoundingClientRect().height < 120) found.push(`squeezed ${label(page)} ${px(page.getBoundingClientRect().height)}`);
+
   // Words stay on the screen.
   const words = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
   for (let node = words.nextNode(); node; node = words.nextNode()) {
@@ -203,9 +208,13 @@ AUDIT = """name => {
   // The HUD's parts keep to themselves, and the road keeps the screen.
   let road = null;
   if ((!top || top.matches(sheets)) && document.querySelector('#hud') && !document.querySelector('#hud').hidden) {
-    const parts = [...document.querySelectorAll(`#trip-panel, .challenge-banner, #hud .cluster, #hud .replay-deck, #compact-credit,
+    const parts = [...document.querySelectorAll(`#trip-panel, .challenge-banner, #hud .cluster, .cluster-line > *, #hud .replay-deck, #compact-credit,
       #badge, #pause-veil, .first-hint, .touch-tray, .touch-steer, .touch-pedal, .touch-button, ${sheets}`)].filter(seen);
-    const box = new Map(parts.map(el => [el, el.getBoundingClientRect()]));
+    // (enlarged, the trip card scrolls: what it hides of its words lies over nothing)
+    const box = new Map(parts.map(el => {
+      const r = el.getBoundingClientRect(), card = el.closest('#trip-panel')?.getBoundingClientRect() ?? r;
+      return [el, new DOMRect(r.x, r.y, r.width, Math.max(0, Math.min(r.bottom, card.bottom) - r.y))];
+    }));
     for (const [i, a] of parts.entries()) {
       const p = box.get(a);
       if (p.left < -1 || p.top < -1 || p.right > innerWidth + 1 || p.bottom > innerHeight + 1) found.push(`off ${label(a)}`);

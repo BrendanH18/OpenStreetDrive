@@ -1313,10 +1313,12 @@ export async function boot() {
     closeSettings: () => hud.toggleSettings(false),
     closeKeys: () => hud.toggleKeys(false),
   });
+  let heldBySheet = false;
   holdUnderSheets(layout, {
     compact: compactHud,
     byHand: () => !(world.paused || autopilot.enabled || photo.active || lab?.reviewing || simulationError),
     hold: (on) => {
+      heldBySheet = on;
       if (!simulationError && !graphicsLost) world.paused = on;
     },
   });
@@ -1946,8 +1948,14 @@ export async function boot() {
     timing = driveTiming({
       readout: frameStats,
       context: timingContext,
+      // (a drive that only waits under the sheet goes on as start() closes it)
       paused: () =>
-        world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive),
+        (world.paused && !heldBySheet) ||
+        lab.reviewing ||
+        photo.active ||
+        simulationError ||
+        graphicsLost ||
+        finishing.has(drive),
       start() {
         hud.toggleSettings(false);
         layout.set({ tools: false });
@@ -2058,7 +2066,7 @@ export async function boot() {
         ];
       return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
     },
-    keep: [$("#instrument-group"), $("#badge")],
+    keep: [$("#instrument-group"), $("#instrument-group .cluster-mode"), $("#badge")],
     active: newcomer,
   });
 

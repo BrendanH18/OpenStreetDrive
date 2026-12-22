@@ -423,6 +423,7 @@ body.ui-scaled .title-name { font-size: calc(clamp(34px, 4.9vw + 14px, 64px) / v
 .report-replay .drive-icon { width: 16px; height: 16px; fill: currentColor; }
 .report-next { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; padding: 22px 0 26px; }
 .button.report-next-main { flex: 1 1 480px; justify-content: flex-start; gap: 16px; min-height: 76px; padding: 8px 20px 8px 8px; text-align: left; }
+body.ui-scaled .report-next-main { min-width: 0; white-space: normal; }
 .report-next-main img { width: 107px; height: 60px; border-radius: var(--radius-sm); object-fit: cover; }
 .report-next-main > .report-next-words:first-child { padding-left: 14px; }
 .report-next-words { flex: 1; min-width: 0; font-size: var(--type-body); font-weight: 500; line-height: 1.35; }
@@ -538,6 +539,8 @@ a.report-next-main > .drive-icon { fill: currentColor; }
   .report-dialog .report-drive { font-size: 15px; }
   .button.report-next-main { flex-basis: 100%; gap: 12px; padding-right: 14px; }
   .report-next-main img { width: 88px; height: 50px; }
+  body.ui-scaled .report-next-main img { display: none; }
+  body.ui-scaled .report-next-main > .report-next-words { padding-left: 8px; }
   .report-next-words strong { font-size: 17px; }
   .report-next-other { flex: 1 1 100%; }
   .report-dialog .report-fold > summary { flex-wrap: wrap; gap: 0 12px; padding: 10px 0; }

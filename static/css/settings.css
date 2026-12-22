@@ -360,6 +360,7 @@
   .city-presets, .weather-choices, .garage-figures { grid-template-columns: minmax(0, 1fr); }
   .vehicle-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .settings-sheet .segmented { flex-wrap: wrap; }
+  .setting.stacked > .time-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* By the window: centred once the trip column can't stand beside it, and the whole screen on a phone. */
@@ -389,6 +390,12 @@
   .settings-page-title { position: static; }
   .world-settings-footer { min-height: 0; padding-block: 6px; }
   .garage-stage { height: min(56dvh, 58cqw); }
+}
+/* (enlarged on a phone, the bar at the foot is its buttons, and the settings keep the room) */
+@media (max-width: 1100px) and (max-height: 700px) {
+  body.ui-scaled .world-settings-footer { min-height: 0; padding-block: 5px; }
+  body.ui-scaled .world-settings-footer[data-waiting="true"] > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.ui-scaled .world-settings-footer:not([data-waiting="true"]) > span { position: absolute; clip-path: inset(50%); }
 }
 @media (pointer: coarse) {
   .settings-sheet { --control: 44px; --nav: 216px; }

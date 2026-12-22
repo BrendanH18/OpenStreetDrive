@@ -382,8 +382,19 @@ def check_drive_picker(browser, url):
         page.evaluate("window.__jev.extras.setFocusMode(true, false)")
         page.locator("#focus-mode").press("Enter")
         assert page.locator("#compact-menu:focus").is_visible()
+        assert not errors, errors
+    finally:
+        page.close()
+    # The desktop's own layout is for a mouse: a finger keeps the sheets at any width.
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(MANUAL_FRAMES)
+    try:
+        page.goto(url.rstrip("/") + "/?drive=manual&quality=low", wait_until="domcontentloaded")
+        page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
+        page.evaluate("window.__jev.view.render = () => {}")
+        page.evaluate("window.__jev.advance(0)")
         page.evaluate("window.__jev.hud.toggleTripMore(false, false)")
-        page.set_viewport_size({"width": 1440, "height": 900})
         page.locator("#settings-toggle").focus()
         page.evaluate("window.__jev.extras.setFocusMode(true, false)")
         assert page.locator("#focus-mode:focus").is_visible()

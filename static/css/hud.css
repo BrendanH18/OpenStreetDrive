@@ -496,10 +496,11 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
     #nav-street { display: none; }
     #hud[data-tools="closed"] #nav { white-space: normal; overflow-wrap: normal; }
   }
-  @container guidance (max-width: 118px) {
+  @container guidance (max-width: 134px) {
     .nav-card .nav-text { display: contents; }
     #hud[data-tools="closed"] .nav-arrow { width: 24px; height: 24px; }
     #nav { grid-column: 1 / -1; }
+    #hud[data-tools="closed"] #nav { -webkit-line-clamp: 3; }
   }
   #hud[data-tools="closed"] :is(#nav-then), #nav-pick, #nav-resume { display: none; }
   #compact-map, #compact-menu, #hud[data-tools="closed"] #pause-world {
@@ -567,7 +568,7 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   /* The replay deck owns Play and Pause. Leave the camera one tap away. */
   #hud[data-replay="controls"][data-tools="closed"] #pause-world { display: none; }
   #hud[data-replay="controls"][data-tools="closed"] .toolbar > #camera-view {
-    grid-column: 3; grid-row: 1; gap: 1px; min-width: 46px; min-height: 48px; padding: 2px; font-size: 11px; color: var(--text); background: var(--fill);
+    display: flex; grid-column: 3; grid-row: 1; gap: 1px; min-width: 46px; min-height: 48px; padding: 2px; font-size: 11px; color: var(--text); background: var(--fill);
   }
   #hud[data-replay="controls"][data-tools="closed"] #camera-view .drive-icon { width: 20px; height: 20px; }
   .hud-left .badge { flex-shrink: 0; align-self: center; pointer-events: auto; }

@@ -200,6 +200,8 @@ class Element {
   children = [];
   attrs = {};
   handlers = {};
+  rows = [];
+  classList = { add() {} };
   value = "";
   textContent = "";
   disabled = false;
