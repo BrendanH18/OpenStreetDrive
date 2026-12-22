@@ -137,7 +137,11 @@ for (const multi of [true, false]) {
   const [whole, sent] = [buildParkedCars(cars), buildParkedCars(cars)];
   for (const group of [whole, sent]) for (const lod of lodsOf(group)) lod.setFarDetail(low);
   send(sent);
-  assert.equal(keptOf(sent, (o) => o.isBatchedMesh), 0, "nothing kept of the parked cars' batches on Low");
+  assert.equal(
+    keptOf(sent, (o) => o.isBatchedMesh),
+    0,
+    "nothing kept of the parked cars' batches on Low",
+  );
   assert.deepEqual(spheresOf(sent), spheresOf(whole));
 }
 
