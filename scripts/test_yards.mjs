@@ -37,6 +37,7 @@ const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildingSteps } = await import("../static/js/render/buildings.js");
 const { parkedCarSteps } = await import("../static/js/render/cars.js");
 const { FAR_DETAIL, KEEP_M, farDetail } = await import("../static/js/render/far-detail.js");
+const { streetFurniture } = await import("../static/js/render/furniture.js");
 const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { buildSurroundings, outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { inWater, waterBodies, waterFinder } = await import("../static/js/render/water.js");
@@ -95,6 +96,7 @@ const planOf = (map, id, buildings = atOnce(buildingSteps(map, {}))) =>
       doors: buildings.userData.doors,
       keep: walksOf(buildings),
       water: outskirtsOf(map).water,
+      furniture: streetFurniture(map),
     }),
   );
 function checkWater(id, bodies, reach) {
@@ -455,7 +457,9 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
     }
     return [...found];
   };
-  const groups = lod.objects.map(({ list }) => [...new Set(list.flatMap(({ x, y }) => under(x, y)))]);
+  const standing = ({ pieces: { place }, from, count }) =>
+    Array.from({ length: count }, (_, k) => [place[(from + k) * 5], place[(from + k) * 5 + 1]]);
+  const groups = lod.objects.map((group) => [...new Set(standing(group).flatMap(([x, y]) => under(x, y)))]);
   assert.ok(
     groups.flat().some((i) => i >= CHUNKS),
     "the back yards' things stand on their own ground",
@@ -559,7 +563,7 @@ atOnce(plain.userData.later());
 assert.equal(named(plain, "Back yard ground").length, 0, "no more draws of ground");
 assert.equal(plain.userData.counts.pieces, plan.pieces.length);
 assert.equal(
-  squares.cells.reduce((n, { list }) => n + list.length, 0),
+  squares.cells.reduce((n, { parts }) => n + parts.reduce((m, { from, to }) => m + to - from, 0), 0),
   plan.pieces.length,
   "every piece is in a square",
 );

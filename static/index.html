@@ -31,20 +31,28 @@
   <canvas id="view" tabindex="0" inert aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown" aria-label="Driving view" aria-describedby="camera-help" aria-description="Interactive view of the simulated street.">This browser cannot display the driving canvas.</canvas>
 
   <div id="loading" class="overlay">
+    <div id="loading-streets" class="lab-backdrop" aria-hidden="true"></div>
+    <div id="loading-meter" class="lab-progress" aria-hidden="true"></div>
     <div class="card">
-      <div class="loading-mark" aria-hidden="true"><img src="/favicon.svg" width="48" height="48" alt=""></div>
-      <h1>OpenStreetDrive</h1>
-      <p id="loading-text" role="status">Loading map…</p>
-      <div id="loading-meter" class="loading-meter" aria-hidden="true"><i></i></div>
-      <p id="loading-step" class="loading-step" aria-hidden="true"></p>
-      <p id="loading-slow" class="loading-slow" hidden>Still working. Large maps and software graphics can take a minute to start.</p>
-      <noscript><p class="noscript-note">The driving simulator runs in JavaScript. Turn JavaScript on for this site, then reload the page.</p></noscript>
-      <details id="loading-details" class="loading-details" hidden><summary>Technical details</summary><pre id="loading-details-text"></pre></details>
-      <p id="loading-hint" class="loading-hint" hidden><span id="loading-hint-text"></span> <a id="loading-hint-link" class="chip-button" hidden></a></p>
-      <div class="loading-actions">
-        <button id="retry-start" class="toggle" hidden aria-label="Retry loading the driving simulator">Retry loading</button>
-        <button id="copy-startup-details" class="chip-button" hidden>Copy details</button>
-        <a id="start-free-drive" class="chip-button" href="?drive=manual" hidden aria-description="Starts without a challenge or a stored replay.">Open free drive</a>
+      <header class="loading-brand"><img src="/favicon.svg" width="28" height="28" alt=""><h1>OpenStreetDrive</h1></header>
+      <div class="loading-place" role="status">
+        <p id="loading-name" class="loading-name"></p>
+        <p id="loading-where" class="loading-where"></p>
+        <p id="loading-about" class="loading-about"></p>
+      </div>
+      <div class="loading-now">
+        <div class="loading-mark" aria-hidden="true"></div>
+        <p id="loading-text" role="status">Loading map…</p>
+        <p id="loading-step" class="loading-step" aria-hidden="true"></p>
+        <p id="loading-slow" class="loading-slow" hidden>Still working. Large maps and software graphics can take a minute to start.</p>
+        <noscript><p class="noscript-note">The driving simulator runs in JavaScript. Turn JavaScript on for this site, then reload the page.</p></noscript>
+        <details id="loading-details" class="loading-details" hidden><summary>Technical details</summary><pre id="loading-details-text"></pre></details>
+        <p id="loading-hint" class="loading-hint" hidden><span id="loading-hint-text"></span> <a id="loading-hint-link" class="chip-button" hidden></a></p>
+        <div class="loading-actions">
+          <button id="retry-start" class="toggle" hidden aria-label="Retry loading the driving simulator">Retry loading</button>
+          <button id="copy-startup-details" class="chip-button" hidden>Copy details</button>
+          <a id="start-free-drive" class="chip-button" href="?drive=manual" hidden aria-description="Starts without a challenge or a stored replay.">Open free drive</a>
+        </div>
       </div>
     </div>
   </div>

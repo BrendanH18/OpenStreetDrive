@@ -9,7 +9,7 @@ const { CHALLENGES } = await import("../static/js/lab/challenges.js");
 const { PLACES } = await import("../static/js/lab/practice.js");
 const { cityUrl, comeBack } = await import("../static/js/ui/lab-title.js");
 const { TitleView, titleFraming } = await import("../static/js/ui/title-view.js");
-const { backdropPoint } = await import("../static/js/ui/title-backdrop.js");
+const { backdropPoint, showDone } = await import("../static/js/ui/title-backdrop.js");
 const { SKILLS } = await import("../static/js/ui/lab-library.js");
 
 test("the line of cities has every bundled map once, west to east", () => {
@@ -48,6 +48,37 @@ test("a returning player is offered what they left unfinished, then the next new
   assert.equal(next.drive.id, second.id);
   assert.equal(next.unfinished, false);
   assert.equal(comeBack(CHALLENGES, Object.assign({}, ...CHALLENGES.map((c) => record(c, true)))), null);
+});
+
+test("the line and the streets move in steps, not with every slice of work", () => {
+  const values = new Map();
+  let written = 0;
+  const style = {
+    getPropertyValue: (name) => values.get(name) ?? "",
+    setProperty: (name, value) => {
+      values.set(name, value);
+      written++;
+    },
+  };
+  let moved = 0;
+  for (let slice = 0; slice <= 2000; slice++) moved += showDone({ style }, slice / 2000);
+  assert.equal(moved, 101);
+  assert.equal(written, 202);
+  assert.deepEqual(
+    [...values],
+    [
+      ["--done", "1"],
+      ["--lit", "1"],
+    ],
+  );
+  showDone({ style }, 0.07);
+  assert.deepEqual(
+    [...values],
+    [
+      ["--done", "0.07"],
+      ["--lit", "0.04"],
+    ],
+  );
 });
 
 test("a city link keeps the conditions and the device, and drops what belongs to the old city", () => {

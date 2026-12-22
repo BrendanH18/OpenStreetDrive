@@ -8,8 +8,8 @@ import { headingAt, pointAt, projectPoint } from "../map/mapdata.js";
 import { sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
 import { CAR } from "../sim/vehicle.js";
-import { RibbonPath, hash01 } from "./geo.js";
-import { streetFurniture } from "./furniture.js";
+import { RibbonPath } from "../map/ribbon.js";
+import { sceneryHash as hash01 } from "../map/scenery-hash.js";
 import { apronSites, streetOpenings } from "./street-space.js";
 import { BLOCKED, BUILT, GroundGrid, KEEP, Nearby, OwnerGrid, PAVED, SIM, STOP, USED, WALK } from "./yard-grid.js";
 import { LOW_EDGE, yardStyle } from "./yard-styles.js";
@@ -212,8 +212,9 @@ class Side {
 export class YardPlanner {
   // `shapes`: every building drawn (buildings.js), `doors`: the shop fronts and lobby doors among them,
   // `keep`: polygons of the walks and paving already drawn, `water(x, y)`: wet or harbour ground, `furniture`:
-  // streetFurniture(map), if the caller has it.
-  constructor(map, { id = null, shapes, doors = [], keep = [], water = () => false, furniture = null }) {
+  // streetFurniture(map) (furniture.js), which draws too, and this has to load without Three.js.
+  constructor(map, { id = null, shapes, doors = [], keep = [], water = () => false, furniture }) {
+    if (!Array.isArray(furniture)) throw new TypeError("The yards' plan needs the street furniture.");
     this.map = map;
     this.style = yardStyle(id);
     this.shapes = shapes;
@@ -255,7 +256,8 @@ export class YardPlanner {
     return this.water(at[0], at[1]);
   }
 
-  *steps() {
+  // `lotsPlanned(entrances)` is called once the parking lots are laid out, about halfway: no entrance is added after.
+  *steps(lotsPlanned = () => {}) {
     yield* this.paint();
     yield* this.sightSteps();
     yield* this.measure();
@@ -264,6 +266,7 @@ export class YardPlanner {
         this.lotsAlong(side);
         yield;
       }
+    lotsPlanned(this.entrances);
     for (const side of this.sides) {
       this.frontsAlong(side);
       yield;
@@ -338,9 +341,9 @@ export class YardPlanner {
       }
       if (k % 64 === 63) yield;
     }
-    const drawn = new Set(this.shapes.map((b) => b.pts));
+    // (and as they were surveyed: a wall is drawn a little inside its outline)
     for (const { pts } of map.pack?.buildings ?? []) {
-      if (!pts?.length || drawn.has(pts)) continue;
+      if (!pts?.length) continue;
       grid.polygon(pts, BUILT | SIM);
       this.addWall(pts);
     }
@@ -1523,7 +1526,7 @@ export class YardPlanner {
         keep.disc(x, y, 9, 1);
       }
     }
-    for (const item of this.furnitureOf()) keep.disc(item.x, item.y, 1.5, 1);
+    for (const item of this.furniture) keep.disc(item.x, item.y, 1.5, 1);
     for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
     for (const rb of map.roundabouts?.values?.() ?? []) keep.disc(rb.x, rb.y, rb.outer_r, 1);
     const openings = streetOpenings(map, this.roads.streets);
@@ -2246,18 +2249,13 @@ export class YardPlanner {
     return Math.max(s0, Math.min(s1, foot?.s ?? (s0 + s1) / 2));
   }
 
-  furnitureOf() {
-    this.furniture ??= streetFurniture(this.map);
-    return this.furniture;
-  }
-
   // What stands in the grass between the curbs and the sidewalks, or near a crossing.
   curbKeep() {
     if (this.kept) return this.kept;
     const { map } = this;
     const keep = (this.kept = new GroundGrid(1));
     for (const c of sceneryFor(map).circles) keep.disc(c.x, c.y, c.radius + 0.8, 1);
-    for (const item of this.furnitureOf()) keep.disc(item.x, item.y, 1.5, 1);
+    for (const item of this.furniture) keep.disc(item.x, item.y, 1.5, 1);
     for (const stop of map.transit?.stops ?? []) keep.disc(stop.x, stop.y, 16, 1);
     for (const rb of map.roundabouts?.values?.() ?? []) keep.disc(rb.x, rb.y, rb.outer_r + 6, 1);
     for (const c of map.crosswalks ?? []) {

@@ -191,7 +191,9 @@ def check_menu_first(browser, url):
             polling=100,
             timeout=240_000,
         )
-        assert page.evaluate("!window.__jev.world.paused && document.querySelector('#loading').hidden")
+        assert page.evaluate("!window.__jev.world.paused")
+        # (the loading page stays over the street until its first picture is drawn: seconds in software)
+        page.wait_for_function("document.querySelector('#loading').hidden", polling=100, timeout=120_000)
         # Count frames instead of drawing them: software rendering would take most of a second each.
         page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
         page.evaluate("window.__jev.lab.home()")

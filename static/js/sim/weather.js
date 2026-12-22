@@ -40,9 +40,14 @@ export const current = Object.freeze({
   },
 });
 
-export function setWeather(name) {
+// The preset a name asks for, "dry" for one there is none of.
+export function weatherNamed(name) {
   const key = typeof name === "string" ? name.trim().toLowerCase() : "";
-  active = Object.hasOwn(WEATHER, key) ? WEATHER[key] : WEATHER.dry;
+  return Object.hasOwn(WEATHER, key) ? key : "dry";
+}
+
+export function setWeather(name) {
+  active = WEATHER[weatherNamed(name)];
   ROAD.mu = active.mu;
   return current;
 }

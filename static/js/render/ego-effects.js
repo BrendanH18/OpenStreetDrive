@@ -355,6 +355,7 @@ export function addEgoEffects(mesh) {
     glow.rotation.y = -Math.PI / 2;
     glow.rotation.x = -0.5;
     glow.visible = false;
+    glow.userData.drawsSoon = true; // (render/precompile.js)
     (u.pivot ?? u.body).add(glow);
     glow.position.add(u.body.position);
     effects.instruments = glow;

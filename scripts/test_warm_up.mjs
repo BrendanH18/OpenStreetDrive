@@ -5,7 +5,7 @@ import "./render_actor_test_support.mjs";
 import assert, { same } from "./safe_assert.mjs";
 
 const THREE = await import("three");
-const { compileFrame, laterGroup } = await import("../static/js/render/precompile.js");
+const { compileFrame, compileRest, laterGroup } = await import("../static/js/render/precompile.js");
 const { compileViews } = await import("../static/js/render/feature-views.js");
 
 let checks = 0;
@@ -14,6 +14,7 @@ const test = (name, fn) => {
   checks++;
   console.log(`✓ ${name}`);
 };
+const { atOnce } = await import("../static/js/slices.js");
 const meshesOf = (root) => {
   const found = [];
   root.traverse((object) => object.isMesh && found.push(object));
@@ -46,7 +47,7 @@ function fakeRenderer(fail = false) {
   };
 }
 
-test("a later actor compiles with the scene and its shadow, is never left in it, and adds no light", () => {
+test("a later actor compiles after the scene, with its shadow, is never put in it, and adds no light", () => {
   const scene = new THREE.Scene();
   scene.add(new THREE.PointLight(), new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
   const cones = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 1);
@@ -59,6 +60,13 @@ test("a later actor compiles with the scene and its shadow, is never left in it,
   for (let round = 0; round < 2; round++) {
     const renderer = fakeRenderer();
     compileFrame({ ...view, renderer }, { offscreen });
+    assert.equal(
+      renderer.calls.some((call) => call.materials.has(cones.material)),
+      false,
+      "the first frame does not wait for it",
+    );
+    renderer.calls.length = 0;
+    atOnce(compileRest({ ...view, renderer }, { offscreen }));
     const [main, shadows] = renderer.calls;
     assert.equal(main.materials.has(cones.material), true);
     assert.equal(main.lights, 1);
@@ -67,8 +75,10 @@ test("a later actor compiles with the scene and its shadow, is never left in it,
     assert.equal(later.parent, null);
     same(siren.parent, later);
   }
-  assert.throws(() => compileFrame({ ...view, renderer: fakeRenderer(true) }, { offscreen }), /context lost/);
-  assert.equal(scene.children.length, 2, "a failed compile takes them out too");
+  const lost = { ...view, renderer: fakeRenderer(true) };
+  assert.throws(() => compileFrame(lost, { offscreen }), /context lost/);
+  assert.throws(() => atOnce(compileRest(lost, { offscreen })), /context lost/);
+  assert.equal(scene.children.length, 2, "a failed compile leaves the scene as it was");
 });
 
 // ---- What the features hand it ----

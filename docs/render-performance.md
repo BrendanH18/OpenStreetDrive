@@ -451,8 +451,9 @@ over ten-minute drives found these causes in the renderer, now removed:
 
 - **Later actors compile before the drive.** A hidden group holds one sample of each material a
   later actor can bring (a feature view's [`warm`](feature-interface.md), the route's overlays). It
-  is in the scene only while a precompile runs, so it is never drawn and covers a change of weather,
-  time or quality too ([`laterGroup`](../static/js/render/precompile.js)).
+  is never in the scene, so it is never drawn, and it covers a change of weather, time or quality too
+  ([`laterGroup`](../static/js/render/precompile.js)). It compiles [after the first
+  picture](#from-the-click-to-the-first-picture-2026-12-21).
 - **Dusk compiles before it comes.** With a running clock the headlamps go on at dusk, which changes
   the light count in every lit material's program. Each precompile now covers both sides of it.
 - **Traffic batches grow in place.** A batch used to be rebuilt, and all its geometry sent again,
@@ -553,6 +554,7 @@ Two rules follow for new render code:
 - **The menu comes first.** A plain visit opens Drive Lab as soon as the app's code runs, over the
   street being built behind it. Until the street is there, the map's own streets light up behind the title
   ([`ui/title-backdrop.js`](../static/js/ui/title-backdrop.js)) and a line across the top shows how far it has got.
+  The [loading page](#from-the-click-to-the-first-picture-2026-12-21) of a drive opened by its link shows the same.
   Pick a drive early and the card says **Starts when the street is ready…**. A challenge opens
   without waiting.
 - **The street is built in slices.** A builder that takes long is a generator that yields between
@@ -659,10 +661,10 @@ and the pictures.
   that yields every 64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
   `main.js` runs it in 4 ms slices once the first frame is on screen, after the back yards, rather than in
   the scenery phase, where it cost 30 to 120 ms; `window.__jev.advance` finishes it first, as it does the
-  back yards, so a headless picture at night has the lights.
-- **Three more programs.** The start compiles them with the rest: a porch quad and a wall strip in the
-  porch light's and the window spill's own materials are among the samples it compiles for later
-  (`homeLightSamples`, in `laterGroup`), and the first two night frames link nothing new.
+  back yards, so a headless picture at night has the lights. A drive that opens after dark builds them first.
+- **Three more programs.** A porch quad and a wall strip in the porch light's and the window spill's own
+  materials are among the samples compiled for later (`homeLightSamples`, in `laterGroup`), and the first
+  two night frames link nothing new.
 
 The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
 checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
@@ -677,9 +679,10 @@ The [side and back yards](reference/graphics.md#yards-and-parking-lots) add a th
 street still opens sooner than it did without them. The [results](validation/back-yards-2026-12-21/README.md) have the
 timings, the costs and the pictures.
 
-- **The side and back yards wait for the first frame.** `yardSteps` plans and draws the front yards while the street
-  loads. The steps in its `userData.later` plan the rest (`laterSteps` in `yard-plan.js`) and add them in 4 ms slices
-  once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
+- **The side and back yards wait for the first frame**, unless the
+  [yard worker](#from-the-click-to-the-first-picture-2026-12-21) has planned them by then. `yardSteps` draws the front
+  yards while the street loads. The steps in its `userData.later` plan the rest where no worker has (`laterSteps` in
+  `yard-plan.js`) and add them in 4 ms slices once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
   no draw call. Their ground is one more batch.
 - **No step of theirs is long.** The last look over the back fences yields every 512 pieces (`SWEEP_STEP`), the ground
   of a wide square without multi-draw every 4,096 quads (`GROUND_STEP`), and choosing the street each house faces
@@ -691,11 +694,12 @@ timings, the costs and the pictures.
   the map request and hands the pixels to `yardSteps`. The paint worker now paints them, and their mip chain
   ([pictures painted ahead](#pictures-painted-ahead-2026-12-21)).
 - **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
-- **The roads are built after the yards**, so `roadSteps` can drop the curb at each lot's entrance (`entrances`).
+- **The roads are built after the lots are planned**, so `roadSteps` can drop the curb at each one's entrance
+  (`entrances`).
 - **The planner looks less.** The squares a driver looks across have a grid of their own, one cell to a 2 m square,
   and a parking lot's ground is tried at every fourth cell before every cell. The plans of all 12 maps are the same.
 
-A builder that needs the yards' plan, as the curb cuts do, comes after `yardSteps`. Anything the side and back yards
+A builder that needs the yards' plan, as the curb cuts do, waits for its part of it (`yardsAhead.part`). Anything the side and back yards
 place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with, and the yard
 plan checks on a kind outside it on any of the 12 maps. `scripts/test_back_yard_slices.mjs` fails a step over 8 ms,
 or a planner a forced collection does not free, on Kitsilano and Ottawa with and without multi-draw.
@@ -744,6 +748,70 @@ timings.
   fallbacks.
 - Don't send the worker anything during startup: the message would wait for the graphics setup.
 - A texture the page makes before the scenery (in the scene's constructor) must take its pixels with `paintedLater`.
+
+## From the click to the first picture (2026-12-21)
+
+Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times.py), which says when the controls work
+(`ready`), when every shader made so far has compiled (`linked`) and how long the page stopped answering (`frozen`).
+
+- **A worker plans the yards.** Planning the gardens and parking lots took about a second of the page's thread.
+  [`yard-worker.js`](../static/js/render/yard-worker.js) runs the same `YardPlanner` on the map the page sends it and
+  answers in three parts: the lots' entrances for the roads, the front yards, then the side and back yards
+  ([`yards-ahead.js`](../static/js/render/yards-ahead.js)). While it works, the page builds what needs none of them.
+  The plan comes back as numbers in transferred arrays ([`yard-pack.js`](../static/js/render/yard-pack.js)).
+  `scripts/test_yards_ahead.mjs` checks that it matches the page's own, and that a worker that fails, never answers
+  or can't start leaves the page to plan its own. The worker reads only modules without Three.js
+  (`scripts/import_graph.mjs --check`).
+- **Shaders compile while the street is built.** The page used to ask for every program at the end, then wait for all of
+  them. `SceneView.compileAhead` now asks for a piece's programs when the piece is finished, for the lights the street
+  will have (`lights` in `main.js`).
+- **What the first picture doesn't show compiles after it**, one program at a time and never while the compiler is
+  behind (`compileRest`): hidden objects and samples of later actors. Mark an object each frame shows or hides for
+  itself just before it draws, as the lit signals' glow does, with `userData.drawsSoon`, and its programs compile before
+  the first frame. A change of weather, time or quality goes the same way: what shows first, then the rest.
+- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights, and holds 10 MB on Kitsilano. The
+  first change from dry to snow stops the page for 151 ms (it was 266 ms). Most of what is left is the snow's own
+  shaders, which still compile as it comes.
+
+Medians of seven visits a side to Kitsilano in dry weather, the versions taking turns on one 16-core Boat sandbox. It
+runs headless Chromium, which compiles and draws with the CPU, so shaders take far longer than on a graphics card.
+Times are from the click:
+
+| | `ab83993d` | Now |
+| --- | ---: | ---: |
+| High, first visit: the controls work | 4.9 s | 4.9 s |
+| High, first visit: every shader ready | 9.5 s | 6.6 s |
+| High, first visit: longest freeze | 4.7 s | 1.8 s |
+| High, return visit: the controls work | 4.3 s | 4.3 s |
+| High, return visit: every shader ready | 8.3 s | 5.3 s |
+| High, return visit: longest freeze | 4.1 s | 0.7 s |
+| Low, first visit: the controls work | 5.2 s | 5.2 s |
+| Low, first visit: every shader ready | 10.1 s | 7.6 s |
+| Low, first visit: longest freeze | 5.3 s | 2.3 s |
+| Low, return visit: the controls work | 5.5 s | 5.4 s |
+| Low, return visit: every shader ready | 10.0 s | 6.0 s |
+| Low, return visit: longest freeze | 4.7 s | 0.7 s |
+
+The controls work no sooner. They used to work behind an empty canvas, and the street can now be seen when they do.
+The compiler shares the processor with the page here: on a sandbox with busy neighbours, the controls on High came
+1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. The page holds about 220 MB more
+JavaScript memory than `ab83993d` when the shaders are ready, and a first visit downloads 0.3 MB more.
+
+Behind the title screen (High, a first visit, five visits a side), the title's longest frozen frame went from 5.0 s to
+0.7 s and every shader was ready in 7.9 s rather than 9.8 s. The street's controls were ready about 0.4 s later.
+
+### The loading page
+
+A drive opened by its link shows the neighbourhood's name, its city and a line about it (the map's own description)
+over its streets, which light up as the street is built. The line across the top is the share of the measured time
+each finished piece stands for (`STREET_DONE` in [`ui/loading.js`](../static/js/ui/loading.js)), so it moves at a
+steady rate and never goes back. When a change moves the pieces' times, `startup_times.py` prints them (`line`) and how
+far the line strays from the clock (`line off`).
+
+The page stays until the first picture is on screen, back yards and home lights included where they are ready, then
+fades off it in 0.2 s; it goes at once with reduced motion. Until then the simulation's clock is stopped and input
+is dropped, so a drive starts at the same moment whatever the graphics card took. `__jev.advance` uncovers the street
+at once.
 
 ## Cheaper, steadier frames (2026-12-21)
 
@@ -930,7 +998,7 @@ furniture. What changed:
 - **GPU memory.** The last street-name atlas page keeps only the rows its labels use, and the turn
   sign atlas is exactly as tall as its shelves.
 - **Shaders** compile before the first frame (in parallel where the browser offers
-  `KHR_parallel_shader_compile`, at once while the loading screen is up otherwise), once the drive's
+  `KHR_parallel_shader_compile`), each piece of the street's as soon as the piece is built and the rest once the drive's
   weather and light are set, for every pass the frame draws: the scene for the canvas or for the
   render target High and Ultra draw it into, each shadow caster's depth material, Ultra's prepass and
   the full-screen passes ([`render/precompile.js`](../static/js/render/precompile.js)). They compile

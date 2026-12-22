@@ -65,6 +65,8 @@ of a drive link a shader program the startup precompile left out
 ([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)). `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
+`scripts/startup_times.py` times a whole opening, from the click, on two or more commits in turns
+([what it says](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)).
 On every pull request, CI runs the default browser suites. Use [Boat checks](#boat-checks) for
 targeted checks and the opt-in matrices.
 
@@ -372,8 +374,9 @@ modules cannot be joined.
   copy. The worker then takes the joined script from the browser's cache, and everything it imports
   comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
   requested one by one. The [drive workers](benchmarks.md#drive-workers), the lawn worker
-  ([lawns](graphics.md#lawns-and-sidewalks)) and the paint worker
-  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) start this way.
+  ([lawns](graphics.md#lawns-and-sidewalks)), the paint worker
+  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) and the
+  [yard worker](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21) start this way.
 - **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
   for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's
   reply for the joined script therefore says `Vary: Accept-Encoding` alone. When it also varied by

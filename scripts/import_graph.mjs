@@ -68,6 +68,10 @@ export const HEADLESS_ROOTS = [
   "static/js/lab/challenges/",
 ];
 export const BROWSER_ONLY = ["static/js/render/", "static/js/ui/", "three"];
+// The worker that plans the yards (render/yards-ahead.js) does load parts of render/, but only those that work with
+// numbers: a worker has no import map to find Three.js by, and no document.
+export const WORKER_ROOTS = ["static/js/render/yard-worker.js"];
+export const PAGE_ONLY = ["static/js/ui/", "three"];
 
 const SOURCE_DIRS = ["static/js", "static/tests", "scripts"];
 const EXT = /\.(?:m?js)$/;
@@ -500,7 +504,10 @@ export function closure(graph, start, { dynamic = true } = {}) {
 }
 
 // Broken imports and the headless layer, as findings { file, line, rule, message }.
-export function check(graph, { headless = HEADLESS_ROOTS, browserOnly = BROWSER_ONLY } = {}) {
+export function check(
+  graph,
+  { headless = HEADLESS_ROOTS, browserOnly = BROWSER_ONLY, workers = WORKER_ROOTS, pageOnly = PAGE_ONLY } = {},
+) {
   const findings = [];
   for (const mod of graph.modules.values()) {
     for (const imp of mod.imports) {
@@ -555,6 +562,7 @@ export function check(graph, { headless = HEADLESS_ROOTS, browserOnly = BROWSER_
     }
   }
   for (const finding of layerBreaks(graph, headless, browserOnly)) findings.push(finding);
+  for (const finding of layerBreaks(graph, workers, pageOnly)) findings.push(finding);
   // The app never loads its own tests: a module under static/js/ that imports one under
   // static/tests/ would pull the browser test code into every page that loads it.
   for (const mod of graph.modules.values()) {

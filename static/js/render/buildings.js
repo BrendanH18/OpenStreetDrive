@@ -3178,7 +3178,7 @@ export function* buildingSteps(
   };
   for (const [k, shape] of shapes.entries()) {
     shapes[k] = drawBuilding(shape);
-    yield;
+    yield (k + 1) / shapes.length; // (how far it has got, for the loading page)
   }
   for (const market of markets) drawMarket(chunkAt(market.cx, market.cy), paths, market);
 

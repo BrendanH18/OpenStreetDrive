@@ -453,8 +453,11 @@ def check_finish_before_navigation(page, url):
                 wait_until="domcontentloaded",
                 timeout=TIMEOUT_MS,
             )
-            page.wait_for_function("!!window.__jev?.lab", timeout=TIMEOUT_MS)
-            page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
+            page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
+            # (the loading page waits for a first picture, which a held frame loop never brings by itself)
+            page.evaluate(
+                "() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; window.__jev.advance(0); }"
+            )
             original = page.url
             lock = other.evaluate("import('/js/lab/practice.js').then(m => m.PRACTICE_LOCK)")
             other.evaluate(

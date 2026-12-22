@@ -422,9 +422,11 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
       setRenderTarget: (next) => {
         target = next;
       },
-      compile(scene, camera) {
+      compile(objects, camera, scene) {
         if (fail) throw new Error("lost");
-        renderer.asked.push({ scene: scene === view.scene, camera: camera === view.camera, target });
+        const lights = scene?.children.filter((object) => object.isLight).length;
+        const drawn = objects.children.map((object) => street.indexOf(Object.getPrototypeOf(object)));
+        renderer.asked.push({ scene: scene === view.scene, camera: camera === view.camera, target, drawn, lights });
         programs.push({ isReady: ready });
         return new Set();
       },
@@ -432,7 +434,13 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
     return renderer;
   };
   const view = Object.create(SceneView.prototype);
-  view.scene = new THREE.Scene();
+  const thing = (visible) => {
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    mesh.visible = visible;
+    return mesh;
+  };
+  view.scene = new THREE.Scene().add(thing(true), thing(false), thing(false));
+  const street = view.scene.children; // (a compile puts the scene's lights in their place for a moment)
   view.camera = new THREE.PerspectiveCamera();
   view.post = null;
   view.renderer = fakeRenderer();
@@ -465,7 +473,24 @@ const { estimateGPUMemory, textureBytes, targetBytes, texelBytes, viewTargets, m
     ready: () => assert.fail("no completion query without the extension"),
   });
   assert.equal(await view.precompile(), true);
-  assert.equal(view.renderer.asked.length, 1);
+  // What is hidden is not waited for: it follows the first frame, a program a call.
+  const asked = () => view.renderer.asked.splice(0).map(({ drawn }) => drawn.join());
+  assert.deepEqual(asked(), ["0"], "what shows");
+  assert.deepEqual(
+    [view.compileMore(50), view.compileMore(50), asked().join()],
+    [true, true, "1,2"],
+    "a program a call",
+  );
+  assert.deepEqual([view.compileMore(50), view.compileMore(50), asked().length], [false, false, 0], "and then no more");
+  assert.equal(await view.precompile(undefined, { all: true }), true);
+  assert.deepEqual([asked().join(), view.compileMore()], ["0,1,2", false], "or all of it at once");
+  // While the street is built, each piece once, for the lights the street will have.
+  view.compileAhead({ point: 2 });
+  view.scene.add(new THREE.PointLight(), thing(true));
+  view.compileAhead({ point: 2 });
+  view.compileAhead({ point: 2 });
+  const ahead = view.renderer.asked.splice(0).map(({ drawn, lights }) => `${drawn.join()} by ${lights}`);
+  assert.deepEqual(ahead, ["0 by 2", "4 by 2"]);
   view.renderer = { extensions: { has: () => false } };
   assert.equal(await view.precompile(), false);
 }
