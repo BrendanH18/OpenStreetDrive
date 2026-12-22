@@ -73,7 +73,12 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0, leafy
           wn = scaledNormal( mat3( batchingMatrix ), wn );
         #endif
         vWP = ( modelMatrix * wp ).xyz;
-        vWN = normalize( mat3( modelMatrix ) * wn );${facade ? "\n        vFacadeA = facadeA;\n        vFacadeB = facadeB;\n        vFacadeC = facadeC;" : ""}`,
+        vWN = normalize( mat3( modelMatrix ) * wn );${leafy ? "\n        vCrownY = position.y;" : ""}${facade ? "\n        vFacadeA = facadeA;\n        vFacadeB = facadeB;\n        vFacadeC = facadeC;" : ""}`,
+      );
+    if (leafy)
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <common>",
+        "#include <common>\nvarying float vCrownY;",
       );
     if (facade)
       shader.vertexShader = shader.vertexShader.replace(
@@ -109,15 +114,29 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0, leafy
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
           float lit = step( vFacadeC.x, h21( cell + floor( vWP.xz / 40.0 ) * 17.0 ) );
-          vec3 tone = mix( vec3( 1.0, 0.72, 0.42 ), vec3( 0.75, 0.85, 1.0 ), step( 0.6, h21( cell * 1.7 ) ) );
+          // (each room its own lamp and brightness, brighter toward the ceiling, some with a blind part way down)
+          float room = h21( cell * 1.7 ), lamp = h21( cell * 2.9 + 5.0 );
+          float up = clamp( ( f.y - vFacadeB.z ) / ( vFacadeB.w - vFacadeB.z ), 0.0, 1.0 );
+          vec3 tone = mix( vec3( 1.0, 0.55, 0.25 ), vec3( 1.0, 0.84, 0.6 ), lamp );
+          tone = mix( tone, vec3( 0.72, 0.84, 1.0 ), step( 0.78, room ) );
+          tone *= ( 0.35 + 0.95 * lamp ) * ( 0.7 + 0.5 * up );
+          tone *= 1.0 - 0.6 * step( 1.0 - 0.7 * fract( room * 7.0 ), up ) * step( fract( lamp * 11.0 ), 0.45 );
           totalEmissiveRadiance += tone * glass * lit * uNight * vFacadeC.y;`,
         );
     }
-    // (the twigs of a bare crown, frosted, average to a warm grey from this far away)
+    // (the twigs of a bare crown, frosted, average to a warm grey from this far away; its underside is in its own
+    // shade, and what rootedCrown draws down to the ground is bark)
+    if (leafy) frag = frag.replace("#include <common>", "#include <common>\nvarying float vCrownY;");
     frag = frag.replace(
       "#include <alphamap_fragment>",
       `#include <alphamap_fragment>
-      ${leafy ? "diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.28, 0.27 ), hazeSnow );" : ""}
+      ${
+        leafy
+          ? `diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.28, 0.27 ), hazeSnow );
+      diffuseColor.rgb *= mix( 0.55, 1.0, smoothstep( -0.8, 0.2, vCrownY ) );
+      diffuseColor.rgb = mix( vec3( 0.075, 0.055, 0.04 ), diffuseColor.rgb, smoothstep( -0.84, -0.7, vCrownY ) );`
+          : ""
+      }
       diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.93, 0.95, 0.98 ), hazeSnow * ${leafy ? "0.5" : "0.92"} * smoothstep( 0.35, 0.85, vWN.y ) );`,
     );
     frag = frag.replace(
@@ -252,11 +271,32 @@ function openWater(geometry, squares) {
   return overVertices(geometry, corners);
 }
 
-// A crown far past the map: a six-sided outline from any side, open where it meets the houses below.
+// How far under a crown's middle the ground is, in the crown's own radii.
+const CROWN_FOOT = 4.5 / 3.4;
+
+// A crown on a trunk of the crown's own triangles: the points at its foot (below `foot`) draw in to a stem, and the
+// lowest go into the ground. It is still culled by the crown, which is in view whenever the trunk is.
+function rootedCrown(crown, foot) {
+  crown.computeBoundingBox();
+  crown.computeBoundingSphere();
+  crown.userData.culledBy = crown.boundingSphere;
+  const at = crown.getAttribute("position");
+  let low = Infinity;
+  for (let i = 0; i < at.count; i++) low = Math.min(low, at.getY(i));
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    if (y > foot) continue;
+    const stem = 0.1 / Math.max(0.1, Math.hypot(x, z));
+    at.setXYZ(i, x * stem, y > low + 0.01 ? -0.8 : -1.7 * CROWN_FOOT, z * stem);
+  }
+  return crown;
+}
+
+// A crown far past the map: a six-sided outline from any side, drawn in to its trunk at the ground.
 function plainCrown() {
   const rings = [
-    [-0.62, 0.8],
-    [0.42, 0.92],
+    [-CROWN_FOOT, 0.2],
+    [0.2, 0.95],
   ];
   const position = [],
     index = [];
@@ -276,7 +316,8 @@ function plainCrown() {
   crown.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(18), 2));
   crown.setIndex(index);
   crown.computeBoundingBox();
-  crown.computeBoundingSphere();
+  crown.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1); // (the crown alone, as in rootedCrown)
+  crown.userData.culledBy = crown.boundingSphere;
   return crown;
 }
 
@@ -637,13 +678,14 @@ export function buildSurroundings(map) {
     const s = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0, 1)]);
     return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5); // ridge north-south, gables to the street
   })();
-  const blob = new THREE.IcosahedronGeometry(1, 1);
+  const blob = rootedCrown(new THREE.IcosahedronGeometry(1, 1), -0.79);
   // Keep the same crown height and smooth lighting at one quarter the faces.
   const distant = new THREE.IcosahedronGeometry(1, 0);
   distant.setAttribute("normal", distant.getAttribute("position").clone());
   distant.computeBoundingBox();
   const radius = 1 / distant.boundingBox.max.y;
   distant.scale(radius, radius, radius);
+  rootedCrown(distant, -0.9);
   const cone = new THREE.ConeGeometry(1, 1, 7).translate(0, 0, 0);
   // Houses, apartment blocks and downtown towers: one facade material, the pattern per instance.
   const buildings = [

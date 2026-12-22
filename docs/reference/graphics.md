@@ -944,7 +944,8 @@ the small hours, coming back on from 05:00, and shop windows dim to a night ligh
 07:00 (`lateness` in `atmosphere.js`). Some lower flat roofs have skylights, some lit after dark; some
 mid-rise roofs fly a maple leaf flag (`flags.js`); and while it snows, smoke rises from the chimneys of
 houses with a fire lit (`chimney-smoke.js`). Bulk carriers wait at anchor in English Bay beyond the
-Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). About a fifth of the broadleaf trees have begun to turn for autumn and
+Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). The trees past the map stand on trunks
+made of the crown's own triangles (`rootedCrown`), and out there each lit room has a lamp, a brightness and sometimes a blind of its own. About a fifth of the broadleaf trees have begun to turn for autumn and
 drop leaves beneath them. Leaves glow when the sun is behind them, and rain soaks the trunks dark.
 
 `scripts/render_looks.py` takes `--map`, `--at X,Y,HEADING` (to frame a park, a bridge or a river)

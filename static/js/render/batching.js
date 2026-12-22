@@ -50,7 +50,8 @@ export function splitGroups(geometry) {
 
 // Every geometry in a batch needs the same attributes and the same indexing. Keep the attributes
 // all of them share (with matching item sizes), and give unindexed shapes a trivial index when any
-// shape is indexed. The returned views share the source buffers.
+// shape is indexed. The returned views share the source buffers, and a sphere the source asks to be culled by
+// (userData.culledBy) in place of the one round all its corners.
 export function harmonize(geometries) {
   const common = Object.entries(geometries[0].attributes)
     .filter(([name, a]) =>
@@ -72,6 +73,7 @@ export function harmonize(geometries) {
       index = new THREE.BufferAttribute(array, 1);
     }
     if (index) view.setIndex(index);
+    view.boundingSphere = g.userData.culledBy ?? null;
     return view;
   });
 }
@@ -85,6 +87,7 @@ export function conform(target, geometry) {
     if (!other || other.itemSize !== a.itemSize || other.normalized !== a.normalized) return null;
     view.setAttribute(name, other);
   }
+  view.boundingSphere = geometry.userData.culledBy ?? null;
   let index = geometry.getIndex();
   if (!target.getIndex()) return index ? null : view;
   if (!index) {
@@ -98,8 +101,12 @@ export function conform(target, geometry) {
 }
 
 // The same for a shape made to join a batch later: an indexed one gives up its index to an unindexed batch.
-export const joinable = (target, geometry) =>
-  conform(target, geometry.getIndex() && !target.getIndex() ? geometry.toNonIndexed() : geometry);
+export const joinable = (target, geometry) => {
+  if (!geometry.getIndex() || target.getIndex()) return conform(target, geometry);
+  const flat = geometry.toNonIndexed();
+  flat.userData.culledBy = geometry.userData.culledBy;
+  return conform(target, flat);
+};
 
 // One opaque caster per street fixture. The colour passes need separate
 // materials, but a lamp or signal can be culled and drawn whole for depth.

@@ -178,6 +178,9 @@ for (const o of once.children.filter((obj) => obj.isInstancedMesh)) {
     crownFaces.set(o.name, o.geometry.getAttribute("position").count / 3);
     assert.ok(Math.abs(o.geometry.boundingBox.max.y - 1) < 1e-5);
     assert.ok(Math.abs(o.geometry.boundingBox.min.y + 1) < 1e-5);
+    // (its trunk, of the crown's own triangles, reaches the ground 4.5 m under the crown's middle)
+    const ys = o.geometry.getAttribute("position").array.filter((_, k) => k % 3 === 1);
+    assert.ok(Math.min(...ys) * 3.4 < -4.5, `${o.name} stand on the ground`);
   }
   assert.ok(o.boundingSphere.radius < CHUNK * 0.8);
   for (let i = 0; i < o.count; i++) {
