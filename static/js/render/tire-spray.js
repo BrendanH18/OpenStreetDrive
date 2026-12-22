@@ -1,20 +1,84 @@
 import * as THREE from "three";
 import { rng } from "../common.js";
-import { airLightAt, particleQuads } from "./weather-particles.js";
+import { POWDER, POWDER_S, airLightAt, particleQuads } from "./weather-particles.js";
 
 const MAX_VEHICLES = 24;
 const DROPLETS = 20;
 const LIFETIME = 0.5;
 
-// Each instance uses an animated seed and one pair of uniforms for its vehicle's trailing axle.
-export class TireSpray {
-  constructor() {
-    this.vehicles = new Float32Array(MAX_VEHICLES * 8);
-    this.distances = new Float32Array(MAX_VEHICLES);
+// The vehicles near enough and quick enough to throw something up behind them: their trailing axle, half
+// their track, speed and heading, for a vertex shader.
+class Wake {
+  constructor(most, lifetime) {
+    this.most = most;
+    this.lifetime = lifetime;
+    this.vehicles = new Float32Array(most * 8);
+    this.distances = new Float32Array(most);
     this.frustum = new THREE.Frustum();
     this.viewProjection = new THREE.Matrix4();
     this.bounds = new THREE.Sphere();
+    this.anchor = new THREE.Vector3();
     this.phase = { value: 0 };
+    this.count = 0;
+  }
+
+  begin(camera, time) {
+    camera.getWorldPosition(this.anchor);
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.viewProjection);
+    this.phase.value = (time % this.lifetime) / this.lifetime;
+    this.count = 0;
+  }
+
+  add = (pose) => {
+    const speed = pose.v;
+    const track = pose.spec?.track;
+    if (!(speed > 3 && track > 0)) return;
+    const distance = (pose.x - this.anchor.x) ** 2 + (pose.y + this.anchor.z) ** 2;
+    if (distance > 50 ** 2) return;
+    this.bounds.center.set(pose.x, 0, -pose.y);
+    this.bounds.radius = track * 0.5 + speed * this.lifetime + 1;
+    if (!this.frustum.intersectsSphere(this.bounds)) return;
+
+    let slot = this.count;
+    if (slot === this.most) {
+      slot = 0;
+      for (let j = 1; j < this.most; j++) if (this.distances[j] > this.distances[slot]) slot = j;
+      if (distance >= this.distances[slot]) return;
+    } else {
+      this.count++;
+    }
+    this.distances[slot] = distance;
+    const i = slot * 8;
+    this.vehicles[i] = pose.x;
+    this.vehicles[i + 1] = -pose.y;
+    this.vehicles[i + 2] = track * 0.5;
+    this.vehicles[i + 3] = speed;
+    this.vehicles[i + 4] = Math.cos(pose.psi);
+    this.vehicles[i + 5] = -Math.sin(pose.psi);
+  };
+}
+
+// Powder swirling behind vehicles in snow, drawn with the falling flakes (weather-particles.js makeSnow).
+export const SNOW_WAKES = 12;
+export class SnowWake extends Wake {
+  constructor(snow) {
+    super(SNOW_WAKES, POWDER_S);
+    this.mesh = snow.mesh;
+    this.flakes = snow.count;
+    snow.mesh.material.uniforms.wakeVehicles.value = this.vehicles;
+    snow.mesh.material.uniforms.wakePhase = this.phase;
+  }
+
+  end() {
+    this.mesh.geometry.instanceCount = this.flakes + this.count * POWDER;
+  }
+}
+
+// Mist off the tires on a wet road. Each instance uses an animated seed and its vehicle's trailing axle.
+export class TireSpray extends Wake {
+  constructor() {
+    super(MAX_VEHICLES, LIFETIME);
     this.mesh = particleQuads(
       0,
       {
@@ -42,16 +106,15 @@ export class TireSpray {
           // spray thrown up in a lamp's or another car's beam catches the light
           vAirLight = ${airLightAt("vec3(p.x, height, p.y)")};
           mvPosition.xy += position.xy * mix(0.13, 0.95, age) * mix(0.45, 1.0, heat);
-          vParticleUV = uv;
-          vOpacity = 0.31 * heat * smoothstep(0.0, 0.1, age) * (1.0 - age)
+          vParticleUV = uv + 2.0 * floor(spraySeed.z * 9.0);
+          vOpacity = 0.42 * heat * smoothstep(0.0, 0.1, age) * (1.0 - age)
             * smoothstep(0.6, 2.3, -mvPosition.z);
           gl_Position = projectionMatrix * mvPosition;
           #include <fog_vertex>
         }
       `,
       `
-        vec2 p = 2.0 * vParticleUV - 1.0;
-        float alpha = 1.0 - smoothstep(0.0, 1.0, dot(p, p));
+        float alpha = particlePuff(vParticleUV);
       `,
       "tire-spray",
     );
@@ -66,45 +129,7 @@ export class TireSpray {
     }
     this.mesh.geometry.setAttribute("spraySeed", new THREE.InstancedBufferAttribute(seeds, 4));
     this.mesh.visible = false;
-    this.count = 0;
   }
-
-  begin(camera, time) {
-    camera.getWorldPosition(this.mesh.position);
-    this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.viewProjection);
-    this.phase.value = (time % LIFETIME) / LIFETIME;
-    this.count = 0;
-  }
-
-  add = (pose) => {
-    const speed = pose.v;
-    const track = pose.spec?.track;
-    if (!(speed > 3 && track > 0)) return;
-    const anchor = this.mesh.position;
-    const distance = (pose.x - anchor.x) ** 2 + (pose.y + anchor.z) ** 2;
-    if (distance > 50 ** 2) return;
-    this.bounds.center.set(pose.x, 0, -pose.y);
-    this.bounds.radius = track * 0.5 + speed * LIFETIME + 1;
-    if (!this.frustum.intersectsSphere(this.bounds)) return;
-
-    let slot = this.count;
-    if (slot === MAX_VEHICLES) {
-      slot = 0;
-      for (let j = 1; j < MAX_VEHICLES; j++) if (this.distances[j] > this.distances[slot]) slot = j;
-      if (distance >= this.distances[slot]) return;
-    } else {
-      this.count++;
-    }
-    this.distances[slot] = distance;
-    const i = slot * 8;
-    this.vehicles[i] = pose.x;
-    this.vehicles[i + 1] = -pose.y;
-    this.vehicles[i + 2] = track * 0.5;
-    this.vehicles[i + 3] = speed;
-    this.vehicles[i + 4] = Math.cos(pose.psi);
-    this.vehicles[i + 5] = -Math.sin(pose.psi);
-  };
 
   end() {
     this.mesh.geometry.instanceCount = this.count * DROPLETS;

@@ -28,6 +28,8 @@ const { GroundReflection, reflection, wetReflective } = await import("../static/
 const { SceneView, SUN_CASCADES } = await import("../static/js/render/scene.js");
 const { setMaxAnisotropy, withMacroVariation } = await import("../static/js/render/textures.js");
 const { snowable, WeatherView } = await import("../static/js/render/weather.js");
+const { POWDER } = await import("../static/js/render/weather-particles.js");
+const { SNOW_WAKES } = await import("../static/js/render/tire-spray.js");
 
 class Context {
   calls = [];
@@ -344,6 +346,13 @@ weather.update(0.1);
 assert.equal(rain.version, rainVersion);
 assert.equal(rainUniforms.weatherCamera.value.x, 180);
 assert.equal(rainUniforms.weatherTime.value, 0.1);
+assert.deepEqual(rainUniforms.weatherMotion.value.toArray(), [0, 0, 0], "a cut is not motion");
+parent.position.x += 1;
+weather.update(0.1);
+assert.ok(
+  rainUniforms.weatherMotion.value.x > 1 && rainUniforms.weatherMotion.value.x <= 10,
+  "driving slants the rain",
+);
 const spray = weather.spray;
 const carPose = { x: 100, y: 20, psi: 0, v: 10, spec: { track: 1.5, wheelbase: 2.5 } };
 const sprayCamera = new THREE.PerspectiveCamera(58, 2, 0.3, 100);
@@ -371,7 +380,18 @@ spray.end();
 assert.equal(spray.mesh.visible, false);
 assert.equal(spray.mesh.geometry.attributes.spraySeed.version, 0);
 weather.apply("snow");
-const snow = weather.snow.mesh.geometry.getAttribute("position");
+// Powder behind the cars is part of the flakes' own draw: more instances, no other mesh.
+assert.equal(weather.spray.mesh === weather.snow.mesh, true);
+assert.equal(weatherScene.children.filter((o) => o.name === "snow" || o.name === "tire-spray").length, 1);
+weather.spray.begin(sprayCamera, 0.25);
+weather.spray.add(carPose);
+weather.spray.end();
+assert.equal(weather.snow.mesh.geometry.instanceCount, weather.snow.count + POWDER);
+assert.ok(weather.snow.mesh.geometry.getAttribute("flakeSeed").count >= weather.snow.count + POWDER * SNOW_WAKES);
+weather.spray.begin(sprayCamera, 0.25);
+weather.spray.end();
+assert.equal(weather.snow.mesh.geometry.instanceCount, weather.snow.count, "no car, no powder");
+const snow = weather.snow.mesh.geometry.getAttribute("flakeSeed");
 const snowUniforms = weather.snow.uniforms;
 const snowVersion = snow.version;
 weather.update(Infinity);
