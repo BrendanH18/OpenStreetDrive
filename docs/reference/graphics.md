@@ -757,7 +757,7 @@ a plain mix. Compare [each neighbourhood before and after](../validation/livelie
 map pack. The yards, fences and lots are invented to fit the space left over. A yard is as wide
 as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
 porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
-an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars, on worn asphalt with sealed cracks like the older streets'.
 Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
 grass, as at a driveway (`roads.js` takes the plan's `entrances`).
 
