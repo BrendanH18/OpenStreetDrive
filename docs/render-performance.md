@@ -1019,8 +1019,9 @@ furniture. What changed:
   matched frame). The batch keeps the paint's own shader hooks, so snow and the analytic night
   lights reach it through the same uniforms, and it takes the paint's finish each frame.
 - **Brake glows.** Every braking car's two glow sprites became one instanced draw of camera-facing
-  quads for the fleet (additive light adds up in any order), each glow's opacity in its colour. A
-  car a feature keeps beside the fleet draws its own body but its glows join that draw.
+  quads for the fleet (additive light adds up in any order), each glow's opacity in its strength. A
+  car a feature keeps beside the fleet draws its own body but its glows join that draw. So does the glare
+  of every vehicle's headlamps, trucks and buses included.
 - **Uploads.** Batched parts write their instance matrix and colour only when they change, so a
   fleet waiting at a light uploads no matrix or colour texture that frame.
 - **Road furniture.** Turn-restriction signs and their hours plates (one mesh, material and canvas

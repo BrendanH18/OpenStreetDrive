@@ -355,6 +355,13 @@ assert.ok(
   rainUniforms.weatherMotion.value.x > 1 && rainUniforms.weatherMotion.value.x <= 10,
   "driving slants the rain",
 );
+assert.equal(rainUniforms.weatherShelter.value, 0);
+weather.view.mirrors = { active: true };
+weather.update(0.1);
+assert.ok(rainUniforms.weatherShelter.value > 0.5, "no rain falls inside the cabin");
+weather.view.mirrors = { active: false };
+weather.update(0.1);
+assert.equal(rainUniforms.weatherShelter.value, 0);
 const spray = weather.spray;
 const carPose = { x: 100, y: 20, psi: 0, v: 10, spec: { track: 1.5, wheelbase: 2.5 } };
 const sprayCamera = new THREE.PerspectiveCamera(58, 2, 0.3, 100);

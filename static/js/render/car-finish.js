@@ -345,10 +345,13 @@ const CLEAR_EDITS = [
 
 // Rear lamps: the running signature stays lit, and the parts marked for the brakes stay dark until the
 // lamps are driven harder than at night. `level` is the emissive strength either path works out.
+// Braking, a lit part is a strip a few centimetres tall, under a pixel 45 m away: it burns twice as hot to
+// carry that far. It keeps its deep red, which stands out more by day than a paler, lighter core.
 export const LAMP_SIGNATURE = `
   float lampLevel = totalEmissiveRadiance.r;
   float lampBrake = smoothstep( 0.36, 0.75, lampLevel );
-  totalEmissiveRadiance *= mix( mix( 2.3, 1.0, lampBrake ), lampBrake, step( 0.5, vCarUv.y ) );`;
+  totalEmissiveRadiance *= mix( mix( 2.3, 1.0, lampBrake ), lampBrake, step( 0.5, vCarUv.y ) );
+  totalEmissiveRadiance *= 1.0 + lampBrake;`;
 export const LAMP_VARYING = CAR_VERTEX;
 export function rearLamp() {
   const material = patch(

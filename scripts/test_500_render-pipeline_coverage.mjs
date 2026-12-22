@@ -40,7 +40,13 @@ const glowShader = {
 };
 glow.onBeforeCompile(glowShader);
 assert.ok(
-  glowShader.vertexShader.includes("signalStrength > 0.0 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0)"),
+  glowShader.vertexShader.includes("signalStrength != 0.0 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0)"),
+);
+// A glow's strength scales it on the display; the disc fog adds, in the lamp's hue round a pale core, stays whole, or
+// goes with a negative strength.
+assert.match(
+  glowShader.fragmentShader,
+  /#include <fog_fragment>[\s\S]*vec3 hue = vSignalColor \/ [\s\S]*hue = mix\( hue, vec3\( 1\.0 \)[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* hue \* step\( 0\.0, vSignalStrength \);/,
 );
 
 // 3. An empty batch releases its geometry and material and mounts nothing.
@@ -102,6 +108,12 @@ tintSurroundings({ fogColor, weather: "dry", day: 0 });
 assert.equal(Math.abs(haze.k.value - 0.00042) < 1e-12, true);
 tintSurroundings({ fogColor, weather: "dry", day: 1 });
 assert.equal(Math.abs(haze.k.value - 0.00022) < 1e-12, true);
+// (and only snow whitens the roofs and bares the trees out there)
+assert.equal(haze.snow.value, 0);
+tintSurroundings({ fogColor, weather: "snow", day: 1 });
+assert.equal(haze.snow.value, 1);
+tintSurroundings({ fogColor, weather: "dry", day: 1 });
+assert.equal(haze.snow.value, 0);
 
 // 8. The outskirts are the same every time they are built, and outside Vancouver have no water,
 // towers or forest.

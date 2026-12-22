@@ -21,8 +21,9 @@ export const CHUNK = 1200;
 const TREE_DETAIL_M = 140;
 const SEA_SHALLOWS_M = 60;
 
-// Distance haze shared by everything out here: color follows the fog, strength the weather.
-export const haze = { color: { value: new THREE.Color(0xc9dbea) }, k: { value: 0.00022 } };
+// Distance haze shared by everything out here: color follows the fog, strength the weather. `snow` is 1 in
+// winter: snow on roofs and treetops, and bare broadleaf crowns, as on the streets in front (trees.js).
+export const haze = { color: { value: new THREE.Color(0xc9dbea) }, k: { value: 0.00022 }, snow: { value: 0 } };
 
 const isDowntown = (x, y) => x > 1600 && x < 4150 && y > 1330 && y < 2700 && !isWater(x, y);
 const isPark = (x, y) => ((x - 1450) / 1400) ** 2 + ((y - 4050) / 900) ** 2 < 0.92;
@@ -39,15 +40,24 @@ const FACADES = {
 
 // Standard materials with a world-space facade pattern and the distance haze. `facade: true` reads
 // the window pattern from each instance (FACADES), so houses, apartment blocks and towers share one
-// material and one draw per chunk.
-function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}) {
+// material and one draw per chunk. `leafy`: crowns that lose their leaves in winter.
+function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0, leafy = false } = {}) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness, metalness, fog: false });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.hazeColor = haze.color;
     shader.uniforms.hazeK = haze.k;
+    shader.uniforms.hazeSnow = haze.snow;
     shader.uniforms.uNight = lighting.night;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vHazeDist;\nvarying vec3 vWP;\nvarying vec3 vWN;")
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying float vHazeDist;
+        varying vec3 vWP;
+        varying vec3 vWN;
+        // (a roof is wider than it is high: its slope's normal divides by the scale)
+        vec3 scaledNormal( mat3 m, vec3 n ) { return m * ( n / vec3( dot( m[ 0 ], m[ 0 ] ), dot( m[ 1 ], m[ 1 ] ), dot( m[ 2 ], m[ 2 ] ) ) ); }`,
+      )
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -56,11 +66,11 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
         vec3 wn = objectNormal;
         #ifdef USE_INSTANCING
           wp = instanceMatrix * wp;
-          wn = mat3( instanceMatrix ) * wn;
+          wn = scaledNormal( mat3( instanceMatrix ), wn );
         #endif
         #ifdef USE_BATCHING
           wp = batchingMatrix * wp;
-          wn = mat3( batchingMatrix ) * wn;
+          wn = scaledNormal( mat3( batchingMatrix ), wn );
         #endif
         vWP = ( modelMatrix * wp ).xyz;
         vWN = normalize( mat3( modelMatrix ) * wn );${facade ? "\n        vFacadeA = facadeA;\n        vFacadeB = facadeB;\n        vFacadeC = facadeC;" : ""}`,
@@ -72,7 +82,7 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
       );
     let frag = shader.fragmentShader.replace(
       "#include <common>",
-      "#include <common>\nuniform vec3 hazeColor;\nuniform float hazeK;\nuniform float uNight;\nvarying float vHazeDist;\nvarying vec3 vWP;\nvarying vec3 vWN;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+      "#include <common>\nuniform vec3 hazeColor;\nuniform float hazeK;\nuniform float hazeSnow;\nuniform float uNight;\nvarying float vHazeDist;\nvarying vec3 vWP;\nvarying vec3 vWN;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
     );
     if (facade) {
       // windows on the walls: floor height and bay width in meters; glass is darker and shinier,
@@ -103,6 +113,13 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
           totalEmissiveRadiance += tone * glass * lit * uNight * vFacadeC.y;`,
         );
     }
+    // (the twigs of a bare crown, frosted, average to a warm grey from this far away)
+    frag = frag.replace(
+      "#include <alphamap_fragment>",
+      `#include <alphamap_fragment>
+      ${leafy ? "diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.28, 0.27 ), hazeSnow );" : ""}
+      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.93, 0.95, 0.98 ), hazeSnow * ${leafy ? "0.5" : "0.92"} * smoothstep( 0.35, 0.85, vWN.y ) );`,
+    );
     frag = frag.replace(
       "#include <tonemapping_fragment>",
       `
@@ -111,7 +128,7 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
     );
     shader.fragmentShader = frag;
   };
-  mat.customProgramCacheKey = () => `scenery-${facade ? "facades" : "plain"}`;
+  mat.customProgramCacheKey = () => `scenery-${facade ? "facades" : leafy ? "leafy" : "plain"}`;
   return mat;
 }
 
@@ -647,7 +664,7 @@ export function buildSurroundings(map) {
   let crown;
   scatter(
     group,
-    sceneryMaterial({ roughness: 0.9 }),
+    sceneryMaterial({ roughness: 0.9, leafy: true }),
     [
       { shape: blob, items: trees, name: "Surrounding trees" },
       { shape: distant, items: remoteTrees, name: "Distant trees", far: () => (crown ??= plainCrown()) },
@@ -698,5 +715,6 @@ export function buildSurroundings(map) {
 export function tintSurroundings(a) {
   haze.color.value.copy(a.fogColor);
   const weatherHaze = a.weather === "fog" ? 0.004 : a.weather === "rain" ? 0.0011 : a.weather === "snow" ? 0.0012 : 0;
+  haze.snow.value = a.weather === "snow" ? 1 : 0;
   haze.k.value = weatherHaze || 0.00022 + 0.0002 * (1 - a.day);
 }

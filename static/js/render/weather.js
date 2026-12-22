@@ -251,7 +251,7 @@ export class WeatherView {
     }
     const effect = this.rain ?? this.snow;
     if (effect) {
-      updatePrecipitation(effect, 0, this.view.camera);
+      updatePrecipitation(effect, 0, this.view.camera, this.view.mirrors?.active);
       this.view.scene.add(effect.mesh);
     }
     this.kind = kind;
@@ -275,7 +275,7 @@ export class WeatherView {
     }
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
     const effect = this.rain ?? this.snow;
-    if (effect) updatePrecipitation(effect, step, this.view.camera);
+    if (effect) updatePrecipitation(effect, step, this.view.camera, this.view.mirrors?.active);
     if (this.splash) updatePrecipitation(this.splash, step, this.view.camera);
   }
 }

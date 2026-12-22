@@ -316,6 +316,9 @@ function leafNormal(p, c, tall) {
 // The lowest a crown's leaves hang: trees.js broadleafForm keeps 1.24 clear.
 const LOWEST = -1.2;
 
+// The middle of a crown, for the shade in it from afar.
+const WHOLE = { at: [0, 0.1, 0], r: 0.84, h: 0.76 };
+
 function crown(name, variant, level) {
   const { spec, clumps, cards } = skeleton(name, variant);
   const m = new Mesh(true);
@@ -357,27 +360,27 @@ function crown(name, variant, level) {
     });
     m.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
   });
-  // Deep shade inside the larger clumps, cut by the leaves' own gaps so some sky still shows through.
-  const cores = level < 2 ? clumps.filter((c) => c.r > 0.3) : tall ? [] : [{ at: [0, 0.12, 0], r: 0.62, h: 0.56 }];
-  for (const c of cores) {
-    const k = level < 2 ? 0.66 : 1;
-    const points = [
-      [1, 0, 0],
-      [0, 0, 1],
-      [-1, 0, 0],
-      [0, 0, -1],
-      [0, 1, 0],
-      [0, -1, 0],
-    ];
-    const first = m.position.length / 3;
-    points.forEach((d, i) => {
-      const p = [c.at[0] + d[0] * c.r * k, c.at[1] + d[1] * c.h * k, c.at[2] + d[2] * c.r * k];
-      const uv = i < 4 ? [0.24 + 0.17 * i, 0.5] : [0.5, i === 4 ? 0.78 : 0.22];
-      m.vertex(p, leafNormal(p, c, tall), ...at(picture, ...uv), shadeOf(p, c, tall) * 0.74);
-    });
-    for (let i = 0; i < 4; i++) {
-      const [a, b] = [first + i, first + ((i + 1) % 4)];
-      m.index.push(a, first + 4, b, b, first + 5, a);
+  // Deep shade inside the larger clumps, and from afar inside the whole crown: dark pictures of leaves crossed
+  // through its middle. (A solid shows as a smooth dome from below, and by its straight edges from far away.)
+  const large = level < 2 ? clumps.filter((c) => c.r > 0.3) : [];
+  const cores = level < 2 ? large.map((c) => ({ ...c, r: c.r * 0.8, h: c.h * 0.8 })) : tall ? [] : [WHOLE];
+  for (const [n, c] of cores.entries()) {
+    for (let k = 0; k < 4; k++) {
+      const turn = 0.4 + n + (k * Math.PI) / 3;
+      const across = k < 3 ? [Math.cos(turn), 0, Math.sin(turn)] : [1, 0, 0],
+        up = k < 3 ? [0, 1, 0] : [0, 0, 1];
+      const first = m.position.length / 3;
+      for (const [a, b] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        const p = c.at.map((v, i) => v + a * across[i] * c.r + b * up[i] * (i === 1 ? c.h : c.r));
+        const shade = shadeOf(p, c, tall) * (level < 2 ? 0.74 : 0.82);
+        m.vertex(p, leafNormal(p, c, tall), ...at(picture, (a + 1) / 2, (b + 1) / 2), shade);
+      }
+      m.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
     }
   }
   return tall ? squeezed(m) : m.geometry();

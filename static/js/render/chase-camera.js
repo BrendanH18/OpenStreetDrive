@@ -30,7 +30,7 @@ export const CHASE = Object.freeze({
   maxLower: 0.2,
   widen: 0.58, // extra degrees of view per m/s, up to `maxWiden`
   maxWiden: 12,
-  lookRate: 4, // 1/s
+  lookRate: 2.5, // 1/s: gentle, or the view snaps round as the wheel goes over
   maxLook: 2.2, // how far into a curve the aim may move, metres
   jumpM: 15, // a car that moved further than this between frames was placed, not driven
   brake: 0.13, // metres the eye eases back per m/s^2 of braking,

@@ -1097,7 +1097,8 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = n
         }`,
       );
   };
-  mat.customProgramCacheKey = () => `facade-atlas-v3-${kind}`;
+  // (the shader holds this city's own table of wall styles)
+  mat.customProgramCacheKey = () => `facade-atlas-v3-${columnOf.join(".")}-${kind}`;
   return facadeReliefMaterial(facadeLit(mat));
 }
 

@@ -28,7 +28,7 @@ export function facadeWallsOf(group, kind = "house") {
   // the parts of a wall in two materials that stand on its lower one: their tops, by their ends and foot
   const upper = new Map();
   for (const mesh of group.children) {
-    if (mesh.material?.customProgramCacheKey?.() !== `facade-atlas-v3-${kind}`) continue;
+    if (mesh.material?.customProgramCacheKey?.().endsWith(`-${kind}`) !== true) continue;
     const g = mesh.geometry;
     const pos = g.getAttribute("position"),
       wall = g.getAttribute("aWall"),

@@ -65,8 +65,8 @@ for (const [id, style] of Object.entries(CITY_STYLES)) assert.equal(style.doors?
 {
   const map = loadMap(names.kitsilano);
   const group = B.buildBuildings(map, { trims: CITY_STYLES.kitsilano.trims, doors: CITY_STYLES.kitsilano.doors });
-  const house = group.children.find((m) => m.material?.customProgramCacheKey?.() === "facade-atlas-v3-house");
-  const block = group.children.find((m) => m.material?.customProgramCacheKey?.() === "facade-atlas-v3-block");
+  const house = group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith("-house"));
+  const block = group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith("-block"));
   const h = patched(house.material),
     b = patched(block.material);
   assert.ok(h.vertexShader.includes("vDoor = aDoor;") && !b.vertexShader.includes("aDoor"));

@@ -126,7 +126,8 @@ materials (`static/js/render/night-lights.js`), through each material's own BRDF
 shows real highlights instead of being washed out by flat additive decals. A lamp throws its light
 down and out over the street; a dipped beam spreads wide below the horizon and a high beam reaches
 further, and the road takes a beam at no less than half its head-on strength so the lit road ahead
-reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
+reads as it does from a driver's seat. Grain in the asphalt or snow that is turned slightly away from so low
+a beam only darkens; it does not go black beside grain lit in full. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
 
 Building walls, their trim and porches, hedges, tree trunks and everything in the yards (fences, sheds, play sets)
@@ -192,7 +193,7 @@ Drops and flakes fall in three volumes round the camera ([`weather-particles.js`
 so there are large, quick ones close by and faint ones as far as the houses, and each streaks the way it moves past the
 eye. Rain leaves spreading rings and small splashes on the ground nearby and mist behind wheels. In snow, some flakes blow
 low over the road in bands and powder swirls behind moving vehicles, drawn with the falling flakes. Falling rain, its marks on the
-ground and the mist are a draw each, and snow is one.
+ground and the mist are a draw each, and snow is one. From the driver's seat nothing falls nearer than the windshield.
 
 `scripts/render_looks.py` screenshots the driving view at a list of times and weathers (for
 example `--looks night:rain,golden:dry`) against any running server, for before-and-after
@@ -209,7 +210,8 @@ JavaScript twin.
 
 On High and Ultra, a light grade follows it: contrast (an S-curve that never clips to black), saturation, a
 faint time-of-day tint (warm at golden hour, cool at night) and a slight vignette. Ultra's ambient occlusion
-is half as strong at night, because the pass darkens lamplight as well as skylight. It also adds a ±½-step dither that removes
+is half as strong at night, because the pass darkens lamplight as well as skylight, and it fades with the fog.
+The grade also adds a ±½-step dither that removes
 8-bit banding in smooth sky gradients.
 
 The **chase** camera holds the car low in the frame with the road above its roof, and trails it along a
@@ -321,6 +323,12 @@ under the position lights. The brake lamps follow signed longitudinal accelerati
 including when backing up. In a live drive the lamps stay lit across the display
 frames between physics ticks and fade out on release. Replay shows the recorded state
 immediately at each checkpoint.
+In fog a far signal or a car's tail lamp shows as a disc in its own hue round a pale core (`signalGlowMaterial`
+in `signal-lamps.js`), so red and green can be told apart as far off as the lamps can be seen.
+
+A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
+seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
+Ambulances and fire trucks, whose headlamps flash in turn, go without.
 
 The garage models have a full cabin behind tinted glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and
