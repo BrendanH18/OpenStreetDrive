@@ -57,6 +57,13 @@ import { addBeaconSpill } from "./actor-details.js";
 const W = CAR.width;
 const PITCH_PER_MS2 = 0.0045; // rad of nose dive per m/s^2 of braking (about 2 deg at 8 m/s^2)
 const ROLL_PER_MS2 = 0.007; // rad of body roll per m/s^2 of cornering (about 3.5 deg at 0.9 g)
+// Those are the sedan's. A body leans by the leverage its weight has over its wheels: a coupe about a
+// quarter less, a pickup a third more.
+const lever = (spec, across) => (spec.cgHeight || 0.55) / across;
+const softness = (spec) => ({
+  pitch: lever(spec, spec.wheelbase) / lever(CAR, CAR.wheelbase),
+  roll: lever(spec, spec.track || CAR.track) / lever(CAR, CAR.track),
+});
 
 const shared = {
   // (for what has no vertex colours: a door's surround, a police car's push bar)
@@ -212,6 +219,7 @@ export function createCarMesh(
     wheels.push({ pivot: axle, wheel, steer: lx === spec.wheelbase });
   }
   g.userData = {
+    softness: softness(spec),
     wheels,
     blob,
     spin: 0,
@@ -375,13 +383,15 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   if (animationTime(dt) || (replay && u.prevV == null)) {
     const ax = Number.isFinite(vehicle.ax) ? vehicle.ax : 0,
       lat = Number.isFinite(vehicle.latAccel) ? vehicle.latAccel : 0;
+    const dive = ax * PITCH_PER_MS2 * (u.softness?.pitch ?? 1),
+      lean = lat * ROLL_PER_MS2 * (u.softness?.roll ?? 1);
     if (replay && u.prevV == null) {
       // The springs have no history at a seek. Start at their loaded position.
-      u.pitch = ax * PITCH_PER_MS2;
-      u.roll = lat * ROLL_PER_MS2;
+      u.pitch = dive;
+      u.roll = lean;
     } else {
-      springToward(u, "pitch", ax * PITCH_PER_MS2, dt);
-      springToward(u, "roll", lat * ROLL_PER_MS2, dt);
+      springToward(u, "pitch", dive, dt);
+      springToward(u, "roll", lean, dt);
     }
     u.pivot.rotation.set(u.roll, 0, u.pitch);
   }

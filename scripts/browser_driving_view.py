@@ -686,6 +686,7 @@ def check_drive_replay(browser, url, shots=None):
             if camera == "hood":
                 for _ in range(2):
                     page.locator("#camera-view").click()
+                page.evaluate("() => { window.__jev.view.snapCamera = true; }")  # (time stands still here)
             for width, height in ((1280, 600), (1024, 768), (960, 600), (390, 844)):
                 page.set_viewport_size({"width": width, "height": height})
                 page.evaluate("() => { window.__jev.view.resize(); window.__jev.advance(0); }")

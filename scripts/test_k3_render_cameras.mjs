@@ -109,14 +109,14 @@ test("2: the overhead view moves its near plane out, for a finer depth buffer on
   view.updateCamera(car, 0.016);
   assert.equal(projections(), 0, "the chase view keeps its projection");
   view.setCamera("top");
-  view.updateCamera(car, 0.016);
+  view.updateCamera(car, 0); // (a paused frame: the view is cut to)
   assert.equal(camera.near, 20);
   assert.equal(projections(), 1);
   view.updateCamera(car, 0.016);
   assert.equal(projections(), 1, "and it is not rebuilt every frame");
   view.setCamera("chase");
   view.updateCamera(car, 0.016);
-  assert.equal(camera.near, 0.3);
+  assert.equal(camera.near, 0.3, "gliding down to the car, nothing near the lens is cut away");
 });
 
 test("3: the far view keeps a 1 m near plane", () => {
@@ -680,7 +680,7 @@ test("22: the overhead view climbs over a tower beside the car instead of cuttin
   assert.ok(close(camera.position.y, 130, 1e-6) && camera.near === 20, "with no towers it is as it was");
   view.roofAt = roofAt;
   view.setCamera("top");
-  view.updateCamera(street, 0.016);
+  view.updateCamera(street, 0);
   assert.ok(camera.position.y >= 212 + camera.near, `${camera.position.y} m up, near plane ${camera.near} m`);
   assert.equal(camera.near, 20);
   // driving up to it, the camera rises smoothly, and the near plane never reaches the roof on the way

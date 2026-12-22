@@ -212,15 +212,30 @@ faint time-of-day tint (warm at golden hour, cool at night) and a slight vignett
 is half as strong at night, because the pass darkens lamplight as well as skylight. It also adds a ±½-step dither that removes
 8-bit banding in smooth sky gradients.
 
-The **chase** camera trails the car along a heading that follows the car's with a short lag, so a
-turn swings the view round behind the car instead of dragging it sideways. It pulls back, rises and
-widens its lens slightly with speed, and aims a little way into the curve the car is driving
-(`static/js/render/chase-camera.js`). A wall, trunk or post between the car and the camera
+The **chase** camera holds the car low in the frame with the road above its roof, and trails it along a
+heading that follows the car's with a short lag, so a turn swings the view round behind the car instead of
+dragging it sideways. Its aim moves into the curve as the wheel goes over. With speed the lens widens while
+the eye moves in and down, so the car keeps its size and the street rushes past. Braking eases the eye back.
+Every one of those moves is a critically damped spring, so none of them overshoots
+(`static/js/render/chase-camera.js`). In an upright window the aim drops, which lifts the car and the road
+clear of the panels and touch controls. A wall, trunk or post between the car and the camera
 pulls the eye in. It eases back once clear and can dip under foliage. Turning camera motion
 off removes speed and turn effects and applies clearance immediately. A replay seek clears
 the previous obstruction while retaining framing for the recorded speed. The hood view
 keeps its own physical line of sight, including parked vehicles. The 360° camera glides
-to the distance a wheel or pinch asks for.
+to the distance a wheel or pinch asks for, and comes in ahead of a wall.
+
+A change of view is a glide of 0.45 s, measured from the moving car (`view-blend.js`): round the car between
+two outside views, over the roof into or out of the car. The cinematic view is cut to and from. With camera
+motion off, or while time stands still, every view is cut to. `view.arrived` is false during a glide.
+
+The **driver** view sits in the driver's seat (`driver-seat.js`). The cabin is built from the car's own body
+the first time the view is chosen: dashboard, pillars, a wheel that turns 14 times as far as the front wheels,
+a cluster with the speed, limit, gear and indicators, and a clock. It is on a layer only the main camera
+draws. The centre and left mirrors show the road behind (`rear-mirrors.js`), each through a small camera of its own
+with a range of 140 m. They take turns: on High and Ultra one of them is drawn every second frame, which
+adds about 90 draw calls to that frame, and on Low every third frame. Traffic only a mirror can see is kept
+(`reach.js`). No other view draws them.
 
 The **hood** view is framed by the inside of the car (`static/js/ui/cockpit.js`). The eye sits on
 the car's centre line, so the frame is symmetric and has no steering wheel or instrument hood. Each
@@ -242,13 +257,13 @@ sheets: what lies beyond the glass (the cowl and the beads), one small sheet for
 inside of the car. A CSS transform turns each blade's sheet about its pivot. While the wipers sweep
 in rain or snow, those two sheets get compositing layers of their own, so the compositor turns them
 and nothing is painted again. Photo mode hides the frame, as before, so the photo matches the view
-on screen. There is no rear-view mirror: it would cover signals overhead, and a mirror showing the
-real scene would need another render pass.
+on screen. This view has no mirrors: one overhead would cover the signals. The driver's seat has them.
 [Before and after](../validation/driver-seat-2026-12-21/README.md).
 
 The **cinematic** camera cuts automatically between six shots: a roadside camera the car sweeps
 past, a low bumper chase, a slow helicopter orbit, a tracking shot from ahead, a wheel-height
-side profile and a low hero shot from ahead on a long lens. The chase shots follow a reversing car
+side profile and a low hero shot from ahead on a long lens. A shot that loses sight of the car behind a wall
+or a post for a third of a second is cut. The chase shots follow a reversing car
 from its front, and the low shots keep their height to the vehicle's.
 
 ### Photo mode
@@ -920,7 +935,7 @@ an error.
 
 ## Camera options
 
-The camera control steps through six views (chase, 360°, hood, top, far, cinematic); `view.toggleCamera(-1)` steps back. Two more views are reached by name: `view.setCamera("rear")` looks back from the top of the rear window, and `view.setCamera("wheel")` sits low beside the front wheel on the driver's side. `scripts/render_looks.py --camera rear` shoots them.
+The camera control steps through seven views (chase, driver, hood, 360°, top, far, cinematic); `view.toggleCamera(-1)` steps back. Two more views are reached by name: `view.setCamera("rear")` looks back from the top of the rear window, and `view.setCamera("wheel")` sits low beside the front wheel on the driver's side. `scripts/render_looks.py --camera rear` shoots them.
 
 Rules every view follows (`static/js/render/camera-lens.js`):
 

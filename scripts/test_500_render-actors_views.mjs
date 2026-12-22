@@ -114,25 +114,27 @@ test("the perception footprint follows the car every frame and glides between sa
   assert.equal(view.ranges, null);
 });
 
-test("the chase camera trails the car's heading, pulls back with speed and looks into curves", () => {
+test("the chase camera trails the car's heading, moves in and widens with speed and looks into curves", () => {
   const rig = new ChaseCamera();
   const ego = { x: 0, y: 0, psi: 0, v: 0, r: 0, spec: { length: 4.5 } };
   const state = JSON.stringify(ego);
   const rest = rig.pose(ego, 0.016);
-  assert.deepEqual(rest.position, [-CHASE.back, 0, CHASE.up], "at rest, as before");
-  assert.deepEqual(rest.look, [CHASE.ahead, 0, 1.1]);
+  assert.deepEqual(rest.position, [-CHASE.back, 0, CHASE.up], "at rest, straight behind");
+  assert.deepEqual(rest.look, [CHASE.ahead, 0, CHASE.aim]);
   assert.equal(rest.fov, 58);
   // a sudden turn of the car swings the camera round over time, not at once
   const turned = rig.pose({ ...ego, psi: 1 }, 0.05);
-  assert.ok(rig.heading > 0.1 && rig.heading < 0.5);
+  assert.ok(rig.heading > 0.02 && rig.heading < 0.5);
   assert.ok(turned.position[1] < 0, "still mostly behind the old heading");
   for (let i = 0; i < 200; i++) rig.pose({ ...ego, psi: 1 }, 0.05);
   assert.ok(Math.abs(rig.heading - 1) < 1e-3, "and settles behind the car");
-  // speed: further back, a little higher, a wider lens
+  // speed: closer and a little lower behind a wider lens, so the car keeps its size
   const fast = new ChaseCamera();
   for (let i = 0; i < 200; i++) fast.pose({ ...ego, v: 20 }, 0.05);
   const quick = fast.pose({ ...ego, v: 20 }, 0.05);
-  assert.ok(quick.position[0] < -CHASE.back - 1 && quick.position[2] > CHASE.up && quick.fov > 60);
+  assert.ok(quick.position[0] > -CHASE.back && quick.position[2] < CHASE.up && quick.fov > CHASE.fov + 8);
+  const size = (pose) => 1 / (-pose.position[0] * Math.tan((pose.fov * Math.PI) / 360));
+  assert.ok(Math.abs(size(quick) / size(rest) - 1) < 0.12, "the car is drawn within an eighth of its size at rest");
   // a left turn (positive yaw rate) moves the aim to the left
   const curve = new ChaseCamera();
   for (let i = 0; i < 100; i++) curve.pose({ ...ego, v: 10, r: 0.5 }, 0.05);
