@@ -665,6 +665,37 @@ REPLAY_PERSON = """async () => {
 }"""
 
 
+# A gamepad moves through the replay's controls, and B returns to the drive (main.js navigationRoot).
+REPLAY_PAD = """() => {
+  const { advance, lab, view } = window.__jev;
+  const pad = { id: 'Test pad (STANDARD GAMEPAD)', index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+  const press = i => {
+    for (const pressed of [true, false]) { pad.buttons[i] = { value: Number(pressed), pressed }; advance(0.02); }
+  };
+  const [UP, LEFT, RIGHT, B] = [12, 14, 15, 1];
+  const draw = view.render;
+  view.render = () => {};
+  Object.defineProperty(navigator, 'getGamepads', { value: () => [pad], configurable: true });
+  try {
+    advance(0.02);
+    advance(0.02);
+    lab.play.focus();
+    press(UP);
+    const from = Number(lab.slider.value);
+    press(from ? LEFT : RIGHT);
+    const scrubbed = document.activeElement === lab.slider && Number(lab.slider.value) === (from ? from - 1 : 1);
+    press(B);
+    const returned = !lab.reviewing;
+    lab.rewind.click();
+    return { scrubbed, returned, again: lab.reviewing };
+  } finally {
+    delete navigator.getGamepads;
+    view.render = draw;
+  }
+}"""
+
+
 def check_drive_replay(browser, url, shots=None):
     page = browser.new_page(viewport={"width": 960, "height": 600}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
@@ -723,6 +754,8 @@ def check_drive_replay(browser, url, shots=None):
         assert paths_visible() == [False, False, True]
         assert page.locator("#slider").is_visible()
         assert page.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
+        pad = page.evaluate(REPLAY_PAD)
+        assert pad == {"scrubbed": True, "returned": True, "again": True}, pad
         # Holding Enter across the move from Rewind to Play must leave the
         # first frame paused. A fresh press can still start playback.
         page.get_by_role("button", name="Return to drive").press("Enter")

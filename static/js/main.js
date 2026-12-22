@@ -1246,8 +1246,8 @@ export async function boot() {
   // A gamepad and, on touch screens, the on-screen controls drive through the same input (ui/gamepad.js,
   // ui/touch.js); they change nothing in the simulation.
   // While a dialog or photo mode holds the drive, the pad moves through its controls (ui/focus-nav.js).
-  // The Settings sheet is a section, not a native dialog: while it is open the pad moves through it
-  // (B closes it) rather than driving.
+  // The Settings sheet and the replay's deck are sections, not native dialogs: while one is open the pad
+  // moves through it (B closes the sheet, or returns to the drive) rather than driving.
   const settingsSheet = $("#settings");
   const settingsOpen = () => !!settingsSheet && !settingsSheet.hidden;
   const navigationRoot = () =>
@@ -1255,16 +1255,24 @@ export async function boot() {
       ? photo.panel.hidden
         ? photo.reveal
         : photo.panel
-      : [...document.querySelectorAll("dialog[open]")].at(-1) || (settingsOpen() ? settingsSheet : null);
+      : [...document.querySelectorAll("dialog[open]")].at(-1) ||
+        (settingsOpen() ? settingsSheet : lab?.reviewing ? lab.replay : null);
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => input.isBlocked() || photo.active || settingsOpen(),
+      blocked: () => input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
         if (!root) return;
-        const onBack = photo.active ? () => photo.exit() : root === settingsSheet ? () => hud.sheet.leave() : null;
+        const onBack = photo.active
+          ? () => photo.exit()
+          : root === settingsSheet
+            ? () => hud.sheet.leave()
+            : root === lab?.replay
+              ? () => lab.live()
+              : null;
         if (photo.active && photo.panel.hidden && action !== "back") photo.collapse(false);
         else if (root === settingsSheet && hud.sheet.turnPage(action)) return;
         else navigateFocus(root, action, { onBack });

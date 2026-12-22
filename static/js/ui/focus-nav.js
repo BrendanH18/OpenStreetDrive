@@ -6,7 +6,9 @@ const FOCUSABLE =
   "a[href], button, input:not([type='hidden']), select, textarea, summary, [tabindex]:not([tabindex='-1']), [contenteditable='true']";
 
 function visible(el) {
-  if (el.closest("[hidden], [inert]")) return false;
+  // (nor a picture's own buttons, such as the marks on a replay's timeline, or what a closed <details> holds)
+  if (el.closest("[hidden], [inert], [aria-hidden='true']")) return false;
+  if (typeof el.checkVisibility === "function" && !el.checkVisibility()) return false;
   if (typeof el.getClientRects === "function" && !el.getClientRects().length) return false;
   const style = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
   return style?.visibility !== "hidden";
