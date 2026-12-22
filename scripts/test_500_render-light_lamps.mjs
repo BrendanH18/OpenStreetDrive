@@ -459,10 +459,14 @@ test("precipitation follows the quality preset and the light of the sky", () => 
   assert.equal(nightColor.r < dayColor.r * 0.5, true);
   assert.equal(weather.spray.mesh.material.uniforms.particleColor.value.r < 0.5, true);
   weather.apply("snow");
-  assert.equal(weather.snow.mesh.geometry.getAttribute("position").count, PARTICLES.ultra.snow);
+  assert.equal(weather.snow.mesh.geometry.instanceCount, PARTICLES.ultra.snow);
   assert.equal(weather.splash, null, "no splashes in snow");
   assert.equal(scene.getObjectByName("rain-splashes"), undefined);
-  assert.equal(weather.snow.mesh.material.color.r < 0.5, true, "snow at night is grey until lit");
+  assert.equal(
+    weather.snow.mesh.material.uniforms.particleColor.value.r < 0.5,
+    true,
+    "snow at night is grey until lit",
+  );
   // tinting without an atmosphere or a base colour leaves the particle alone
   const plain = { mesh: { userData: {}, material: { color: new THREE.Color(1, 1, 1) } } };
   tintPrecipitation(plain, atmosphereFor(23, "rain"));
@@ -491,15 +495,9 @@ test("rain, snow and spray glow where a lamp or beam crosses them", () => {
   assert.match(weather.spray.mesh.material.vertexShader, /vAirLight = min\(nightAirLight\(vec3\(p\.x, height, p\.y\)/);
   weather.apply("snow");
   const snow = weather.snow.mesh.material;
-  const shader = {
-    uniforms: {},
-    vertexShader: "#include <common>\n#include <begin_vertex>\n#include <fog_vertex>",
-    fragmentShader: "#include <common>\n#include <color_fragment>",
-  };
-  snow.onBeforeCompile(shader);
-  assert.equal(shader.uniforms.nightBeams === nightLights.nightBeams, true);
-  assert.match(shader.vertexShader, /vAirLight = min\(nightAirLight\(/);
-  assert.match(shader.fragmentShader, /diffuseColor\.rgb \+= vAirLight;/);
+  assert.equal(snow.uniforms.nightBeams === nightLights.nightBeams, true);
+  assert.match(snow.vertexShader, /vAirLight = min\(nightAirLight\(/);
+  assert.match(snow.fragmentShader, /particleColor \+ vAirLight/);
 });
 
 test("the driven car's beam cones show only in misty dark air and reach further on high beam", () => {

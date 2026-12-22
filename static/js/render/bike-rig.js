@@ -46,7 +46,10 @@ export function poseRider(mesh, crank, state = "pedalling", signal = null, steer
   const height = THREE.MathUtils.lerp(saddle, low, stopped) + 0.08 * standing;
   const x = BIKE_SEAT[0] + 0.01 + 0.12 * stopped + 0.07 * standing;
   mesh.position.set(x, height - HIP * s, 0);
-  u.body.rotation.z = lean;
+  // (the back curves: two thirds of the lean at the hips, the rest at the waist)
+  const hips = 0.68 * lean;
+  u.body.rotation.z = hips;
+  u.chest.rotation.z = lean - hips;
   const dx = CRANK_M * Math.sin(crank);
   const dy = CRANK_M * Math.cos(crank);
   for (const { hip, knee, ankle, side } of u.legs) {
@@ -66,7 +69,7 @@ export function poseRider(mesh, crank, state = "pedalling", signal = null, steer
     const half = Math.acos(Math.min(1, Math.hypot(ahead, vertical) / reach));
     const thigh = Math.atan2(ahead, vertical) + half;
     hip.quaternion
-      .setFromAxisAngle(across, -lean)
+      .setFromAxisAngle(across, -hips)
       .multiply(bank.setFromAxisAngle(forward, splay))
       .multiply(bank.setFromAxisAngle(across, thigh));
     knee.rotation.z = -2 * half;

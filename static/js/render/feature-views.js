@@ -312,7 +312,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
   const contacts = new FootContacts(view.scene);
   const pedMesh = (p) => {
     if (!pedMeshes.has(p.id)) {
-      const m = createPersonMesh(p.look, { child: !!p.child, worker: !!p.worker });
+      const m = createPersonMesh(p.look, { child: !!p.child, worker: !!p.worker, weather: world.weather });
       for (const carried of VIEWS.person) carried.mount(m, p);
       view.scene.add(m);
       pedMeshes.set(p.id, m);

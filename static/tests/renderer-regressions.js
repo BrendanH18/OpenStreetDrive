@@ -241,7 +241,7 @@ function weatherChecks(check) {
   check(
     "Keep precipitation seeds in static GPU buffers",
     rain.geometry.attributes.dropSeed.usage === THREE.StaticDrawUsage &&
-      snow.geometry.attributes.position.usage === THREE.StaticDrawUsage,
+      snow.geometry.attributes.flakeSeed.usage === THREE.StaticDrawUsage,
   );
   check(
     "Release obsolete weather particle resources on a weather change",
@@ -253,24 +253,14 @@ function weatherChecks(check) {
   );
   syncAt(camera, -400, 60, 120);
   weather.update(1 / 60);
-  const flakes = snow.geometry.attributes.position;
+  const flakes = snow.geometry.attributes.flakeSeed;
   check(
     "Update snowfall's camera anchor and clock without rewriting seed data",
     weather.snow.uniforms.weatherCamera.value.equals(camera.position) &&
       weather.snow.uniforms.weatherTime.value === 1 / 60 &&
       flakes.version === 0,
   );
-  const flakeTexture = snow.material.map;
-  let textureReleased = false;
-  flakeTexture.addEventListener(
-    "dispose",
-    () => {
-      textureReleased = true;
-    },
-    { once: true },
-  );
   weather.apply("fog");
-  check("Keep shared flake textures alive when removing a snow particle system", !textureReleased);
   check(
     "Render fog without precipitation and with partial wet sheen",
     !weather.rain && !weather.snow && !weather.spray && material.color.r > wet && material.color.r < dry,

@@ -5,41 +5,18 @@
 // lights flashing, is drawn here when it stands up on the kerb (render-only); one parked in a bay is a
 // parked car, drawn with the others (main.js). Render-only throughout; depth-tested, above the ground.
 
-import * as THREE from "three";
 import { animationTime } from "./actor-motion.js";
-import { retireActor, shareActorResources } from "./actor-resources.js";
+import { retireActor } from "./actor-resources.js";
 import { createPersonMesh, syncPerson } from "./people.js";
 import { createRoadsideMesh, syncRoadside } from "./roadside.js";
 
 const TURN_RAD_S = 2.5; // how fast the officer turns to face the traffic held
 const WAVE_S = 1.1; // one beckoning wave
-const cap = new THREE.MeshStandardMaterial({ color: 0x141b2d, roughness: 0.6 });
-const glove = new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.7 });
-const band = new THREE.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.25, metalness: 0.4, emissive: 0x222222 });
-
-shareActorResources([cap, glove, band]);
-
-// The officer: a worker in hi-vis (render/people.js), with a cap, two reflective bands and white gloves.
+// The officer: a hi-vis vest over a dark uniform, a peaked cap and white gloves (render/people.js).
 export function createOfficerMesh(officer) {
-  const m = createPersonMesh(`${officer.id}:officer`, { worker: true });
-  const u = m.userData,
-    hip = u.body.position.y;
-  const hat = new THREE.Group();
-  hat.add(new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.11, 0.07, 14), cap));
-  hat.add(new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.012, 0.17).translate(0.11, -0.03, 0), cap));
-  hat.position.set(0.005, 1.84 - hip, 0);
-  u.body.add(hat);
-  for (const y of [1.12, 1.3])
-    u.body.add(
-      new THREE.Mesh(
-        new THREE.CylinderGeometry(0.192, 0.18, 0.035, 12).scale(0.64, 1, 1).translate(0, y - hip, 0),
-        band,
-      ),
-    );
-  for (const { elbow } of u.arms)
-    elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6).translate(0, -0.28, 0), glove));
+  const m = createPersonMesh(`${officer.id}:officer`, { worker: true, police: true });
   m.name = "traffic-officer";
-  u.officer = { psi: officer.face, t: 0 };
+  m.userData.officer = { psi: officer.face, t: 0 };
   return m;
 }
 
@@ -75,8 +52,6 @@ export class OfficerView {
     this.cruisers = new Map();
   }
   sync(world, dt, camera, lightsOn = 0) {
-    // (the bands on the officer's vest catch the headlights after dark)
-    band.emissiveIntensity = 1 + 5 * Math.max(0, Math.min(1, Number(lightsOn) || 0));
     const officerIds = new Set();
     const cruiserIds = new Set();
     const jumped = this.lastT != null && (world.t < this.lastT || world.t - this.lastT > 1);
