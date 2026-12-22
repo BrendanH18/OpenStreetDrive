@@ -819,6 +819,15 @@ def check_driver_seat(page):
           return fits;
         }""")
         assert fits, camera
+    # Photo mode sits there too, and hands back the view it was opened from.
+    page.evaluate("window.__jev.photo.enter()")
+    page.locator('[data-photo-camera="driver"]').click()
+    for _ in range(6):
+        page.evaluate("window.__jev.advance(0.1, 10)")
+    seat = "() => [window.__jev.view.mode, window.__jev.egoMesh.getObjectByName('steering-wheel').visible]"
+    assert page.evaluate(seat) == ["driver", True]
+    page.evaluate("window.__jev.photo.exit()")
+    assert page.evaluate("window.__jev.view.mode") == "chase"
 
 
 # The controls Tab still reaches though an open panel lies over their middle.

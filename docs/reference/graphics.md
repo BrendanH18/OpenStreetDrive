@@ -273,7 +273,7 @@ make room, so the controls sit beside it and never over it, and a crop, border o
 saved. If you open it during replay, it holds the
 exact pose between checkpoints. Closing it restores the previous weather and playback state.
 The controls are in seven tabs. **Camera** frames the car with
-the free, cinematic, chase or hood camera. **Lens** has focal lengths from 24 to 135 mm (or any field of view
+the free, cinematic, chase, driver or hood camera. **Lens** has focal lengths from 24 to 135 mm (or any field of view
 from 10° to 100°, or the camera's own), exposure (±2 EV), an f-number and the focus: tap the picture to focus
 there, or keep it on the car. **Light** sets the time of day and the weather, and **Look** the contrast,
 saturation and vignette; **Natural**, **Vivid**,
