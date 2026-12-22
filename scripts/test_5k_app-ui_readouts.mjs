@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { DriveAudio } from "../static/js/ui/drive-audio.js";
+import { DriveAudio, MASTER_GAIN } from "../static/js/ui/drive-audio.js";
 import { describe, Hud } from "../static/js/ui/hud.js";
 import { shellQuote } from "../static/js/ui/panel.js";
 import { photoFilename } from "../static/js/ui/photo-mode.js";
@@ -116,7 +116,7 @@ audio.context = { currentTime: 0, state: "running" };
 audio.enabled = true;
 audio.updateGain();
 audio.updateGain();
-assert.equal(gains.join(","), "0.4");
+assert.equal(gains.join(","), String(MASTER_GAIN));
 document.hidden = true;
 document.dispatchEvent(new Event("visibilitychange"));
 assert.equal(gains.at(-1), 0);

@@ -65,10 +65,11 @@ test("a notice in capitals gets a sentence-case reading, and other text is uncha
   assert.equal(isShouting("Ran a red light"), false);
   assert.equal(isShouting("OK"), false);
   assert.equal(sentenceCase("RAN A RED LIGHT"), "Ran a red light");
-  assert.equal(sentenceCase("SPEEDING · 62 KM/H IN A 50"), "Speeding · 62 KM/H in a 50");
+  assert.equal(sentenceCase("SPEEDING · 62 KM/H IN A 50"), "Speeding · 62 km/h in a 50");
   assert.equal(sentenceCase("STEERING WHEEL CONNECTED: PRESS A"), "Steering wheel connected: Press a");
   assert.equal(sentenceCase("JEV TIMED OUT. RULES TOOK OVER"), "JEV timed out. Rules took over");
   assert.equal(sentenceCase("Autopilot on"), "Autopilot on");
+  assert.equal(sentenceCase("WHEEL CONNECTED · G29 Racing Wheel"), "Wheel connected · G29 Racing Wheel");
   assert.equal(sentenceCase(null), "");
 });
 

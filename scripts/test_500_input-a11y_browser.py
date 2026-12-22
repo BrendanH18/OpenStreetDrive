@@ -76,7 +76,7 @@ CHECKS = """async () => {
   response.value = 'linear'; response.dispatchEvent(new Event('change'));
   const alerts = section.querySelector('input[type="range"][id$="-alerts"]');
   alerts.value = '40'; alerts.dispatchEvent(new Event('input'));
-  check('Alert volume applies at once', Math.abs(app.audio.alertVolume - 0.4) < 1e-9 && alerts.getAttribute('aria-valuetext') === '40 percent');
+  check('Alert volume applies at once', Math.abs(app.audio.levels.signals - 0.4) < 1e-9 && alerts.getAttribute('aria-valuetext') === '40 percent');
   alerts.value = '100'; alerts.dispatchEvent(new Event('input'));
   $('settings-toggle').click();
 
@@ -322,8 +322,15 @@ K2_CHECKS = """async () => {
   controls.open = true;
   const ctl = (suffix) => controls.querySelector(`[id$="-${suffix}"]`);
   change(ctl('ambience'), 40);
-  check('The engine and road volume applies at once', Math.abs(app.audio.ambienceVolume - 0.4) < 1e-9);
+  check('The engine and road volume applies at once', Math.abs(app.audio.levels.car - 0.4) < 1e-9);
   change(ctl('ambience'), 100);
+  change(ctl('street'), 30);
+  change(ctl('weather'), 0);
+  check('The street and the weather have volumes of their own',
+    Math.abs(app.audio.levels.street - 0.3) < 1e-9 && app.audio.levels.weather === 0 && app.audio.levels.car === 1
+      && ctl('street').getAttribute('aria-valuetext') === '30 percent');
+  change(ctl('street'), 100);
+  change(ctl('weather'), 100);
   // Start sound with the first key: the next key press asks for sound (M and the Sound button excepted).
   const toggle = app.audio.toggle;
   let asked = 0;
@@ -390,7 +397,7 @@ K2_CHECKS = """async () => {
   app.advance(0.05);
   pads = [wheel];
   app.advance(0.05);
-  check('A wheel is announced as a wheel', $('badge').textContent.includes('STEERING WHEEL CONNECTED'), $('badge').textContent);
+  check('A wheel is announced as a wheel', $('badge').textContent.includes('Steering wheel connected'), $('badge').textContent);
   check('The gamepad source leaves the wheel alone', app.assists.gamepad.pad === null);
   wheel.axes[0] = 0.2;
   app.advance(0.05);

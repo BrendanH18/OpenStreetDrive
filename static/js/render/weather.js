@@ -139,10 +139,10 @@ export function snowable(material, surface, retention = 1) {
         vec3 snowColor = vec3(0.93, 0.95, 0.98);
         ${drifts}`,
       )
-      // (over the surface's own vertex and instance colours, or a red roof would carry red snow)
+      // (last of all, over the surface's own vertex and instance colours, or a red roof would carry red snow)
       .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
+        "#include <alphamap_fragment>",
+        `#include <alphamap_fragment>
         diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * smoothstep(0.35, 0.85, vUp));`,
       )
       .replace(

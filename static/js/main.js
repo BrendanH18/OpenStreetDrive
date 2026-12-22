@@ -1190,6 +1190,8 @@ export async function boot() {
     getTouch: () => touch,
     blocked: () => photo.active || settingsOpen(),
   });
+  assists.hear({ camera: view.camera, city: status.map.id, wiper: () => wiperSweep(world.t) });
+  hud.onNotice = (kind) => assists.notice(kind);
   assists.onMotionChange = applyMotion;
   applyMotion();
   // A gamepad and, on touch screens, the on-screen controls drive through the same input (ui/gamepad.js,
@@ -1796,7 +1798,7 @@ export async function boot() {
     overlays.setRoute(world.route);
     startDrive(challenge.title, world.route);
     if (challenge.roadTest) examinerPrompt = new ExaminerPrompt(challenge, world.route);
-    $(".hud-top-left").append(
+    $("#guide").after(
       examinerPrompt?.element ||
         h(
           "details",
@@ -2088,7 +2090,7 @@ export async function boot() {
     touch?.setPressed("signalRight", world.ego.signal === "right");
     if (pauseButton.getAttribute("aria-pressed") !== String(paused)) {
       pauseButton.setAttribute("aria-pressed", String(paused));
-      pauseButton.textContent = paused ? "Resume" : "Pause";
+      pauseButton.querySelector("span").textContent = paused ? "Resume" : "Pause";
     }
     const alpha = world.paused || photo.active ? 1 : acc / FIXED_DT;
     const replayNext = lab.reviewing ? recorder.frames[Number(lab.slider.value) + 1]?.state : null;
@@ -2253,7 +2255,8 @@ export async function boot() {
       signal: world.ego.signal,
       nav: autopilot.enabled ? autopilot.snap?.nav : routeNav(now),
       autopilot: autopilot.enabled,
-      finished: !!drive?.finished,
+      finished: drive?.finished || false,
+      clean: drive?.finished === "arrived" && !drive.incidents.length,
       reversing: world.ego.v < -0.3,
     });
     const blink = !!world.ego.signal && world.t % 0.8 < 0.45;

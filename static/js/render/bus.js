@@ -1,13 +1,4 @@
-import {
-  addActorDetails,
-  boxDetail as detail,
-  mirroredDetails as sides,
-  RUBBER,
-  STEEL,
-  REFLECT_RED,
-  REFLECT_AMBER,
-  REFLECT_WHITE,
-} from "./actor-details.js";
+import { REFLECT_AMBER, REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
 import {
   rollWheels,
   flashPhase,
@@ -18,52 +9,53 @@ import {
   syncHeadMaterial,
   syncBodySway,
 } from "./actor-motion.js";
-// Buses (sim/bus.js) and their stops. A 12 m low-floor city bus built from boxes at its simulated
-// size: a white body over a blue skirt, a band of windows, two doors on the curb side that open at a
-// stop, a lit destination sign with the route number, indicators, brake lights and headlamps.
-// Local +X is forward, +Z is right, rear axle at the origin, as for cars. Each stop is a pole with a
-// blue bus-stop flag facing along the street; a streetcar stop's flag is the TTC's, red and white.
+import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
+import {
+  addCoachwork,
+  addContact,
+  addTruckWheels,
+  block,
+  brakeLamp,
+  Coach,
+  Fittings,
+  merged,
+  model,
+  rail,
+  rod,
+  spot,
+} from "./coachwork.js";
+// Buses (sim/bus.js) and their stops. A 12 m low-floor city bus at its simulated size: a white body over a
+// blue skirt that sweeps up at the tail, dark glass from end to end with seats and riders behind it, two
+// doors on the curb side that open at a stop, a lit destination sign with the route number, indicators,
+// brake lights and headlamps. Local +X is forward, +Z is right, rear axle at the origin, as for cars. Each
+// stop is a pole with a blue bus-stop flag facing along the street; a streetcar stop's flag is the TTC's,
+// red and white.
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BUS } from "../sim/vehicle.js";
-import { blobTexture } from "./textures.js";
-import { snowable } from "./weather.js";
 
-const box = (sx, sy, sz, x, y, z) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
-const merge = (parts) =>
-  mergeGeometries(
-    parts.map((p) => p.toNonIndexed()),
-    false,
-  );
+const WHITE = 0xf1f1ec,
+  BLUE = 0x1d4f9a,
+  GOLD = 0xf2b21b,
+  BLACK = 0x14171a,
+  STEEL = 0x8d9399,
+  SEAM = 0x2a2d30;
+const TIRE = 0.5,
+  FLOOR = 0.34;
+// The cabin behind the glass, in metres along the bus and up from the road.
+const CABIN = {
+  front: BUS.length - BUS.rearOverhang - 0.1,
+  rear: 0.2 - BUS.rearOverhang,
+  belt: 1.32,
+  roof: 2.66,
+  seat: 0x1c3a63,
+  light: CABIN_LIGHT,
+};
 const shared = {
-  white: snowable(
-    new THREE.MeshPhysicalMaterial({ color: 0xf1f1ec, metalness: 0.15, roughness: 0.4, clearcoat: 0.6 }),
-    "car",
-  ),
-  skirt: new THREE.MeshStandardMaterial({ color: 0x1d4f9a, roughness: 0.45, metalness: 0.2 }),
-  stripe: new THREE.MeshStandardMaterial({ color: 0xf2b21b, roughness: 0.5 }),
-  // (the window band glows warm from the cabin lights after dark: syncCabinLights)
-  glass: new THREE.MeshPhysicalMaterial({
-    color: 0x111820,
-    emissive: CABIN_LIGHT,
-    emissiveIntensity: 0,
-    metalness: 0.2,
-    roughness: 0.08,
-    clearcoat: 1,
-    envMapIntensity: 1.6,
-  }),
-  door: new THREE.MeshPhysicalMaterial({ color: 0x18222c, metalness: 0.2, roughness: 0.1, clearcoat: 1 }),
-  inside: new THREE.MeshStandardMaterial({
-    color: 0x2c2f33,
-    roughness: 0.9,
-    emissive: CABIN_LIGHT,
-    emissiveIntensity: 0,
-  }),
-  trim: new THREE.MeshStandardMaterial({ color: 0x17191c, roughness: 0.7 }),
-  tire: new THREE.MeshStandardMaterial({ color: 0x19191a, roughness: 0.92 }),
-  rim: new THREE.MeshStandardMaterial({ color: 0xb4b9c0, metalness: 1, roughness: 0.3 }),
+  // (the windows glow warm from the cabin lights after dark: syncCabinLights)
+  glass: coachGlass(CABIN),
+  inside: coachGlass(CABIN, true),
   head: new THREE.MeshStandardMaterial({
     color: 0xdfe6ee,
     emissive: 0xfff1dc,
@@ -72,13 +64,6 @@ const shared = {
     metalness: 0.4,
   }),
   blink: new THREE.MeshBasicMaterial({ color: 0xffa21a }),
-  blob: new THREE.MeshBasicMaterial({
-    map: blobTexture(),
-    transparent: true,
-    depthWrite: false,
-    color: 0x000000,
-    opacity: 0.65,
-  }),
   pole: new THREE.MeshStandardMaterial({ color: 0x7b8585, roughness: 0.6, metalness: 0.65 }),
 };
 shareActorResources(Object.values(shared));
@@ -114,176 +99,303 @@ function destination(text) {
   return material;
 }
 
-export function wheel(r, width) {
-  const g = new THREE.Group();
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, width, 20).rotateX(Math.PI / 2), shared.tire);
-  const rim = new THREE.Mesh(
-    new THREE.CylinderGeometry(r * 0.6, r * 0.6, width + 0.02, 12).rotateX(Math.PI / 2),
-    shared.rim,
+// The two doors: the middle of each, and half its width.
+const DOORS = [
+  { x: 7.86, half: 0.56 },
+  { x: 1.42, half: 0.62 },
+];
+
+function busShapes() {
+  const xr = -BUS.rearOverhang,
+    xf = BUS.length - BUS.rearOverhang,
+    wb = BUS.wheelbase,
+    arch = 0.63;
+  const bus = new Coach({
+    arches: [0, wb].map((x) => ({ x, y: TIRE, r: arch })),
+    stations: [7.2, 4.6, 3.0, 1.4, -1.4, -2.4],
+    rows: [
+      { y: 0.3, front: xf - 0.1, rear: xr + 0.08, half: 1.235, nose: 0.38, tail: 0.18, bow: 0.12, color: BLUE },
+      { y: 0.42, front: xf - 0.03, rear: xr + 0.02, half: 1.262 },
+      { y: 0.96, front: xf, rear: xr, half: 1.272, color: WHITE },
+      { y: 1.24, front: xf },
+      { y: 2.5, front: xf - 0.04, half: 1.258 },
+      { y: 2.8, front: xf - 0.08, rear: xr + 0.02, half: 1.235 },
+      { y: 2.92, front: xf - 0.17, rear: xr + 0.08, half: 1.17 },
+      { y: 3.0, front: xf - 0.36, rear: xr + 0.2, half: 1.02 },
+      { y: 3.03, front: xf - 0.62, rear: xr + 0.4, half: 0.8 },
+    ],
+  });
+  const paint = [bus.skin(0.015)];
+  const f = new Fittings(),
+    glass = [];
+  const [, rearDoor] = DOORS;
+  for (const side of [-1, 1]) {
+    // the livery: the skirt's blue swept up over the tail, a gold line along its edge
+    const sweep = (s) => 0.955 + 1.62 * smooth((0.62 - s) / 0.62);
+    paint.push(
+      finished(
+        bus.patch("side", xr + 0.12, 2.4, 0.95, (s) => sweep(s) + 0.002, { side, lift: 0.003, cols: 18 }),
+        BLUE,
+        0,
+      ),
+      finished(
+        bus.patch("side", xr + 0.12, 2.4, sweep, (s) => sweep(s) + 0.075, { side, lift: 0.0035, cols: 18 }),
+        GOLD,
+        0,
+      ),
+      finished(bus.patch("side", 2.4, xf - 0.42, 0.955, 1.03, { side, lift: 0.0035 }), GOLD, 0),
+    );
+    // dark glass from the tail to the driver, a pane at a time, each with its opening light
+    const spans =
+      side < 0
+        ? [[-2.62, 7.24]]
+        : [
+            [-2.62, rearDoor.x - rearDoor.half - 0.06],
+            [rearDoor.x + rearDoor.half + 0.06, 7.24],
+          ];
+    for (const [x0, x1] of spans) {
+      f.add(bus.patch("side", x0, x1, 1.26, 2.5, { side, lift: 0.005, round: 0.1 }), BLACK, FINISH.gloss);
+      const n = Math.round((x1 - x0) / 1.42),
+        each = (x1 - x0 - 0.06) / n;
+      for (let i = 0; i < n; i++) {
+        const a = x0 + 0.03 + i * each + 0.025,
+          b = a + each - 0.05;
+        glass.push(bus.patch("side", a, b, 1.31, 2.45, { side, lift: 0.01, round: 0.06 }));
+        if (i % 2 === 0) f.add(bus.patch("side", a, b, 2.09, 2.115, { side, lift: 0.0125 }), BLACK, 0.3);
+      }
+    }
+    if (side < 0) {
+      f.add(bus.patch("side", 7.32, 8.42, 1.06, 2.5, { side, lift: 0.005, round: 0.1 }), BLACK, FINISH.gloss);
+      glass.push(bus.patch("side", 7.37, 8.37, 1.12, 2.45, { side, lift: 0.01, round: 0.07 }));
+    }
+    // skirt panels
+    for (const x of [-2.2, -1.2, 2.4, 3.4, 4.4, 5.3])
+      f.add(
+        bus.line(
+          "side",
+          [
+            [x, 0.33],
+            [x, 0.94],
+          ],
+          0.01,
+          { side, lift: 0.003 },
+        ),
+        SEAM,
+      );
+    f.add(
+      bus.line(
+        "side",
+        [
+          [0.8, 0.94],
+          [5.4, 0.94],
+        ],
+        0.01,
+        { side, lift: 0.003 },
+      ),
+      SEAM,
+    );
+    f.add(block(0.18, 0.07, 0.024, 3.0, 0.72, side * 1.278, 0.008), REFLECT_AMBER, FINISH.gloss, "side-marker");
+    // mirrors on arms that reach forward of the corners
+    f.add(
+      rail(
+        [
+          [xf - 0.5, 2.74, side * 1.16],
+          [xf + 0.1, 2.72, side * 1.3],
+          [xf + 0.12, 2.5, side * 1.34],
+        ],
+        0.022,
+        8,
+      ),
+      BLACK,
+      0.3,
+      "cab-mirror-stalk",
+    );
+    f.add(block(0.13, 0.44, 0.23, xf + 0.12, 2.3, side * 1.34, 0.05), BLACK, 0.35, "cab-mirror");
+    f.add(block(0.012, 0.38, 0.18, xf + 0.05, 2.3, side * 1.34, 0.005), 0x8fa0ad, FINISH.metal);
+    // the face's lamps, in one dark wing each side
+    f.add(
+      bus.patch("front", side * 0.62, side * 1.19, 0.5, 0.8, { lift: 0.008, round: 0.07, cols: 5 }),
+      BLACK,
+      FINISH.gloss,
+    );
+    f.add(bus.patch("front", side * 0.66, side * 1.17, 0.535, 0.575, { lift: 0.013, cols: 5 }), 0x7a4a10, FINISH.gloss);
+    // the tail's lamps: round lenses in a dark strip up each corner
+    f.add(bus.patch("rear", side * 0.94, side * 1.17, 0.72, 1.62, { lift: 0.008, round: 0.1 }), BLACK, FINISH.gloss);
+    f.add(spot(bus, "rear", side * 1.05, 1.12, 0.085, { lift: 0.013 }), 0x7a4a10, FINISH.gloss);
+    f.add(spot(bus, "rear", side * 1.05, 0.86, 0.085, { lift: 0.013 }), 0xcdd2d5, FINISH.gloss);
+    f.add(block(0.024, 0.08, 0.36, xr + 0.006, 0.5, side * 0.9, 0.008), REFLECT_RED, FINISH.gloss, "rear-reflector");
+    f.add(block(0.05, 0.42, 0.56, -0.74, 0.38, side * 0.96), 0x141517, 0, "rear-mudflap");
+  }
+  // doors: a yellow edge to the step in each doorway, frames on the leaves
+  const doorways = [],
+    leaves = [];
+  for (const { x, half } of DOORS) {
+    const on = { side: 1 };
+    f.add(
+      bus.patch("side", x - half - 0.05, x + half + 0.05, FLOOR - 0.02, 2.5, { ...on, lift: 0.004, round: 0.05 }),
+      BLACK,
+      0.3,
+    );
+    doorways.push(bus.patch("side", x - half, x + half, FLOOR, 2.44, { ...on, lift: 0.0065 }));
+    f.add(block(half * 2, 0.04, 0.09, x, FLOOR - 0.005, 1.255, 0.01), REFLECT_AMBER, 0.2, "boarding-edge");
+    for (const direction of [-1, 1]) {
+      const [a, b] = [x + (direction < 0 ? -half : 0.008), x + (direction < 0 ? -0.008 : half)];
+      const frame = new Fittings();
+      const outline = [
+        [a + 0.03, FLOOR + 0.05],
+        [b - 0.03, FLOOR + 0.05],
+        [b - 0.03, 2.4],
+        [a + 0.03, 2.4],
+      ];
+      frame.add(bus.line("side", outline, 0.07, { ...on, closed: true, lift: 0.024 }), BLACK, 0.3);
+      frame.add(rod([x + direction * 0.075, 1.0, 1.32], [x + direction * 0.075, 1.75, 1.32], 0.014), GOLD, 0.4);
+      leaves.push({
+        direction,
+        pane: bus.patch("side", a, b, FLOOR + 0.02, 2.43, { ...on, lift: 0.02 }),
+        frame: frame.shape(),
+      });
+    }
+  }
+  // the face: one tall dark screen that holds the windshield and the sign above it
+  f.add(bus.patch("front", -1.21, 1.21, 0.98, 2.86, { lift: 0.005, round: 0.16, cols: 8 }), BLACK, FINISH.gloss);
+  for (const side of [-1, 1])
+    glass.push(bus.patch("front", side * 0.015, side * 1.17, 1.06, 2.44, { lift: 0.01, round: 0.09, cols: 6 }));
+  f.add(
+    merged(
+      [-1, 1].map((side) =>
+        bus.line(
+          "front",
+          [
+            [side * 0.2, 1.08],
+            [side * 0.86, 1.24],
+          ],
+          0.026,
+          { lift: 0.032 },
+        ),
+      ),
+    ),
+    BLACK,
+    0.2,
+    "driver-wiper",
   );
-  tire.castShadow = true;
-  g.add(tire, rim);
-  return g;
+  f.add(bus.wrap(wb + arch + 0.01, 0.31, 0.46, { lift: 0.022 }), 0x24272b, 0.15);
+  f.add(spot(bus, "front", 0, 0.76, 0.085, { lift: 0.006 }), GOLD, 0.5);
+  // the tail: rear window, engine door and its louvres, bumper, plate
+  f.add(bus.patch("rear", -0.86, 0.86, 1.86, 2.44, { lift: 0.005, round: 0.1 }), BLACK, FINISH.gloss);
+  glass.push(bus.patch("rear", -0.81, 0.81, 1.91, 2.39, { lift: 0.01, round: 0.08 }));
+  f.add(bus.patch("rear", -0.84, 0.84, 0.6, 1.72, { lift: 0.004, round: 0.04 }), 0x2a3440, 0.3);
+  for (let i = 0; i < 9; i++)
+    f.add(block(0.03, 0.045, 1.5, xr - 0.006, 1.02 + i * 0.072, 0, 0.01), 0x5b646e, 0.35, "radiator-grille");
+  f.add(block(0.16, 0.2, 2.3, xr + 0.02, 0.4, 0, 0.05), 0x24272b, 0.15);
+  f.add(block(0.016, 0.15, 0.31, xr - 0.012, 0.78, 0, 0.004), REFLECT_WHITE, 0.3, "rear-plate");
+  f.add(bus.liner(0.62), 0x111214, 0, null, 0.35);
+  f.add(block(11.4, 0.12, 2.0, 2.8, 0.34, 0), 0x111214, 0, null, 0.3);
+  // on the roof: the climate unit at the back, battery packs ahead of it, two hatches
+  f.add(block(2.7, 0.3, 1.8, -1.3, 3.12, 0, 0.09), 0xdfe1de, 0.25);
+  for (const z of [-0.45, 0.45])
+    f.add(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 14).translate(-1.3, 3.28, z), 0x2a2d30, 0.2);
+  f.add(block(3.4, 0.22, 1.7, 3.3, 3.1, 0, 0.07), 0xe6e8e5, 0.25);
+  for (const x of [2.2, 3.3, 4.4]) f.add(block(0.03, 0.225, 1.71, x, 3.1, 0, 0.005), 0xa9adae, 0.2);
+  for (const x of [0.75, 6.4]) f.add(block(0.62, 0.07, 0.62, x, 3.06, 0, 0.02), 0xc9ccca, 0.2);
+  // a folded bike rack on the front bumper: two wheel trays across it and the hook arm upright
+  for (const y of [0.64, 0.78])
+    f.add(
+      rail(
+        [
+          [xf + 0.16, y, -0.78],
+          [xf + 0.2, y - 0.04, -0.7],
+          [xf + 0.2, y - 0.04, 0.7],
+          [xf + 0.16, y, 0.78],
+        ],
+        0.02,
+      ),
+      STEEL,
+      FINISH.alloy,
+      "bike-rack-tray",
+    );
+  for (const z of [-0.42, 0.42])
+    f.add(rod([xf + 0.13, 0.44, z], [xf + 0.27, 1.1, z], 0.022), STEEL, FINISH.alloy, "bike-rack-arm");
+  f.add(block(0.2, 0.07, 1.1, xf + 0.08, 0.42, 0), BLACK, 0.3, "bike-rack-mount");
+
+  return {
+    paint: merged(paint),
+    glass: merged(glass),
+    fittings: f.shape(),
+    head: merged(
+      [-1, 1].flatMap((side) => [
+        spot(bus, "front", side * 0.76, 0.685, 0.07, { lift: 0.014 }),
+        spot(bus, "front", side * 0.95, 0.685, 0.07, { lift: 0.014 }),
+      ]),
+    ),
+    brake: merged(
+      [-1, 1].flatMap((side) => [
+        spot(bus, "rear", side * 1.05, 1.48, 0.085, { lift: 0.013 }),
+        spot(bus, "rear", side * 1.05, 1.3, 0.085, { lift: 0.013 }),
+      ]),
+    ),
+    sign: bus.patch("front", 1.06, -1.06, 2.53, 2.79, { lift: 0.011 }),
+    rearSign: bus.patch("rear", 0.28, 0.8, 2.53, 2.76, { lift: 0.008 }),
+    doorways: merged(doorways),
+    leaves,
+    blinkers: Object.fromEntries(
+      [
+        ["left", -1],
+        ["right", 1],
+      ].map(([name, side]) => [
+        name,
+        merged([
+          bus.patch("front", side * 0.66, side * 1.17, 0.535, 0.575, { lift: 0.017, cols: 5 }),
+          spot(bus, "rear", side * 1.05, 1.12, 0.085, { lift: 0.017 }),
+          block(0.1, 0.05, 0.03, 7.2, 1.16, side * 1.28, 0.01),
+        ]),
+      ]),
+    ),
+  };
 }
+
+const smooth = (t) => {
+  const v = Math.max(0, Math.min(1, t));
+  return v * v * (3 - 2 * v);
+};
 
 // `text`: the route number and where it goes, for its destination sign.
 export function createBusMesh(id = "bus", text = "") {
-  const spec = BUS,
-    xr = -spec.rearOverhang,
-    xf = spec.length - spec.rearOverhang,
-    w = spec.width,
-    h = 3.05,
-    floor = 0.32;
+  const spec = BUS;
   const g = new THREE.Group();
   g.name = `bus-${id}`;
   const body = new THREE.Group();
   g.add(body);
-  const add = (geometry, material, shadow, name) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = name;
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    body.add(mesh);
-    return mesh;
-  };
-  const mid = (xr + xf) / 2,
-    len = xf - xr;
-  add(
-    merge([box(len, h - 1.15, w, mid, 1.15 + (h - 1.15) / 2, 0), box(len * 0.55, 0.28, w - 0.5, mid - 1, h + 0.14, 0)]),
-    shared.white,
-    true,
-    "bodywork",
-  );
-  add(box(len + 0.01, 1.15 - floor, w + 0.01, mid, floor + (1.15 - floor) / 2, 0), shared.skirt, true, "skirt");
-  add(box(len + 0.02, 0.1, w + 0.02, mid, 1.2, 0), shared.stripe, false, "stripe");
-  // side windows, the windscreen and the rear window
-  add(
-    merge([
-      box(len - 1.6, 1.05, w + 0.02, mid - 0.4, 2.0, 0),
-      box(0.06, 1.75, w - 0.2, xf + 0.005, 1.75, 0),
-      box(0.06, 0.7, w - 0.6, xr - 0.005, 2.15, 0),
-    ]),
-    shared.glass,
-    false,
-    "windows",
-  );
-  add(
-    merge([box(0.3, 0.3, w + 0.04, xf + 0.02, floor + 0.15, 0), box(0.25, 0.3, w + 0.04, xr - 0.02, floor + 0.15, 0)]),
-    shared.trim,
-    false,
-    "bumpers",
-  );
-  const head = shared.head.clone();
-  add(
-    merge([
-      box(0.06, 0.16, 0.32, xf + 0.03, 0.62, -(w / 2 - 0.3)),
-      box(0.06, 0.16, 0.32, xf + 0.03, 0.62, w / 2 - 0.3),
-    ]),
-    head,
-    false,
-    "headlamps",
-  );
-  const sign = add(box(0.04, 0.24, w - 0.4, xf + 0.02, h - 0.2, 0), destination(text || " "), false, "destination");
-  sign.castShadow = false;
-  const rearSign = add(
-    box(0.04, 0.22, 0.58, xr - 0.025, h - 0.2, 0),
-    destination(text.split(" ")[0] || " "),
-    false,
-    "rear-route",
-  );
-  rearSign.castShadow = false;
-  // doors on the curb side (+Z): front, by the driver, and centre; closed panels hide the opening
-  const doors = [];
-  for (const x of [xf - 0.75, 1.1]) {
-    add(box(1.15, 2.3, 0.02, x, floor + 1.2, w / 2 + 0.002), shared.inside, false, "doorway");
-    for (const direction of [-1, 1]) {
-      const leaf = add(
-        box(0.575, 2.3, 0.04, x + 0.2875 * direction, floor + 1.2, w / 2 + 0.015),
-        shared.door,
-        false,
-        "door",
-      );
-      doors.push({ leaf, direction });
-    }
-  }
-  // lamps: amber indicators front and rear at each corner, red brake and tail lamps at the rear
-  const brake = new THREE.MeshStandardMaterial({
-    color: 0x6a0b0b,
-    emissive: 0xff1a1a,
-    emissiveIntensity: 0.3,
-    roughness: 0.3,
+  const shapes = model("bus", busShapes);
+  const add = addCoachwork(body, shapes, shared.glass);
+  const head = shared.head.clone(),
+    brake = brakeLamp();
+  add(shapes.head, head, "headlamps", false);
+  add(shapes.brake, brake, "brake-lamps", false);
+  const sign = add(shapes.sign, destination(text || " "), "destination", false);
+  const rearSign = add(shapes.rearSign, destination(text.split(" ")[0] || " "), "rear-route", false);
+  // doors on the curb side (+Z): front, by the driver, and centre; closed leaves hide the opening
+  add(shapes.doorways, shared.inside, "doorway", false);
+  const doors = shapes.leaves.map(({ direction, pane, frame }) => {
+    const leaf = add(pane, shared.glass, "door", false);
+    const edge = new THREE.Mesh(frame, carMaterials.part);
+    edge.name = "door-frame";
+    leaf.add(edge);
+    return { leaf, direction };
   });
-  add(
-    merge([box(0.05, 0.3, 0.22, xr - 0.03, 0.85, -(w / 2 - 0.2)), box(0.05, 0.3, 0.22, xr - 0.03, 0.85, w / 2 - 0.2)]),
-    brake,
-    false,
-    "brake-lamps",
-  );
-  const blinkers = { left: [], right: [] };
-  for (const [side, z] of [
-    ["left", -(w / 2 - 0.12)],
-    ["right", w / 2 - 0.12],
-  ]) {
-    for (const x of [xf + 0.035, xr - 0.035]) {
-      const m = new THREE.Mesh(box(0.04, 0.14, 0.16, x, 1.0, z), shared.blink);
-      m.visible = false;
-      body.add(m);
-      blinkers[side].push(m);
-    }
+  // amber indicators front and rear at each corner, and on the sides
+  const blinkers = {};
+  for (const side of ["left", "right"]) {
+    const lens = add(shapes.blinkers[side], shared.blink, "turn-indicator", false);
+    lens.visible = false;
+    blinkers[side] = [lens];
   }
-  addActorDetails(body, "bus", () => [
-    ...sides((side) => [
-      detail(
-        "boarding-edge",
-        REFLECT_AMBER,
-        1.15,
-        0.045,
-        0.08,
-        side < 0 ? xf - 0.75 : 1.1,
-        floor + 0.07,
-        w / 2 + 0.025,
-      ),
-      detail("cab-mirror-stalk", RUBBER, 0.09, 0.07, 0.27, xf - 0.42, 2.25, side * (w / 2 + 0.11)),
-      detail("cab-mirror", STEEL, 0.09, 0.27, 0.15, xf - 0.48, 2.2, side * (w / 2 + 0.25)),
-      detail("rear-mudflap", RUBBER, 0.06, 0.38, 0.42, -0.56, 0.35, (side * spec.track) / 2),
-      detail("rear-reflector", REFLECT_RED, 0.025, 0.08, 0.36, xr - 0.16, floor + 0.14, side * (w / 2 - 0.28)),
-      detail("side-marker", REFLECT_AMBER, 0.18, 0.1, 0.025, mid - 1.7, floor + 0.4, side * (w / 2 + 0.015)),
-    ]),
-    ...Array.from({ length: 8 }, (_, i) =>
-      detail("radiator-grille", RUBBER, 0.03, 0.036, w * 0.53, xr - 0.025, 1.23 + i * 0.06, 0),
-    ),
-    detail("rear-plate", REFLECT_WHITE, 0.03, 0.13, 0.31, xr - 0.147, floor + 0.15, 0),
-    detail("driver-wiper", RUBBER, 0.022, 0.033, w * 0.54, xf + 0.042, 0.96, 0),
-    // a folded bike rack on the front bumper: two wheel trays across it and the hook arm upright
-    ...[0.62, 0.74].map((y, i) => detail("bike-rack-tray", STEEL, 0.07, 0.035, w * 0.6, xf + 0.21 + i * 0.07, y, 0)),
-    ...[-0.42, 0.42].map((z) => detail("bike-rack-arm", STEEL, 0.045, 0.5, 0.045, xf + 0.31, 0.9, z)),
-    detail("bike-rack-mount", RUBBER, 0.12, 0.06, w * 0.5, xf + 0.17, 0.5, 0),
-  ]);
-  const blob = new THREE.Mesh(new THREE.PlaneGeometry(spec.length + 0.6, w + 0.6).rotateX(-Math.PI / 2), shared.blob);
-  blob.position.set(mid, 0.02, 0);
-  blob.renderOrder = 1;
-  g.add(blob);
-  const wheels = [],
-    tire = 0.5,
-    track = spec.track / 2;
-  for (const [x, z, steer] of [
-    [spec.wheelbase, -track, true],
-    [spec.wheelbase, track, true],
-    [0, -track, false],
-    [0, track, false],
-  ]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, tire, z);
-    const wl = wheel(tire, steer ? 0.3 : 0.55);
-    pivot.add(wl);
-    g.add(pivot);
-    wheels.push({ pivot, wheel: wl, steer });
-  }
+  addContact(g, spec);
+  const wheels = addTruckWheels(g, spec, TIRE);
   g.userData = {
     head,
     bus: true,
     wheels,
-    tire,
+    tire: TIRE,
     spin: 0,
     doors,
     blinkers,

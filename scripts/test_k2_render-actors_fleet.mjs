@@ -16,6 +16,9 @@ const { createVanMesh, syncVan } = await import("../static/js/render/delivery-va
 const { createRoadsideMesh, syncRoadside } = await import("../static/js/render/roadside.js");
 const rail = await import("../static/js/render/rail.js");
 const { retireActor } = await import("../static/js/render/actor-resources.js");
+const { Coach, fleetPaint } = await import("../static/js/render/coachwork.js");
+const { AMBULANCE, BUS, COLLECTION_TRUCK, DELIVERY_VAN, FIRE_TRUCK, SCHOOL_BUS, SNOW_PLOW, STREETCAR, TOW_TRUCK } =
+  await import("../static/js/sim/vehicle.js");
 
 const pose = { x: 0, y: 0, psi: 0, v: 8, ax: 0, latAccel: 0, delta: 0 };
 const run = (mesh, sync, state, frames = 60, dt = 1 / 60) => {
@@ -291,4 +294,92 @@ test("a school bus's flashing warning lamps wash the road round it, amber then r
   assert.equal(spill.material.color.getHex(), 0xff2414);
   assert.ok(spill.material.opacity < 0.1, "faint by day");
   assert.equal(warningWash("green", 1), null);
+});
+
+test("a coach's skin faces outward, its halves match, its wheel arches are open and what is laid on it stays on top", () => {
+  const arch = { x: 0, y: 0.5, r: 0.6 };
+  const coach = new Coach({
+    arches: [arch],
+    stations: [2, -1.2],
+    rows: [
+      { y: 0.4, front: 4, rear: -2, half: 1, nose: 0.3, tail: 0.1, bow: 0.1 },
+      { y: 1.4, front: 3.8, half: 1.1 },
+      { y: 2.4, front: 3.2, half: 0.95 },
+      { y: 2.5, front: 2.9, half: 0.8 },
+    ],
+  });
+  const { position, normal } = coach.skin().attributes;
+  const [a, b, c, n, ab, ac] = Array.from({ length: 6 }, () => new THREE.Vector3());
+  const middle = new THREE.Vector3(1, 1.4, 0);
+  let inward = 0,
+    against = 0,
+    overWheel = 0,
+    volume = 0;
+  for (let i = 0; i < position.count; i += 3) {
+    a.fromBufferAttribute(position, i);
+    b.fromBufferAttribute(position, i + 1);
+    c.fromBufferAttribute(position, i + 2);
+    const face = ab.subVectors(b, a).cross(ac.subVectors(c, a)).clone();
+    const at = a
+      .clone()
+      .add(b)
+      .add(c)
+      .multiplyScalar(1 / 3);
+    if (face.dot(at.clone().sub(middle)) < -1e-9) inward++;
+    n.fromBufferAttribute(normal, i);
+    if (Math.abs(n.length() - 1) > 1e-4 || n.dot(face) < 0) against++;
+    if (Math.abs(at.z) > 0.9 && Math.hypot(at.x - arch.x, at.y - arch.y) < arch.r * 0.9) overWheel++;
+    volume += a.dot(b.clone().cross(c)) * Math.sign(at.z);
+  }
+  assert.equal(inward, 0, "every face looks out");
+  assert.equal(against, 0, "unit normals on the outer side");
+  assert.equal(overWheel, 0, "nothing across the wheel");
+  assert.ok(Math.abs(volume) < 1e-3, "the halves mirror each other");
+  // a pane on the front, round its corner, and one on the side: a steady height off the skin
+  for (const [face, from, to] of [
+    ["front", -0.95, 0.95],
+    ["side", 1, 3.5],
+  ]) {
+    const pane = coach.patch(face, from, to, 0.7, 2.2, { lift: 0.01, cols: 6 }).attributes.position;
+    for (let i = 0; i < pane.count; i++) {
+      a.fromBufferAttribute(pane, i);
+      const u = face === "front" ? a.z : a.x;
+      const gap = a.distanceTo(coach.point(face, u, a.y));
+      assert.ok(gap > 0.006 && gap < 0.03, `${face}: ${gap.toFixed(4)} m off the skin`);
+    }
+  }
+});
+
+test("commercial vehicles share one paint, stay within their width and keep to a triangle and draw budget", () => {
+  const at = { x: 0, y: 0, psi: 0 };
+  const fleet = [
+    ["bus", () => createBusMesh("b1", "4 Powell"), BUS.width],
+    ["school bus", () => createSchoolBusMesh("s1"), SCHOOL_BUS.width],
+    ["streetcar", () => createStreetcarMesh("t1", "501 Queen"), STREETCAR.width],
+    ["ambulance", () => createEmergencyMesh("ambulance", "a1"), AMBULANCE.width],
+    ["fire truck", () => createEmergencyMesh("fire_truck", "f1"), FIRE_TRUCK.width],
+    ["plow", () => createPlowMesh({ id: "p1", ...at }), SNOW_PLOW.width],
+    ["collection truck", () => createTruckMesh({ id: "c1", ...at }), COLLECTION_TRUCK.width],
+    ["van", () => createVanMesh({ id: "v1", ...at }), DELIVERY_VAN.width],
+    ["tow truck", () => createRoadsideMesh({ id: "r1", kind: "tow_truck", ...at }), TOW_TRUCK.width],
+  ];
+  for (const [name, create, width] of fleet) {
+    const mesh = create(),
+      again = create();
+    const paint = mesh.getObjectByName("bodywork");
+    assert.equal(paint.material === fleetPaint, true, `${name}: the fleet's paint`);
+    assert.equal(paint.geometry === again.getObjectByName("bodywork").geometry, true, `${name}: one shape for all`);
+    const bounds = new THREE.Box3().setFromBufferAttribute(paint.geometry.attributes.position);
+    assert.ok(Math.abs(bounds.max.z + bounds.min.z) < 0.02, `${name}: as wide to the left as to the right`);
+    assert.ok(bounds.max.z * 2 < width + 0.13, `${name}: ${(bounds.max.z * 2).toFixed(2)} m wide`);
+    let triangles = 0,
+      draws = 0;
+    mesh.traverse((node) => {
+      if (!node.isMesh) return;
+      draws++;
+      triangles += (node.geometry.index ?? node.geometry.attributes.position).count / 3;
+    });
+    assert.ok(triangles > 6000 && triangles < 13_000, `${name}: ${triangles} triangles`);
+    assert.ok(draws <= 34, `${name}: ${draws} draws`);
+  }
 });

@@ -827,6 +827,8 @@ def check_bus_view(browser, url, shots=None):
         assert page.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
         assert page.locator("#camera-view").is_visible()
         assert not page.locator("#touch-controls").is_visible()
+        # Return to drive opens under the thumb, where the second tap of a double tap is ignored (380 ms).
+        page.wait_for_timeout(400)
         page.get_by_role("button", name="Return to drive").click()
         assert not page.locator("#slider").is_visible()
         assert page.locator("#touch-controls").is_visible()

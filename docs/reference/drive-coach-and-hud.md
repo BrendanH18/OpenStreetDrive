@@ -27,16 +27,19 @@ See [the scoring formula, thresholds and report behaviour](../drive-experience.m
 
 ## Driving HUD
 
-The default HUD keeps the road in view: a compact trip card, the minimap and a bottom instrument
-cluster. At 1440 × 900 the visible panels cover less than a quarter of the viewport, which the
-browser pages check measures (`HUD_ROAD_SHARE` in `scripts/test_browser_pages.py`).
+The default HUD keeps the road in view: guidance and the drive controls at the top left, the map at
+the top right and the instruments at the bottom. At 1440 × 900 the visible panels cover less than a
+quarter of the viewport, which the browser pages check measures (`HUD_ROAD_SHARE` in
+`scripts/test_browser_pages.py`).
 
 | Area | What it shows |
 |---|---|
-| Trip card (left) | The city picker, **Drive Lab** and **?** sit above the next turn, distance and current street. Choose **Rules**, **Decision** or **LLM**, then use **Autopilot**, **Pause** or **More**. The toolbar holds **Settings**, the current camera, **Sound**, **Photo** and **Insights**. **More** reveals world conditions, 360° view, focus mode, the drive library, AI eyes and telemetry. The card remembers this choice |
-| Instrument cluster | Speed in km/h, mapped speed limit, indicators, driver or replay mode, braking and pedestrian cues, how far over the limit when speeding, and a hairline of route progress |
-| Minimap (right) | The heading-up street map. **Full map** or **Choose destination** opens the north-up destination picker with the map key and road counts |
-| Insights drawer (right, under the minimap) | The summary shows incidents and score, with **Finish** during a drive. **Show** opens six tabs. **Pilot** gives the latest decision, probabilities, latency, tokens, cost and fallbacks. The others cover **Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** |
+| Guidance (top left) | The turn, how far away it is and the street, then the turn after it, the current street and what is left of the trip. The arrow turns blue close to the turn. A challenge puts its lesson under this card |
+| Drive controls (under guidance) | **You** and **Autopilot** share one switch; the driver at the wheel is filled in. Under it, choose the pilot: **Rules**, **Decision** or **LLM**. The toolbar has icons for pause, camera, sound, photo, insights, settings, **Drive Lab**, keyboard shortcuts and **More**; point at one or tab to it for its name and shortcut. **More** reveals world conditions, 360° view, focus mode, the drive library, AI eyes and telemetry. The card remembers this choice |
+| Instruments (bottom) | The speed limit, the speed inside a dial from 0 to 100 km/h, and who is driving. The dial marks the limit in white and the pilot's set speed in blue; the part over the limit turns amber, then red. A warning appears above the driver, the set speed or **Braking** below. Every part keeps its size, so a new figure moves nothing. A hairline shows route progress |
+| Rewind (beside the instruments) | Its red dot means the drive is being recorded. Its timeline opens above the instruments |
+| Map (top right) | The heading-up street map under the city's name, which opens **Explore cities**. Its buttons appear when you point at the card or tab into it, and always on touch screens. **Full map** or **Choose destination** opens the north-up destination picker with the map key and road counts |
+| Insights (under the map) | One line with incidents and score, and **Finish** during a drive. Opened, a drawer with six tabs. **Pilot** says what the pilot is doing and why, then lists its options and its numbers: latency, tokens, cost and fallbacks. The others cover **Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** |
 
 `T` and **More → Telemetry** open the drawer on the Pilot tab. Turning AI eyes on (`V`)
 opens it on the AI eyes tab. The drawer and its tab are remembered for the next visit.
@@ -44,8 +47,8 @@ opens it on the AI eyes tab. The drawer and its tab are remembered for the next 
 The HUD's regions dock by state rather than by measuring each other: one small store
 (`static/js/ui/hud-layout.js`) records which regions are open and writes them on `#hud` as
 `data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip` and
-`data-tools`. The layout rules live in `app.css` and `hud.css`. On desktop, the replay controls
-sit below the instruments. On phones, **Rewind** sits beside them and opens playback controls
+`data-tools`; `hud.js` adds `data-driver` (`you` or `autopilot`). The layout rules live in `app.css` and
+`hud.css`. On phones, **Rewind** sits beside them and opens playback controls
 in place of the pedals. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
 which `lab.css` uses too (`scripts/test_500_hud_tokens.mjs` checks it).
 
@@ -67,11 +70,12 @@ alternatives, including dashed rejected paths and dotted flagged paths. Each vie
 remembers its own choice. Enabling AI eyes shows the alternatives in either view
 and leaves both saved choices alone.
 
-The **Pilot decision** card displays candidate speeds in km/h and up to five probability rows,
+The reason on the **Pilot** tab comes from the decision itself: the check that ruled out most of the
+faster choices (`static/js/ui/decision-why.js`). The tab displays candidate speeds in km/h and up to five probability rows,
 keeping the executed candidate visible when it has a probability. Rules probabilities describe
 a deterministic choice, not model confidence. Jev responses have a green label; Rules fallbacks
 have an amber label and no model probabilities. Locally resolved choices may also have no
-probabilities. Turning autopilot off clears the latest latency and token fields; cost and p50
+probabilities. Turning autopilot off clears the latest latency and token fields; cost and the median
 remain session statistics.
 
 The compact layout applies up to 760 px wide. It also covers screens up to 1100 px
@@ -97,6 +101,32 @@ the distance and the choice is remembered. Some mapped roads continue past the a
 player can pick a destination. The map shows the active route, the car and its destination
 in this darker margin. Open **Full map** to choose a new destination inside the original
 rectangle. The view stays fixed while you pick, even if the car reroutes.
+
+## Interface components
+
+The tokens and shared parts at the top of `static/css/app.css` are one set for every screen. Use a part
+before drawing a new one, and take colours, sizes, radii and timing from the tokens:
+`scripts/test_hud_components.mjs` and `scripts/test_500_hud_tokens.mjs` check both.
+
+| Part | Markup | Use |
+|---|---|---|
+| Button | `.button` | An ordinary action |
+| | `.button.primary` | The one most important action on a screen, in the accent colour |
+| | `.button.quiet` | An action beside a stronger one |
+| | `.icon-button` | An icon alone: give it a name and `data-tip` |
+| Segmented control | `.segmented` around `role="radio"` buttons | One of two to five choices |
+| Switch | `.switch` on a checkbox, or `role="switch"` | On or off, at once |
+| Slider | `.slider` on `input[type="range"]` | A value people judge by its effect |
+| Field | `.field` around a label and its input | Text, numbers and lists |
+| Card | `.card` | A group that needs an edge; prefer spacing |
+| Sheet | `.sheet` | A surface over the drive |
+| Tab strip | `.tab-strip` around `role="tab"` buttons | Views of one thing |
+| List row | `.list-row` | A full-width row that opens or does something |
+| Key cap | `<kbd>` | A shortcut |
+| Tooltip | `data-tip` on the control | Draws `.tooltip` with the control's name and `aria-keyshortcuts`; put text in `data-tip` to say something else |
+
+`data-drive-icon` draws an icon from `static/js/ui/drive-icons.js`; two names are the two states of one
+button. Use sentence case, keep colour for meaning, and move only opacity and transform, for `--quick`.
 
 ## Controls and driving feel
 
@@ -189,13 +219,13 @@ demands continuously from 0 to 1. Vehicles, cyclists, pedestrians and the camera
 physics steps for smoother motion. Physics, sensing and scoring still use fixed-step state.
 
 Hood view adds windshield trim, rain beads and two sweeping wipers, with optional acceleration
-and cornering motion. Procedural audio (`static/js/ui/drive-audio.js`) synthesizes motor, road,
-rain and tire sounds, snow crunch, indicator clicks, a horn, a reversing beeper, a speeding chime,
-impacts, emergency sirens and streetcar gongs with no downloaded audio files. It starts only after
-enabling **Sound**. The **Volume** slider adjusts the master gain up to 0.4 on a squared curve,
-**Alert volume** sets the alerts apart, a limiter stops overlapping sounds clipping, and audio fades
-to silence whenever the world is paused or the browser tab moves into the background
-(`world.paused || document.hidden`); the audio device is suspended while sound is off or hidden
+and cornering motion. Procedural audio (`static/js/ui/drive-audio.js`) synthesizes the car, the
+vehicles passing it, the weather, birds, bells and sirens, and the player's own tones with no
+downloaded audio files. It starts only after enabling **Sound**. The **Volume** slider sets the
+master level on a squared curve, and the car, the street, the weather and the alerts each have a
+level of their own in **Settings → Controls**. A limiter stops overlapping sounds clipping. The world
+falls silent whenever it is paused or the browser tab moves into the background, and the audio device
+is suspended while there is nothing to hear
 ([Sound and spoken status](../drive-experience.md#sound-and-spoken-status)).
 Manual indicators cancel after a completed turn or 12 seconds, and a speed warning highlights
 speeding.
