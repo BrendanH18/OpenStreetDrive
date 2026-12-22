@@ -9,6 +9,9 @@ It now covers every pass that frame draws. In the 18 cases below the first frame
 programs, for the traffic batches it builds itself, or none where `WEBGL_multi_draw` is missing. The
 second frame links none.
 
+Since 21 December the programs of what a drive opens without showing are left out of this count: they compile
+[after the first picture](../../../render-performance.md#from-the-click-to-the-first-picture-2026-12-21).
+
 The drawn frames are unchanged. Software rendering on Boat shows no measurable change in when the
 first frame is complete, so the effect on startup time still has to be measured on a graphics card.
 

@@ -134,7 +134,7 @@ K2_HUD_LIVE = """() => {
     { name: 'The full map names the street under its marker', ok: said.startsWith('Destination near ') || said === 'Destination off the street grid', detail: said },
     { name: 'Settings names the running world', ok: subtitle, detail: $('#settings-subtitle').textContent },
     { name: 'The tab title says when the drive is paused', ok: paused && resumed, detail: document.title },
-    { name: 'The loading meter ends on its last step', ok: $('#loading-step').textContent === 'Step 6 of 6', detail: $('#loading-step').textContent },
+    { name: 'The loading page ends on its last step', ok: $('#loading-step').textContent === 'Step 6 of 6', detail: $('#loading-step').textContent },
     { name: 'Notices reach the insights log', ok: logged },
     { name: 'Each Settings tab keeps its scroll position', ok: scrolled, detail: String(scrolledTo) },
     { name: 'Settings lists one switch per feature flag, without dead duplicates', ok: new Set(flags).size === flags.length && flags.length > 30 && !flags.includes('passcyclists') && !flags.includes('scrambles') },

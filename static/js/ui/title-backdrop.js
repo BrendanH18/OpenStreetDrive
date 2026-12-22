@@ -1,6 +1,6 @@
 // Behind the title while the street is being built: the neighbourhood's own streets, seen from above and
 // behind in the dark, lighting up as the street gets there. Two pictures drawn once from the map the page
-// has already fetched; only the lit one's opacity changes after that (css/lab.css, --done).
+// has already fetched; only the lit one's opacity changes after that (css/lab.css, --lit).
 import { h } from "../common.js";
 import { roadRank } from "../map/mapdata.js";
 
@@ -19,6 +19,18 @@ export function backdropPoint(x, y, [x0, y0, x1, y1], w, tall) {
   const wide = w > tall;
   const lens = (wide ? 0.82 : 1.05) * Math.max(w * 0.8, tall);
   return [(wide ? 0.66 : 0.5) * w + (lens * u) / off, (wide ? 0.52 : 0.34) * tall + (lens * down) / off, off];
+}
+
+// How far the street has got (0 to 1), for the line across the top of `page` and the streets behind it. Each change
+// costs the page a frame, and one that fills the window for the streets, so the line moves in hundredths and the
+// streets brighten in steps of four of them, too small to see. Returns whether it has moved.
+export function showDone(page, done) {
+  const percent = Math.floor(done * 100 + 1e-6);
+  const line = String(percent / 100);
+  if (page.style.getPropertyValue("--done") === line) return false;
+  page.style.setProperty("--done", line);
+  page.style.setProperty("--lit", String((percent - (percent % 4)) / 100));
+  return true;
 }
 
 export function drawStreets(root, pack) {

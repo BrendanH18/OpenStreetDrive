@@ -58,7 +58,7 @@ import { FOLLOW_SPANS_M, Minimap } from "./render/minimap.js";
 import { Overlays } from "./render/overlays.js";
 import { Hud } from "./ui/hud.js";
 import { STREET_DONE, leaveLoading, placeLines } from "./ui/loading.js";
-import { drawStreets } from "./ui/title-backdrop.js";
+import { drawStreets, showDone } from "./ui/title-backdrop.js";
 import { CHALLENGE_CUES } from "./ui/challenge-cues.js";
 import {
   COMPACT_HUD,
@@ -220,7 +220,7 @@ export async function boot() {
     const next = Math.min(1, ...Object.values(STREET_DONE).filter((done) => done > reached));
     const done = reached + part * (next - reached);
     menu?.setProgress(done);
-    loadingPage.style.setProperty("--done", done.toFixed(3));
+    showDone(loadingPage, done);
   };
   const pack = await packRequest;
   menu?.setMap(pack);

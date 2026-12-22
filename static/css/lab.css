@@ -2,7 +2,7 @@
 
 /* Drive Lab (ui/lab.js): one full-window dialog over the street. The title lets the street through; the
    library and a drive up close are plain surfaces. The screens share a gutter, and scroll inside. */
-.lab-dialog { --gutter: clamp(16px, 4.4vw, 64px); --done: 0; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: none; overflow: hidden; }
+.lab-dialog { --gutter: clamp(16px, 4.4vw, 64px); --done: 0; --lit: 0; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: none; overflow: hidden; }
 .lab-dialog::backdrop { background: none; }
 .lab-stage, .lab-backdrop { position: absolute; inset: 0; }
 .lab-view { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
@@ -33,7 +33,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 /* While the street is being built: its own streets in the dark, lighting up, and a line across the top. */
 .lab-backdrop { background: var(--bg); transition: opacity 0.2s ease-out; }
 .lab-backdrop canvas { position: absolute; inset: 0; width: 100%; height: 100%; animation: lab-fade 0.2s ease-out; }
-.lab-backdrop .streets-lit { opacity: calc(0.08 + 0.92 * var(--done, 0)); transition: opacity 0.2s ease-out; }
+.lab-backdrop .streets-lit { opacity: calc(0.08 + 0.92 * var(--lit, 0)); }
 .lab-dialog[data-street="ready"] .lab-backdrop { opacity: 0; }
 .lab-progress { position: absolute; inset: 0 0 auto; z-index: 1; height: 3px; overflow: hidden; }
 .lab-progress::after { content: ""; position: absolute; inset: 0; background: var(--lab); transform: scaleX(var(--done, 0)); transform-origin: left; transition: transform 0.2s ease-out; }

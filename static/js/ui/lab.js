@@ -8,7 +8,7 @@ import { describe } from "./hud.js";
 import { driveIcon } from "./drive-icons.js";
 import { cityUrl, titleScreen } from "./lab-title.js";
 import { driveLibrary } from "./lab-library.js";
-import { drawStreets } from "./title-backdrop.js";
+import { drawStreets, showDone } from "./title-backdrop.js";
 import { $, appUrl, h } from "../common.js";
 import { shown } from "../slices.js";
 import { challengeById } from "../lab/challenges.js";
@@ -555,8 +555,7 @@ export class DriveLab {
   }
   // How far the street has got (0 to 1): the line across the top, and the streets lighting up.
   setProgress(done) {
-    this.progressLine?.setAttribute("aria-valuenow", String(Math.round(done * 100)));
-    this.dialog.style.setProperty("--done", String(done));
+    if (showDone(this.dialog, done)) this.progressLine?.setAttribute("aria-valuenow", String(Math.round(done * 100)));
   }
   // Starts `run` on the street: now, or as soon as it is built. Until then the card says it is waiting,
   // and another choice takes its place.

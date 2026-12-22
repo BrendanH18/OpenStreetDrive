@@ -462,6 +462,7 @@ class PieceSquares extends Within {
       const mesh = new THREE.Mesh(NO_GEOMETRY, this.material);
       mesh.name = "Yards";
       mesh.visible = false;
+      mesh.userData.drawsSoon = true; // (precompile.js: each frame shows the squares close by)
       mesh.castShadow = true; // (until the first update, for the precompile)
       mesh.receiveShadow = true;
       mesh.customDepthMaterial = this.depth;

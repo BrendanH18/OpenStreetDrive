@@ -615,7 +615,7 @@ Snow weather changes shapes as well as colours:
 - **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint.
 - **An object's `userData.onWeather(name)`** runs before the materials change. The trees swap leaves for bare twigs there and the
   roofs grow their snow (`roof-snow.js`: lips along the eaves and rakes, slabs on porch roofs and chimneys). Each season's
-  shapes are made the first time it comes, then kept. `userData.snowOnly` and `userData.noSnow` only show and hide.
+  shapes are made the first time it comes (the roofs' snow in slices once the drive is open), then kept. `userData.snowOnly` and `userData.noSnow` only show and hide.
 - **Yard pieces carry both seasons in one shape.** The `soft` attribute says which vertices are summer's flowers (`SUMMER`),
   a cap of snow (`SNOW`) or a dry stem that shows above it (`STEMS`); 0 to 1 is how far the snow presses a plant down.
 
@@ -773,7 +773,8 @@ where everything else is measured from its middle, so nothing stands on bare law
 they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
-behind it, and the lots have no cars. The front yards are planned in slices while the street loads, and the
+behind it, and the lots have no cars. The yards are planned in a worker while the street loads, in slices on the page
+without one ([the yard worker](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)), and the
 pictures their shapes share (`atlasSteps`, in `paint/yard-atlas.js`) are painted in a worker while the map pack downloads
 ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)). The side and back yards
 follow in 4 ms slices once the first frame is shown, with their ground as one more batch (two more squares'
