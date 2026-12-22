@@ -6,7 +6,8 @@ import * as THREE from "three";
 import { apronSites } from "./street-space.js";
 import { wetReflective } from "./reflection.js";
 import { groundLayer, LAYER } from "./scene.js";
-import { concreteTexture, glowTexture } from "./textures.js";
+import { glowSprite } from "./signal-lamps.js";
+import { concreteTexture } from "./textures.js";
 import { GeoBuilder } from "./geo.js";
 import { snowable } from "./weather.js";
 
@@ -56,16 +57,7 @@ export function syncReverseLamps(mesh, vehicle, enabled = true) {
       w = spec.width;
     u.reverseLamps = [];
     for (const z of [-(w / 2 - 0.45), w / 2 - 0.45]) {
-      const sprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: glowTexture(),
-          color: 0xffffff,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          transparent: true,
-          opacity: 0.95,
-        }),
-      );
+      const sprite = glowSprite({ color: 0xffffff, opacity: 0.95 });
       sprite.position.set(xr - 0.12, u.body ? 0.78 : 0.8, z);
       sprite.scale.setScalar(0.85);
       (u.body || mesh).add(sprite);

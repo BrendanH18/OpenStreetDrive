@@ -306,13 +306,13 @@ def photograph(url, light, args):
     return browse(work)
 
 
-def measure(url, light, args):
+def measure(url, light, sight, args):
     size = [240, 180]
     looks = [args.looks + 100 + i for i in range(args.count)]
 
     def work(page):
         open_street(page, url, light, size, args)
-        return page.evaluate(MEASURE, [SIGHT.get(light, 45), looks, size, args.camera])
+        return page.evaluate(MEASURE, [sight, looks, size, args.camera])
 
     return browse(work)
 
@@ -328,6 +328,11 @@ def main():
     parser.add_argument("--quality", default="high")
     parser.add_argument("--size", type=lambda s: [int(n) for n in s.split("x")], default=[1600, 520])
     parser.add_argument("--measure", action="store_true", help="measure contrast instead of taking photos")
+    parser.add_argument(
+        "--sight",
+        type=lambda s: [float(n) for n in s.split(",")],
+        help="how far ahead --measure stands them (m), instead of as far as the driver is meant to see",
+    )
     parser.add_argument("--camera", default="hood", help="the view --measure looks through")
     parser.add_argument("--count", type=int, default=10, help="how many people --measure stands there")
     parser.add_argument("--root", type=Path, default=ROOT, help="the checkout to photograph")
@@ -341,13 +346,17 @@ def main():
         parser.error(f"unknown {', '.join(unknown)}")
     process, url = serve(args.root)
     failed = False
-    casts = ["measure"] if args.measure else args.cast
-    jobs = [(light, cast) for light in args.light for cast in casts]
+    # (a measurement has distances where a photograph has casts)
+    jobs = [
+        (light, cast)
+        for light in args.light
+        for cast in ((args.sight or [SIGHT.get(light, 45)]) if args.measure else args.cast)
+    ]
 
     def run(job):
         light, cast = job
         if args.measure:
-            return measure(url, light, args)
+            return measure(url, light, cast, args)
         return photograph(url, light, argparse.Namespace(**{**vars(args), "cast": cast}))
 
     try:
@@ -359,7 +368,8 @@ def main():
                 if not result:
                     failed = True
                     continue
-                path = args.out / f"{'-'.join(filter(None, [args.tag, cast, light]))}.jpg"
+                name = f"measure-{cast:g}" if args.measure else cast
+                path = args.out / f"{'-'.join(filter(None, [args.tag, name, light]))}.jpg"
                 path.write_bytes(base64.b64decode(result["image"].split(",")[1]))
                 if not args.measure:
                     print(f"{path} {result['info']}", flush=True)
@@ -369,7 +379,7 @@ def main():
                     rows = [row for row in result["out"] if row["place"] == place]
                     values = sorted(row["contrast"] for row in rows)
                     print(
-                        f"{light}, {SIGHT.get(light, 45)} m, {place} (nearest lamp {result['far']} m): lightness"
+                        f"{light}, {cast:g} m, {place} (nearest lamp {result['far']} m): lightness"
                         f" difference median {statistics.median(values):.1f}, least {values[0]:.1f};"
                         f" pixels {statistics.median(row['pixels'] for row in rows):.0f},"
                         f" clearly different {statistics.median(row['clearly'] for row in rows):.0f};"

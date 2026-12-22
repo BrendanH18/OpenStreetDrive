@@ -119,11 +119,25 @@ export function buildBridges(map) {
   wallMesh.matrixAutoUpdate = false;
   group.add(wallMesh);
   if (!joints.empty) {
-    // ribbed steel: a stripe texture would alias, so its look is a dark, glossy metal
-    const jointMesh = new THREE.Mesh(
-      joints.toGeometry(),
-      snowable(new THREE.MeshStandardMaterial({ color: 0x4b4f52, roughness: 0.35, metalness: 0.8 }), "paint"),
-    );
+    // steel worn by tyres, as dull as the road round it: a mirror this flat would show a strip of blue sky. A rubber
+    // seal runs between its two plates (uv.x across the joint).
+    const steel = new THREE.MeshStandardMaterial({ color: 0x716f6a, roughness: 0.62, metalness: 0.25 });
+    steel.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying float vAcross;")
+        .replace("#include <uv_vertex>", "#include <uv_vertex>\nvAcross = uv.x;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vAcross;")
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+          float across = abs( vAcross - 0.5 ), soft = fwidth( vAcross );
+          diffuseColor.rgb *= 1.0 - 0.8 * ( 1.0 - smoothstep( 0.14 - soft, 0.14 + soft, across ) );
+          diffuseColor.rgb *= 1.0 - 0.45 * smoothstep( 0.46 - soft, 0.46 + soft, across );`,
+        );
+    };
+    steel.customProgramCacheKey = () => "bridge-joint";
+    const jointMesh = new THREE.Mesh(joints.toGeometry(), snowable(steel, "paint"));
     jointMesh.name = "Expansion joints";
     groundLayer(jointMesh, LAYER.marking);
     jointMesh.matrixAutoUpdate = false;

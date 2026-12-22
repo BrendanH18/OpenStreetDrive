@@ -2121,7 +2121,7 @@ export class YardPlanner {
     const { style } = this;
     this.stand(side, (s0 + s1) / 2);
     const rect = (u0, v0, u1, v1) => [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)];
-    const asphalt = shadeHex(0x4b4d50, 0.92 + 0.16 * hash01(key, 5));
+    const asphalt = shadeHex(0x5b5853, 0.92 + 0.16 * hash01(key, 5));
     // planting along the sidewalk, a kerb round the asphalt, then the paint
     const beds = [
       [0, gate - 3.6],

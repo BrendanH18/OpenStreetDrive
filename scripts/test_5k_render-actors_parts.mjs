@@ -40,7 +40,7 @@ const details = [
   ],
   [
     () => createVanMesh(vehicle),
-    "cargo-door-hinges cab-door-grips cab-mirror-housing rear-bumper-reflectors rear-mudflaps slider-door-grip rear-door-release roof-brake-lamp rear-registration-plate",
+    "cargo-door-hinges cab-door-grips cab-mirror-housing rear-bumper-reflectors rear-mudflaps slider-door-grip rear-door-release rear-registration-plate",
   ],
   [
     () => createTruckMesh(vehicle),
@@ -98,6 +98,17 @@ test("each equipment part has vertex colors and nonzero geometry within its acto
     });
     assert.equal([...byPart.keys()].sort().join(" "), names.split(" ").sort().join(" "), actor.name);
   }
+});
+
+test("a delivery van brakes with a lamp up each corner post and one over its doors", () => {
+  const lamps = createVanMesh(vehicle).getObjectByName("tail-lamps");
+  const { position } = lamps.geometry.attributes;
+  const places = new Set();
+  for (let i = 0; i < position.count; i++)
+    places.add(
+      position.getY(i) > 2.3 ? "roof" : position.getZ(i) < -0.8 ? "left" : position.getZ(i) > 0.8 ? "right" : "",
+    );
+  assert.equal([...places].sort().join(" "), "left right roof");
 });
 
 test("details are batched and reused without retiring another actor's shared buffers", () => {

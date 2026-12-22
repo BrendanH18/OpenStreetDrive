@@ -36,7 +36,7 @@ import { STREETCAR } from "../sim/vehicle.js";
 import { DOOR_M } from "../sim/streetcar.js";
 import { GeoBuilder } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
-import { glowTexture } from "./textures.js";
+import { glowSprite } from "./signal-lamps.js";
 import { addHeadlampPool, syncHeadlampPool, trolleyArcing } from "./rail.js";
 
 const GAUGE_M = 1.495; // the TTC's track gauge, between the rails' inner faces
@@ -445,15 +445,7 @@ export function createStreetcarMesh(id = "streetcar", text = "") {
   const add = addCoachwork(body, shapes, shared.glass);
   add(shapes.pantograph, carMaterials.part, "pantograph", true);
   // the pantograph head arcs on the wire now and then after dark (render/rail.js trolleyArcing)
-  const arc = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: glowTexture(),
-      color: 0xbfd8ff,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-    }),
-  );
+  const arc = glowSprite({ color: 0xbfd8ff });
   arc.name = "pantograph-arc";
   arc.position.set(XR + 15.1, WIRE_Y + 0.02, 0);
   arc.visible = false;

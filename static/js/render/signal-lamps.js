@@ -50,16 +50,82 @@ export function signalLensMaterial({ texturedFace = false, colorLens = false, te
   return material;
 }
 
-// Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
-// colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour.
 // Fog mixes its own colour into what it hides, so a glow, which adds light, adds a disc of that colour. The disc
 // shows where a far signal or car is. All white, it would hide which signal is lit and make a tail lamp pass for a
 // headlamp, so it takes the lamp's hue round a pale core, which keeps it bright for eyes that see little red or
-// green. Round a wide glow (head-glare.js) it would be a ghost: a glow whose strength is negative only dims.
+// green. FOG_DISC is the fog's share of a pixel, lampFogHue its tint where the glow is `a` strong.
+const LAMP_FOG_PARS = `
+vec3 lampFogHue( vec3 lamp, float a ) {
+	vec3 hue = lamp / max( 0.001, max( lamp.r, max( lamp.g, lamp.b ) ) );
+	return mix( hue, vec3( 1.0 ), 0.75 * smoothstep( 0.3, 0.7, a ) );
+}`;
+const FOG_DISC = `
+#ifdef USE_FOG
+	vec3 disc = fogColor * fogFactor;
+#else
+	vec3 disc = vec3( 0.0 );
+#endif`;
+
+// A glow drawn as a sprite of its own, its fog tinted the same way.
+export function glowSprite(options = {}) {
+  const material = new THREE.SpriteMaterial({
+    map: glowTexture(),
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+    ...options,
+  });
+  material.onBeforeCompile = tintSpriteFog;
+  return new THREE.Sprite(material);
+}
+function tintSpriteFog(shader) {
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", `#include <common>${LAMP_FOG_PARS}`)
+    .replace(
+      "#include <fog_fragment>",
+      `#include <fog_fragment>${FOG_DISC}
+gl_FragColor.rgb += disc * ( lampFogHue( diffuse, diffuseColor.a ) - 1.0 );`,
+    );
+}
+
+// Light added to pale fog hardly shows, least of all to eyes that see little red or green. Where fog hides much of a
+// lamp, its glow covers part of the fog with the lamp's own deep colour. Red, a dark colour, is a solid disc: darker
+// than the fog by day and lighter after dark. Amber and green keep a bright core and by day wear a rim, as if the
+// lamp's housing showed round them. Low blends in the display's colours, the others in light before the tone curve.
+const LAMP_THROUGH_FOG = `
+gl_FragColor = vec4( gl_FragColor.rgb * gl_FragColor.a, 0.0 );
+#ifdef USE_FOG
+	vec3 hue = vSignalColor / max( 0.001, max( vSignalColor.r, max( vSignalColor.g, vSignalColor.b ) ) );
+	float vivid = smoothstep( 0.7, 0.9, 1.0 - min( hue.r, min( hue.g, hue.b ) ) );
+	float redness = smoothstep( 0.7, 0.9, hue.r - max( hue.g, hue.b ) );
+	float deep = mix( 0.58, 0.7, hue.r );
+	float pale = dot( fogColor, vec3( 0.2126, 0.7152, 0.0722 ) );
+	#ifdef TONE_MAPPING
+		float day = smoothstep( 0.4, 0.7, pale );
+		vec3 solid = mix( vec3( 1.0, 0.22, 0.16 ), vec3( 0.85, 0.04, 0.03 ), day );
+		vec3 rim = pow( hue, vec3( 0.4545 ) ) * deep;
+	#else
+		float day = smoothstep( 0.16, 0.45, pale );
+		vec3 solid = pale * mix( vec3( 10.0, 0.8, 0.5 ), vec3( 1.0, 0.03, 0.02 ), day );
+		vec3 rim = pale * hue * deep * deep;
+	#endif
+	float a = diffuseColor.a;
+	float covers = mix( 0.85 * vivid * day * smoothstep( 0.05, 0.2, a ) * ( 1.0 - smoothstep( 0.35, 0.6, a ) ),
+		smoothstep( 0.05, 0.5, a ), redness );
+	covers *= clamp( vSignalStrength, 0.0, 1.0 ) * smoothstep( 0.25, 0.55, fogFactor );
+	gl_FragColor = vec4( mix( gl_FragColor.rgb, mix( rim, solid, redness ), covers ), covers );
+#endif`;
+
+// Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
+// colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour. Round a wide
+// glow (head-glare.js) the fog's disc would be a ghost: a glow whose strength is negative only dims.
 export function signalGlowMaterial() {
   const material = new THREE.MeshBasicMaterial({
     map: glowTexture(),
-    blending: THREE.AdditiveBlending,
+    // (light added to what is behind it, but for the share it covers, the shader's alpha: LAMP_THROUGH_FOG)
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     depthWrite: false,
     transparent: true,
     opacity: 0.9,
@@ -79,6 +145,7 @@ export function signalGlowMaterial() {
     shader.fragmentShader = `
       varying vec3 vSignalColor;
       varying float vSignalStrength;
+      ${LAMP_FOG_PARS}
       ${shader.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -87,16 +154,10 @@ export function signalGlowMaterial() {
         )
         .replace(
           "#include <fog_fragment>",
-          `#include <fog_fragment>
-        #ifdef USE_FOG
-          vec3 disc = fogColor * fogFactor;
-        #else
-          vec3 disc = vec3( 0.0 );
-        #endif
-        vec3 hue = vSignalColor / max( 0.001, max( vSignalColor.r, max( vSignalColor.g, vSignalColor.b ) ) );
-        hue = mix( hue, vec3( 1.0 ), 0.75 * smoothstep( 0.3, 0.7, diffuseColor.a ) );
+          `#include <fog_fragment>${FOG_DISC}
         gl_FragColor.rgb = ( gl_FragColor.rgb - disc ) * abs( vSignalStrength )
-          + disc * hue * step( 0.0, vSignalStrength );`,
+          + disc * lampFogHue( vSignalColor, diffuseColor.a ) * step( 0.0, vSignalStrength );
+        ${LAMP_THROUGH_FOG}`,
         )}`;
   };
   return material;

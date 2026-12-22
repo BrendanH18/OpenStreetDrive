@@ -24,7 +24,8 @@ import { GONG_M, RAIL_HALF_M, alongStreet, railIndex } from "../sim/rail.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { GeoBuilder, hash01 } from "./geo.js";
 import { LAYER, groundLayer } from "./scene.js";
-import { asphaltSurface, blobTexture, concreteTexture, glowTexture } from "./textures.js";
+import { glowSprite } from "./signal-lamps.js";
+import { asphaltSurface, blobTexture, concreteTexture } from "./textures.js";
 import { snowable } from "./weather.js";
 
 const GAUGE_M = 1.435;
@@ -230,15 +231,7 @@ export function createTrainMesh(id = "train") {
   blob.renderOrder = 1;
   g.add(blob);
   // After dark, the trolley shoe arcs against the wire now and then: a brief blue-white flash.
-  const arc = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: glowTexture(),
-      color: 0xbfd8ff,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      transparent: true,
-    }),
-  );
+  const arc = glowSprite({ color: 0xbfd8ff });
   arc.name = "trolley-arc";
   arc.position.set(tip[0], tip[1] + 0.06, 0);
   arc.scale.setScalar(0.9);

@@ -34,6 +34,7 @@ import { shareActorResources } from "./actor-resources.js";
 import { AMBULANCE, FIRE_TRUCK } from "../sim/vehicle.js";
 import { blobTexture } from "./textures.js";
 import { hash01 } from "./geo.js";
+import { setLampGlare } from "./head-glare.js";
 import { snowable } from "./weather.js";
 
 const FLASH_S = 0.5; // one left-right cycle of the light bars
@@ -710,11 +711,13 @@ export function syncEmergency(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay
   syncHeadMaterial(u.head, lightsOn);
   if (u.headRight) syncHeadMaterial(u.headRight, lightsOn);
   // With the siren on, the headlamps wig-wag: left and right flash in turn, twice a second.
-  if (vehicle.siren && u.headRight) {
-    const left = flashPhase(t, WIGWAG_S, u.phase) < 0.5;
+  const wigwag = !!vehicle.siren && !!u.headRight,
+    left = flashPhase(t, WIGWAG_S, u.phase) < 0.5;
+  if (wigwag) {
     (left ? u.headRight : u.head).emissiveIntensity = 0.2;
     (left ? u.head : u.headRight).emissiveIntensity = 9;
   }
+  setLampGlare(u.glare, wigwag && !left ? 0 : lightsOn, wigwag && left ? 0 : lightsOn);
   syncBrakeMaterial(u, vehicle, dt, lightsOn, replay);
   if (u.turns) syncAmberLenses(u.turns, vehicle, flashPhase(t, 0.8) < 0.45 / 0.8);
   rollWheels(u, vehicle, dt, u.tire);

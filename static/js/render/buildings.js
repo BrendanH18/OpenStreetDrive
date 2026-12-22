@@ -3232,15 +3232,14 @@ export function* buildingSteps(
         "glass",
       ),
     beacon: () => beaconMaterial(),
-    hedge: () =>
-      facadeLit(
-        // (clipped tops hold the snow as the ground does)
-        snowable(
-          new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 }),
-          "leaf",
-          1.65,
-        ),
-      ),
+    hedge: () => {
+      const material = new THREE.MeshStandardMaterial({ map: hedgeTexture(), vertexColors: true, roughness: 0.95 });
+      // (clipped tops hold the snow as the ground does, and tufts of it sit among the leaves of the sides, too fine
+      // to draw from far off)
+      const tufts = "0.55 * snowNoise(vMapUv * 38.0) + 0.45 * snowNoise(vMapUv * 95.0)";
+      material.defines.SNOW_CLING = `mix(0.6 * smoothstep(0.56, 0.78, ${tufts}), 0.14, smoothstep(0.3, 1.0, 38.0 * length(fwidth(vMapUv))))`;
+      return facadeLit(snowable(material, "leaf", 1.8));
+    },
   };
   const mats = {};
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);

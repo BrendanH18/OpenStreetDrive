@@ -271,7 +271,7 @@ function schoolBusShapes() {
     );
     f.add(spot(bus, "rear", side * 0.84, 1.36, 0.115, { lift: 0.006 }), BLACK, 0.3);
     f.add(spot(bus, "rear", side * 0.84, 1.36, 0.09, { lift: 0.01 }), 0x7a4a10, FINISH.gloss);
-    for (const y of [0.84, 1.1]) f.add(spot(bus, "rear", side * 0.84, y, 0.115, { lift: 0.006 }), BLACK, 0.3);
+    for (const y of [0.84, 1.1]) f.add(spot(bus, "rear", side * 0.84, y, 0.13, { lift: 0.006 }), BLACK, 0.3);
     f.add(block(0.05, 0.4, 0.56, -0.74, 0.38, side * 0.9), 0x141517, 0);
     // the grille's lamps
     f.add(hood.patch("front", side * 0.56, side * 0.98, 0.86, 1.2, { lift: 0.008, round: 0.05, cols: 5 }), BLACK, 0.4);
@@ -359,7 +359,7 @@ function schoolBusShapes() {
     bumpers: bumpers.shape(),
     head: merged([-1, 1].map((side) => spot(hood, "front", side * 0.76, 1.07, 0.085, { lift: 0.014 }))),
     brake: merged(
-      [-1, 1].flatMap((side) => [0.84, 1.1].map((y) => spot(bus, "rear", side * 0.84, y, 0.09, { lift: 0.011 }))),
+      [-1, 1].flatMap((side) => [0.84, 1.1].map((y) => spot(bus, "rear", side * 0.84, y, 0.114, { lift: 0.011 }))),
     ),
     lamps: Object.fromEntries(
       Object.entries(lamps).map(([color, sides]) => [

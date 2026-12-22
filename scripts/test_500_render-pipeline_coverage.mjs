@@ -5,7 +5,9 @@ import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
 const THREE = await import("three");
-const { SignalBatch, signalGlowMaterial, signalLensMaterial } = await import("../static/js/render/signal-lamps.js");
+const { SignalBatch, glowSprite, signalGlowMaterial, signalLensMaterial } = await import(
+  "../static/js/render/signal-lamps.js"
+);
 const { chunkLOD } = await import("../static/js/render/lod.js");
 const { buildSurroundings, haze, isWater, tintSurroundings, CHUNK } = await import(
   "../static/js/render/surroundings.js"
@@ -30,9 +32,12 @@ pedestrian.onBeforeCompile(lensShader);
 assert.ok(lensShader.fragmentShader.includes("if (vSignalStrength < 0.0) discard;"), "a hidden face discards");
 assert.ok(lensShader.fragmentShader.includes("totalEmissiveRadiance = vSignalColor * vSignalStrength;"));
 
-// 2. Glows add light without writing depth, and an unlit glow leaves the screen entirely.
+// 2. Glows add light without writing depth, and an unlit glow leaves the screen entirely. The shader's alpha is the
+// share of what is behind that a glow covers.
 const glow = signalGlowMaterial();
-assert.equal(glow.blending === THREE.AdditiveBlending && glow.transparent && !glow.depthWrite, true);
+assert.equal(glow.transparent && !glow.depthWrite, true);
+assert.equal(glow.blending, THREE.CustomBlending);
+assert.equal(glow.blendSrc === THREE.OneFactor && glow.blendDst === THREE.OneMinusSrcAlphaFactor, true);
 const glowShader = {
   uniforms: {},
   vertexShader: THREE.ShaderLib.basic.vertexShader,
@@ -46,8 +51,28 @@ assert.ok(
 // goes with a negative strength.
 assert.match(
   glowShader.fragmentShader,
-  /#include <fog_fragment>[\s\S]*vec3 hue = vSignalColor \/ [\s\S]*hue = mix\( hue, vec3\( 1\.0 \)[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* hue \* step\( 0\.0, vSignalStrength \);/,
+  /#include <fog_fragment>[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* lampFogHue\( vSignalColor, diffuseColor\.a \) \* step\( 0\.0, vSignalStrength \);/,
 );
+// It covers the fog only where the lamp is coloured, lit and well into the fog.
+assert.match(
+  glowShader.fragmentShader,
+  /gl_FragColor = vec4\( gl_FragColor\.rgb \* gl_FragColor\.a, 0\.0 \);\s+#ifdef USE_FOG[\s\S]*covers = [\s\S]*vivid \* day[\s\S]*redness \);\s+covers \*= clamp\( vSignalStrength, 0\.0, 1\.0 \)[\s\S]*fogFactor \);/,
+);
+// The glow sprites the driven car, a car backing out and a streetcar's wire draw alone take the same tint.
+const lampSprite = glowSprite({ color: 0xff1a0a, opacity: 0.5 });
+assert.equal(lampSprite.isSprite && lampSprite.material.opacity, 0.5);
+const spriteShader = {
+  uniforms: {},
+  vertexShader: THREE.ShaderLib.sprite.vertexShader,
+  fragmentShader: THREE.ShaderLib.sprite.fragmentShader,
+};
+lampSprite.material.onBeforeCompile(spriteShader);
+assert.match(
+  spriteShader.fragmentShader,
+  /#include <fog_fragment>[\s\S]*gl_FragColor\.rgb \+= disc \* \( lampFogHue\( diffuse, diffuseColor\.a \) - 1\.0 \);/,
+);
+for (const { fragmentShader } of [glowShader, spriteShader])
+  assert.match(fragmentShader, /vec3 lampFogHue\([\s\S]*mix\( hue, vec3\( 1\.0 \)/);
 
 // 3. An empty batch releases its geometry and material and mounts nothing.
 let released = 0;
@@ -153,6 +178,9 @@ for (const o of once.children.filter((obj) => obj.isInstancedMesh)) {
     crownFaces.set(o.name, o.geometry.getAttribute("position").count / 3);
     assert.ok(Math.abs(o.geometry.boundingBox.max.y - 1) < 1e-5);
     assert.ok(Math.abs(o.geometry.boundingBox.min.y + 1) < 1e-5);
+    // (its trunk, of the crown's own triangles, reaches the ground 4.5 m under the crown's middle)
+    const ys = o.geometry.getAttribute("position").array.filter((_, k) => k % 3 === 1);
+    assert.ok(Math.min(...ys) * 3.4 < -4.5, `${o.name} stand on the ground`);
   }
   assert.ok(o.boundingSphere.radius < CHUNK * 0.8);
   for (let i = 0; i < o.count; i++) {

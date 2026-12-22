@@ -128,9 +128,14 @@ const GROUND_SHADE = `
     yardTone *= 1.0 + yardCoarse * ( snowHash( floor( vec2( vYardUv.x * 3.0, floor( vYardUv.y * 3.0 ) ) ) ) - 0.5 ) * 0.22;
     yardHard = 0.35;
   } else if ( yardKind == 6 ) {
-    // worn asphalt: fine aggregate, patches, and old oil in the stalls
-    yardTone *= 1.0 + yardFine * ( snowNoise( vYardXZ * 38.0 ) - 0.5 ) * 0.34 + ( yardBroad - 0.5 ) * 0.24;
+    // worn asphalt, as on the older streets: aggregate, stretches of its own shade, old oil in the stalls, and
+    // cracks sealed with tar (where a slow noise passes a half)
+    yardTone *= 1.0 + yardFine * ( snowNoise( vYardXZ * 38.0 ) + snowNoise( vYardXZ * 71.0 ) - 1.0 ) * 0.42 + ( yardBroad - 0.5 ) * 0.2;
+    yardTone *= 0.88 + 0.24 * snowNoise( vYardXZ * 0.13 + 21.0 );
     yardTone *= 1.0 - 0.3 * smoothstep( 0.72, 0.95, snowNoise( vYardXZ * 1.4 + 40.0 ) );
+    float tar = abs( snowNoise( vYardXZ * 0.31 + 3.0 ) + 0.06 * snowNoise( vYardXZ * 2.7 ) - 0.53 );
+    tar = 1.0 - smoothstep( 0.005, 0.012 + 0.35 * yardPx, tar );
+    yardTone *= 1.0 - 0.5 * tar * yardCoarse * smoothstep( 0.45, 0.6, snowNoise( vYardXZ * 0.17 + 60.0 ) );
     yardHard = 1.0;
     yardTrack = 0.62;
   } else {

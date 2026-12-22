@@ -844,7 +844,7 @@ export function brakeLamp() {
     color: 0x6a0808,
     emissive: 0x800000,
     emissiveIntensity: 0.3,
-    roughness: 0.14,
+    roughness: 0.7, // (a gloss would throw the headlamps behind it straight back, and wash out the red)
     metalness: 0.1,
   });
   lamp.userData.deep = lamp.emissive.toArray();

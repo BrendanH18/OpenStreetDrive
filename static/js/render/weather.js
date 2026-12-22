@@ -8,7 +8,7 @@ import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitatio
 import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
-import { setPersonBeam } from "./person-material.js";
+import { setPersonWeather } from "./person-material.js";
 
 // Shadows of a broken cloud deck drifting over the ground, with the wind the sky's deck drifts on
 // (scene.js): the sun's light at a point is dimmed where the ray toward the sun crosses a cloud.
@@ -144,7 +144,11 @@ export function snowable(material, surface, retention = 1) {
       .replace(
         "#include <alphamap_fragment>",
         `#include <alphamap_fragment>
-        diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * smoothstep(0.35, 0.85, vUp));`,
+        // (a surface may say how much of it clings to its sides)
+        #ifndef SNOW_CLING
+        #define SNOW_CLING 0.0
+        #endif
+        if (uSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * max(smoothstep(0.35, 0.85, vUp), SNOW_CLING));`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -220,7 +224,7 @@ export class WeatherView {
             : 0;
       }
     });
-    setPersonBeam(this.name);
+    setPersonWeather(this.name);
     this.setParticles(P.particles || null);
   }
 

@@ -325,11 +325,17 @@ including when backing up. In a live drive the lamps stay lit across the display
 frames between physics ticks and fade out on release. Replay shows the recorded state
 immediately at each checkpoint.
 In fog a far signal or a car's tail lamp shows as a disc in its own hue round a pale core (`signalGlowMaterial`
-in `signal-lamps.js`), so red and green can be told apart as far off as the lamps can be seen.
+in `signal-lamps.js`), so red and green can be told apart as far off as the lamps can be seen. Draw a lamp's own glow with
+`glowSprite` from the same file, which fog tints the same way. Pale fog would still drown them for a
+driver who sees little red or green, so a lamp deep in fog covers part of it with its own deep colour: a red signal,
+tail or brake lamp is a solid disc, darker than the fog by day and lighter after dark, and by day an amber or green
+one wears a rim round its bright core. The lenses of a truck's or bus's lamps are matt (`brakeLamp` in
+`coachwork.js`), because a gloss throws the headlamps behind it back and washes out the red.
 
 A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
 seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
-Ambulances and fire trucks, whose headlamps flash in turn, go without.
+On an ambulance or a fire truck each lamp has a glare of its own, which flashes with it. The brake lamps of trucks and
+buses glow as a car's do while lamps are lit. All of it shares the cars' brake glows' one draw.
 
 The garage models have a full cabin behind tinted glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and
@@ -367,7 +373,7 @@ steer and forward motion take precedence. This leaves the recording unchanged.
 A person is built from their look, a seeded id. `personTraits` ([`person-look.js`](../../static/js/render/person-look.js))
 gives the body: height, build, age, skin, hair, a beard, glasses, a headscarf or turban, how long their steps are
 and how they stand and wait. `outfitFor` dresses it for the weather: raincoats, hoods and rubber boots in rain;
-parkas, toques, scarves, gloves and boots in snow. `personGeometry`
+a jacket or a coat in fog; parkas, toques, scarves, gloves and boots in snow. `personGeometry`
 ([`person-shape.js`](../../static/js/render/person-shape.js)) makes both into one skinned mesh over 15 bones, so
 a person is one draw and one shadow draw. When the weather changes, people dress for it on a seek or past 45 m, so
 nobody changes clothes in view.
@@ -392,11 +398,14 @@ and hold their straps; older people take shorter steps. On a tight turn or as a 
 slide slightly. Two small contact shadows fade as the feet lift.
 
 **At night** the driven car's dipped beams light people and riders out to about 60 m (`personBeam` in the material), since a
-real beam is brightest just under its cut-off: legs and coat well, the face only dimly. `setPersonBeam` makes it stronger in
+real beam is brightest just under its cut-off: legs and coat well, the face only dimly. `setPersonWeather` makes it stronger in
 rain, fog and snow. The simulation counts on a driver seeing a person 45 m ahead on dipped beams, 40 m in snow and 28 m in
-fog. `scripts/people_shots.py --measure` stands people at those distances where no lamp reaches and prints how far their
-pixels are from the street behind them, in lightness and in lightness and colour together. Run it, and again with `--root` on
-an older checkout, after changing people, clothes, headlights or fog.
+fog. `scripts/people_shots.py --measure` stands people at those distances (or at `--sight`) where no lamp reaches and prints how
+far their pixels are from the street behind them, in lightness and in lightness and colour together. Run it, and again with
+`--root` on an older checkout, after changing people, clothes, headlights or fog.
+
+**By day in rain and fog** a person shows as a dark figure against a paler street, so damp cloth is darker (`personDamp`),
+more so far down the road than close by, and past 40 m it mirrors less of the pale sky. Hi-vis vests, yellow raincoats and other vivid clothes keep their colour.
 
 Every bicycle shares one copy of each part ([`bicycle-shape.js`](../../static/js/render/bicycle-shape.js)): a tubed frame,
 laced spokes, a fork that turns with the bars, a chainring and a saddle on its post. The rider is a person with fists.
@@ -651,7 +660,8 @@ mapped position and trunk, and nothing here changes them.
 
 Snow weather changes shapes as well as colours:
 
-- **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint.
+- **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint. A material's
+  `SNOW_CLING` says how much clings to its sides, as the tufts among a clipped hedge's leaves do.
 - **An object's `userData.onWeather(name)`** runs before the materials change. The trees swap leaves for bare twigs there and the
   roofs grow their snow (`roof-snow.js`: lips along the eaves and rakes, slabs on porch roofs and chimneys). Each season's
   shapes are made the first time it comes (the roofs' snow in slices once the drive is open), then kept. `userData.snowOnly` and `userData.noSnow` only show and hide.
@@ -749,7 +759,7 @@ a plain mix. Compare [each neighbourhood before and after](../validation/livelie
 map pack. The yards, fences and lots are invented to fit the space left over. A yard is as wide
 as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
 porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
-an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars, on worn asphalt with sealed cracks like the older streets'.
 Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
 grass, as at a driveway (`roads.js` takes the plan's `entrances`).
 
@@ -862,7 +872,7 @@ carriageways' raised curbs. On divided roads, it tries the other lanes before it
 the changes on every map.
 Bridges and overpasses from the bridges layer (`bridges.js`) get concrete parapets
 with steel railings along the outer edges of their sidewalks (left out where a road passes under the
-deck, since the world is flat) and steel expansion joints across both ends of the deck.
+deck, since the world is flat) and expansion joints across both ends of the deck: worn steel plates with a rubber seal between, too dull to mirror the sky.
 
 ### Road surface and markings
 
@@ -935,7 +945,8 @@ the small hours, coming back on from 05:00, and shop windows dim to a night ligh
 07:00 (`lateness` in `atmosphere.js`). Some lower flat roofs have skylights, some lit after dark; some
 mid-rise roofs fly a maple leaf flag (`flags.js`); and while it snows, smoke rises from the chimneys of
 houses with a fire lit (`chimney-smoke.js`). Bulk carriers wait at anchor in English Bay beyond the
-Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). About a fifth of the broadleaf trees have begun to turn for autumn and
+Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). The trees past the map stand on trunks
+made of the crown's own triangles (`rootedCrown`), and out there each lit room has a lamp, a brightness and sometimes a blind of its own. About a fifth of the broadleaf trees have begun to turn for autumn and
 drop leaves beneath them. Leaves glow when the sun is behind them, and rain soaks the trunks dark.
 
 `scripts/render_looks.py` takes `--map`, `--at X,Y,HEADING` (to frame a park, a bridge or a river)

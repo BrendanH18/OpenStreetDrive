@@ -181,8 +181,8 @@ export class BrakeGlows {
 
   add(car) {
     const { brake, glare } = car.userData;
-    if (glare?.[0].material.opacity > 0.02) this.sprites.push(...glare);
-    if (!Array.isArray(brake) || !brake.length) return; // (a truck's brake lamps are a material, with no glows)
+    for (const sprite of glare ?? []) if (sprite.material.opacity > 0.02) this.sprites.push(sprite);
+    if (!Array.isArray(brake) || !brake.length) return; // (a truck's brake lamps are a material: their glows are with its glare)
     // (marked, so a check can tell the cars whose glows the batch draws)
     car.userData.brakesBatched = true;
     for (const sprite of brake) {
