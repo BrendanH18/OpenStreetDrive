@@ -63,21 +63,21 @@ export class InputMonitor {
     this.rows = new Map();
     this.el = h(
       "details",
-      { class: "controls-settings input-monitor wide" },
+      { class: "settings-fold input-monitor" },
       h("summary", {}, "Test controls"),
       h(
         "p",
-        { class: "muted" },
+        { class: "setting-help" },
         "Press a key, move a stick or wheel, or touch the pedals: the bars show what the car receives.",
       ),
       h(
         "div",
         { class: "monitor-grid" },
-        h("span", { class: "label" }, "steering"),
+        h("span", { class: "label" }, "Steering"),
         this.meters.steer.el,
-        h("span", { class: "label" }, "accelerator"),
+        h("span", { class: "label" }, "Accelerator"),
         this.meters.throttle.el,
-        h("span", { class: "label" }, "brake"),
+        h("span", { class: "label" }, "Brake"),
         this.meters.brake.el,
       ),
       this.device,

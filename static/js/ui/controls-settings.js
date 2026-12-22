@@ -1,7 +1,7 @@
-// The "Controls and sound" section of Settings: driving keys, the gamepad (steering response,
-// pedals, buttons, rumble and camera), a steering wheel (rotation, lock and pedals), touch and tilt
-// steering, vibration, the sound buses, the parking sensor and the speeding chime. Every choice is
-// a display or input preference (ui/preferences.js); none changes the simulation.
+// Settings > Controls and Sound: driving keys, the gamepad (steering response, pedals, buttons, rumble and
+// camera), a steering wheel (rotation, lock and pedals), touch and tilt steering, vibration, the sound
+// levels and the cues. Every choice is a display or input preference (ui/preferences.js); none changes the
+// simulation. The parts go into the places index.html keeps for them (ui/drive-assists.js).
 
 import { h } from "../common.js";
 import {
@@ -26,6 +26,7 @@ import {
 } from "./gamepad.js";
 import { drivingKeysSettings } from "./key-bindings.js";
 import { preference } from "./preferences.js";
+import { settingActions, settingButton, settingHeading, settingRow, settingStatus } from "./setting-row.js";
 import { t } from "./strings.js";
 import { requestTilt } from "./tilt.js";
 import { STEER_RANGES, TOUCH_SIZES } from "./touch.js";
@@ -69,13 +70,14 @@ export const padButtonsPreference = preference("gamepad-buttons", {}, undefined,
 export const readPadButtons = () =>
   validateButtonActions({ ...BUTTON_ACTIONS, ...padButtonsPreference.read() }).actions;
 
-let helpCount = 0;
+let sectionCount = 0;
+const title = (name) => name[0].toUpperCase() + name.slice(1);
 
-// Build the section. `getBindings` / `setBindings` and `shortcutKeys` drive the key rows;
-// `onTouchRange(px)`, `onAlertVolume(0..1)`, `onAmbienceVolume(0..1)`, `onPadButtons(table)` and
-// `onTouch(options)` apply those settings at once; `padFamily()` names the pad in use; `wheel` is
-// the steering wheel source and `tilt` the tilt steering source (either may be null); `testSound()`
-// plays the sample and returns whether sound was on.
+// Build the sections: { keyboard, gamepad, wheel, touch, levels, cues }, each a list of nodes. `getBindings` /
+// `setBindings` and `shortcutKeys` drive the key rows; `onTouchRange(px)`, the volumes (0..1),
+// `onPadButtons(table)` and `onTouch(options)` apply those settings at once; `padFamily()` names the pad in
+// use; `wheel` is the steering wheel source and `tilt` the tilt steering source (either may be null);
+// `testSound()` plays the sample and returns whether sound was on.
 export function controlsSettings({
   getBindings,
   setBindings,
@@ -92,25 +94,53 @@ export function controlsSettings({
   tilt = null,
   testSound = null,
 }) {
-  const id = `controls-${++helpCount}`;
-  const select = (suffix, options, value, onchange, label = null) => {
+  const id = `controls-${++sectionCount}`;
+  const select = (suffix, options, value, onchange) => {
     const el = h(
       "select",
-      { id: `${id}-${suffix}`, "aria-describedby": `${id}-${suffix}-help`, "aria-label": label, onchange },
+      { id: `${id}-${suffix}`, onchange },
       options.map(([v, text]) => h("option", { value: String(v) }, text)),
     );
     el.value = String(value);
     return el;
   };
   const checkbox = (suffix, checked, onchange) =>
-    h("input", {
-      type: "checkbox",
+    h("input", { type: "checkbox", id: `${id}-${suffix}`, checked, onchange });
+  // A slider with its readout in percent: { input, output }.
+  const percent = (suffix, value, { min = 0, step = 1, onInput }) => {
+    const output = h("output", { for: `${id}-${suffix}` });
+    const show = () => {
+      output.textContent = `${input.value}%`;
+      input.setAttribute("aria-valuetext", `${input.value} percent`);
+    };
+    const input = h("input", {
+      type: "range",
       id: `${id}-${suffix}`,
-      checked,
-      "aria-describedby": `${id}-${suffix}-help`,
-      onchange,
+      min,
+      max: 100,
+      step,
+      value,
+      oninput: () => {
+        show();
+        onInput(Number(input.value));
+      },
     });
-  // Gamepad: pedals, rumble, the camera stick and the buttons.
+    show();
+    return { input, output };
+  };
+
+  // Gamepad: steering, pedals, rumble, the camera stick and the buttons.
+  const response = select(
+    "response",
+    [
+      ["linear", "Linear"],
+      ["fine", "Fine centre"],
+    ],
+    getSteerResponse(),
+    (ev) => {
+      ev.target.value = setSteerResponse(ev.target.value);
+    },
+  );
   const pedals = select(
     "pedals",
     [
@@ -124,7 +154,7 @@ export function controlsSettings({
   );
   const rumble = select(
     "rumble",
-    Object.keys(RUMBLE_LEVELS).map((name) => [name, name[0].toUpperCase() + name.slice(1)]),
+    Object.keys(RUMBLE_LEVELS).map((name) => [name, title(name)]),
     getRumbleLevel(),
     (ev) => {
       ev.target.value = setRumbleLevel(ev.target.value);
@@ -132,7 +162,7 @@ export function controlsSettings({
   );
   const lookSpeed = select(
     "look",
-    Object.keys(LOOK_SPEEDS).map((name) => [name, name[0].toUpperCase() + name.slice(1)]),
+    Object.keys(LOOK_SPEEDS).map((name) => [name, title(name)]),
     getLookSpeed(),
     (ev) => {
       ev.target.value = setLookSpeed(ev.target.value);
@@ -141,15 +171,20 @@ export function controlsSettings({
   const invert = checkbox("invert", getLookInvert(), (ev) => {
     ev.target.checked = setLookInvert(ev.target.checked);
   });
+  const vibration = checkbox("vibration", vibrationPreference.read(), (ev) =>
+    vibrationPreference.write(ev.target.checked),
+  );
   let padButtons = readPadButtons();
-  const buttonStatus = h("p", { class: "binding-status muted", role: "status", "aria-live": "polite" });
+  const buttonStatus = settingStatus();
   const buttonSelects = new Map();
   const buttonLabels = new Map();
   const showButtons = () => {
     const family = padFamily();
     for (const button of REMAPPABLE_BUTTONS) {
+      const name = buttonName(button, family);
       buttonSelects.get(button).value = padButtons[button] ?? "none";
-      buttonLabels.get(button).textContent = buttonName(button, family);
+      buttonSelects.get(button).setAttribute("aria-label", `Action for ${name}`);
+      buttonLabels.get(button).textContent = name;
     }
   };
   const setPadButtons = (table, message) => {
@@ -188,28 +223,19 @@ export function controlsSettings({
         },
         Object.entries(PAD_ACTION_LABELS).map(([value, text]) => h("option", { value }, text)),
       );
-      choice.setAttribute("aria-label", "Action");
       buttonSelects.set(button, choice);
       buttonLabels.set(button, label);
-      const row = h("label", { class: "binding-row pad-button-row" }, label, choice);
-      return row;
+      return h("label", { class: "binding-row pad-button-row" }, label, choice);
     }),
   );
   showButtons();
-  for (const [button, choice] of buttonSelects)
-    choice.setAttribute("aria-label", `Action for ${buttonName(button, padFamily())}`);
-  const resetButtons = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: () => setPadButtons({ ...BUTTON_ACTIONS }, "Gamepad buttons reset."),
-    },
-    "Reset gamepad buttons",
+  const resetButtons = settingButton("Reset gamepad buttons", () =>
+    setPadButtons({ ...BUTTON_ACTIONS }, "Gamepad buttons reset."),
   );
+
   // Steering wheel: rotation, lock and pedals.
   const steering = wheelSettings();
-  const wheelStatus = h("p", { class: "binding-status muted", role: "status", "aria-live": "polite" });
+  const wheelStatus = settingStatus();
   const rotation = select(
     "rotation",
     WHEEL_ROTATIONS.map((d) => [d, `${d}°`]),
@@ -222,76 +248,56 @@ export function controlsSettings({
     steering.lock,
     (ev) => wheel?.setSteering({ lock: Number(ev.target.value) }),
   );
-  const learn = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: () => {
-        const started = wheel?.learnPedals((step) => {
-          wheelStatus.textContent =
-            step === "throttle"
-              ? "Press the accelerator all the way, then let it up."
-              : step === "brake"
-                ? "Now press the brake all the way, then let it up."
-                : "Pedals set up for this wheel.";
-        });
-        if (!started) wheelStatus.textContent = "Connect a steering wheel and turn it or press a pedal first.";
-      },
-    },
-    "Set up pedals",
-  );
-  const forget = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: () => {
-        wheelStatus.textContent = wheel?.clearPedals()
-          ? "Pedal set-up cleared for this wheel."
-          : "No steering wheel is connected.";
-      },
-    },
-    "Forget pedals",
-  );
+  const learn = settingButton("Set up pedals", () => {
+    const started = wheel?.learnPedals((step) => {
+      wheelStatus.textContent =
+        step === "throttle"
+          ? "Press the accelerator all the way, then let it up."
+          : step === "brake"
+            ? "Now press the brake all the way, then let it up."
+            : "Pedals set up for this wheel.";
+    });
+    if (!started) wheelStatus.textContent = "Connect a steering wheel and turn it or press a pedal first.";
+  });
+  const forget = settingButton("Forget pedals", () => {
+    wheelStatus.textContent = wheel?.clearPedals()
+      ? "Pedal set-up cleared for this wheel."
+      : "No steering wheel is connected.";
+  });
+
   // Touch and tilt.
+  const range = select(
+    "range",
+    Object.keys(STEER_RANGES).map((name) => [name, RANGE_LABELS[name]]),
+    touchRangePreference.read(),
+    (ev) => {
+      touchRangePreference.write(ev.target.value);
+      onTouchRange?.(STEER_RANGES[ev.target.value]);
+    },
+  );
   const touchOptions = () => ({
     analog: analog.checked,
     size: size.value,
-    opacity: Number(opacity.value),
+    opacity: Number(opacity.input.value),
     actions: actions.checked,
   });
   const applyTouch = () => {
     analogPedalsPreference.write(analog.checked);
     touchSizePreference.write(size.value);
-    touchOpacityPreference.write(Number(opacity.value));
+    touchOpacityPreference.write(Number(opacity.input.value));
     touchActionsPreference.write(actions.checked);
-    opacityValue.textContent = `${opacity.value}%`;
-    opacity.setAttribute("aria-valuetext", `${opacity.value} percent`);
     onTouch?.(touchOptions());
   };
   const analog = checkbox("analog", analogPedalsPreference.read(), applyTouch);
   const size = select(
     "size",
-    TOUCH_SIZES.map((name) => [name, name[0].toUpperCase() + name.slice(1)]),
+    TOUCH_SIZES.map((name) => [name, title(name)]),
     touchSizePreference.read(),
     applyTouch,
   );
-  const opacityValue = h("output", { class: "muted", for: `${id}-opacity` });
-  const opacity = h("input", {
-    type: "range",
-    id: `${id}-opacity`,
-    min: 40,
-    max: 100,
-    step: 5,
-    value: touchOpacityPreference.read(),
-    "aria-describedby": `${id}-opacity-help`,
-    oninput: applyTouch,
-  });
-  opacityValue.textContent = `${opacity.value}%`;
-  opacity.setAttribute("aria-valuetext", `${opacity.value} percent`);
+  const opacity = percent("opacity", touchOpacityPreference.read(), { min: 40, step: 5, onInput: applyTouch });
   const actions = checkbox("actions", touchActionsPreference.read(), applyTouch);
-  const tiltStatus = h("p", { class: "binding-status muted", role: "status", "aria-live": "polite" });
+  const tiltStatus = settingStatus();
   const tiltCheck = checkbox("tilt", tiltPreference.read() && !!tilt, async (ev) => {
     if (!ev.target.checked) {
       tiltPreference.write(false);
@@ -312,264 +318,128 @@ export function controlsSettings({
     level.disabled = false;
     tiltStatus.textContent = "Tilt to steer. Hold the device straight and choose Set level here.";
   });
-  const level = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      disabled: !tiltCheck.checked,
-      onclick: () => {
-        tiltStatus.textContent = tilt?.setLevel() ? t("tilt.level") : t("tilt.unavailable");
-      },
-    },
+  const level = settingButton(
     "Set level here",
-  );
-  // Sound.
-  const ambienceValue = h("output", { class: "muted", for: `${id}-ambience` });
-  const ambience = h("input", {
-    type: "range",
-    id: `${id}-ambience`,
-    min: 0,
-    max: 100,
-    step: 1,
-    value: ambienceVolumePreference.read(),
-    "aria-describedby": `${id}-ambience-help`,
-    oninput: (ev) => {
-      const value = Number(ev.target.value);
-      ambienceVolumePreference.write(value);
-      showAmbience(value);
-      onAmbienceVolume?.(value / 100);
+    () => {
+      tiltStatus.textContent = tilt?.setLevel() ? t("tilt.level") : t("tilt.unavailable");
     },
-  });
-  const showAmbience = (value) => {
-    ambienceValue.textContent = `${value}%`;
-    ambience.setAttribute("aria-valuetext", `${value} percent`);
-  };
-  showAmbience(ambienceVolumePreference.read());
-  // One more group's level: { input, row }.
-  const groupVolume = (suffix, name, saved, apply) => {
-    const output = h("output", { class: "muted", for: `${id}-${suffix}` });
-    const show = (value) => {
-      output.textContent = `${value}%`;
-      input.setAttribute("aria-valuetext", `${value} percent`);
-    };
-    const input = h("input", {
-      type: "range",
-      id: `${id}-${suffix}`,
-      min: 0,
-      max: 100,
-      step: 1,
-      value: saved.read(),
-      "aria-describedby": `${id}-${suffix}-help`,
-      oninput: (ev) => {
-        const value = Number(ev.target.value);
+    { disabled: !tiltCheck.checked },
+  );
+
+  // Sound: a level for each group under the master volume, and the cues.
+  const volume = (suffix, saved, apply) =>
+    percent(suffix, saved.read(), {
+      onInput: (value) => {
         saved.write(value);
-        show(value);
         apply?.(value / 100);
       },
     });
-    show(saved.read());
-    const row = h(
-      "label",
-      { class: "wide" },
-      h("span", { class: "label" }, name),
-      h("span", { class: "range-row" }, input, output),
-    );
-    return { input, row };
-  };
-  const street = groupVolume("street", "street volume", streetVolumePreference, onStreetVolume);
-  const weather = groupVolume("weather", "weather and birds volume", weatherVolumePreference, onWeatherVolume);
-  const tones = checkbox("tones", toneCuesPreference.read(), (ev) => toneCuesPreference.write(ev.target.checked));
-  const sensor = checkbox("sensor", parkingSensorPreference.read(), (ev) =>
-    parkingSensorPreference.write(ev.target.checked),
-  );
-  const autostart = checkbox("autostart", soundAutostartPreference.read(), (ev) =>
-    soundAutostartPreference.write(ev.target.checked),
-  );
-  const soundStatus = h("p", { class: "binding-status muted", role: "status", "aria-live": "polite" });
-  const test = h(
-    "button",
-    {
-      type: "button",
-      class: "chip-button",
-      onclick: () => {
-        soundStatus.textContent = testSound?.()
-          ? "Playing a chime and an engine rev."
-          : "Sound is off. Turn it on with Sound or M first.";
-      },
-    },
-    "Play test sound",
-  );
+  const ambience = volume("ambience", ambienceVolumePreference, onAmbienceVolume);
+  const street = volume("street", streetVolumePreference, onStreetVolume);
+  const weather = volume("weather", weatherVolumePreference, onWeatherVolume);
+  const alerts = volume("alerts", alertVolumePreference, onAlertVolume);
+  const saved = (suffix, choice) =>
+    checkbox(suffix, choice.read(), (ev) => {
+      choice.write(ev.target.checked);
+    });
+  const chime = saved("chime", speedingChimePreference);
+  const tones = saved("tones", toneCuesPreference);
+  const sensor = saved("sensor", parkingSensorPreference);
+  const autostart = saved("autostart", soundAutostartPreference);
+  const soundStatus = settingStatus();
+  const test = settingButton("Play test sound", () => {
+    soundStatus.textContent = testSound?.()
+      ? "Playing a chime and an engine rev."
+      : "Sound is off. Turn it on with Sound or M first.";
+  });
   const keys = drivingKeysSettings({ getBindings, setBindings, shortcutKeys });
-  const response = h(
-    "select",
-    {
-      id: `${id}-response`,
-      "aria-describedby": `${id}-response-help`,
-      onchange: (ev) => {
-        ev.target.value = setSteerResponse(ev.target.value);
-      },
-    },
-    h("option", { value: "linear" }, "Linear"),
-    h("option", { value: "fine" }, "Fine centre"),
-  );
-  response.value = getSteerResponse();
-  const vibration = h("input", {
-    type: "checkbox",
-    id: `${id}-vibration`,
-    checked: vibrationPreference.read(),
-    "aria-describedby": `${id}-vibration-help`,
-    onchange: (ev) => vibrationPreference.write(ev.target.checked),
-  });
-  const range = h(
-    "select",
-    {
-      id: `${id}-range`,
-      "aria-describedby": `${id}-range-help`,
-      onchange: (ev) => {
-        touchRangePreference.write(ev.target.value);
-        onTouchRange?.(STEER_RANGES[ev.target.value]);
-      },
-    },
-    Object.keys(STEER_RANGES).map((name) => h("option", { value: name }, RANGE_LABELS[name])),
-  );
-  range.value = touchRangePreference.read();
-  const alertValue = h("output", { class: "muted", for: `${id}-alerts` });
-  const showAlert = (value) => {
-    alertValue.textContent = `${value}%`;
-    alerts.setAttribute("aria-valuetext", `${value} percent`);
-  };
-  const alerts = h("input", {
-    type: "range",
-    id: `${id}-alerts`,
-    min: 0,
-    max: 100,
-    step: 1,
-    value: alertVolumePreference.read(),
-    "aria-describedby": `${id}-alerts-help`,
-    oninput: (ev) => {
-      const value = Number(ev.target.value);
-      alertVolumePreference.write(value);
-      showAlert(value);
-      onAlertVolume?.(value / 100);
-    },
-  });
-  showAlert(alertVolumePreference.read());
-  const chime = h("input", {
-    type: "checkbox",
-    id: `${id}-chime`,
-    checked: speedingChimePreference.read(),
-    "aria-describedby": `${id}-chime-help`,
-    onchange: (ev) => speedingChimePreference.write(ev.target.checked),
-  });
-  const help = (suffix, text) => h("span", { id: `${id}-${suffix}-help`, hidden: true }, text);
-  const el = h(
-    "details",
-    { class: "controls-settings wide" },
-    h("summary", {}, "Controls and sound"),
-    h("h3", { class: "settings-section-heading" }, "Driving keys"),
-    keys.el,
-    h("h3", { class: "settings-section-heading" }, "Gamepad and touch"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      h("label", {}, h("span", { class: "label" }, "gamepad steering"), response),
-      h("label", {}, h("span", { class: "label" }, "touch steering slide"), range),
-      h("label", {}, h("span", { class: "label" }, "gamepad pedals"), pedals),
-      h("label", {}, h("span", { class: "label" }, "rumble"), rumble),
-      h("label", {}, h("span", { class: "label" }, "camera stick speed"), lookSpeed),
-      h("label", { class: "check" }, invert, " Invert camera up and down"),
-      h("label", { class: "check" }, vibration, " Vibration on collisions"),
-    ),
-    h("h3", { class: "settings-section-heading" }, "Gamepad buttons"),
-    buttonRows,
-    h("div", { class: "binding-footer" }, resetButtons),
-    buttonStatus,
-    h("h3", { class: "settings-section-heading" }, "Steering wheel"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      h("label", {}, h("span", { class: "label" }, "wheel rotation"), rotation),
-      h("label", {}, h("span", { class: "label" }, "steering lock"), lock),
-    ),
-    h("div", { class: "binding-footer" }, learn, forget),
-    wheelStatus,
-    h("h3", { class: "settings-section-heading" }, "Touch and tilt"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      h("label", {}, h("span", { class: "label" }, "touch control size"), size),
-      h(
-        "label",
-        {},
-        h("span", { class: "label" }, "touch control opacity"),
-        h("span", { class: "range-row" }, opacity, opacityValue),
-      ),
-      h("label", { class: "check" }, analog, " Analog pedals"),
-      h("label", { class: "check" }, actions, " Show action buttons"),
-      h("label", { class: "check" }, tiltCheck, " Tilt to steer"),
-      h("div", { class: "binding-footer" }, level),
-    ),
-    tiltStatus,
-    h("h3", { class: "settings-section-heading" }, "Sound"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      h(
-        "label",
-        { class: "wide" },
-        h("span", { class: "label" }, "alert volume"),
-        h("span", { class: "range-row" }, alerts, alertValue),
-      ),
-      h(
-        "label",
-        { class: "wide" },
-        h("span", { class: "label" }, "engine and road volume"),
-        h("span", { class: "range-row" }, ambience, ambienceValue),
-      ),
-      street.row,
-      weather.row,
-      h("label", { class: "check" }, chime, " Speeding chime"),
-      h("label", { class: "check" }, tones, " Notice and limit tones"),
-      h("label", { class: "check" }, sensor, " Parking sensor"),
-      h("label", { class: "check" }, autostart, " Start sound with the first key or tap"),
-      h("div", { class: "binding-footer" }, test),
-    ),
-    soundStatus,
-    help("response", "Fine centre makes small stick movements steer gently; full travel is still full lock."),
-    help("range", "How far a finger slides on the touch steering pad for full lock."),
-    help("vibration", "Shakes the gamepad, or the phone with touch controls, on a collision or kerb strike."),
-    help("alerts", "Horn, indicators, sirens, the reversing beeper and chimes, relative to the sound volume."),
-    help("chime", "Plays a chime once when you drive more than 10% over the limit by hand."),
-    help("pedals", "Which trigger accelerates. The help and the connection notice follow this."),
-    help("rumble", "How strongly the gamepad shakes on collisions, kerb strikes and slides."),
-    help("look", "How fast the right stick turns the 360° camera."),
-    help("invert", "Pushing the right stick up looks down instead of up."),
-    help("rotation", "Your wheel's full turn from lock to lock, as set in its own software."),
-    help("lock", "How far you turn the wheel for the car's full steering. Less is quicker."),
-    help("size", "Larger pedals and steering pad are easier to hit; compact leaves more of the road visible."),
-    help("opacity", "Lower lets more of the road show through the touch controls."),
-    help("analog", "The higher your finger on a pedal, the harder it presses."),
-    help("actions", "Hides the row of autopilot, indicator, camera and other buttons; the pedals and steering stay."),
-    help("tilt", "Steer by tilting the device like a wheel. The touch pedals still set the speed."),
-    help("ambience", "Your car's engine, tyres, wind and wipers, relative to the sound volume."),
-    help("street", "Passing vehicles, bicycle bells and car doors, relative to the sound volume."),
-    help("weather", "Rain, wind in the trees, birds, crickets and the city's hum, relative to the sound volume."),
-    help("tones", "One soft note when the road asks for something, and two when the speed limit changes."),
-    help("sensor", "Beeps faster as you reverse towards something, with a steady tone when very close."),
-    help(
-      "autostart",
-      "Browsers only start sound after you interact, so this turns it on at your first key press or tap.",
-    ),
-  );
+  const sliderRow = ({ input, output }, name, help) => settingRow(input, name, help, { output });
+
   return {
-    el,
+    sections: {
+      keyboard: [settingHeading("Driving keys"), keys.el],
+      gamepad: [
+        settingRow(
+          response,
+          "Gamepad steering",
+          "Fine centre makes small stick movements steer gently; full travel is still full lock.",
+        ),
+        settingRow(pedals, "Gamepad pedals", "Which trigger accelerates."),
+        settingRow(rumble, "Rumble", "How strongly the gamepad shakes on collisions, kerb strikes and slides."),
+        settingRow(
+          vibration,
+          "Vibration on collisions",
+          "Shakes the gamepad, or the phone with touch controls, on a collision or kerb strike.",
+        ),
+        settingRow(lookSpeed, "Camera stick speed", "How fast the right stick turns the 360° camera."),
+        settingRow(invert, "Invert camera up and down", "Pushing the right stick up looks down instead of up."),
+        settingHeading("Gamepad buttons"),
+        buttonRows,
+        settingActions(resetButtons),
+        buttonStatus,
+      ],
+      wheel: [
+        settingRow(rotation, "Wheel rotation", "Your wheel's full turn from lock to lock, as set in its own software."),
+        settingRow(lock, "Steering lock", "How far you turn the wheel for the car's full steering. Less is quicker."),
+        settingActions(learn, forget),
+        wheelStatus,
+      ],
+      touch: [
+        settingRow(range, "Touch steering slide", "How far a finger slides on the steering pad for full lock."),
+        settingRow(
+          size,
+          "Touch control size",
+          "Larger pedals and steering pad are easier to hit; compact leaves more of the road visible.",
+        ),
+        sliderRow(opacity, "Touch control opacity", "Lower lets more of the road show through the touch controls."),
+        settingRow(analog, "Analog pedals", "The higher your finger on a pedal, the harder it presses."),
+        settingRow(
+          actions,
+          "Show action buttons",
+          "The row of autopilot, indicator, camera and other buttons. The pedals and steering stay without it.",
+        ),
+        settingRow(
+          tiltCheck,
+          "Tilt to steer",
+          "Steer by tilting the device like a wheel. The touch pedals still set the speed.",
+        ),
+        settingActions(level),
+        tiltStatus,
+      ],
+      levels: [
+        sliderRow(ambience, "Engine and road volume", "Your car's engine, tyres, wind and wipers."),
+        sliderRow(street, "Street volume", "Passing vehicles, bicycle bells and car doors."),
+        sliderRow(weather, "Weather and birds volume", "Rain, wind in the trees, birds, crickets and the city's hum."),
+        sliderRow(alerts, "Alert volume", "Horn, indicators, sirens, the reversing beeper and chimes."),
+        settingActions(test),
+        soundStatus,
+      ],
+      cues: [
+        settingRow(
+          tones,
+          "Notice and limit tones",
+          "One soft note when the road asks for something, and two when the speed limit changes.",
+        ),
+        settingRow(chime, "Speeding chime", "Once when you drive more than 10% over the limit by hand."),
+        settingRow(
+          sensor,
+          "Parking sensor",
+          "Beeps faster as you reverse towards something, with a steady tone when very close.",
+        ),
+        settingHeading("When it starts"),
+        settingRow(
+          autostart,
+          "Start sound with the first key or tap",
+          "Browsers only start sound after you interact, so this turns it on at your first key press or tap.",
+        ),
+      ],
+    },
     refreshKeys: keys.refresh,
     vibration: () => vibration.checked,
     speedingChime: () => chime.checked,
     touchRange: () => STEER_RANGES[range.value],
-    alertVolume: () => Number(alerts.value) / 100,
-    ambienceVolume: () => Number(ambience.value) / 100,
+    alertVolume: () => Number(alerts.input.value) / 100,
+    ambienceVolume: () => Number(ambience.input.value) / 100,
     streetVolume: () => Number(street.input.value) / 100,
     weatherVolume: () => Number(weather.input.value) / 100,
     toneCues: () => tones.checked,
@@ -578,10 +448,6 @@ export function controlsSettings({
     touchOptions,
     tiltOn: () => tiltCheck.checked,
     padButtons: () => padButtons,
-    refreshPad: () => {
-      showButtons();
-      for (const [button, choice] of buttonSelects)
-        choice.setAttribute("aria-label", `Action for ${buttonName(button, padFamily())}`);
-    },
+    refreshPad: showButtons,
   };
 }

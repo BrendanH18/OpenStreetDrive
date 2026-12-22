@@ -1,7 +1,7 @@
 /* The driving HUD's third layer (the "third thousand" batch, area 09): the Trip tab and directions,
-   saved places, the minimap's zoom buttons and off-map pointer, the notice log's tools, the settings
-   search and backup, input bars, the cluster's clock and frame rate, the paused card, focus mode and
-   the display choices in Settings > Controls. Colours come from app.css's token layer only. */
+   saved places, the minimap's zoom buttons and off-map pointer, the notice log's tools, input bars, the
+   cluster's clock and frame rate, the paused card, focus mode and what the display choices change.
+   Colours come from app.css's token layer only. */
 
 /* Trip tab: figures in two columns, then the directions. */
 .trip-rows { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 4px 0 8px; font-size: 11.5px; }
@@ -38,46 +38,6 @@
 .map-places-list .place { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-places-list .place[data-pinned="true"] { color: var(--text); border-color: var(--accent-line); }
 .map-places-list small { color: var(--muted); }
-
-.feature-switches .settings-section-heading { margin-bottom: 8px; }
-/* Settings: the search box and its results, the backup row and a found setting's highlight. */
-.settings-search { position: relative; flex: 1; min-width: 120px; max-width: 190px; margin-left: auto; }
-.settings-search .feature-filter { min-height: 34px; margin: 0; padding: 4px 9px; }
-.settings-search-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 10px; }
-.settings-search-results .chip-button { width: 100%; text-align: left; color: var(--text); }
-.settings-search-results small { color: var(--muted); }
-.settings-search-results li.muted { font-size: 11px; padding: 2px 4px; }
-.settings-sheet { container: settings / inline-size; }
-@media (max-width: 760px) {
-  .settings-grid :is(select, input[type="number"]), .world-settings-footer .toggle { min-height: 36px; }
-}
-@container settings (max-width: 460px) {
-  .settings-sheet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; padding: 10px 10px 0; gap: 6px; }
-  .settings-search { grid-column: 1 / -1; grid-row: 2; margin: 0; max-width: none; }
-  .settings-checks { grid-template-columns: minmax(0, 1fr); }
-  .settings-tabs { padding: 4px 6px 0; }
-  .settings-tabs [role="tab"] { min-height: 36px; padding-inline: 6px; }
-}
-@container settings (max-width: 260px) {
-  .settings-sheet-head { padding-inline: 6px; gap: 4px; }
-  .settings-inspect { width: min-content; padding-inline: 4px; }
-  .settings-subtitle { display: none; }
-}
-@media (max-height: 460px) {
-  /* At landscape phone height the fixed header and footer can consume the
-     whole sheet. Scroll them with the settings. */
-  .settings-sheet { overflow-y: auto; overscroll-behavior: contain; }
-  .settings-panel { flex: none; overflow: visible; }
-  .settings-sheet-head { padding-top: 5px; }
-  .settings-tabs { padding-top: 2px; }
-  .world-settings-footer { flex-direction: row; align-items: center; padding-block: 5px; }
-  .settings-search-results { max-height: 45dvh; }
-}
-.setting-found { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
-.settings-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.garage-tools { margin-top: 8px; }
-.vehicle-details { margin-top: 10px; font-size: 12px; }
-.vehicle-details summary { cursor: pointer; color: var(--muted); }
 
 /* Shortcut help: the filter. */
 .keys-filter { margin-bottom: 6px; }
@@ -119,7 +79,7 @@
 .hud[data-focus="true"] .drive-controls { justify-self: start; align-self: flex-start; padding: 3px; }
 .hud[data-focus="true"] .trip-tools > :not(#focus-mode) { display: none; }
 
-/* Larger buttons and a stronger focus ring (Settings > Controls > Display). */
+/* Larger buttons and a stronger focus ring (Settings > Accessibility). */
 body.large-targets .hud :is(button, select, [role="tab"], [role="switch"], input[type="checkbox"], summary) { min-height: 44px; min-width: 44px; }
 body.large-targets .toolbar { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
 body.large-targets .hud .toolbar .tool { height: auto; }
@@ -143,7 +103,7 @@ body.captions-top .sound-captions { top: 64px; bottom: auto; }
   .direction, .input-steer b { transition: none; }
 }
 @media (forced-colors: active) {
-  .direction[aria-current="step"], .setting-found { outline: 2px solid Highlight; }
+  .direction[aria-current="step"] { outline: 2px solid Highlight; }
   .input-steer b, .input-pedal b { background: Highlight; }
   .map-pointer i { color: Highlight; }
 }

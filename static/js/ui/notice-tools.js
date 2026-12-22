@@ -5,7 +5,7 @@
 
 import { formatStamp } from "./notices.js";
 
-// Settings > Controls > notice time. "hold" keeps a notice until it is dismissed or replaced.
+// Settings > Notices > notice time. "hold" keeps a notice until it is dismissed or replaced.
 export const NOTICE_TIMES = Object.freeze(["standard", "longer", "hold"]);
 // (long enough that a setTimeout for it never fires in a drive, short enough for every browser)
 export const HOLD_FOREVER_MS = 2 ** 30;

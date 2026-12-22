@@ -1,5 +1,5 @@
-// Feedback and assists around manual driving, kept out of main.js: the Controls and sound, Test
-// controls and Accessibility settings, the driving keys (with the keyboard help kept in step), the
+// Feedback and assists around manual driving, kept out of main.js: the Controls, Sound
+// and Accessibility settings, the driving keys (with the keyboard help kept in step), the
 // steering wheel and tilt sources, haptic, sound, caption and screen-reader feedback for incidents,
 // the speeding chime, spoken guidance and the spoken status. Display and input only: nothing here
 // writes simulation state (the world is only read: the car, its road and what is near it).
@@ -153,13 +153,10 @@ export class DriveAssists {
       onChange: (name) => this.applyAccessibility(name),
     });
     this.applyAccessibility();
-    // Settings > Controls holds the sections (hud.js would otherwise adopt a stray into Agents).
-    const panel = settingsRoot?.querySelector('[data-settings-panel="controls"]');
-    const footer = settingsRoot?.querySelector(".world-settings-footer");
-    const sections = [this.controls.el, this.monitor.el, this.a11y.el];
-    if (panel) panel.append(...sections);
-    else if (footer) footer.before(...sections);
-    else settingsRoot?.append(...sections);
+    // (index.html keeps a place for each section on its page of Settings)
+    const sections = { ...this.controls.sections, ...this.a11y.sections, monitor: [this.monitor.el] };
+    for (const [name, nodes] of Object.entries(sections))
+      settingsRoot?.querySelector(`[data-settings-slot="${name}"]`)?.replaceWith(...nodes);
     this.extendHelp(keysHelp);
     this.showBindings();
     input.onDevice = () => this.monitor.update();

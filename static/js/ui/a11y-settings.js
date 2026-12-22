@@ -1,10 +1,13 @@
-// The Accessibility section of Settings: text size, contrast, a colour-blind-safe palette, motion,
-// text spacing, sound captions, spoken guidance, mono sound and two driving assists (a sticky
-// accelerator and smooth keyboard steering). Every choice is a display or input preference
-// (ui/preferences.js) applied as a class or custom property on <body>; none changes the simulation.
+// Settings > Accessibility: text size, contrast, a colour-blind-safe palette, motion, text spacing, spoken
+// guidance and mono sound, with sound captions on the Notices page and two driving assists (a sticky
+// accelerator and smooth keyboard steering) on the Driving page. Every choice is a display or input
+// preference (ui/preferences.js) applied as a class or custom property on <body>; none changes the
+// simulation.
 
 import { h } from "../common.js";
+import { choiceGroup } from "./choice-group.js";
 import { preference } from "./preferences.js";
+import { settingHeading, settingRow } from "./setting-row.js";
 
 export const TEXT_SIZES = Object.freeze([100, 115, 130, 150]);
 export const MOTION_CHOICES = Object.freeze(["system", "reduce", "full"]);
@@ -53,7 +56,8 @@ export function applyDisplay(state, body = document.body) {
 
 let count = 0;
 
-// Build the section. `onChange(name, value)` hears every change after it is saved and applied.
+// Build the sections: { accessibility, captions, assists }, each a list of nodes. `onChange(name, value)`
+// hears every change after it is saved and applied.
 export function accessibilitySettings({ onChange = () => {}, systemMotion = null, body = document.body } = {}) {
   const id = `a11y-${++count}`;
   const prefs = a11yPreferences;
@@ -66,125 +70,102 @@ export function accessibilitySettings({ onChange = () => {}, systemMotion = null
     apply();
     onChange(name, value);
   };
-  const help = (suffix, text) => h("span", { id: `${id}-${suffix}-help`, hidden: true }, text);
-  const select = (name, options, suffix, parse = (v) => v) => {
+  const list = (setting, suffix, options, name, help, parse = (v) => v) => {
     const el = h(
       "select",
-      {
-        id: `${id}-${suffix}`,
-        "aria-describedby": `${id}-${suffix}-help`,
-        onchange: (ev) => set(name, parse(ev.target.value)),
-      },
+      { id: `${id}-${suffix}`, onchange: (ev) => set(setting, parse(ev.target.value)) },
       options.map(([value, label]) => h("option", { value: String(value) }, label)),
     );
-    el.value = String(values[name]);
-    return el;
+    el.value = String(values[setting]);
+    const row = settingRow(el, name, help);
+    if (options.length <= 3) choiceGroup(el);
+    return row;
   };
-  const check = (name, suffix, label) => {
-    const el = h("input", {
-      type: "checkbox",
-      id: `${id}-${suffix}`,
-      checked: values[name],
-      "aria-describedby": `${id}-${suffix}-help`,
-      onchange: (ev) => set(name, ev.target.checked),
-    });
-    return h("label", { class: "check" }, el, ` ${label}`);
-  };
-  const el = h(
-    "details",
-    { class: "controls-settings a11y-settings wide" },
-    h("summary", {}, "Accessibility"),
-    h("h3", { class: "settings-section-heading" }, "Display"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      h(
-        "label",
-        {},
-        h("span", { class: "label" }, "text size"),
-        select(
+  const check = (setting, suffix, name, help) =>
+    settingRow(
+      h("input", {
+        type: "checkbox",
+        id: `${id}-${suffix}`,
+        checked: values[setting],
+        onchange: (ev) => set(setting, ev.target.checked),
+      }),
+      name,
+      help,
+    );
+  apply();
+  systemMotion?.addEventListener?.("change", apply);
+  return {
+    sections: {
+      accessibility: [
+        settingHeading("Text and colour"),
+        list(
           "textSize",
-          TEXT_SIZES.map((v) => [v, `${v}%`]),
           "text",
+          TEXT_SIZES.map((v) => [v, `${v}%`]),
+          "Text size",
+          "Enlarges the driving panels, settings, help, captions and photo controls.",
           Number,
         ),
-      ),
-      h(
-        "label",
-        {},
-        h("span", { class: "label" }, "interface motion"),
-        select(
+        check("spacing", "spacing", "Wider text spacing", "More space between letters, words and lines."),
+        check(
+          "contrast",
+          "contrast",
+          "High contrast",
+          "Solid panels, brighter secondary text, stronger borders and thicker focus rings.",
+        ),
+        list(
+          "palette",
+          "palette",
+          [
+            ["standard", "Standard"],
+            ["cvd", "Colour-blind safe"],
+          ],
+          "Status colours",
+          "Colour-blind safe uses blue, orange and yellow for good, bad and caution, with shapes on notices.",
+        ),
+        list(
+          "motion",
           "motion",
           [
             ["system", "Follow the system"],
             ["reduce", "Reduced"],
             ["full", "Full"],
           ],
-          "motion",
+          "Interface motion",
+          "Reduced turns off interface animations and the collision flash, and camera motion unless you set it.",
         ),
-      ),
-      h(
-        "label",
-        {},
-        h("span", { class: "label" }, "status colours"),
-        select(
-          "palette",
-          [
-            ["standard", "Standard"],
-            ["cvd", "Colour-blind safe"],
-          ],
-          "palette",
+        settingHeading("Sound and speech"),
+        check(
+          "guidance",
+          "guidance",
+          "Spoken guidance",
+          "Screen readers announce turns, speed limits, autopilot changes and the indicators.",
         ),
-      ),
-      check("contrast", "contrast", "High contrast"),
-      check("spacing", "spacing", "Wider text spacing"),
-    ),
-    h("h3", { class: "settings-section-heading" }, "Sound and speech"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      check("captions", "captions", "Sound captions"),
-      check("guidance", "guidance", "Spoken guidance"),
-      check("mono", "mono", "Mono sound"),
-    ),
-    h("h3", { class: "settings-section-heading" }, "Driving assists"),
-    h(
-      "div",
-      { class: "controls-grid" },
-      check("sticky", "sticky", "Sticky accelerator"),
-      h(
-        "label",
-        {},
-        h("span", { class: "label" }, "keyboard steering"),
-        select(
+        check("mono", "mono", "Mono sound", "Plays both channels in each ear."),
+      ],
+      captions: [
+        check("captions", "captions", "Sound captions", "Shows a caption for each sound, even with sound off."),
+      ],
+      assists: [
+        check(
+          "sticky",
+          "sticky",
+          "Sticky accelerator",
+          "Tap an accelerator key once to hold it; tap it again or brake to let go.",
+        ),
+        list(
           "steerRamp",
+          "ramp",
           [
             ["off", "Instant"],
             ["short", "Smooth"],
             ["long", "Very smooth"],
           ],
-          "ramp",
+          "Keyboard steering",
+          "Steering keys turn the wheel gradually instead of at once.",
         ),
-      ),
-    ),
-    help("text", "Enlarges the driving panels, settings, help, captions and photo controls."),
-    help(
-      "motion",
-      "Reduced turns off interface animations and the collision flash, and camera motion unless you set it.",
-    ),
-    help("palette", "Uses blue, orange and yellow for good, bad and caution, with shapes on notices."),
-    help("contrast", "Solid panels, brighter secondary text, stronger borders and thicker focus rings."),
-    help("spacing", "More space between letters, words and lines."),
-    help("captions", "Shows a caption for each sound, even with sound off."),
-    help("guidance", "Screen readers announce turns, speed limits, autopilot changes and the indicators."),
-    help("mono", "Plays both channels in each ear."),
-    help("sticky", "Tap an accelerator key once to hold it; tap it again or brake to let go."),
-    help("ramp", "Steering keys turn the wheel gradually instead of at once."),
-  );
-  apply();
-  systemMotion?.addEventListener?.("change", apply);
-  return {
-    el,
+      ],
+    },
     values,
     reducedMotion: () => displayState(values, reducedSystem()).classes["reduce-motion"],
     steerRamp: () => STEER_RAMPS[values.steerRamp] ?? 0,

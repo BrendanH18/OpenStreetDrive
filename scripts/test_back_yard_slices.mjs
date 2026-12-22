@@ -24,7 +24,7 @@ const { IndexedGeoBuilder } = await import("../static/js/render/geo.js");
 const { atOnce } = await import("../static/js/slices.js");
 
 const STEP_MS = 8;
-const RUNS = 6;
+const RUNS = 8;
 
 // Work like a step's own (boxes into typed arrays, then into one geometry), and how long it takes on the Boat
 // machine the limit was set on with nothing else running.
