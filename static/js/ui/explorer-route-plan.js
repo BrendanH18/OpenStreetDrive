@@ -155,7 +155,7 @@ export class ExplorerRoutePlan {
   open(to = null) {
     this.view.hidden = false;
     if (to) this.set("to", to);
-    else this.say();
+    else if (!this.request && !this.plans.length) this.say(); // (a trip left waiting says its own piece)
   }
 
   reset() {

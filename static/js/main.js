@@ -1288,6 +1288,7 @@ export async function boot() {
       else if (layout.get().insights) insights.close();
       else if (minimap.expanded) minimap.setExpanded(false);
       else if (layout.get().tools) $("#compact-menu").click();
+      else if (lab?.reviewing && !graphicsLost) lab.live();
     },
   });
   shortcutSetting.addEventListener("change", () => {

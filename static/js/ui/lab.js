@@ -1035,8 +1035,10 @@ export class DriveLab {
     if (this.onBranch(Number(this.slider.value), driver) !== false) this.endReview();
   }
   live() {
+    const inside = this.controls.contains(document.activeElement);
     this.onLive();
     this.endReview();
+    if (inside) this.rewind.focus({ preventScroll: true });
   }
   endReview() {
     this.modelPlayer = null;

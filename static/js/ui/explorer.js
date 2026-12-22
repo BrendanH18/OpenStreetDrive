@@ -108,19 +108,22 @@ export class Explorer {
     this.dialog.addEventListener("close", () => {
       if (!this.dialog.open) this.finishClose();
     });
+    // (Escape and a gamepad's B step out of the planner first, and the trip waits there)
     this.dialog.addEventListener("cancel", (ev) => {
       ev.preventDefault();
-      this.close();
+      if (this.placeView.hidden) this.leavePlanner();
+      else this.close();
     });
     this.buildView();
     document.body.append(this.dialog);
     $("#explore-world").addEventListener("click", () => this.open());
     if (routePlan) {
       routePlan.show = (trip, { frame = false } = {}) => {
+        if (!this.placeView.hidden) return; // (left while its route was still being found)
         this.atlas.setTrip(trip);
         if (frame) this.atlas.frame(trip.routes.flatMap((route) => route.pts));
       };
-      routePlan.back = () => this.showWords();
+      routePlan.back = () => this.leavePlanner();
     }
   }
 
@@ -243,7 +246,7 @@ export class Explorer {
       "button",
       { type: "button", class: "button", hidden: !this.routePlan, onclick: () => this.showPlanner() },
       driveIcon("pin"),
-      "Plan a route",
+      h("span", {}, "Plan a route"),
     );
     this.placeView = h(
       "div",
@@ -431,8 +434,15 @@ export class Explorer {
 
   // ---- Words
 
-  showWords() {
-    this.routePlan?.reset();
+  // Back from the planner to the neighbourhood, with the trip kept for the next look.
+  leavePlanner() {
+    this.showWords({ keepTrip: true });
+    this.planTrip.focus({ preventScroll: true });
+  }
+
+  showWords({ keepTrip = false } = {}) {
+    if (!keepTrip) this.routePlan?.reset();
+    else this.routePlan.view.hidden = true;
     this.atlas.setTrip(null);
     this.planning(false);
     this.renderPlace();
@@ -464,6 +474,7 @@ export class Explorer {
       .join(" · ");
     this.driveHere.querySelector("span").textContent = here ? "Drive from here" : `Drive in ${this.spoken(entry)}`;
     this.driveHere.disabled = !!this.pendingMap;
+    this.planTrip.querySelector("span").textContent = this.routePlan?.to ? "Back to your trip" : "Plan a route";
     const bench = document.querySelector('meta[name="jev-demo"]') ? "bench.html" : "bench";
     this.benchmark.href = appUrl(bench, { bbox: (entry?.bbox ?? this.map.bbox).join(",") });
   }
@@ -483,9 +494,12 @@ export class Explorer {
 
   pick(place) {
     if (!this.routePlan || this.pendingMap) return;
-    // (a trip being planned here keeps its start)
+    // (a trip being planned here keeps its start; one left waiting makes way for this one)
     if (this.placeView.hidden) this.routePlan.pick(place);
-    else this.showPlanner(place);
+    else {
+      this.routePlan.reset();
+      this.showPlanner(place);
+    }
   }
 
   showPlanner(to = null) {
@@ -495,7 +509,7 @@ export class Explorer {
     if (to) this.routePlan.pick(to);
     else {
       this.routePlan.open();
-      this.routePlan.show(this.routePlan.marks());
+      this.routePlan.show(this.routePlan.marks(), { frame: this.routePlan.plans.length > 0 });
       this.routePlan.toField.input.focus();
     }
   }
@@ -512,6 +526,8 @@ export class Explorer {
   planned() {
     const city = this.city();
     if (!this.routePlan || !city.streets) return null;
+    // (a trip left waiting here)
+    if (this.routePlan.city?.id === city.id && (this.routePlan.from || this.routePlan.to)) return city;
     const here = city.id === this.map.id;
     const start = this.startOf(city);
     this.sourceOf(city);

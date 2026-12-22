@@ -244,7 +244,7 @@ for full control tables and validation notes.
 | `I` / `V` / `T` | Toggle the decision inspector, AI Eyes, or the insights drawer |
 | `M` / `X` / `L` | Toggle sound, open Explorer, or open Drive Lab |
 | `?` or `/` | Toggle keyboard shortcuts |
-| `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings, Insights, the destination map or the compact menu |
+| `Escape` | Leave photo mode, or close keyboard shortcuts, the decision inspector, Settings, Insights, the destination map or the compact menu; with none open, return from a replay to the drive. In Explore's trip planner it steps back to the neighbourhood and keeps the trip |
 | **Explore cities** / **Explore drives** | Pick a city or suggested route |
 | **Finish & review** / **History** | Review the current drive / saved drives |
 | **Inspect JSON** | Open the decision inspector, from the Pilot tab or **Settings → Agents** |

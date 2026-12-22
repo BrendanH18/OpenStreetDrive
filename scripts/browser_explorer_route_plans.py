@@ -75,6 +75,15 @@ def check_explorer_route_plans(page, url, demo=False):
     assert panel.locator(".plan-headline .difficulty").inner_text() in ("Easy", "Medium", "Hard")
     assert panel.locator(".plan-reasons li").count() in (1, 2)
     steps = panel.locator(".plan-directions li").all_text_contents()
+    # Escape steps back to the neighbourhood, where the trip waits as it was; a second one would leave Explore.
+    planned = panel.inner_text()
+    panel.get_by_role("button", name="Drive this route").press("Escape")
+    expect(panel).to_be_hidden()
+    trip = page.locator(".explorer-dialog").get_by_role("button", name="Back to your trip")
+    expect(trip).to_be_focused()
+    trip.click()
+    expect(panel).to_be_visible()
+    assert panel.inner_text() == planned and destination.input_value() == name
     # The route in the street's own blue, the others dotted beside it, and a pin where it ends.
     page.wait_for_function("!__jev.explorer.atlas.due && __jev.explorer.atlas.settled")
     palette = page.locator(".atlas-map").evaluate("""c => {

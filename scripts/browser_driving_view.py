@@ -759,6 +759,7 @@ def check_hud_views(browser, url):
         check_driver_seat(page)
         check_covered_controls(page)
         check_settings_key(page)
+        check_escape_from_replay(page)
     finally:
         page.close()
 
@@ -879,6 +880,18 @@ def check_settings_key(page):
     page.keyboard.press("g")
     page.keyboard.press("Escape")
     assert not page.locator("#settings").is_visible() and page.locator("#view:focus").count() == 1
+
+
+def check_escape_from_replay(page):
+    """Escape closes what lies over a replay first, then returns to the drive."""
+    page.evaluate(OPEN_REPLAY)
+    page.locator(".replay-controls button").first.focus()
+    page.keyboard.press("g")
+    page.keyboard.press("Escape")
+    assert not page.locator("#settings").is_visible() and page.evaluate("window.__jev.lab.reviewing")
+    page.keyboard.press("Escape")
+    assert not page.evaluate("window.__jev.lab.reviewing || window.__jev.world.paused")
+    assert page.get_by_role("button", name="Rewind", exact=True).evaluate("el => el === document.activeElement")
 
 
 def check_drive_replay(browser, url, shots=None):
