@@ -18,7 +18,7 @@ const run = (...args) => {
   const result = spawnSync(process.execPath, ["--experimental-default-type=module", script, ...args], {
     env: { ...gitEnv, GIT_WORK_TREE: temp, GIT_DIR: join(temp, ".git") },
     encoding: "utf8",
-    timeout: 5000,
+    timeout: 30_000, // (each takes under half a second; a busy machine can hold one up for several)
   });
   if (result.error) throw result.error;
   return result;

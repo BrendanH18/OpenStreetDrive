@@ -164,6 +164,26 @@ await test("ci_shard --from-run takes several reports and prints one new timing 
   );
 });
 
+await test("ci_shard --from-run tells a slow runner from a check that got slower", () => {
+  const names = Array.from({ length: 25 }, (_, i) => `test_${String(i).padStart(2, "0")}.mjs`);
+  const report = (cpu) =>
+    JSON.stringify({ checks: names.map((n, i) => ({ file: n, ok: true, seconds: 1, cpu_s: cpu(i) })) });
+  const dir = tempTree({
+    ...Object.fromEntries(names.map((n) => [n, ""])),
+    "test_new.mjs": "",
+    "times.json": JSON.stringify({ seconds: Object.fromEntries(names.map((n, i) => [n, 1 + i])) }),
+    // (a runner that takes half as long again, on which one check also costs five times what it did)
+    "slow.json": report((i) => (1 + i) * 1.5 * (i === 7 ? 5 : 1)),
+  });
+  const args = ["--shards", "2", "--directory", dir, "--times", path.join(dir, "times.json")];
+  const table = cli("ci_shard.mjs", [...args, "--from-run", path.join(dir, "slow.json"), "--timings"]);
+  assert.equal(table.status, 0, table.stderr);
+  assert.deepEqual(
+    JSON.parse(table.stdout).seconds,
+    Object.fromEntries(names.map((n, i) => [n, i === 7 ? 40 : 1 + i])),
+  );
+});
+
 await test("ci_shard --suggest gives the fewest shards that keep the slowest under a budget", () => {
   const files = ["test_a.mjs", "test_b.mjs", "test_c.mjs", "test_d.mjs"];
   const times = { "test_a.mjs": 50, "test_b.mjs": 40, "test_c.mjs": 30, "test_d.mjs": 20 };
@@ -234,7 +254,7 @@ await test("check_support: a repeated test name and an empty check file are erro
     () => test("near() compares numbers within a tolerance and reports the difference", () => {}),
     /two tests are named/,
   );
-  assert.equal(testCount(), 9);
+  assert.equal(testCount(), 10);
   const script = path.join(
     tempTree({
       "empty.mjs": `import { finish } from ${JSON.stringify(path.join(REPO, "scripts/check_support.mjs"))};\nfinish();\n`,
