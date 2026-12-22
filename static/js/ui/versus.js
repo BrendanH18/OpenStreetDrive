@@ -19,6 +19,28 @@ import { downloadCsv } from "./export.js";
 // Every driver keeps the same letter: yours is the accent, theirs stay neutral.
 const LETTERS = { you: "You", rules: "R", jev: "J", "llm:claude-haiku-5-5": "H" };
 
+// Where each driver's mark goes, from 0 to 1: yours where it is, one that would lie on another beside it, and none
+// off either end. `gap` is a mark's width as a share of the scale, which is shorter on a phone. The words next to the
+// scale and the mark's tooltip keep the exact figures.
+const GAP = 0.038;
+const NARROW_GAP = 0.08;
+export function spreadMarks(drivers, gap = GAP) {
+  const you = drivers.find((d) => d.id === "you");
+  const placed = [{ id: you.id, at: you.at }];
+  const rest = drivers.filter((d) => d !== you).sort((a, b) => Math.abs(a.at - you.at) - Math.abs(b.at - you.at));
+  for (const { id, at: exact } of rest) {
+    const side = exact > you.at || you.at < 0.2 ? 1 : -1;
+    let at = exact;
+    for (const taken of placed.map((d) => d.at).sort((a, b) => side * (a - b)))
+      if (Math.abs(taken - at) < gap - 1e-9) at = taken + side * gap;
+    placed.push({ id, at });
+  }
+  placed.sort((a, b) => a.at - b.at);
+  placed.reduceRight((limit, d) => (d.at = Math.min(d.at, limit)) - gap, 1);
+  placed.reduce((limit, d) => (d.at = Math.max(d.at, limit)) + gap, 0);
+  return new Map(placed.map((d) => [d.id, d.at]));
+}
+
 // Where you and the published drivers differed, before any table: a line of words, then one scale for each measure
 // with every driver on it. The scale's words and the table below say the same without the picture.
 export function versusGlance(model) {
@@ -49,8 +71,11 @@ export function versusGlance(model) {
       ? h(
           "ul",
           { class: "versus-measures", "aria-label": "Each measure, further right is better" },
-          measures.map((m) =>
-            h(
+          measures.map((m) => {
+            const marks = spreadMarks(m.drivers);
+            const narrow = spreadMarks(m.drivers, NARROW_GAP);
+            const percent = (at) => `${(at * 100).toFixed(1)}%`;
+            return h(
               "li",
               { class: "versus-measure", "data-widest": m === widest && m.gap ? "true" : null },
               h("span", { class: "versus-name" }, m.name),
@@ -64,7 +89,7 @@ export function versusGlance(model) {
                       class: "versus-dot",
                       "data-driver": d.id,
                       title: `${d.label}: ${d.text}`,
-                      style: { left: `${(d.at * 100).toFixed(1)}%` },
+                      style: { "--at": percent(marks.get(d.id)), "--at-narrow": percent(narrow.get(d.id)) },
                     },
                     d.id === "you" ? "" : LETTERS[d.id],
                   ),
@@ -72,8 +97,8 @@ export function versusGlance(model) {
               ),
               h("span", { class: "sr-only" }, `${m.drivers.map((d) => `${d.label} ${d.text}`).join(", ")}.`),
               h("span", { class: "versus-words" }, m.words),
-            ),
-          ),
+            );
+          }),
         )
       : null,
   );

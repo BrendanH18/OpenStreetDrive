@@ -8,7 +8,11 @@ export class Element {
     this.children = [];
     this.attributes = {};
     this.listeners = {};
-    this.style = {};
+    this.style = {
+      setProperty(name, value) {
+        this[name] = value;
+      },
+    };
     this.className = "";
   }
   get textContent() {

@@ -2191,6 +2191,10 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
               const { readHistory } = await import('/js/sim/drive-score.js');
               window.__jev.driveReport.show(readHistory()[0]);
             }""")
+            page.locator(".report-versus > summary").get_by_text("Their results could not be loaded.").wait_for(
+                timeout=TIMEOUT_MS
+            )
+            open_comparison(page)
             comparison.get_by_text("Published comparisons could not be loaded.", exact=True).wait_for(
                 timeout=TIMEOUT_MS
             )

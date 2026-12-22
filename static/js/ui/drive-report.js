@@ -420,8 +420,9 @@ export class DriveReport {
           : "No guarded results match this challenge version and map.";
       })
       .catch((err) => {
-        if (!request.signal.aborted && err?.name !== "AbortError" && status.isConnected)
-          status.textContent = "Published comparisons could not be loaded.";
+        if (request.signal.aborted || err?.name === "AbortError" || !status.isConnected) return;
+        status.textContent = "Published comparisons could not be loaded.";
+        if (this.versusHint) this.versusHint.textContent = "Their results could not be loaded.";
       })
       .finally(() => {
         if (this.resultsRequest === request) this.resultsRequest = null;

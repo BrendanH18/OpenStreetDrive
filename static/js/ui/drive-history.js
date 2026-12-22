@@ -336,7 +336,7 @@ export function showDriveHistory(report, verdictOf) {
     const filtered = shownHistory();
     const bests = personalBests(history);
 
-    const trend = scoreTrend(filtered, 600, 72);
+    const trend = scoreTrend(filtered, 600, 48);
     const clean = cleanRun(history, challengeById, verdictOf);
     const scores = filtered.filter((r) => r.qualified && Number.isFinite(r.score)).map((r) => r.score);
     const mean = scores.length ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : null;
@@ -352,7 +352,7 @@ export function showDriveHistory(report, verdictOf) {
               svg(
                 "svg",
                 {
-                  viewBox: "0 0 600 72",
+                  viewBox: "0 0 600 48",
                   preserveAspectRatio: "none",
                   role: "img",
                   "aria-label": `Score trend, ${trendWords(trend.scores)}: ${trend.scores.join(", ")}`,

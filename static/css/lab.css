@@ -467,7 +467,7 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 /* Your drives (ui/drive-history.js). */
 .history-trend { display: grid; gap: 14px; padding: 4px 0 18px; }
 .history-sparkline { display: block; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.history-sparkline svg { display: block; width: 100%; height: 72px; overflow: visible; }
+.history-sparkline svg { display: block; width: 100%; height: 48px; overflow: visible; }
 .history-sparkline polyline { fill: none; stroke: var(--text); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .history-figures { display: flex; flex-wrap: wrap; gap: 6px 26px; color: var(--muted); font-size: var(--type-body); }
 .history-figures strong { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -528,8 +528,9 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 }
 @media (forced-colors: active) {
   .report-next-main, .history-entry { border: 1px solid; }
-  .licence-fill { stroke: Highlight; }
-  .licence-track { stroke: GrayText; }
+  .licence-ring .licence-track { stroke: GrayText; stroke-width: 1; }
+  .licence-skill .licence-ring .licence-fill { stroke: CanvasText; }
+  .licence-skills .licence-skill .licence-ring > .drive-icon, .report-news .drive-icon { color: CanvasText; }
   .stars .earned { color: Highlight; }
 }
 
@@ -544,12 +545,14 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 .practice-backup-status { font-size: 11px; }
 .practice-goals { padding: 10px 14px; background: var(--fill-faint); border-radius: var(--radius); }
 .practice-goal summary { color: var(--text); cursor: pointer; padding: 4px 0; font-size: 15px; font-weight: 600; }
-.practice-goal-fields { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(6em, .4fr); }
+.practice-goal-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.practice-goal-fields label { display: grid; gap: 4px; min-width: 0; font-size: var(--type-body); }
+.practice-goal-fields :is(input, select) { box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--control); text-overflow: ellipsis; }
+.practice-goal-fields input { padding: 6px 12px; color: var(--text); font: inherit; background-color: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .practice-goals :is(form, p:not(:empty)) { margin: 8px 0; }
 .practice-goals a:not([hidden]) { display: inline-block; margin: 0 0 6px; text-decoration: none; }
 @media (max-width: 760px) {
-  .practice-goal-fields { grid-template-columns: minmax(0, 1fr); }
-  .practice-goal-fields :is(input, select) { font-size: 16px; }
+  .practice-goal-fields :is(input, select) { min-height: 44px; font-size: 16px; }
   .practice-goals .chip-button, .practice-goal summary { box-sizing: border-box; min-height: 44px; align-content: center; }
 }
 .practice-restore-preview { margin: 12px 0; padding: 14px; border: 1px solid var(--lab-border); border-radius: 10px; overflow-wrap: anywhere; }
@@ -769,7 +772,7 @@ body.ui-scaled :is(.examiner-subtitle, .road-test-start) { zoom: var(--ui-scale,
 .report-dialog .versus-measure { display: grid; grid-template-columns: 130px minmax(0, 1fr) 210px; align-items: center; gap: 0 24px; min-height: 40px; color: var(--text-soft); font-size: 14px; }
 .versus-scale { position: relative; height: 22px; margin-inline: 11px; }
 .versus-scale::before { content: ""; position: absolute; inset: 10px -11px; background: var(--fill-strong); border-radius: 1px; }
-.versus-scale .versus-dot { position: absolute; top: 0; transform: translateX(-50%); }
+.versus-scale .versus-dot { --at: 50%; --at-narrow: 50%; position: absolute; top: 0; left: var(--at); transform: translateX(-50%); }
 .versus-scale .versus-dot[data-driver="you"] { z-index: 1; box-shadow: 0 0 0 2px var(--panel-solid); }
 .versus-words { font-size: var(--type-body); font-variant-numeric: tabular-nums; }
 .versus-measure[data-widest] :is(.versus-name, .versus-words) { color: var(--text); font-weight: 650; }
@@ -796,6 +799,7 @@ body.ui-scaled :is(.examiner-subtitle, .road-test-start) { zoom: var(--ui-scale,
 @media (max-width: 700px) {
   .report-dialog .versus-measure { grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; padding: 8px 0; }
   .versus-scale { grid-row: 2; grid-column: 1 / -1; }
+  .versus-scale .versus-dot { left: var(--at-narrow); }
   .versus-words { text-align: right; }
 }
 @media (forced-colors: active) {

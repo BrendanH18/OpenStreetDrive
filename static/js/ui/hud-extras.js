@@ -1180,7 +1180,9 @@ export class HudExtras {
       }
     }
     // (the paused card, while a drive by hand is held)
-    const veil = !!this.pauseVeil && paused && !reviewing && !autopilot && !this.root.querySelector?.("dialog[open]");
+    // (a dialog, or the card before a road test, says it already)
+    const covered = this.root.querySelector?.("dialog[open], .road-test-start");
+    const veil = !!this.pauseVeil && paused && !reviewing && !autopilot && !covered;
     setHidden(this.el.pauseVeil, !veil);
     if (veil)
       setText(
