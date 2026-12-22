@@ -17,7 +17,7 @@ report, including the event timeline and scoring-model version.
 The trip card on the left holds the city picker, **Drive Lab**, keyboard help and route guidance.
 The driver buttons sit above **Autopilot** and **Pause**. **More** opens the world conditions,
 360° view, focus mode and drive library. On phones and small touch tablets, open **Menu**
-for these controls.
+for these controls; drag its top down to close it.
 The trip card gives distances and turn directions while driving manually as well as under
 an autopilot. The centre cluster shows speed in km/h, the mapped maximum and the driving mode.
 Speeding highlights the speed and limit using the same 5 km/h grace as scoring.
@@ -53,9 +53,8 @@ with Ctrl, Cmd or Alt do not trigger driving actions.
 **Inspect JSON** is in **Settings → Agents** at every width. In the
 [compact layout](reference/drive-coach-and-hud.md#driving-hud), **Map** opens the destination
 picker and **Menu** shows the full guidance and drive controls. The compact card
-keeps the turn and distance visible when the street name won’t fit. **Insights** opens above
-the touch controls. The instruments sit above the pedals and move beside the trip card
-on short landscape screens. **Rewind** replaces the pedals with playback controls. HUD transitions respect
+keeps the turn and distance visible when the street name won’t fit. The instruments sit between the
+touch buttons and move beside the trip card on short landscape screens. **Rewind** replaces the pedals with playback controls. HUD transitions respect
 the system's reduced-motion preference.
 
 ### Gamepad and touch
@@ -105,11 +104,12 @@ strike rumbles the pad (and vibrates a phone that shows the touch controls), har
 Automatic shows the controls on coarse-pointer screens. A link can start with `?touch=1` for on
 or `?touch=0` for off. **Swap touch pedals and steering** reverses their placement. On the left, a steering pad: put a finger down anywhere
 on it and slide sideways, up to full lock at 90 px; it centres when the finger lifts. On the right,
-the brake and accelerator pedals, held while pressed (the brake reverses once stopped). Between them,
-**Auto**, ◀ / ▶ indicators, **View**, **Pause** and **Reset**. Each control follows its own finger,
+the brake and accelerator pedals, held while pressed (the brake reverses once stopped). Over them, the
+◀ / ▶ indicators, **Auto** and **More**, which holds **View**, **Horn**, **Rewind**, **Reset** and
+**Hard brake**. Each control follows its own finger,
 so steering and a pedal work together. While the autopilot drives the steering pad and pedals dim;
-touching them takes over. The drive replay deck sits just above the controls and the HUD above both,
-so the speed, limit, minimap and trip card stay clear of the thumbs; photo mode hides the controls.
+touching them takes over. The speed, limit and trip card stay clear of the thumbs, and photo mode hides the
+controls. On a phone each press and each knock is felt where the browser can vibrate (not Safari on an iPhone).
 With the steering pad focused, hold Left or Right for half travel or add Shift for full travel;
 Home and End hold full left and full right lock. Hold Space or Enter on a focused pedal to use it.
 **Touch steering slide** in **Settings → Controls** sets full lock at 60, 90 or 130 px. Past full lock the slide's

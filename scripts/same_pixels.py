@@ -38,6 +38,7 @@ BLANK = """() => {
   const gl = window.__jev.view.renderer.getContext();
   window.__blank = true;
   const gate = (target) => {
+    if (!target) return; // (an extension --no-multi-draw hides is still listed)
     const names = new Set([...Object.getOwnPropertyNames(Object.getPrototypeOf(target)), ...Object.keys(target)]);
     for (const name of names) {
       if (!/^(draw|multiDraw|clear$|clearBuffer|blitFramebuffer)/.test(name) || typeof target[name] !== 'function') continue;

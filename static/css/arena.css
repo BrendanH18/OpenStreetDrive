@@ -130,10 +130,12 @@
 .table-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 [aria-sort="ascending"] > .table-sort::after { content: " ▲"; }
 [aria-sort="descending"] > .table-sort::after { content: " ▼"; }
-#arena-table-wrap { max-height: 75vh; overflow: auto; }
-#arena-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--bg); }
-#arena-result-table :is(tbody td, thead th, tfoot th):first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
-#arena-result-table thead th:first-child { z-index: 3; }
+@media print, (min-width: 901px) {
+  #arena-table-wrap { max-height: 75vh; overflow: auto; }
+  #arena-table-wrap thead th { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+  #arena-result-table :is(tbody td, thead th, tfoot th):first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); }
+  #arena-result-table thead th:first-child { z-index: 3; }
+}
 .arena tbody tr.current, #arena-result-table tr.current td:first-child { background: linear-gradient(var(--accent-soft), var(--accent-soft)) var(--bg); }
 .arena tbody tr.current td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .arena tfoot :is(th, td) { border-top: 1px solid var(--border-strong); border-bottom: 0; color: var(--text-soft); font-weight: 600; }
@@ -223,7 +225,11 @@
   .history-controls label:has(input:not([type="checkbox"], [type="file"])), #arena-load-form label { flex-direction: column; align-items: stretch; width: 100%; }
   .run-details { padding: 18px; }
   .arena :is(th, td) { padding: 10px; }
-  .arena td:first-child { min-width: 132px; }
+}
+/* (a drive that split the drivers keeps its mark beside the card) */
+@media screen and (max-width: 900px) {
+  .arena-matrix.stacked tr.split { padding-left: 12px; box-shadow: inset 3px 0 var(--rose); }
+  .arena-matrix.stacked tr.split th { padding: 0; border: 0; }
 }
 /* Printing keeps the results and leaves out the controls. */
 @media print {

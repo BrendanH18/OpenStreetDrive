@@ -1750,7 +1750,14 @@ def check_driving_ui(page, report_check=report):
             touchAction('signalLeft').getAttribute('aria-keyshortcuts') === 'Q'
             && touchAction('signalRight').getAttribute('aria-keyshortcuts') === 'E');
           app.advance(0.02);
-          check('The touch pause button reflects the live paused state', touchAction('pause').getAttribute('aria-pressed') === 'true');
+          check('Pause stands on the trip card, and reflects the live paused state',
+            !touchAction('pause') && $('pause-world').getAttribute('aria-pressed') === 'true');
+          const quick = [touchAction('signalLeft'), touchAction('signalRight'), touchAction('autopilot'), app.touch.more];
+          check('The buttons a driver needs show, and More holds the rest',
+            quick.every(button => button.getClientRects().length) && !touchAction('horn').getClientRects().length);
+          app.touch.more.click();
+          check('More opens its buttons and says so', app.touch.more.getAttribute('aria-expanded') === 'true'
+            && ['horn', 'camera', 'reset'].every(name => touchAction(name).getClientRects().length));
           touchAction('signalLeft').click(); app.advance(0.02);
           check('The left indicator reports its current state before manual driving resumes',
             touchAction('signalLeft').getAttribute('aria-pressed') === 'true');
@@ -2068,8 +2075,10 @@ def check_driving_controls(page, report_check=report):
           setting.value = 'show';
           setting.dispatchEvent(new Event('change'));
           const touch = app.touch;
-          const elementBounds = [touch.wheel, ...touch.buttons, ...Object.values(touch.pedalEls)]
-            .map(element => element.getBoundingClientRect());
+          touch.openTray(true);
+          const elementBounds = [touch.wheel, touch.more, ...touch.buttons.filter(button => button.dataset.action !== 'rewind'),
+            ...Object.values(touch.pedalEls)].map(element => element.getBoundingClientRect());
+          touch.openTray(false);
           const inside = elementBounds.every(rect => rect.width > 0 && rect.top >= 0
             && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight);
           const contrast = getComputedStyle(document.body).getPropertyValue('--muted').trim() === '#c9d1df';

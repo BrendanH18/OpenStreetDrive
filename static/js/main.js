@@ -67,6 +67,7 @@ import {
   bindLayout,
   clusterInCar,
   createStore,
+  holdUnderSheets,
   watchReplayDeck,
 } from "./ui/hud-layout.js";
 import { holdCovered } from "./ui/covered.js";
@@ -77,6 +78,7 @@ import { GamepadInput, connectMessage } from "./ui/gamepad.js";
 import { DriveAssists } from "./ui/drive-assists.js";
 import { navigate as navigateFocus } from "./ui/focus-nav.js";
 import { TouchControls, touchWanted } from "./ui/touch.js";
+import { bindSheets } from "./ui/sheet.js";
 import { Panel } from "./ui/panel.js";
 import { Autopilot } from "./brain/brain.js";
 import { agentDefinitions, agentAvailable, pillarOf } from "./brain/registry.js";
@@ -1026,6 +1028,7 @@ export async function boot() {
     // (the button names the camera; its accessible name says what the name is)
     const camera = orbit ? "360°" : view.mode[0].toUpperCase() + view.mode.slice(1);
     $("#camera-view span").textContent = camera;
+    $("#hud").dataset.view = view.mode; // (the notices keep off the driver's mirror: touch.css)
     $("#camera-view").setAttribute("aria-label", `Camera view: ${orbit ? "360°" : view.mode}`);
     if (photo?.active) photo.setCamera(view.mode);
     $("#camera-orbit").setAttribute("aria-pressed", String(orbit));
@@ -1232,6 +1235,7 @@ export async function boot() {
     camera: switchCamera,
     signalLeft: () => signal("left"),
     signalRight: () => signal("right"),
+    rewind: (event) => lab?.toggleReview(event),
     horn: () => {
       if (!assists.horn()) hud.badge("Sound is off · press M or Sound to hear the horn", "", 1600);
     },
@@ -1378,6 +1382,25 @@ export async function boot() {
     announcer: assists.announcer,
     captions: assists.captions,
   });
+  // On a small screen the panels are sheets: a drag on the header puts one away (ui/sheet.js), and a drive by
+  // hand waits while one lies over the pedals.
+  bindSheets(hud.el.root, {
+    compact: compactHud,
+    closeMenu: () => layout.set({ tools: false }),
+    closeInsights: () => insights.close(),
+    closeMap: () => minimap.setExpanded(false),
+    closeSettings: () => hud.toggleSettings(false),
+    closeKeys: () => hud.toggleKeys(false),
+  });
+  let heldBySheet = false;
+  holdUnderSheets(layout, {
+    compact: compactHud,
+    byHand: () => !(world.paused || autopilot.enabled || photo.active || lab?.reviewing || simulationError),
+    hold: (on) => {
+      heldBySheet = on;
+      if (!simulationError && !graphicsLost) world.paused = on;
+    },
+  });
   let touch = null;
   const touchSetting = $("#touch-setting");
   const touchPreference = preference("touch", "auto", undefined, {
@@ -1403,6 +1426,8 @@ export async function boot() {
     if (on && !touch) {
       touch = input.addSource(new TouchControls({ actions: input.actions, range: assists.touchRange() }));
       assists.applyTouch(touch);
+      // (an Insights left open last time would start the drive under a sheet)
+      if (compactHud.matches) layout.set({ insights: false });
       input.refreshShortcutHints(touch.el);
     }
     if (touch) {
@@ -2012,8 +2037,14 @@ export async function boot() {
     timing = driveTiming({
       readout: frameStats,
       context: timingContext,
+      // (a drive that only waits under the sheet goes on as start() closes it)
       paused: () =>
-        world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive),
+        (world.paused && !heldBySheet) ||
+        lab.reviewing ||
+        photo.active ||
+        simulationError ||
+        graphicsLost ||
+        finishing.has(drive),
       start() {
         hud.toggleSettings(false);
         layout.set({ tools: false });
@@ -2058,6 +2089,9 @@ export async function boot() {
     assists,
     get touch() {
       return touch;
+    },
+    get firstDrive() {
+      return firstDrive;
     },
     get drive() {
       return drive;
@@ -2126,8 +2160,8 @@ export async function boot() {
         !!document.querySelector("dialog[open]"),
     }),
     targets: (step, device) => {
-      if (step === "rewind") return [lab.rewind];
       const onTouch = device === "touch" && touch && !touch.el.hidden;
+      if (step === "rewind") return [lab.rewind, onTouch && !lab.replay.hidden ? touch.more : null];
       if (step === "autopilot")
         return [
           onTouch ? touch.buttons.find((b) => b.dataset.action === "autopilot") : $("#autopilot"),
@@ -2135,6 +2169,7 @@ export async function boot() {
         ];
       return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
     },
+    keep: [$("#instrument-group"), $("#instrument-group .cluster-mode"), $("#badge")],
     active: newcomer,
   });
 
@@ -2322,7 +2357,6 @@ export async function boot() {
       conditionsReadout.textContent = conditions;
     }
     const paused = lab.reviewing ? !lab.playing : world.paused;
-    touch?.setPressed("pause", paused);
     touch?.setPressed("signalLeft", world.ego.signal === "left");
     touch?.setPressed("signalRight", world.ego.signal === "right");
     if (pauseButton.getAttribute("aria-pressed") !== String(paused)) {

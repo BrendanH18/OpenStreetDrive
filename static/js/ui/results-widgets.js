@@ -2,6 +2,7 @@
 // head-to-head comparison, your practice beside the models, the driver card, the source inventory
 // with its data checks, and the page footer. Each takes plain data from lab/results-*.js and builds DOM.
 
+import { stackTable } from "./stacked-table.js";
 import { h, copyText } from "../common.js";
 import { downloadBlob, downloadCsv, downloadJson } from "./export.js";
 import {
@@ -483,37 +484,43 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
             `Decisions over ${card.decisions.runs} runs: ${decisions}.`,
           )
         : null,
-      h(
-        "table",
-        { class: "results-mini driver-card-runs" },
-        h("caption", {}, "Every published run"),
+      stackTable(
         h(
-          "thead",
-          {},
+          "table",
+          { class: "results-mini driver-card-runs" },
+          h("caption", {}, "Every published run"),
           h(
-            "tr",
-            {},
-            ...["Suite", "Version", "Where", "Passed", "Date", "Cost", "Source"].map((label) =>
-              h("th", { scope: "col" }, label),
-            ),
-          ),
-        ),
-        ...card.runs.map((run) =>
-          h(
-            "tr",
+            "thead",
             {},
             h(
-              "th",
-              { scope: "row" },
-              run.suite_name,
-              run.track === "open" && run.suite !== "open" ? " (open track)" : "",
+              "tr",
+              {},
+              ...["Suite", "Version", "Where", "Passed", "Date", "Cost", "Source"].map((label) =>
+                h("th", { scope: "col" }, label),
+              ),
             ),
-            h("td", {}, suiteLabel(run.suite_version)),
-            h("td", {}, run.map ? `${mapName(run.map)}${run.weather ? `, ${run.weather}` : ""}` : "authored"),
-            h("td", { class: run.passed === run.total ? "pass" : "fail" }, `${run.passed}/${run.total}`),
-            h("td", {}, timeEl(run.date) ?? "n/a"),
-            h("td", {}, run.cost_usd === null ? "n/a" : smallMoneyText(run.cost_usd)),
-            h("td", {}, source(run.source, "Report")),
+          ),
+          h(
+            "tbody",
+            {},
+            ...card.runs.map((run) =>
+              h(
+                "tr",
+                {},
+                h(
+                  "th",
+                  { scope: "row" },
+                  run.suite_name,
+                  run.track === "open" && run.suite !== "open" ? " (open track)" : "",
+                ),
+                h("td", {}, suiteLabel(run.suite_version)),
+                h("td", {}, run.map ? `${mapName(run.map)}${run.weather ? `, ${run.weather}` : ""}` : "authored"),
+                h("td", { class: run.passed === run.total ? "pass" : "fail" }, `${run.passed}/${run.total}`),
+                h("td", {}, timeEl(run.date) ?? "n/a"),
+                h("td", {}, run.cost_usd === null ? "n/a" : smallMoneyText(run.cost_usd)),
+                h("td", {}, source(run.source, "Report")),
+              ),
+            ),
           ),
         ),
       ),

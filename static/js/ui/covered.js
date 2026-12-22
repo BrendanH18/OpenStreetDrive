@@ -52,6 +52,8 @@ export function holdCovered(root, store, { Observer = globalThis.ResizeObserver 
     const observer = new Observer(later);
     for (const box of [root, ...panels]) observer.observe(box);
   }
+  // (a sheet slides in: what it covers is known once it rests)
+  root.addEventListener("animationend", later);
   // (a control may have come up under the panel since: look again as the focus moves about in it)
   root.addEventListener("focusin", (event) => {
     if (panels.some((panel) => panel.contains(event.target))) later();

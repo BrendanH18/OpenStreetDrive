@@ -153,7 +153,10 @@ export function revealSetting(entry, selectTab) {
 export function filterHelp(root, query) {
   const typed = words(query);
   let shown = 0;
+  // (the touch controls' own rows are only on the page while it is driven by touch)
+  const byTouch = !!root.ownerDocument?.body?.classList.contains("touch-driving");
   for (const list of root.querySelectorAll("dl")) {
+    if (!byTouch && list.closest?.(".by-touch")) continue;
     let inList = 0;
     for (const term of list.querySelectorAll("dt")) {
       const detail = term.nextElementSibling;

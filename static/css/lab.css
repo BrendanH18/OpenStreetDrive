@@ -192,6 +192,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .detail-art .drive-picture { border-radius: var(--radius-lg); }
 .detail-steps { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; }
 .detail-step { width: 40px; height: 40px; color: var(--text); background: var(--panel-solid); }
+@media (pointer: coarse) { .detail-step { width: calc(44px / var(--ui-scale, 1)); height: calc(44px / var(--ui-scale, 1)); min-height: 0; } }
 .detail-step:hover { background: var(--panel-solid); color: var(--lab); }
 .detail-step:disabled { opacity: .4; cursor: default; }
 .detail-words { grid-row: 1 / 3; grid-column: 2; }
@@ -307,7 +308,6 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
   .lab-dialog .title-cities a { min-height: 48px; }
   .title-foot .lab-footer > span:first-child { display: none; }
   .title-foot .lab-footer-links { gap: 0 16px; }
-  .title-foot .lab-footer a { display: inline-flex; align-items: center; min-height: 28px; }
   .lab-close { top: 10px; }
 }
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) {
@@ -321,15 +321,34 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
   .title-view { padding-block: 14px 8px; }
   .title-name { margin-bottom: 12px; font-size: 36px; }
+  /* (the ways in stand in a row, so the cities under them are in view) */
+  .title-main { width: min(600px, 76%); margin-block: 0 auto; }
+  .title-ways, .title-ways[data-first="true"] { grid-template-columns: repeat(3, auto); justify-content: start; }
+  .title-way { grid-template-columns: 22px auto; gap: 10px; padding-inline: 14px; }
+  .title-way strong, .title-ways[data-first="true"] .title-way:first-child strong { font-size: 16px; }
+  .title-way .drive-icon:first-child { width: 22px; height: 22px; }
+  .title-way .drive-icon:last-child, .title-way[aria-busy="true"]::after { display: none; }
+  .lab-dialog .title-continue { grid-template-columns: 96px minmax(0, 1fr) 20px; margin-bottom: 6px; padding-block: 8px; }
+  .title-continue-text { gap: 1px; }
   .title-tagline, .title-way span span, .title-cities a span { display: none; }
   .title-way { min-height: 44px; padding-block: 4px; }
-  .title-ways[data-first="true"] .title-way:first-child { min-height: 52px; margin-bottom: 2px; }
-  .title-crossing { margin-top: 2px; }
-  .title-foot { gap: 2px; margin-top: 8px; }
+  .title-ways[data-first="true"] .title-way:first-child { min-height: 48px; margin: 0; }
+  .title-crossing { margin-top: 0; }
+  .title-foot { gap: 2px; margin-top: 4px; }
+  /* (what a finger can press reaches past the words, into the gaps round them) */
+  .lab-dialog .title-crossing a { min-height: 44px; }
   .lab-dialog .title-cities a { min-height: 44px; }
   .lab-close { top: 10px; }
   .library-top { flex-wrap: nowrap; }
   .library-tabs { flex: 1 1 0; order: 0; margin: 0; }
+  .drive-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); grid-template-rows: auto 1fr; gap: 14px 24px; padding-top: 0; }
+  .detail-words { grid-row: 1 / 3; grid-column: 2; }
+  .detail-art { margin: 0; }
+  .detail-art .drive-picture { border-radius: var(--radius); }
+  .detail-story { margin-top: 12px; font-size: 15px; }
+  .detail-place { margin-top: 8px; }
+  .detail-actions { margin-top: 14px; }
+  .detail-lesson { margin-top: 18px; }
 }
 @media (max-width: 360px) {
   .title-view .lab-close span { display: none; }
@@ -343,6 +362,8 @@ body.ui-scaled .title-name { font-size: calc(clamp(34px, 4.9vw + 14px, 64px) / v
 @media (max-width: 600px) {
   body.ui-scaled .challenge-grid, body.ui-scaled #library-filters { grid-template-columns: minmax(0, 1fr); }
   body.ui-scaled .title-way { gap: 10px; }
+  body.ui-scaled .title-continue { grid-template-columns: minmax(0, 1fr) 20px; }
+  body.ui-scaled .title-continue img, body.ui-scaled .title-view .lab-close span { display: none; }
   body.ui-scaled .library-next { flex-wrap: wrap; }
 }
 /* With the system's own colours there is no shade, so the words get a plain ground. */
@@ -404,6 +425,7 @@ body.ui-scaled .title-name { font-size: calc(clamp(34px, 4.9vw + 14px, 64px) / v
 .report-replay .drive-icon { width: 16px; height: 16px; fill: currentColor; }
 .report-next { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; padding: 22px 0 26px; }
 .button.report-next-main { flex: 1 1 480px; justify-content: flex-start; gap: 16px; min-height: 76px; padding: 8px 20px 8px 8px; text-align: left; }
+body.ui-scaled .report-next-main { min-width: 0; white-space: normal; }
 .report-next-main img { width: 107px; height: 60px; border-radius: var(--radius-sm); object-fit: cover; }
 .report-next-main > .report-next-words:first-child { padding-left: 14px; }
 .report-next-words { flex: 1; min-width: 0; font-size: var(--type-body); font-weight: 500; line-height: 1.35; }
@@ -520,6 +542,8 @@ a.report-next-main > .drive-icon { fill: currentColor; }
   .report-dialog .report-drive { font-size: 15px; }
   .button.report-next-main { flex-basis: 100%; gap: 12px; padding-right: 14px; }
   .report-next-main img { width: 88px; height: 50px; }
+  body.ui-scaled .report-next-main img { display: none; }
+  body.ui-scaled .report-next-main > .report-next-words { padding-left: 8px; }
   .report-next-words strong { font-size: 17px; }
   .report-next-other { flex: 1 1 100%; }
   .report-dialog .report-fold > summary { flex-wrap: wrap; gap: 0 12px; padding: 10px 0; }
@@ -527,6 +551,32 @@ a.report-next-main > .drive-icon { fill: currentColor; }
   .report-fold > summary .report-fold-hint { order: 1; flex: 1 0 100%; text-align: left; }
   .history-picture, .history-retry { display: none; }
   .history-filters input[type="search"], .history-filters select { font-size: 16px; }
+}
+/* A phone on its side: the picture beside its words, and the next drive in view under them. */
+@media (max-width: 1100px) and (max-height: 500px) {
+  .report-bar { min-height: 48px; }
+  .report-top { align-items: center; padding: 0 0 12px; }
+  .report-dialog .report-drive { font-size: 14px; }
+  .report-dialog .challenge-verdict { margin: 0; font-size: 30px; }
+  .report-dialog .report-stars { margin-top: 4px; }
+  .report-stars .stars .drive-icon { font-size: 20px; }
+  .report-dialog .report-meta { margin-top: 4px; }
+  .report-number strong { font-size: 56px; }
+  .report-number span { margin-top: 6px; }
+  .report-moment { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0 20px; }
+  .report-picture { margin: 0; border-radius: var(--radius); }
+  .report-dialog .report-words h3 { font-size: 19px; }
+  .report-dialog .report-words p:not(.report-kicker) { margin-top: 4px; font-size: 13.5px; line-height: 1.45; }
+  .report-dialog .report-replay { margin-top: 8px; }
+  /* (the way on stays in view, and the rest scrolls behind it) */
+  .report-dialog > :last-child { margin-bottom: 18px; }
+  body:not(.ui-scaled) .report-dialog .report-next { position: sticky; z-index: 1; bottom: 0; flex-wrap: nowrap; margin-top: 10px; padding: 8px 0 max(10px, env(safe-area-inset-bottom, 0px)); background: var(--panel-solid); }
+  .button.report-next-main { flex: 1 1 260px; min-height: 48px; padding-left: 6px; }
+  .report-next-main img { width: 64px; height: 36px; }
+  .report-next-words strong { font-size: 16px; }
+  .report-next-words > span, .report-dialog .report-next-other { font-size: 13px; }
+  .report-dialog .report-next-other { flex: 0 1 auto; }
+  .report-dialog { scroll-padding-bottom: 72px; }
 }
 @media (forced-colors: active) {
   .report-next-main, .history-entry { border: 1px solid; }
@@ -550,9 +600,9 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 .practice-goal-fields input { padding: 6px 12px; color: var(--text); font: inherit; background-color: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); }
 .practice-goals :is(form, p:not(:empty)) { margin: 8px 0; }
 .practice-goals a:not([hidden]) { display: inline-block; margin: 0 0 6px; text-decoration: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) {
   .practice-goal-fields :is(input, select) { min-height: 44px; font-size: 16px; }
-  .practice-goals .chip-button, .practice-goal summary { box-sizing: border-box; min-height: 44px; align-content: center; }
+  .practice-goals .chip-button, .practice-goal summary, .practice-summary > summary { box-sizing: border-box; min-height: 44px; align-content: center; }
 }
 .practice-restore-preview { margin: 12px 0; padding: 14px; border: 1px solid var(--lab-border); border-radius: 10px; overflow-wrap: anywhere; }
 .practice-restore-preview h3, .practice-restore-preview h4 { margin: 0 0 6px; }
@@ -736,12 +786,18 @@ details.challenge-banner[open] { padding-bottom: 10px; }
 .examiner-subtitle b { display: block; color: var(--muted); font-size: var(--type-small); font-weight: 500; }
 body.photo-mode :is(.examiner-subtitle, .road-test-start) { display: none; }
 body.ui-scaled :is(.examiner-subtitle, .road-test-start) { zoom: var(--ui-scale, 1); }
+body.ui-scaled .road-test-start { bottom: calc(var(--gap) / var(--ui-scale, 1)); width: min(820px, calc((100vw - 2 * var(--gap)) / var(--ui-scale, 1))); max-height: calc((100dvh - 2 * var(--gap)) / var(--ui-scale, 1)); overflow-y: auto; }
+@media (max-width: 1100px) {
+  body.ui-scaled .road-test-start { display: flex; flex-direction: column; gap: 0; padding: 16px; }
+  body.ui-scaled .road-test-start ul { margin-top: 10px; }
+  body.ui-scaled .road-test-start .button { position: sticky; bottom: 0; flex: none; width: 100%; margin-top: 12px; }
+}
 @media (max-width: 760px) {
   /* (the trip card at the top already carries the words) */
   .examiner-subtitle { display: none; }
   .road-test-start { display: flex; flex-direction: column; gap: 0; max-height: calc(100dvh - 2 * var(--gap)); padding: 20px; overflow-y: auto; }
   .road-test-start ul { margin-top: 14px; }
-  .road-test-start .button { margin-top: 16px; }
+  .road-test-start .button { width: 100%; margin-top: 16px; }
 }
 
 /* Road tests (lab/road-tests.js): the examiner's directions in the HUD */

@@ -75,26 +75,38 @@
 [aria-sort="ascending"] > .table-sort::after { content: " ▲"; }
 [aria-sort="descending"] > .table-sort::after { content: " ▼"; }
 #results { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
-#results :is(th, td) { padding: 9px 12px; text-align: right; white-space: nowrap; }
-#results td { border-top: 1px solid var(--border); }
-#results th { position: sticky; top: 0; z-index: 1; background: var(--bg); color: var(--faint); font-size: 12.5px; font-weight: 600; }
-#results th button { display: inline-block; }
-#results thead + tbody tr:first-child td { border-top-color: var(--border-strong); }
-#results th:first-child, #results td:first-child, #results td.left, #results th.left { text-align: left; }
 #results td.pass { color: var(--good); font-weight: 600; }
 #results td.failed { color: var(--bad); font-weight: 600; }
 #results td.warn { color: var(--warn); }
 #results tr.running td { color: var(--accent); }
-#results tr:hover td { background: linear-gradient(var(--fill-faint), var(--fill-faint)) var(--bg); }
-#results tr.fail td { background: linear-gradient(var(--rose-tint), var(--rose-tint)) var(--bg); }
-#results tfoot td { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--border-strong); font-weight: 600; }
 #results tr:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* The row number, the route and its verdict stay put while the measures scroll past. */
-#results :is(th, td):nth-child(-n+3) { position: sticky; z-index: 2; background-color: var(--bg); box-sizing: border-box; }
-#results :is(thead th, tfoot td):nth-child(-n+3) { z-index: 3; }
-#results :is(th, td):nth-child(1) { left: 0; min-width: 44px; width: 44px; color: var(--faint); }
-#results :is(th, td):nth-child(2) { left: 44px; min-width: 250px; width: 250px; }
-#results :is(th, td):nth-child(3) { left: 294px; min-width: 118px; max-width: 118px; width: 118px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--border); }
+@media print, (min-width: 901px) {
+  #results :is(th, td) { padding: 9px 12px; text-align: right; white-space: nowrap; }
+  #results td { border-top: 1px solid var(--border); }
+  #results th { position: sticky; top: 0; z-index: 1; background: var(--bg); color: var(--faint); font-size: 12.5px; font-weight: 600; }
+  #results th button { display: inline-block; }
+  #results thead + tbody tr:first-child td { border-top-color: var(--border-strong); }
+  #results th:first-child, #results td:first-child, #results td.left, #results th.left { text-align: left; }
+  #results tr:hover td { background: linear-gradient(var(--fill-faint), var(--fill-faint)) var(--bg); }
+  #results tr.fail td { background: linear-gradient(var(--rose-tint), var(--rose-tint)) var(--bg); }
+  #results tfoot td { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--border-strong); font-weight: 600; }
+  /* The row number, the route and its verdict stay put while the measures scroll past. */
+  #results :is(th, td):nth-child(-n+3) { position: sticky; z-index: 2; background-color: var(--bg); box-sizing: border-box; }
+  #results :is(thead th, tfoot td):nth-child(-n+3) { z-index: 3; }
+  #results :is(th, td):nth-child(1) { left: 0; min-width: 44px; width: 44px; color: var(--faint); }
+  #results :is(th, td):nth-child(2) { left: 44px; min-width: 250px; width: 250px; }
+  #results :is(th, td):nth-child(3) { left: 294px; min-width: 118px; max-width: 118px; width: 118px; overflow: hidden; text-overflow: ellipsis; border-right: 1px solid var(--border); }
+}
+/* On a small screen each route is a card (pages.css): its name and verdict, then the figures. */
+@media screen and (max-width: 900px) {
+  #results tr > td:first-child:not([colspan]) { display: none; }
+  #results tr > .left:not(th, :first-child) { grid-column: 1 / -1; }
+  #results tr > .left:nth-child(2) { color: var(--text); font-size: 16px; font-weight: 650; }
+  #results tr > .left::before { display: none; }
+  #results tr > .left + .left:not(th) { margin-top: -8px; }
+  #results tr.fail { margin-inline: -12px; padding-inline: 12px; background: var(--rose-tint); }
+  #results tr > td:has(> .watch) { grid-column: 1 / -1; }
+}
 .page .watch { min-height: 28px; padding-block: 2px; font-size: 12.5px; }
 .bench-take { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 16px 0 0; }
 .bench-take > div { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -107,7 +119,7 @@
 @media (pointer: coarse) {
   .bench-strip { flex-wrap: wrap; }
   .strip-route { flex: 0 0 25px; }
-  .page .watch { min-height: 40px; }
+  .page .watch { min-height: 44px; }
 }
 @media (max-width: 600px) {
   .bench-setup { margin: 22px -6px 44px; padding: 20px; }
@@ -122,9 +134,6 @@
   .card:nth-child(-n + 2) { grid-row: auto; }
   .bench-table-tools .grow { flex-basis: 100%; max-width: none; }
   .bench-count { margin-inline-start: 0; }
-  /* Only pin the row number where three pinned columns would cover the table. */
-  #results :is(th, td):nth-child(n+2) { left: auto; }
-  #results :is(th, td):nth-child(2) { min-width: 0; width: auto; }
 }
 @media (forced-colors: active) {
   .strip-route::before { forced-color-adjust: none; background: GrayText; opacity: 1; }

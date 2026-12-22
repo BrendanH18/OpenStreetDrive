@@ -41,7 +41,7 @@ export function* batchedParkedCarSteps(cars, kit) {
   group.userData.batched = true;
   if (!cars.length) return group;
   const cells = new BatchCells();
-  const lod = new BatchLOD(PARKED_LIMITS, { projected: true, kind: "parked" });
+  const lod = new BatchLOD(PARKED_LIMITS, { projected: true, kind: "parked", fixed: true });
   lod.name = "Parked car detail";
   const styles = new Map(),
     sets = new Map();

@@ -82,6 +82,7 @@ fails the Lint job when it is out of date.
 | `scripts/frame_spikes.py` | Rank the causes of frame spikes from per-frame work counters (static/js/render/frame-work.js). |
 | `scripts/graphics_drive.py` | Record the playable Kitsilano references from chase and hood cameras at matching sim times. |
 | `scripts/hard_city_report.mjs` | Consolidate the fixed slice's soak artifacts without running or replaying any drives. |
+| `scripts/heap_owners.mjs` | Who holds the page's memory, from heap snapshots (scripts/page_memory.py --snapshots saves them). |
 | `scripts/heldout_report.mjs` | A driver's held-out result beside its tuned one, in aggregate (ROADMAP 7.6 and 4.4), offline: it reads two saved bench_node.mjs --json reports per driver and drives nothing. |
 | `scripts/heldout_study.mjs` | Plan the two held-out model runs and read their saved evidence without driving or replaying a route. |
 | `scripts/hud_shots.py` | Screenshots of the driving HUD at desktop, tablet and phone widths, downscaled for the docs. |
@@ -106,8 +107,10 @@ fails the Lint job when it is out of date.
 | `scripts/models.py` | Set up and check the models that can drive, from a terminal. |
 | `scripts/node_checks.mjs` | Run Node checks locally, in Boat and in the CI shards. |
 | `scripts/open_track_flags.py` | Compare open-track prediction flags on the published Jev and Claude Haiku drives. |
+| `scripts/page_memory.py` | How much memory the page holds once a street is open and after a drive, on one or more commits side by side. |
 | `scripts/parity_js.mjs` | The JavaScript side of the rules that exist in both Python and JavaScript (ROADMAP 3.8): reads tests/fixtures/parity_cases.json and prints what the browser code makes of each case as JSON. tests/test_parity.py runs… |
 | `scripts/people_shots.py` | Photograph people and cyclists at set distances in the real scene, or measure how well they stand out. |
+| `scripts/phone_layout.py` | Measure and photograph every screen on phones and tablets, turning the device between photos. |
 | `scripts/practice_baselines.mjs` | Look up historical built-in driver references for authored practice drives. |
 | `scripts/practice_catalog.mjs` | Offline companion to the Drive Lab's browser library. |
 | `scripts/practice_goals_browser.py` | Exercise the practice goal editor in the running Drive Lab. |

@@ -39,7 +39,7 @@
 .replay-more summary:hover { color: var(--text); }
 .replay-more .replay-buttons { padding-top: 4px; }
 
-@media (max-width: 760px), (max-width: 1100px) and (max-height: 800px), (max-width: 1100px) and (pointer: coarse) {
+@media (max-width: 760px), (max-width: 1100px) and (max-height: 800px), (pointer: coarse) {
   .replay-controls { gap: 6px; }
   .replay-now b { font-size: 17px; }
   .replay-timeline { height: 40px; }

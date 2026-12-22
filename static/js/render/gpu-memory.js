@@ -3,6 +3,8 @@
 // textures with their mip chains, and the render targets and shadow maps the view keeps. Three's own
 // renderer.info.memory counts objects, not bytes; this says how big they are, so a leak or a costly
 // texture shows as megabytes. Sizes are what the data occupies before the driver pads or compresses it.
+import { attributeBytes } from "./sent-arrays.js";
+
 const MIP_CHAIN = 4 / 3; // a full mip chain adds a third
 
 // Bytes per texel for Three's common formats and types (RGBA unless the format says otherwise).
@@ -55,10 +57,6 @@ export function targetBytes(target) {
   }
   if (target.depthBuffer !== false) bytes += width * height * 4 * samples;
   return Math.round(bytes);
-}
-
-function attributeBytes(attribute) {
-  return attribute?.array?.byteLength ?? 0;
 }
 
 function geometryBytes(geometry) {

@@ -120,7 +120,8 @@ export function inspectScene(scene, { view = null, maxTextureSize = 0, cascades 
       let bad = checkedGeometry.get(geometry);
       if (bad === undefined) {
         const position = geometry.attributes?.position;
-        bad = position?.array ? finiteArray(position.array, position.count * position.itemSize) : -1;
+        // (the page may have let its copy go: sent-arrays.js)
+        bad = position?.array?.length ? finiteArray(position.array, position.count * position.itemSize) : -1;
         checkedGeometry.set(geometry, bad);
       }
       if (bad >= 0) add("nan_geometry", object, `position[${bad}] is not finite`);

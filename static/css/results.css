@@ -87,11 +87,14 @@ html:has(body.results) { scroll-padding-top: 68px; }
 .results td small { white-space: normal; max-width: 34ch; }
 .results code { font: 11px var(--mono); color: var(--text); }
 .results-matrix th, .results-matrix td { padding: 12px 14px; }
-/* The driver or drive stays in view while a wide table scrolls, and the drivers' names while a long one does. */
-.results-matrix :is(thead, tbody, tfoot) > tr > th:first-child { position: sticky; left: 0; z-index: 2; background: var(--panel-solid); }
-.results-matrix thead th { position: sticky; top: 0; z-index: 1; background: var(--panel-solid); }
-.results-matrix thead > tr > th:first-child { z-index: 3; }
-#results-challenges .results-scroll, #results-open .results-scroll { max-height: min(78vh, 900px); overflow: auto; }
+/* The driver or drive stays in view while a wide table scrolls, and the drivers' names while a long one does.
+   (On a small screen the rows are cards: pages.css.) */
+@media print, (min-width: 901px) {
+  .results-matrix :is(thead, tbody, tfoot) > tr > th:first-child { position: sticky; left: 0; z-index: 2; background: var(--panel-solid); }
+  .results-matrix thead th { position: sticky; top: 0; z-index: 1; background: var(--panel-solid); }
+  .results-matrix thead > tr > th:first-child { z-index: 3; }
+  #results-challenges .results-scroll, #results-open .results-scroll { max-height: min(78vh, 900px); overflow: auto; }
+}
 .results-replay { padding: 22px; }
 /* A long reference list scrolls in place, like the tables, so the page ends within reach. */
 .results-long { max-height: min(560px, 72vh); margin: 0 0 14px; overflow-y: auto; border-bottom: 1px solid var(--border); }
@@ -264,15 +267,33 @@ html:has(body.results) { scroll-padding-top: 68px; }
   .published-replay > .published-replay-bar > select { flex: 1 1 100%; }
   .published-replay > .published-replay-bar > .chip-button { flex: 1 1 40%; justify-content: center; }
   .trouble-drive { padding: 18px 18px 14px; }
-  .results-matrix :is(thead, tbody, tfoot) > tr > th:first-child { max-width: 44vw; min-width: 118px; }
-  .results-matrix tbody > tr > th:first-child small { max-width: none; white-space: normal; }
   .results-legend dl { grid-template-columns: 1fr; gap: 2px; }
   .results-legend dd { margin-bottom: 8px; }
   .published-replay-bar :is(.chip-button, select) { display: inline-flex; align-items: center; min-height: 36px; }
   .published-replay-bar :is(.chip-button, select) { border-radius: var(--radius-md); color: var(--text-soft); }
 }
+@media (max-width: 420px) {
+  .standing-next { grid-template-columns: minmax(0, 1fr); }
+}
+/* The tables as cards: the verdicts side by side, and the way in to a drive beside its name. */
+@media screen and (max-width: 900px) {
+  .results-matrix.stacked { padding: 0 18px; }
+  .results-matrix tr { position: relative; }
+  .results-matrix tr.row-target { background: var(--accent-soft); }
+  .results table.stacked .best-cell { box-shadow: none; }
+  .results table.stacked tr > .row-links { position: absolute; top: 8px; right: 0; }
+  .results .stacked .row-links::before, .results .stacked .row-links small { display: none; }
+  .results .stacked .row-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--radius-md); color: var(--text); background: var(--fill); font-size: 13px; font-weight: 600; }
+  .results .stacked tr:has(.row-links) > th { padding-right: 96px; }
+  .results .stacked .row-permalink { display: none; }
+  .results .stacked small { margin-top: 1px; max-width: none; }
+  .results .stacked tr > th .driver-card-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; }
+}
 @media (pointer: coarse) {
   .results .results-jumps a, .trouble-actions .text-button { min-height: 44px; }
+  .published-replay-log button { min-height: 44px; align-items: center; }
+  .results-insights > summary { min-height: 44px; align-content: center; }
+  .results .standing-name :is(a, button) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -11px; }
 }
 @media print {
   .results-long { max-height: none; overflow: visible; border: 0; }

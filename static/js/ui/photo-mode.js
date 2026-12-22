@@ -1130,7 +1130,7 @@ export class PhotoMode {
       button.setAttribute("aria-pressed", String(button.dataset.photoCamera === mode));
     const hint =
       mode === "orbit"
-        ? `Drag to orbit · scroll to zoom${this.lens ? " · tap to focus" : ""}`
+        ? `Drag to orbit · scroll or pinch to zoom${this.lens ? " · tap to focus" : ""}`
         : mode === "cinematic"
           ? "The director cuts between shots"
           : "Fixed to the car";

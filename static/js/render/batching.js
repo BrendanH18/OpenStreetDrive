@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { detailLimits, KEEP_M, NEVER } from "./far-detail.js";
 import { detailLevel } from "./lod.js";
 import { SceneBatch, shareSites } from "./scene-batch.js";
+import { letGoOnceSent } from "./sent-arrays.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export { SceneBatch, shareSites };
@@ -220,8 +221,12 @@ export class BatchCells {
 // A lighter graphics preset (far-detail.js) brings the last limit of a `kind` closer and draws `far` at
 // the last level instead of the part's own shape. Photo mode keeps the builder's limits and shapes.
 export class BatchLOD extends THREE.Object3D {
-  constructor(limits, { projected = false, kind = "" } = {}) {
+  //
+  // `fixed`: its batches take no shapes after a preset's cheapest, so the page lets its copy of them go once those are
+  // in. (The first preset that asks for them still finds the copy.)
+  constructor(limits, { projected = false, kind = "", fixed = false } = {}) {
     super();
+    this.fixed = fixed;
     this.projected = projected;
     this.kind = kind;
     this.isLOD = true; // SceneView updates it once a frame from the viewing camera (addScenery)
@@ -315,6 +320,8 @@ export class BatchLOD extends THREE.Object3D {
         }
         for (const id of ids) if (id >= 0) batch.farOf[id] = farId;
       }
+    if (this.fixed)
+      for (const batch of new Set(this.objects.flatMap(({ parts }) => parts.map((p) => p.batch)))) batch.letGo();
   }
 
   // Hide an object at every level (a parked car pulling out), or bring it back.
@@ -407,6 +414,10 @@ class LoneMesh {
     });
   }
   boundAs() {}
+  letGo() {
+    if (!this.geometry.boundingBox) this.geometry.computeBoundingBox(); // (which the scene inspection measures)
+    letGoOnceSent(this.geometry, this.indices);
+  }
   getGeometryIdAt() {
     return this.shape;
   }
@@ -434,16 +445,24 @@ const IDENTITY = new THREE.Matrix4();
 // A chunk with parts too fine to see from afar (geometry.userData.near, see geo.js) or with a coarser index
 // of its own (userData.far, as BatchLOD.addObject takes it) also joins a BatchLOD of this `kind`, so a
 // lighter preset can thin it. Add the group with SceneView.addScenery to register that.
+//
+// Nothing may read or change what it is given after this: the page lets its copy go once it is drawn.
 export function batchStaticMeshes(group, kind = "trim") {
-  const chunks = new BatchLOD([NEVER], { kind });
+  const chunks = new BatchLOD([NEVER], { kind, fixed: true });
   const thin = (batch, id, geometry) => {
     const { near, far = near && farCorners(near) } = geometry.userData;
-    if (!far) return;
+    if (!far) return false;
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     const { center, radius } = geometry.boundingSphere;
     const part = { batch, id, levels: [geometry, geometry], far };
     chunks.addObject(center.x, center.z, [part], radius, center.y);
     delete part.levels; // (a batch releases its sources, so nothing may hold on to one)
+    return true;
+  };
+  const alone = (mesh) => {
+    const lone = new LoneMesh(mesh);
+    // (a kind of its own may change its attributes, as the signals' lamps do)
+    if (!thin(lone, 0, mesh.geometry) && mesh.constructor === THREE.Mesh) lone.letGo();
   };
   const register = () => {
     chunks.name = "Far chunks";
@@ -452,8 +471,7 @@ export function batchStaticMeshes(group, kind = "trim") {
     return group;
   };
   if (!multiDraw) {
-    for (const mesh of group.children)
-      if (mesh.isMesh && !mesh.isInstancedMesh) thin(new LoneMesh(mesh), 0, mesh.geometry);
+    for (const mesh of group.children) if (mesh.isMesh && !mesh.isInstancedMesh) alone(mesh);
     return register();
   }
   group.updateMatrixWorld(true);
@@ -475,9 +493,10 @@ export function batchStaticMeshes(group, kind = "trim") {
     if (!sets.has(key)) sets.set(key, []);
     sets.get(key).push(mesh);
   }
-  for (const meshes of sets.values()) {
+  for (const [key, meshes] of sets) {
+    sets.delete(key); // (so that its meshes can go as soon as they are in the batch, before the next is built)
     if (meshes.length < 2) {
-      thin(new LoneMesh(meshes[0]), 0, meshes[0].geometry);
+      alone(meshes[0]);
       continue;
     }
     const [first] = meshes;
@@ -493,7 +512,8 @@ export function batchStaticMeshes(group, kind = "trim") {
     batch.layers.mask = first.layers.mask;
     batch.frustumCulled = first.frustumCulled;
     batch.userData.sources = meshes.length;
-    meshes.forEach((mesh, id) => thin(batch, id, mesh.geometry));
+    const thinned = meshes.map((mesh, id) => thin(batch, id, mesh.geometry));
+    if (!thinned.includes(true)) batch.letGo();
     // Static instances never change shape. Disposing a source does not free
     // its attribute arrays while the geometry is still a key in this map.
     batch.userData.geometryIds.clear();

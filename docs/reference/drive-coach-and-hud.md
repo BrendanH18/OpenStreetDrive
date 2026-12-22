@@ -77,8 +77,7 @@ The HUD's regions dock by state rather than by measuring each other: one small s
 (`static/js/ui/hud-layout.js`) records which regions are open and writes them on `#hud` as
 `data-settings`, `data-insights`, `data-replay`, `data-touch`, `data-map`, `data-trip`,
 `data-tools` and `data-seat`; `hud.js` adds `data-driver` (`you` or `autopilot`). The layout rules live in `app.css` and
-`hud.css`. On phones, **Rewind** sits beside them and opens playback controls
-in place of the pedals. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
+`hud.css`, and the touch controls and sheets in `touch.css`. Colours, radii, shadows and stacking come from one token layer at the top of `app.css`,
 which `lab.css` uses too (`scripts/test_500_hud_tokens.mjs` checks it).
 
 ### In the driver's seat
@@ -118,24 +117,28 @@ have an amber label and no model probabilities. Locally resolved choices may als
 probabilities. Turning autopilot off clears the latest latency and token fields; cost and the median
 remain session statistics.
 
-The compact layout applies up to 760 px wide. It also covers screens up to 1100 px
-wide when the primary input is touch or the height is at most 800 px.
-The trip card keeps the turn cue and distance. Tap the challenge action to read the
-full lesson. **Map** opens the destination picker. Tap **Map** again, **Follow car** or
-`Escape` to return without changing the route. **Menu** reveals the drive controls,
-**Finish & review** during a drive and the **Insights** sheet. It leaves the desktop **More**
-preference alone. On a landscape window taller than 500 px the full map opens below the instruments, and on a
-desktop above them, so **Rewind** and **Finish** stay in reach. **Rewind** replaces the pedals with playback controls and puts the
-camera button beside the turn cue. On short landscape screens the
-instruments sit opposite the turn cue to keep the road between them clear.
-Controls that Settings, the full map or Insights lies over can't take the focus until it closes
-(`static/js/ui/covered.js`).
+The compact layout applies up to 760 px wide, up to 1100 px wide on a window at most 800 px high, and
+wherever the primary input is touch.
+The trip card keeps the turn cue, the distance and **Map**, **Pause** and **Menu**. Tap the challenge action
+to read the full lesson. **Map** opens the destination picker, and **Menu** the drive controls,
+**Finish & review** during a drive and **Insights**. It leaves the desktop **More** preference alone.
+**Rewind** (under the touch controls' **More**) replaces the pedals with playback controls. On an upright
+phone the limit and the speed stand between the thumbs' buttons. On its side they sit opposite the turn cue,
+so the road between them stays clear.
+
+The menu, the map, Insights, Settings, the keyboard help and the drive report are sheets on a small screen
+(`static/js/ui/sheet.js`): they rise from the bottom edge, keep their header in view and close with a drag
+down on it, a tap outside, their button or `Escape`. A drive by hand waits while one covers the pedals
+(`holdUnderSheets` in `hud-layout.js`). On a phone's side the menu, the map and Insights take the right of
+the screen and leave the road beside them.
+On a landscape window taller than 500 px without touch the full map opens below the instruments, and on a desktop above them, so
+**Rewind** and **Finish** stay in reach. Controls that Settings, the full map or Insights lies over can't take the
+focus until it closes (`static/js/ui/covered.js`).
 Compact notices fade in place. On phones up to 540 × 720 the standard notice sits just below the trip card.
 Choose **Top of the screen** or **Above the instruments** to keep one placement
 as the phone turns.
 
-Touch controls appear below the HUD on coarse-pointer screens or with `?touch=1`.
-Use `?touch=0` to hide them. With the action row hidden, Pause moves to the trip card.
+Touch controls appear on coarse-pointer screens or with `?touch=1`; `?touch=0` hides them.
 Photo mode hides both HUD and pedals. HUD animations respect reduced motion.
 
 The minimap draws at the screen's pixel ratio. While it has focus, `+` and `−` (or the mouse
@@ -251,12 +254,16 @@ for full control tables and validation notes.
 | **Settings** or `G` | A sheet beside the trip card (`G` puts the focus in it, and back as it closes) with its pages in a list: **World**, **Garage**, **City life**, **Graphics**, **Driving**, **Controls**, **Sound**, **Voice**, **Display**, **Notices**, **Accessibility**, **Agents** and **Backup and reset**. On a phone the list comes first and a page opens over it. **Find a setting** searches every page |
 | **Sound** | Toggle procedural driving audio |
 
-**Touch controls** (`?touch=1` to show on desktop, `?touch=0` to hide): a slide-to-steer pad on
-the left (full lock at 90 px drag, self-centring on release), independent **Brake** (reverses when
-stopped) and **Go** pedals on the right for multi-touch driving, and a centre row of quick toggles
-(**Auto**, ◀ / ▶ indicators, **View**, **Pause**, **Reset**, **Horn**, and **Hard brake**).
-Controls dim while autopilot drives
-and hand over to manual on touch.
+**Touch controls** (`?touch=1` to show on desktop, `?touch=0` to hide): a slide-to-steer pad under
+the left thumb (full lock at 90 px, centring on release), and **Brake** (reverses when stopped) and
+**Go** under the right one. Over them are the ◀ / ▶ indicators, **Auto** and **More**, which holds
+**View**, **Horn**, **Rewind**, **Reset** and **Hard brake**. The pad and pedals dim while the autopilot
+drives and hand over on touch. `scripts/phone_layout.py` photographs every screen at phone and tablet
+sizes and fails on a control under 44 px, parts of the HUD over each other or a page that scrolls
+sideways; `scripts/test_touch_sheets.mjs` checks the sheets.
+
+Wide tables become cards up to 900 px (`static/js/ui/stacked-table.js` and `.stacked` in `pages.css`): each
+row's figures stand under their columns' names, and the heads that sort turn into a strip of buttons.
 
 **Gamepad** (Browser Gamepad API, standard Xbox/PlayStation layout; browsers expose a pad after its
 first button press): left stick or D-pad ←→ steers (15% stick dead zone by default, adjustable in Settings), `RT` / D-pad ↑
