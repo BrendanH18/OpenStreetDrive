@@ -6,10 +6,9 @@ the simulator page, a layout check that the pilot controls fit the HUD panel, an
 page on desktop and phone (scripts/browser_viewer_check.py). Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
---group runs one part, so CI can run them side by side (each takes about 5 minutes there):
-pages (the /tests page, renderer and HUD layout), practice (Pothole season finishes) and parking
-(Squeeze in finishes, debrief replay and simulation error recovery). Without it, all three run.
-Use --group ui to run just the driving app controls and startup recovery from the pages group.
+--group runs one part. CI uses the individual groups in GROUPS. Without an option all of them run.
+The larger selections still work: pages (simulation, renderer and driving UI), ui (just that UI),
+practice (Pothole season finishes and reports) and parking (Squeeze in finishes and recovery).
 --group render-matrix (never part of the default run) runs the renderer assertions in each of Low, High
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
 WebGL error. --group ui-matrix runs the live HUD and driving controls across the same cases.
@@ -1434,7 +1433,18 @@ def check_public_demo(browser):
     return report("public demo (Phase 8 exit)", results)
 
 
-GROUPS = ["pages", "practice", "parking"]
+# Every group in the default run gets its own CI job. Keep the original larger selections for callers.
+GROUPS = [
+    "simulation",
+    "renderer",
+    "driving",
+    "controls",
+    "photos",
+    "practice-finishes",
+    "reports",
+    "parking-finishes",
+    "recovery",
+]
 MATRIX_QUALITIES = ("low", "high", "ultra")
 MATRIX_WEATHERS = ("dry", "rain", "fog", "snow")
 # The renderer tests on the live page, then whatever WebGL left in its error queue.
@@ -1556,7 +1566,7 @@ def check_render_matrix(browser, url, record=None, only=None):
 
 
 def report_matrix(name, cases, record):
-    ok = all(case["ok"] for case in cases)
+    ok = bool(cases) and all(case["ok"] for case in cases)
     print(f"{name} matrix: {sum(case['ok'] for case in cases)}/{len(cases)} cases passed", flush=True)
     if record:
         with open(record, "w", encoding="utf-8") as out:
@@ -1998,7 +2008,18 @@ def check_ui_matrix(browser, url, record=None, only=None):
                     allow_one_driving_frame(page)
                     page.goto(path, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
                     page.wait_for_function("window.__testFrameRendered === true", timeout=TIMEOUT_MS)
-                    settings.append(page.evaluate("() => [window.__jev.view.quality, window.__jev.world.weather]"))
+                    # render() only submits the frame. Wait for the software GPU to complete it
+                    # before Playwright needs two stable animation frames for a pointer click.
+                    settings.append(
+                        page.evaluate("""() => {
+                      const {view, world} = window.__jev, gl = view.renderer.getContext();
+                      const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+                      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+                      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+                      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
+                      return [view.quality, world.weather];
+                    }""")
+                    )
                     ok &= check_ui(page, report_check=record_checks)
                     errors = page.evaluate("""() => {
                       const gl = window.__jev.view.renderer.getContext();
@@ -2031,6 +2052,16 @@ def check_ui_matrix(browser, url, record=None, only=None):
 
 
 def check(url, chromium=None, groups=GROUPS, record=None, only=None):
+    fixtures = "ui" in groups
+    groups = set(groups)
+    if "pages" in groups:
+        groups.update(("simulation", "renderer", "ui"))
+    if "ui" in groups:
+        groups.update(("driving", "controls", "photos"))
+    if "practice" in groups:
+        groups.update(("practice-finishes", "reports"))
+    if "parking" in groups:
+        groups.update(("parking-finishes", "recovery"))
     ok = True
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -2061,7 +2092,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
         if "ui-matrix" in groups:
             ok &= check_ui_matrix(browser, url, record, only)
 
-        if "pages" in groups:
+        if "simulation" in groups:
             page = open_page(None)
             check_explorer_route_plans(page, url)
             page.close()
@@ -2071,42 +2102,51 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page.goto(url.rstrip("/") + "/tests")
             page.wait_for_function("Array.isArray(window.__results)", timeout=TIMEOUT_MS)
             ok &= report("browser tests", page.evaluate("window.__results"))
+            page.close()
 
+        if "renderer" in groups:
+            page = open_page(None)
             page.goto(url.rstrip("/") + "/")
-            page.wait_for_function("!!window.__jev?.view", timeout=TIMEOUT_MS)
+            page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
             # One frame, as the render matrix gives each case: advance(1) drew 30 software-WebGL frames
             # that the renderer assertions then waited out (about 7 of the group's 15 minutes in CI).
             page.evaluate("window.__jev.advance(0.02)")
             results = page.evaluate("import('/tests/render-tests.js').then(m => m.runRenderTests())")
             ok &= report("renderer tests", results)
             ok &= check_live_hud(page)
-            page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
+            error, lost = page.evaluate("""() => {
+              const gl = window.__jev.view.renderer.getContext();
+              return [gl.getError(), gl.isContextLost()];
+            }""")
+            assert not error and not lost, f"WebGL error {error}, context lost: {lost}"
+            page.close()
 
-        if "pages" in groups or "ui" in groups:
-            # Each check closes its own page. Report either failure and still exercise
-            # the remaining controls, including startup recovery.
-            for label, fixture in [
-                ("Drive Lab before the street", check_menu_first),
-                ("Drive Lab and keyboard navigation", check_drive_picker),
-                ("Drive timing and export", check_drive_timing),
-                ("device check", check_device_check),
-                ("school bus visibility", check_bus_view),
-                ("crossing replay", check_drive_replay),
-                ("photo export", check_photos),
-            ]:
-                try:
-                    fixture(browser, url)
-                except (AssertionError, PlaywrightError):
-                    result = {"name": label, "ok": False, "detail": traceback.format_exc()}
-                else:
-                    result = {"name": label, "ok": True}
-                ok &= report("driving view", [result])
+        # Each check closes its own page. A failed fixture must not hide the remaining failures.
+        for group, label, fixture in [
+            ("driving", "Drive Lab before the street", check_menu_first),
+            ("driving", "Drive Lab and keyboard navigation", check_drive_picker),
+            ("driving", "Drive timing and export", check_drive_timing),
+            ("driving", "device check", check_device_check),
+            ("controls", "school bus visibility", check_bus_view),
+            ("controls", "crossing replay", check_drive_replay),
+            ("photos", "photo export", check_photos),
+        ]:
+            if group not in groups:
+                continue
+            try:
+                fixture(browser, url)
+            except (AssertionError, PlaywrightError):
+                result = {"name": label, "ok": False, "detail": traceback.format_exc()}
+            else:
+                result = {"name": label, "ok": True}
+            ok &= report(label, [result])
+        if "controls" in groups:
             page = open_page(None)
             page.emulate_media(reduced_motion="reduce")
             page.set_viewport_size({"width": 860, "height": 900})
             page.goto(url.rstrip("/") + "/?drive=manual&quality=low", wait_until="domcontentloaded")
             page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
-            ok &= check_driving_controls(page, fixtures="ui" in groups)
+            ok &= check_driving_controls(page, fixtures=fixtures)
             page.close()
             page = open_page(None)
             ok &= check_startup_recovery(page, url)
@@ -2115,7 +2155,9 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= check_startup_preferences(page, url)
             page.close()
 
-        kinds = (PRACTICE_KINDS if "practice" in groups else []) + (PARKING_KINDS if "parking" in groups else [])
+        kinds = (PRACTICE_KINDS if "practice-finishes" in groups else []) + (
+            PARKING_KINDS if "parking-finishes" in groups else []
+        )
         for kind in kinds:
             driver = "rules" if kind == "rules" else "manual"
             challenge = "parallel-park" if kind in PARKING_KINDS else "pothole-season"
@@ -2139,7 +2181,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
                 assert comparison.count() == 0
             page.close()
 
-        if "practice" in groups:
+        if "reports" in groups:
             page = open_page("/?challenge=road-test-kitsilano&drive=manual&quality=low", render=False)
             check_library_progress(page)
             page.close()
@@ -2193,7 +2235,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             assert comparison.locator("tbody th").all_text_contents() == ["You"]
             page.close()
 
-        if "parking" in groups:
+        if "recovery" in groups:
             page = open_page("/?challenge=pothole-season&drive=manual&quality=low")
             ok &= report("debrief replay integration", page.evaluate(DEBRIEF_REPLAY))
             page.close()
@@ -2249,7 +2291,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--group", choices=(*GROUPS, "ui", "demo", "render-matrix", "ui-matrix"), help="one part")
+    parser.add_argument(
+        "--group",
+        choices=(*GROUPS, "pages", "ui", "practice", "parking", "demo", "render-matrix", "ui-matrix"),
+        help="one part",
+    )
     parser.add_argument("--record", help="with a matrix group: write each case's results here as JSON")
     parser.add_argument(
         "--case",

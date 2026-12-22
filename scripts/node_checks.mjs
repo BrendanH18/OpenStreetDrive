@@ -26,7 +26,7 @@ const USAGE = `Usage: node scripts/node_checks.mjs [options] [FILE...]
                    - reads the list from standard input, one file a line (git diff --name-only main)
   --since REF      run the checks the files changed since the merge base with REF can affect
   --shard I        run the checks CI's shard I runs (with --shards N; scripts/ci_shard.mjs plans them)
-  --shards N       the number of CI shards --shard counts in (demo.yml uses 6)
+  --shards N       the number of CI shards --shard counts in (demo.yml uses 3)
   --max-seconds S  fail when a passing check takes longer than S seconds (new checks: 30)
   --budget S       keep the shortest checks whose measured times add up to S seconds at most
   --repeat N       run the selection N times and name the checks whose verdict changed (flaky)

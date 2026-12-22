@@ -36,18 +36,38 @@ puts the repository root on `sys.path` and exports it as `ROOT`. Node checks are
 `scripts/test_*.mjs`, run with Node 22 (Node 24 rejects `--experimental-default-type`); one that
 builds an `Autopilot` or loads `bench/runner.js` ends with `process.exit(0)` after its checks.
 
-Start the local server before running `uv run --with playwright python scripts/test_browser_pages.py`. It runs the `/tests`
-page, the renderer assertions, a check that the pilot controls fit the HUD panel, the [viewer check](graphics.md#viewer-check) on desktop and phone, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
-arena workflow. Install the browser once with
-`uv run --with playwright python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
+## Browser checks
+
+Start the local server before running `sfw uv run --locked --with playwright==1.65.3 python scripts/test_browser_pages.py`.
+CI runs each default group in its own job. Use `--group` and the name in the first column to
+reproduce one job. Without an option the script runs all nine groups in the same order.
+
+| Group | What it checks | Larger selection |
+|---|---|---|
+| `simulation` | `/tests`, explorer routes, [viewer check](graphics.md#viewer-check) on desktop and phone, published replays | `pages` |
+| `renderer` | Live renderer, graphics transitions, garage and HUD layout | `pages` |
+| `driving` | Drive Lab, timing and checking a device | `pages`, `ui` |
+| `controls` | School bus visibility, crossing replay, keyboard and pointer controls, startup recovery | `pages`, `ui` |
+| `photos` | Downloaded images, sharing, clipboard and gallery | `pages`, `ui` |
+| `practice-finishes` | Pothole season finishes and resuming a failed drive | `practice` |
+| `reports` | Practice library, incident comparisons and road test reports | `practice` |
+| `parking-finishes` | Squeeze in finishes, including a failed simulation | `parking` |
+| `recovery` | Debrief replay, simulation errors and restart | `parking` |
+
+Install the browser once with
+`sfw uv run --locked --with playwright==1.65.3 python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
 to use an existing browser. Use `--url http://localhost:PORT` for a different application port.
-The Arena check takes the full page URL including `/arena`. The main browser check's `--group ui`
-runs just driving controls and startup recovery. Its `--group demo` needs no server: it builds the
+The Arena check (`scripts/test_arena_browser.py`) takes the full page URL including `/arena`.
+`scripts/test_k2_bench_results_browser.py` drives two rainy routes on `/bench` on the page, in
+workers with joined and separate modules, and with worker startup denied. It checks that the
+results agree apart from clock readings, that fallback is reported and that the map loads once.
+
+The main browser check's `--group demo` needs no server. It builds the
 static demo with `scripts/build_demo.py`, serves it under `/OpenStreetDrive/` as GitHub Pages does and
 checks [Phase 8's exit](../../ROADMAP.md#phase-8-you-against-the-models) there (a challenge picked in
 Drive Lab and driven by hand, its report beside Rules, Jev and Claude Haiku, and every gallery replay
 playing), failing on any page error, failed request or request outside the demo; CI runs it in the
-browser job ([record](../validation/phase-8-exit-2026-12-10.md)). The opt-in commands below check Low, High and Ultra
+browser job ([record](../validation/phase-8-exit-2026-12-10.md)). The matrix commands below check Low, High and Ultra
 in dry weather, rain, fog and snow on Boat.
 
 - `scripts/test_browser_pages.py --group render-matrix` runs renderer assertions.
@@ -65,8 +85,10 @@ of a drive link a shader program the startup precompile left out
 ([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)). `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
-On every pull request, CI runs the default browser suites. Use [Boat checks](#boat-checks) for
-targeted checks and the opt-in matrices.
+On every pull request CI runs the default browser suites and three `ui-matrix` cases
+(`low:fog`, `high:rain`, `ultra:snow`). The shader checks split across `--check-group dry` and
+`--check-group wet`. Both check the first two frames for new shader programs and WebGL errors.
+Use [Boat checks](#boat-checks) for targeted checks and the full matrices.
 
 ### Node checks without memory blow-ups
 
@@ -129,8 +151,8 @@ CI runs the full suite on every pushed commit; a failed CI job is reproduced on 
 script and fixed. The plain check and `--full` are for reproducing a CI failure, for heavy
 checks that must not run on the Pi or the Mac, and for checks CI doesn't run. Everything the
 script's plain and `--full` runs do is in CI (`lint.yml`, and `demo.yml`'s Python and Node jobs).
-CI doesn't compare a seeded benchmark with the committed baseline, run WebKit or verify Jev
-live, so those stay required before hand-off when a change calls
+CI reports differences from the committed baseline. A local baseline comparison, WebKit checks
+and live Jev verification stay required before hand-off when a change calls
 for them ([Checking work](../../AGENTS.md#checking-work)). The hand-off report names the targeted
 checks that ran and says that CI runs the full check.
 
@@ -242,8 +264,7 @@ alongside `scripts/node_checks.mjs`: a pool of `JEV_BOAT_JOBS` workers (default 
 takes the `scripts/test_*.mjs` files longest first by `scripts/ci_test_times.json`, runs each in
 its own Node process with CI's 360 s limit (killing its process group on a timeout), prints a
 line per file and the output of each failing one, and ends with a summary and the failed files.
-It exits 1 when any file fails. `scripts/test_node_checks.mjs` checks it. CI's sharding is
-unchanged.
+It exits 1 when any file fails. `scripts/test_node_checks.mjs` checks it.
 
 No check needed to run alone: none listens on a port, shares a temporary file or reads wall time,
 and every file passed in all twelve parallel runs (those below and the sizing experiments,
@@ -442,19 +463,20 @@ missing from `scripts/ci_test_times.json`, with the measured time to add there (
 counts an unlisted check at the median). The summary also names the passing checks that took over
 twice their time in that table, since a stale time skews the shards.
 `--shard I --shards N` runs the files CI's shard I of N runs, in CI's plan
-(`node scripts/node_checks.mjs --shard 2 --shards 6`), which is how to reproduce a failed shard on
+(`node scripts/node_checks.mjs --shard 2 --shards 3 --jobs 3`), which is how to reproduce a failed shard on
 Boat. `--max-seconds S` fails a passing check that takes longer than S seconds; use it on a branch's
 new checks to hold them to a budget (`--max-seconds 30`). `--budget S` keeps the shortest checks whose
 measured times add up to S seconds at most, for a quick pass over a wide selection
 (`--since main --budget 60`), and says how many it left out.
 
-Use `node scripts/ci_shard.mjs --shards 6 --file test_bench_options.mjs` to
+Use `node scripts/ci_shard.mjs --shards 3 --file test_bench_options.mjs` to
 find a check's shard. Add `--json` to a lookup, shard listing or full plan to
 read it from another tool. Use `--times PATH` to experiment with an alternate
 timing table and `--require-measured` to identify tests missing timings.
 `--from-run a.json,b.json` overlays the times of the passing checks in several shard reports at
-once (the six `node-checks-N` artifacts of one run), and `--suggest S` prints the fewest shards
-whose slowest shard is estimated at S seconds or less, for deciding when to add a shard.
+once (the three `node-checks-N` artifacts of one run), and `--suggest S` prints the fewest shards
+whose slowest shard is estimated at S seconds or less. Those estimates sum per-file seconds.
+Compare actual [CI elapsed times](ci.md#how-to-measure-the-wait) to account for parallel workers.
 
 Use [saved Node check reports](../validation/hundred-more/checks.md) to combine
 shard or retry artifacts, find flaky checks, compare durations, and build a

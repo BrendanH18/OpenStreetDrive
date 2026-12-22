@@ -4,8 +4,8 @@
 // counts as the median. The plan depends only on the file names and that table, so every job works
 // out the same one. scripts/test_ci_shard.mjs checks it against the workflow.
 //
-// node scripts/ci_shard.mjs --shards 6 --shard 2   the files of shard 2, one per line
-// node scripts/ci_shard.mjs --shards 6 --plan      every shard with its files and estimated time
+// node scripts/ci_shard.mjs --shards 3 --shard 2   the files of shard 2, one per line
+// node scripts/ci_shard.mjs --shards 3 --plan      every shard with its files and estimated time
 import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +16,7 @@ const USAGE = `Usage: node scripts/ci_shard.mjs --shards N (--shard I | --plan |
   --suggest S         print the fewest shards whose slowest shard is estimated at S seconds or less
   --json              emit structured JSON for the requested view
   --times FILE        plan with another timing table
-  --from-run LIST     overlay timings from passing checks in Node reports (comma-separated; the six
+  --from-run LIST     overlay timings from passing checks in Node reports (comma-separated; the three
                       shards' checks.json of one CI run give a whole new table with --timings)
   --timings           print the current timing table as reusable JSON
   --require-measured  fail if any discovered test is outside the timing table

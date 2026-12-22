@@ -15,11 +15,12 @@ benchmark's fog, rain and snow legs run only on the schedule and on manual runs)
 | Workflow | Runs on | Job | Legs | Limit | Waits for |
 |---|---|---|---|---|---|
 | [Seeded benchmark](../../.github/workflows/bench.yml) | push to main; pull request; Monday at 09:17 UTC; manual run | `suite` | 6 | varies | — |
-|  |  | Benchmark passed (required) | 1 | 5 min | suite |
+|  |  | Full device check drive | 1 | 10 min | — |
+|  |  | Benchmark passed (required) | 1 | 5 min | suite, device |
 | [CodeQL](../../.github/workflows/codeql.yml) | push to main; pull request; Monday at 08:29 UTC; manual run | `analyze` | 3 | 30 min | — |
 | [Browser demo](../../.github/workflows/demo.yml) | push to main; pull request; manual run | Python checks and Jev fixtures | 1 | 30 min | — |
-|  |  | `node` | 6 | 30 min | — |
-|  |  | `browser` | 9 | 30 min | — |
+|  |  | `node` | 3 | 30 min | — |
+|  |  | `browser` | 19 | 30 min | — |
 |  |  | Build the browser demo | 1 | 10 min | — |
 |  |  | Demo checks passed (required) | 1 | 5 min | python, node, browser, build |
 |  |  | Deploy the demo to GitHub Pages | 1 | 20 min | demo-passed |
@@ -55,6 +56,26 @@ A new check job must be in its gate's `needs`, or the gate passes whatever the j
 `gate-needs` rule fails the Lint job when a gate misses a job, and
 `node scripts/workflow_tools.mjs --required` shows what each gate waits for.
 
+### How to measure the wait
+
+Time a passing pull request from the first required check to start until the last required check
+finishes. In the logs, use the first runner line of `Lint and format` and the last line of the
+later gate when those are the first and last jobs. Keep the queue before the first check and the
+Pages deployment on main separate. The three checks overlap, so adding their durations gives a
+different measure.
+
+On PRs #227 through #230 the wait was 18m35s, 11m59s, 13m38s and 16m35s by those timestamps.
+The median was 15m06s. The same browser job finished last each time. To keep the wait under half
+that median (7m33s), independent [browser groups](development.md#browser-checks) run side by side.
+The three Node shards each run up to three checks at once, longest first.
+`scripts/test_ci_shard.mjs` compares the Node runner's selection with the shard plan and checks
+the browser matrix for omitted or repeated groups. A failed case fails its gate, and the other
+matrix jobs keep running so one run shows all the failures.
+
+The benchmark gate includes the full ten-minute simulated device drive around Kitsilano. The
+Node suite also checks a short route that forces an early switch to the next lap. Reproduce
+the long drive with `scripts/boat-check.sh -- "DEVICE_CHECK_FULL=1 node --experimental-default-type=module scripts/test_device_check.mjs"`.
+
 ## The week
 
 | Day (UTC) | Workflow | What to do with it |
@@ -85,7 +106,7 @@ other; the `schedule-spread` rule keeps it so.
 
    ```sh
    scripts/boat-check.sh -- node scripts/node_checks.mjs --rerun checks.json         # the failed Node checks of a shard
-   scripts/boat-check.sh -- node scripts/node_checks.mjs --shard 2 --shards 6        # a whole shard, as CI ran it
+   scripts/boat-check.sh -- node scripts/node_checks.mjs --shard 2 --shards 3 --jobs 3  # a whole shard, as CI ran it
    node scripts/triage.mjs --bench benchmark.json --format issue                     # each failed route with its Boat command
    ```
 

@@ -283,7 +283,7 @@ Not goals: controlling a real vehicle, a general-purpose traffic simulator, phot
 
 Measured on 2026-11-20 at `3ca3178` (#99); the World, Public demo, Checks, Model results, Replay and
 Release rows were brought up to date on 26 November, and the seeded routes and Release rows on
-5 December. How each figure was counted is in the
+5 December. The Checks row was updated again on 22 December. How each figure was counted is in the
 [audit record](docs/validation/roadmap-audit-2026-11-20.md#how-the-figures-were-measured).
 
 | Area | State |
@@ -291,7 +291,7 @@ Release rows were brought up to date on 26 November, and the seeded routes and R
 | World | 12 neighbourhoods in 11 cities, 60 challenges, 2 road tests, 2 compound drives (9.3), 41 opt-in world features (42 free-drive switches), all 41 on the feature registry with their rendering |
 | Drivers | Rules, the cautious agent, decision models (Jev and others), LLMs through any OpenAI-compatible endpoint or a major lab's own API (Claude through the Claude Platform), your own module |
 | Public demo | Live on GitHub Pages: Rules and the browser agents drive; the results leaderboard; a gallery of seven keyless model replays, four by Jev and three by Claude Haiku; a manual drive set beside Rules, Jev and Claude Haiku |
-| Checks | About 1,300 Python tests, 264 Node checks in six shards, six browser jobs, blocking Ruff and Biome lint; the hard city slice on every change; the city matrix weekly; the interaction soak weekly, report-only |
+| Checks | Over 1,700 Python tests, 433 Node checks in three shards, parallel browser groups, blocking Ruff and Biome lint, the hard city slice and full device drive on every change. The full city weather matrix and report-only interaction soak run weekly. |
 | Tools | 100 offline reports on saved runs and a matched comparison of two runs (`scripts/inspect_run.py`) |
 | Seeded benchmark, features off | Rules 12/12 on Kitsilano dry, on every change |
 | Seeded routes, features on (`city`) | Rules 48/48 on Kitsilano in four weathers (suite `v5`, 7 December), 22/22 on the other eleven maps on seed 1 and 22/22 on seed 2; on held-out routes no fix was tuned against, Kitsilano dry bare 10/12 and city 8/12 (14 November, not fixed by design), city 9/12 on suite `v5` (7 December) |
@@ -826,6 +826,10 @@ after Biome's formatting:* `sim/npc.js` 3,953 lines with a 959-line `NpcFleet.st
   *21 November:* `scripts/boat-check.sh --full` runs the Node checks in parallel on an `xlarge`
   Boat sandbox (about 100 s instead of 743 s one at a time), `scripts/test_drive_lab.mjs` drives its
   arena on four worker threads (102 s down to 32 s) and the Python tests take 25 s instead of 72 s.
+  *22 December:* the browser job that last held up merges took 12–18 minutes. The
+  [CI workflow](docs/reference/ci.md#required-checks) now splits its independent checks and runs
+  three Node checks per runner. It also checks the ten-minute device loop, real benchmark workers
+  and their fallback, and the driving controls in fog, rain and snow.
 - [x] **3.8 Keep the duplicated rules in step.** (S) The sharp-turn rule and the lane-join geometry
   each exist in Python and in JavaScript. Add a check that runs both on the same cases.
   *Done 14 November:* `tests/test_parity.py` compares both sides on

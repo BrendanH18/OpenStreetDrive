@@ -121,11 +121,29 @@ jobs:
           path: server.log
           retention-days: 7
 
+  # The short Node check forces an early route swap. This one drives the actual ten-minute
+  # loop, including the warm-up, and checks for a stall, an early arrival or a collision.
+  device:
+    name: Full device check drive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Rules stays on the Kitsilano loop
+        env:
+          DEVICE_CHECK_FULL: 1
+        run: node --experimental-default-type=module scripts/test_device_check.mjs
+
   # The check the main ruleset requires. A job that a failed job `needs` is skipped, and a skipped
   # required check counts as passing, so this runs always() and passes only if every benchmark leg passed.
   bench-passed:
     name: Benchmark passed
-    needs: [suite]
+    needs: [suite, device]
     if: always()
     permissions: {}
     runs-on: ubuntu-24.04

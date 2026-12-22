@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2]
     env:
       # Seconds each scripts/test_*.mjs may run. The slowest (test_drive_lab.mjs) takes about a minute
       # and a half; a failing assert on a sim object can grow without bound (see AGENTS.md).
@@ -66,15 +66,11 @@ jobs:
         # scripts/check_repo.mjs --rule run-expressions)
         env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          files=$(node scripts/ci_shard.mjs --shards 6 --shard "$SHARD")
-          if [[ -z "$files" ]]; then
-            echo "::error::shard $SHARD has no Node checks"
-            exit 1
-          fi
-          mapfile -t checks <<< "$files"
-          node scripts/node_checks.mjs --jobs 1 --github --json checks.json \
-            --summary "$GITHUB_STEP_SUMMARY" -- "${checks[@]}"
+        # Three independent checks on each four-core runner leave room for checks with workers.
+        # node_checks uses the same measured plan as ci_shard and rejects empty shards.
+        run: >
+          node scripts/node_checks.mjs --shards 3 --shard "$SHARD" --jobs 3
+          --github --json checks.json --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('checks.json') != '' }}
         with:
@@ -90,24 +86,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # scripts/test_browser_pages.py took 16-20 min as one job; its groups take about 5 min each.
-          - title: simulation, HUD, explorer and renderer
-            script: scripts/test_browser_pages.py --group pages
+          # The former pages job alone took 12-18 minutes. Keep independent WebGL contexts
+          # on separate runners so a queued frame cannot delay the next group.
+          - title: simulation, explorer, viewer and published replays
+            script: scripts/test_browser_pages.py --group simulation
+          - title: renderer and live HUD
+            script: scripts/test_browser_pages.py --group renderer
+          - title: Drive Lab, drive timing and device check
+            script: scripts/test_browser_pages.py --group driving
+          - title: bus sightlines, crossing replay, controls and startup
+            script: scripts/test_browser_pages.py --group controls
+          - title: photo exports
+            script: scripts/test_browser_pages.py --group photos
           - title: practice finishes
-            script: scripts/test_browser_pages.py --group practice
-          - title: parking finishes, debrief replay and error recovery
-            script: scripts/test_browser_pages.py --group parking
+            script: scripts/test_browser_pages.py --group practice-finishes
+          - title: practice progress, incident comparisons and road test reports
+            script: scripts/test_browser_pages.py --group reports
+          - title: parking finishes
+            script: scripts/test_browser_pages.py --group parking-finishes
+          - title: debrief replay and simulation error recovery
+            script: scripts/test_browser_pages.py --group recovery
+          - title: HUD and controls on Low in fog
+            script: scripts/test_browser_pages.py --group ui-matrix --case low:fog
+          - title: HUD and controls on High in rain
+            script: scripts/test_browser_pages.py --group ui-matrix --case high:rain
+          - title: HUD and controls on Ultra in snow
+            script: scripts/test_browser_pages.py --group ui-matrix --case ultra:snow
           - title: arena evaluation, history and comparisons
             script: scripts/test_arena_browser.py
           - title: drive lab, arena and leaderboard additions
             script: scripts/test_500_lab_arena_browser.py
           - title: input and accessibility additions
             script: scripts/test_500_input-a11y_browser.py
-          - title: benchmark page additions
+          - title: benchmark workers, recovery and saved results
             script: scripts/test_k2_bench_results_browser.py
-          # (the first two frames link no shader program the startup precompile left out: about 2 min)
-          - title: shader precompile
-            script: scripts/test_shader_precompile_browser.py
+          - title: shader precompile in dry weather
+            script: scripts/test_shader_precompile_browser.py --check-group dry
+          - title: shader precompile in rain and snow
+            script: scripts/test_shader_precompile_browser.py --check-group wet
           # (builds and serves the static demo itself: Phase 8's exit, with no key and no server API)
           - title: public demo, a challenge beside the models and the replay gallery
             script: scripts/test_browser_pages.py --group demo

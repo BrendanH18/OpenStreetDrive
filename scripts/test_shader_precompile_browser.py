@@ -4,7 +4,8 @@ Each case loads `/?drive=manual&stats=1` in a fresh page with the frame loop hel
 programs Three holds once startup has finished, draws the first two frames by hand and lists every
 program they linked: the pass it belongs to, the material and object that asked for it, and how its
 parameters differ from the programs that material already had. With no options it runs CHECKS and
-fails on any program EXCUSED does not explain. `--cases` lists the misses for other cases instead,
+fails on any program EXCUSED does not explain. `--check-group dry` or `wet` runs part of that gate.
+`--cases` lists the misses for other cases instead,
 `--changes` also what a camera, weather, time and quality change links in the frame after it, and
 `--timing N` measures startup N times per case with the frame loop free.
 """
@@ -14,8 +15,6 @@ import json
 import sys
 import time
 from pathlib import Path
-
-from playwright.sync_api import sync_playwright
 
 TIMEOUT_MS = 300_000
 
@@ -214,7 +213,8 @@ NEXT_DRAW = """([script, seconds]) => {
   const found = window.__probe.found.length;
   window.__jev.advance(seconds);
   return { programs_before: before, programs_after_change: changed, programs_after_frame: r.info.programs.length,
-    linked: window.__probe.found.slice(found) };
+    linked: window.__probe.found.slice(found), gl_error: r.getContext().getError(),
+    lost: r.getContext().isContextLost() };
 }"""
 
 
@@ -279,16 +279,16 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
         first = page.evaluate(FIRST_DRAW)
         second = page.evaluate(NEXT_DRAW, ["() => {}", 0.02])
         record = {
-            "quality": quality,
-            "weather": weather,
+            "requested": {"quality": quality, "weather": weather, "multi_draw": multi_draw},
             "time": time_of_day,
-            "multi_draw": multi_draw,
             **armed,
             "after_first_draw": first["programs"],
             "missed": first["found"],
             "second_frame": second["linked"],
             "timing": first["timing"],
             "gl_error": first["gl_error"],
+            "second_gl_error": second["gl_error"],
+            "lost": second["lost"],
             "wall_s": round(time.monotonic() - started, 1),
         }
         if changes:
@@ -445,6 +445,9 @@ def report(record):
 # a precompile that failed or never ran, a page error or a GL error.
 def failures(record):
     out = []
+    for setting, wanted in record["requested"].items():
+        if record[setting] != wanted:
+            out.append(f"requested {setting}={wanted}, got {record[setting]}")
     if not record["precompile"] or not all(run["ok"] for run in record["precompile"]):
         out.append(f"the startup precompile did not finish: {record['precompile']}")
     for frame, items in (("first", record["missed"]), ("second", record["second_frame"])):
@@ -459,13 +462,24 @@ def failures(record):
         out.append(f"page errors: {record['page_errors']}")
     if record["gl_error"]:
         out.append(f"GL error {record['gl_error']} after the first frame")
+    if record["second_gl_error"]:
+        out.append(f"GL error {record['second_gl_error']} after the second frame")
+    if record["lost"]:
+        out.append("WebGL context lost")
     return out
+
+
+def checked_cases(group=None):
+    """Partition the blocking checks by weather without maintaining a second list of cases."""
+    return [case for case in CHECKS if group is None or group == ("dry" if case[1] == "dry" else "wet")]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default="http://localhost:8322")
-    parser.add_argument("--cases", nargs="*", help="QUALITY:WEATHER[:TIME] to report on instead of the checks")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--check-group", choices=("dry", "wet"), help="run part of the blocking checks")
+    selection.add_argument("--cases", nargs="+", help="QUALITY:WEATHER[:TIME] to report on instead of the checks")
     parser.add_argument("--no-multi-draw", action="store_true", help="with --cases: hide WEBGL_multi_draw")
     parser.add_argument("--changes", action="store_true", help="with --cases: also list what later changes link")
     parser.add_argument("--timing", type=int, default=0, help="with --cases: startup timing only, this many runs each")
@@ -474,12 +488,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     checking = args.cases is None
     if checking:
-        cases = [(quality, weather, time_of_day, multi_draw) for quality, weather, time_of_day, multi_draw in CHECKS]
+        cases = checked_cases(args.check_group)
+        if not cases:
+            parser.error(f"no checks for {args.check_group}")
     else:
         cases = []
         for case in args.cases:
             quality, weather, *rest = case.split(":")
             cases.append((quality, weather, rest[0] if rest else None, not args.no_multi_draw))
+    from playwright.sync_api import sync_playwright
+
     records, problems = [], []
     with sync_playwright() as p:
         browser = launch(p, args.chromium)

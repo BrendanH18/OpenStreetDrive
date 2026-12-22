@@ -162,7 +162,7 @@ await test("matrix legs multiply lists, drop excludes, and extend or add include
     { label: "two" },
   ]);
   assert.equal(matrixLegs(byName("soak.yml").doc.jobs.soak).length, 8);
-  assert.equal(matrixLegs(byName("demo.yml").doc.jobs.node).length, 6);
+  assert.equal(matrixLegs(byName("demo.yml").doc.jobs.node).length, 3);
   assert.equal(matrixLegs(byName("bench.yml").doc.jobs.suite).length, 6);
   assert.equal(expandMatrix(`soak-\${{ matrix.shard }} \${{ github.sha }}`, { shard: 3 }), `soak-3 \${{ github.sha }}`);
 });
