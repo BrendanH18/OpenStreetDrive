@@ -27,7 +27,7 @@ const {
   versusModel,
   versusText,
 } = await import("../static/js/lab/versus.js");
-const { comparisonExtras } = await import("../static/js/ui/versus.js");
+const { comparisonExtras, spreadMarks, versusGlance } = await import("../static/js/ui/versus.js");
 
 const METHOD = "driven-corridor-v1";
 const inputs = (time_s) => ({
@@ -258,4 +258,38 @@ test("The comparison's extras are drawn under the table, with working Copy and E
   assert.match(csv, /^﻿?Driver,Track,Verdict,Duration s,Benchmark score,Failures,Flagged choices,Model,Published\r\n/);
   assert.match(csv, /Rules,open,pass,62\.0,,,2,,2026-11-20/);
   assert.equal(node.one("comparison-copy-status").textContent, "Comparison exported as CSV.");
+});
+
+test("The glance names every matched driver, says each measure in words and hides no mark behind another", () => {
+  const glance = versusGlance(model);
+  assert.deepEqual(
+    glance.one("versus-drivers").children.map((li) => li.attributes["data-driver"]),
+    ["you", ...model.rows.filter((r) => r.matched).map((r) => r.id)],
+  );
+  const measures = glance.every("versus-measure");
+  assert.ok(measures.length > 0);
+  assert.ok(measures.every((li) => /You .+\.$/.test(li.one("sr-only").textContent)));
+  assert.equal(versusGlance({ ...model, rows: model.rows.map((r) => ({ ...r, matched: false, pass: null })) }), null);
+  const ids = ["you", "rules", "jev", "other"];
+  const spread = (ats, gap) =>
+    spreadMarks(
+      ats.map((at, i) => ({ id: ids[i], at })),
+      gap,
+    );
+  assert.equal(spread([0.5, 0.5, 0.49, 0.9]).get("you"), 0.5);
+  for (const gap of [0.038, 0.08])
+    for (const ats of [
+      [0.5, 0.5, 0.49, 0.9],
+      [0.98, 0.99, 0.985, 1],
+      [0, 0, 0, 0],
+      [1, 1, 1, 1],
+      [0.1, 0.04, 0.05, 0.12],
+    ]) {
+      const marks = [...spread(ats, gap).values()].sort((a, b) => a - b);
+      assert.ok(marks[0] >= -1e-9 && marks.at(-1) <= 1 + 1e-9, `on the scale: ${marks.join()}`);
+      assert.ok(
+        marks.every((at, i) => !i || at - marks[i - 1] > gap - 1e-6),
+        `side by side: ${marks.join()}`,
+      );
+    }
 });

@@ -90,9 +90,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # scripts/test_browser_pages.py took 16-20 min as one job; its groups take about 5 min each.
+          # scripts/test_browser_pages.py would pass the time limit as one job, so each group has its own.
           - title: simulation, HUD, explorer and renderer
             script: scripts/test_browser_pages.py --group pages
+          - title: Drive Lab, driving view, controls and startup recovery
+            script: scripts/test_browser_pages.py --group ui
           - title: practice finishes
             script: scripts/test_browser_pages.py --group practice
           - title: parking finishes, debrief replay and error recovery

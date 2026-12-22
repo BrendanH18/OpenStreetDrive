@@ -120,12 +120,14 @@ import { graphicsDrive } from "./ui/graphics-drive.js";
 import { ROUTE_TIMEOUT_MS, RouteRequest } from "./ui/route-request.js";
 import { PHOTO_KEYS, PhotoMode } from "./ui/photo-mode.js";
 import { challengeById, challengeConfig } from "./lab/challenges.js";
-import { practiceEligible, savePractice } from "./lab/practice.js";
+import { practiceEligible, readRoadTests, roadTestRecord, savePractice } from "./lab/practice.js";
 import { saveRoadTest } from "./lab/practice.js";
 import { RoadTestObserver, examine } from "./lab/examiner.js";
-import { ExaminerPrompt } from "./ui/road-test.js";
+import { ExaminerPrompt, RoadTestStart } from "./ui/road-test.js";
 import { DriveRecorder } from "./lab/recorder.js";
 import { reportIncidentTarget } from "./lab/playback.js";
+import { momentScene, routeScene } from "./lab/key-moment.js";
+import { momentPicture, pictureUrl, routePicture } from "./ui/moment-picture.js";
 import { DriveLab } from "./ui/lab.js";
 import { TitleView } from "./ui/title-view.js";
 import { cityUrl } from "./ui/lab-title.js";
@@ -425,6 +427,7 @@ export async function boot() {
   let lab;
   let challengeModified = false;
   let examinerPrompt = null;
+  let testStart = null; // (the card a road test waits on until you start it)
   let drive = null,
     driveBookmark = null,
     arrivalPending = false,
@@ -1392,6 +1395,17 @@ export async function boot() {
     onFinish: () => finishDrive("finished"),
     onNewDrive: () => explorer.open(),
     getReplayTarget: (report, incident) => reportIncidentTarget(recorder, report, incident),
+    // (the moment close up; a drive with none, and a road test, get their whole route)
+    drawMoment: (report, moment) => {
+      const scene = challenge?.roadTest && !moment.incident ? null : momentScene(recorder, report, moment);
+      if (scene) return { url: pictureUrl(momentPicture(map, scene)), at_s: scene.at_s };
+      const whole = routeScene(recorder, report);
+      return whole && { url: pictureUrl(routePicture(map, whole)), whole: true };
+    },
+    drivenPath: (report) =>
+      reportIncidentTarget(recorder, report) === null
+        ? null
+        : recorder.frames.map(({ state: { world: w } }) => ({ x: w.ego.x, y: w.ego.y, kmh: Math.abs(w.ego.v) * 3.6 })),
     onReplay: (index, comparison) => {
       lab.update(recorder, performance.now());
       lab.openReplay(index, comparison);
@@ -1506,6 +1520,7 @@ export async function boot() {
       driveReport.show(report, saved);
     };
     if (challenge) {
+      driveReport.remember();
       const saving = challenge.roadTest
         ? saveRoadTest(challenge, report, examine(challenge, report))
         : savePractice(challenge, report);
@@ -1895,7 +1910,23 @@ export async function boot() {
     hud.setAutopilot(autopilot.enabled);
     overlays.setRoute(world.route);
     startDrive(challenge.title, world.route);
-    if (challenge.roadTest) examinerPrompt = new ExaminerPrompt(challenge, world.route);
+    if (challenge.roadTest) {
+      examinerPrompt = new ExaminerPrompt(challenge, world.route, { say: (line) => extras.voice.say(line) });
+      extras.examiner = true; // (who calls the turns instead of the voice guidance)
+      document.body.append(examinerPrompt.subtitle);
+      if (driver === "manual") {
+        world.paused = true;
+        testStart = new RoadTestStart(challenge, world.route, {
+          place: status.map.label,
+          best: roadTestRecord(challenge, readRoadTests().records)?.best,
+          onStart: () => {
+            world.paused = false;
+            canvas.focus({ preventScroll: true, focusVisible: false });
+          },
+        });
+        document.body.append(testStart.element);
+      }
+    }
     $("#guide").after(
       examinerPrompt?.element ||
         h(
@@ -2005,6 +2036,7 @@ export async function boot() {
   });
   canvas.inert = false;
   hud.show();
+  testStart?.button.focus({ preventScroll: true });
   if (params.has("explore")) explorer.open();
   // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
   // A drive starts then too: when it can be seen.
@@ -2080,6 +2112,7 @@ export async function boot() {
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
     if (simulationError || world.paused || photo.active || covered) input.stepped();
     input.poll();
+    testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
@@ -2412,7 +2445,7 @@ export async function boot() {
         violations: world.violations,
         decision: autopilot.lastDecision,
         totals: autopilot.totals,
-        paused: world.paused,
+        paused: world.paused && !testStart?.waiting,
         replayAt: lab.reviewing ? world.t : null,
         autopilot: autopilot.enabled,
         hasRoute: !!world.route,
@@ -2445,7 +2478,7 @@ export async function boot() {
     });
     panel.render(now);
     driveReport.update(drive, now);
-    examinerPrompt?.update(world, drive, now);
+    examinerPrompt?.update(world, drive, now, { quiet: world.paused || lab.reviewing || photo.active });
     if (lab.reviewing) driveReport.finishButton.disabled = true;
     // The desktop drawer and compact menu offer Finish whenever the coach card would.
     for (const button of finishShortcuts)
@@ -2471,6 +2504,7 @@ export async function boot() {
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
     showStreet({ fade: false });
+    if (seconds * fps > 1) testStart?.begin(); // (one frame only draws the street it waits on)
     try {
       atOnce(backYards());
       atOnce(homeLights);

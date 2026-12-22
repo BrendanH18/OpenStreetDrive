@@ -32,7 +32,6 @@ import {
   optionCountText,
   optionCounts,
   practiceStatus,
-  practiceStreak,
   progressCsvRows,
   readLibraryFilters,
   readPractice,
@@ -54,9 +53,12 @@ import {
   outdatedRecord,
   relaxations,
   resumeChallenge,
-  streakAtRisk,
 } from "../lab/practice-stats.js";
 import { publishedVerdicts, sortByPublishedPasses } from "../lab/versus-set.js";
+import { cleanRun, licence, licenceDrive, starTotal } from "../lab/licence.js";
+import { examine } from "../lab/examiner.js";
+import { licencePanel, starRow } from "./licence.js";
+import { nextStep } from "./report-parts.js";
 
 const PRACTICE_LABELS = { untried: "Untried", attempted: "Attempted", completed: "Completed cleanly" };
 const FILTER_NAMES = {
@@ -461,20 +463,45 @@ export function driveLibrary(lab) {
   const progressCount = h("p", { class: "library-progress-count" });
   const daySlot = h("div", {});
   const summarySlot = h("div", { class: "practice-summary-slot" });
-  let reports = [],
-    manualStarts = [];
+  const licenceSlot = h("div", { class: "practice-licence" });
+  let reports = [];
   const readReports = () => {
     try {
       reports = readHistory();
-      manualStarts = reports.filter((r) => r.driver === "manual" && r.config?.challenge).map((r) => r.started_at);
     } catch {
       /* Storage can be unavailable in private or embedded browsers. */
     }
   };
   readReports();
+  const cleanOf = (report) => {
+    const drive = challengeById(report.config?.challenge);
+    if (drive?.roadTest) return { pass: examine(drive, report).pass };
+    return historyVerdict(report, challengeById, challengeFailures);
+  };
+
+  // Your licence, and the drive that fills it soonest.
+  function renderLicence() {
+    const drives = [...CHALLENGES, ...COMPOUND_DRIVES];
+    const model = licence({ drives, tests: ROAD_TESTS, records: practice.records, testRecords: roadTests.records });
+    const next = licenceDrive(model, drives, practice.records);
+    const test = ROAD_TESTS.find((t) => roadTestStatus(t, roadTests.records) !== "passed");
+    // (a learner with skills to show starts with those; the road test is what is left once they are)
+    const step = next
+      ? nextStep({
+          label: next.drive.title,
+          drive: next.drive,
+          href: link(next.drive),
+          reason: `Shows ${next.skill.name.toLowerCase()} · ${placeText(next.drive)}`,
+        })
+      : test
+        ? nextStep({ label: `Take the ${test.title}`, drive: test, href: link(test), reason: "All seven skills shown" })
+        : null;
+    licenceSlot.replaceChildren(licencePanel(model, { large: true }), ...(step ? [step] : []));
+  }
 
   function renderPractice() {
     const progress = libraryProgress(CHALLENGES, practice.records);
+    const { stars, of } = starTotal(CHALLENGES, practice.records);
     progressMeter.max = progress.total;
     progressMeter.value = progress.completed;
     progressMeter.setAttribute(
@@ -484,23 +511,29 @@ export function driveLibrary(lab) {
     progressCount.replaceChildren(
       h("strong", {}, String(progress.completed)),
       ` of ${progress.total} challenges completed cleanly`,
+      h(
+        "span",
+        { class: "library-stars", title: "One for a clean arrival, two from 80 points, three from 90" },
+        starRow(3, `${stars} of ${of} stars`),
+        h("span", { "aria-hidden": "true" }, `${stars} of ${of}`),
+      ),
     );
     const passedTests = ROAD_TESTS.filter((t) => roadTestStatus(t, roadTests.records) === "passed").length;
     const beaten = beatenChallenges(CHALLENGES, practice.records, failedByAi).length;
-    const streak = practiceStreak(manualStarts);
-    // (a streak that ended yesterday is kept by a drive today)
-    const atRisk = streakAtRisk(manualStarts);
+    // (a run of drives, not of days: time away never ends it)
+    const run = cleanRun(reports, challengeById, cleanOf);
+    renderLicence();
     progressText.textContent = [
       progress.attempted ? `${progress.attempted} more attempted` : null,
       `${passedTests} of ${ROAD_TESTS.length} road tests passed`,
       failedByAi.size ? `you beat a published model on ${beaten} of the ${failedByAi.size} it failed` : null,
-      streak > 1 ? `${streak}-day practice streak${atRisk ? ": drive today to keep it" : ""}` : null,
+      run > 1 ? `${run} clean drives in a row` : null,
     ]
       .filter(Boolean)
       .join(" · ");
     daySlot.replaceChildren(dayLine({ challenges: CHALLENGES, records: practice.records, link }));
     // (it stays as you left it when it is drawn again)
-    const summaryOpen = summarySlot.firstChild?.open ?? true;
+    const summaryOpen = summarySlot.firstChild?.open ?? false;
     summarySlot.replaceChildren(
       practiceSummary({
         challenges: CHALLENGES,
@@ -583,6 +616,7 @@ export function driveLibrary(lab) {
   }
   const restore = practiceImport(backupStatus, adopt, (id) => challengeById(id)?.title ?? id);
   const practicePanel = [
+    licenceSlot,
     h("div", { class: "library-progress" }, progressCount, progressMeter, progressText),
     h("div", { class: "practice-aside" }, daySlot, goals.section),
     summarySlot,
