@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   SUMMARY_CSV_HEADERS,
+  aboutDriver,
   agentsOnDrive,
   baselineChanges,
   baselineChangesText,
@@ -39,6 +40,7 @@ import {
 } from "../static/js/lab/arena-view.js";
 import { incidentCount } from "../static/js/lab/history.js";
 import { arenaRetryPlan, makeArenaPlan } from "../static/js/lab/arena-plan.js";
+import { agentDefinitions } from "../static/js/brain/registry.js";
 
 const attempt = (brain, challenge, pass, extra = {}) => ({
   brain,
@@ -239,6 +241,21 @@ test("The arena page has the new controls and the table a footer", () => {
     "arena-totals",
   ])
     assert.ok(page.includes(`id="${id}"`), id);
+});
+
+test("The page draws the tiles of the drivers every visit has, as their definitions describe them", () => {
+  const page = readFileSync(new URL("../static/arena.html", import.meta.url), "utf8");
+  const tiles = [...page.matchAll(/<label class="agent-tile"(?: title="([^"]*)")?>(.*?)<\/label>/gs)].map((tile) => [
+    /value="([^"]*)"/.exec(tile[2])[1],
+    /class="agent-name">([^<]*)</.exec(tile[2])[1],
+    /<small>([^<]*)</.exec(tile[2])[1],
+    tile[1] ?? "",
+    / disabled>/.test(tile[2]),
+  ]);
+  assert.deepEqual(
+    tiles,
+    agentDefinitions().map((a) => [a.id, a.label, aboutDriver(a), a.description, true]),
+  );
 });
 
 test("The summary export has one row per agent with its passes, incidents and failures", () => {
