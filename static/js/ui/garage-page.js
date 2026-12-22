@@ -23,7 +23,10 @@ export class GaragePage {
   // `current()` is the { model, paint } being driven. `choose(model)` and `paint(hex)` change it, `choose`
   // returning whether it did; `moving()` says it can't now, and `locked` why it never can. `view` is the
   // street's SceneView, `relight()` puts its lamps back, and `still()` is true where motion is unwanted.
-  constructor(root, { models, current, choose, paint, locked = "", moving = () => false, routed = () => false, ...on }) {
+  constructor(
+    root,
+    { models, current, choose, paint, locked = "", moving = () => false, routed = () => false, ...on },
+  ) {
     Object.assign(this, { models, current, choose, locked, moving, routed });
     this.view = on.view ?? null;
     this.relight = on.relight ?? (() => {});
@@ -140,17 +143,24 @@ export class GaragePage {
 
   buildFigures() {
     const bar = (others) =>
-      h("span", { class: "figure-bar", "aria-hidden": "true" }, h("i"), Array.from({ length: others }, () => h("b")));
-    const row = (id, name, others) =>
+      h(
+        "span",
+        { class: "figure-bar", "aria-hidden": "true" },
+        h("i"),
+        Array.from({ length: others }, () => h("b")),
+      );
+    // (the two axles as the cars above stand: the rear on the left, lit where the engine drives them)
+    const axles = () => h("span", { class: "figure-bar axles", "aria-hidden": "true" }, h("i"), h("i"));
+    const row = (id, name, drawing) =>
       h(
         "div",
         { class: "garage-figure", "data-figure": id },
         h("dt", {}, name),
-        h("dd", {}, h("span", { class: "figure-value" }), bar(others)),
+        h("dd", {}, h("span", { class: "figure-value" }), drawing),
       );
     const others = this.models.length - 1;
-    const names = garageFigures(this.models[0], this.models).map(({ id, name }) => row(id, name, others));
-    this.el.figures.replaceChildren(...names, row("drive", "Driven by", 0));
+    const names = garageFigures(this.models[0], this.models).map(({ id, name }) => row(id, name, bar(others)));
+    this.el.figures.replaceChildren(...names, row("drive", "Driven by", axles()));
   }
 
   // Puts a car on the turntable. It takes the street car's place only with Drive this car.
@@ -187,7 +197,9 @@ export class GaragePage {
     const drive = driveShare(shown);
     const row = el.figures.querySelector('[data-figure="drive"]');
     setText(row.querySelector(".figure-value"), drive.text);
-    row.querySelector("i").style.setProperty("--share", drive.front.toFixed(4));
+    const [rear, front] = row.querySelectorAll("i");
+    rear.dataset.driven = String(drive.front < 1);
+    front.dataset.driven = String(drive.front > 0);
     if (el.picture.dataset.vehicle !== shown.id) {
       el.picture.dataset.vehicle = shown.id;
       el.picture.replaceChildren(profilePicture(shown));

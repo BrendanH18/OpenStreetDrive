@@ -254,7 +254,6 @@ export class ModelSetup {
         {
           type: "button",
           role: "tab",
-          class: "llm-provider",
           "data-kind": k,
           "aria-selected": String(k === this.kind),
           disabled: k === "keys" ? !this.keys.length : !this.providers[k].length,
@@ -274,7 +273,7 @@ export class ModelSetup {
       ),
       h(
         "div",
-        { class: "model-tabs", role: "tablist", "aria-label": "Models and keys", onkeydown: move },
+        { class: "segmented model-tabs", role: "tablist", "aria-label": "Models and keys", onkeydown: move },
         [...Object.keys(KINDS), "keys"].map(tab),
       ),
     ];

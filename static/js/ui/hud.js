@@ -8,14 +8,7 @@ import { FEATURES } from "../sim/features/index.js";
 import { freeDriveOptions } from "../sim/free-drive.js";
 import { getDeadZone, setDeadZone } from "./gamepad.js";
 import { displaySource, noticeHoldMs, noticePriority, orderedProbabilities } from "./readouts.js";
-import {
-  COMPACT_HUD,
-  HUD_DEFAULTS,
-  createStore,
-  incidentCount,
-  insightsSummary,
-  routeProgress,
-} from "./hud-layout.js";
+import { COMPACT_HUD, HUD_DEFAULTS, createStore, incidentCount, insightsSummary, routeProgress } from "./hud-layout.js";
 import { bindHudLook } from "./hud-look.js";
 import { driveIcon } from "./drive-icons.js";
 import { bindTooltips } from "./tooltip.js";
@@ -23,6 +16,7 @@ import { decisionWhy } from "./decision-why.js";
 import { CityLife } from "./city-life.js";
 import { SWITCH_LABELS } from "./feature-groups.js";
 import { SettingsSheet } from "./settings-sheet.js";
+import { showChoices } from "./choice-group.js";
 import { WorldPage } from "./world-page.js";
 import { NOTICE_LEVELS, NoticeLog, enqueue, formatStamp, logRows, noticeShown, takeNext } from "./notices.js";
 import { HOLD_FOREVER_MS, NOTICE_TIMES, holdFor, sentenceCase, waitingLabel } from "./notice-tools.js";
@@ -322,6 +316,7 @@ export class Hud {
       this.toggleSettings();
     });
     this.worldPage = new WorldPage(this, { visible: () => this.sheet.shown === "world" });
+    showChoices(this.el.settings);
     this.sheet.onShow = (page) => {
       if (page === "world") this.worldPage.sync();
       this.onSettingsPage?.(page);

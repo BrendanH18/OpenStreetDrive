@@ -5,6 +5,7 @@
 // simulation.
 
 import { h } from "../common.js";
+import { choiceGroup } from "./choice-group.js";
 import { preference } from "./preferences.js";
 import { settingHeading, settingRow } from "./setting-row.js";
 
@@ -76,7 +77,9 @@ export function accessibilitySettings({ onChange = () => {}, systemMotion = null
       options.map(([value, label]) => h("option", { value: String(value) }, label)),
     );
     el.value = String(values[setting]);
-    return settingRow(el, name, help);
+    const row = settingRow(el, name, help);
+    if (options.length <= 3) choiceGroup(el);
+    return row;
   };
   const check = (setting, suffix, name, help) =>
     settingRow(

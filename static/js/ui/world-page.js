@@ -100,8 +100,7 @@ export class WorldPage {
       event.stopPropagation();
       this.settle();
     });
-    for (const type of ["pointerup", "pointercancel", "blur"])
-      this.slider.addEventListener(type, () => this.settle());
+    for (const type of ["pointerup", "pointercancel", "blur"]) this.slider.addEventListener(type, () => this.settle());
     const strip = h("div", { class: "time-strip" }, this.day, this.mark, this.slider);
     presets.el.before(strip);
     const label = time.parentElement.querySelector(".label");

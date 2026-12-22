@@ -1,7 +1,8 @@
 // Finding a setting by name: a box at the top of Settings lists the settings and pages whose name, help or
-// choices hold the typed words, and choosing one opens its page and fold and moves focus to it. The same word filter narrows the shortcut help. The matching is
-// pure and checked under Node (scripts/test_k3_hud-input-a11y_notices.mjs); the index is read from
-// the page, so a new setting is found without being listed here.
+// choices hold the typed words, and choosing one opens its page and fold and moves focus to it. The same
+// word filter narrows the shortcut help. The matching is pure and checked under Node
+// (scripts/test_k3_hud-input-a11y_notices.mjs); the index is read from the page, so a new setting is found
+// without being listed here.
 
 import { shownControl } from "./choice-group.js";
 
@@ -56,8 +57,9 @@ const words = (text) =>
     .split(/\s+/)
     .filter(Boolean);
 
-// The entries matching every typed word, best first: a word found in the name beats one found only
-// in the description, and a name starting with the query comes first. `index` is [{ name, detail }].
+// The entries matching every typed word, best first: a word found in the name beats another word for it
+// there, which beats one found only in the description, and a name starting with the query comes first.
+// `index` is [{ name, detail }].
 export function searchSettings(index, query, limit = 8) {
   const typed = words(query);
   if (!typed.length) return [];
@@ -70,11 +72,11 @@ export function searchSettings(index, query, limit = 8) {
     const all = wanted.every((choices) => {
       const inName = choices.some((word) => name.includes(word));
       const inDetail = !inName && choices.some((word) => detail.includes(word));
-      score += inName ? 3 : inDetail ? 1 : 0;
+      score += inName ? (name.includes(choices[0]) ? 3 : 2) : inDetail ? 1 : 0;
       return inName || inDetail;
     });
     if (!all) continue;
-    if (name.startsWith(typed.join(" "))) score += 2;
+    if (name.startsWith(typed.join(" "))) score += name === typed.join(" ") ? 3 : 2;
     scored.push({ entry, score });
   }
   return scored
@@ -108,7 +110,9 @@ export function settingsIndex(root) {
       if (control.closest("[data-search-skip], [data-choices-for]") || away(control, panel)) continue;
       const label =
         control.closest("label") ?? (control.id ? root.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
-      const name = control.getAttribute("aria-label") || text(label?.querySelector(".label") ?? label) || text(control);
+      // (the name as the page shows it, and a fuller one said aloud as another way to find it)
+      const said = control.getAttribute("aria-label") ?? "";
+      const name = text(label?.querySelector(".label")) || said || text(label) || text(control);
       if (!name || name.length > 80) continue;
       seen.add(control);
       const help = (control.getAttribute("aria-describedby") ?? "")
@@ -117,7 +121,7 @@ export function settingsIndex(root) {
         .join(" ");
       const choices = control.tagName === "SELECT" ? [...control.options].slice(0, 12).map(text).join(" ") : "";
       const section = text(control.closest("details")?.querySelector("summary"));
-      index.push({ name, detail: `${help} ${section} ${choices}`.trim(), tab, tabName, section, control });
+      index.push({ name, detail: `${said} ${help} ${section} ${choices}`.trim(), tab, tabName, section, control });
     }
   }
   return index;

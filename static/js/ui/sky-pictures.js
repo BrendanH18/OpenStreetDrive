@@ -73,22 +73,28 @@ export function sunHeight(hour) {
 
 const HOURS = 24;
 const COLUMNS = 96;
+const ROWS = 48;
 // A day of sky from midnight to midnight. The caller lays the time's own mark over it (drawTimeMark).
 export function paintDay(canvas, weather) {
   const on = surface(canvas);
   if (!on) return false;
   const { ctx, width, height } = on;
-  const base = height * 0.86;
   const skies = Array.from({ length: COLUMNS + 1 }, (_, i) => atmosphereFor((i / COLUMNS) * HOURS, weather));
   const step = width / COLUMNS;
-  for (let i = 0; i < COLUMNS; i++) {
-    const { sky } = skies[i];
-    const down = ctx.createLinearGradient(0, 0, 0, base);
+  // (painted a pixel to a quarter of an hour, then stretched, so that one hour runs into the next)
+  const small = document.createElement("canvas");
+  small.width = COLUMNS + 1;
+  small.height = ROWS;
+  const paint = small.getContext("2d");
+  skies.forEach(({ sky }, i) => {
+    const down = paint.createLinearGradient(0, 0, 0, ROWS);
     down.addColorStop(0, css(sky.zenith));
     down.addColorStop(1, css(sky.horizon.clone().add(sky.glow.clone().multiplyScalar(0.35))));
-    ctx.fillStyle = down;
-    ctx.fillRect(i * step, 0, step + 1, height);
-  }
+    paint.fillStyle = down;
+    paint.fillRect(i, 0, 1, ROWS);
+  });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(small, 0.5, 0, COLUMNS, ROWS, 0, 0, width, height);
   const at = (x) => skies[Math.round((x / width) * COLUMNS)];
   // The sun's path over the day, as a faint line.
   ctx.beginPath();

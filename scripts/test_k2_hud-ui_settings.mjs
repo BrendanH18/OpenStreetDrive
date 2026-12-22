@@ -112,7 +112,7 @@ test("the garage names its paints and compares cars by size, mass, power and dri
   assert.ok(!specLine(sedan, null).includes(" in "));
   const delta = specDelta(pickup, sedan);
   assert.ok(/m longer/.test(delta) && /kg heavier/.test(delta) && delta.includes("RWD"), delta);
-  assert.ok(delta.endsWith("than the Touring sedan"));
+  assert.ok(delta.endsWith("than the Touring sedan · RWD"));
   assert.ok(/m shorter/.test(specDelta(compact, sedan)) && /lighter/.test(specDelta(compact, sedan)));
   assert.equal(specDelta(sedan, sedan), "");
   for (const model of VEHICLE_MODELS) assert.ok(specLine(model, PAINT_COLORS[0]).includes(model.name));

@@ -58,12 +58,12 @@
 
 /* Settings > Controls (ui/key-bindings.js): each action with the keys that do it. */
 .binding-rows { display: grid; gap: 4px; }
-.binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 76px; gap: 6px; align-items: center; }
-.binding-action { min-width: 0; font-size: 12.5px; }
-.binding-key { min-height: 28px; font-variant-numeric: tabular-nums; text-align: center; }
+.binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; gap: 6px; align-items: center; }
+.binding-action { min-width: 0; font-size: 13px; }
+.binding-key { min-height: 34px; padding-inline: 6px; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: center; }
 .binding-key.empty { color: var(--muted); border-style: dashed; }
 .binding-key[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.binding-footer { display: flex; justify-content: flex-end; }
+.binding-footer { display: flex; justify-content: flex-end; margin-top: 12px; }
 .binding-status { min-height: 1.3em; margin: 0; font-size: 12px; }
 .binding-status:empty { display: none; }
 

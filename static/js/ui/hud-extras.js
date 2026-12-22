@@ -752,9 +752,7 @@ export class HudExtras {
                 ),
               ),
             )
-          : [
-              h("li", { class: "muted" }, "No setting matches. Try another word, such as sound or snow."),
-            ]),
+          : [h("li", { class: "muted" }, "No setting matches. Try another word, such as sound or snow.")]),
       );
       setHidden(list, false);
     });

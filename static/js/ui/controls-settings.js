@@ -379,16 +379,8 @@ export function controlsSettings({
         buttonStatus,
       ],
       wheel: [
-        settingRow(
-          rotation,
-          "Wheel rotation",
-          "Your wheel's full turn from lock to lock, as set in its own software.",
-        ),
-        settingRow(
-          lock,
-          "Steering lock",
-          "How far you turn the wheel for the car's full steering. Less is quicker.",
-        ),
+        settingRow(rotation, "Wheel rotation", "Your wheel's full turn from lock to lock, as set in its own software."),
+        settingRow(lock, "Steering lock", "How far you turn the wheel for the car's full steering. Less is quicker."),
         settingActions(learn, forget),
         wheelStatus,
       ],

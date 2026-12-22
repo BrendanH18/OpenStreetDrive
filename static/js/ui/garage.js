@@ -31,8 +31,8 @@ export function specDelta(model, current) {
     parts.push(`${Math.abs(mass).toLocaleString("en-CA")} kg ${mass > 0 ? "heavier" : "lighter"}`);
   const power = Math.round((model.spec.power - current.spec.power) / 1000);
   if (power) parts.push(`${Math.abs(power)} kW ${power > 0 ? "more" : "less"} power`);
-  if (model.drive !== current.drive) parts.push(model.drive);
-  return parts.length ? `${parts.join(" · ")} than the ${current.name}` : `Same size as the ${current.name}`;
+  const text = parts.length ? `${parts.join(" · ")} than the ${current.name}` : `Same size as the ${current.name}`;
+  return model.drive === current.drive ? text : `${text} · ${model.drive}`;
 }
 
 // How each car is to drive, from what the physics gives it (sim/vehicle-models.js).

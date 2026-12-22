@@ -127,8 +127,7 @@ export class CityLife {
       );
     }
     this.preset = presetOf(on, this.flags);
-    for (const { preset, button } of this.presets)
-      button.setAttribute("aria-pressed", String(preset === this.preset));
+    for (const { preset, button } of this.presets) button.setAttribute("aria-pressed", String(preset === this.preset));
     this.showOffer();
     this.changed = changed;
     this.onChange(changed);

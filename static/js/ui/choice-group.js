@@ -19,11 +19,17 @@ export function nextChoice(index, count, key) {
   return -1;
 }
 
+// Every list in `root` marked data-choices, as a short row of buttons.
+export function showChoices(root) {
+  for (const select of root?.querySelectorAll("select[data-choices]") ?? []) choiceGroup(select);
+}
+
 // `kind` is the group's class: "segmented" for a short row, "choices" for pictures or lines of text.
 // `describe(option)` gives what a button holds besides its name: { name, help, picture }.
 export function choiceGroup(select, { kind = "segmented", describe = () => ({}), name = "" } = {}) {
   if (!select || select.choices) return select?.choices ?? null;
-  const label = select.getAttribute("aria-label") || name;
+  const row = select.closest(".setting")?.querySelector(".label");
+  const label = select.getAttribute("aria-label") || name || row?.textContent.trim();
   const el = h("div", {
     class: kind,
     role: "radiogroup",

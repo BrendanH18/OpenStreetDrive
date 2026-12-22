@@ -112,6 +112,7 @@ const quadShader = {
   // add to the coverage as well as the light, so it can pass 1.)
   fragmentShader: `
     uniform sampler2D map;
+    uniform float strength;
     varying vec2 vUv;
     void main() {
       vec4 texel = texture2D( map, vUv );
@@ -119,7 +120,7 @@ const quadShader = {
       gl_FragColor = vec4( texel.rgb / max( cover, 1e-4 ), 1.0 );
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
-      gl_FragColor = vec4( gl_FragColor.rgb * cover, cover );
+      gl_FragColor = vec4( gl_FragColor.rgb * cover, cover ) * strength;
     }`,
 };
 
@@ -171,13 +172,22 @@ export class GarageStage {
 
     this.table = new THREE.Group();
     this.scene.add(this.table);
-    this.disc = new THREE.Mesh(
-      new THREE.PlaneGeometry(2 * DISC_M, 2 * DISC_M).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: discTexture(), transparent: true, depthWrite: false }),
-    );
-    this.disc.renderOrder = -1;
-    this.disc.layers.set(MIRROR_SKIP_LAYER);
-    this.table.add(this.disc);
+    // The floor is a scene of its own, drawn between the car's reflection and the car.
+    this.floor = new THREE.Scene();
+    this.floorTable = new THREE.Group();
+    this.floor.add(this.floorTable);
+    const flatOn = (width, depth, material) => {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, depth).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, ...material }),
+      );
+      this.floorTable.add(mesh);
+      return mesh;
+    };
+    this.disc = flatOn(2 * DISC_M, 2 * DISC_M, { map: discTexture() });
+    // (the headlights' light on the turntable: the street's own patch is cut to a road, with straight edges)
+    this.pool = flatOn(4.4, 3.6, { map: glowTexture(), color: 0xfff1dc, blending: THREE.AdditiveBlending, opacity: 0 });
+    this.pool.renderOrder = 1;
     this.glows = [-1, 1].map(() => {
       const glow = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -215,8 +225,9 @@ export class GarageStage {
       new THREE.ShaderMaterial({
         ...flat,
         ...quadShader,
-        blending: THREE.NoBlending,
-        uniforms: { map: { value: null }, part: { value: new THREE.Vector4(0, 0, 1, 1) } },
+        transparent: true,
+        premultipliedAlpha: true,
+        uniforms: { map: { value: null }, part: { value: new THREE.Vector4(0, 0, 1, 1) }, strength: { value: 1 } },
       }),
     );
     for (const quad of [this.fade, this.picture]) quad.frustumCulled = false;
@@ -369,77 +380,91 @@ export class GarageStage {
     camera.updateMatrixWorld();
   }
 
-  // What stands on the turntable, into whatever the renderer draws to now.
-  paint(r, shine) {
-    const { scene, camera, table } = this;
-    r.clear();
-    if (shine && this.sun.shadow.map) {
-      // The floor's reflection: the car again upside down, then faded. (its shadows are the last ones drawn)
-      const waits = this.sun.shadow.needsUpdate;
-      this.sun.shadow.needsUpdate = false;
-      camera.layers.disable(MIRROR_SKIP_LAYER);
-      table.scale.y = -1;
-      r.render(scene, camera);
-      table.scale.y = 1;
-      camera.layers.enable(MIRROR_SKIP_LAYER);
-      this.sun.shadow.needsUpdate = waits;
-      r.render(this.fade, this.quadCamera);
+  // One layer of the picture, `strength` of it, over what the canvas already holds. With post-processing on,
+  // the street's cars are compiled to draw into a target, light and all; without it, straight onto the
+  // canvas. The stage does whichever the street does, so nothing is compiled again for it.
+  layer(r, width, height, strength, draw) {
+    const { target, picture, fade, quadCamera } = this;
+    if (!target) {
+      draw();
+      if (strength < 1) r.render(fade, quadCamera);
       r.clearDepth();
+      return;
     }
-    r.render(scene, camera);
+    target.viewport.set(0, 0, width, height);
+    target.scissor.set(0, 0, width, height);
+    r.setRenderTarget(target);
+    r.clear();
+    draw();
+    r.setRenderTarget(null);
+    const { map, part, strength: level } = picture.material.uniforms;
+    map.value = target.texture;
+    part.value.set(0, 0, width / target.width, height / target.height);
+    level.value = strength;
+    r.render(picture, quadCamera);
   }
 
-  // Draws the stage as it stands and copies it onto `canvas` (a 2D one), `width` by `height` pixels.
+  // The stage onto the renderer's canvas: the floor's reflection, the floor, then the car.
+  paint(r, width, height, shine) {
+    const { scene, camera, table } = this;
+    r.clear();
+    if (shine) {
+      if (this.sun.shadow.map) {
+        // The car again upside down. (its shadows are the last ones drawn)
+        const waits = this.sun.shadow.needsUpdate;
+        this.sun.shadow.needsUpdate = false;
+        camera.layers.disable(MIRROR_SKIP_LAYER);
+        table.scale.y = -1;
+        this.layer(r, width, height, SHINE, () => r.render(scene, camera));
+        table.scale.y = 1;
+        camera.layers.enable(MIRROR_SKIP_LAYER);
+        this.sun.shadow.needsUpdate = waits;
+      }
+      r.render(this.floor, camera);
+    }
+    this.layer(r, width, height, 1, () => r.render(scene, camera));
+  }
+
+  // Draws the stage as it stands and copies it onto `canvas` (a 2D one), `width` by `height` pixels: in
+  // pieces where the street's own canvas is smaller, as a phone's can be.
   copyTo(r, canvas, width, height, shine) {
     const room = r.getDrawingBufferSize(this.size),
       ratio = r.getPixelRatio();
-    const tile = { w: Math.min(width, Math.floor(room.x)), h: Math.min(height, Math.floor(room.y)) };
+    const wide = Math.min(width, Math.floor(room.x)),
+      high = Math.min(height, Math.floor(room.y));
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, width, height);
     this.aim(width, height);
-    // With post-processing on, the street's cars are compiled to draw into a target, light and all; without
-    // it, straight onto the canvas. The stage does whichever the street does.
-    const { post } = this.view;
-    if (post) {
-      const samples = post.samples ?? 4;
-      if (!this.target || this.target.width < width || this.target.height < height || this.target.samples !== samples) {
-        const { width: w = 0, height: h = 0 } = this.target ?? {};
-        this.target?.dispose();
-        this.target = new THREE.WebGLRenderTarget(Math.max(w, width), Math.max(h, height), {
-          type: THREE.HalfFloatType,
-          samples,
-        });
-        this.target.scissorTest = true;
-      }
-      this.target.viewport.set(0, 0, width, height);
-      this.target.scissor.set(0, 0, width, height);
-      r.setRenderTarget(this.target);
-      this.paint(r, shine);
-      this.picture.material.uniforms.map.value = this.target.texture;
-    } else if (this.target) {
-      this.target.dispose();
-      this.target = null;
-    }
+    this.fitTarget(wide, high);
     r.setRenderTarget(null);
     r.setScissorTest(true);
-    // (a phone's street canvas can be smaller than the stage: then in pieces)
-    for (let y = 0; y < height; y += tile.h)
-      for (let x = 0; x < width; x += tile.w) {
-        const w = Math.min(tile.w, width - x),
-          h = Math.min(tile.h, height - y);
+    for (let y = 0; y < height; y += high)
+      for (let x = 0; x < width; x += wide) {
+        const w = Math.min(wide, width - x),
+          h = Math.min(high, height - y);
         r.setViewport(0, 0, w / ratio, h / ratio);
         r.setScissor(0, 0, w / ratio, h / ratio);
-        if (post) {
-          const { width: tw, height: th } = this.target;
-          this.picture.material.uniforms.part.value.set(x / tw, (height - y - h) / th, w / tw, h / th);
-          r.render(this.picture, this.quadCamera);
-        } else {
-          this.camera.setViewOffset(width, height, x, y, w, h);
-          this.paint(r, shine);
-        }
+        this.camera.setViewOffset(width, height, x, y, w, h);
+        this.paint(r, w, h, shine);
         ctx.drawImage(r.domElement, 0, room.y - h, w, h, x, y, w, h);
       }
+  }
+
+  // The picture's own target, kept while the street draws through one: at least `width` by `height`.
+  fitTarget(width, height) {
+    const { post } = this.view,
+      samples = post?.samples ?? 4;
+    const { width: w = 0, height: h = 0 } = this.target ?? {};
+    if (post && w >= width && h >= height && this.target.samples === samples) return;
+    this.target?.dispose();
+    this.target = null;
+    if (!post) return;
+    this.target = new THREE.WebGLRenderTarget(Math.max(w, width), Math.max(h, height), {
+      type: THREE.HalfFloatType,
+      samples,
+    });
+    this.target.scissorTest = true;
   }
 
   pose(car, dt, { lightsOn = 0, brake = 0, hazards = false } = {}) {
@@ -453,7 +478,7 @@ export class GarageStage {
       this.time,
       lightsOn,
     );
-    u.pool.visible = lightsOn > 0.02;
+    u.pool.visible = false;
   }
 
   // The car on show. `turn` is the turntable's angle (rad): 0 shows the car's right side, and a quarter more
@@ -481,9 +506,16 @@ export class GarageStage {
       this.table.rotation.y = turn;
       if (turn !== this.turn) this.sun.shadow.needsUpdate = true;
       this.turn = turn;
-      this.disc.visible = true;
+      this.floorTable.rotation.y = turn;
       if (ink) this.disc.material.color.set(ink);
-      const facing = Math.max(0, -Math.sin(turn));
+      this.pool.material.opacity = 0.5 * level.head;
+      this.pool.position.x = u.headlampPosition.x + u.stand + 1.3;
+      // (a lamp glares toward whoever it points at)
+      const facing = Math.max(0, -Math.sin(turn)),
+        leaving = Math.max(0, Math.sin(turn));
+      this.car.traverse((o) => {
+        if (o.isSprite && !this.glows.includes(o)) o.material.opacity *= leaving ** 0.6;
+      });
       for (const glow of this.glows) {
         glow.material.opacity = 0.85 * level.head * facing ** 0.6;
         glow.scale.setScalar(0.35 + 0.75 * facing);
@@ -508,7 +540,6 @@ export class GarageStage {
         this.pose(car, 0);
         this.light(0);
         this.table.rotation.y = turn;
-        this.disc.visible = false;
         this.sun.shadow.needsUpdate = true;
         this.copyTo(r, canvas, width, height, false);
       });
@@ -548,14 +579,17 @@ export class GarageStage {
     for (const light of this.shadowed) light.dispose();
     this.environment.dispose();
     this.target?.dispose();
-    this.disc.geometry.dispose();
     this.disc.material.map.dispose();
-    this.disc.material.dispose();
+    for (const { geometry, material } of [this.disc, this.pool]) {
+      geometry.dispose();
+      material.dispose();
+    }
     for (const glow of this.glows) glow.material.dispose();
     this.fade.geometry.dispose();
     this.fade.material.dispose();
     this.picture.material.dispose();
     this.scene.clear();
+    this.floor.clear();
     this.target = null;
     this.streetLights = null;
   }

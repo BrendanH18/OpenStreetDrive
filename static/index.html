@@ -341,10 +341,10 @@
         </div>
         <div id="settings-panel-garage" class="settings-panel garage-panel" role="tabpanel" aria-labelledby="settings-tab-garage" data-settings-panel="garage" hidden>
           <h3 class="settings-page-title" id="garage-heading" tabindex="-1">Garage</h3>
+          <div class="garage-name"><strong id="garage-name">Touring sedan</strong><span id="garage-feel"></span></div>
           <div id="garage-stage" class="garage-stage">
             <canvas id="garage-view" class="garage-view" role="slider" tabindex="0" aria-label="Turn the car" aria-valuemin="0" aria-valuemax="359" aria-valuenow="325" aria-valuetext="Showing its right side and front" aria-describedby="garage-view-help" data-local-keys="" hidden>This browser cannot draw the car in 3D.</canvas>
             <div id="garage-picture" class="garage-picture" aria-hidden="true"></div>
-            <div class="garage-name"><strong id="garage-name">Touring sedan</strong><span id="garage-feel"></span></div>
             <div id="garage-lamps" class="segmented garage-lamps" role="group" aria-label="Lamps" hidden>
               <button type="button" data-lamp="head" aria-pressed="false">Headlights</button>
               <button type="button" data-lamp="brake" aria-pressed="false">Brakes</button>
@@ -376,6 +376,7 @@
             <p id="garage-mode" class="garage-mode" role="status"></p>
           </div>
           <dl id="garage-figures" class="garage-figures" aria-label="How it compares with the other five"></dl>
+          <p class="garage-key">The thin marks are the other five cars.</p>
           <p id="vehicle-spec" class="vehicle-spec" role="status" aria-live="polite" aria-atomic="true">Touring sedan</p>
           <details id="vehicle-details" class="settings-fold vehicle-details"><summary>All dimensions</summary><dl id="vehicle-details-rows" class="trip-rows"></dl></details>
         </div>
@@ -444,7 +445,7 @@
           </details>
           <details class="settings-fold">
             <summary>Touch and tilt</summary>
-            <label class="setting"><span class="label">Touch controls</span><small id="touch-setting-help" class="setting-help">Automatic shows them on a touch screen.</small><select id="touch-setting" aria-describedby="touch-setting-help"><option value="auto">Automatic</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
+            <label class="setting"><span class="label">Touch controls</span><small id="touch-setting-help" class="setting-help">Automatic shows them on a touch screen.</small><select id="touch-setting" data-choices aria-describedby="touch-setting-help"><option value="auto">Automatic</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
             <label class="setting check"><span class="label">Swap touch pedals and steering</span><small id="left-handed-touch-help" class="setting-help">Puts the pedals on the left and the steering pad on the right.</small><input id="left-handed-touch" type="checkbox" aria-describedby="left-handed-touch-help"></label>
             <div data-settings-slot="touch"></div>
           </details>
@@ -466,19 +467,19 @@
           <label class="setting check"><span class="label">Voice reads alerts</span><small id="voice-alerts-help" class="setting-help">Also says collisions and rules broken as they happen.</small><input id="voice-alerts" type="checkbox" aria-describedby="voice-alerts-help"></label>
           <h4 class="settings-section-heading">How it sounds</h4>
           <div class="setting"><label class="label" for="voice-name">Voice</label><small id="voice-name-help" class="setting-help">The voices this browser offers.</small><span class="seed-row"><select id="voice-name" aria-describedby="voice-name-help"><option value="">Browser default</option></select><button id="voice-test" type="button" class="button" aria-label="Test voice" aria-describedby="voice-guidance-help">Test</button></span></div>
-          <label class="setting"><span class="label">Voice speed</span><small id="voice-rate-help" class="setting-help">How fast the voice speaks.</small><select id="voice-rate" aria-describedby="voice-rate-help"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
+          <label class="setting"><span class="label">Voice speed</span><small id="voice-rate-help" class="setting-help">How fast the voice speaks.</small><select id="voice-rate" data-choices aria-describedby="voice-rate-help"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
           <label class="setting"><span class="label">Voice volume</span><small id="voice-volume-help" class="setting-help">Apart from the drive's own sounds.</small><span class="range-row"><input id="voice-volume" class="slider" type="range" min="10" max="100" step="5" value="100" aria-label="Voice volume" aria-describedby="voice-volume-help"><output id="voice-volume-value" for="voice-volume">100%</output></span></label>
         </div>
         <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" data-settings-panel="display" hidden>
           <h3 class="settings-page-title" tabindex="-1">Display</h3>
           <h4 class="settings-section-heading">Panels</h4>
           <label class="setting"><span class="label">HUD theme</span><small id="hud-theme-help" class="setting-help">Colours the panels. The street keeps its own light.</small><select id="hud-theme" aria-describedby="hud-theme-help"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match system</option><option value="daylight">Follow the world's daylight</option></select></label>
-          <label class="setting"><span class="label">HUD size</span><small id="hud-scale-help" class="setting-help">Compact leaves more of the road in view. Large needs a screen at least 1200 pixels wide.</small><select id="hud-scale" aria-describedby="hud-scale-help"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
-          <label class="setting"><span class="label">Panels</span><small id="hud-surface-help" class="setting-help">Solid hides the road behind them, which reads better over bright streets.</small><select id="hud-surface" aria-describedby="hud-surface-help"><option value="glass">See-through</option><option value="solid">Solid</option></select></label>
+          <label class="setting"><span class="label">HUD size</span><small id="hud-scale-help" class="setting-help">Compact leaves more of the road in view. Large needs a screen at least 1200 pixels wide.</small><select id="hud-scale" data-choices aria-describedby="hud-scale-help"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
+          <label class="setting"><span class="label">Panels</span><small id="hud-surface-help" class="setting-help">Solid hides the road behind them, which reads better over bright streets.</small><select id="hud-surface" data-choices aria-describedby="hud-surface-help"><option value="glass">See-through</option><option value="solid">Solid</option></select></label>
           <label class="setting"><span class="label">HUD opacity</span><small id="hud-opacity-help" class="setting-help">Fades the driving panels. Settings and dialogs stay solid.</small><span class="range-row"><input id="hud-opacity" class="slider" type="range" min="40" max="100" step="5" value="100" aria-label="HUD opacity" aria-describedby="hud-opacity-help"><output id="hud-opacity-value" for="hud-opacity">100%</output></span></label>
           <h4 class="settings-section-heading">Instruments</h4>
-          <label class="setting"><span class="label">Speed units</span><small id="speed-units-help" class="setting-help">For the speed, the limit sign and guidance.</small><select id="speed-units" aria-describedby="speed-units-help"><option value="kmh">km/h and metres</option><option value="mph">mph, feet and miles</option></select></label>
-          <label class="setting"><span class="label">Clock</span><small id="clock-style-help" class="setting-help">How arrival times and the instrument clock read.</small><select id="clock-style" aria-describedby="clock-style-help"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
+          <label class="setting"><span class="label">Speed units</span><small id="speed-units-help" class="setting-help">For the speed, the limit sign and guidance.</small><select id="speed-units" data-choices aria-describedby="speed-units-help"><option value="kmh">km/h and metres</option><option value="mph">mph, feet and miles</option></select></label>
+          <label class="setting"><span class="label">Clock</span><small id="clock-style-help" class="setting-help">How arrival times and the instrument clock read.</small><select id="clock-style" data-choices aria-describedby="clock-style-help"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
           <label class="setting check"><span class="label">Clock on the instruments</span><small id="show-clock-help" class="setting-help">The world's time of day, beside the speed.</small><input id="show-clock" type="checkbox" aria-describedby="show-clock-help"></label>
           <label class="setting check"><span class="label">Steering and pedal bars</span><small id="show-inputs-help" class="setting-help">The steering, brake and accelerator the car receives, beside the speed.</small><input id="show-inputs" type="checkbox" aria-describedby="show-inputs-help"></label>
           <label class="setting check"><span class="label">Paused card</span><small id="pause-veil-help" class="setting-help">A card with Resume while a drive by hand is paused.</small><input id="pause-veil-setting" type="checkbox" checked aria-describedby="pause-veil-help"></label>
@@ -486,13 +487,13 @@
         <div id="settings-panel-notices" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-notices" data-settings-panel="notices" hidden>
           <h3 class="settings-page-title" tabindex="-1">Notices</h3>
           <h4 class="settings-section-heading">Notices on the street</h4>
-          <label class="setting"><span class="label">Notices</span><small id="notice-level-help" class="setting-help">Important only shows incidents, safety warnings and stops. Every notice still reaches the insights log.</small><select id="notice-level" aria-describedby="notice-level-help"><option value="all">All notices</option><option value="important">Important only</option></select></label>
-          <label class="setting"><span class="label">Notice time</span><small id="notice-time-help" class="setting-help">Longer is two and a half times as long.</small><select id="notice-time" aria-describedby="notice-time-help"><option value="standard">Standard</option><option value="longer">Longer</option><option value="hold">Until dismissed</option></select></label>
+          <label class="setting"><span class="label">Notices</span><small id="notice-level-help" class="setting-help">Important only shows incidents, safety warnings and stops. Every notice still reaches the insights log.</small><select id="notice-level" data-choices aria-describedby="notice-level-help"><option value="all">All notices</option><option value="important">Important only</option></select></label>
+          <label class="setting"><span class="label">Notice time</span><small id="notice-time-help" class="setting-help">Longer is two and a half times as long.</small><select id="notice-time" data-choices aria-describedby="notice-time-help"><option value="standard">Standard</option><option value="longer">Longer</option><option value="hold">Until dismissed</option></select></label>
           <label class="setting"><span class="label">Notice place</span><small id="notice-position-help" class="setting-help">Standard keeps clear of guidance and the instruments on every screen.</small><select id="notice-position" aria-describedby="notice-position-help"><option value="auto">Standard</option><option value="top">Top of the screen</option><option value="bottom">Above the instruments</option></select></label>
           <h4 class="settings-section-heading">Sound captions</h4>
           <div data-settings-slot="captions"></div>
-          <label class="setting"><span class="label">Caption place</span><small id="caption-position-help" class="setting-help">Where captions sit on the screen.</small><select id="caption-position" aria-describedby="caption-position-help"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
-          <label class="setting"><span class="label">Caption size</span><small id="caption-size-help" class="setting-help">How large captions are drawn.</small><select id="caption-size" aria-describedby="caption-size-help"><option value="standard">Standard</option><option value="large">Large</option><option value="larger">Larger</option></select></label>
+          <label class="setting"><span class="label">Caption place</span><small id="caption-position-help" class="setting-help">Where captions sit on the screen.</small><select id="caption-position" data-choices aria-describedby="caption-position-help"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+          <label class="setting"><span class="label">Caption size</span><small id="caption-size-help" class="setting-help">How large captions are drawn.</small><select id="caption-size" data-choices aria-describedby="caption-size-help"><option value="standard">Standard</option><option value="large">Large</option><option value="larger">Larger</option></select></label>
         </div>
         <div id="settings-panel-accessibility" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-accessibility" data-settings-panel="accessibility" hidden>
           <h3 class="settings-page-title" tabindex="-1">Accessibility</h3>

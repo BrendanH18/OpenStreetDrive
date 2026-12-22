@@ -1,7 +1,7 @@
-/* The Settings sheet: its list of pages, the rows a page is made of, and the pages with something to look
-   at (World, Garage, City life, Graphics, Agents). ui/settings-sheet.js sets data-settings-layout (wide:
-   list and page side by side; narrow: one at a time) and data-settings-view (which of them, when narrow).
-   Colours and components come from app.css. */
+/* The Settings sheet: its list of pages, the rows a page is made of, the pages with something to look at
+   (World, Garage, City life, Graphics, Agents), and the Connect a model dialog. ui/settings-sheet.js sets
+   data-settings-layout (wide: list and page side by side; narrow: one at a time) and data-settings-view
+   (which of them, when narrow). Colours and components come from app.css. */
 
 /* The sheet stands beside the trip column and leaves the instruments clear. */
 .settings-sheet {
@@ -17,12 +17,12 @@
 .settings-nav { grid-area: nav; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 18px 10px 12px; background: var(--fill-faint); }
 .settings-main { grid-area: main; min-width: 0; min-height: 0; container: settings / inline-size; }
 .settings-title { margin: 0; padding: 0 10px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
-.settings-subtitle { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 450; letter-spacing: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-subtitle { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 450; line-height: 1.35; letter-spacing: 0; text-wrap: balance; color: var(--muted); }
 .settings-close { position: absolute; z-index: 4; top: 13px; right: 13px; width: var(--control); height: var(--control); }
 .settings-back { display: none; }
 
 /* The list of pages, in groups. */
-.settings-tabs { display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.settings-tabs { display: flex; flex-direction: column; gap: 1px; min-height: 0; margin: 0 -10px; padding: 3px 10px; overflow-y: auto; overscroll-behavior: contain; }
 .settings-tabs-heading { padding: 12px 10px 5px; font-size: 11.5px; color: var(--faint); }
 .settings-tabs-heading:first-child { padding-top: 0; }
 .settings-tabs [role="tab"] { display: flex; align-items: center; gap: 11px; flex: none; min-height: 34px; padding: 5px 10px; font: inherit; font-size: var(--type-body); text-align: left; color: var(--text-soft); background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
@@ -47,7 +47,7 @@
 .settings-panel { height: 100%; padding: 0 var(--edge) 26px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 60px; }
 .settings-page-title { position: sticky; z-index: 3; top: 0; margin: 0 calc(-1 * var(--edge)) 4px; padding: 18px 60px 10px var(--edge); font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; background: var(--panel-solid); outline: none; }
 .settings-section-heading { display: flex; align-items: center; gap: 10px; margin: 26px 0 4px; font-size: var(--type-body); font-weight: 650; color: var(--text); }
-.settings-page-title + .settings-section-heading { margin-top: 4px; }
+.settings-page-title + .settings-section-heading { margin-top: 10px; }
 .settings-tag { padding: 2px 8px; font-size: 11px; font-weight: 550; color: var(--warn); background: var(--warn-soft); border-radius: var(--radius-pill); }
 .settings-panel p { margin: 0; font-size: 12.5px; line-height: 1.5; }
 .settings-lead { max-width: 62ch; color: var(--text-soft); }
@@ -77,7 +77,7 @@
 .seed-row .button { flex: none; }
 
 /* On or off: a switch at the end of the row. */
-.settings-sheet .check { --switch: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 28px; align-items: center; min-height: 36px; cursor: pointer; }
+.settings-sheet .check { --switch: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 28px; align-content: center; align-items: center; min-height: 36px; cursor: pointer; }
 .settings-sheet .check > input[type="checkbox"] { grid-area: 1 / 2 / span 2; margin: 0; }
 /* (high-contrast colours repaint a drawn switch, so there it stays the browser's own checkbox) */
 @media (forced-colors: none) {
@@ -125,7 +125,7 @@
 .time-slider::-webkit-slider-thumb { width: 2px; height: 92px; appearance: none; }
 .time-slider::-moz-range-thumb { width: 2px; height: 92px; border: 0; }
 .time-strip:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.settings-sheet .time-presets { display: flex; margin-top: 8px; }
+.setting.stacked > .time-presets { display: flex; justify-self: stretch; margin-top: 8px; }
 .settings-sheet .time-presets button { flex: 1 1 auto; padding-inline: 6px; }
 .weather-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .weather-choices button { padding: 0 0 10px; overflow: hidden; }
@@ -139,13 +139,13 @@
 
 /* Garage: the car on its turntable, the six to choose from, paint, and how it compares. */
 .garage-panel { --vehicle-paint: #1f5fd6; }
-.garage-stage { position: relative; height: clamp(190px, 36dvh, 300px); margin: 0 calc(-1 * var(--edge)); overflow: hidden; color: var(--text); }
+.garage-stage { position: relative; height: clamp(180px, 31dvh, 280px); margin: 0 calc(-1 * var(--edge)); overflow: hidden; color: var(--text); }
 .garage-view { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
 .garage-view:active { cursor: grabbing; }
 .garage-view:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: var(--radius); }
-.garage-picture { position: absolute; inset: 24% 14% 16%; display: grid; place-items: end center; }
+.garage-picture { position: absolute; inset: 12% 16% 18%; display: grid; place-items: end center; }
 .garage-picture .car-profile { width: 100%; height: 100%; }
-.garage-name { position: absolute; top: 0; left: var(--edge); max-width: min(290px, 60%); display: grid; gap: 3px; pointer-events: none; }
+.garage-name { display: grid; gap: 2px; margin-bottom: 4px; }
 .garage-name strong { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .garage-name span { font-size: 12.5px; line-height: 1.45; color: var(--text-soft); }
 .garage-lamps { position: absolute; right: var(--edge); bottom: 8px; background: var(--panel-solid); box-shadow: inset 0 0 0 100px var(--fill); }
@@ -180,9 +180,10 @@
 .figure-bar i { position: absolute; inset: 0; border-radius: inherit; background: var(--text); transform: scaleX(var(--share, 0)); transform-origin: left; transition: transform var(--quick); }
 /* (where the other five stand on the same bar) */
 .figure-bar b { position: absolute; top: -3px; bottom: -3px; left: var(--at, 0); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
-/* (which wheels the engine drives: the front's share from the right, as the cars above face) */
-[data-figure="drive"] .figure-bar { background: var(--muted); }
-[data-figure="drive"] .figure-bar i { transform-origin: right; }
+.figure-bar.axles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: none; }
+.figure-bar.axles i { position: static; background: var(--fill); transform: none; }
+.figure-bar.axles i[data-driven="true"] { background: var(--text); }
+.settings-panel .garage-key { margin: -6px 0 12px; font-size: 12px; color: var(--muted); }
 .settings-panel .vehicle-spec { color: var(--text-soft); }
 .vehicle-details { margin-top: 12px; }
 
@@ -203,7 +204,7 @@
 .feature-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 34px; }
 .feature-group-title { grid-column: 1 / -1; margin-top: 18px; font-size: var(--type-body); font-weight: 650; color: var(--text); }
 .feature-group-count { font-weight: 450; color: var(--muted); }
-.settings-sheet .feature-group .check { align-items: start; column-gap: 16px; padding: 8px 0; }
+.settings-sheet .feature-group .check { align-content: start; align-items: start; column-gap: 16px; padding: 8px 0; }
 .feature-group .label { font-size: var(--type-body); line-height: 1.4; color: var(--text); }
 .feature-group .setting-help { grid-column: 1; }
 /* (a switch that waits for a new world) */
@@ -229,6 +230,78 @@
 .agent-module { display: flex; align-items: flex-end; gap: 8px; padding: 8px 0; }
 .agent-module label { display: grid; flex: 1; gap: 6px; min-width: 0; }
 .settings-look-inside { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
+
+/* Connect a model (ui/model-setup.js): the models there are, then one to add, step by step. The title stays
+   at the top and the button that saves at the bottom. */
+.llm-setup { width: min(620px, calc(100vw - 32px)); padding: 0 26px; scroll-padding-block: 70px 80px; }
+.llm-setup .dialog-header { position: sticky; z-index: 2; top: 0; margin: 0 -26px; padding: 18px 18px 12px 26px; background: var(--panel-solid); }
+.llm-setup .dialog-footer { position: sticky; z-index: 2; bottom: 0; flex-wrap: nowrap; justify-content: space-between; gap: 14px; margin: 22px -26px 0; padding: 14px 26px 16px; background: var(--panel-solid); border-top: 1px solid var(--border); }
+.llm-setup .dialog-footer > .llm-status { flex: 1; margin: 0; font-size: 12.5px; }
+.llm-setup .dialog-footer:not(:has(.toggle)):has(.llm-status:empty) { margin-top: 0; padding-block: 0 10px; border: 0; }
+.llm-setup .model-tabs { display: flex; margin: 0 0 14px; }
+.llm-setup .model-tabs button { flex: 1; min-height: 34px; font-size: var(--type-body); }
+.llm-setup .model-tabs button[aria-selected="true"] { color: var(--text); background: var(--fill-selected); }
+.llm-setup h3 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text); }
+.llm-setup .llm-add-heading { margin: 26px 0 10px; }
+.llm-setup .label:is(span, summary, legend) { font-size: var(--type-body); letter-spacing: 0; text-transform: none; color: var(--text); }
+.llm-setup .chip-button:not(.dialog-header > *) { flex: none; min-height: var(--control); padding: 0 12px; font-size: 12.5px; border-radius: var(--radius-md); }
+.llm-setup .toggle.primary { flex: none; min-height: 40px; padding: 0 18px; font-size: 13.5px; font-weight: 650; color: var(--accent-ink); background: var(--accent); border-color: var(--accent); border-radius: var(--radius-md); }
+.llm-setup .toggle.primary:disabled { opacity: .6; cursor: progress; }
+.llm-setup a { font-size: 12.5px; color: var(--accent); white-space: nowrap; }
+.llm-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.llm-setup :is(input:not([type="checkbox"]), select) { min-width: 0; min-height: var(--control); padding: 6px 11px; font: inherit; font-size: var(--type-body); color: var(--text); background-color: var(--surface-sunken); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.llm-setup .llm-inline > input:not([type="checkbox"]) { flex: 1; }
+.llm-setup input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
+.llm-setup input[aria-invalid="true"] { border-color: var(--bad-line); }
+/* The models there are, or on the API keys tab the keys. */
+.llm-saved[hidden], .llm-field[hidden], .llm-key-saved[hidden], .llm-setup .llm-warning:empty { display: none; }
+.llm-saved { margin-top: 18px; }
+.llm-saved-heading { display: flex; align-items: center; gap: 10px; min-height: var(--control); }
+.llm-saved-heading small { flex: 1; font-size: 12px; }
+.llm-saved-row { display: flex; justify-content: space-between; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--border); }
+.llm-saved-heading + .llm-saved-row { border-top: 0; }
+.llm-saved-row > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.llm-saved-row strong { font-size: 14px; font-weight: 600; }
+.llm-saved-row small { font-size: 12px; line-height: 1.4; }
+.llm-saved-row .llm-inline { flex-wrap: wrap; justify-content: flex-end; }
+.key-row > span:first-child { flex: 0 1 34%; }
+.key-row .llm-inline { flex: 1 1 auto; }
+.key-row input { max-width: 220px; }
+.key-row .key-status { color: var(--muted); }
+.key-row .key-status.key-set { color: var(--good); }
+/* A model to add: who runs it, its key, then the model. */
+.llm-providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.llm-provider { min-height: 38px; padding: 4px 8px; font: inherit; font-size: 12.5px; color: var(--text-soft); background: var(--fill-faint); border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.llm-provider:hover { color: var(--text); background: var(--fill); }
+.llm-provider[aria-checked="true"] { font-weight: 600; color: var(--text); background: var(--fill-selected); box-shadow: inset 0 0 0 2px var(--accent); }
+.llm-setup .llm-hint { margin: 10px 0 0; font-size: 12.5px; }
+.llm-field { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; }
+.llm-field small { font-size: 12px; line-height: 1.45; }
+.llm-setup .llm-warning { font-size: 12px; white-space: normal; color: var(--warn); }
+.llm-setup .llm-status { margin: 6px 0 0; font-size: 12px; }
+.llm-setup .llm-status:empty:not(.dialog-footer > *) { margin: 0; }
+.llm-key-saved { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 0; font-size: 12.5px; color: var(--text-soft); }
+/* What can be left alone: folded. */
+.llm-prices-details { margin-top: 6px; border-top: 1px solid var(--border); }
+.llm-field ~ .llm-prices-details:not([hidden]) { margin-top: 12px; }
+.llm-setup .llm-prices-details + .llm-status:not(:empty) { margin: 0 0 12px; }
+.llm-prices-details ~ .llm-prices-details:not([hidden]) { margin-top: 0; }
+.llm-prices-details > summary { display: flex; align-items: center; gap: 9px; min-height: 42px; list-style: none; cursor: pointer; }
+.llm-prices-details > summary::-webkit-details-marker { display: none; }
+.llm-prices-details > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin: 0 3px 0 2px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg); transition: transform var(--quick); }
+.llm-prices-details[open] > summary::before { transform: rotate(45deg); }
+.llm-prices { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; min-width: 0; margin: 0; padding: 2px 0 16px; border: 0; }
+.llm-prices legend { padding: 0 0 8px; font-size: 12px; color: var(--muted); }
+.llm-prices label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-soft); }
+.llm-prices input { width: 100px; }
+.llm-setup .llm-prices input[type="text"] { width: 180px; }
+.llm-setup .llm-prices p { flex-basis: 100%; margin: 0; font-size: 12px; }
+.llm-browse-filters { flex-wrap: wrap; font-size: 12.5px; color: var(--text-soft); }
+.llm-setup .llm-browse-filters > input[type="number"] { flex: 0 1 120px; }
+.llm-browse-list { max-height: 240px; margin: 6px 0 12px; overflow-y: auto; }
+.llm-browse-row { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 8px 10px; font: inherit; font-size: 12.5px; text-align: left; color: var(--text); background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.llm-browse-row:is(:hover, :focus-visible) { background: var(--fill-strong); outline: none; }
+.llm-browse-row small { font-size: 12px; }
 
 /* A narrow sheet: the list, and the page over it. */
 .settings-sheet[data-settings-layout="narrow"] { --edge: 16px; grid-template: "bar" auto "main" minmax(0, 1fr) "foot" auto / minmax(0, 1fr); }
@@ -268,7 +341,6 @@
   .setting > :is(select, .range-row, .seed-row) { width: auto; }
   .setting > .segmented { display: flex; }
   .setting > .segmented button { flex: 1 1 auto; }
-  .garage-name { max-width: 74%; }
   .garage-row #garage-random { margin-left: 0; }
   .garage-row #garage-apply { flex: 1; }
 }
@@ -285,6 +357,18 @@
 @media (max-width: 760px) {
   .settings-sheet { inset: 8px; height: auto; max-width: none; margin: 0; }
 }
+@media (max-width: 560px) {
+  .llm-setup { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 0 16px; }
+  .llm-setup .dialog-header { margin-inline: -16px; padding: 14px 10px 10px 16px; }
+  .llm-setup .dialog-footer { margin-inline: -16px; padding: 12px 16px; }
+  .llm-setup .model-tabs button { padding-inline: 4px; font-size: 12.5px; }
+  .llm-saved-row { flex-wrap: wrap; }
+  .key-row > span:first-child { flex-basis: 100%; }
+  .key-row .llm-inline { justify-content: flex-start; }
+  .key-row input { max-width: none; }
+  .llm-field > .llm-inline { flex-wrap: wrap; }
+  .llm-setup .llm-field > .llm-inline > input { flex: 1 1 100%; }
+}
 /* (in a short window the title, the list and the page's own bar scroll with everything else) */
 @media (max-height: 460px) {
   .settings-sheet { inset-block: 6px; height: auto; }
@@ -296,6 +380,9 @@
 }
 @media (pointer: coarse) {
   .settings-sheet { --control: 44px; --nav: 216px; }
+  .llm-setup { --control: 44px; }
+  .llm-setup :is(.llm-provider, .model-tabs button, .toggle.primary, .llm-browse-row) { min-height: 44px; }
+  .llm-setup :is(input, select) { font-size: 16px; }
   .settings-tabs [role="tab"] { min-height: 44px; }
   .settings-sheet .segmented button { min-height: 40px; }
   .settings-sheet .check { min-height: 44px; }
@@ -303,10 +390,10 @@
   .settings-sheet :is(select, input, .feature-filter) { font-size: 16px; }
 }
 @media (forced-colors: active) {
-  .settings-tabs [aria-selected="true"], .choices button[aria-checked="true"], .city-preset[aria-pressed="true"], .vehicle-option[aria-pressed="true"], .settings-sheet .segmented button:is([aria-checked="true"], [aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .settings-tabs [aria-selected="true"], .choices button[aria-checked="true"], .city-preset[aria-pressed="true"], .vehicle-option[aria-pressed="true"], .llm-provider[aria-checked="true"], .model-tabs [aria-selected="true"], .settings-sheet .segmented button:is([aria-checked="true"], [aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
   .paint-option::before, .figure-bar, .figure-bar i, .figure-bar b, .profile-paint { forced-color-adjust: none; }
-  .figure-bar { background: GrayText; }
-  .figure-bar i { background: Highlight; }
+  .figure-bar:not(.axles), .figure-bar.axles i { background: GrayText; }
+  .figure-bar:not(.axles) i, .figure-bar.axles i[data-driven="true"] { background: Highlight; }
   .figure-bar b { background: CanvasText; }
   [data-settings-tab][data-pending="true"]::after, .feature-group .check.changed > .label::after { background: Highlight; forced-color-adjust: none; }
   .setting-found { outline-color: Highlight; }

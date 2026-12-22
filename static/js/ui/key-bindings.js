@@ -343,7 +343,13 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
   };
   refreshAll();
   return {
-    el: h("div", { class: "binding-settings" }, table, h("div", { class: "settings-actions binding-footer" }, preset, reset), status),
+    el: h(
+      "div",
+      { class: "binding-settings" },
+      table,
+      h("div", { class: "settings-actions binding-footer" }, preset, reset),
+      status,
+    ),
     refresh: refreshAll,
   };
 }

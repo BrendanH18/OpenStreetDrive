@@ -105,7 +105,7 @@ import { Cockpit } from "./ui/cockpit.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
-import { VEHICLE_MODELS, getVehicleModel, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
+import { VEHICLE_MODELS, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
 import { OrbitControls } from "./ui/orbit-controls.js";
 import { bindMapPicker } from "./ui/map-picker.js";
 import { GaragePage } from "./ui/garage-page.js";
@@ -1208,11 +1208,7 @@ export async function boot() {
         if (document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
         if (!root) return;
-        const onBack = photo.active
-          ? () => photo.exit()
-          : root === settingsSheet
-            ? () => hud.sheet.leave()
-            : null;
+        const onBack = photo.active ? () => photo.exit() : root === settingsSheet ? () => hud.sheet.leave() : null;
         if (photo.active && photo.panel.hidden && action !== "back") photo.collapse(false);
         else if (root === settingsSheet && hud.sheet.turnPage(action)) return;
         else navigateFocus(root, action, { onBack });
