@@ -608,7 +608,7 @@ export class DriveReport {
             challenge,
             report,
             verdict,
-            number: reportNumber(challenge, report),
+            number: reportNumber(report),
             meta: [
               challenge ? null : report.map,
               report.driver === "manual" ? null : `Driven by ${driverName(report.driver)}`,

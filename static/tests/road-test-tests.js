@@ -55,25 +55,23 @@ export async function runRoadTestTests() {
       onPerception: noop,
     });
     lab.challenges();
-    const cards = () => [...lab.dialog.querySelectorAll(".road-test-card")];
+    const cards = () => [...lab.dialog.querySelectorAll("[data-road-test]")];
     check(
       "The lab library has a Road tests section beside the challenges",
       lab.dialog.querySelector("#road-tests-heading")?.textContent === "Road tests" &&
         cards().length === ROAD_TESTS.length &&
-        lab.dialog.querySelectorAll(".challenge-card").length > 0,
+        lab.dialog.querySelectorAll("[data-challenge]").length > 0,
     );
     check(
-      "Road test cards are authored manual links, by style and province",
-      cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "manual")) &&
-        cards().some((a) => a.textContent.includes("Class 5-style road test")) &&
-        cards().some((a) => a.textContent.includes("G2-style road test")),
+      "Road test cards are authored manual links",
+      cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "manual")),
     );
     check(
-      "A road test card shows the best manual attempt and its status",
-      lab.dialog.querySelector(`[data-road-test="${kits.id}"] .practice-completed`)?.textContent === "Passed" &&
-        lab.dialog.querySelector(`[data-road-test="${kits.id}"] .road-test-best`)?.textContent ===
-          "Best: Pass · 3 demerits" &&
-        lab.dialog.querySelector(`[data-road-test="${ROAD_TESTS[1].id}"] .practice-untried`)?.textContent === "Untried",
+      "A road test card shows your passes and your status",
+      cards()[0].dataset.status === "completed" &&
+        cards()[0].querySelector(".drive-you")?.textContent === "1 of 2 passed" &&
+        cards()[1].dataset.status === "untried" &&
+        cards()[1].querySelector(".drive-you")?.textContent === "Untried",
     );
     lab.challengeDriver.value = "rules";
     lab.challengeDriver.dispatchEvent(new Event("change", { bubbles: true }));
