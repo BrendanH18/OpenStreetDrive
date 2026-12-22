@@ -407,10 +407,12 @@ sit on (no image assets). The pictures that need neither a map nor a canvas (the
 walls' fine finish, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
 map downloads ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)); keep those
 modules free of Three.js, the document and random numbers, and give a picture the page waits for to
-`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a tile; [what the years have done to the
-street](#road-surface-and-markings) is drawn over it. Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
-from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. Lane lines turn solid for the last 30 m before a signal's stop line. Storm-drain
-grates sit in the gutters before the corners and manhole lids in the lanes.
+`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a
+tile; [what the years have done to the street](#road-surface-and-markings) is drawn over it. Sidewalk slabs
+have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks) from slab to
+slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their
+membrane laps. Lane lines turn solid for the last 30 m before a signal's stop line. Storm-drain grates sit
+in the gutters before the corners and manhole lids in the lanes.
 
 Each building wears one of three facade styles for its kind: houses in lap siding, cedar shakes
 or stucco; apartment and shop blocks in painted render, brick with stone lintels, or a glass
@@ -756,17 +758,17 @@ deck, since the world is flat) and steel expansion joints across both ends of th
 `road-surface.js` holds the asphalt, curb and sidewalk materials. The geometry gives each point its place in the
 street (`ROAD_ATTRIBUTES`: lanes, distance to the curbs, age, metres along the street, where the traffic stops,
 and the street's own seed), and the shader works the rest out from that: polished wheel paths, seams between
-passes of the paver, sealed and open cracks, patches and service trenches with tarred edges, oil and rubber where
-cars wait, grit along the gutters, and the 0.3 m concrete pan with its joints. Every street draws its own, so
-nothing repeats, and none of it needs geometry or a texture of its own. Main streets are newer (`streetAge`), and
-`CITY_ROADS` says how each city wears: more cracks and patches in Montréal and Winnipeg, sand along the curbs on
-the Prairies, whole and damp streets on the coast. In
-rain, water stands along the curbs and in the ruts; in snow, traffic wears ragged tracks down to wet asphalt with
-slush beside them, the plough scrapes thin streaks between them, and snow banks up in the gutters (a surface sets
-`SNOW_TRACK`, which `snowable` in `weather.js` applies to its drifts, and `PUDDLE_BIAS`, which `wetReflective` in
-`reflection.js` adds to its puddles). Sidewalks are poured in slabs about as wide as they are long, two or three
-abreast on a broad walk, each a shade of its own; some are cracked, poured again or filled with asphalt. They
-hold puddles in rain and show a trodden line down the middle in snow.
+passes of the paver, sealed and open cracks, patches and service trenches with tarred edges, oil and rubber
+where cars wait, grit along the gutters, and the 0.3 m concrete pan with its joints. Every street draws its own,
+so nothing repeats, and none of it needs geometry or a texture of its own. Main streets are newer (`streetAge`),
+and `CITY_ROADS` says how each city wears: more cracks and patches in Montréal and Winnipeg, sand along the
+curbs on the Prairies, whole and damp streets on the coast. In rain, water stands along the curbs and in the
+ruts; in snow, traffic wears ragged tracks down to wet asphalt with slush beside them, the plough scrapes thin
+streaks between them, and snow banks up in the gutters (a surface sets `SNOW_TRACK`, which `snowable` in
+`weather.js` applies to its drifts, and `PUDDLE_BIAS`, which `wetReflective` in `reflection.js` adds to its
+puddles). Sidewalks are poured in slabs about as wide as they are long, two or three abreast on a broad walk,
+each a shade of its own; some are cracked, poured again or filled with asphalt. They hold puddles in rain and
+show a trodden line down the middle in snow.
 
 `road-marks.js` paints the markings. A marking's quad is a little larger than its paint and carries `aMark`, the
 metres from the marking's middle, so the shader draws the edge: gritty and chipped up close, and far off the share
