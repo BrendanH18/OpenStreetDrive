@@ -99,7 +99,7 @@ body.touch-driving #hud[data-settings="open"] { z-index: var(--z-drawer); }
 .touch-tray .touch-button { min-height: 52px; box-shadow: none; }
 
 /* While the autopilot drives, the controls step back: the road shows through and the names stay readable. */
-.touch-controls.autopilot { --ground: color-mix(in srgb, var(--panel-solid) 34%, transparent); --line: color-mix(in srgb, var(--text) 30%, transparent); }
+.touch-controls.autopilot { --ground: color-mix(in srgb, var(--panel-solid) 50%, transparent); --line: color-mix(in srgb, var(--text) 30%, transparent); }
 .touch-controls.autopilot :is(.touch-steer-knob, .touch-pedal::before) { opacity: 0.7; }
 .touch-controls :is(.touch-steer, button):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
@@ -219,7 +219,7 @@ body.high-contrast .touch-controls :is(.touch-steer, button) { border-width: 2px
   .insights-head .insights-title { font-size: 17px; }
   .insights-head .chip-button { min-height: 44px; }
   .insights .insights-tabs { position: sticky; top: 64px; z-index: 1; background: var(--panel-solid); }
-  .insights .insights-tabs [role="tab"] { min-height: 44px; font-size: 13px; }
+  .insights .insights-tabs [role="tab"] { min-width: 44px; min-height: 44px; font-size: 13px; }
   .insights .insights-body { overflow: visible; }
   .insights .insights-panel { overflow: visible; min-height: 34dvh; }
   .insights .insights-panel :is(.chip-button, input[type="search"], .check) { min-height: 44px; }
@@ -228,6 +228,10 @@ body.high-contrast .touch-controls :is(.touch-steer, button) { border-width: 2px
   [data-map-view="overview"] .map-head :is(.map-place, #map-view-toggle) { min-height: 44px; }
   [data-map-view="overview"] :is(.minimap-footer, .map-places) button { min-height: 44px; }
   [data-map-view="overview"] #map-credit { display: inline-block; padding-block: 8px; }
+  #hud[data-tools="open"] .nav-card { padding-bottom: 7px; }
+  /* Reviewing a drive. */
+  #hud[data-replay="controls"] .replay-heading button, .replay-buttons :is(button, select), .replay-more summary { min-height: 44px; }
+  #hud[data-replay="controls"] .replay-now { min-height: 42px; align-items: center; }
   /* What the menu holds, at a finger's size. */
   #hud[data-tools="open"] .drive-controls :is(.driver-switch, .segmented, .chip-button) { min-height: 48px; }
   #hud[data-tools="open"] .segmented button { min-height: 44px; font-size: 13px; }
@@ -253,6 +257,13 @@ body.high-contrast .touch-controls :is(.touch-steer, button) { border-width: 2px
   .hud-top-right[data-map-view="overview"] > * { grid-column: 2; min-width: 0; }
   .hud-top-right[data-map-view="overview"] .map-head { grid-column: 1 / -1; }
   .hud-top-right[data-map-view="overview"] .minimap-picker { grid-column: 1; grid-row: 2 / span 4; align-self: start; margin: 0; }
+  /* (the clock and the timeline share the first rows with the ways on, so the car stays in view) */
+  #hud[data-replay="controls"] .replay-controls { grid-template: "now more" auto "line line" auto "main main" auto / minmax(0, 1fr) auto; gap: 0 10px; }
+  #hud[data-replay="controls"] .replay-now { grid-area: now; padding: 0; }
+  #hud[data-replay="controls"] .replay-timeline { grid-area: line; height: 24px; margin: 4px 0 6px; }
+  #hud[data-replay="controls"] .replay-more:not([open]) { grid-area: more; margin-right: 122px; }
+  #hud[data-replay="controls"] .replay-more[open] { grid-column: 1 / -1; }
+  #hud[data-replay="controls"] .replay-heading { top: 4px; }
   #hud[data-tools="open"] .toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #hud[data-tools="open"] .toolbar .tool { min-height: 52px; font-size: 11.5px; }
 }

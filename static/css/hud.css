@@ -564,14 +564,13 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   #hud[data-replay="deck"] .replay-deck { grid-column: 2; align-self: center; margin: 0; }
   #hud[data-replay="deck"] .replay-heading button { flex-shrink: 0; padding-inline: 10px; min-height: 44px; }
   #hud[data-replay="controls"] .replay-deck { max-height: min(26dvh, 200px); overflow: auto; padding: 6px 10px; }
-  #hud[data-replay="controls"] .replay-heading button { min-height: 36px; color: var(--accent); }
+  #hud[data-replay="controls"] .replay-heading button { color: var(--accent); }
   /* The replay deck owns Play and Pause. Leave the camera one tap away. */
   #hud[data-replay="controls"][data-tools="closed"] #pause-world { display: none; }
   #hud[data-replay="controls"][data-tools="closed"] .toolbar > #camera-view {
-    display: grid; place-items: center; grid-column: 3; grid-row: 1; min-width: 46px; min-height: 48px; padding: 4px; background: var(--fill);
+    grid-column: 3; grid-row: 1; gap: 1px; min-width: 46px; min-height: 48px; padding: 2px; font-size: 11px; color: var(--text); background: var(--fill);
   }
-  #hud[data-replay="controls"][data-tools="closed"] #camera-view .drive-icon { display: block; }
-  #hud[data-replay="controls"][data-tools="closed"] #camera-view span { display: none; }
+  #hud[data-replay="controls"][data-tools="closed"] #camera-view .drive-icon { width: 20px; height: 20px; }
   .hud-left .badge { flex-shrink: 0; align-self: center; pointer-events: auto; }
   #hud .badge { position: static; transform: none; max-width: 100%; justify-self: center; animation-name: toast-fade; }
 }
@@ -602,8 +601,6 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
 @media (min-width: 541px) and (max-width: 1100px) and (max-height: 500px),
        (min-width: 761px) and (max-width: 1100px) and (max-height: 800px) {
   .hud-left { right: 56%; max-width: none; }
-  [data-map-view="overview"] .map-hint { display: none; }
-  [data-map-view="overview"] #map-view-toggle { margin-left: auto; }
   .dock-bottom { top: calc(var(--gap) + env(safe-area-inset-top, 0px)); left: 48%; bottom: auto; margin-right: 0; }
   .cluster .indicator:not(.active) { display: none; }
   /* This dock grows down from the top edge. Keep notifications below the

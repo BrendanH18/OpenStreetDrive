@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import sys
+from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -82,6 +83,12 @@ SCREENS = {
     "history": (DRIVING, False, "() => window.__jev.driveReport.showHistory()"),
     "road-test": ("/?challenge=road-test-kitsilano&drive=manual&quality=low&touch=1", False, ""),
     "explore": (DRIVING, False, click("#explore-world")),
+    "explore-plan": (
+        DRIVING,
+        False,
+        lab("document.querySelector('#explore-world').click(); document.querySelector('.atlas-actions .plan-open, [data-plan]')?.click();"),
+    ),
+    "photo": (DRIVING, True, click("#photo-mode")),
     "results": ("/results", False, ""),
     "arena": ("/arena", False, ""),
     "bench": ("/bench", False, ""),
@@ -94,7 +101,9 @@ AUDIT = """name => {
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
-  const top = [...document.querySelectorAll('dialog[open], #settings:not([hidden]), #keys-help:not([hidden])')].at(-1);
+  const sheets = '#hud[data-tools=open] #drive-menu, #insights[data-open=true], .hud-top-right[data-map-view=overview]';
+  const top = [...document.querySelectorAll(`dialog[open], #settings:not([hidden]), #keys-help:not([hidden]), .photo-panel:not([hidden]), ${sheets}`)]
+    .filter(el => el.checkVisibility() && (!el.matches(sheets) || getComputedStyle(el).position === 'fixed')).at(-1);
   const scope = top || document.body;
   const label = el => (el.id ? '#' + el.id : '') || el.getAttribute('aria-label') || el.textContent.trim().slice(0, 32)
     || el.className || el.tagName;
@@ -131,15 +140,15 @@ AUDIT = """name => {
 
   // The HUD's parts keep to themselves, and the road keeps the screen.
   let road = null;
-  if (!top && document.querySelector('#hud') && !document.querySelector('#hud').hidden) {
+  if ((!top || top.matches(sheets)) && document.querySelector('#hud') && !document.querySelector('#hud').hidden) {
     const parts = [...document.querySelectorAll(`#trip-panel, .challenge-banner, #hud .cluster, #hud .replay-deck, #compact-credit,
-      #badge, #pause-veil, #insights[data-open=true], .hud-top-right[data-map-view=overview], .touch-steer, .touch-pedal, .touch-button`)].filter(seen);
+      #badge, #pause-veil, .touch-steer, .touch-pedal, .touch-button, ${sheets}`)].filter(seen);
     const box = new Map(parts.map(el => [el, el.getBoundingClientRect()]));
     for (const [i, a] of parts.entries()) {
       const p = box.get(a);
       if (p.left < -1 || p.top < -1 || p.right > innerWidth + 1 || p.bottom > innerHeight + 1) found.push(`off ${label(a)}`);
       for (const b of parts.slice(i + 1)) {
-        if (a.contains(b) || b.contains(a)) continue;
+        if (a.contains(b) || b.contains(a) || top) continue; // (a sheet lies over the rest)
         const q = box.get(b);
         const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), t = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
         if (w > 1 && t > 1) found.push(`overlap ${label(a)} + ${label(b)} ${px(w)}×${px(t)}`);
@@ -210,12 +219,28 @@ def look(url, name, screen, sizes, text, shots):
     return lines, errors
 
 
+def contact_sheet(shots, name, sizes):
+    """All of a screen's sizes side by side in one picture, at a third of their pixels."""
+    from playwright.sync_api import sync_playwright
+
+    pictures = [shots / f"{name}-{w}x{h}.jpg" for w, h in sizes]
+    images = "".join(f'<img src="data:image/jpeg;base64,{b64encode(p.read_bytes()).decode()}">' for p in pictures if p.exists())
+    style = "body{margin:0;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;background:#777;width:max-content}"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=["--no-sandbox"])
+        page = browser.new_page(viewport={"width": 1600, "height": 900})
+        page.set_content(f"<style>{style}img{{zoom:.42}}</style>{images}", wait_until="load")
+        page.locator("body").screenshot(path=str(shots / f"{name}.jpg"), type="jpeg", quality=82)
+        browser.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--only", default="", help="comma-separated screens, or their beginnings")
     parser.add_argument("--size", action="append", default=[], metavar="WxH", help="a size of your own (repeatable)")
     parser.add_argument("--text", type=int, default=100, help="the text size setting, 100 to 200 percent")
     parser.add_argument("--shots", type=Path, help="save a photo of every screen and size here")
+    parser.add_argument("--sheet", action="store_true", help="also put each screen's sizes together in NAME.jpg")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))
     parser.add_argument("--report", action="store_true", help="print the findings and succeed")
     parser.add_argument("--tree", type=Path, default=ROOT, help="serve another checkout of the app")
@@ -245,6 +270,8 @@ def main():
                 for error in errors:
                     print(f"{name}: error: {error}", flush=True)
                 failed = failed or bool(errors)
+                if args.sheet and args.shots:
+                    contact_sheet(args.shots, name, sizes)
     finally:
         process.terminate()
     if args.json:
