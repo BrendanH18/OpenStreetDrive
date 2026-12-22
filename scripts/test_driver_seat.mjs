@@ -14,7 +14,8 @@ const { seatSurfaces } = await import("../static/js/render/car-body.js");
 const { cabinShape, drawInstruments, driverEye, DriverSeat, CABIN_LAYER } = await import(
   "../static/js/render/driver-seat.js"
 );
-const { MIRROR, RearMirrors } = await import("../static/js/render/rear-mirrors.js");
+const { MIRROR, RearMirrors, UNSEEN_PAST } = await import("../static/js/render/rear-mirrors.js");
+const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { createCarMesh, addHeadlights } = await import("../static/js/render/cars.js");
 const { Reach } = await import("../static/js/render/reach.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
@@ -147,6 +148,54 @@ test("the cabin is made when it is first sat in, and the plain car comes back wh
   assert.equal(view.mirrors.active, false, "and the mirrors draw nothing");
 });
 
+test("the cabin can be made ahead, a part to a frame, and is not drawn until it is sat in", () => {
+  const { view, mesh, seat } = stand("chase");
+  assert.equal(seat.prepare(), false, "nothing to do before there is a car");
+  seat.update(mesh, still, DT, readings);
+  let steps = 1;
+  while (seat.prepare()) steps++;
+  assert.ok(steps >= 6, `in ${steps} parts`);
+  const { group } = seat;
+  assert.equal(group.visible, false);
+  assert.equal(seat.prepare(), false, "and only once");
+  seat.update(mesh, still, DT, readings);
+  assert.equal(view.mirrors.eyes().length, 0, "the mirrors see nothing from another view");
+  view.mode = "driver";
+  seat.update(mesh, still, DT, readings);
+  assert.ok(seat.group === group && group.visible, "the first look from the seat makes nothing new");
+  // another car half way through: its own cabin, from the start
+  const next = createCarMesh(0x3355aa, "ego", "suv");
+  addHeadlights(next);
+  view.mode = "chase";
+  seat.update(next, still, DT, readings);
+  seat.prepare();
+  view.mode = "driver";
+  seat.update(next, still, DT, readings);
+  assert.ok(seat.group !== group && seat.group.visible && seat.group.parent, "the rest is made as it is sat in");
+});
+
+test("a glide into the seat draws the mirrors on its way, one to a frame", () => {
+  const { view, mesh, seat } = stand("chase");
+  seat.update(mesh, still, DT, readings);
+  while (seat.prepare());
+  const draw = () => {
+    seat.update(mesh, still, DT, readings);
+    const due = view.mirrors.due();
+    for (const mirror of due) {
+      mirror.stale = false;
+      mirror.material.uniforms.drawn.value = 1;
+    }
+    return due.map((mirror) => mirror.name).join();
+  };
+  view.mode = "driver";
+  view.blend = { active: true, from: "chase", to: "driver", after: () => 0.4 };
+  assert.deepEqual([draw(), draw()], ["centre", "left"]);
+  view.blend.after = () => 0.97;
+  assert.equal(draw(), "left", "the door's again once its housing is out of the way, and no other");
+  view.mirrors.reset();
+  assert.equal(draw(), "centre,left", "and no glass in view is ever blank");
+});
+
 test("the camera is in the cabin only once a glide has passed the roof", () => {
   const { view } = stand("driver");
   assert.equal(view.sits(DT), true);
@@ -226,8 +275,16 @@ test("one small mirror is drawn every other frame, in turn, and none from anothe
   const { mesh } = stand();
   const mirrors = mirrorsOn(mesh);
   const due = () => mirrors.due().map((mirror) => mirror.name);
-  assert.deepEqual(due(), ["centre", "left"], "both at first, so neither glass is ever blank");
-  mirrors.centre.stale = mirrors.left.stale = false;
+  assert.deepEqual(due(), ["centre"], "one at a time at first too");
+  mirrors.shown = true;
+  assert.deepEqual(due(), ["centre", "left"], "but both where the driver would see a blank glass");
+  const drawn = () => {
+    for (const mirror of [mirrors.centre, mirrors.left]) {
+      mirror.stale = false;
+      mirror.material.uniforms.drawn.value = 1;
+    }
+  };
+  drawn();
   assert.deepEqual([due(), due(), due(), due()], [["centre"], [], ["left"], []]);
   mirrors.view.post = null; // (Low)
   const low = Array.from({ length: MIRROR.everyLow * 2 }, due).flat();
@@ -238,6 +295,74 @@ test("one small mirror is drawn every other frame, in turn, and none from anothe
   mirrors.active = true;
   mirrors.reset();
   assert.equal(due().length, 2, "and both again when the preset changes");
+});
+
+test("a mirror leaves out clutter by name, the sea away from the shore and nothing a driver looks for", () => {
+  const { mesh } = stand();
+  const mirrors = mirrorsOn(mesh);
+  mesh.updateMatrixWorld(true);
+  mirrors.eyes();
+  const named = (name, parent = new THREE.Group()) => {
+    const object = new THREE.Mesh();
+    object.name = name;
+    parent.add(object);
+    return object;
+  };
+  mirrors.camera = mirrors.centre.camera;
+  for (const [name, near] of Object.entries(UNSEEN_PAST))
+    if (!near) assert.equal(mirrors.omit(named(name)), true, name);
+  const group = new THREE.Group();
+  group.name = "potholes";
+  assert.equal(mirrors.omit(named("", group)), true, "and whatever is in a group of that name");
+  for (const name of ["Parked cars paint", "moving traffic bodywork", "bicycle", "person", "Static batch", ""])
+    assert.equal(mirrors.omit(named(name)), false, name);
+  const sea = named("Sea");
+  let near = false;
+  sea.userData.within = (_, reach) => near && reach === MIRROR.reach;
+  assert.equal(mirrors.omit(sea), true);
+  near = true;
+  assert.equal(mirrors.omit(sea), false);
+  const railing = named("Near trim");
+  railing.geometry = new THREE.BoxGeometry(2, 1, 2);
+  const at = (metres) => {
+    railing.position.copy(mirrors.camera.position).add(new THREE.Vector3(metres + 1, 0, 0));
+    railing.updateMatrixWorld(true);
+    return mirrors.omit(railing);
+  };
+  assert.equal(at(UNSEEN_PAST["Near trim"] - 1), false, "a porch railing close behind is there");
+  assert.equal(at(UNSEEN_PAST["Near trim"] + 1), true, "and one down the block is not");
+  mirrors.view.farTable = {};
+  assert.equal(at(UNSEEN_PAST["Near trim"] / 2 + 1), true, "nor, on Low, one half as far");
+});
+
+test("Low's mirrors take the plainer shapes of still things, but keep a curb's face and every car as it is", () => {
+  const { mesh } = stand();
+  const mirrors = mirrorsOn(mesh);
+  mirrors.view.farTable = {};
+  mesh.updateMatrixWorld(true);
+  const [{ farShapes }] = mirrors.eyes();
+  const batch = (farKind, layers = new THREE.Layers()) => ({ farKind, layers, farOf: [1, -1], plainOf: [1, 1] });
+  assert.equal(farShapes(batch("trim")).join(), "1,1", "nothing goes missing for want of a far shape");
+  for (const kind of ["parked", "traffic", "lotCars"]) assert.equal(farShapes(batch(kind)), null, kind);
+  const ground = new THREE.Layers();
+  ground.set(MIRROR_SKIP_LAYER);
+  assert.equal(farShapes(batch("yardGround", ground)), null, "the ground stays too");
+  assert.equal(farShapes({ farOf: [2], layers: new THREE.Layers() }).join(), "2", "a tree has only the one table");
+  mirrors.view.farTable = null;
+  assert.equal(mirrors.eyes()[0].farShapes, null, "the other presets draw everything as it is");
+});
+
+test("a mirror reaches as far as its haze hides the end, and no farther than the fog lets it", () => {
+  const { mesh } = stand();
+  const mirrors = mirrorsOn(mesh);
+  mesh.updateMatrixWorld(true);
+  const far = () => mirrors.eyes().map((eye) => Math.round(eye.far));
+  mirrors.view.scene = { fog: { density: 0.0016 } };
+  assert.deepEqual(far(), [MIRROR.reach, MIRROR.reach]);
+  assert.ok(Math.exp(-((MIRROR.haze * MIRROR.reach) ** 2)) < 0.55, "half of a thing's colour is haze by then");
+  mirrors.view.scene.fog.density = 0.02;
+  assert.deepEqual(far(), [99, 99]);
+  assert.equal(mirrors.centre.camera.far, 6000, "the sky and the ground still go on to the horizon");
 });
 
 test("traffic behind the car is placed while a mirror can show it", () => {
@@ -252,6 +377,7 @@ test("traffic behind the car is placed while a mirror can show it", () => {
   reach.look();
   assert.equal(reach.sees(-40, 0, 3), true, "a car behind");
   assert.equal(reach.sees(0, 60, 3), false, "nothing to the side");
+  assert.equal(reach.sees(-MIRROR.reach - 20, 0, 3), false, "nor past the mirrors' reach");
   view.mirrors.active = false;
   assert.equal(reach.look(), true, "leaving the seat is a change of view");
   assert.equal(reach.sees(-40, 0, 3), false);

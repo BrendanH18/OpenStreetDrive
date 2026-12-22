@@ -1035,6 +1035,7 @@ export async function boot() {
   });
   const cockpit = new Cockpit();
   const driverSeat = new DriverSeat(view);
+  const SEAT_AFTER_FRAMES = 60; // (once the street has opened and settled)
   function cameraChanged() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
@@ -2533,6 +2534,8 @@ export async function boot() {
       if (!first && !manual) adaptive.update(sinceLast);
       // (what no frame has needed yet compiles between frames, each program once the last is done)
       if (!first && primer.update()) view.compileMore();
+      // (and the driver's seat is made ready, a part to a frame, so the first look from it is a frame like any other)
+      if (view.frameId > SEAT_AFTER_FRAMES) driverSeat.prepare();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);

@@ -314,11 +314,18 @@ export class BatchLOD extends THREE.Object3D {
     for (const { parts } of this.objects)
       for (const { batch, ids, farId, far } of parts) {
         if (!far) continue;
+        batch.farKind = this.kind;
         const shapes = batch._geometryInfo.length;
         if (!(batch.farOf?.length >= shapes)) {
-          batch.farOf = Int32Array.from({ length: shapes }, (_, shape) => batch.farOf?.[shape] ?? shape);
+          for (const table of ["farOf", "plainOf"])
+            batch[table] = Int32Array.from({ length: shapes }, (_, shape) => batch[table]?.[shape] ?? shape);
         }
-        for (const id of ids) if (id >= 0) batch.farOf[id] = farId;
+        // (`plainOf`: the same, but a shape with none for the far end keeps its own)
+        for (const id of ids)
+          if (id >= 0) {
+            batch.farOf[id] = farId;
+            batch.plainOf[id] = farId < 0 ? id : farId;
+          }
       }
     if (this.fixed)
       for (const batch of new Set(this.objects.flatMap(({ parts }) => parts.map((p) => p.batch)))) batch.letGo();

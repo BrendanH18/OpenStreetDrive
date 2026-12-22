@@ -999,6 +999,52 @@ changed a few pixels. Moving the recorder's checkpoints between decisions would 
 - `scripts/test_batch_lists.mjs` checks the lists, the reach, the primer and the patches to Three. After a change to any
   of them, run `scripts/same_pixels.py` against the commit before it.
 
+## The driver's mirrors (2026-12-22)
+
+A mirror's picture is 512 × 134 or 264 × 160 pixels, yet a pass for one drew more triangles than the street ahead:
+whole-map meshes such as the signals, signs, mulch and porch railings, and every house and tree to the horizon. Each
+pass now has a budget, and `scripts/test_shader_precompile_browser.py` fails when one of three views goes over it:
+
+| Preset | Dry day | Night, rain or snow |
+|---|---:|---:|
+| High, Ultra | 350,000 | 500,000 |
+| Low | 250,000 | 275,000 |
+
+What brought it down ([`render/rear-mirrors.js`](../static/js/render/rear-mirrors.js)):
+
+- **A reach of 240 m.** Every instance of a batch past it is left out, not only whole meshes. The mirror's haze is at
+  least 0.0036, so half of a thing's own colour is left where the picture ends. The ground and the sky go on to the horizon.
+- **What a mirror has no pixels for.** `UNSEEN_PAST` lists it by name: mulch rings and fallen leaves, garden walks,
+  potholes, puddles, chimney smoke, and the fine woodwork of house fronts past 45 m. The sea is one mesh, so it is drawn
+  only when some of it is within reach.
+- **Low's far shapes** for trees, houses and street furniture at any distance. Vehicles and the ground keep their own,
+  and so does whatever has no shape for the far end, such as a curb's face.
+- **Signals, sign posts and sign faces in squares of 160 m**, in one draw as before. Every view now leaves out the squares
+  it does not see, which also takes 20,000 to 40,000 triangles off the main view.
+
+Triangles (and draws) for one pass of the centre mirror and of the left one, Kitsilano, seed 1:
+
+| Case | View | Before | After |
+|---|---|---:|---:|
+| High, day | Start | 1.19M (89), 1.10M (90) | 0.28M (87), 0.31M (85) |
+| | West 13th Avenue | 1.17M (86), 0.91M (80) | 0.25M (58), 0.27M (64) |
+| | West Broadway | 2.70M (63), 1.97M (65) | 0.11M (47), 0.12M (49) |
+| High, night | Start | 1.23M (95), 1.13M (96) | 0.32M (94), 0.35M (92) |
+| High, snow | Start | 1.37M (98), 1.25M (99) | 0.32M (97), 0.34M (95) |
+| Low, day | Start | 0.57M (89), 0.54M (90) | 0.21M (85), 0.23M (83) |
+| Low, night | Start | 0.60M (94), 0.57M (95) | 0.23M (91), 0.25M (89) |
+| Low, snow | Start | 0.62M (98), 0.58M (99) | 0.22M (95), 0.24M (93) |
+
+The page's own time for a pass went from 1.3 to 2.0 ms to 0.9 to 1.3 ms on a Boat machine. No pass redraws a shadow map.
+Three views on each of the 12 maps stay within High's budget. A browser without `WEBGL_multi_draw` can't leave out single
+instances, so the budget doesn't hold there: at night on High a pass still draws 0.6 to 1.5M triangles.
+
+**The first switch to the driver's seat** used to build the cabin in the frame that began the glide, and to draw both
+mirrors for the first time in the frame that ended it. `DriverSeat.prepare` now makes the cabin from the 60th frame on, a
+part to a frame, and the mirrors take turns while the camera glides. In software rendering, the first frame of the glide
+no longer spends 30 to 95 ms on the cabin, and the frame of arrival takes 1.2 times as long as an ordinary one instead
+of 2.2 times. The street opens as soon as it did.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
@@ -1153,6 +1199,8 @@ wet-road mirror and Ultra's prepass. A prop built from twenty boxes costs twenty
   headlamps): a mesh made in the frame itself links its programs there, one by one, and a light that
   comes on relinks every lit material. `scripts/test_shader_precompile_browser.py` fails on any
   program the first two frames link that its `EXCUSED` list does not explain.
+- Leave small clutter out of [the driver's mirrors](#the-drivers-mirrors-2026-12-22) by its name in `UNSEEN_PAST`, and
+  split a mesh that spans the map into squares. The same check fails when a mirror's pass goes over its budget.
 
 ## Reproduce and test
 

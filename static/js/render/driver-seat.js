@@ -128,6 +128,14 @@ function facing(at, eye) {
 // What stays put: everything but the wheel and the panes that light up. Returns one shape and the
 // places the rest goes.
 export function cabinShape(surfaces) {
+  const making = shaping(surfaces);
+  let step = making.next();
+  while (!step.done) step = making.next();
+  return step.value;
+}
+
+// The same, a part at a time.
+function* shaping(surfaces) {
   const { d, tub, house, lining, colours } = surfaces;
   const eye = driverEye(surfaces);
   const [dark, accent] = colours.map((c, i) => new THREE.Color(c).lerp(new THREE.Color(LIT), i ? 0.1 : 0.42));
@@ -198,6 +206,8 @@ export function cabinShape(surfaces) {
   for (const z of [-wall + 0.1, wall - 0.1]) strips(z, 0.13);
   for (const z of [centre - 0.08, centre + 0.08]) strips(z, 0.13);
 
+  yield;
+
   // The displays stand free on the dashboard, so nothing covers them: the driver's, over the wheel's rim,
   // and one in the middle, turned toward the driver.
   const at = (dx, y, z) => [padX + dx, y, z];
@@ -220,6 +230,8 @@ export function cabinShape(surfaces) {
     const behind = [place[0] + 0.03 * Math.cos(turn), padY - 0.02, place[2] + 0.03 * Math.sin(turn)];
     add(block(0.03, 0.05, size[0] * 0.3, behind, { turn: -turn }), PLASTIC, 0.1, 0.5);
   }
+
+  yield;
 
   // The doors: a padded sill along each window, and the panel under it.
   for (const s of [-1, 1]) {
@@ -255,6 +267,8 @@ export function cabinShape(surfaces) {
     );
   }
 
+  yield;
+
   // The pillars either side of the windshield, its top rail, the lining and the sun visors folded up.
   for (const s of [-1, 1]) {
     const pillar = [-0.03, 0.2, 0.45, 0.7, 1.02].map((w) => {
@@ -276,6 +290,8 @@ export function cabinShape(surfaces) {
       0,
       0.6,
     );
+
+  yield;
 
   // The mirrors' housings: one hung from the top of the windshield, one on the driver's door. Both stand
   // nearer the road ahead than on a real car, whose door mirror is outside a screen's field of view.
@@ -315,6 +331,7 @@ export function cabinShape(surfaces) {
       );
     }
   }
+  yield;
   return { shape: mergeGeometries(parts, false), eye, facingEye, cluster, display, mirrors };
 }
 
@@ -434,6 +451,7 @@ export class DriverSeat {
     this.view = view;
     this.mesh = null;
     this.group = null;
+    this.work = null; // the cabin being made (making)
     this.key = "";
   }
 
@@ -443,17 +461,24 @@ export class DriverSeat {
   update(mesh, ego, dt, readings) {
     const { view } = this;
     if (mesh !== this.mesh) this.take(mesh);
-    const seated = view.sits(dt);
-    if (!this.group && (seated || view.mode === "driver")) this.build(); // (as the glide there begins)
+    const seated = view.sits(dt),
+      bound = view.mode === "driver",
+      made = !!this.group;
+    if (!made && (seated || bound)) this.build(); // (as the glide there begins)
     if (seated !== this.seated) this.seat(seated);
-    if (view.mirrors) view.mirrors.active = seated;
+    if (view.mirrors) {
+      // (a glide into the seat draws them on its way, one to a frame: arriving is then a frame like the next)
+      view.mirrors.active = seated || (bound && made);
+      view.mirrors.shown = seated;
+    }
     if (seated) this.show(ego, readings());
   }
 
-  // Another car: its cabin is made when it is first sat in. The old one went with its car.
+  // Another car: its cabin is made in the frames after it comes, or when it is first sat in. The old one went
+  // with its car.
   take(mesh) {
     this.mesh = mesh;
-    this.group = this.wheel = null;
+    this.group = this.wheel = this.work = null;
     this.seated = false;
     const u = mesh.userData;
     this.surfaces = seatSurfaces(u.style, u.spec);
@@ -483,13 +508,29 @@ export class DriverSeat {
       part.geometry = seated ? hollow(part.userData.furnished) : part.userData.furnished;
     }
     if (u.egoEffects?.driver) u.egoEffects.driver.visible = !seated;
+    // (from the way in it saw the door mirror's own housing, which is out of the way now)
+    if (seated && this.view.mirrors) this.view.mirrors.left.stale = true;
   }
 
+  // The next few milliseconds of the cabin, in a frame with nothing better to do (main.js). Whether there is more.
+  prepare() {
+    if (!this.mesh || this.group) return false;
+    this.work ??= this.making();
+    if (this.work.next().done) this.work = null;
+    return !!this.work;
+  }
+
+  // What is left of it, at once.
   build() {
+    while (this.prepare());
+  }
+
+  *making() {
     const { mesh, view } = this;
     const { colours } = this.surfaces,
       u = mesh.userData;
-    const cabin = cabinShape(this.surfaces);
+    const cabin = yield* shaping(this.surfaces);
+    yield;
     const group = new THREE.Group();
     group.name = "driver-seat";
     const place = (geometry, material, name, parent = group) => {
@@ -506,6 +547,7 @@ export class DriverSeat {
     column.rotation.z = -WHEEL.tilt;
     group.add(column);
     this.wheel = place(wheelShape(colours[1]), carMaterials.part, "steering-wheel", column);
+    yield;
 
     // The displays, one picture between them.
     if (!this.screen) {
@@ -513,12 +555,14 @@ export class DriverSeat {
       canvas.width = SCREEN.width;
       canvas.height = SCREEN.height;
       this.ink = canvas.getContext("2d");
+      drawInstruments(this.ink, { speed: 0, unit: "km/h", limit: 50, gear: "D", clock: "00:00" }); // (its fonts)
       this.screen = new THREE.CanvasTexture(canvas);
       this.screen.colorSpace = THREE.SRGBColorSpace;
       this.screen.anisotropy = 4;
       this.glow = new THREE.MeshBasicMaterial({ map: this.screen, fog: false });
       view.mirrors = new RearMirrors(view);
       shareActorResources([this.glow, ...view.mirrors.materials]);
+      yield;
     }
     const lit = [
       [cabin.cluster, SCREEN.cluster],
@@ -534,7 +578,9 @@ export class DriverSeat {
     group.traverse((part) => part.layers.set(CABIN_LAYER));
     view.camera.layers.enable(CABIN_LAYER);
     view.mirrors.fit(mesh, this.surfaces);
-    group.visible = this.seated;
+    yield;
+    for (const { geometry, userData } of u.body.children) if (geometry) hollow(userData.furnished ?? geometry);
+    group.visible = !!this.seated;
     this.group = group;
     this.mount(u.pivot);
     this.key = "";
