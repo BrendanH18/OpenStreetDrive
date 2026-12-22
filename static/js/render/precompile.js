@@ -68,11 +68,13 @@ const drawable = (object) =>
   !!object.material && (object.isMesh || object.isPoints || object.isLine || object.isSprite);
 
 // Everything drawable in `root`: what a frame would show of it now, and what is hidden or stands in something that is.
+// `userData.drawsSoon` marks what each frame shows or hides for itself just before it draws (a lit signal's glow, the
+// trim of the houses close by): it counts as shown.
 export function drawnIn(root) {
   const shown = [],
     hidden = [];
   const walk = (object, seen) => {
-    const visible = seen && object.visible;
+    const visible = seen && (object.visible || object.userData?.drawsSoon === true);
     if (drawable(object)) (visible ? shown : hidden).push(object);
     for (const child of object.children) walk(child, visible);
   };

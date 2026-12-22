@@ -207,6 +207,10 @@ const materials = new Map(scene.children.map((object) => [object, object.materia
   };
   const [house, smoke, sign, gone] = [mesh(true), mesh(false), mesh(true), mesh(false)];
   smoke.castShadow = true;
+  // (a signal's glow is hidden until the first frame lights it: it counts as shown)
+  const glow = mesh(false);
+  glow.userData.drawsSoon = true;
+  assert.deepEqual([drawnIn(glow).shown.length, drawnIn(glow).hidden.length], [1, 0]);
   const closed = new THREE.Group().add(sign);
   closed.visible = false;
   const sun = new THREE.DirectionalLight();
