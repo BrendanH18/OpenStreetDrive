@@ -104,6 +104,9 @@ test("a graphics failure offers Low graphics, keeping the rest of the drive's ad
 
 test("a lost server and an unknown challenge get their own hints; other errors none", () => {
   assert.match(startupHint(new TypeError("Failed to fetch"), where).text, /server/);
+  // (nobody visiting the public demo has a server to look at)
+  const demo = startupHint(new TypeError("Failed to fetch"), { href: "https://example.org/drive/" }, true).text;
+  assert.ok(/connection/.test(demo) && !/server/.test(demo), demo);
   const lab = startupHint(new Error("Unknown challenge."), where);
   assert.equal(lab.href, "/");
   assert.equal(lab.label, "Open Drive Lab");
@@ -129,6 +132,8 @@ test("the slow-start note names the step still running", () => {
   assert.equal(slowNote(2).split(".")[0], "Still loading streets (step 2 of 6)");
   assert.equal(slowNote(3).split(".")[0], "Still building (step 3 of 6)");
   assert.equal(slowNote(0).split(".")[0], "Still working");
+  assert.match(slowNote(2), /slow connection/);
+  assert.match(slowNote(3), /software graphics/);
 });
 
 test("following the message names the step and shows the slow note on time", () => {

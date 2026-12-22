@@ -853,8 +853,8 @@ far the line strays from the clock (`line off`).
 
 The page stays until the first picture is on screen, back yards and home lights included where they are ready, then
 fades off it in 0.2 s; it goes at once with reduced motion. Until then the simulation's clock is stopped and input
-is dropped, so a drive starts at the same moment whatever the graphics card took. `__jev.advance` uncovers the street
-at once.
+is dropped, so a drive starts at the same moment whatever the graphics card took. Nothing behind the page takes the
+focus or answers a shortcut (only `L` and `X`, which open over it). `__jev.advance` uncovers the street at once.
 
 ## Cheaper, steadier frames (2026-12-21)
 

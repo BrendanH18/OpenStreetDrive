@@ -73,7 +73,7 @@ import {
 import { holdCovered } from "./ui/covered.js";
 import { HudExtras } from "./ui/hud-extras.js";
 import { Insights } from "./ui/insights.js";
-import { Input } from "./ui/input.js";
+import { Input, SHORTCUT_KEYS } from "./ui/input.js";
 import { GamepadInput, connectMessage } from "./ui/gamepad.js";
 import { DriveAssists } from "./ui/drive-assists.js";
 import { navigate as navigateFocus } from "./ui/focus-nav.js";
@@ -1226,9 +1226,13 @@ export async function boot() {
     manualSignal = world.ego.signal ? { t: world.t, heading: world.ego.psi } : null;
   }
   const shortcutSetting = $("#letter-shortcuts");
+  // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
+  // A drive starts then too: when it can be seen. Until then no key changes what is behind it.
+  let covered = true;
   const input = new Input({
     shortcutsEnabled: () => shortcutSetting.checked,
     interceptKey: (key, repeat) => {
+      if (covered) return SHORTCUT_KEYS.includes(key) && key !== "l" && key !== "x"; // (the menu and Explore open over it)
       if (photo.active) {
         if (PHOTO_KEYS.includes(key)) {
           if (!repeat) photo.handleKey(key);
@@ -1343,7 +1347,7 @@ export async function boot() {
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      blocked: () => covered || input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
       acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
@@ -2127,15 +2131,12 @@ export async function boot() {
       recorder.reset();
     },
   });
-  canvas.inert = false;
+  const behind = [canvas, hud.el.root, touch?.el, testStart?.element].filter(Boolean);
+  for (const element of behind) element.inert = true;
   hud.show();
-  testStart?.button.focus({ preventScroll: true });
   if (params.has("explore")) explorer.open();
   if (trip) routeRequests.choose(trip.to);
-  // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
-  // A drive starts then too: when it can be seen.
-  let covered = true,
-    uncover = null;
+  let uncover = null;
   const picture = new Promise((resolve) => {
     uncover = resolve;
   });
@@ -2144,6 +2145,11 @@ export async function boot() {
     covered = false;
     progress(null); // (all of it)
     leaveLoading(loadingPage, { fade: fade && !lab.dialog.open });
+    for (const element of behind) element.inert = false;
+    if (testStart?.waiting) {
+      input.clearKeys(); // (a key held since the loading page does not start a test nobody has read about)
+      if (!graphicsLost) testStart.button.focus({ preventScroll: true });
+    }
     uncover();
   };
   // (a menu closed while the street was being built stays closed)
@@ -2244,7 +2250,7 @@ export async function boot() {
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
     if (simulationError || world.paused || photo.active || covered) input.stepped();
     input.poll();
-    testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
+    if (!covered) testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
     firstDrive.update(now);

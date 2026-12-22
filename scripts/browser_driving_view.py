@@ -274,6 +274,47 @@ def check_menu_first(browser, url):
         page.close()
 
 
+def check_loading_page(browser, url):
+    """Nothing behind the loading page answers a key or takes the focus until the street is on screen."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    # The graphics card never says the first picture is done, and frames come slowly, until told otherwise.
+    page.add_init_script("""{
+      const wait = WebGL2RenderingContext.prototype.clientWaitSync, next = requestAnimationFrame.bind(window);
+      window.__drawn = false;
+      WebGL2RenderingContext.prototype.clientWaitSync = function (...args) {
+        return window.__drawn ? wait.apply(this, args) : this.TIMEOUT_EXPIRED; };
+      window.requestAnimationFrame = draw => window.__drawn ? next(draw) : setTimeout(() => next(draw), 200);
+    }""")
+    behind = """() => { const { world, view, layout, lab } = window.__jev, q = s => document.querySelector(s);
+      return { up: !q('#loading').hidden, paused: world.paused, camera: view.mode, insights: layout.get().insights,
+        settings: !q('#settings').hidden, waiting: !!q('.road-test-start'), menu: lab.dialog.open,
+        within: !!document.activeElement.closest('#hud, #view, .road-test-start') }; }"""
+    try:
+        page.goto(url.rstrip("/") + "/?challenge=road-test-kitsilano&quality=low", wait_until="domcontentloaded")
+        page.wait_for_function("!!window.__jev?.advance", polling=50, timeout=120_000)
+        page.evaluate("window.__jev.view.render = () => {}")
+        before = page.evaluate(behind)
+        assert before["up"] and before["waiting"] and before["paused"] and not before["within"], before
+        page.keyboard.down("w")
+        for key in ("g", "c", "t", "p", "Tab"):
+            page.keyboard.press(key)
+        assert page.evaluate(behind) == before
+        page.evaluate("window.__drawn = true")
+        page.wait_for_function("document.querySelector('#loading').hidden", polling=50)
+        page.evaluate(FRAMES, 2)
+        seen = page.evaluate(behind)
+        assert seen["waiting"] and seen["paused"], seen  # (W was held from before the card could be read)
+        assert page.evaluate("document.activeElement.closest('.road-test-start') !== null")
+        page.keyboard.up("w")
+        page.keyboard.press("Enter")
+        page.wait_for_function("!window.__jev.world.paused", polling=50)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
 def check_practice_glance(page, lab):
     """The figures stand open where Practice would be bare below them, and stay as someone leaves them."""
     page.evaluate("window.__jev.lab.challenges()")
