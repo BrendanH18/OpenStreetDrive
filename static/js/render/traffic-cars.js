@@ -65,13 +65,17 @@ export class TrafficCarBatches {
     this.brakes.add(car);
   }
 
+  // Give a car the body its distance asks for: one of the fleet's, or one that keeps its own draws.
+  thin(car) {
+    if (!this.camera || !this.farRange || !car.userData.farShapes) return;
+    const range = (this.range ??= { now: this.farRange() }).now; // (one for every car until the flush)
+    const limit = range?.[car.userData.farBody ? 0 : 1];
+    setFarBody(car, !!range && car.position.distanceToSquared(this.camera.position) > limit ** 2);
+  }
+
   add(car) {
     this.brakes.add(car);
-    if (this.camera && this.farRange) {
-      const range = (this.range ??= { now: this.farRange() }).now; // (one for every car until the flush)
-      const limit = range?.[car.userData.farBody ? 0 : 1];
-      setFarBody(car, !!range && car.position.distanceToSquared(this.camera.position) > limit ** 2);
-    }
+    this.thin(car);
     if (this.multi) return this.multi.add(car);
     const { x, z } = car.position;
     const cell = `${Math.floor(x / BATCH_CELL)},${Math.floor(z / BATCH_CELL)}`;

@@ -346,8 +346,8 @@ const carLod = parked.children.find((o) => o.isLOD);
 const visibleParts = () => carLod.objects[handle.index].parts.filter((p) => p.batch.getVisibleAt(p.id)).length;
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(visibleParts(), 5);
-// (paint, glass, trim, then the wheels, which draw with the trim)
+assert.equal(visibleParts(), 6);
+// (paint, glass, trim, then the wheels by pairs, which draw with the trim, and the shadow)
 const tirePart = carLod.objects[handle.index].parts[3];
 assert.equal(tirePart.batch.name, "Parked cars trim");
 assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[0], "spoked wheels up close");
@@ -363,14 +363,14 @@ for (const part of carLod.objects[handle.index].parts.filter((p) => / (tire|rim)
 }
 camera.position.set(cars[5].x + PARKED_DETAIL_M[1] + 50, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(visibleParts(), 5, "the distant silhouette is drawn in the same few parts");
+assert.equal(visibleParts(), 6, "the distant silhouette is drawn in the same few parts");
 hideParkedCar(handle);
 assert.equal(visibleParts(), 0);
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
 carLod.update(camera);
 assert.equal(visibleParts(), 0, "a car that pulled out stays hidden when the camera comes close");
 restoreParkedCar(handle);
-assert.equal(visibleParts(), 5);
+assert.equal(visibleParts(), 6);
 const neighbour = parked.userData.instances.get(cars[6]);
 assert.equal(carLod.objects[neighbour.index].hidden, false);
 // Same placement as the chunked parked cars.

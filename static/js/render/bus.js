@@ -17,11 +17,13 @@ import {
   block,
   brakeLamp,
   Coach,
+  detail,
   Fittings,
   merged,
   model,
   rail,
   rod,
+  sidesOf,
   spot,
 } from "./coachwork.js";
 // Buses (sim/bus.js) and their stops. A 12 m low-floor city bus at its simulated size: a white body over a
@@ -132,14 +134,15 @@ function busShapes() {
   for (const side of [-1, 1]) {
     // the livery: the skirt's blue swept up over the tail, a gold line along its edge
     const sweep = (s) => 0.955 + 1.62 * smooth((0.62 - s) / 0.62);
+    const tail = xr + detail(0.12, 0.2); // (up close its first step dips under the round corner)
     paint.push(
       finished(
-        bus.patch("side", xr + 0.12, 2.4, 0.95, (s) => sweep(s) + 0.002, { side, lift: 0.003, cols: 18 }),
+        bus.patch("side", tail, 2.4, 0.95, (s) => sweep(s) + 0.002, { side, lift: 0.003, cols: 18 }),
         BLUE,
         0,
       ),
       finished(
-        bus.patch("side", xr + 0.12, 2.4, sweep, (s) => sweep(s) + 0.075, { side, lift: 0.0035, cols: 18 }),
+        bus.patch("side", tail, 2.4, sweep, (s) => sweep(s) + 0.075, { side, lift: 0.0035, cols: 18 }),
         GOLD,
         0,
       ),
@@ -293,7 +296,7 @@ function busShapes() {
   // on the roof: the climate unit at the back, battery packs ahead of it, two hatches
   f.add(block(2.7, 0.3, 1.8, -1.3, 3.12, 0, 0.09), 0xdfe1de, 0.25);
   for (const z of [-0.45, 0.45])
-    f.add(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 14).translate(-1.3, 3.28, z), 0x2a2d30, 0.2);
+    f.add(new THREE.CylinderGeometry(0.3, 0.3, 0.03, sidesOf(0.3, 14)).translate(-1.3, 3.28, z), 0x2a2d30, 0.2);
   f.add(block(3.4, 0.22, 1.7, 3.3, 3.1, 0, 0.07), 0xe6e8e5, 0.25);
   for (const x of [2.2, 3.3, 4.4]) f.add(block(0.03, 0.225, 1.71, x, 3.1, 0, 0.005), 0xa9adae, 0.2);
   for (const x of [0.75, 6.4]) f.add(block(0.62, 0.07, 0.62, x, 3.06, 0, 0.02), 0xc9ccca, 0.2);

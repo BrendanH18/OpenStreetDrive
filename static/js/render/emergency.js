@@ -12,15 +12,18 @@ import {
   addCoachwork,
   addContact,
   addTruckWheels,
+  bare,
   block,
   box,
   brakeLamp,
   cabGlass,
   Coach,
+  detail,
   Fittings,
   merged,
   model,
   rod,
+  sidesOf,
   spot,
   truckWheel,
 } from "./coachwork.js";
@@ -366,7 +369,8 @@ function ambulanceShapes(spec) {
 function fireShapes(spec) {
   const tire = 0.5,
     wb = spec.wheelbase,
-    cabRear = 3.42;
+    cabRear = 3.42,
+    slat = detail([0.1, 0.007], [0.1, 0.007], [0.2, 0.014]); // a shutter's lines: how far apart, and half their width
   const cab = new Coach({
     arches: [{ x: wb, y: tire, r: 0.64 }],
     stations: [6.2, 4.1],
@@ -400,7 +404,7 @@ function fireShapes(spec) {
     // a broad white reflective band with a fine gold edge, the length of the truck
     for (const [coach, x0, x1] of [
       [body, -2.6, 2.6],
-      [cab, 3.46, 6.75],
+      [cab, 3.46, detail(6.75, 3.62)], // (up close the rest of it is under the cab's skin)
     ])
       for (const [lo, hi, hex] of [
         [1.18, 1.38, WHITE],
@@ -466,9 +470,13 @@ function fireShapes(spec) {
       [3.24, 1.82, 0.05],
     ]) {
       const dial = (radius, depth, out) =>
-        new THREE.CylinderGeometry(radius, radius, depth, 12)
-          .rotateX(Math.PI / 2)
-          .translate(at(x)[0], y, side * (1.215 + out));
+        detail(
+          () => new THREE.CylinderGeometry(radius, radius, depth, 12).rotateX(Math.PI / 2),
+          () =>
+            new THREE.CircleGeometry(radius, sidesOf(radius, 12))
+              .rotateY(side < 0 ? Math.PI : 0)
+              .translate(0, 0, (side * depth) / 2),
+        )().translate(at(x)[0], y, side * (1.215 + out));
       f.add(dial(r, 0.03, 0.005), CHROME, FINISH.metal);
       f.add(dial(r * 0.84, 0.03, 0.008), 0xe9ebe8, 0.3);
     }
@@ -476,7 +484,7 @@ function fireShapes(spec) {
       f.add(block(0.05, 0.13, 0.08, x, 1.56, side * 1.24), [0xc3202f, 0xe6c51e, 0x1d5fb0, 0x2f8a4a][k], 0.4);
       if (k % 2)
         f.add(
-          new THREE.CylinderGeometry(0.075, 0.085, 0.16, 12)
+          new THREE.CylinderGeometry(0.075, 0.085, 0.16, sidesOf(0.08, 12))
             .rotateX(Math.PI / 2)
             .translate(x - 0.08, 1.28, side * 1.28),
           CHROME,
@@ -485,7 +493,9 @@ function fireShapes(spec) {
         );
     }
     f.add(
-      new THREE.CylinderGeometry(0.12, 0.13, 0.18, 14).rotateX(Math.PI / 2).translate(3.02, 0.9, side * 1.28),
+      new THREE.CylinderGeometry(0.12, 0.13, 0.18, sidesOf(0.13, 14))
+        .rotateX(Math.PI / 2)
+        .translate(3.02, 0.9, side * 1.28),
       CHROME,
       FINISH.metal,
       "hose-outlet-caps",
@@ -501,8 +511,8 @@ function fireShapes(spec) {
       const [y1, m] = [2.32, 0.03];
       f.add(body.patch("side", x0 - m, x1 + m, y0 - m, y1 + m, { side, lift: 0.005 }), 0x6e747a, FINISH.alloy);
       f.add(body.patch("side", x0, x1, y0, y1, { side, lift: 0.009 }), 0xb6bbc0, FINISH.alloy);
-      for (let y = y0 + 0.1; y < y1 - 0.04; y += 0.1)
-        f.add(body.patch("side", x0, x1, y - 0.007, y + 0.007, { side, lift: 0.0105 }), 0x6b7076, 0.3);
+      for (let y = y0 + 0.1; y < y1 - 0.04; y += slat[0])
+        f.add(body.patch("side", x0, x1, y - slat[1], y + slat[1], { side, lift: 0.0105 }), 0x6b7076, 0.3);
       f.add(block((x1 - x0) * 0.8, 0.035, 0.03, (x0 + x1) / 2, y0 + 0.05, side * 1.24), CHROME, FINISH.metal);
     }
     f.add(block(0.9, 0.05, 0.2, 2.1, 0.56, side * 1.14), STEEL, FINISH.alloy);
@@ -534,8 +544,8 @@ function fireShapes(spec) {
   paint.push(finished(body.chevrons("rear", 0.84, 0.66, 2.24, 0.16, { lift: 0.0035 }), RED, 0));
   f.add(body.patch("rear", -0.42, 0.42, 0.74, 1.72, { lift: 0.008 }), 0x6e747a, FINISH.alloy);
   f.add(body.patch("rear", -0.39, 0.39, 0.77, 1.69, { lift: 0.012 }), 0xb6bbc0, FINISH.alloy);
-  for (let y = 0.86; y < 1.66; y += 0.1)
-    f.add(body.patch("rear", -0.39, 0.39, y - 0.007, y + 0.007, { lift: 0.0135 }), 0x6b7076, 0.3);
+  for (let y = 0.86; y < 1.66; y += slat[0])
+    f.add(body.patch("rear", -0.39, 0.39, y - slat[1], y + slat[1], { lift: 0.0135 }), 0x6b7076, 0.3);
   // the face: a tall split windshield, a chromed grille, twin lamps in bright bezels, a deep bumper
   f.add(cab.patch("front", -1.12, 1.12, 1.72, 2.68, { lift: 0.0045, round: 0.1, cols: 8 }), BLACK, FINISH.gloss);
   for (const side of [-1, 1]) {
@@ -673,7 +683,8 @@ export function addLightBars(body, bars, colors) {
         const at = z - span / 2 + ((k + 0.5) * span) / n;
         const key = `${at < z ? "left" : "right"}:${colors[k % colors.length]}`;
         if (!sides.has(key)) sides.set(key, []);
-        sides.get(key).push(block(len, 0.1, span / n - 0.018, x, y, at, Math.min(len, 0.1) * 0.3));
+        const lens = block(len, 0.1, span / n - 0.018, x, y, at, Math.min(len, 0.1) * 0.3);
+        sides.get(key).push(bare(lens, "-y", k > 0 && "-z", k < n - 1 && "+z"));
       }
     }
     return { base: merged(bases), halves: [...sides].map(([key, list]) => [key.split(":"), merged(list)]) };

@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from browser_driving_view import (
+    MANUAL_FRAMES,
     check_bus_view,
     check_device_check,
     check_drive_picker,
@@ -40,6 +41,7 @@ from browser_driving_view import (
 from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 from browser_viewer_check import check_viewer_check
+from street_views import SHOOT, poses_for
 
 # Software WebGL (SwiftShader) is slow; the first simulator frame can take a while on CI runners.
 TIMEOUT_MS = 240_000
@@ -2028,6 +2030,35 @@ def check_select_arrow(page, report_check=report):
     )
 
 
+# The triangles Low, which phones start on, may send for one dry frame of a recorded street with its traffic: 5% over
+# what they came to before the graphics overhaul (docs/render-performance.md, Large vehicles, and Low's budget).
+LOW_STREETS = {"kitsilano": 770_000, "montreal": 1_320_000}
+
+
+def check_low_streets(browser, url):
+    results = []
+    for name, budget in LOW_STREETS.items():
+        page = browser.new_page(viewport={"width": 1152, "height": 720}, bypass_csp=True)
+        try:
+            page.add_init_script(MANUAL_FRAMES)
+            query = f"map={name}&drive=manual&seed=1&quality=low&weather=dry&time=14:00"
+            page.goto(f"{url.rstrip('/')}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=TIMEOUT_MS)
+            [(_, pose)] = poses_for(name, ["street"], [])
+            shot = page.evaluate(SHOOT, [pose, "chase"])
+        finally:
+            page.close()
+        triangles = shot["frame"]["triangles"]
+        results.append(
+            {
+                "name": f"Low draws the recorded street of {name} within {budget:,} triangles",
+                "ok": shot["multi_draw"] and 0 < triangles <= budget,
+                "detail": f"{triangles:,} triangles, multi-draw {shot['multi_draw']}",
+            }
+        )
+    return report("Low's budget", results)
+
+
 def check_live_hud(page, report_check=report):
     ok = True
     ok &= report_check("HUD layout", page.evaluate(PILOT_ROW_FITS))
@@ -2235,6 +2266,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= report("renderer tests", results)
             ok &= check_live_hud(page)
             page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
+            ok &= check_low_streets(browser, url)
 
         if "ui" in groups:
             # Each check closes its own page. Report either failure and still exercise

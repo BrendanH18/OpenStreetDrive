@@ -396,8 +396,8 @@ own. `SceneView` records the extension before the scenery is built; without it
 the instanced chunks above stay. What changed:
 
 - **Detail per object.** `BatchLOD` selects the [current bands](#projected-detail-and-shadow-casters)
-  for each tree and parked car. A parked car's four wheels are one instance in a multi-draw
-  wheel batch, with the steering angle baked in. A pull-out hides the car at every level.
+  for each tree and parked car. A parked car's four wheels are two instances in a multi-draw
+  wheel batch: a rear pair every car shares, and a front pair with the steering angle baked in. A pull-out hides the car at every level.
 - **Trees and parked cars** share one batch per material and cell, whatever the variant or body
   style. **Road layers and building walls** fold every chunk mesh of a material into one batch
   (`batchStaticMeshes`); each chunk stays its own culled instance.
@@ -608,6 +608,40 @@ To make new scenery lighter on Low, give its `BatchLOD` a `kind` and its parts a
 through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made only of thin pieces would vanish whole, so pass
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
+
+## Large vehicles, and Low's budget (2026-12-22)
+
+The detailed buses, trucks and emergency vehicles, the new house fronts and the people of 2026-12-21 had put Low 10%
+over what it drew before them, and eight large vehicles cost 210,000 triangles, up from 19,000. Now:
+
+| Triangles | Before the overhaul | With it | Now |
+| --- | ---: | ---: | ---: |
+| Low, median of the 24 recorded views (dry, 14:00) | 874,572 | 963,893 | 813,278 |
+| Low, most of any view | 1,426,197 | 1,594,599 | 1,255,146 |
+| Low, view furthest over what it drew before | | +26.8% | +3.2% |
+| Eight mixed large vehicles in a Toronto street, High or Low | 18,796 | 210,000 | 29,750 |
+
+- **A large vehicle has two plainer versions**, on every preset, because no preset may change anything within 40 m.
+  `model()` in [`coachwork.js`](../static/js/render/coachwork.js) builds a vehicle three times. In the plainer ones, rounds
+  have fewer sides, bevels are square and parts under a pixel wide are left out, by how far a corner may stray
+  (`STRAY_M`). `VehicleDetail` swaps the shapes in place at 10 m and 25 m (`LARGE_DETAIL_M`), where a pixel is as wide as
+  that, so there are no more draws. Give a part a setting of its own with `detail(near, plainer, plainest)`. The plainer
+  versions are built one a frame, once the first vehicle of a kind has been drawn whole, so it holds up no more than before.
+- **Its shadow is one draw.** The closest shadow map gets the plainest body and wheels, and the wider ones a few long
+  boxes round them. Add a vehicle with `VehicleDetail` and `SceneView.addScenery`, as `feature-views.js` does. Without
+  them it is drawn whole at any distance, so a script that measures one has to do the same, and call `prepare(true)`.
+- **Low opens a map with its houses' walls and all trim in 60 m chunks** instead of 180 m ones, so each camera takes fewer
+  it cannot see. They are nearly nine triangles in ten; with the rest in small chunks too a street opened 0.2 s later.
+  High keeps its chunks, because their order decides a few pixels where two surfaces meet. After a change from High to Low
+  the large chunks stay until the next map.
+- **On Low the houses' fine trim casts a shadow in the closest map alone**, and parked police cars take the fleet's
+  far body.
+- **Parked cars share their rear wheels**, whatever the angle of the front ones. That takes 8 MB off the graphics
+  memory.
+
+`scripts/test_large_vehicle_detail.mjs` fails if the eight cost over 30,000 triangles or a version adds a draw, changes the
+outline from any side or loses a part. **Low's budget** in `scripts/test_browser_pages.py` draws two recorded streets and
+fails 5% over what they came to before the overhaul.
 
 ## Natural lawns (2026-12-21)
 
