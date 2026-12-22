@@ -40,19 +40,23 @@ builds an `Autopilot` or loads `bench/runner.js` ends with `process.exit(0)` aft
 
 Start the local server before running `sfw uv run --locked --with playwright==1.65.3 python scripts/test_browser_pages.py`.
 CI runs each default group in its own job. Use `--group` and the name in the first column to
-reproduce one job. Without an option the script runs all nine groups in the same order.
+reproduce one job. Without an option the script runs all seven groups in the same order.
 
-| Group | What it checks | Larger selection |
+| Group | What it checks | Original selection |
 |---|---|---|
 | `simulation` | `/tests`, explorer routes, [viewer check](graphics.md#viewer-check) on desktop and phone, published replays | `pages` |
 | `renderer` | Live renderer, graphics transitions, garage and HUD layout | `pages` |
 | `driving` | Drive Lab, timing and checking a device | `pages`, `ui` |
 | `controls` | School bus visibility, crossing replay, keyboard and pointer controls, startup recovery | `pages`, `ui` |
 | `photos` | Downloaded images, sharing, clipboard and gallery | `pages`, `ui` |
-| `practice-finishes` | Pothole season finishes and resuming a failed drive | `practice` |
-| `reports` | Practice library, incident comparisons and road test reports | `practice` |
-| `parking-finishes` | Squeeze in finishes, including a failed simulation | `parking` |
+| `finishes` | Pothole season and Squeeze in finishes, resuming a failed drive, library progress, incident comparisons and road test reports | `practice` and the finishes from `parking` |
 | `recovery` | Debrief replay, simulation errors and restart | `parking` |
+
+The finish and Drive Lab fixtures advance the simulation by hand. They install `MANUAL_FRAMES`
+before navigation so a reload cannot queue software WebGL draws before the test takes control.
+The renderer, photos and error recovery still exercise real draws. The arena cancellation check
+holds the Kitsilano and Toronto map requests until the user stops the evaluation. It releases both
+requests and checks that the exported run keeps its plan with no attempts recorded.
 
 Install the browser once with
 `sfw uv run --locked --with playwright==1.65.3 python -m playwright install chromium`, or pass `--chromium /path/to/chromium`

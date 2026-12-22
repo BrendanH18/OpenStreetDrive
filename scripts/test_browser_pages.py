@@ -7,7 +7,7 @@ page on desktop and phone (scripts/browser_viewer_check.py). Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
 --group runs one part. CI uses the individual groups in GROUPS. Without an option all of them run.
-The larger selections still work: pages (simulation, renderer and driving UI), ui (just that UI),
+The original selections still work: pages (simulation, renderer and driving UI), ui (just that UI),
 practice (Pothole season finishes and reports) and parking (Squeeze in finishes and recovery).
 --group render-matrix (never part of the default run) runs the renderer assertions in each of Low, High
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
@@ -29,6 +29,7 @@ from contextlib import contextmanager
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from browser_driving_view import (
+    MANUAL_FRAMES,
     check_bus_view,
     check_device_check,
     check_drive_picker,
@@ -1105,10 +1106,16 @@ def check_incident_comparison(page):
     compare = stop.locator("..").get_by_role("button", name="Compare with Jev")
     pending_button = compare.element_handle()
     compare.click()
-    page.wait_for_function("!!window.pendingIncidentReplay")
-    page.evaluate("window.__jev.driveReport.dialog.close()")
-    page.wait_for_function("window.pendingIncidentReplay.aborted")
-    page.wait_for_function("button => !button.disabled", arg=pending_button)
+    assert pending_button.evaluate("button => button.disabled && window.pendingIncidentReplay?.aborted === false")
+    dialog.get_by_role("button", name="Close report").click()
+    dialog.wait_for(state="hidden")
+    # Closing the dialog aborts the request asynchronously, even when no more frames
+    # are drawn. Check the signal and the original button independently of repaint.
+    page.wait_for_function(
+        "button => window.pendingIncidentReplay.aborted && !button.disabled && button.textContent === 'Compare with Jev'",
+        arg=pending_button,
+        polling=50,
+    )
     assert page.evaluate("!window.__jev.lab.reviewing") and not model.is_visible()
 
     negatives = page.evaluate("""async () => {
@@ -1432,16 +1439,14 @@ def check_public_demo(browser):
     return report("public demo (Phase 8 exit)", results)
 
 
-# Every group in the default run gets its own CI job. Keep the original larger selections for callers.
+# Every group in the default run gets its own CI job.
 GROUPS = [
     "simulation",
     "renderer",
     "driving",
     "controls",
     "photos",
-    "practice-finishes",
-    "reports",
-    "parking-finishes",
+    "finishes",
     "recovery",
 ]
 MATRIX_QUALITIES = ("low", "high", "ultra")
@@ -2070,10 +2075,8 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
         groups.update(("simulation", "renderer", "ui"))
     if "ui" in groups:
         groups.update(("driving", "controls", "photos"))
-    if "practice" in groups:
-        groups.update(("practice-finishes", "reports"))
-    if "parking" in groups:
-        groups.update(("parking-finishes", "recovery"))
+    practice = "finishes" in groups or "practice" in groups
+    parking = "finishes" in groups or "parking" in groups
     ok = True
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -2088,12 +2091,14 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
             page.on("pageerror", lambda error: errors.append(str(error)))
             if path is not None:
+                if not render:
+                    # Keep the first automatic draw from running before the page is ready for
+                    # Playwright. Finish and report fixtures advance the simulation by hand.
+                    page.add_init_script(MANUAL_FRAMES)
                 page.goto(url.rstrip("/") + path, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
                 page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
-                # Report and replay wiring needs no 3D view. Each software-WebGL frame queued here
-                # (advance() draws one per step) holds up the next page until the GPU process has
-                # drawn it: up to 6 minutes after a 2 s advance.
                 if not render:
+                    # advance() also draws once per step.
                     page.evaluate("() => { window.__jev.view.render = () => {}; }")
             return page
 
@@ -2168,9 +2173,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= check_startup_preferences(page, url)
             page.close()
 
-        kinds = (PRACTICE_KINDS if "practice-finishes" in groups else []) + (
-            PARKING_KINDS if "parking-finishes" in groups else []
-        )
+        kinds = (PRACTICE_KINDS if practice else []) + (PARKING_KINDS if parking else [])
         for kind in kinds:
             driver = "rules" if kind == "rules" else "manual"
             challenge = "parallel-park" if kind in PARKING_KINDS else "pothole-season"
@@ -2194,7 +2197,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
                 assert comparison.count() == 0
             page.close()
 
-        if "reports" in groups:
+        if practice:
             page = open_page("/?challenge=road-test-kitsilano&drive=manual&quality=low", render=False)
             check_library_progress(page)
             page.close()
@@ -2248,7 +2251,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             assert comparison.locator("tbody th").all_text_contents() == ["You"]
             page.close()
 
-        if "recovery" in groups:
+        if "recovery" in groups or "parking" in groups:
             page = open_page("/?challenge=pothole-season&drive=manual&quality=low")
             ok &= report("debrief replay integration", page.evaluate(DEBRIEF_REPLAY))
             page.close()

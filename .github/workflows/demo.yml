@@ -98,12 +98,9 @@ jobs:
             script: scripts/test_browser_pages.py --group controls
           - title: photo exports
             script: scripts/test_browser_pages.py --group photos
-          - title: practice finishes
-            script: scripts/test_browser_pages.py --group practice-finishes
-          - title: practice progress, incident comparisons and road test reports
-            script: scripts/test_browser_pages.py --group reports
-          - title: parking finishes
-            script: scripts/test_browser_pages.py --group parking-finishes
+          # These fixtures advance by hand, so they can share one browser installation.
+          - title: practice and parking finishes, incident comparisons and road test reports
+            script: scripts/test_browser_pages.py --group finishes
           - title: debrief replay and simulation error recovery
             script: scripts/test_browser_pages.py --group recovery
           - title: HUD and controls on Low in fog
