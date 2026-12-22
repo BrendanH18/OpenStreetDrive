@@ -972,7 +972,6 @@ def check_snapshot_form(page):
     # Let new decisions arrive both before the next paint and while the name field is open.
     page.evaluate("""() => {
         const app = window.__jev;
-        app.view.render = () => {};
         if (app.lab.dialog.open) app.lab.dialog.close();
         window.showSnapshotDecision = label => app.autopilot.onDecision({
           meta: {}, candidates: [], questions: { vector: label }, state: { label }
@@ -1899,14 +1898,37 @@ def check_startup_preferences(page, url):
     return ok
 
 
+def wait_for_ui_frame(page):
+    # Once the real draws are submitted, keep HUD paints and input live without adding more
+    # software WebGL frames. A click needs two stable animation frames. Poll a WebGL fence
+    # before clicking, since reading pixels to force completion makes Chromium report a GPU stall.
+    ready = page.evaluate_handle("""() => {
+      const view = window.__jev.view;
+      view.render = () => {};
+      const gl = view.renderer.getContext();
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) throw new Error("Could not fence the WebGL frame");
+      gl.flush();
+      return () => {
+        const status = gl.clientWaitSync(fence, 0, 0);
+        if (status === gl.TIMEOUT_EXPIRED) return false;
+        gl.deleteSync(fence);
+        if (status === gl.WAIT_FAILED) throw new Error("WebGL frame did not complete");
+        return true;
+      };
+    }""")
+    try:
+        page.wait_for_function("ready => ready()", arg=ready, polling=100, timeout=TIMEOUT_MS)
+    finally:
+        ready.dispose()
+
+
 def check_live_hud(page, report_check=report):
     ok = True
     ok &= report_check("HUD layout", page.evaluate(PILOT_ROW_FITS))
     ok &= report_check("HUD road share", page.evaluate(HUD_ROAD_SHARE))
     ok &= report_check("live garage", page.evaluate(LIVE_GARAGE))
     check_snapshot_form(page)
-    # (after the snapshot form, which stops the 3D view drawing: resized software-WebGL
-    # frames would otherwise queue up behind its checks)
     page.evaluate("() => document.querySelector('#panel-close')?.click()")
     ok &= report_check("second-thousand HUD", page.evaluate(K2_HUD_LIVE))
     ok &= check_hud_viewports(page, report_check)
@@ -2008,18 +2030,8 @@ def check_ui_matrix(browser, url, record=None, only=None):
                     allow_one_driving_frame(page)
                     page.goto(path, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
                     page.wait_for_function("window.__testFrameRendered === true", timeout=TIMEOUT_MS)
-                    # render() only submits the frame. Wait for the software GPU to complete it
-                    # before Playwright needs two stable animation frames for a pointer click.
-                    settings.append(
-                        page.evaluate("""() => {
-                      const {view, world} = window.__jev, gl = view.renderer.getContext();
-                      const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-                      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
-                      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-                      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
-                      return [view.quality, world.weather];
-                    }""")
-                    )
+                    wait_for_ui_frame(page)
+                    settings.append(page.evaluate("() => [window.__jev.view.quality, window.__jev.world.weather]"))
                     ok &= check_ui(page, report_check=record_checks)
                     errors = page.evaluate("""() => {
                       const gl = window.__jev.view.renderer.getContext();
@@ -2113,6 +2125,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page.evaluate("window.__jev.advance(0.02)")
             results = page.evaluate("import('/tests/render-tests.js').then(m => m.runRenderTests())")
             ok &= report("renderer tests", results)
+            wait_for_ui_frame(page)
             ok &= check_live_hud(page)
             error, lost = page.evaluate("""() => {
               const gl = window.__jev.view.renderer.getContext();
