@@ -332,7 +332,7 @@ function vanShapes(color) {
       ...[-1, 1].map((side) =>
         van.patch("rear", side * 0.861, side * 0.965, 1.045, 1.495, { lift: 0.012, round: 0.02 }),
       ),
-      block(0.03, 0.055, 0.5, -1.2, 2.4, 0, 0.01),
+      block(0.03, 0.07, 0.6, -1.2, 2.4, 0, 0.01),
     ]),
     lenses,
   };

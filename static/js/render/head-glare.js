@@ -45,7 +45,7 @@ function lampCentres(shape, end) {
       sides = [new THREE.Box3(), new THREE.Box3()];
     for (let i = 0; i < at.count; i++) {
       point.fromBufferAttribute(at, i);
-      if (end > 0 || Math.abs(point.z) > 0.3) sides[point.z < 0 ? 0 : 1].expandByPoint(point);
+      if (end > 0 || Math.abs(point.z) > 0.5) sides[point.z < 0 ? 0 : 1].expandByPoint(point);
     }
     centres.set(
       shape,

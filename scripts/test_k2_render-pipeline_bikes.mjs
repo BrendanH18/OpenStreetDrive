@@ -248,13 +248,27 @@ const shown = (batch) => {
     setHeadGlare(0);
     assert.equal(brightness(40), null, "nothing by day");
   }
-  {
-    const bus = createBusMesh("bus_2", "4 Downtown");
-    addHeadGlare(bus);
-    const lamps = new THREE.Box3().setFromObject(bus.getObjectByName("brake-lamps"));
-    const rear = bus.userData.glare.filter((sprite) => sprite.material === bus.userData.brakeGlow);
+  const { createVanMesh } = await import("../static/js/render/delivery-van.js");
+  for (const [vehicle, name] of [
+    [createBusMesh("bus_2", "4 Downtown"), "brake-lamps"],
+    [createVanMesh({ id: "van_1", x: 0, y: 0, psi: 0 }), "tail-lamps"],
+  ]) {
+    addHeadGlare(vehicle);
+    const { position } = vehicle.getObjectByName(name).geometry.attributes;
+    const rear = vehicle.userData.glare.filter((sprite) => sprite.material === vehicle.userData.brakeGlow);
     assert.deepEqual(rear.map((sprite) => Math.sign(sprite.position.z)).sort(), [-1, 1]);
-    assert.ok(rear.every((sprite) => lamps.distanceToPoint(sprite.getWorldPosition(new THREE.Vector3())) < 0.2));
+    // (not in the doors' windows, between a van's side lamps and the one over its doors)
+    const lens = new THREE.Vector3();
+    for (const sprite of rear) {
+      let gap = Infinity;
+      for (let i = 0; i < position.count; i++)
+        gap = Math.min(gap, lens.fromBufferAttribute(position, i).distanceTo(sprite.position));
+      assert.ok(gap < 0.35, `${name}: a brake lamp's glow sits on it, not ${gap.toFixed(2)} m away`);
+    }
+  }
+  {
+    const bus = createBusMesh("bus_3", "4 Downtown");
+    addHeadGlare(bus);
     const glow = (ax, lightsOn) => {
       for (let i = 0; i < 20; i++) syncBus(bus, { x: 0, y: 0, psi: 0, v: 6, ax, delta: 0 }, 0.1, i / 10, lightsOn);
       return bus.userData.brakeGlow.opacity;

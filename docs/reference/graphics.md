@@ -328,7 +328,8 @@ in `signal-lamps.js`), so red and green can be told apart as far off as the lamp
 `glowSprite` from the same file, which fog tints the same way. Pale fog would still drown them for a
 driver who sees little red or green, so a lamp deep in fog covers part of it with its own deep colour: a red signal,
 tail or brake lamp is a solid disc, darker than the fog by day and lighter after dark, and by day an amber or green
-one wears a rim round its bright core.
+one wears a rim round its bright core. The lenses of a truck's or bus's lamps are matt (`brakeLamp` in
+`coachwork.js`), because a gloss throws the headlamps behind it back and washes out the red.
 
 A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
 seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
