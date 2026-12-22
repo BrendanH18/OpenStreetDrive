@@ -126,7 +126,8 @@ materials (`static/js/render/night-lights.js`), through each material's own BRDF
 shows real highlights instead of being washed out by flat additive decals. A lamp throws its light
 down and out over the street; a dipped beam spreads wide below the horizon and a high beam reaches
 further, and the road takes a beam at no less than half its head-on strength so the lit road ahead
-reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
+reads as it does from a driver's seat. Grain in the asphalt or snow that is turned slightly away from so low
+a beam only darkens; it does not go black beside grain lit in full. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
 
 Building walls, their trim and porches, hedges, tree trunks and everything in the yards (fences, sheds, play sets)
