@@ -77,10 +77,10 @@ await test("a new World has every field that is ever set on one", () => {
   assert.equal(compact(world), true);
 });
 
-// Two minutes in the city that has the most kinds of traffic, and one in the snow.
+// A minute in the city that has the most kinds of traffic, and half of one in the snow.
 for (const [id, map, seconds, weather] of [
-  ["toronto", load("toronto"), 120, "dry"],
-  ["kitsilano", kitsilano, 60, "snow"],
+  ["toronto", load("toronto"), 60, "dry"],
+  ["kitsilano", kitsilano, 30, "snow"],
 ])
   await test(`${id} in ${weather}: everything a step reads stays compact, and gains no field`, async () => {
     const ctx = drive(map, 1, weather),

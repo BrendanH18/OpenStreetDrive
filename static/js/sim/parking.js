@@ -328,6 +328,8 @@ export class ParkedCars {
       car.slot.occupant = car;
       car.slot.reserved = null;
     }
+    // (a car that was traffic plans no further)
+    car.path?.end?.();
     this.list.push(car);
     this.revision++;
     noteChange(this.added, car);

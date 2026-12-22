@@ -468,6 +468,12 @@ export class NpcPath {
     this.s = s;
     this.extend();
   }
+  // The car has parked: its way can still be read, but nothing plans on from it (a car pulling out gets
+  // a new one). The World and the random stream change in every step, and a rewind checkpoint copies
+  // again whatever holds them: for a parked car, the slots, the list and the grid as well.
+  end() {
+    this.constraintsWorld = this.closures = this.random = null;
+  }
   // Move onto another lane of the current edge, keeping the edges already planned after it. Their
   // lanes follow from the new one, as when they were planned: carrying on straight in the lane it
   // had planned would take the car back across, in the junction.

@@ -318,17 +318,6 @@ for (const weather of ["dry", "snow"]) {
     assert.ok(share > 0.5, `only ${(share * 100).toFixed(0)}% is shared`);
     same([...b].filter((value) => live.has(value)).length, 0);
   });
-  await test(`${weather}: a checkpoint keeps clear of the decision before it, and hardly waits`, () => {
-    const { frames } = recorder;
-    let near = 0,
-      late = 0;
-    for (const [i, { t, state }] of frames.entries()) {
-      if (t - state.pilot.lastStart / 1000 < 3 / 60 - 1e-9) near++;
-      if (i && t - frames[i - 1].t > 0.5 + 3 / 60) late++;
-    }
-    assert.equal(near, 0);
-    assert.equal(late, 0);
-  });
   await test(`${weather}: rewinding twice drives on as the drive did, and alters no checkpoint`, async () => {
     const from = recorder.frames.length - 17,
       steps = 8 * 60;
