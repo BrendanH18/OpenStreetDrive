@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When the street opens, the renderer builds the ground behind houses in smaller steps so it can draw
+  the next frame sooner.
 - [Streets open as quickly as before](docs/validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) with all
   of the work below: pictures that need no map are painted in the background while the map downloads, the lawns' grass
   map is worked out in the background too, and the porch lamps and lit windows arrive just after the street appears.

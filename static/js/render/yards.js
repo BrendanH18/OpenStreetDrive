@@ -354,7 +354,8 @@ export function* groundSteps(root, sheets, more = null) {
     if (!near.parent) root.add(near);
     return done;
   }
-  const mesh = builder.build();
+  const mesh = yield* builder.buildSteps();
+  yield;
   shareSites([mesh]);
   root.add(groundLayer(mesh, YARD_GROUND));
   const lod = new BatchLOD(GROUND_LIMITS, { projected: true, kind: "yardGround" });
