@@ -1151,7 +1151,8 @@ def check_library_progress(page):
       window.__jev.lab.challenges();
     }""")
     # Lab item: See the best clean coaching score on a completed challenge card.
-    assert "Clean 92" in page.locator('[data-challenge="door-zone"]').inner_text()
+    # (a group of cards has no visible text until the browser first draws it: content-visibility in lab.css)
+    page.locator('[data-challenge="door-zone"]').get_by_text("Clean 92").wait_for(timeout=TIMEOUT_MS)
     # Lab item: Sort challenges by best clean score with unscored attempts last.
     page.get_by_role("combobox", name="Sort challenges").select_option("score")
     cards = page.locator(".challenge-grid [data-challenge]")
@@ -1161,7 +1162,7 @@ def check_library_progress(page):
 
     # Lab item: See the pass count and attempt count together on each road-test card.
     page.get_by_role("tab", name="Road tests").click()
-    assert "2 of 3 passed" in page.locator('[data-road-test="road-test-kitsilano"]').inner_text()
+    page.locator('[data-road-test="road-test-kitsilano"]').get_by_text("2 of 3 passed").wait_for(timeout=TIMEOUT_MS)
     page.get_by_role("tab", name="Compound drives").click()
     compound = page.get_by_role("region", name="Compound drives")
     rush_hour = compound.get_by_role("link", name="Rush hour on West 4th", exact=False)
