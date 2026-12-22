@@ -154,7 +154,8 @@ def check_menu_first(browser, url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/api/map*", lambda route: held.append(route))
     try:
-        page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
+        with page.expect_request("**/api/map*"):
+            page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
         lab = page.locator(".lab-dialog")
         scenic = lab.get_by_role("button", name="Take a scenic drive")
         watch = lab.get_by_role("button", name="Watch the AI drive")
@@ -167,8 +168,7 @@ def check_menu_first(browser, url):
         assert "golden hour" in scenic.inner_text() and scenic.bounding_box()["height"] == height
         assert lab.get_by_role("progressbar", name="Preparing the street").is_visible()
         assert page.evaluate("!window.__jev")
-        while not held:
-            page.wait_for_timeout(50)
+        assert held, "the menu opened without holding the map request"
         for route in held:
             route.continue_()
         page.wait_for_function(
@@ -177,16 +177,38 @@ def check_menu_first(browser, url):
             timeout=240_000,
         )
         assert page.evaluate("!window.__jev.world.paused && document.querySelector('#loading').hidden")
-        # Count frames instead of drawing them: software rendering would take most of a second each.
-        page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
-        page.evaluate("window.__jev.lab.home()")
-        page.wait_for_function("window.__draws > 0", polling=50)
-        page.wait_for_timeout(400)
-        still = page.evaluate("window.__draws")
-        page.wait_for_timeout(400)
-        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the menu"
+        # Input is polled once per frame, including while the street is still. Count those
+        # frames separately from draws. Even one software WebGL frame can take over 400 ms.
+        page.evaluate("""() => {
+          const {input, view} = window.__jev;
+          window.__frames = window.__draws = 0;
+          input.addSource({poll() { window.__frames++; }});
+          view.render = () => { window.__draws++; };
+        }""")
+        page.wait_for_function("() => window.__draws > 0", polling=50)
+        tick = page.evaluate("""() => {
+          window.__jev.lab.home();
+          window.__draws = 0;
+          return window.__jev.world.tick;
+        }""")
+
+        def still_after_change(before):
+            # Opening the menu and resizing each draw the changed street and one settling
+            # frame. Keep watching for another 24 frames so a stalled loop cannot pass.
+            page.wait_for_function("n => window.__draws > n", arg=before, polling=50)
+            frame = page.evaluate("window.__frames")
+            page.wait_for_function("n => window.__frames >= n + 25", arg=frame, polling=50)
+            draws, now, paused, opened = page.evaluate("""() => {
+              const {world, lab} = window.__jev;
+              return [window.__draws, world.tick, world.paused, lab.dialog.open];
+            }""")
+            assert opened and paused and now == tick, (opened, paused, now, tick)
+            assert draws == before + 2, f"expected two draws after the change behind the menu, got {draws - before}"
+            return draws
+
+        still = still_after_change(0)
         page.set_viewport_size({"width": 1200, "height": 800})
-        page.wait_for_function("n => window.__draws > n", arg=still, polling=50)
+        still_after_change(still)
         lab.get_by_role("button", name="Back to street").click()
         moving = page.evaluate("window.__draws")
         page.wait_for_function("n => window.__draws > n + 3", arg=moving, polling=50)
