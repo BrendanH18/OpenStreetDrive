@@ -35,6 +35,7 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
     shader.uniforms.waterRipples = { value: ripples };
     shader.uniforms.waterTime = lighting.time;
     shader.uniforms.waterWet = lighting.wet;
+    shader.uniforms.waterNight = lighting.night;
     shader.uniforms.waterShallow = { value: shallowColor };
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -52,7 +53,7 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
         "#include <common>",
         `#include <common>
         uniform sampler2D waterRipples;
-        uniform float waterTime, waterWet;
+        uniform float waterTime, waterWet, waterNight;
         uniform vec3 waterShallow;
         varying float vShore;
         varying vec2 vWaterXZ;`,
@@ -89,6 +90,14 @@ export function waterMaterial({ deep = 0x1b3440, shallow = 0x3d5a52, chop = 1, h
           roughnessFactor = mix( roughnessFactor, 0.8, whitecap );
           #endif
         }`,
+      )
+      .replace(
+        "#include <aomap_fragment>",
+        `// After sunset the environment map lights the street as strongly as the sky itself (atmosphere.js env).
+        // Mirrored whole, that made water paler than the sky over it, like a sheet of snow: ripples tilt most of
+        // the mirror up to the darker sky overhead.
+        reflectedLight.indirectSpecular *= mix( 1.0, 0.45, waterNight );
+        #include <aomap_fragment>`,
       );
     if (whitecaps) shader.fragmentShader = `#define WATER_WHITECAPS\n${shader.fragmentShader}`;
   };
