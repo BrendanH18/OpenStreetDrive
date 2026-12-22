@@ -293,6 +293,7 @@ export class HudExtras {
     this.frameRate = new FrameRate();
     this.voice = voice;
     this.voiceCues = new VoiceCues();
+    this.examiner = false; // (a road test's examiner calls the turns: ui/road-test.js)
     this.assists = new ManualAssists(() => this.assistState);
     this.assistState = { limiter: false, speedSteer: false, speed: 0, limit: null };
     this.captions = captions;
@@ -1152,7 +1153,7 @@ export class HudExtras {
     // (the world keeps a destination as [x, y])
     const target = Array.isArray(destination) ? { x: destination[0], y: destination[1] } : destination;
     this.renderMap(ego, [target?.x, target?.y].every(Number.isFinite) ? target : null);
-    if (this.voice.enabled && !paused && !reviewing)
+    if (this.voice.enabled && !this.examiner && !paused && !reviewing)
       for (const line of this.voiceCues.frame(nav, { speed, units: this.units })) this.speak(line);
     // (collisions and rules broken, said as they are logged, when chosen)
     const newest = this.hud?.noticeLog.entries[0];
@@ -1173,7 +1174,9 @@ export class HudExtras {
       }
     }
     // (the paused card, while a drive by hand is held)
-    const veil = !!this.pauseVeil && paused && !reviewing && !autopilot && !this.root.querySelector?.("dialog[open]");
+    // (a dialog, or the card before a road test, says it already)
+    const covered = this.root.querySelector?.("dialog[open], .road-test-start");
+    const veil = !!this.pauseVeil && paused && !reviewing && !autopilot && !covered;
     setHidden(this.el.pauseVeil, !veil);
     if (veil)
       setText(

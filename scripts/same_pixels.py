@@ -10,6 +10,9 @@ map to be fresh. The canvas is read back and compared byte by byte. A moment tha
 as a PNG, with how many pixels differ and by how much. It fails (exit 1) when any moment differs, unless
 --allow gives the number of pixels a moment may change.
 
+Compare Low and High. Ultra never matches itself: its ambient occlusion takes new random noise each time a page loads,
+which changes about a sixth of the pixels, most of them by one or two levels of 255.
+
 Each server's drive is a browser of its own: --jobs runs that many at once. A small canvas keeps it quick.
 """
 

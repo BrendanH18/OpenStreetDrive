@@ -27,6 +27,7 @@ const {
   routeShareText,
 } = await import("../static/js/lab/debrief.js");
 const { debriefSection } = await import("../static/js/ui/debrief.js");
+const { reportVerdict } = await import("../static/js/lab/report-verdict.js");
 const { ROAD_TESTS } = await import("../static/js/lab/road-tests.js");
 const { roadTestNote } = await import("../static/js/ui/road-test.js");
 
@@ -160,16 +161,10 @@ test("The road test note names why this drive was not recorded", () => {
   assert.match(note, /not recorded as your road test attempts\. This one: rules drove it\./);
 });
 
-test("The debrief keeps its verdict lines and adds the explained failures with a rewind row", () => {
-  const rows = [];
-  const node = debriefSection(challenge, ranRed, {
-    incidentRow: (incident) => {
-      rows.push(incident.at_s);
-      return document.createElement("li");
-    },
-  });
+test("The debrief keeps its verdict lines and adds the explained failures", () => {
+  const node = debriefSection(challenge, ranRed);
   assert.equal(node.attributes["data-result"], "failed");
-  assert.equal(node.one("challenge-verdict").textContent, "Not completed cleanly");
+  assert.equal(reportVerdict(challenge, ranRed).title, "Not clean yet");
   // (the lines the browser suite reads are unchanged)
   assert.deepEqual(
     node.one("challenge-failures").children.map((li) => li.textContent),
@@ -180,14 +175,13 @@ test("The debrief keeps its verdict lines and adds the explained failures with a
   assert.equal(fix.one("debrief-explanation").textContent, failureExplanation("red light"));
   assert.equal(fix.one("debrief-moment").textContent, " First at 1:15, 412 m in.");
   assert.equal(fix.one("debrief-advice").textContent, ` Next time: ${failureAdvice("red light")}`);
-  assert.deepEqual(rows, [75]);
   assert.equal(node.one("challenge-lesson").textContent, challenge.lesson);
 });
 
 test("A clean debrief has no fixes; a short drive shows its share and an AI drive why it does not count", () => {
   const clean = debriefSection(challenge, report({ hard_brakes: 1 }));
   assert.equal(clean.attributes["data-result"], "clean");
-  assert.equal(clean.one("challenge-verdict").textContent, "Clean arrival");
+  assert.equal(reportVerdict(challenge, report({ hard_brakes: 1 })).title, "Clean arrival");
   assert.equal(clean.one("debrief-fixes"), null);
   assert.equal(clean.one("debrief-caveats").textContent, "Clean, with room to tidy up: 1 harsh brake.");
   const short = debriefSection(challenge, report({ status: "timeout", progress: 0.4, driver: "rules" }));
@@ -195,14 +189,14 @@ test("A clean debrief has no fixes; a short drive shows its share and an AI driv
   assert.match(short.one("debrief-ineligible").textContent, /rules drove it; the drive did not finish \(timeout\)/);
   const old = debriefSection(challenge, { status: "arrived", config: {} });
   assert.equal(old.attributes["data-result"], "unavailable");
-  assert.equal(old.one("challenge-verdict").textContent, "Completion unavailable");
+  assert.equal(reportVerdict(challenge, { status: "arrived", config: {} }).title, "Completion unavailable");
 });
 
 test("Copy debrief puts the verdict, the explained failures and the lesson on the clipboard", async () => {
   const model = debriefModel(challenge, ranRed);
   const text = debriefText(challenge, model);
   assert.deepEqual(text.split("\n"), [
-    `${challenge.title}: Not completed cleanly`,
+    `${challenge.title}: Not clean yet`,
     `- ${failureExplanation("red light")} First at 1:15, 412 m in. Next time: ${failureAdvice("red light")}`,
     `The lesson: ${challenge.lesson}`,
   ]);

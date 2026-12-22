@@ -6,7 +6,7 @@ The chosen driver starts the route. To take over, use `W A S D`; to return to au
 Manual input also starts a free-drive session when there is no active session.
 
 The live card shows your distance, elapsed simulation time, four category scores and a coaching
-message. Arrival opens a report automatically. **Finish & review** ends the current session;
+message. Arrival opens a report automatically ([what it shows](reference/drive-coach-and-hud.md#drive-coach-and-reports)). **Finish & review** ends the current session;
 **History** shows the last 20 reports saved in this browser. Starting another route saves a
 non-empty active session as **replaced**. Changing cities saves it as **map changed**.
 These statuses do not claim that the destination was reached. **Export JSON** saves the full
