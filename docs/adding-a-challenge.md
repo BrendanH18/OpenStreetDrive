@@ -115,6 +115,10 @@ is exactly this one challenge. The same script writes the saved model case
 (`--write-snapshot` writes `data/snapshots/goose_crossing.json`). The Drive Lab guide has its row in
 the challenge table and a short section.
 
+A new kind of `hazard` also needs a picture (`static/js/ui/challenge-art.js`) and the skill it shows on the
+licence (`HAZARD_SKILLS` in `static/js/lab/licence.js`). `scripts/test_challenge_art.mjs` and
+`scripts/test_licence.mjs` name the missing one.
+
 ## Checks to run
 
 Run each with Node 22 and `--experimental-default-type=module`, one at a time; agents run them on
