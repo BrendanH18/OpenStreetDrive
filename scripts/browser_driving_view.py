@@ -282,18 +282,31 @@ def check_drive_picker(browser, url):
         page.set_viewport_size({"width": 320, "height": 568})
         page.locator("#settings-toggle").tap()
         # Keyboard focus alone can reach the inspector even when Settings covers it.
+        page.locator("#settings-tab-agents").tap()
         page.locator("#settings-inspect").tap()
         page.locator("#inspector-questions").tap()
         assert page.locator("#inspector-questions").get_attribute("aria-selected") == "true"
         page.locator("#panel-close").tap()
         assert page.locator("#panel").is_hidden() and page.locator("#settings-inspect:focus").is_visible()
-        for tab in ("world", "garage", "agents", "features", "controls"):
+        page.locator("#settings-back").tap()
+        tabs = page.locator("[data-settings-tab]").evaluate_all("tabs => tabs.map(tab => tab.dataset.settingsTab)")
+        assert len(tabs) == 13, tabs
+        for tab in tabs:
             page.locator(f"#settings-tab-{tab}").tap()
-            assert page.locator(f"#settings-panel-{tab}").is_visible()
-        page.locator(".a11y-settings summary").tap()
-        size = page.locator('.a11y-settings [id$="-text"]')
+            assert page.locator(f"#settings-panel-{tab}").is_visible(), tab
+            assert not page.locator("#settings-tab-world").is_visible(), tab
+            page.locator("#settings-back").tap()
+        page.locator("#settings-tab-accessibility").tap()
+        size = page.locator('[id^="a11y-"][id$="-text"]')
         size.select_option("150")
-        page.locator('.a11y-settings [id$="-spacing"]').check()
+        page.locator('[id^="a11y-"][id$="-spacing"]').check()
+
+        def settings_page(name):
+            # (the list and its pages take turns wherever the sheet is narrow)
+            if page.locator("#settings-back").is_visible():
+                page.locator("#settings-back").tap()
+            page.locator(f"#settings-tab-{name}").tap()
+
         for width, height in ((320, 568), (568, 320), (1081, 768)):
             page.set_viewport_size({"width": width, "height": height})
             assert page.locator("#settings").evaluate("""sheet => {
@@ -302,9 +315,9 @@ def check_drive_picker(browser, url):
                 sheet.scrollWidth <= sheet.clientWidth + 1;
             }"""), (width, height)
             page.locator("#settings-close").tap(trial=True)
-            page.locator("#settings-tab-world").tap()
+            settings_page("world")
             page.locator("#restart-world").tap(trial=True)
-            page.locator("#settings-tab-controls").tap()
+            settings_page("controls")
         page.locator("#settings-close").tap()
         assert page.locator("#settings").is_hidden()
         if page.locator("#compact-menu").get_attribute("aria-expanded") == "true":
@@ -313,7 +326,7 @@ def check_drive_picker(browser, url):
             page.set_viewport_size({"width": width, "height": height})
             check_compact_turn(page)
         size.select_option("100", force=True)
-        page.locator('.a11y-settings [id$="-spacing"]').evaluate("el => el.click()")
+        page.locator('[id^="a11y-"][id$="-spacing"]').evaluate("el => el.click()")
         # Closing focus mode hides its own button on a compact street, even
         # when the desktop More preference is open.
         page.evaluate("window.__jev.hud.toggleTripMore(true, false)")
@@ -355,7 +368,7 @@ def check_drive_timing(browser, url):
     def settings():
         page.locator("#compact-menu").tap()
         page.locator("#settings-toggle").tap()
-        page.locator("#settings-tab-world").tap()
+        page.locator("#settings-tab-graphics").tap()
         timing.scroll_into_view_if_needed()
         assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
 
@@ -742,7 +755,7 @@ def check_bus_view(browser, url, shots=None):
             page.set_viewport_size({"width": width, "height": height})
             page.evaluate("size => window.__jev.touch.setSize(size)", controls)
             if size == 150:
-                page.locator('.a11y-settings select[id$="-text"]').select_option(str(size), force=True)
+                page.locator('select[id^="a11y-"][id$="-text"]').select_option(str(size), force=True)
                 page.locator("#left-handed-touch").evaluate("el => { if (!el.checked) el.click() }")
             # Deliver this rotation's media-query events before sampling
             # the notice. Geometry alone can reflect the previous dock.

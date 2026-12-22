@@ -121,10 +121,12 @@
 .time-now { float: right; margin-top: -4px; font-size: 20px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .time-strip { position: relative; height: 92px; overflow: hidden; border-radius: var(--radius); background: var(--surface-sunken); }
 .time-day { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.settings-sheet .time-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
-.time-slider::-webkit-slider-thumb { width: 2px; height: 92px; appearance: none; }
-.time-slider::-moz-range-thumb { width: 2px; height: 92px; border: 0; }
-.time-strip:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-sheet .time-slider { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: none; border-radius: inherit; cursor: ew-resize; touch-action: pan-y; }
+.settings-sheet .time-slider:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+.time-slider::-webkit-slider-runnable-track { height: 100%; background: none; }
+.time-slider::-moz-range-track { height: 100%; background: none; }
+.time-slider::-webkit-slider-thumb { width: 2px; height: 92px; appearance: none; background: none; }
+.time-slider::-moz-range-thumb { width: 2px; height: 92px; border: 0; background: none; }
 .setting.stacked > .time-presets { display: flex; justify-self: stretch; margin-top: 8px; }
 .settings-sheet .time-presets button { flex: 1 1 auto; padding-inline: 6px; }
 .weather-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -133,9 +135,11 @@
 .weather-picture { display: block; width: 100%; aspect-ratio: 16 / 10; margin-bottom: 7px; }
 .weather-choices button[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
 
-/* Graphics: a line for each preset. */
-.quality-choices button { grid-template-columns: 76px minmax(0, 1fr); align-items: baseline; padding: 12px 14px; }
-.quality-choices small { grid-column: 2; grid-row: 1; font-size: 12.5px; color: var(--text-soft); }
+/* Graphics and Agents: a line for each choice. */
+.choice-lines button { grid-template-columns: var(--names, 76px) minmax(0, 1fr); gap: 2px 16px; align-items: baseline; padding: 12px 14px; }
+.choice-lines small { grid-column: 2; grid-row: 1; font-size: 12.5px; color: var(--text-soft); }
+.choices button:disabled { opacity: 1; cursor: default; background: none; box-shadow: inset 0 0 0 1px var(--border); }
+.choices button:disabled :is(.choice-name, small) { color: var(--muted); }
 
 /* Garage: the car on its turntable, the six to choose from, paint, and how it compares. */
 .garage-panel { --vehicle-paint: #1f5fd6; }
@@ -148,7 +152,9 @@
 .garage-name { display: grid; gap: 2px; margin-bottom: 4px; }
 .garage-name strong { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .garage-name span { font-size: 12.5px; line-height: 1.45; color: var(--text-soft); }
-.garage-lamps { position: absolute; right: var(--edge); bottom: 8px; background: var(--panel-solid); box-shadow: inset 0 0 0 100px var(--fill); }
+.settings-sheet .garage-lamps { position: relative; display: flex; width: fit-content; margin: calc(-1 * var(--lamps, 44px)) 0 8px auto; background: var(--panel-solid); box-shadow: inset 0 0 0 100px var(--fill); }
+.settings-sheet .garage-lamps[hidden] { display: none; }
+.garage-lamps button { position: relative; }
 .garage-choose { display: grid; gap: 10px; margin-top: 6px; }
 .vehicle-options { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .vehicle-option { position: relative; display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 0; padding: 8px 4px 7px; font: inherit; color: var(--text-soft); background: none; border: 0; border-radius: var(--radius); cursor: pointer; }
@@ -225,6 +231,7 @@
 #settings-panel-agents > .settings-section-heading { margin-top: 22px; }
 #settings-panel-agents > label.wide { display: grid; gap: 6px; padding: 8px 0; }
 #settings-panel-agents > label.wide > .label { font-size: var(--type-body); color: var(--text); }
+.agent-choices { --names: 140px; }
 #settings-panel-agents p.wide { max-width: 62ch; padding: 2px 0 8px; }
 .settings-panel .toggle { min-height: var(--control); padding: 0 14px; font-size: var(--type-body); font-weight: 600; }
 .agent-module { display: flex; align-items: flex-end; gap: 8px; padding: 8px 0; }
@@ -237,7 +244,7 @@
 .llm-setup .dialog-header { position: sticky; z-index: 2; top: 0; margin: 0 -26px; padding: 18px 18px 12px 26px; background: var(--panel-solid); }
 .llm-setup .dialog-footer { position: sticky; z-index: 2; bottom: 0; flex-wrap: nowrap; justify-content: space-between; gap: 14px; margin: 22px -26px 0; padding: 14px 26px 16px; background: var(--panel-solid); border-top: 1px solid var(--border); }
 .llm-setup .dialog-footer > .llm-status { flex: 1; margin: 0; font-size: 12.5px; }
-.llm-setup .dialog-footer:not(:has(.toggle)):has(.llm-status:empty) { margin-top: 0; padding-block: 0 10px; border: 0; }
+.llm-setup .llm-keys-status { margin-top: 0; padding-block: 6px 14px; border: 0; }
 .llm-setup .model-tabs { display: flex; margin: 0 0 14px; }
 .llm-setup .model-tabs button { flex: 1; min-height: 34px; font-size: var(--type-body); }
 .llm-setup .model-tabs button[aria-selected="true"] { color: var(--text); background: var(--fill-selected); }
@@ -270,7 +277,7 @@
 .key-row .key-status { color: var(--muted); }
 .key-row .key-status.key-set { color: var(--good); }
 /* A model to add: who runs it, its key, then the model. */
-.llm-providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.llm-providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 6px; }
 .llm-provider { min-height: 38px; padding: 4px 8px; font: inherit; font-size: 12.5px; color: var(--text-soft); background: var(--fill-faint); border: 0; border-radius: var(--radius-md); cursor: pointer; }
 .llm-provider:hover { color: var(--text); background: var(--fill); }
 .llm-provider[aria-checked="true"] { font-weight: 600; color: var(--text); background: var(--fill-selected); box-shadow: inset 0 0 0 2px var(--accent); }
@@ -331,8 +338,13 @@
   .weather-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .vehicle-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .feature-group { grid-template-columns: minmax(0, 1fr); }
-  .settings-sheet .time-presets { flex-wrap: wrap; }
-  .settings-sheet .time-presets button { flex: 1 1 22%; }
+  .agent-choices button { grid-template-columns: minmax(0, 1fr); }
+  .agent-choices small { grid-area: auto; }
+  .setting.stacked > .time-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* (the lamps under the car, where there is no room beside it) */
+  .garage-stage { height: 58cqw; }
+  .settings-sheet .garage-lamps { display: flex; width: auto; margin: 6px 0 10px; background: var(--fill); box-shadow: none; }
+  .garage-lamps button { flex: 1; }
 }
 @container settings (max-width: 460px) {
   .city-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -376,7 +388,7 @@
   .settings-tabs { flex: none; overflow: visible; }
   .settings-page-title { position: static; }
   .world-settings-footer { min-height: 0; padding-block: 6px; }
-  .garage-stage { height: 56dvh; }
+  .garage-stage { height: min(56dvh, 58cqw); }
 }
 @media (pointer: coarse) {
   .settings-sheet { --control: 44px; --nav: 216px; }
@@ -385,6 +397,7 @@
   .llm-setup :is(input, select) { font-size: 16px; }
   .settings-tabs [role="tab"] { min-height: 44px; }
   .settings-sheet .segmented button { min-height: 40px; }
+  .garage-lamps { --lamps: 52px; }
   .settings-sheet .check { min-height: 44px; }
   .paint-option { width: 44px; height: 44px; padding: 6px; }
   .settings-sheet :is(select, input, .feature-filter) { font-size: 16px; }

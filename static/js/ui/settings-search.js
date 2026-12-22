@@ -107,7 +107,8 @@ export function settingsIndex(root) {
     if (title) index.push({ name: tabName, detail: "", tab, tabName: "Page", section: "", control: title });
     for (const control of panel.querySelectorAll("select, input, button, textarea, a[href]")) {
       if (control.type === "hidden" || seen.has(control)) continue;
-      if (control.closest("[data-search-skip], [data-choices-for]") || away(control, panel)) continue;
+      if (control.closest("[data-search-skip], [data-choices-for], [data-settings-go]") || away(control, panel))
+        continue;
       const label =
         control.closest("label") ?? (control.id ? root.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
       // (the name as the page shows it, and a fuller one said aloud as another way to find it)

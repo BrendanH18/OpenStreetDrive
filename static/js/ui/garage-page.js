@@ -311,7 +311,9 @@ export class GaragePage {
   measure() {
     if (!this.open) return;
     const { stage } = this.el;
-    this.box = { width: stage.clientWidth, height: stage.clientHeight };
+    // (larger text enlarges the whole sheet, and the picture is drawn for what it covers)
+    const zoom = stage.getBoundingClientRect().width / stage.clientWidth || 1;
+    this.box = { width: stage.clientWidth, height: stage.clientHeight, zoom };
     this.dirty = true;
   }
 
@@ -337,7 +339,7 @@ export class GaragePage {
     const { paint } = this.current();
     const still = this.still();
     this.move(dt, still);
-    const scale = Math.min(2, globalThis.devicePixelRatio || 1);
+    const scale = Math.min(2, (globalThis.devicePixelRatio || 1) * this.box.zoom);
     const width = Math.round(this.box.width * scale),
       height = Math.round(this.box.height * scale);
     // (the street changed how it draws, or its paint: everything here is drawn again)

@@ -1,4 +1,4 @@
-// The HUD's look, chosen in Settings > Controls > Display: its size, whether panels are see-through and
+// The HUD's look, chosen in Settings > Display: its size, whether panels are see-through and
 // its theme (dark, light, or the system's). The choices are remembered display preferences and live as
 // data attributes on <html> for hud.css. Pure parts are checked under Node
 // (scripts/test_k2_hud-ui_look.mjs).

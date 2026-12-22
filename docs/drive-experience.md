@@ -32,9 +32,10 @@ model vectors do not invent probabilities or claim that only one option passed s
 Turning autopilot off clears the current decision's latency and token fields; cost and the median
 remain cumulative/session statistics.
 
-**Settings** is a tabbed sheet: World (weather, time, quality, clock, traffic, seed), Garage, Controls
-(sound, gamepad, shortcuts, touch, wipers, camera motion), Agents and Features. The garage repaints or
-swaps the car in place without a reload. **?** or `/` toggles keyboard help; `Escape` closes help,
+**Settings** keeps each kind of choice on a short page of its own, listed at the side: World, Garage, City
+life and Graphics; Driving, Controls, Sound and Voice; Display, Notices and Accessibility; Agents and
+Backup. On a phone the list and the page take turns. **Find a setting** looks through all of them and goes
+to the one you pick. The garage repaints or swaps the car in place without a reload. **?** or `/` toggles keyboard help; `Escape` closes help,
 the JSON inspector, Settings and then the insights drawer. `1` selects the decision model, `2`
 Rules and `3` the LLM.
 The brain buttons also support arrow keys, Home and End, with one tab stop in the radio group.
@@ -49,7 +50,7 @@ when routing is in progress and explains when a destination is unreachable.
 Space and arrows retain their normal behaviour while a button is focused. Browser shortcuts
 with Ctrl, Cmd or Alt do not trigger driving actions.
 
-**Inspect JSON** is in the Settings header at every width. In the
+**Inspect JSON** is in **Settings → Agents** at every width. In the
 [compact layout](reference/drive-coach-and-hud.md#driving-hud), **Map** opens the destination
 picker and **Menu** shows the full guidance and drive controls. The compact card
 keeps the turn and distance visible when the street name won’t fit. **Insights** opens above
@@ -85,7 +86,7 @@ only after its first button press.
 
 A pad without analog triggers accelerates with the left stick pushed up and brakes with it pulled
 down. Buttons act once on the press, never while held. The right stick turns the 360° camera.
-**Gamepad steering** in **Settings → Controls and sound** chooses **Linear** or **Fine centre**, a
+**Gamepad steering** in **Settings → Controls** chooses **Linear** or **Fine centre**, a
 curve that softens small stick movements and still reaches full lock at full travel. With several
 pads connected, pressing a button on another pad hands it the drive; a pad seen for the first time
 with a button already held does not. A pad whose layout the browser does not know is named with a
@@ -110,13 +111,13 @@ touching them takes over. The drive replay deck sits just above the controls and
 so the speed, limit, minimap and trip card stay clear of the thumbs; photo mode hides the controls.
 With the steering pad focused, hold Left or Right for half travel or add Shift for full travel;
 Home and End hold full left and full right lock. Hold Space or Enter on a focused pedal to use it.
-**Touch steering slide** in Settings sets full lock at 60, 90 or 130 px. Past full lock the slide's
+**Touch steering slide** in **Settings → Controls** sets full lock at 60, 90 or 130 px. Past full lock the slide's
 starting point follows the finger, so sliding back steers back at once. A finger slid from one
 pedal onto the other moves to it.
 
 ### Remapping the driving keys
 
-**Settings → Controls and sound → Driving keys** gives each driving control (accelerate, brake and
+**Settings → Controls → Driving keys** gives each driving control (accelerate, brake and
 reverse, steer left and right, brake hard) a first key and an optional second key
 (`static/js/ui/key-bindings.js`). Activate a key button and press the new key: Escape cancels, and
 Backspace or Delete clears a second key. A key that a one-key shortcut, Escape, Tab, Enter, `?` or
@@ -183,13 +184,14 @@ exactly as 1.
 
 ### Accessibility options
 
-**Settings → Controls → Accessibility** (`static/js/ui/a11y-settings.js`) sets text size (100% to
-150%), high contrast, a colour-blind-safe palette (Okabe–Ito, with shaped notice markers),
-interface motion (system, reduced or full), wider text spacing, mono sound, **Sound captions**
-(`static/js/ui/captions.js`: each alert and signal sound named on screen, shown with sound off
-too), **Spoken guidance** for screen readers (`static/js/ui/narrator.js`: turns, limit changes, autopilot,
-pausing, indicators, arrival), smooth keyboard steering and a sticky accelerator. The words come
-from one catalog (`static/js/ui/strings.js`) with plurals and number formats for the page's
+**Settings → Accessibility** (`static/js/ui/a11y-settings.js`) sets text size (100% to 150%), wider
+text spacing, high contrast, a colour-blind-safe palette (Okabe–Ito, with shaped notice markers),
+interface motion (system, reduced or full), **Spoken guidance** for screen readers
+(`static/js/ui/narrator.js`: turns, limit changes, autopilot, pausing, indicators, arrival), mono
+sound, and larger buttons and stronger focus. It links to the pages with the rest: **Sound captions**
+are under **Notices** (`static/js/ui/captions.js`: each alert and signal sound named on screen, shown
+with sound off too), and smooth keyboard steering and a sticky accelerator under **Driving**. The words
+come from one catalog (`static/js/ui/strings.js`) with plurals and number formats for the page's
 language; `?pseudo=1` pseudo-localises it to show untranslated text and tight layouts.
 
 ## Model v1
@@ -226,7 +228,7 @@ create different demands, so use the seeded benchmark for controlled driver comp
   Autopilot continues to indicate from its navigation plan. `H` plays a short horn when sound is on.
 - **View** / `C` switches chase, 360°, hood, overhead, high chase and cinematic cameras. The cinematic
   camera cuts between roadside, bumper, aerial, lead and side-profile shots. `O` opens photo mode. Hood view displays the
-  windshield frame, rain beads and wipers. **Settings → Wipers** disables the blades' automatic
+  windshield frame, rain beads and wipers. **Settings → Driving → Wipers** disables the blades' automatic
   sweep in rain; **Camera motion** disables the subtle acceleration and cornering response of the hood camera.
 - **Sound off/on** enables the drive's sound ([above](#sound-and-spoken-status)). Audio starts only after
   enabling it and fades when the world is paused or the page hidden. No audio assets download.

@@ -1,5 +1,5 @@
-// Feedback and assists around manual driving, kept out of main.js: the Controls and sound, Test
-// controls and Accessibility settings, the driving keys (with the keyboard help kept in step), the
+// Feedback and assists around manual driving, kept out of main.js: the Controls, Sound
+// and Accessibility settings, the driving keys (with the keyboard help kept in step), the
 // steering wheel and tilt sources, haptic, sound, caption and screen-reader feedback for incidents,
 // the speeding chime, spoken guidance and the spoken status. Display and input only: nothing here
 // writes simulation state (the world is only read: the car, its road and what is near it).

@@ -7,7 +7,6 @@ import { WEATHER } from "../sim/weather.js";
 import { TIME_PRESETS, formatClock, parseHour } from "../sim/world-clock.js";
 import { choiceGroup } from "./choice-group.js";
 import { describeClock } from "./readouts.js";
-import { drawTimeMark, paintDay, paintWeather } from "./sky-pictures.js";
 import { restyleClock } from "./units.js";
 
 // How much longer a stop takes than on a dry road, from the grip the car model uses.
@@ -48,6 +47,7 @@ export class WorldPage {
   constructor(hud, { visible = () => true } = {}) {
     const { time, weather, quality, clockRate, traffic } = hud.el;
     Object.assign(this, { hud, visible });
+    this.pictures = null;
     this.painted = null;
     this.marked = null;
     if (time) this.buildTime(time);
@@ -64,7 +64,7 @@ export class WorldPage {
     }
     if (quality)
       choiceGroup(quality, {
-        kind: "choices quality-choices",
+        kind: "choices choice-lines",
         name: "Graphics quality",
         describe: (option) => ({ help: QUALITY_LINES[option.value] }),
       });
@@ -151,8 +151,8 @@ export class WorldPage {
   }
 
   markAt(hour) {
-    if (!this.visible() || this.marked === `${hour}:${this.mark.clientWidth}`) return;
-    if (drawTimeMark(this.mark, hour)) this.marked = `${hour}:${this.mark.clientWidth}`;
+    if (!this.pictures || !this.visible() || this.marked === `${hour}:${this.mark.clientWidth}`) return;
+    if (this.pictures.drawTimeMark(this.mark, hour)) this.marked = `${hour}:${this.mark.clientWidth}`;
   }
 
   // The list changed (a preset, a link, the running clock): the strip and the pictures follow it.
@@ -166,9 +166,19 @@ export class WorldPage {
     this.draw();
   }
 
+  // The pictures use the street's own sky (sky-pictures.js), so their code comes once someone looks.
+  load() {
+    this.loading ??= import("./sky-pictures.js").then((pictures) => {
+      this.pictures = pictures;
+      this.draw();
+    });
+  }
+
   // Paints what has changed since the last time, while someone can see it.
   draw() {
     if (!this.visible() || !this.day) return;
+    if (!this.pictures) return this.load();
+    const { paintDay, paintWeather } = this.pictures;
     const weather = this.hud.el.weather?.value || "dry";
     const hour = this.hour();
     const day = `${weather}:${this.day.clientWidth}`;

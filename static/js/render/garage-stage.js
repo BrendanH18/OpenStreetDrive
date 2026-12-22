@@ -8,6 +8,7 @@
 // it then); dispose() takes back everything it made and all of the garage cars' shapes the street doesn't use.
 
 import * as THREE from "three";
+import { getVehicleModel } from "../sim/vehicle-models.js";
 import { retireActor } from "./actor-resources.js";
 import { lighting } from "./atmosphere.js";
 import { createGarageCar, syncCar, syncCarLights } from "./cars.js";
@@ -21,7 +22,8 @@ const FOV = 19.5;
 const FRAME = { tall: 2.72, wide: 6.15 };
 const DISC_M = 3; // the turntable's radius
 const EYE_PITCH = (8 * Math.PI) / 180;
-const LOOK_Y = 0.66;
+const LOOK_Y = 0.66; // the eye's own height for the tallest car; it looks lower at a low one
+const TALLEST = 1.87;
 const STEER = 0.3; // the front wheels turned a little, as cars are shown
 const BRAKING = -3; // (m/s², for the nose to dip as the brake lamps come on)
 const DIP = BRAKING * 0.0045; // where that settles (rad, cars.js syncCar)
@@ -288,6 +290,7 @@ export class GarageStage {
     });
     const { spec } = car.userData;
     car.userData.stand = spec.rearOverhang - spec.length / 2;
+    car.userData.tall = getVehicleModel(modelId).height;
     return car;
   }
 
@@ -365,13 +368,14 @@ export class GarageStage {
     this.sun.intensity = up(2.1, 0.4);
   }
 
-  aim(width, height) {
+  aim(width, height, carHeight) {
     const { camera } = this;
     const aspect = width / height;
     const tall = Math.max(FRAME.tall, FRAME.wide / aspect);
     const away = tall / 2 / Math.tan((FOV * Math.PI) / 360);
-    camera.position.set(0, LOOK_Y + away * Math.sin(EYE_PITCH), away * Math.cos(EYE_PITCH));
-    camera.lookAt(0, LOOK_Y, 0);
+    const look = LOOK_Y - 0.5 * Math.max(0, TALLEST - carHeight);
+    camera.position.set(0, look + away * Math.sin(EYE_PITCH), away * Math.cos(EYE_PITCH));
+    camera.lookAt(0, look, 0);
     camera.aspect = aspect;
     camera.near = away - 5;
     camera.far = away + 12;
@@ -427,7 +431,7 @@ export class GarageStage {
 
   // Draws the stage as it stands and copies it onto `canvas` (a 2D one), `width` by `height` pixels: in
   // pieces where the street's own canvas is smaller, as a phone's can be.
-  copyTo(r, canvas, width, height, shine) {
+  copyTo(r, canvas, width, height, { car, shine }) {
     const room = r.getDrawingBufferSize(this.size),
       ratio = r.getPixelRatio();
     const wide = Math.min(width, Math.floor(room.x)),
@@ -435,7 +439,7 @@ export class GarageStage {
     if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0, 0, width, height);
-    this.aim(width, height);
+    this.aim(width, height, car.userData.tall);
     this.fitTarget(wide, high);
     r.setRenderTarget(null);
     r.setScissorTest(true);
@@ -521,7 +525,7 @@ export class GarageStage {
         glow.scale.setScalar(0.35 + 0.75 * facing);
         glow.visible = glow.material.opacity > 0.02;
       }
-      this.copyTo(r, canvas, width, height, true);
+      this.copyTo(r, canvas, width, height, { car: this.car, shine: true });
     });
     const settled = (name) => level[name] === (lamps[name] ? 1 : 0);
     const rocking = Math.abs(u.pitchRate ?? 0) > 2e-4 || Math.abs(u.pitch - dip) > 2e-4;
@@ -541,7 +545,7 @@ export class GarageStage {
         this.light(0);
         this.table.rotation.y = turn;
         this.sun.shadow.needsUpdate = true;
-        this.copyTo(r, canvas, width, height, false);
+        this.copyTo(r, canvas, width, height, { car, shine: false });
       });
     } finally {
       retireActor(car);

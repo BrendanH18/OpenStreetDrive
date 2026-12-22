@@ -499,7 +499,7 @@ Time accepts presets or a clock value such as `?time=17:45`.
 
 To see whether a device meets its frame-rate goal, open
 [the device check](../render-performance.md#device-check) (`?check=1`) and tap **Start**.
-For a performance report on a drive of your own, add `?stats=1` and open **Settings → World → Drive timing**.
+For a performance report on a drive of your own, add `?stats=1` and open **Settings → Graphics → Drive timing**.
 Expand [Startup](../validation/startup-2026-12-13/README.md) to compare loading the streets,
 building the scene and submitting the first frame. Save the report before leaving the page.
 

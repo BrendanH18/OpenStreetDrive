@@ -83,9 +83,9 @@ between the instructions and instruments.
 This is verifiable in screen coordinates. A point 1.5 m above the bus's rear axle projects
 to **(178, 372)** CSS pixels. The [challenge banner](../static/js/main.js#L1582-L1586)
 occupies x 29–361 and y 311–399. The browser hit test at that point returned the banner.
-The minimap covers a further 135 × 51 pixels of the banner. The [narrow layout](../static/css/app.css#L597-L605)
+The minimap covers a further 135 × 51 pixels of the banner. The [narrow layout](../static/css/app.css)
 gives the left column almost the full width and anchors the map above the replay strip.
-[Touch controls](../static/css/app.css#L653-L686) push that dock up again.
+[Touch controls](../static/css/app.css) push that dock up again.
 
 **Fix this before the next art pass.** Reserve a clear view from the roof to the
 vanishing point. Collapse the challenge to a line such as “Stop for the school bus”

@@ -1276,7 +1276,8 @@ export async function boot() {
     }
     if (touch) {
       if (!on && touch.el.contains(document.activeElement)) {
-        const focusTarget = touchSetting.getClientRects().length ? touchSetting : $("#settings-toggle");
+        const { choices } = touchSetting; // (the buttons in front of the list)
+        const focusTarget = choices.el.getClientRects().length ? choices : $("#settings-toggle");
         focusTarget.focus({ preventScroll: true });
       }
       touch.el.hidden = !on;
@@ -1837,7 +1838,7 @@ export async function boot() {
       },
       notify: (text) => hud.badge(text, "", 4000),
     });
-    $("#settings-panel-world").append(timing.element);
+    $("#settings-panel-graphics").append(timing.element);
   }
   window.__jev = {
     world,

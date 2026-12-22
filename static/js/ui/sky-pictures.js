@@ -16,7 +16,9 @@ function surface(canvas) {
   const width = canvas.clientWidth,
     height = canvas.clientHeight;
   if (!width || !height) return null;
-  const scale = Math.min(2, globalThis.devicePixelRatio || 1);
+  // (larger text enlarges the whole sheet)
+  const zoom = canvas.getBoundingClientRect().width / width || 1;
+  const scale = Math.min(2, (globalThis.devicePixelRatio || 1) * zoom);
   const w = Math.round(width * scale),
     h = Math.round(height * scale);
   if (canvas.width !== w || canvas.height !== h) {

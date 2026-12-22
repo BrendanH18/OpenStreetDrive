@@ -150,13 +150,17 @@ LIVE_GARAGE = """() => {
   const painted = app.egoMesh !== first && !first.parent && app.egoMesh.parent === app.view.scene
     && new URL(location.href).searchParams.get('paint') === 'a32932';
   $('[data-vehicle="suv"]').click();
+  const looked = app.vehicle.id === 'sedan' && !$('#garage-apply').disabled && $('#garage-name').textContent === 'Trail SUV'
+    && $('#vehicle-spec').textContent.includes('than the Touring sedan');
+  $('#garage-apply').click();
   const swapped = app.vehicle.id === 'suv' && app.world.ego.spec !== spec && app.egoMesh.userData.modelId === 'suv'
     && new URL(location.href).searchParams.get('car') === 'suv';
   app.world.ego.v = 6;
   $('[data-vehicle="sedan"]').click();
+  $('#garage-apply').click();
   const refused = app.vehicle.id === 'suv' && $('#badge').textContent.includes('Stop the car');
   app.world.ego.v = 0;
-  $('[data-vehicle="sedan"]').click();
+  $('#garage-apply').click();
   $('[data-paint="1f5fd6"]').click();
   const restored = app.vehicle.id === 'sedan' && app.world.ego.spec.length === spec.length;
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
@@ -194,7 +198,7 @@ LIVE_GARAGE = """() => {
   $('#reset-hud-layout').click();
   const reset = $('#trip-more').hidden && $('#insights-body').hidden && app.minimap.followSpan === span
     && $('#settings-tab-world').getAttribute('aria-selected') === 'true';
-  const output = getComputedStyle($('#drive-volume-value')).fontSize === '11.5px';
+  const output = getComputedStyle($('#drive-volume-value')).fontSize === '12px';
   const idle = $('#insights-finish').hidden;
   app.world.paused = false; // (the welcome dialog's close event, which resumes the world, comes later)
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
@@ -213,11 +217,84 @@ LIVE_GARAGE = """() => {
     { name: 'The collapsed drawer offers Finish once a drive is under way', ok: finish },
     { name: 'The page title names the drive', ok: document.title.startsWith($('#current-city').textContent + ' · OpenStreetDrive') },
     { name: 'A paint choice repaints the car in the live scene and the URL', ok: painted },
-    { name: 'A vehicle choice swaps the body and its physics spec without a reload', ok: swapped },
+    { name: 'Choosing a vehicle shows it and compares it, and leaves the car in the street alone', ok: looked },
+    { name: 'Drive this car swaps the body and its physics spec without a reload', ok: swapped },
     { name: 'The vehicle does not swap while the car is moving', ok: refused },
     { name: 'The original car comes back the same way', ok: restored },
     { name: 'T opens the insights drawer on the pilot tab', ok: drawer && $('#insights-body').hidden },
   ];
+}"""
+
+# The garage's turntable: it draws with the street's own renderer while the page is open, answers keys, and
+# leaves nothing on the graphics card once the page closes.
+GARAGE_TURNTABLE = """async () => {
+  const app = window.__jev, $ = s => document.querySelector(s), view = app.view, { info } = view.renderer;
+  if (app.lab.dialog.open) app.lab.dialog.close();
+  const held = app.world.paused;
+  app.world.paused = true;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const count = () => ({ geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs.length });
+  const canvas = $('#garage-view');
+  const middle = () => {
+    // (how much of the picture is drawn on, and its average colour)
+    const { width, height } = canvas, data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let drawn = 0, sum = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 40) { drawn++; sum += data[i] + data[i + 1] + data[i + 2]; }
+    return { drawn: drawn / (width * height), light: sum / Math.max(1, drawn) };
+  };
+  let contexts = 0;
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    if (/webgl/.test(kind)) contexts++;
+    return getContext.call(this, kind, ...rest);
+  };
+  const open = async () => {
+    if (!$('#settings').checkVisibility()) $('#settings-toggle').click();
+    $('#settings-tab-garage').click();
+    const from = performance.now();
+    for (let i = 0; i < 300 && document.querySelectorAll('.vehicle-photo').length < 6; i++) { view.beforeFrame?.(0.06); await wait(10); }
+    return Math.round(performance.now() - from);
+  };
+  try {
+    view.render(0);
+    const closed = view.beforeFrame === null;
+    // (the first visit prepares the shared environment maps, which the street keeps)
+    const first = await open();
+    $('#settings-tab-world').click();
+    view.render(0);
+    const before = count();
+    const ms = await open();
+    const during = count(), shown = !canvas.hidden && $('#garage-picture').hidden && !$('#garage-lamps').hidden;
+    const picture = middle(), facing = canvas.getAttribute('aria-valuetext');
+    const key = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+    canvas.dispatchEvent(key);
+    for (let i = 0; i < 40; i++) view.beforeFrame(0.06);
+    const turned = key.defaultPrevented && canvas.getAttribute('aria-valuetext') !== facing;
+    $('[data-lamp="head"]').click();
+    for (let i = 0; i < 40; i++) view.beforeFrame(0.06);
+    const dimmed = middle();
+    const target = view.renderer.getRenderTarget() === null;
+    $('#settings-close').click();
+    const after = count();
+    view.render(0);
+    const quiet = view.beforeFrame === null && canvas.width === 0 && !document.querySelector('.vehicle-photo')
+      && document.querySelectorAll('#vehicle-options svg').length === 6 && $('[data-lamp="head"]').getAttribute('aria-pressed') === 'false';
+    const detail = JSON.stringify({ first, ms, before, during, after, contexts, picture, dimmed });
+    return [
+      { name: 'The garage draws its car and all six pictures with the street renderer, in no context of its own',
+        ok: shown && contexts === 0 && picture.drawn > 0.12 && picture.light > 60 && target, detail },
+      { name: 'Keys turn the car and say which way it faces', ok: turned, detail: canvas.getAttribute('aria-valuetext') },
+      { name: 'Headlights change the picture', ok: Math.abs(dimmed.light - picture.light) > 2, detail },
+      { name: 'A closed garage costs no frame and gives back every shape and picture', ok: closed && quiet
+        && during.geometries > before.geometries && after.geometries === before.geometries && after.textures === before.textures
+        && after.programs <= before.programs, detail },
+    ];
+  } finally {
+    HTMLCanvasElement.prototype.getContext = getContext;
+    if ($('#settings').checkVisibility()) $('#settings-close').click();
+    $('#settings-tab-world').click();
+    app.world.paused = held;
+  }
 }"""
 
 # Exercise the real finish hook, using fresh authored challenges rather than synthetic reports.
@@ -960,8 +1037,21 @@ def check_hud_viewports(page, report_check=report):
           if (!state.insights) insights.close();
           return [{ name: `All six Insights tabs and the count fit at ${innerWidth}px`, ok: fit }];
         }""")
-    results += page.evaluate("""() => [{ name: 'The scrolling Settings tabs fade at their edge on phones',
-      ok: getComputedStyle(document.querySelector('.settings-tabs')).maskImage.includes('gradient') }]""")
+    results += page.evaluate("""() => {
+      const $ = s => document.querySelector(s), seen = s => $(s).getClientRects().length > 0;
+      const page = document.activeElement;
+      if ($('#settings').hidden) $('#settings-toggle').click();
+      const list = seen('#settings-tab-sound') && seen('#settings-tab-backup') && !seen('#settings-panel-world') && !seen('#settings-back');
+      $('#settings-tab-sound').click();
+      const opened = seen('#drive-volume') && seen('#settings-back') && !seen('#settings-tab-sound');
+      $('#settings-back').click();
+      const back = seen('#settings-tab-sound') && document.activeElement === $('#settings-tab-sound') && !seen('#settings-panel-sound');
+      $('#settings-tab-world').click();
+      $('#settings-close').click();
+      page?.focus?.();
+      return [{ name: 'On a phone Settings is a list, a page opens over it and Back returns to its row', ok: list && opened && back,
+        detail: JSON.stringify({ list, opened, back }) }];
+    }""")
     page.set_viewport_size({"width": 1920, "height": 1080})
     results += page.evaluate("""() => [{ name: 'Big monitors grow the standard HUD a tenth',
       ok: Math.abs(parseFloat(getComputedStyle(document.querySelector('#hud-left')).zoom) - 1.1) < 0.01 }]""")
@@ -1590,8 +1680,8 @@ def check_driving_ui(page, report_check=report):
           check('Compact instruments keep the overspeed warning visible', $('speed-warning').getBoundingClientRect().height > 0);
           cluster.classList.remove('speeding'); $('speed-warning').hidden = true;
           settings.click();
-          $('weather').focus();
-          key($('weather'), 'Escape');
+          $('world-seed').focus();
+          key($('world-seed'), 'Escape');
           check('Escape closes Settings even within a field', $('settings').hidden && document.activeElement === settings);
           settings.click();
           const volume = $('drive-volume');
@@ -1625,6 +1715,7 @@ def check_driving_ui(page, report_check=report):
           check('Holding a shortcut does not cycle cameras repeatedly', app.view.mode === 'chase');
 
           const touchSetting = $('touch-setting');
+          touchSetting.closest('details').open = true;
           touchSetting.value = 'show'; change(touchSetting);
           check('Touch controls can be enabled without a touch screen', !app.touch.el.hidden && document.body.classList.contains('touch-driving'));
           $('left-handed-touch').checked = true; change($('left-handed-touch'));
@@ -1654,11 +1745,12 @@ def check_driving_ui(page, report_check=report):
           touchAction('signalRight').click(); app.advance(0.02);
           touchAction('horn').focus();
           touchSetting.value = 'hide'; change(touchSetting);
-          check('Hiding the touch controls restores focus to the setting', document.activeElement === touchSetting);
+          check('Hiding the touch controls restores focus to the setting', touchSetting.choices.el.contains(document.activeElement));
           check('Touch controls can be hidden without changing the driving mode', app.touch.el.hidden && !document.body.classList.contains('touch-driving'));
           check('The touch setting persists independently of the world URL', localStorage.getItem('jev-fsd-ui-touch') === '"hide"');
 
           const edit = $('settings-inspect');
+          app.hud.selectSettingsTab('agents');
           edit.focus(); edit.click();
           check('Opening the inspector puts focus on its selected tab', document.activeElement.id === 'inspector-state');
           key(document.activeElement, 'End');
@@ -1889,11 +1981,35 @@ def check_startup_preferences(page, url):
     return ok
 
 
+def check_select_arrow(page, report_check=report):
+    """A dropdown keeps its arrow while the pointer is over it."""
+    page.evaluate("""() => { document.querySelector('#settings-toggle').click();
+      document.querySelector('#settings-tab-world').click(); }""")
+    arrow = "el => getComputedStyle(el).backgroundImage"
+    select = page.locator("#traffic-density")
+    resting = select.evaluate(arrow)
+    select.hover(timeout=TIMEOUT_MS)
+    over = select.evaluate(arrow)
+    page.evaluate("document.querySelector('#settings-close').click()")
+    return report_check(
+        "dropdowns",
+        [
+            {
+                "name": "A dropdown keeps its arrow under the pointer",
+                "ok": "url(" in resting and over == resting,
+                "detail": f"{resting[:60]} | {over[:60]}",
+            }
+        ],
+    )
+
+
 def check_live_hud(page, report_check=report):
     ok = True
     ok &= report_check("HUD layout", page.evaluate(PILOT_ROW_FITS))
     ok &= report_check("HUD road share", page.evaluate(HUD_ROAD_SHARE))
     ok &= report_check("live garage", page.evaluate(LIVE_GARAGE))
+    ok &= report_check("garage turntable", page.evaluate(GARAGE_TURNTABLE))
+    ok &= check_select_arrow(page, report_check)
     check_snapshot_form(page)
     # (after the snapshot form, which stops the 3D view drawing: resized software-WebGL
     # frames would otherwise queue up behind its checks)

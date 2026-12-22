@@ -16,6 +16,7 @@ import { decisionWhy } from "./decision-why.js";
 import { CityLife } from "./city-life.js";
 import { SWITCH_LABELS } from "./feature-groups.js";
 import { SettingsSheet } from "./settings-sheet.js";
+import { showAgents } from "./agents-page.js";
 import { showChoices } from "./choice-group.js";
 import { WorldPage } from "./world-page.js";
 import { NOTICE_LEVELS, NoticeLog, enqueue, formatStamp, logRows, noticeShown, takeNext } from "./notices.js";
@@ -406,7 +407,9 @@ export class Hud {
   }
 
   adoptSettings(name = "agents") {
-    return this.sheet.adopt(name);
+    const count = this.sheet.adopt(name);
+    if (name === "agents") showAgents(this.sheet.panel(name));
+    return count;
   }
 
   // Settings > Backup and reset > Reset HUD layout: every remembered region back to its first view.
@@ -1062,7 +1065,7 @@ export class Hud {
     if (b.getAttribute("aria-live") !== live) b.setAttribute("aria-live", live);
     b.hidden = false;
     clearTimeout(this.badgeTimer);
-    // (Settings > Controls > notice time: longer, or until dismissed)
+    // (Settings > Notices > notice time: longer, or until dismissed)
     this.badgeHold = holdFor(noticeHoldMs(text, holdMs), this.noticeTimeValue);
     if (!this.badgeHover && this.badgeHold < HOLD_FOREVER_MS)
       this.badgeTimer = setTimeout(() => this.expireBadge(), this.badgeHold);
@@ -1110,7 +1113,7 @@ export class Hud {
     if (next) this.showBadge(next.text, next.kind, next.holdMs, 1);
   }
 
-  // Settings > Controls > Notices, the log in the insights drawer and its Clear button.
+  // Settings > Notices, the log in the insights drawer and its Clear button.
   initNotices(storage) {
     this.noticeLevelSetting = preference("notices", "all", storage, { valid: (v) => NOTICE_LEVELS.includes(v) });
     this.noticeLevelValue = this.noticeLevelSetting.read();
