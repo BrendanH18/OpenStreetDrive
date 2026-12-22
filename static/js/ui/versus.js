@@ -13,7 +13,142 @@ import {
   versusCsvRows,
   versusText,
 } from "../lab/versus.js";
+import { speedDifferenceText, versusLine, versusMeasures } from "../lab/versus-glance.js";
 import { downloadCsv } from "./export.js";
+
+// Every driver keeps the same letter: yours is the accent, theirs stay neutral.
+const LETTERS = { you: "You", rules: "R", jev: "J", "llm:claude-haiku-5-5": "H" };
+
+// Where you and the published drivers differed, before any table: a line of words, then one scale for each measure
+// with every driver on it. The scale's words and the table below say the same without the picture.
+export function versusGlance(model) {
+  const measures = versusMeasures(model);
+  const line = versusLine(model);
+  if (!line && !measures.length) return null;
+  const widest = [...measures].sort((a, b) => Math.abs(b.gap ?? 0) - Math.abs(a.gap ?? 0))[0];
+  const drivers = [model.you, ...model.rows.filter((row) => row.matched)];
+  return h(
+    "div",
+    { class: "versus-glance" },
+    line ? h("p", { class: "versus-line" }, line) : null,
+    h(
+      "ul",
+      { class: "versus-drivers" },
+      drivers.map((row) =>
+        h(
+          "li",
+          { "data-driver": row.id },
+          h("i", { class: "versus-dot", "aria-hidden": "true" }, row.id === "you" ? "" : LETTERS[row.id]),
+          h("span", {}, row.label),
+          row.pass === null ? null : h("i", { class: row.pass ? "mark pass" : "mark fail", "aria-hidden": "true" }),
+          h("span", { class: "versus-verdict" }, row.pass === null ? "No verdict" : row.pass ? "passed" : "failed"),
+        ),
+      ),
+    ),
+    measures.length
+      ? h(
+          "ul",
+          { class: "versus-measures", "aria-label": "Each measure, further right is better" },
+          measures.map((m) =>
+            h(
+              "li",
+              { class: "versus-measure", "data-widest": m === widest && m.gap ? "true" : null },
+              h("span", { class: "versus-name" }, m.name),
+              h(
+                "span",
+                { class: "versus-scale", "aria-hidden": "true" },
+                m.drivers.map((d) =>
+                  h(
+                    "i",
+                    {
+                      class: "versus-dot",
+                      "data-driver": d.id,
+                      title: `${d.label}: ${d.text}`,
+                      style: { left: `${(d.at * 100).toFixed(1)}%` },
+                    },
+                    d.id === "you" ? "" : LETTERS[d.id],
+                  ),
+                ),
+              ),
+              h("span", { class: "sr-only" }, `${m.drivers.map((d) => `${d.label} ${d.text}`).join(", ")}.`),
+              h("span", { class: "versus-words" }, m.words),
+            ),
+          ),
+        )
+      : null,
+  );
+}
+
+const NS = "http://www.w3.org/2000/svg";
+const svg = (tag, attrs, ...children) => {
+  const node = document.createElementNS(NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+};
+const WIDTH = 900,
+  HEIGHT = 150;
+
+// Your speed and a published drive's along the same route (lab/versus-glance.js speedDifference), with the stretch
+// where they were furthest apart marked and a readout under the pointer.
+export function speedChart(difference, label) {
+  const { you, rival, step_m, top, widest } = difference;
+  const x = (metres) => (metres / ((you.length - 1) * step_m)) * WIDTH;
+  const y = (kmh) => HEIGHT - 4 - (kmh / top) * (HEIGHT - 12);
+  const path = (speeds) =>
+    speeds
+      .map((v, i) =>
+        v === null ? "" : `${i && speeds[i - 1] !== null ? "L" : "M"}${x(i * step_m).toFixed(1)} ${y(v).toFixed(1)}`,
+      )
+      .join("");
+  const cursor = svg("line", { class: "speed-cursor", y1: 0, y2: HEIGHT, visibility: "hidden" });
+  const picture = svg(
+    "svg",
+    { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" },
+    svg("rect", {
+      class: "speed-widest",
+      x: x(widest.from_m),
+      y: 0,
+      width: x(widest.to_m) - x(widest.from_m),
+      height: HEIGHT,
+    }),
+    svg("line", { class: "speed-ground", x1: 0, x2: WIDTH, y1: y(0), y2: y(0) }),
+    svg("path", { class: "speed-rival", d: path(rival) }),
+    svg("path", { class: "speed-you", d: path(you) }),
+    cursor,
+  );
+  const words = speedDifferenceText(difference, label);
+  const readout = h("p", { class: "speed-words" }, words);
+  const said = (v) => (v === null ? "not recorded" : `${Math.round(v)} km/h`);
+  picture.addEventListener("pointermove", (event) => {
+    const box = picture.getBoundingClientRect();
+    const i = Math.max(
+      0,
+      Math.min(you.length - 1, Math.round(((event.clientX - box.left) / box.width) * (you.length - 1))),
+    );
+    for (const key of ["x1", "x2"]) cursor.setAttribute(key, x(i * step_m));
+    cursor.setAttribute("visibility", "visible");
+    readout.textContent = `${i * step_m} m in: you ${said(you[i])}, ${label} ${said(rival[i])}.`;
+  });
+  picture.addEventListener("pointerleave", () => {
+    cursor.setAttribute("visibility", "hidden");
+    readout.textContent = words;
+  });
+  return h(
+    "figure",
+    { class: "speed-chart" },
+    h(
+      "figcaption",
+      {},
+      h("strong", {}, "Speed along the route"),
+      h("span", { class: "speed-top" }, `up to ${Math.round(top)} km/h`),
+      h("span", { "data-driver": "you" }, "You"),
+      h("span", { "data-driver": "rival" }, `${label}, open track`),
+    ),
+    picture,
+    readout,
+  );
+}
 
 const partsLine = (row) =>
   `${row.label}: ${Object.entries(SCORE_PARTS)

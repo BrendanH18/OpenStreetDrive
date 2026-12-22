@@ -26,6 +26,11 @@ OPEN_FOLDS = """addEventListener('DOMContentLoaded', () => {
 });"""
 
 
+def open_history_tools(dialog):
+    """The drive history's filters, exports and clearing wait behind one button."""
+    dialog.get_by_role("button", name="Filters and files").click()
+
+
 def check_page_header(page):
     original = page.viewport_size
     header = page.locator("main > header")
@@ -217,6 +222,7 @@ def check_app(page, url):
     expect(entries).to_have_count(2)
     dialog.get_by_role("combobox", name="Sort drive history").select_option("score")
     expect(entries.first).to_contain_text("Annex road test")
+    open_history_tools(dialog)
     dialog.get_by_role("combobox", name="Filter by drive type").select_option("road-test")
     expect(entries).to_have_count(1)
     with page.expect_download() as history_csv:
@@ -852,6 +858,7 @@ def check_k2_app(page, url):
     expect(dialog.locator(".history-sparkline polyline")).to_have_count(1)
     expect(dialog.locator(".history-trend")).to_contain_text("Event-free: 1")
     assert "drive=manual" in dialog.locator(".history-retry").first.get_attribute("href")
+    open_history_tools(dialog)
     dialog.get_by_role("combobox", name="Filter by challenge verdict").select_option("fail")
     expect(entries).to_have_count(1)
     dialog.get_by_role("combobox", name="Filter by challenge verdict").select_option("")
@@ -1083,12 +1090,14 @@ def check_k3_app(page, url):
     )
     expect(dialog.locator(".history-entry")).to_have_count(2)
     expect(dialog.locator(".history-filters")).to_be_visible()
+    open_history_tools(dialog)
     expect(dialog.get_by_role("button", name="Export CSV")).to_be_enabled()
     expect(dialog.locator(".history-driven")).to_have_text("Driven: 0.8 km in 3 min")
     city = dialog.get_by_role("combobox", name="Filter by city")
     assert "Toronto" in city.locator("option").all_text_contents()
     # A report compares with any other saved drive of the same one, and keeps a note for its card.
     dialog.locator(".history-entry").first.click()
+    dialog.locator(".report-keep > summary").click()
     picker = dialog.get_by_role("combobox", name="Saved drive to compare with")
     picker.select_option(index=1)
     table = dialog.locator(".attempt-compare-table")
@@ -1101,7 +1110,7 @@ def check_k3_app(page, url):
     )
     # An AI's drive has no same-drive comparison: the report says why and links the published results.
     dialog.get_by_role("button", name="Next drive in the list").click()
-    expect(dialog.locator(".comparison-unavailable")).to_contain_text("your own unchanged manual attempt")
+    expect(dialog.locator(".comparison-unavailable")).to_contain_text("when you drive a challenge yourself, unchanged")
     assert "/results" in dialog.locator(".comparison-unavailable a").get_attribute("href")
     page.evaluate(
         """() => { const key = 'jev-fsd-drives-v1', saved = JSON.parse(localStorage.getItem(key));

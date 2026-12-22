@@ -123,9 +123,13 @@ CLEAN = progress("""
   for (let i = 0; i < 60 && !app.drive.finished; i++) app.advance(5, 20);
   await new Promise(done => setTimeout(done, 400));
   const mine = { ...JSON.parse(localStorage.getItem('jev-fsd-drives-v1'))[0], driver: 'manual' };
+  report.remember?.();
   mine.practice = { outcome: mine.config.challenge.startsWith('road-test') ? 'passed' : 'completed', saved: true };
   report.show(mine, true);
 """)
+# (the library fades in)
+PRACTICE = """async () => { window.__jev.lab.challenges(); document.querySelector('#library-tab-practice')?.click();
+  await new Promise(done => setTimeout(done, 700)); }"""
 
 
 def click(selector):
@@ -184,7 +188,7 @@ SCREENS = {
         DESKTOP,
         "/?seed=1&quality=low",
         False,
-        "() => { window.__jev.lab.challenges(); document.querySelector('#library-tab-practice')?.click(); }",
+        PRACTICE,
         False,
     ),
     "progress-history": (DESKTOP, f"{STREET}&quality=low", False, progress("report.showHistory();"), False),
@@ -209,7 +213,7 @@ SCREENS = {
         PHONE,
         "/?seed=1&quality=low&touch=1",
         False,
-        "() => { window.__jev.lab.challenges(); document.querySelector('#library-tab-practice')?.click(); }",
+        PRACTICE,
         True,
     ),
     "phone-home": (PHONE, "/?seed=1&quality=low&touch=1", False, "", True),

@@ -321,7 +321,7 @@ DEBRIEF_REPLAY = """async () => {
   const { readHistory, saveDrive } = await import('/js/sim/drive-score.js');
   const report = readHistory()[0], incident = report.incidents[0], frames = app.recorder.frames;
   const eventTime = frames[0].t - frames[0].state.drive.elapsed + incident.at_s;
-  app.driveReport.dialog.querySelector('details').open = true;
+  app.driveReport.dialog.querySelector('.report-happened').open = true;
   const button = app.driveReport.dialog.querySelector('.incident-replay');
   button.focus(); const focused = document.activeElement === button;
   button.click();
@@ -1020,6 +1020,12 @@ def check_snapshot_form(page):
     print("Inspector copy and pin use the displayed decision", flush=True)
 
 
+def open_comparison(page):
+    """Unfold the drive report's "You against the AI drivers" and return its table's section."""
+    page.locator(".report-versus > summary").click()
+    return page.locator(".drive-comparison")
+
+
 def check_incident_comparison(page):
     replay_requests = []
     page.on("request", lambda req: replay_requests.append(req.url) if "/replays/" in req.url else None)
@@ -1033,7 +1039,7 @@ def check_incident_comparison(page):
     }""")
     dialog = page.get_by_role("dialog", name="Drive report")
     print("Recorded events:", dialog.locator(".incident-replay").all_text_contents(), flush=True)
-    # (the debrief shows the event under its failure too; the list of recorded events is the one folded away)
+    # (the recorded events are folded away under "What happened")
     stop = dialog.locator("details .incident-replay").filter(has_text="Missed stop").first
     stop.wait_for(state="attached")
     stop.locator("xpath=ancestor::details").evaluate("d => d.open = true")
@@ -1292,7 +1298,7 @@ def check_public_demo(browser):
                 }
             )
 
-            comparison = page.locator(".drive-comparison")
+            comparison = open_comparison(page)
             comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
             comparison.get_by_text("Published rows use the guarded track.", exact=False).wait_for(timeout=TIMEOUT_MS)
             drivers = comparison.locator("tbody th").all_text_contents()
@@ -2123,6 +2129,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= report("practice integration", page.evaluate(PRACTICE_FINISH, kind))
             comparison = page.locator(".drive-comparison")
             if kind in ("arrived", "early", "parked"):
+                open_comparison(page)
                 comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
                 assert comparison.locator("tbody th").all_text_contents() == ["You", "Rules", "Jev", "Claude Haiku 5.5"]
                 assert comparison.locator("tbody td").nth(0).inner_text() == ("Fail" if kind == "early" else "Pass")
@@ -2157,12 +2164,12 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
               return app.world.t > before && app.drive.metrics === null && app.simulationError === null;
             }""")
             page.evaluate("window.__jev.finishDrive('finished')")
-            assert page.locator(".drive-comparison tbody tr").first.locator("td").nth(2).inner_text() == "Unmeasured"
+            assert open_comparison(page).locator("tbody tr").first.locator("td").nth(2).inner_text() == "Unmeasured"
             page.close()
 
             page = open_page("/?challenge=road-test-kitsilano&drive=manual&quality=low", render=False)
             page.evaluate("window.__jev.finishDrive('finished')")
-            comparison = page.locator(".drive-comparison")
+            comparison = open_comparison(page)
             comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
             assert comparison.get_by_role("columnheader", name="Benchmark verdict").is_visible()
             assert "The examiner’s sheet determines road-test completion." in comparison.inner_text()

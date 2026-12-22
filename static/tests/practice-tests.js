@@ -224,7 +224,7 @@ export async function runPracticeTests() {
     };
     driveReport.show(report);
     const links = () => [...driveReport.dialog.querySelectorAll("a")];
-    const retry = links().find((anchor) => anchor.textContent === "Retry manually");
+    const retry = links().find((anchor) => anchor.textContent.startsWith("Drive it yourself"));
     check(
       "Report retry restores authored conditions and manual driving after an AI drive",
       authoredLink(retry, completed, "manual"),
@@ -283,7 +283,7 @@ export async function runPracticeTests() {
     driveReport.show({ ...clean, score: 100, red_lights: 1, pothole_hits: 1, status: "finished" });
     check(
       "High scores cannot hide incomplete arrivals or specific safety failures",
-      verdict() === "Not completed cleanly" &&
+      verdict() === "Not clean yet" &&
         [...driveReport.dialog.querySelectorAll(".challenge-failures li")].map((li) => li.textContent).join("|") ===
           "Destination not reached.|red light|hit a pothole too fast",
     );
@@ -295,13 +295,13 @@ export async function runPracticeTests() {
     });
     check(
       "Parking debrief explains why reaching the destination was insufficient",
-      verdict() === "Not completed cleanly" &&
+      verdict() === "Not clean yet" &&
         driveReport.dialog.querySelector(".challenge-failures")?.textContent.includes("Not parked within 30 cm"),
     );
     driveReport.show({ ...clean, resets: 1 });
     check(
       "Debrief explains why a reset prevents manual completion",
-      verdict() === "Not completed cleanly" &&
+      verdict() === "Not clean yet" &&
         driveReport.dialog.querySelector(".challenge-failures")?.textContent.includes("Retry without resetting"),
     );
     driveReport.show({ ...clean, off_road_s: undefined });

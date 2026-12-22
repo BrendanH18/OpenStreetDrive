@@ -1,5 +1,5 @@
-// The challenge debrief in the drive report (ui/drive-report.js): the verdict from the challenge's own
-// audit, what prevented a clean completion, and what lab/debrief.js adds to it: each failure explained
+// The challenge debrief folded into the drive report (ui/drive-report.js), under the verdict from the
+// challenge's own audit: what prevented a clean completion, and what lab/debrief.js adds to it: each failure explained
 // with its first recorded moment and what to try, how far the drive got, what a clean arrival still
 // leaves to tidy up, where the attempt stands in the saved record and why a drive does not count.
 import { copyText, h } from "../common.js";
@@ -13,9 +13,8 @@ const MESSAGES = {
   "simulation error": "The simulator stopped before this drive could be completed.",
 };
 
-// `record` is the saved practice record of the challenge (current version) or null; `incidentRow`
-// draws a recorded event with its rewind link (the report's own row), or is left out.
-export function debriefSection(challenge, report, { record = null, incidentRow = null } = {}) {
+// `record` is the saved practice record of the challenge (current version) or null.
+export function debriefSection(challenge, report, { record = null } = {}) {
   const reasons = challengeFailures(challenge, report);
   const messages = reasons?.map((reason) => MESSAGES[reason] || reason);
   if (report.resets > 0)
@@ -30,12 +29,6 @@ export function debriefSection(challenge, report, { record = null, incidentRow =
       "aria-label": "Challenge debrief",
       "data-result": reasons === null ? "unavailable" : clean ? "clean" : "failed",
     },
-    h("span", { class: "label" }, "Challenge debrief"),
-    h(
-      "strong",
-      { class: `challenge-verdict${clean ? " clean" : ""}` },
-      reasons === null ? "Completion unavailable" : clean ? "Clean arrival" : "Not completed cleanly",
-    ),
     reasons === null
       ? h("p", {}, "This saved report does not contain enough information to confirm a clean arrival.")
       : clean
@@ -49,7 +42,7 @@ export function debriefSection(challenge, report, { record = null, incidentRow =
         : h(
             "div",
             {},
-            h("p", {}, "What prevented a clean completion:"),
+            h("p", {}, "What kept it from being clean:"),
             h(
               "ul",
               { class: "report-tips challenge-failures" },
@@ -71,9 +64,6 @@ export function debriefSection(challenge, report, { record = null, incidentRow =
                 h("span", { class: "debrief-explanation" }, f.explanation),
                 f.moment ? h("small", { class: "debrief-moment" }, ` ${f.moment}.`) : null,
                 f.advice ? h("span", { class: "debrief-advice" }, ` Next time: ${f.advice}`) : null,
-                f.incident && incidentRow
-                  ? h("ol", { class: "report-events debrief-events" }, incidentRow(f.incident))
-                  : null,
               ),
             ),
           ),

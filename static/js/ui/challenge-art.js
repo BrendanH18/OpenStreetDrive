@@ -3,7 +3,9 @@
 // driven car and its way through are blue, always travelling left to right in the right-hand lane; amber
 // marks what to watch, red what to leave alone. No image files and no page, so Node can check every one
 // (scripts/test_challenge_art.mjs).
+import { isNight } from "../lab/challenge-config.js";
 
+export { isNight };
 export const ART_WIDTH = 320,
   ART_HEIGHT = 180;
 
@@ -1501,8 +1503,6 @@ const beams = (lights) =>
     .map(([x, y, turn]) => at(x, y, turn, shape("M18 -6L112 -27Q122 0 112 27L18 6Z", "url(#beam)")))
     .join("")}`;
 
-export const isNight = (time) =>
-  time === "night" || (/^\d/.test(time ?? "") && (parseInt(time, 10) < 6 || parseInt(time, 10) >= 21));
 const isLow = (time) => time === "dawn" || time === "golden" || /^18:/.test(time ?? "");
 
 export const hasScene = (drive) => Object.hasOwn(scenes, drive.hazard) || Object.hasOwn(ROUTES, drive.id);
@@ -1542,3 +1542,25 @@ export function challengeArtUrl(drive) {
     urls.set(drive.id, `data:image/svg+xml,${encodeURIComponent(challengeArt(drive).replace(/\s+\/>/g, "/>"))}`);
   return urls.get(drive.id);
 }
+
+// The same car, people and streets for the drive report's picture of a moment (ui/moment-picture.js).
+export {
+  DAY,
+  NIGHT,
+  SNOW,
+  STOP,
+  WATCH,
+  WHITE,
+  YOU,
+  at,
+  bike,
+  box,
+  bus,
+  car,
+  circle,
+  person,
+  rect,
+  shape,
+  stroke,
+  words,
+};
