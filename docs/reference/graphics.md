@@ -192,7 +192,7 @@ Drops and flakes fall in three volumes round the camera ([`weather-particles.js`
 so there are large, quick ones close by and faint ones as far as the houses, and each streaks the way it moves past the
 eye. Rain leaves spreading rings and small splashes on the ground nearby and mist behind wheels. In snow, some flakes blow
 low over the road in bands and powder swirls behind moving vehicles, drawn with the falling flakes. Falling rain, its marks on the
-ground and the mist are a draw each, and snow is one.
+ground and the mist are a draw each, and snow is one. From the driver's seat nothing falls nearer than the windshield.
 
 `scripts/render_looks.py` screenshots the driving view at a list of times and weathers (for
 example `--looks night:rain,golden:dry`) against any running server, for before-and-after

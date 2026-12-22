@@ -14,10 +14,15 @@ const weatherVolume = `
   uniform vec3 weatherCamera;
   uniform vec3 weatherMotion;
   uniform float weatherTime;
+  uniform float weatherShelter;
   // The wind gusts slowly: drops slant further and flakes drift faster for a few seconds at a time.
   // weatherWind is the wind speed (m/s, toward +x) and weatherDrift its integral over time.
   float weatherWind(float base, float gust) { return base + gust * 0.6 * sin(weatherTime * 0.23); }
   float weatherDrift(float base, float gust) { return base * weatherTime - gust * 0.6 * cos(weatherTime * 0.23) / 0.23; }
+  // What falls close to the eye fades out, and from the driver's seat what would fall inside the cabin.
+  float weatherNear(float ahead, float from, float to) {
+    return smoothstep(weatherShelter + from, weatherShelter + to, ahead);
+  }
   // How wide and how tall this instance's volume is (m).
   vec2 weatherReach() {
     int layer = gl_InstanceID % 3;
@@ -44,6 +49,7 @@ const weatherUniforms = () => ({
   weatherCamera: { value: new THREE.Vector3() },
   weatherMotion: { value: new THREE.Vector3() },
   weatherTime: { value: 0 },
+  weatherShelter: { value: 0 },
 });
 
 // Camera-facing quads with a single draw and the same fog and depth testing as the world.
@@ -150,7 +156,7 @@ export function makeRain(count = 5000) {
         float away = length(mvPosition.xyz);
         mvPosition.xy += weatherStreak(tail, mvPosition, vec2(position.x, uv.y), 0.012 + 0.0021 * away);
         vParticleUV = uv;
-        vOpacity = mix(0.5, 0.26, smoothstep(4.0, 26.0, away)) * smoothstep(0.4, 1.7, -mvPosition.z);
+        vOpacity = mix(0.5, 0.26, smoothstep(4.0, 26.0, away)) * weatherNear(-mvPosition.z, 0.4, 1.7);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }
@@ -296,7 +302,7 @@ export function makeSnow(count = 6000, wake = 0) {
           float away = length(mvPosition.xyz);
           mvPosition.xy += weatherStreak(tail, mvPosition, vec2(position.x, uv.y), mix(0.022, 0.05, flakeSeed.w * flakeSeed.w) + 0.0016 * away);
           vParticleUV = uv;
-          vOpacity = shown * mix(1.0, 0.7, smoothstep(6.0, 34.0, away)) * smoothstep(0.35, 1.3, -mvPosition.z);
+          vOpacity = shown * mix(1.0, 0.7, smoothstep(6.0, 34.0, away)) * weatherNear(-mvPosition.z, 0.35, 1.3);
         }
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -321,7 +327,10 @@ export function makeSnow(count = 6000, wake = 0) {
 }
 
 const lastCamera = new THREE.Vector3();
-export function updatePrecipitation({ mesh, uniforms }, dt, camera) {
+const CABIN_M = 0.9; // the windshield, ahead of the driver's eye
+// `seated`: the camera is in the driver's seat (driver-seat.js), where nothing falls.
+export function updatePrecipitation({ mesh, uniforms }, dt, camera, seated = false) {
+  uniforms.weatherShelter.value = seated ? CABIN_M : 0;
   lastCamera.copy(uniforms.weatherCamera.value);
   camera.getWorldPosition(mesh.position);
   uniforms.weatherCamera.value.copy(mesh.position);
