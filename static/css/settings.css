@@ -15,10 +15,10 @@
   overflow: hidden; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog);
 }
 .settings-nav { grid-area: nav; display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 18px 10px 12px; background: var(--fill-faint); }
-.settings-main { grid-area: main; min-width: 0; min-height: 0; container: settings / inline-size; }
+.settings-main { grid-area: main; min-width: 0; min-height: 0; isolation: isolate; container: settings / inline-size; }
 .settings-title { margin: 0; padding: 0 10px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .settings-subtitle { display: block; margin-top: 3px; font-size: 11.5px; font-weight: 450; line-height: 1.35; letter-spacing: 0; text-wrap: balance; color: var(--muted); }
-.settings-close { position: absolute; z-index: 4; top: 13px; right: 13px; width: var(--control); height: var(--control); }
+.settings-close { position: absolute; z-index: 1; top: 13px; right: 13px; width: var(--control); height: var(--control); }
 .settings-back { display: none; }
 
 /* The list of pages, in groups. */
@@ -36,7 +36,7 @@
 /* Search: over the list, with its results in front of it. */
 .settings-search { position: relative; }
 .settings-search .feature-filter { min-height: var(--control); margin: 0; padding: 6px 11px; }
-.settings-search-results { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; width: min(330px, calc(100vw - 40px)); margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 1px; max-height: min(420px, 60dvh); overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-dialog); }
+.settings-search-results { position: absolute; z-index: 1; top: calc(100% + 6px); left: 0; width: min(330px, calc(100vw - 40px)); margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 1px; max-height: min(420px, 60dvh); overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-dialog); }
 .settings-search-results .chip-button { display: block; width: 100%; padding: 8px 10px; text-align: left; font-size: var(--type-body); color: var(--text); background: none; }
 .settings-search-results .chip-button:is(:hover, :focus-visible) { background: var(--fill-strong); }
 .settings-search-results small { color: var(--muted); }
@@ -45,7 +45,7 @@
 
 /* A page: its title stays while the settings scroll under it. */
 .settings-panel { height: 100%; padding: 0 var(--edge) 26px; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 60px; }
-.settings-page-title { position: sticky; z-index: 3; top: 0; margin: 0 calc(-1 * var(--edge)) 4px; padding: 18px 60px 10px var(--edge); font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; background: var(--panel-solid); outline: none; }
+.settings-page-title { position: sticky; z-index: 1; top: 0; margin: 0 calc(-1 * var(--edge)) 4px; padding: 18px 60px 10px var(--edge); font-size: 20px; font-weight: 650; letter-spacing: -.015em; line-height: 1.2; background: var(--panel-solid); outline: none; }
 .settings-section-heading { display: flex; align-items: center; gap: 10px; margin: 26px 0 4px; font-size: var(--type-body); font-weight: 650; color: var(--text); }
 .settings-page-title + .settings-section-heading { margin-top: 10px; }
 .settings-tag { padding: 2px 8px; font-size: 11px; font-weight: 550; color: var(--warn); background: var(--warn-soft); border-radius: var(--radius-pill); }
@@ -241,8 +241,8 @@
 /* Connect a model (ui/model-setup.js): the models there are, then one to add, step by step. The title stays
    at the top and the button that saves at the bottom. */
 .llm-setup { width: min(620px, calc(100vw - 32px)); padding: 0 26px; scroll-padding-block: 70px 80px; }
-.llm-setup .dialog-header { position: sticky; z-index: 2; top: 0; margin: 0 -26px; padding: 18px 18px 12px 26px; background: var(--panel-solid); }
-.llm-setup .dialog-footer { position: sticky; z-index: 2; bottom: 0; flex-wrap: nowrap; justify-content: space-between; gap: 14px; margin: 22px -26px 0; padding: 14px 26px 16px; background: var(--panel-solid); border-top: 1px solid var(--border); }
+.llm-setup .dialog-header { position: sticky; z-index: 1; top: 0; margin: 0 -26px; padding: 18px 18px 12px 26px; background: var(--panel-solid); }
+.llm-setup .dialog-footer { position: sticky; z-index: 1; bottom: 0; flex-wrap: nowrap; justify-content: space-between; gap: 14px; margin: 22px -26px 0; padding: 14px 26px 16px; background: var(--panel-solid); border-top: 1px solid var(--border); }
 .llm-setup .dialog-footer > .llm-status { flex: 1; margin: 0; font-size: 12.5px; }
 .llm-setup .llm-keys-status { margin-top: 0; padding-block: 6px 14px; border: 0; }
 .llm-setup .model-tabs { display: flex; margin: 0 0 14px; }

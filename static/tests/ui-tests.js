@@ -257,7 +257,8 @@ export async function runUiTests() {
   busSwitch.dispatchEvent(new Event("change", { bubbles: true }));
   check(
     "Changing feature switches enables apply and marks a pending restart",
-    !hud.el.featureSwitchesApply.disabled && hud.featureCount.textContent.includes("1 changed, waiting for a new world"),
+    !hud.el.featureSwitchesApply.disabled &&
+      hud.featureCount.textContent.includes("1 changed, waiting for a new world"),
   );
   check("Enable all is disabled when every switch is enabled", hud.el.featureSwitchesAll.disabled);
   busSwitch.checked = false;

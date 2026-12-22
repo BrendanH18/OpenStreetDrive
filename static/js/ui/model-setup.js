@@ -1119,7 +1119,11 @@ export class ModelSetup {
         "One key per provider, saved in .env on this computer. It serves every model from that provider and never reaches the browser again.",
       ),
       h("section", { class: "llm-saved key-list", "aria-label": "API keys" }, ...this.keys.map(row)),
-      h("div", { class: "dialog-footer llm-keys-status" }, (this.status = h("p", { class: "muted llm-status", role: "status" }))),
+      h(
+        "div",
+        { class: "dialog-footer llm-keys-status" },
+        (this.status = h("p", { class: "muted llm-status", role: "status" })),
+      ),
     ];
   }
 

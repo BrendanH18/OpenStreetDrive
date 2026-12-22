@@ -426,7 +426,8 @@ async function runChecks(check) {
       /^Start a new world to apply \d+ city life switches\.$/.test($("world-settings-note").textContent),
     $("world-settings-note").textContent,
   );
-  quiet[0].click();
+  quiet[0].checked = false;
+  quiet[0].dispatchEvent(new Event("change", { bubbles: true })); // (a click on a detached page sends none)
   check("a switch of one's own leaves the preset", preset("quiet").getAttribute("aria-pressed") === "false");
   $("feature-switches-reset").click();
 

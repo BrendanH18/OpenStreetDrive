@@ -233,7 +233,12 @@ GARAGE_TURNTABLE = """async () => {
   const held = app.world.paused;
   app.world.paused = true;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const count = () => ({ geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs.length });
+  // (shapes the graphics card holds that aren't the street's: the garage may be the first to draw one of those)
+  const count = () => {
+    const street = new Set();
+    for (const root of [view.scene, view.later]) root?.traverse(o => { if (o.geometry?._listeners?.dispose?.length) street.add(o.geometry); });
+    return { geometries: info.memory.geometries, own: info.memory.geometries - street.size, textures: info.memory.textures, programs: info.programs.length };
+  };
   const canvas = $('#garage-view');
   const middle = () => {
     // (how much of the picture is drawn on, and its average colour)
@@ -242,6 +247,8 @@ GARAGE_TURNTABLE = """async () => {
     for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 40) { drawn++; sum += data[i] + data[i + 1] + data[i + 2]; }
     return { drawn: drawn / (width * height), light: sum / Math.max(1, drawn) };
   };
+  // (the page's own frames would draw the whole street each time: this steps the turntable itself)
+  const render = view.render.bind(view);
   let contexts = 0;
   const { getContext } = HTMLCanvasElement.prototype;
   HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
@@ -256,12 +263,13 @@ GARAGE_TURNTABLE = """async () => {
     return Math.round(performance.now() - from);
   };
   try {
-    view.render(0);
+    render(0);
+    view.render = () => {};
     const closed = view.beforeFrame === null;
     // (the first visit prepares the shared environment maps, which the street keeps)
     const first = await open();
     $('#settings-tab-world').click();
-    view.render(0);
+    render(0);
     const before = count();
     const ms = await open();
     const during = count(), shown = !canvas.hidden && $('#garage-picture').hidden && !$('#garage-lamps').hidden;
@@ -276,7 +284,6 @@ GARAGE_TURNTABLE = """async () => {
     const target = view.renderer.getRenderTarget() === null;
     $('#settings-close').click();
     const after = count();
-    view.render(0);
     const quiet = view.beforeFrame === null && canvas.width === 0 && !document.querySelector('.vehicle-photo')
       && document.querySelectorAll('#vehicle-options svg').length === 6 && $('[data-lamp="head"]').getAttribute('aria-pressed') === 'false';
     const detail = JSON.stringify({ first, ms, before, during, after, contexts, picture, dimmed });
@@ -286,10 +293,11 @@ GARAGE_TURNTABLE = """async () => {
       { name: 'Keys turn the car and say which way it faces', ok: turned, detail: canvas.getAttribute('aria-valuetext') },
       { name: 'Headlights change the picture', ok: Math.abs(dimmed.light - picture.light) > 2, detail },
       { name: 'A closed garage costs no frame and gives back every shape and picture', ok: closed && quiet
-        && during.geometries > before.geometries && after.geometries === before.geometries && after.textures === before.textures
+        && during.own > before.own && after.own === before.own && after.textures === before.textures
         && after.programs <= before.programs, detail },
     ];
   } finally {
+    delete view.render;
     HTMLCanvasElement.prototype.getContext = getContext;
     if ($('#settings').checkVisibility()) $('#settings-close').click();
     $('#settings-tab-world').click();
@@ -1984,9 +1992,9 @@ def check_startup_preferences(page, url):
 def check_select_arrow(page, report_check=report):
     """A dropdown keeps its arrow while the pointer is over it."""
     page.evaluate("""() => { document.querySelector('#settings-toggle').click();
-      document.querySelector('#settings-tab-world').click(); }""")
+      document.querySelector('#settings-tab-display').click(); }""")
     arrow = "el => getComputedStyle(el).backgroundImage"
-    select = page.locator("#traffic-density")
+    select = page.locator("#hud-theme")
     resting = select.evaluate(arrow)
     select.hover(timeout=TIMEOUT_MS)
     over = select.evaluate(arrow)
@@ -1996,7 +2004,7 @@ def check_select_arrow(page, report_check=report):
         [
             {
                 "name": "A dropdown keeps its arrow under the pointer",
-                "ok": "url(" in resting and over == resting,
+                "ok": resting != "none" and over == resting,
                 "detail": f"{resting[:60]} | {over[:60]}",
             }
         ],

@@ -114,7 +114,11 @@ test("each preset is its own set of switches, and is known again from them", () 
   const sets = new Set();
   for (const preset of CITY_PRESETS) {
     // (a flag that is not a switch would leave the preset never matching what it set)
-    assert.deepEqual((preset.flags ?? []).filter((flag) => !flags.includes(flag)), [], preset.id);
+    assert.deepEqual(
+      (preset.flags ?? []).filter((flag) => !flags.includes(flag)),
+      [],
+      preset.id,
+    );
     const on = presetFlags(preset, flags);
     sets.add([...on].sort().join());
     assert.equal(presetOf(on, flags)?.id, preset.id);

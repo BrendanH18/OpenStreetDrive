@@ -11,6 +11,7 @@ const DRAG_DEG = 0.45; // a drag's degrees a pixel
 const COAST = 3.2; // how quickly a flick runs out (1/s)
 const SHOW_AFTER_S = 1.6; // the turntable turns by itself from here, until someone takes hold of it
 const SHOW_DEG_S = 9;
+const SHARP = 2; // a picture's pixels for each of the page's, so thin seams stay smooth on an ordinary screen too
 const PORTRAIT_GAP_S = 0.05; // (the tiles' pictures are drawn one at a time, so the page stays smooth)
 const RAD = Math.PI / 180;
 
@@ -200,8 +201,8 @@ export class GaragePage {
     const [rear, front] = row.querySelectorAll("i");
     rear.dataset.driven = String(drive.front < 1);
     front.dataset.driven = String(drive.front > 0);
-    if (el.picture.dataset.vehicle !== shown.id) {
-      el.picture.dataset.vehicle = shown.id;
+    if (el.picture.dataset.drawn !== shown.id) {
+      el.picture.dataset.drawn = shown.id;
       el.picture.replaceChildren(profilePicture(shown));
     }
     if (paint !== this.painted) {
@@ -311,9 +312,7 @@ export class GaragePage {
   measure() {
     if (!this.open) return;
     const { stage } = this.el;
-    // (larger text enlarges the whole sheet, and the picture is drawn for what it covers)
-    const zoom = stage.getBoundingClientRect().width / stage.clientWidth || 1;
-    this.box = { width: stage.clientWidth, height: stage.clientHeight, zoom };
+    this.box = { width: stage.clientWidth, height: stage.clientHeight };
     this.dirty = true;
   }
 
@@ -339,9 +338,8 @@ export class GaragePage {
     const { paint } = this.current();
     const still = this.still();
     this.move(dt, still);
-    const scale = Math.min(2, (globalThis.devicePixelRatio || 1) * this.box.zoom);
-    const width = Math.round(this.box.width * scale),
-      height = Math.round(this.box.height * scale);
+    const width = SHARP * this.box.width,
+      height = SHARP * this.box.height;
     // (the street changed how it draws, or its paint: everything here is drawn again)
     const looks = `${this.view.quality}:${width}x${height}`;
     if (looks !== this.drawnFor) {
@@ -363,17 +361,17 @@ export class GaragePage {
     this.wait = (this.wait ?? 0) - dt;
     if (this.portraits?.length && this.wait <= 0) {
       this.wait = PORTRAIT_GAP_S;
-      this.portrait(this.portraits.shift(), paint, scale);
+      this.portrait(this.portraits.shift(), paint);
     }
   }
 
-  portrait(tile, paint, scale) {
+  portrait(tile, paint) {
     const { clientWidth, clientHeight } = tile.picture;
     if (!clientWidth || !clientHeight) return;
     const photo = tile.photo ?? h("canvas", { class: "vehicle-photo" });
     this.stage.portrait(photo, tile.model.id, paint, {
-      width: Math.round(clientWidth * scale),
-      height: Math.round(clientHeight * scale),
+      width: SHARP * clientWidth,
+      height: SHARP * clientHeight,
       turn: FIRST_TURN * RAD,
     });
     if (!tile.photo) tile.picture.replaceChildren(photo);

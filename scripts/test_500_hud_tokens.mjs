@@ -24,7 +24,9 @@ const test = (name, fn) => {
 
 // Custom properties a stylesheet declares, and those the scripts set on elements.
 const declared = new Set(
-  [...`${app}\n${lab}\n${a11y}\n${hud}\n${settings}\n${html}`.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((match) => match[1]),
+  [...`${app}\n${lab}\n${a11y}\n${hud}\n${settings}\n${html}`.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map(
+    (match) => match[1],
+  ),
 );
 for (const name of ["--progress", "--vehicle-paint", "--steer", "--city-accent"]) declared.add(name);
 const rootBlock = app.slice(app.indexOf(":root {"), app.indexOf("}", app.indexOf(":root {")));
