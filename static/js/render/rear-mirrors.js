@@ -1,7 +1,8 @@
 // What the driver's mirrors show: the road behind, drawn from the car's own tail and door by a camera of
-// their own. A mirror is a few hundred pixels across, so its picture is small, covers a narrow view, leaves
-// out what lies past MIRROR.reach metres and is drawn every other frame, the two mirrors taking turns: one small pass a
-// frame at most, and none at all from any other view. The passes reuse the frame's shadow maps.
+// their own. A mirror is a few hundred pixels across, so its picture is small, covers a narrow view and leaves
+// out what lies past MIRROR.reach metres or would be a few pixels across. The two mirrors take turns: one small
+// pass every other frame (every third on Low), and none at all from any other view. The passes reuse the frame's
+// shadow maps.
 //
 // Where the scene is drawn into a target of its own (High and Ultra: post.js) so is the mirror. On Low it
 // goes to the canvas first and is copied off it, before the frame clears it: that way every material is
@@ -12,8 +13,9 @@ import { MIRROR_SKIP_LAYER, reflection } from "./reflection.js";
 import { cullForPass, restoreCulled } from "./pass-culling.js";
 
 export const MIRROR = Object.freeze({
-  reach: 260, // metres
-  every: 2, // frames between one mirror's pictures, on High and Ultra
+  reach: 140, // metres
+  smallest: 3, // pixels across: anything that would look smaller is left out
+  every: 4, // frames between one mirror's pictures, on High and Ultra
   everyLow: 6,
   centre: Object.freeze({ width: 512, height: 134, across: 38 }), // pixels, degrees
   left: Object.freeze({ width: 264, height: 160, across: 34 }),
@@ -145,7 +147,7 @@ export class RearMirrors {
         position: camera.position,
         forward: camera.getWorldDirection(this.forward),
         distance: MIRROR.reach,
-        minAngle: THREE.MathUtils.degToRad(camera.fov) / height / 2,
+        minAngle: (THREE.MathUtils.degToRad(camera.fov) / height / 2) * MIRROR.smallest,
         layers: camera.layers,
         masks: this.masks,
       },

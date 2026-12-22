@@ -41,6 +41,7 @@ export const CHASE = Object.freeze({
   reverseIn: 1.6, //   looking down past the car at the road it is backing into
   reverseRate: 5, // 1/s
   returnRate: 3.6, // 1/s, ease back after passing a foreground obstruction
+  uprightDrop: 0.8, // metres lower the aim is in an upright window, whose lower half the controls cover
   aimRise: 0.6, // the aim rises by this share of the vehicle's height over a car's
   minScale: 0.6, // the closest and furthest the camera may be asked to sit, as a share of its
   maxScale: 1.8, //   usual distance and height (chaseScale)
@@ -238,8 +239,10 @@ export class ChaseCamera {
   }
 
   // `height`: the vehicle's height; `motion`: false when camera motion is reduced; `scale`: how far
-  // back and how high the camera sits, as a share of its usual place (1 leaves every number as it was).
-  pose(ego, dt = 0, height = 1.45, motion = true, scale = 1) {
+  // back and how high the camera sits, as a share of its usual place (1 leaves every number as it was);
+  // `aspect`: the window's width over its height. In an upright one the aim drops, which lifts the car and
+  // the road ahead clear of the panels and touch controls (all the way by 3:4, as the lens opens).
+  pose(ego, dt = 0, height = 1.45, motion = true, scale = 1, aspect = 1) {
     const psi = finite(ego.psi);
     const x = finite(ego.x),
       y = finite(ego.y);
@@ -276,7 +279,8 @@ export class ChaseCamera {
       up = CHASE.aim + tall + (up - CHASE.aim - tall) * k;
     }
     // (a taller vehicle's camera aims higher, at its own roof line rather than a car's)
-    const aimZ = CHASE.aim + tall * CHASE.aimRise - reverse * 0.7;
+    const upright = clamp((1 - finite(aspect, 1)) * 4, 0, 1) * CHASE.uprightDrop * (1 - reverse);
+    const aimZ = CHASE.aim + tall * CHASE.aimRise - reverse * 0.7 - upright;
     const aimAhead = CHASE.ahead * (1 - 0.8 * reverse);
     const fx = Math.cos(this.heading),
       fy = Math.sin(this.heading);

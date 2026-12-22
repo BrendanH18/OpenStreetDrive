@@ -222,13 +222,13 @@ test("the mirrors look back down the road from outside the car", () => {
   assert.ok(local(left).z < -mesh.userData.spec.width / 2, "one from beside the driver's door");
 });
 
-test("one small mirror is drawn a frame at most, in turn, and none from another view", () => {
+test("one small mirror is drawn every other frame, in turn, and none from another view", () => {
   const { mesh } = stand();
   const mirrors = mirrorsOn(mesh);
   const due = () => mirrors.due().map((mirror) => mirror.name);
   assert.deepEqual(due(), ["centre", "left"], "both at first, so neither glass is ever blank");
   mirrors.centre.stale = mirrors.left.stale = false;
-  assert.deepEqual([due(), due(), due(), due()], [["centre"], ["left"], ["centre"], ["left"]]);
+  assert.deepEqual([due(), due(), due(), due()], [["centre"], [], ["left"], []]);
   mirrors.view.post = null; // (Low)
   const low = Array.from({ length: MIRROR.everyLow * 2 }, due).flat();
   assert.equal(low.length, 4, "less often on Low");

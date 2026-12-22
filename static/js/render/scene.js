@@ -1090,6 +1090,7 @@ export class SceneView {
         this.vehicleHeight || 1.45,
         this.cameraMotion !== false,
         this.chaseDistance ?? 1,
+        this.camera.aspect,
       );
       target.set(pose.position[0], pose.position[2], -pose.position[1]);
       look.set(pose.look[0], pose.look[2], -pose.look[1]);

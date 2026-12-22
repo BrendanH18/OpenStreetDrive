@@ -90,6 +90,17 @@ test("the car stands low in the picture, whole, with the road ahead over its roo
   }
 });
 
+test("an upright phone lifts the car and the street over the panels and touch controls", () => {
+  const { view, camera } = makeView();
+  camera.aspect = 320 / 568;
+  const { frames, ego } = film(4, { v: 11 }, () => ({}), { view, camera });
+  const { roof, foot } = frames.at(-1);
+  const bus = new THREE.Vector3(ego.x + 60, 0, 0).project(camera);
+  // (at 320 x 568 the speed panel starts 260 pixels down: ui/hud, checked in browser_driving_view.py)
+  assert.ok(0.5 - bus.y / 2 < 0.45, `the road 60 m ahead at ${(0.5 - bus.y / 2).toFixed(3)}`);
+  assert.ok(roof > 0.5 && foot < 0.72, `the car from ${roof.toFixed(3)} to ${foot.toFixed(3)}`);
+});
+
 test("a corner: the street ahead opens up, and the car never wanders far from the middle", () => {
   // a right turn at 5 m/s, the wheel over in half a second and back again
   const turn = (t) => ({ delta: -0.5 * Math.min(1, Math.max(0, Math.min(t - 1, 4.2 - t) / 0.5)) });
