@@ -103,7 +103,7 @@ export function runRenderTests() {
       u.headlights.length === 2 &&
         u.headlights[0].position.z * u.headlights[1].position.z < 0 &&
         u.headlights.every(
-          (light) => toLens(light) < 0.12 && model.spec.length - model.spec.rearOverhang - light.position.x < 0.2,
+          (light) => toLens(light) < 0.03 && model.spec.length - model.spec.rearOverhang - light.position.x < 0.2,
         ),
     );
     const blob = mesh.children.find((o) => o.isMesh && o.geometry.type === "PlaneGeometry");
