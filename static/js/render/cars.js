@@ -13,7 +13,6 @@ import {
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   carHeight,
   carShapes,
@@ -33,7 +32,16 @@ import { blobTexture, glowTexture, poolTexture } from "./textures.js";
 import { analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
 import { createPersonMesh } from "./people.js";
-import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_H, PEDAL_Z, poseRider } from "./bike-rig.js";
+import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_Z, poseRider } from "./bike-rig.js";
+import {
+  BIKE_HEAD,
+  BIKE_R,
+  FORK_FOOT,
+  STEER_AXIS,
+  bikeGeometry,
+  crankGeometry,
+  fittingsGeometry,
+} from "./bicycle-shape.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
 import { multiDrawAvailable } from "./batching.js";
 import { atOnce } from "../slices.js";
@@ -565,62 +573,11 @@ const HELMETS = [0xf2f2f2, 0x1b1d21, 0xd8312a, 0x2a62c9, 0xf1c232, 0x3e8e4a].map
   return material;
 });
 shareActorResources(HELMETS);
+export { bikeGeometry };
 export function helmetOf(look) {
   return HELMETS[Math.floor(hash01(String(look), 34) * HELMETS.length)];
 }
 shareActorResources(Object.values(bikeShared));
-const rod = (x0, y0, x1, y1, r = 0.022) => {
-  const len = Math.hypot(x1 - x0, y1 - y0);
-  const g = new THREE.CylinderGeometry(r, r, len, 6);
-  g.rotateZ(Math.atan2(y1 - y0, x1 - x0) - Math.PI / 2);
-  return g.translate((x0 + x1) / 2, (y0 + y1) / 2, 0);
-};
-// Every bicycle is built from the same shapes: one copy of each, shared by every bike (and kept by
-// retireActor), so a hundred cyclists upload one tire, one frame and one helmet instead of a hundred,
-// and the moving-traffic batches (traffic-cars.js) see one shape per part.
-const BIKE_R = 0.34,
-  BIKE_HEAD = [0.92, 0.82];
-let bikeShapes = null;
-export function bikeGeometry() {
-  if (bikeShapes) return bikeShapes;
-  const R = BIKE_R,
-    wb = BIKE.wheelbase,
-    crank = BIKE_CRANK,
-    seat = BIKE_SEAT,
-    head = BIKE_HEAD;
-  const spokes = [];
-  for (let i = 0; i < 8; i++) {
-    const phi = (i * Math.PI) / 4;
-    spokes.push(rod(0, 0, R * Math.cos(phi), R * Math.sin(phi), 0.006));
-  }
-  bikeShapes = {
-    tire: new THREE.TorusGeometry(R, 0.025, 6, 24),
-    hub: mergeGeometries([...spokes, new THREE.CylinderGeometry(0.047, 0.047, 0.073, 12).rotateX(Math.PI / 2)]),
-    frame: mergeGeometries(
-      [
-        rod(0, R, crank[0], crank[1]),
-        rod(0, R, seat[0], seat[1]),
-        rod(crank[0], crank[1], seat[0], seat[1]),
-        rod(crank[0], crank[1], head[0], head[1] - 0.08),
-        rod(seat[0], seat[1] - 0.05, head[0], head[1]),
-        rod(head[0], head[1], wb, R),
-        rod(head[0], head[1], BIKE_BAR[0], BIKE_BAR[1]),
-      ],
-      false,
-    ),
-    bars: new THREE.CylinderGeometry(0.018, 0.018, 0.55, 6).rotateX(Math.PI / 2),
-    pedal: new THREE.BoxGeometry(0.09, PEDAL_H, 0.1),
-    helmet: new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.15, 0.9, 1),
-    saddle: new THREE.BoxGeometry(0.28, 0.054, 0.14),
-    lampFront: new THREE.SphereGeometry(0.045, 8, 6),
-    lampRear: new THREE.SphereGeometry(0.037, 8, 6),
-    blob: new THREE.PlaneGeometry(1.9, 0.6).rotateX(-Math.PI / 2),
-  };
-  for (const part of spokes) part.dispose();
-  shareActorResources(Object.values(bikeShapes));
-  return bikeShapes;
-}
-
 // The frame's paint: one material per colour, shared by the bikes of that colour. `batchTint` lets the
 // moving-traffic batches draw every frame with one white material and the paint in each instance's colour.
 const bikeFrames = new Map();
@@ -665,12 +622,16 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   const frame = new THREE.Mesh(shapes.frame, frameMat);
   frame.name = "frame";
   g.add(frame);
+  const fork = new THREE.Mesh(shapes.fork, bikeShared.metal);
+  fork.name = "fork";
+  fork.position.set(FORK_FOOT[0], FORK_FOOT[1], 0);
+  g.add(fork);
   const bars = new THREE.Mesh(shapes.bars, bikeShared.metal);
   bars.name = "handlebars";
   bars.position.set(BIKE_BAR[0], BIKE_BAR[1], 0);
   g.add(bars);
   // rider: a person in the saddle, leaning over the bars, pedaling
-  const rider = createPersonMesh(look, { helmet: true });
+  const rider = createPersonMesh(look, { helmet: true, weather: lightWeather });
   poseRider(rider, 0);
   rider.userData.seatY = rider.position.y;
   const helmet = new THREE.Mesh(shapes.helmet, helmetOf(look));
@@ -709,7 +670,8 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   g.add(crankset);
   // Some bicycles carry mudguards over both wheels and a rack over the back one (seeded by the bike).
   if (hash01(String(look), 31) < 0.45) {
-    const fittings = new THREE.Mesh(fittingsGeometry(R, wb, seat, hash01(String(look), 32) < 0.6), bikeShared.tire);
+    const carries = hash01(String(look), 32);
+    const fittings = new THREE.Mesh(fittingsGeometry(carries < 0.3 ? 2 : carries < 0.6 ? 1 : 0), bikeShared.tire);
     fittings.name = "mudguards-and-rack";
     g.add(fittings);
   }
@@ -733,55 +695,13 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
     crankset,
     pedals,
     bars,
+    fork,
     blob,
     rear: lampRear,
     pool,
     blinkOffset: hash01(String(look), 33) * 0.5,
     prevV: null,
   };
-  return g;
-}
-
-let crankCache = null;
-function crankGeometry() {
-  if (crankCache) return crankCache;
-  const parts = [new THREE.CylinderGeometry(0.1, 0.1, 0.012, 18).rotateX(Math.PI / 2).translate(0, 0, 0.05)];
-  for (const side of [-1, 1]) {
-    parts.push(new THREE.BoxGeometry(0.026, CRANK_M, 0.016).translate(0, (side * CRANK_M) / 2, side * 0.07));
-  }
-  parts.push(new THREE.CylinderGeometry(0.02, 0.02, 0.16, 8).rotateX(Math.PI / 2));
-  crankCache = mergeGeometries(
-    parts.map((part) => part.toNonIndexed()),
-    false,
-  );
-  shareActorResources([crankCache]);
-  return crankCache;
-}
-
-// Mudguards over both wheels (an arc over the top of each) and, with `rack`, a carrier over the back.
-const fittingsCache = new Map();
-function fittingsGeometry(R, wb, seat, rack) {
-  const key = `${R}:${wb}:${rack}`;
-  if (fittingsCache.has(key)) return fittingsCache.get(key);
-  const parts = [];
-  for (const x of [0, wb])
-    parts.push(
-      new THREE.TorusGeometry(R + 0.04, 0.03, 4, 14, Math.PI * 0.62)
-        .scale(1, 1, 0.7)
-        .rotateZ(Math.PI * 0.19)
-        .translate(x, R, 0),
-    );
-  if (rack) {
-    parts.push(new THREE.BoxGeometry(0.36, 0.015, 0.14).translate(-0.02, R + 0.42, 0));
-    for (const side of [-1, 1]) parts.push(rod(-0.02, R + 0.42, 0, R).translate(0, 0, side * 0.07));
-    parts.push(rod(0.16, R + 0.42, seat[0], seat[1] - 0.12));
-  }
-  const g = mergeGeometries(
-    parts.map((part) => (part.index ? part.toNonIndexed() : part)),
-    false,
-  );
-  shareActorResources([g]);
-  fittingsCache.set(key, g);
   return g;
 }
 
@@ -831,6 +751,7 @@ export function syncBike(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fa
   for (const pedal of u.pedals) pedal.rotation.z = u.crank;
   const steer = u.wheels[1].pivot.rotation.y;
   u.bars.rotation.y = steer;
+  u.fork.quaternion.setFromAxisAngle(STEER_AXIS, steer);
   poseRider(u.rider, u.crank, state, vehicle.signal, steer, mesh.rotation.x, firstPose ? null : step);
   if (u.pool) {
     u.pool.visible = lightsOn > 0.2;

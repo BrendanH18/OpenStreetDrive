@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitation } from "./weather-particles.js";
-import { TireSpray } from "./tire-spray.js";
+import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 
@@ -243,7 +243,10 @@ export class WeatherView {
       this.spray = new TireSpray();
       this.view.scene.add(this.spray.mesh);
     }
-    if (kind === "snow") this.snow = makeSnow(PARTICLES[quality].snow);
+    if (kind === "snow") {
+      this.snow = makeSnow(PARTICLES[quality].snow, SNOW_WAKES);
+      this.spray = new SnowWake(this.snow); // (in the flakes' own draw)
+    }
     const effect = this.rain ?? this.snow;
     if (effect) {
       updatePrecipitation(effect, 0, this.view.camera);

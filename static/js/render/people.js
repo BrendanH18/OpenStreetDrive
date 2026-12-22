@@ -1,376 +1,140 @@
-// Pedestrians. Each person is one vertex-colored skinned mesh with a shaped torso, head, jointed arms
-// and legs: hips and knees, shoulders and elbows swing through a walk cycle driven by the distance
-// walked, so feet do not slide. Clothes, skin, hair, height, and build vary; some carry a backpack,
-// and in the rain most walk under an umbrella. Children (off a school bus) are smaller, and carry a
-// backpack. People far from the camera are not drawn.
-
+// Pedestrians. Each person is one skinned mesh: who they are and what they wear comes from their look and
+// the weather (person-look.js), their body and clothes are built as one skin (person-shape.js), and one
+// material draws everybody (person-material.js). This file is the skeleton and how it moves: a walk paced by
+// the distance covered (walk-cycle.js), waiting, looking about, running, and holding things. All of it is
+// render-only: the simulation never sees it, and clothes never hint at what someone will do.
+//
+// People far from the camera are not drawn; from about 30 m they are a plainer figure in the same draw.
 import * as THREE from "three";
-import { shareActorResources } from "./actor-resources.js";
-import { lighting } from "./atmosphere.js";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { hash01 } from "./geo.js";
+import { personMaterial } from "./person-material.js";
+import { carriedOf, headwearOf, outfitFor, personTraits } from "./person-look.js";
+import {
+  BALL,
+  ELBOW_TO_PALM,
+  HIP_OUT,
+  NECK,
+  SHOULDER,
+  UPPER_ARM,
+  WAIST,
+  personGeometry,
+  shoulderOut,
+} from "./person-shape.js";
 import { HIP, SEGMENT, SOLE, gaitPhase, poseSteps } from "./walk-cycle.js";
 
-const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xd9a47e, 0x6b4226];
-const TOPS = [
-  0x2b4c7e, 0x9b2c2c, 0x2f6b4f, 0xc9a227, 0x4c3a73, 0x1a1d22, 0xe2e4e8, 0x6b4a2b, 0x4a5568, 0x9c2e62, 0x7a8a99,
-  0x2c2c2c,
-];
-const BOTTOMS = [0x1a202c, 0x2d3748, 0x2c4a73, 0x4a5568, 0x5c4630, 0x6d7885, 0x222222];
-const HAIR = [0x1a1a1a, 0x3b2314, 0x6b4423, 0xa0522d, 0xd4b483, 0x9e9e9e, 0x2a1a10];
-const SHOES = [0x111111, 0x3a2a1a, 0xe8e8e8, 0x2a2f38];
-const UMBRELLAS = [0x111111, 0x1f3a64, 0x8a1c1c, 0x2d5a3d, 0x5a3d7a, 0xd8b030];
-const HATS = [0x1d2b4a, 0x8c1d24, 0x2f4f3a, 0xd7d2c4, 0x3b3b3b, 0xc76b1e];
-const HARD_HATS = [0xf4f4f0, 0xf2a20c, 0xe8d31c];
-const BAGS = [0xb08a5a, 0xe9e4da, 0x2d5a3d, 0x8a1c1c, 0x1a1d22];
+export { carriedOf, headwearOf };
+
 const DRAW_WITHIN_M = 130;
 export const FAR_POSE_M = 60;
-const NECK = 1.6;
-const UPPER_ARM = 0.29;
-const ELBOW_TO_PALM = 0.28;
+// The plain figure takes over here, through a lens as wide as the chase view's; a longer lens keeps the
+// whole one further out. (Coming back it waits a few metres, so nobody flickers between the two.)
+const PLAIN_M = 30;
+const CHASE_LENS = 1 / Math.tan((58 / 2) * (Math.PI / 180));
+const RUN_MPS = 2.2; // a runner leans in, bends their elbows and lifts their heels higher
+const KEEP_CLOTHES_M = 45; // nobody changes clothes within sight when the weather turns
 
-// What a person carries or wears beyond their clothes, seeded by their look: a phone (about one in
-// five adults), a shopping bag (one in seven), a skirt or dress (one in five). Workers carry nothing.
-export function carriedOf(look, { child = false, worker = false } = {}) {
-  if (worker) return { phone: false, bag: false, skirt: false, cane: false };
-  const r = (i) => hash01(String(look), i);
-  // (about one adult in twenty-five walks with a cane, in the right hand, where a phone would be)
-  const cane = !child && r(24) < 0.04;
-  return {
-    phone: !child && !cane && r(21) < 0.2,
-    bag: !child && r(22) < 0.14,
-    skirt: r(23) < (child ? 0.12 : 0.2),
-    cane,
+const seasonOf = (weather) => (weather === true || weather === "rain" ? "rain" : weather === "snow" ? "snow" : "dry");
+
+// Dress someone for a season. Only the geometry changes; the skeleton stays.
+function dress(mesh, season, seated = false) {
+  const u = mesh.userData;
+  const outfit = outfitFor(u.traits, season, { hardHat: u.hardHat, police: u.police, seated });
+  const { helmet, worker } = u.traits;
+  mesh.geometry?.dispose();
+  mesh.geometry = personGeometry(u.traits, outfit, { fists: helmet || worker || seated });
+  const { ranges, spread } = mesh.geometry.userData;
+  u.season = season;
+  u.ranges = ranges;
+  u.umbrellaStart = ranges.umbrella;
+  u.spread = spread;
+  u.hat = outfit.head;
+  u.pack = !!outfit.pack;
+  show(mesh, false);
+}
+
+// Draw the whole figure or the plain one, with the umbrella or without: one run of the index either way.
+function show(mesh, umbrellaUp) {
+  const { ranges, plain } = mesh.userData;
+  const from = plain ? (umbrellaUp ? ranges.umbrella : ranges.far) : 0;
+  const to = plain ? ranges.end : umbrellaUp ? ranges.far : ranges.umbrella;
+  mesh.geometry.setDrawRange(from, to - from);
+}
+
+// `worker`: a hi-vis vest over the top, as a tow truck's operator wears; `hardHat`: a road worker's;
+// `police`: an officer's uniform under it; `helmet`: a cyclist, whose helmet the caller adds; `weather`: the
+// drive's, to dress for.
+export function createPersonMesh(
+  look = 0,
+  { child = false, worker = false, helmet = false, hardHat = false, police = false, weather = null } = {},
+) {
+  const traits = personTraits(look, { child, worker, helmet });
+  const bones = [];
+  const joint = (parent, x, y, z) => {
+    const bone = new THREE.Bone();
+    bone.position.set(x, y, z);
+    parent?.add(bone);
+    bones.push(bone);
+    return bone;
   };
-}
-
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
-// Wrap some skylight around rounded faces, hands and clothing. A
-// little wrap from the existing hemisphere keeps the shaded side readable
-// between street lamps. It follows the scene light and still fades into fog.
-material.onBeforeCompile = (shader) => {
-  shader.uniforms.personNight = lighting.night;
-  shader.fragmentShader = shader.fragmentShader
-    .replace("#include <common>", "#include <common>\nuniform float personNight;")
-    .replace(
-      "#include <opaque_fragment>",
-      `
-      #if NUM_HEMI_LIGHTS > 0
-        float edge = 1.0 - saturate( dot( geometryNormal, geometryViewDir ) );
-        vec3 wrap = hemisphereLights[0].skyColor * mix(0.025, 0.1, personNight);
-        outgoingLight += diffuseColor.rgb * wrap * (0.7 + edge * edge);
-      #endif
-      #include <opaque_fragment>`,
-    );
-};
-shareActorResources([material]);
-
-// Give a geometry one flat vertex color.
-function tint(geo, hex) {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const c = new THREE.Color(hex);
-  const n = g.attributes.position.count;
-  const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-  }
-  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  if (g.attributes.uv) g.deleteAttribute("uv");
-  return g;
-}
-
-// A limb segment hanging down from its joint (the origin), `len` long.
-const segment = (r0, r1, len) => new THREE.CylinderGeometry(r0, r1, len, 8).translate(0, -len / 2, 0);
-const ball = (r) => new THREE.SphereGeometry(r, 8, 6);
-
-// The upper and lower sections rotate separately. A rounded end on
-// the lower one fills the wedge exposed at a bent knee or elbow.
-function lowerLimb(r0, r1, length, color) {
-  const bend = new THREE.SphereGeometry(r0, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2);
-  return mergeGeometries([tint(segment(r0, r1, length), color), tint(bend, color)], false);
-}
-
-// Keep the flat sole where the walking, cycling and driving poses expect
-// it. Only the upper tapers, from the cuff to a low toe.
-const shoeUpper = new THREE.ExtrudeGeometry(
-  new THREE.Shape([
-    new THREE.Vector2(-0.068, 0.016),
-    new THREE.Vector2(0.167, 0.016),
-    new THREE.Vector2(0.157, 0.046),
-    new THREE.Vector2(0.093, 0.057),
-    new THREE.Vector2(0.043, 0.088),
-    new THREE.Vector2(-0.052, 0.088),
-    new THREE.Vector2(-0.068, 0.062),
-  ]),
-  { depth: 0.09, bevelEnabled: false },
-).translate(0, -SOLE, -0.045);
-const outsole = tint(new THREE.BoxGeometry(0.24, 0.016, 0.095).translate(0.05, 0.008 - SOLE, 0), 0x565963);
-
-function shoe(color) {
-  return mergeGeometries([outsole, tint(shoeUpper.clone(), color)], false);
-}
-
-// The vest follows the same taper as the shirt. Narrow bands at the
-// shoulders and waist keep a worker distinct from someone in a bright coat.
-function vestBands(parts) {
-  const stripe = (bottom, top, angle, width, color, offset) => {
-    const radius = (y) => 0.155 + (0.045 * (y - 1.01)) / 0.52 + offset;
-    const band = new THREE.CylinderGeometry(
-      radius(top),
-      radius(bottom),
-      top - bottom,
-      Math.ceil(width * 3),
-      1,
-      true,
-      angle - width / 2,
-      width,
-    );
-    parts.push(tint(band.scale(0.62, 1, 1).translate(0, (bottom + top) / 2, 0), color));
-  };
-  for (const direction of [1, -1]) {
-    for (const side of [1, -1]) {
-      const angle = (direction * Math.PI) / 2 + side * 0.52;
-      stripe(1.07, 1.53, angle, 0.46, 0xe26322, 0.007);
-      stripe(1.08, 1.53, angle, 0.24, 0xf1f4ee, 0.012);
-    }
-  }
-  stripe(1.055, 1.15, 0, 2 * Math.PI, 0xe26322, 0.016);
-  stripe(1.08, 1.125, 0, 2 * Math.PI, 0xf1f4ee, 0.021);
-}
-
-// What a person wears on their head, seeded by their look: a knitted toque with a pompom, a ball
-// cap with its brim forward, or nothing.
-export function headwearOf(look) {
-  const r = hash01(String(look), 16);
-  return r < 0.16 ? "toque" : r < 0.27 ? "cap" : null;
-}
-
-// (`worker`: a hi-vis vest over the top, as a tow truck's operator wears; `helmet`: a cyclist, whose
-// helmet the caller adds, so no other headwear)
-// `hardHat`: a road worker's hard hat in place of other headwear.
-export function createPersonMesh(look = 0, { child = false, worker = false, helmet = false, hardHat = false } = {}) {
-  const k = (i) => hash01(String(look), i);
-  const pick = (list, i) => list[Math.floor(k(i) * list.length)];
-  const skin = pick(SKIN, 1),
-    top = worker ? 0xd8ff1e : pick(TOPS, 2),
-    bottom = pick(BOTTOMS, 3),
-    hair = pick(HAIR, 4),
-    shoes = pick(SHOES, 6);
-  const height = child ? 0.62 + k(5) * 0.14 : 0.9 + k(5) * 0.18,
-    build = 0.9 + k(7) * 0.25;
-  const longHair = k(8) < 0.35,
-    backpack = child || (!worker && k(9) < 0.25),
-    coat = !worker && k(10) < 0.4;
-  // A rider uses the same hands for the handlebars and turn signals.
-  const extras = carriedOf(look, { child, worker: worker || helmet });
-
-  // the rigid body: pelvis, torso, neck, head, hair, backpack (local +x is forward)
-  const parts = [
-    tint(new THREE.CylinderGeometry(0.155, 0.15, 0.16, 10).scale(0.7, 1, 1).translate(0, 0.94, 0), bottom),
-    tint(
-      new THREE.CylinderGeometry(0.2, 0.155, coat ? 0.68 : 0.52, 12)
-        .scale(0.62, 1, 1)
-        .translate(0, coat ? 1.2 : 1.27, 0),
-      top,
-    ),
-    tint(
-      new THREE.SphereGeometry(0.2, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.62, 0.35, 1).translate(0, 1.52, 0),
-      top,
-    ), // shoulders
-    tint(new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8).translate(0, 1.58, 0), skin),
-  ];
-  if (worker) vestBands(parts);
-  // The head and what is on it. A child's head is larger for their height, as children's are.
-  const head = [
-    tint(ball(0.105).scale(1, 1.18, 0.92).translate(0.01, 1.72, 0), skin),
-    tint(
-      new THREE.SphereGeometry(0.112, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55)
-        .scale(1.02, 1.1, 0.98)
-        .translate(-0.005, 1.735, 0),
-      hair,
-    ),
-  ];
-  // Simple facial planes make a turned head legible in a close view.
-  head.push(tint(new THREE.OctahedronGeometry(0.016).scale(1, 1.3, 0.8).translate(0.111, 1.704, 0), skin));
-  for (const side of [-1, 1]) {
-    head.push(
-      tint(new THREE.OctahedronGeometry(0.011).scale(0.8, 1.15, 0.94).translate(0.1, 1.723, side * 0.037), 0x281e22),
-      tint(new THREE.OctahedronGeometry(0.022).scale(0.8, 1.42, 0.75).translate(0, 1.699, side * 0.092), skin),
-    );
-  }
-  if (longHair)
-    head.push(
-      tint(new THREE.CylinderGeometry(0.1, 0.085, 0.24, 10, 1, true, Math.PI, Math.PI).translate(-0.02, 1.64, 0), hair),
-    );
-  const hat = hardHat ? "hardhat" : worker || helmet ? null : headwearOf(look),
-    hatColor = pick(HATS, 17);
-  if (hat === "toque")
-    head.push(
-      tint(
-        new THREE.SphereGeometry(0.122, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5)
-          .scale(1, 1.05, 0.98)
-          .translate(-0.004, 1.75, 0),
-        hatColor,
-      ),
-      tint(new THREE.CylinderGeometry(0.123, 0.123, 0.045, 10).translate(-0.004, 1.755, 0), hatColor),
-      tint(ball(0.035).translate(-0.004, 1.885, 0), 0xf1efe8),
-    );
-  else if (hat === "hardhat")
-    head.push(
-      tint(
-        new THREE.SphereGeometry(0.13, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5)
-          .scale(1.05, 0.95, 0.98)
-          .translate(-0.004, 1.765, 0),
-        pick(HARD_HATS, 18),
-      ),
-      tint(
-        new THREE.CylinderGeometry(0.16, 0.16, 0.014, 14).scale(1.1, 1, 1).translate(0.01, 1.765, 0),
-        pick(HARD_HATS, 18),
-      ),
-    );
-  else if (hat === "cap")
-    head.push(
-      tint(
-        new THREE.SphereGeometry(0.118, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5)
-          .scale(1.02, 0.82, 0.98)
-          .translate(-0.004, 1.76, 0),
-        hatColor,
-      ),
-      tint(new THREE.BoxGeometry(0.11, 0.012, 0.15).translate(0.15, 1.765, 0), hatColor),
-    );
-  if (child) for (const part of head) part.translate(-0.01, -1.72, 0).scale(1.16, 1.16, 1.16).translate(0.01, 1.72, 0);
-  // A skirt or a dress over the hips, flaring to the knee.
-  if (extras.skirt)
-    parts.push(
-      tint(
-        new THREE.CylinderGeometry(0.16, 0.25, 0.46, 12, 1, true).scale(0.75, 1, 1).translate(0, 0.73, 0),
-        coat ? bottom : pick([top, bottom], 19),
-      ),
-    );
-  if (backpack)
-    parts.push(
-      tint(
-        new THREE.BoxGeometry(0.14, 0.36, 0.28).translate(-0.19, 1.3, 0),
-        pick([0x1a1a1a, 0x7a2a2a, 0x2a4a7a, 0x3a5a3a], 11),
-      ),
-    );
-  const torso = mergeGeometries(parts, false).translate(0, -HIP, 0);
-  const bones = [],
-    sections = [];
-  const joint = (parent, x, y, z, geo) => {
-    const pivot = new THREE.Bone();
-    pivot.position.set(x, y, z);
-    parent?.add(pivot);
-    pivot.updateWorldMatrix(true, false);
-    // Each section moves rigidly with this joint. Store its vertices in the common bind pose.
-    sections.push(geo.applyMatrix4(pivot.matrixWorld));
-    bones.push(pivot);
-    return pivot;
-  };
-  const body = joint(null, 0, HIP, 0, torso); // bobs with each step, leans on a bike
-  // The head turns on the neck, to look about while waiting or down at a phone.
-  const neck = joint(body, 0, NECK - HIP, 0, mergeGeometries(head, false).translate(0, -NECK, 0));
+  // (in the order person-shape.js BONE names them)
+  const body = joint(null, 0, HIP, 0); // the pelvis: bobs with each step, leans on a bike
+  const chest = joint(body, 0, WAIST - HIP, 0);
+  const neck = joint(chest, 0, NECK - WAIST, 0);
   const legs = [],
     arms = [];
   for (const side of [-1, 1]) {
-    const hip = joint(body, 0, 0, side * 0.085, tint(segment(0.075 * build, 0.058, SEGMENT), bottom));
-    const knee = joint(hip, 0, -SEGMENT, 0, lowerLimb(0.058, 0.042, SEGMENT, bottom));
-    const ankle = joint(knee, 0, -SEGMENT, 0, shoe(shoes));
-    legs.push({ hip, knee, ankle, side });
-    const sleeve = worker ? 0x243d5b : top;
-    const shoulder = joint(
-      body,
-      0,
-      1.48 - HIP,
-      side * 0.2 * build,
-      mergeGeometries(
-        [
-          tint(ball(0.065).scale(1.1, 1.15, 0.93), sleeve),
-          tint(segment(0.054, 0.041, UPPER_ARM), coat || worker ? sleeve : pick([top, skin], 12)),
-        ],
-        false,
-      ),
-    );
-    // (in the right hand, some carry a phone; in the left, a shopping bag)
-    const hand = [
-      lowerLimb(0.041, 0.033, 0.25, coat || worker ? sleeve : skin),
-      tint(ball(0.043).scale(1, 1.34, 0.69).translate(0, -ELBOW_TO_PALM, 0), skin),
-    ];
-    if (side > 0 && extras.cane)
-      hand.push(
-        tint(new THREE.CylinderGeometry(0.011, 0.011, 0.86, 5).translate(0.03, -0.72, 0), 0x3b2a1e),
-        tint(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 5).rotateZ(Math.PI / 2).translate(0.02, -0.29, 0), 0x3b2a1e),
-      );
-    if (side > 0 && extras.phone)
-      hand.push(tint(new THREE.BoxGeometry(0.075, 0.15, 0.012).translate(0.04, -0.3, 0), 0x15171a));
-    if (side < 0 && extras.bag)
-      hand.push(
-        tint(new THREE.BoxGeometry(0.1, 0.3, 0.3).translate(0, -0.5, -0.04), pick(BAGS, 20)),
-        tint(new THREE.TorusGeometry(0.06, 0.008, 4, 10, Math.PI).translate(0, -0.35, -0.04), 0x2a2a2a),
-      );
-    const elbow = joint(shoulder, 0, -UPPER_ARM, 0, mergeGeometries(hand, false));
+    const hip = joint(body, 0, 0, side * HIP_OUT);
+    const knee = joint(hip, 0, -SEGMENT, 0);
+    const ankle = joint(knee, 0, -SEGMENT, 0);
+    const toe = joint(ankle, BALL, -SOLE, 0);
+    legs.push({ hip, knee, ankle, toe, side });
+    const shoulder = joint(chest, 0, SHOULDER - WAIST, side * shoulderOut(traits));
+    const elbow = joint(shoulder, 0, -UPPER_ARM, 0);
     arms.push({ shoulder, elbow, side });
   }
-  // Append the umbrella at its bind position. Closing it shortens the same draw.
-  const canopy = new THREE.SphereGeometry(0.55, 12, 4, 0, 2 * Math.PI, 0, Math.PI / 2).scale(1, 0.4, 1);
-  const cloth = pick(UMBRELLAS, 13);
-  const edging = new THREE.Color(cloth).lerp(new THREE.Color(0xfff6db), 0.28);
-  const umbrella = mergeGeometries(
-    [
-      tint(canopy, cloth),
-      tint(new THREE.CylinderGeometry(0.55, 0.55, 0.032, 12, 1, true).translate(0, -0.016, 0), edging),
-      tint(new THREE.CylinderGeometry(0.01, 0.01, 0.8, 5).translate(0, -0.3, 0), 0x333333),
-    ],
-    false,
-  ).translate(0.21, 1.98, 0.2 * build);
-  const geometry = mergeGeometries([...sections, umbrella], false);
-  const count = geometry.attributes.position.count;
-  const indices = new Uint8Array(count * 4),
-    weights = new Uint8Array(count * 4);
-  let vertex = 0;
-  for (const [index, section] of sections.entries()) {
-    const end = vertex + section.attributes.position.count;
-    for (; vertex < end; vertex++) indices[4 * vertex] = index;
-  }
-  // The umbrella's remaining indices already point to the body (bone zero).
-  for (let i = 0; i < count; i++) weights[4 * i] = 1;
-  geometry.setAttribute("skinIndex", new THREE.BufferAttribute(indices, 4));
-  geometry.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4));
-  geometry.setDrawRange(0, vertex);
-  const g = new THREE.SkinnedMesh(geometry, material);
+  const g = new THREE.SkinnedMesh(undefined, personMaterial);
+  g.userData = {
+    traits,
+    legs,
+    arms,
+    body,
+    chest,
+    neck,
+    ...traits.extras,
+    child,
+    hardHat,
+    police,
+    step: traits.step,
+    stoop: traits.stoop,
+    carries: traits.carries,
+    idle: traits.idle,
+    lead: traits.idle > Math.PI ? 1 : -1,
+    lift: 0.14 * traits.build,
+    plain: false,
+  };
+  dress(g, seasonOf(weather));
   g.add(body);
+  g.updateMatrixWorld(true);
   g.bind(new THREE.Skeleton(bones));
   // Bounds in person space enclose the longest arm reach, stride and open umbrella in every pose.
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, HIP, 0), 1.5);
   g.castShadow = true;
   g.receiveShadow = true;
-  g.scale.setScalar(height);
-  g.userData = {
-    legs,
-    arms,
-    body,
-    neck,
-    ...extras,
-    child,
-    umbrellaStart: vertex,
-    carries: k(14) < 0.75,
-    hat,
-    idle: k(15) * Math.PI * 2,
-    lift: 0.12 * build,
-  };
+  g.scale.setScalar(traits.size);
   return g;
 }
 
-const RUN_MPS = 2.2; // a runner leans in, bends their elbows and lifts their heels higher
+const { clamp, lerp, smoothstep } = THREE.MathUtils;
+const held = new THREE.Quaternion();
+const heldElbow = new THREE.Quaternion();
+const twist = new THREE.Quaternion();
+const upAxis = new THREE.Vector3(0, 1, 0);
 
-// Follow the simulation: place, face, and animate. `camera` culls the far ones; `rain` opens the
-// umbrellas; `t` (seconds) lets someone standing shift their weight now and then. Between frames a
-// few tenths of a second apart, the stride eases in and out and the body turns toward its heading,
-// so people neither snap to a halt nor spin on the spot; any other gap (a first frame, a seek) snaps.
-// `rain` may also be the weather's name: "rain" opens umbrellas, "snow" has people hunch in the cold.
-export function syncPerson(mesh, ped, camera, weather = false, t = 0) {
+// Follow the simulation: place, face, and animate. `camera` culls the far ones; `t` (seconds) lets someone
+// standing shift their weight now and then. Between frames a few tenths of a second apart, the stride eases
+// in and out and the body turns toward its heading, so people neither snap to a halt nor spin on the spot;
+// any other gap (a first frame, a seek) snaps. `weather`: "rain" (or true) opens umbrellas, "snow" has people
+// hunch in the cold, and people dress for either; left out, they keep the clothes they have.
+export function syncPerson(mesh, ped, camera, weather = null, t = 0) {
   const rain = weather === true || weather === "rain",
     cold = weather === "snow";
   const far =
@@ -381,70 +145,163 @@ export function syncPerson(mesh, ped, camera, weather = false, t = 0) {
   const dt = Number.isFinite(t) && Number.isFinite(u.lastT) ? t - u.lastT : 0;
   u.lastT = Number.isFinite(t) ? t : u.lastT;
   const easing = dt > 0 && dt < 0.5;
+  const distance = Math.hypot(ped.x - camera.position.x, -ped.y - camera.position.z);
+  const season = seasonOf(weather);
+  if (weather != null && season !== u.season && (!easing || distance > KEEP_CLOTHES_M)) dress(mesh, season);
   mesh.position.set(ped.x, 0, -ped.y);
-  const psi = Number.isFinite(ped.psi) ? ped.psi : 0;
-  mesh.rotation.y = easing ? turnToward(mesh.rotation.y, psi, dt, 9) : psi;
   const down = ped.frozen > 0;
+  const moving = !down && ped.v > 0.1;
+  // Waiting to cross, a person faces the far side rather than the way they came.
+  const kerb = !moving && !down && ped.waiting > 0 && !ped.crossing;
+  const across = kerb && ped.path?.[0]?.cross ? ped.path[0].p : null;
+  const psi =
+    across && Math.hypot(across[0] - ped.x, across[1] - ped.y) > 0.5
+      ? Math.atan2(across[1] - ped.y, across[0] - ped.x)
+      : Number.isFinite(ped.psi)
+        ? ped.psi
+        : 0;
+  mesh.rotation.y = easing ? turnToward(mesh.rotation.y, psi, dt, moving ? 9 : 6) : psi;
   mesh.rotation.x = down ? Math.PI / 2 : 0; // knocked down
   // (lying on their side, a person's shoulder rests on the road rather than half under it)
   mesh.position.y = down ? (u.lift ?? 0) * mesh.scale.y : 0;
+  const umbrellaUp = rain && u.carries && !down;
+  const lens = camera.projectionMatrix?.elements[5] || CHASE_LENS;
+  u.plain = distance * CHASE_LENS > (PLAIN_M - (u.plain ? 3 : 0)) * lens;
+  show(mesh, umbrellaUp);
   // Far off (a few pixels tall), a person's joints are posed every third frame, which nobody can see.
-  const distance = Math.hypot(ped.x - camera.position.x, -ped.y - camera.position.z);
   if (easing && distance > FAR_POSE_M && (u.skipped = ((u.skipped ?? 0) + 1) % 3) !== 0) return;
-  const moving = !down && ped.v > 0.1;
-  const phi = gaitPhase(ped.phase, mesh.scale.y);
-  const run = moving ? Math.max(0, Math.min(1, (ped.v - RUN_MPS) / 1.5)) : 0;
-  const target = Number(moving);
-  const stride = down ? 0 : easing ? (u.stride ?? 0) + (target - (u.stride ?? 0)) * Math.min(1, dt * 6) : target;
-  u.stride = stride;
-  const striding = stride > 0.01;
-  const umbrellaUp = rain && u.carries && !(ped.frozen > 0);
-  // Out in the rain without an umbrella, or in the snow, a person hunches into it, shoulders up.
-  const hunch = (rain || cold) && !umbrellaUp && !down ? 1 : 0;
-  // Standing still, a phone comes up in front of its owner, who looks down at it.
-  const onPhone = u.phone && !striding && !down && !umbrellaUp;
-  mesh.geometry.setDrawRange(0, umbrellaUp ? Infinity : u.umbrellaStart);
-  for (const { shoulder, elbow, side } of u.arms) {
-    const p = phi + (side > 0 ? 0 : Math.PI);
-    if (umbrellaUp && side > 0) {
-      // Bend the elbow back to put the palm around the shaft at chest height.
-      shoulder.rotation.z = -0.19;
-      shoulder.rotation.x = 0;
-      elbow.rotation.z = 2.075;
-      continue;
-    }
-    if (down) {
-      // (arms flung out to the sides)
-      shoulder.rotation.z = 0.4;
-      shoulder.rotation.x = -side * 1.1;
-      elbow.rotation.z = 0.35;
-      continue;
-    }
-    if (onPhone && side > 0) {
-      shoulder.rotation.z = 0.35;
-      shoulder.rotation.x = 0.12;
-      elbow.rotation.z = 1.45;
-      continue;
-    }
-    // (a bag's weight, or a cane planted with each step, keeps that arm from swinging far)
-    const swing = (side < 0 && u.bag) || (side > 0 && u.cane) ? 0.4 : 1;
-    shoulder.rotation.x = side * (0.06 - 0.05 * hunch);
-    shoulder.rotation.z = 0.32 * stride * swing * Math.sin(p);
-    elbow.rotation.z = 0.25 + 0.25 * stride * Math.max(0, Math.sin(p)) + 1.1 * run + 0.5 * hunch;
+
+  const run = moving ? clamp((ped.v - RUN_MPS) / 1.5, 0, 1) : 0;
+  const goal = Number(moving);
+  const stride = down ? 0 : easing ? (u.stride ?? 0) + (goal - (u.stride ?? 0)) * Math.min(1, dt * 6) : goal;
+  u.stride = stride > 0.01 ? stride : 0;
+  // (breaking into a run lengthens the steps from here on, not the ones already taken)
+  const phase = (pace) => gaitPhase(ped.phase, mesh.scale.y, u.step, pace);
+  if (!easing) u.shift = 0;
+  else if (run !== u.run) u.shift = (u.shift ?? 0) + phase(u.run ?? 0) - phase(run);
+  u.run = run;
+  const phi = phase(run) + (u.shift ?? 0);
+  poseTrunk(u, phi, run, down, (rain || cold) && !umbrellaUp && !down ? 1 : 0, Number.isFinite(t) ? t : 0);
+  poseHead(u, ped, { moving, down, kerb, umbrellaUp, t, quick: easing ? Math.min(1, dt * 7) : 1 });
+  for (const arm of u.arms) poseArm(mesh, arm, { phi, run, down, umbrellaUp, t });
+}
+
+function poseTrunk(u, phi, run, down, hunch, t) {
+  const { chest, stride } = u;
+  // Someone standing rests on one leg, then slowly on the other, each on their own rhythm.
+  const sway = Math.sin(t * 0.31 + (u.idle ?? 0));
+  const weight = down ? 0 : sway * (1.5 - 0.5 * sway * sway);
+  const lean = -0.17 * run * stride;
+  poseSteps(u, phi, stride, run, down, lean, weight);
+  u.hunch = hunch;
+  if (down) {
+    chest.rotation.set(0, 0, 0);
+    return;
   }
-  u.body.rotation.z = (run > 0 ? -0.2 * run : 0) - 0.14 * hunch;
-  // Swing the shoulder forward with the arm, opposite the advancing leg.
-  u.body.rotation.y = striding ? 0.09 * stride * Math.sin(phi) : 0;
-  // Standing still, a person sways a little from foot to foot, each on their own rhythm.
-  const sway = !moving && !down && Number.isFinite(t) ? Math.sin(t * 0.9 + (u.idle ?? 0)) : 0;
-  u.body.rotation.x = 0.025 * sway;
-  poseSteps(u, phi, striding ? stride : 0, run, down);
-  if (u.neck) {
-    // Waiting, people look about, now one way down the street, now the other; on a phone, down at it.
-    const look = !moving && !down && !onPhone && Number.isFinite(t) ? lookAbout(t, u.idle ?? 0) : 0;
-    u.neck.rotation.y = look;
-    u.neck.rotation.z = onPhone ? -0.45 : hunch ? -0.12 : 0;
+  // A child standing about twists on the spot now and then.
+  const fidget = u.child
+    ? 0.16 * Math.sin(t * 1.9 + u.idle) * smoothstep(Math.sin(t * 0.43 + u.idle * 2), 0.1, 0.7)
+    : 0;
+  // The shoulders turn with the arms, against the hips, and stay level over them.
+  const swing = (u.child ? 0.2 : 0.165) * stride * Math.sin(phi);
+  chest.rotation.set(
+    -0.8 * u.body.rotation.x,
+    swing + fidget * (1 - stride),
+    -0.09 * hunch - (u.stoop ?? 0) - 0.05 * run * stride + 0.008 * Math.sin(t * 1.6 + u.idle),
+  );
+}
+
+// Where the face is turned (rad, left positive) against the way the person faces.
+function poseHead(u, ped, { moving, down, kerb, umbrellaUp, t, quick }) {
+  const { neck, body, chest } = u;
+  if (down) {
+    neck.rotation.set(0, 0, 0);
+    return;
   }
+  const phone = onPhone(u, umbrellaUp) && !kerb;
+  let turn = 0;
+  if (moving) turn = glance(ped);
+  else if (!phone && Number.isFinite(t)) turn = lookAbout(kerb ? t * 2.1 : t, u.idle ?? 0) * (kerb ? 1.25 : 1);
+  turn = u.look = lerp(u.look ?? 0, turn, quick);
+  const level = 1 - 0.35 * Number(!moving);
+  neck.rotation.set(
+    0,
+    turn - level * (body.rotation.y + chest.rotation.y),
+    phone && !moving ? -0.42 : -0.1 * u.hunch - 0.75 * (body.rotation.z + chest.rotation.z),
+  );
+}
+
+// Up on the phone while standing, unless that hand holds an umbrella.
+const onPhone = (u, umbrellaUp) => u.phone && !(u.stride > 0) && !umbrellaUp;
+
+// Walking up to a crossing, people look left and, stepping out, right, then straight ahead again a couple of
+// steps into the road. (A child running out without looking does not: the simulation's `dart`.)
+function glance(ped) {
+  if (ped.dart || ped.v > RUN_MPS) return 0;
+  const crossing = ped.crossing ?? null;
+  const kerb = crossing ? crossing.from : ped.path?.[1]?.cross && !ped.path[0].cross ? ped.path[0].p : null;
+  if (!kerb) return 0;
+  const past = Math.hypot(ped.x - kerb[0], ped.y - kerb[1]) * (crossing ? 1 : -1);
+  return 0.95 * (smoothstep(past, -1.8, -0.9) - 2 * smoothstep(past, 0.25, 0.7) + smoothstep(past, 1.3, 1.9));
+}
+
+// Where the hands are of someone waiting (ahead, up, and out from the middle), by how they stand.
+const WAITING = {
+  pockets: [0.075, 0.93, 0.165],
+  clasped: [0.155, 0.985, 0.036],
+  crossed: [0.17, 1.235, -0.1],
+};
+
+function poseArm(mesh, arm, { phi, run, down, umbrellaUp, t }) {
+  const u = mesh.userData;
+  const { shoulder, elbow, side } = arm;
+  const { stride, hunch } = u;
+  const right = side > 0;
+  if (down) {
+    // (arms flung out to the sides)
+    shoulder.rotation.set(-side * 1.1, 0, 0.4);
+    elbow.rotation.set(0, 0, 0.35);
+    return;
+  }
+  if (umbrellaUp && right) {
+    // Bend the elbow back to put the palm around the shaft at chest height.
+    shoulder.rotation.set(0, 0, -0.19);
+    elbow.rotation.set(0, 0, 2.075);
+    return;
+  }
+  const out = u.spread ?? 0.1;
+  const p = phi + (right ? 0 : Math.PI);
+  const ahead = Math.sin(p);
+  const laden = (!right && u.bag) || (right && u.cane);
+  // A bag's weight, or a cane planted with each step, keeps that arm from swinging far. Children swing more.
+  const swing = (laden ? 0.14 : u.child ? 0.46 : 0.35) * stride * (1 + 0.7 * run);
+  const lean = u.body.rotation.z + u.chest.rotation.z; // (arms hang plumb whatever the back does)
+  const bend = laden
+    ? 0.12
+    : 0.16 + 0.08 * u.traits.build + stride * (0.08 + 0.17 * ahead) + 1.15 * run * stride + 0.3 * hunch;
+  shoulder.rotation.set(-side * (out - 0.03 * hunch), 0, swing * ahead - 0.03 - 0.8 * lean - 0.25 * run * stride);
+  elbow.rotation.set(side * 0.75 * out, 0, bend);
+  if (stride > 0.99 || laden) return;
+  const wait = u.traits.worker || u.guardSign ? "sides" : u.traits.wait;
+  let spot = null;
+  if (onPhone(u, umbrellaUp) && right) spot = [0.29, 1.3, 0.06];
+  else if (u.child) {
+    // hands up on the straps of the bag, some of the time
+    if (u.pack && Math.sin(t * 0.37 + u.idle * 3) > 0.1) spot = [0.115, 1.27, side * 0.12];
+  } else if (WAITING[wait] && !(umbrellaUp || u.bag || u.cane)) {
+    const [x, y, z] = WAITING[wait];
+    spot = [x + (wait === "crossed" && !right ? 0.035 : 0), y + (wait === "crossed" && !right ? -0.045 : 0), side * z];
+    if (wait === "pockets") spot[2] = side * (z + 0.3 * out);
+  }
+  if (!spot) return;
+  held.copy(shoulder.quaternion);
+  heldElbow.copy(elbow.quaternion);
+  // (the spots are for someone upright: the hands go with the chest)
+  gripAt(mesh, arm, spot[0] - (spot[1] - WAIST) * lean, spot[1], spot[2] + u.body.position.z);
+  // the phone's screen turns up to its owner
+  if (right && u.phone && !umbrellaUp) elbow.quaternion.multiply(twist.setFromAxisAngle(upAxis, -1.25));
+  shoulder.quaternion.slerp(held, stride);
+  elbow.quaternion.slerp(heldElbow, stride);
 }
 
 // Where someone waiting turns their head (rad, left positive): a slow glance up the street and down
@@ -467,25 +324,35 @@ const gripLine = new THREE.Vector3();
 const bendDir = new THREE.Vector3();
 const upperArm = new THREE.Vector3();
 const forearm = new THREE.Vector3();
+const trunk = new THREE.Quaternion();
 const inverse = new THREE.Quaternion();
 export function gripAt(mesh, arm, x, y, z) {
-  const { body } = mesh.userData;
+  const { body, chest } = mesh.userData;
   const { shoulder, elbow, side } = arm;
-  gripLine.set(x, y, z).sub(body.position).sub(upperArm.copy(shoulder.position).applyQuaternion(body.quaternion));
-  const length = THREE.MathUtils.clamp(gripLine.length(), UPPER_ARM - ELBOW_TO_PALM, UPPER_ARM + ELBOW_TO_PALM);
+  gripLine
+    .copy(shoulder.position)
+    .applyQuaternion(chest.quaternion)
+    .add(chest.position)
+    .applyQuaternion(body.quaternion)
+    .add(body.position)
+    .negate();
+  gripLine.x += x;
+  gripLine.y += y;
+  gripLine.z += z;
+  const length = clamp(gripLine.length(), UPPER_ARM - ELBOW_TO_PALM, UPPER_ARM + ELBOW_TO_PALM);
   if (gripLine.lengthSq() < 1e-12) gripLine.copy(downArm);
   else gripLine.normalize();
   const along = (length * length + UPPER_ARM ** 2 - ELBOW_TO_PALM ** 2) / (2 * length);
   bendDir.set(0, -1, side * 0.18);
   bendDir.addScaledVector(gripLine, -bendDir.dot(gripLine));
   // Directly below and out from the shoulder, bend backwards instead.
-  if (bendDir.lengthSq() < 1e-12) bendDir.set(-1, 0, 0);
+  if (bendDir.lengthSq() < 1e-2) bendDir.set(-1, 0, side * 0.5).addScaledVector(gripLine, gripLine.x);
   upperArm
     .copy(gripLine)
     .multiplyScalar(along)
     .addScaledVector(bendDir.normalize(), Math.sqrt(Math.max(0, UPPER_ARM ** 2 - along * along)));
   forearm.copy(gripLine).multiplyScalar(length).sub(upperArm);
-  inverse.copy(body.quaternion).invert();
+  inverse.copy(trunk.copy(body.quaternion).multiply(chest.quaternion)).invert();
   shoulder.quaternion.setFromUnitVectors(downArm, upperArm.applyQuaternion(inverse).normalize());
   forearm.applyQuaternion(inverse);
   inverse.copy(shoulder.quaternion).invert();
@@ -496,6 +363,7 @@ export function gripAt(mesh, arm, x, y, z) {
 // (x, y, z on the car body) and `wheel` the steering wheel's centre (x, y).
 export function poseDriver(mesh, seat) {
   const u = mesh.userData;
+  if (!u.driver) dress(mesh, u.season, true);
   const s = 0.88;
   mesh.scale.setScalar(s);
   mesh.position.set(seat.x + 0.06, seat.y + 0.04 - HIP * s, seat.z);
@@ -520,6 +388,6 @@ export function poseDriver(mesh, seat) {
   const [wheelX, wheelY] = seat.wheel;
   for (const arm of u.arms)
     gripAt(mesh, arm, (wheelX - mesh.position.x) / s, (wheelY - mesh.position.y) / s, (arm.side * 0.15) / s);
-  mesh.geometry.setDrawRange(0, u.umbrellaStart);
+  show(mesh, false);
   u.driver = true;
 }

@@ -826,21 +826,6 @@ export const rearSpillTexture = () =>
     return toTexture(c, { repeat: false });
   });
 
-// A snowflake: a solid disc with a soft rim.
-export const flakeTexture = () =>
-  once("flake", () => {
-    const size = 32,
-      c = canvas(size),
-      ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.45, "rgba(255,255,255,0.95)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-    return toTexture(c, { repeat: false });
-  });
-
 // Soft dark ellipse for contact shadows under cars.
 export const blobTexture = () =>
   once("blob", () => {
