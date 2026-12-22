@@ -48,12 +48,16 @@ float personKind = 13.0;
 	diffuseColor.rgb *= vColor.rgb;
 #endif
 float personAway = length( vViewPosition );
+float personSheen = 1.0;
 if ( personKind > 3.5 && ( personKind < 6.5 || personKind > 7.5 ) ) {
 	// (a hi-vis vest, a yellow raincoat and other vivid cloth stay as bright)
 	float vivid = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) );
-	float keeps = mix( 1.0, personDamp, mix( 0.6, 1.0, smoothstep( 10.0, 30.0, personAway ) ) );
+	float far = smoothstep( 40.0, 55.0, personAway );
+	float damp = mix( 0.6, 1.0, smoothstep( 10.0, 30.0, personAway ) ) + 0.24 * far;
+	float keeps = mix( 1.0, personDamp, damp );
 	if ( personKind < 4.5 ) keeps = mix( 1.0, keeps, 0.6 );
 	diffuseColor.rgb *= mix( mix( keeps, 1.0, smoothstep( 0.5, 0.75, vivid ) ), 1.0, personNight );
+	if ( personDamp < 1.0 ) personSheen = mix( 1.0 - 0.8 * far, 1.0, personNight );
 }
 float personNear = 1.0 - smoothstep( 7.0, 18.0, personAway );
 float personFold = 0.0;
@@ -117,6 +121,8 @@ if ( personFold > 0.0 ) normal = personBump( - vViewPosition, normal, personFold
 
 const LIGHT = `
 #include <lights_fragment_end>
+reflectedLight.directSpecular *= personSheen;
+reflectedLight.indirectSpecular *= personSheen;
 if ( personKind < 1.5 ) totalEmissiveRadiance += diffuseColor.rgb * mix( 0.2, 0.8, personNight );
 `;
 
@@ -130,7 +136,8 @@ if ( personKind < 1.5 ) totalEmissiveRadiance += diffuseColor.rgb * mix( 0.2, 0.
 const BEAMS = { dry: 1.2, rain: 2.4, fog: 5, snow: 3.6 };
 const personBeam = { value: BEAMS.dry };
 // Damp cloth is darker. By day that is what shows a person against a wet street or pale fog, so this too is
-// measured: how much of its colour cloth keeps far down the road (close by it is less damp).
+// measured: how much of its colour cloth keeps down the road (close by it is less damp; past 40 m it is
+// more so, and mirrors less of the pale sky).
 const DAMP = { rain: 0.3, fog: 0.34 };
 const personDamp = { value: 1 };
 export function setPersonWeather(weather) {

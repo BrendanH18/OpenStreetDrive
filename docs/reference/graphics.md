@@ -404,7 +404,7 @@ far their pixels are from the street behind them, in lightness and in lightness 
 `--root` on an older checkout, after changing people, clothes, headlights or fog.
 
 **By day in rain and fog** a person shows as a dark figure against a paler street, so damp cloth is darker (`personDamp`),
-more so far down the road than close by. Hi-vis vests, yellow raincoats and other vivid clothes keep their colour.
+more so far down the road than close by, and past 40 m it mirrors less of the pale sky. Hi-vis vests, yellow raincoats and other vivid clothes keep their colour.
 
 Every bicycle shares one copy of each part ([`bicycle-shape.js`](../../static/js/render/bicycle-shape.js)): a tubed frame,
 laced spokes, a fork that turns with the bars, a chainring and a saddle on its post. The rider is a person with fists.
