@@ -1,7 +1,7 @@
 /* A newcomer's hints (ui/first-drive.js), one at a time beside what each is about, and the help panel
    (ui/help-view.js). */
 .first-hint {
-  position: fixed; z-index: calc(var(--z-overlay) - 1); box-sizing: border-box; width: max-content; max-width: min(330px, calc(100vw - 24px)); padding: 13px 16px 9px;
+  position: fixed; z-index: calc(var(--z-help) - 1); box-sizing: border-box; width: max-content; max-width: min(330px, calc(100vw - 24px)); padding: 13px 16px 9px;
   color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-panel);
   pointer-events: auto; animation: first-hint 180ms ease-out;
 }

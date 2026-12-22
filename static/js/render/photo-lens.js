@@ -6,14 +6,13 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
-export const LIVE_VIEWS = 48; // points on the lens a live picture settles to, one a frame,
-export const SAVED_VIEWS = 96; // and those a saved one takes
+const LIVE_VIEWS = 48; // points on the lens a live picture settles to, one a frame,
+const SAVED_VIEWS = 96; // and those a saved one takes
 // Focal lengths are given as on 35 mm film, whose frame is 24 mm tall. The film here is a sheet three times
 // that size, which is what makes the background of a whole car fall away.
 const SHEET = 3;
 
-export const focalLength = (fov) => 12 / Math.tan((fov * Math.PI) / 360);
-export const fovOfLens = (millimetres) => (Math.atan(12 / millimetres) * 360) / Math.PI;
+const focalLength = (fov) => 12 / Math.tan((fov * Math.PI) / 360);
 // The radius of the opening, in metres, at a field of view and an f-number (0: a pinhole).
 export const openingRadius = (fov, stop) => (stop > 0 ? (SHEET * focalLength(fov)) / 1000 / (2 * stop) : 0);
 

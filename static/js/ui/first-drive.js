@@ -87,7 +87,8 @@ const key = (name) => h("kbd", {}, name);
 export class FirstDrive {
   // `active` is false for a player who already knows the way round: nothing shows until restart().
   // `read()` gives the drive as FirstDriveSteps wants it, with `quiet` while something else has the
-  // screen and `device`, what the player last drove with. `targets` finds the thing each step is about.
+  // screen and `device`, what the player last drove with. `targets` lists where the thing each step is about
+  // may be: the first of them on screen is pointed at.
   constructor({ root, read, targets, bindings, padFamily = () => "xbox", active = true, storage }) {
     Object.assign(this, { read, targets, bindings, padFamily, active });
     this.saved = firstDrivePreference(storage);
@@ -112,8 +113,8 @@ export class FirstDrive {
     root.append(this.el);
   }
 
-  // What a step says, for the keys, pad or touch controls in use.
-  words(step, device) {
+  // What a step says, for the keys, pad or touch controls in use. `folded` is a control inside the menu.
+  words(step, device, folded = false) {
     const keys = this.bindings();
     const pad = (button) => key(buttonName(button, this.padFamily()));
     const first = (action) => key(keyLabel(keys[action][0]));
@@ -129,8 +130,10 @@ export class FirstDrive {
       return [device === "gamepad" ? pad(BUTTON.LT) : first("brake"), " to slow down and stop"];
     }
     if (step === "autopilot") {
-      const how =
-        device === "touch" ? ["Tap ", h("b", {}, "Autopilot")] : [device === "gamepad" ? pad(BUTTON.Y) : key("J")];
+      const tap = folded
+        ? ["Open ", h("b", {}, "Menu"), ", then ", h("b", {}, "Autopilot"), ","]
+        : ["Tap ", h("b", {}, "Auto")];
+      const how = device === "touch" ? tap : [device === "gamepad" ? pad(BUTTON.Y) : key("J")];
       return [...how, " and it drives for you. Steer or brake to take back the wheel."];
     }
     return [h("b", {}, "Rewind"), " goes back over the last two minutes, and you can drive on from any moment."];
@@ -160,7 +163,7 @@ export class FirstDrive {
     if (!step) return this.hide(now);
     this.shown = step;
     this.device = device;
-    this.text.replaceChildren(...this.words(step, device));
+    this.text.replaceChildren(...this.words(step, device, this.target()?.id === "compact-menu"));
     this.count.textContent = `${FIRST_STEPS.indexOf(step) + 1} of ${FIRST_STEPS.length}`;
     this.el.classList.remove("done");
     this.actions.hidden = false;
@@ -183,10 +186,14 @@ export class FirstDrive {
     this.el.hidden = true;
   }
 
+  target() {
+    return this.targets(this.shown, this.device).find((el) => el?.getBoundingClientRect().width);
+  }
+
   place(now) {
     this.placedAt = now;
-    const target = this.targets(this.shown, this.device)?.getBoundingClientRect?.();
-    if (!target?.width) {
+    const target = this.target()?.getBoundingClientRect();
+    if (!target) {
       this.el.hidden = true; // (the thing it points at is not on screen)
       return;
     }

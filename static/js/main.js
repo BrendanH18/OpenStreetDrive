@@ -1970,7 +1970,7 @@ export async function boot() {
   // The first minutes' hints (ui/first-drive.js), for a newcomer who came in through the title or a trip.
   const newcomer = (!!menu || !!trip) && !readHistory().length;
   const firstDrive = new FirstDrive({
-    root: $("#hud"),
+    root: document.body, // (over the touch controls)
     bindings: () => input.bindings,
     padFamily: () => assists.padFamily,
     read: () => ({
@@ -1992,11 +1992,14 @@ export async function boot() {
         !!document.querySelector("dialog[open]"),
     }),
     targets: (step, device) => {
-      if (step === "rewind") return lab.rewind;
+      if (step === "rewind") return [lab.rewind];
       const onTouch = device === "touch" && touch && !touch.el.hidden;
       if (step === "autopilot")
-        return onTouch ? touch.buttons.find((b) => b.dataset.action === "autopilot") : $("#autopilot");
-      return onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group");
+        return [
+          onTouch ? touch.buttons.find((b) => b.dataset.action === "autopilot") : $("#autopilot"),
+          $("#compact-menu"),
+        ];
+      return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
     },
     active: newcomer,
   });
