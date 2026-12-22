@@ -109,7 +109,7 @@ import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
 import { DriverSeat } from "./render/driver-seat.js";
 import { speedingLevel } from "./ui/guidance.js";
-import { formatClockIn, limitIn, steadySpeed, unitLabel } from "./ui/units.js";
+import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
@@ -874,6 +874,12 @@ export async function boot() {
     llm: preference("llm", "", undefined, { legacy: true }),
   };
   const remembered = { decision: modelPreference.decision.read(), llm: modelPreference.llm.read() };
+  // What the street goes back to when a panel over it closes. The browser's back button opens the menu before
+  // that panel's close event comes: the menu then keeps it, rather than the street setting off behind it.
+  const giveBack = (paused) => {
+    if (!paused && lab?.dialog.open) pausedBeforeLab = false;
+    else world.paused = paused;
+  };
   let pausedBeforeSetup = false;
   const pillarDefault = (pillar) => {
     const current = pillarOf(autopilot.brainName) === pillar ? autopilot.brainName : remembered[pillar];
@@ -935,7 +941,7 @@ export async function boot() {
         pausedBeforeSetup = world.paused;
         world.paused = true;
         input.clear();
-      } else world.paused = pausedBeforeSetup;
+      } else giveBack(pausedBeforeSetup);
     },
   });
   setup.setStatus("decision", status.decision);
@@ -1010,7 +1016,6 @@ export async function boot() {
   });
   const cockpit = new Cockpit();
   const driverSeat = new DriverSeat(view);
-  let seatSpeed = null;
   function cameraChanged() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
@@ -1302,8 +1307,8 @@ export async function boot() {
   // A gamepad and, on touch screens, the on-screen controls drive through the same input (ui/gamepad.js,
   // ui/touch.js); they change nothing in the simulation.
   // While a dialog or photo mode holds the drive, the pad moves through its controls (ui/focus-nav.js).
-  // The Settings sheet is a section, not a native dialog: while it is open the pad moves through it
-  // (B closes it) rather than driving.
+  // The Settings sheet and the replay's deck are sections, not native dialogs: while one is open the pad
+  // moves through it (B closes the sheet, or returns to the drive) rather than driving.
   const settingsSheet = $("#settings");
   const settingsOpen = () => !!settingsSheet && !settingsSheet.hidden;
   const navigationRoot = () =>
@@ -1311,16 +1316,24 @@ export async function boot() {
       ? photo.panel.hidden
         ? photo.reveal
         : photo.panel
-      : [...document.querySelectorAll("dialog[open]")].at(-1) || (settingsOpen() ? settingsSheet : null);
+      : [...document.querySelectorAll("dialog[open]")].at(-1) ||
+        (settingsOpen() ? settingsSheet : lab?.reviewing ? lab.replay : null);
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => input.isBlocked() || photo.active || settingsOpen(),
+      blocked: () => input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
         if (!root) return;
-        const onBack = photo.active ? () => photo.exit() : root === settingsSheet ? () => hud.sheet.leave() : null;
+        const onBack = photo.active
+          ? () => photo.exit()
+          : root === settingsSheet
+            ? () => hud.sheet.leave()
+            : root === lab?.replay
+              ? () => lab.live()
+              : null;
         if (photo.active && photo.panel.hidden && action !== "back") photo.collapse(false);
         else if (root === settingsSheet && hud.sheet.turnPage(action)) return;
         else navigateFocus(root, action, { onBack });
@@ -1418,13 +1431,14 @@ export async function boot() {
     onReplay: (index, comparison) => {
       lab.update(recorder, performance.now());
       lab.openReplay(index, comparison);
+      lab.play.focus({ preventScroll: true });
     },
     onOpen: () => {
       pausedBeforeReport = world.paused;
       world.paused = true;
     },
     onClose: () => {
-      world.paused = lab?.reviewing ? true : pausedBeforeReport;
+      giveBack(lab?.reviewing ? true : pausedBeforeReport);
     },
   });
   insights.adopt("coach", driveReport.card); // (the drive coach lives in the insights drawer)
@@ -1577,7 +1591,7 @@ export async function boot() {
       world.paused = true;
     },
     onClose: () => {
-      world.paused = pausedBeforeExplorer;
+      giveBack(pausedBeforeExplorer);
     },
     onDrive: async (d) => {
       const installed = await routeRequests.choose(d.destination, {
@@ -2352,9 +2366,8 @@ export async function boot() {
     // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
     driverSeat.update(egoMesh, renderEgo, dt, () => {
       const limit = world._road?.limit ?? null;
-      seatSpeed = steadySpeed(world.ego.v, seatSpeed, hud.units);
       return {
-        speed: seatSpeed ?? 0,
+        speed: hud.shownKmh ?? 0, // (the same figure as the panel below it)
         unit: unitLabel(hud.units),
         limit: limitIn(limit, hud.units),
         over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",

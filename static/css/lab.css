@@ -108,6 +108,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .library-tabs button span { margin-left: 6px; color: var(--faint); font-size: var(--type-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .library-tabs button:hover { color: var(--text); }
 .library-tabs [aria-selected="true"] { color: var(--text); background: var(--fill-selected); }
+.library-tabs [aria-selected="true"] span, .library-skills [aria-pressed="true"] .skill-count { color: var(--text-soft); }
 .challenge-driver { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: var(--type-body); }
 .challenge-driver select { max-width: 200px; }
 .lab-dialog select { min-height: 40px; padding: 6px 28px 6px 12px; font-size: var(--type-body); }
@@ -501,13 +502,14 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 .history-undo { margin-left: 6px; }
 .history-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 18px; }
 .history-foot p { margin: 0; }
+@media (max-width: 1180px) { .licence-large { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) {
   .report-dialog { --side: 18px; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
   .report-dialog :is(.button, .chip-button, .history-filters select, .history-filters input) { min-height: 44px; }
   .report-bar .icon-button, .history-delete { width: 44px; height: 44px; }
   .report-moment { grid-template-columns: minmax(0, 1fr); }
   .report-picture { margin-inline: calc(-1 * var(--side)); border-radius: 0; }
-  .licence, .licence-large { grid-template-columns: minmax(0, 1fr); }
+  .licence { grid-template-columns: minmax(0, 1fr); }
   .licence-large .licence-plate { width: 76px; height: 76px; }
   .licence-large .licence-words h2 { font-size: 32px; }
   .licence-large .licence-ring { --ring: 58px; }
@@ -535,9 +537,6 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 }
 
 /* Badges, goals and backups, shared with the drive report. */
-.practice-badge { display: inline-block; padding: 2px 7px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 11.5px; color: var(--lab-text); }
-.practice-attempted { color: var(--gold); border-color: var(--gold-line); }
-.practice-completed { color: var(--good); border-color: var(--good-line); background: var(--good-soft); }
 .practice-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 .practice-import-label { position: relative; cursor: pointer; display: inline-flex; align-items: center; }
 .practice-import-label input { position: absolute; opacity: 0; inset: 0; width: 100%; cursor: pointer; }

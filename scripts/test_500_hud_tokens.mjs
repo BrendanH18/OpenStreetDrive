@@ -109,6 +109,42 @@ test("the accent and status tints come from tokens outside :root", () => {
     assert.equal(body.includes(literal), false, `${literal} appears outside the token layer`);
 });
 
+// WCAG contrast of two tokens as one theme's block gives them, `under` a translucent fill over a surface.
+const token = (block, name) => {
+  const value = block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1] ?? "";
+  if (value.startsWith("#")) return [1, 3, 5].map((i) => Number.parseInt(value.slice(i, i + 2), 16)).concat(1);
+  return value.match(/[\d.]+/g).map(Number);
+};
+const over = ([r, g, b, a], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a)).concat(1);
+const light = (colour) => {
+  const [r, g, b] = colour
+    .slice(0, 3)
+    .map((v) => (v / 255 <= 0.03928 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+
+test("small words on a chosen control read as well as the rest: 4.5 to 1 in both themes", () => {
+  const themes = { dark: rootBlock, light: hud.slice(hud.indexOf(':root[data-hud-theme="light"] {')) };
+  for (const [theme, block] of Object.entries(themes))
+    for (const surface of ["--bg", "--panel-solid"]) {
+      const chosen = over(token(block, "--fill-selected"), token(block, surface));
+      const pilot = over(token(block, "--accent-soft"), token(block, surface));
+      for (const [ink, ground] of [
+        ["--text-soft", chosen],
+        ["--accent-hover", chosen],
+        ["--accent-hover", pilot],
+      ])
+        assert.ok(contrast(token(block, ink), ground) >= 4.5, `${ink} in the ${theme} theme, on ${surface}`);
+    }
+  // (and these are the rules that put them there)
+  assert.match(
+    lab,
+    /\.library-tabs \[aria-selected="true"\] span, [^{]*\.skill-count \{ color: var\(--text-soft\); \}/,
+  );
+  assert.match(settings, /button\[aria-checked="true"\][^{]*small[^{]*\{ color: var\(--text-soft\); \}/);
+});
+
 test("HUD stacking uses the z-index scale", () => {
   const raw = [...`${app}\n${lab}\n${settings}`.matchAll(/z-index:\s*(-?\d+)/g)].map((match) => Number(match[1]));
   // (0 and 1 order siblings inside one component; the touch strip and the photo panel keep theirs)
