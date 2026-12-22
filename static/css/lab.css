@@ -177,7 +177,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .beat-ai-badge { color: var(--rose-text); font-weight: 600; }
 /* A pass is a dot and a fail a cross, so neither rests on its colour. */
 .mark { position: relative; display: inline-block; flex: none; box-sizing: border-box; width: 7px; height: 7px; }
-.mark.pass { border: 3.5px solid var(--good); border-radius: 50%; }
+.mark.pass { border: 3px solid var(--good); border-radius: 50%; background: var(--good); }
 .mark.fail { width: 9px; height: 9px; color: var(--rose); }
 .mark.fail::before, .mark.fail::after { content: ""; position: absolute; top: 3.5px; left: 0; width: 9px; border-top: 2px solid; transform: rotate(45deg); }
 .mark.fail::after { transform: rotate(-45deg); }
