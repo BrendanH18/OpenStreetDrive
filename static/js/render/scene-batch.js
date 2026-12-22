@@ -52,6 +52,13 @@ const clip = new THREE.Matrix4(),
   whole = new Float64Array(4),
   planes = new Float64Array(24);
 
+// A pass can list its instances through a view of its own, `camera.instanceCamera`: one whose far plane is nearer.
+// It holds for what the scene's fog hides by then, or for everything when that view says so (`everyMaterial`).
+const cullingCamera = (camera, material) => {
+  const nearer = camera.instanceCamera;
+  return nearer && (nearer.everyMaterial || usesSceneFog(material)) ? nearer : camera;
+};
+
 function setPlanes(camera, matrixWorld) {
   clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(matrixWorld);
   frustumOf.setFromProjectionMatrix(clip, camera.coordinateSystem, camera.reversedDepth);
@@ -328,7 +335,7 @@ export class SceneBatch extends THREE.BatchedMesh {
   // onBeforeShadow builds a separate list for the light.
   onBeforeRender(renderer, scene, camera, geometry, material, group) {
     if (this.lend(camera, material)) return;
-    const frustum = camera.instanceCamera && usesSceneFog(material) ? camera.instanceCamera : camera;
+    const frustum = cullingCamera(camera, material);
     super.onBeforeRender(renderer, scene, frustum, geometry, material, group);
   }
 
@@ -343,6 +350,11 @@ export class SceneBatch extends THREE.BatchedMesh {
 
   onAfterShadow() {
     this.giveBack();
+  }
+
+  // The cheapest shapes, when `camera` draws them: `farShapes` is true, or says so of each batch.
+  farFor({ farShapes }) {
+    return (typeof farShapes === "function" ? farShapes(this) : farShapes) ? this.farOf : null;
   }
 
   // Whether a camera sees any of it: known already when the frame has listed it for that camera.
@@ -406,7 +418,7 @@ export class SceneBatch extends THREE.BatchedMesh {
     view.slot = lists.slot;
     view.ordered = !shadow && material.transparent; // (a shadow map's own material never blends)
     view.entries = view.drawn = 0;
-    const eye = !shadow && camera.instanceCamera && usesSceneFog(material) ? camera.instanceCamera : camera;
+    const eye = shadow ? camera : cullingCamera(camera, material);
     setPlanes(eye, this.matrixWorld);
     if (this.frustumCulled && this.wholeCull !== false) {
       if (this.boundingSphere === null) this.computeBoundingSphere();
@@ -435,7 +447,7 @@ export class SceneBatch extends THREE.BatchedMesh {
     view.at = lists.used;
     view.bytes = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
     if (view.ordered) this.runsInOrder(seen, this.kept, view.bytes);
-    else this.runsByShape(seen, this.kept, view.bytes, eye.farShapes ? this.farOf : null);
+    else this.runsByShape(seen, this.kept, view.bytes, this.farFor(eye));
     view.entries = out.entries;
     view.drawn = out.drawn;
     if (out.entries) lists.used += out.entries + out.drawn;
@@ -479,7 +491,7 @@ export class SceneBatch extends THREE.BatchedMesh {
     const seen = this.inPlanes(material.transparent);
     this.ownOut();
     if (material.transparent) this.runsInOrder(seen, this.kept, bytes);
-    else this.runsByShape(seen, this.kept, bytes, camera.farShapes ? this.farOf : null);
+    else this.runsByShape(seen, this.kept, bytes, this.farFor(camera));
     this.finish();
     this._multiDrawBytesPerElement = bytes;
     this._mergedDrawCount = 0;

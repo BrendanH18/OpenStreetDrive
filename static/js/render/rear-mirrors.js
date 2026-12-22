@@ -1,25 +1,45 @@
 // What the driver's mirrors show: the road behind, drawn from the car's own tail and door by a camera of
-// their own. A mirror is a few hundred pixels across, so its picture is small, covers a narrow view and leaves
-// out what lies past MIRROR.reach metres or would be a few pixels across. The two mirrors take turns: one small
-// pass every other frame (every third on Low), and none at all from any other view. The passes reuse the frame's
-// shadow maps.
+// their own. The two mirrors take turns: one small pass every other frame (every third on Low), and none at all
+// from any other view. The passes reuse the frame's shadow maps.
+//
+// A mirror is a few hundred pixels across, so a pass has a triangle budget (scripts/test_shader_precompile_browser.py):
+//   - it draws nothing past MIRROR.reach metres, each instance of a batch by itself, and thickens the haze enough
+//     that a house end comes and goes at that range as part of it;
+//   - it leaves out what a mirror has no pixels for (UNSEEN), and anything a few pixels across.
+// Every road user behind, their lamps, the lane lines, curbs, house fronts and trees stay.
 //
 // Where the scene is drawn into a target of its own (High and Ultra: post.js) so is the mirror. On Low it
 // goes to the canvas first and is copied off it, before the frame clears it: that way every material is
 // drawn with the very programs the frame uses, and looking in a mirror compiles nothing.
 
 import * as THREE from "three";
-import { MIRROR_SKIP_LAYER, reflection } from "./reflection.js";
+import { MIRROR_SKIP_LAYER, mirrorFar, reflection } from "./reflection.js";
 import { cullForPass, restoreCulled } from "./pass-culling.js";
 
 export const MIRROR = Object.freeze({
-  reach: 140, // metres
+  reach: 240, // metres
+  haze: 0.0036, // the least fog density in a mirror: half of a thing's own colour is left at the reach
   smallest: 3, // pixels across: anything that would look smaller is left out
   every: 4, // frames between one mirror's pictures, on High and Ultra
   everyLow: 6,
   centre: Object.freeze({ width: 512, height: 134, across: 38 }), // pixels, degrees
   left: Object.freeze({ width: 264, height: 160, across: 34 }),
 });
+
+// Clutter the size of a hand or lying flat, most of it drawn as one mesh for the whole map: the groups and meshes
+// that go by these names.
+export const UNSEEN = Object.freeze([
+  "Under the trees", // mulch rings and fallen leaves
+  "Near trim", // the fine woodwork of the house fronts
+  "Garden walks",
+  "potholes",
+  "Chimney smoke",
+]);
+
+// Low has a cheaper shape for the far end of a street (far-detail.js). Its mirrors draw the houses, trees and
+// street furniture that way at any distance, but not the vehicles, nor the curbs and the rest of the ground.
+const VEHICLES = ["parked", "traffic", "lotCars"];
+const plainer = (batch) => !VEHICLES.includes(batch.farKind) && batch.layers.mask !== 1 << MIRROR_SKIP_LAYER;
 
 const DARK = new THREE.Color(0x0b0e13);
 
@@ -46,7 +66,8 @@ function glassMaterial(map) {
 export class RearMirrors {
   constructor(view) {
     this.view = view;
-    this.active = false;
+    this.active = false; // whether they keep their pictures up to date
+    this.shown = false; // whether the driver can see them
     this.turn = 0;
     this.car = null;
     for (const name of ["centre", "left"]) {
@@ -54,8 +75,14 @@ export class RearMirrors {
       const down = (2 * Math.atan((Math.tan((across * Math.PI) / 360) * height) / width) * 180) / Math.PI;
       const camera = new THREE.PerspectiveCamera(down, width / height, 0.3, 6000);
       camera.layers.enable(MIRROR_SKIP_LAYER); // (the ground lives there)
-      this[name] = { name, camera, material: glassMaterial(null), stale: true };
+      // (the same view with the reach for its far plane: it lists the instances, the camera draws them)
+      const bounds = camera.clone();
+      bounds.everyMaterial = true;
+      this[name] = { name, camera, bounds, material: glassMaterial(null), stale: true };
     }
+    this.reach = MIRROR.reach;
+    this.haze = MIRROR.haze;
+    this.unseen = new WeakMap(); // object -> whether a mirror leaves it out
     this.position = new THREE.Vector3();
     this.target = new THREE.Vector3();
     this.forward = new THREE.Vector3();
@@ -63,6 +90,8 @@ export class RearMirrors {
     this.canvas = new THREE.Vector2();
     this.culled = [];
     this.masks = [];
+    // (the sea is one mesh too, and stays only by the shore: surroundings.js)
+    this.omit = (object) => this.leavesOut(object) || object.userData.within?.(this.position, this.reach) === false;
   }
 
   get materials() {
@@ -85,9 +114,13 @@ export class RearMirrors {
     Object.assign(this.left, { eye: [x, y, z], look: [x - 30, y - 1.3, z - 5.8], stale: true });
   }
 
-  // The cameras the mirrors look through, for whoever places what they can see (reach.js).
+  // The views the mirrors have, as far as they reach, for whoever places what they can see (reach.js).
   eyes() {
-    return this.active && this.car ? [this.aim(this.centre), this.aim(this.left)] : [];
+    if (!this.active || !this.car) return [];
+    return [this.centre, this.left].map((mirror) => {
+      this.aim(mirror);
+      return mirror.bounds;
+    });
   }
 
   aim(mirror) {
@@ -96,15 +129,36 @@ export class RearMirrors {
     camera.position.copy(car.localToWorld(this.position.set(...mirror.eye)));
     camera.lookAt(car.localToWorld(this.target.set(...mirror.look)));
     camera.updateMatrixWorld();
+    const { bounds } = mirror;
+    bounds.farShapes = this.view.farTable ? plainer : null;
+    camera.matrixWorld.decompose(bounds.position, bounds.quaternion, bounds.scale);
+    const reach = mirrorFar(this.view.scene?.fog?.density, this.reach);
+    if (bounds.far !== reach) {
+      bounds.far = reach;
+      bounds.updateProjectionMatrix();
+    }
+    bounds.updateMatrixWorld();
     return camera;
   }
 
-  // The mirrors whose turn it is this frame: both when they have nothing to show yet.
+  // Whether a mirror leaves `object` out, by its own name or that of a group it is in.
+  leavesOut(object) {
+    let out = this.unseen.get(object);
+    if (out === undefined) {
+      out = UNSEEN.includes(object.name) || (object.parent ? this.leavesOut(object.parent) : false);
+      this.unseen.set(object, out);
+    }
+    return out;
+  }
+
+  // The mirrors whose turn it is this frame: one at most, unless a glass in view has nothing to show yet.
   due() {
     if (!this.active || !this.car) return [];
     const both = [this.centre, this.left];
-    const stale = both.filter((mirror) => mirror.stale);
-    if (stale.length) return stale;
+    const blank = this.shown ? both.filter((mirror) => !mirror.material.uniforms.drawn.value) : [];
+    if (blank.length) return blank;
+    const stale = both.find((mirror) => mirror.stale);
+    if (stale) return [stale];
     const every = (this.view.post ? MIRROR.every : MIRROR.everyLow) / 2;
     const turn = this.turn++;
     return turn % every ? [] : [both[(turn / every) % 2]];
@@ -120,14 +174,18 @@ export class RearMirrors {
     const wet = reflection.strength.value,
       shadows = renderer.shadowMap.autoUpdate,
       target = renderer.getRenderTarget(),
-      placed = scene.matrixWorldAutoUpdate;
+      placed = scene.matrixWorldAutoUpdate,
+      { fog } = scene,
+      haze = fog?.density;
     try {
       reflection.strength.value = 0; // (the wet road's picture is the windshield's, not the mirror's)
       renderer.shadowMap.autoUpdate = false;
       if (placed) scene.updateMatrixWorld();
       scene.matrixWorldAutoUpdate = false;
+      if (fog) fog.density = Math.max(haze, this.haze);
       for (const mirror of due) this.draw(mirror);
     } finally {
+      if (fog) fog.density = haze;
       reflection.strength.value = wet;
       renderer.shadowMap.autoUpdate = shadows;
       scene.matrixWorldAutoUpdate = placed;
@@ -146,13 +204,15 @@ export class RearMirrors {
       {
         position: camera.position,
         forward: camera.getWorldDirection(this.forward),
-        distance: MIRROR.reach,
+        distance: mirror.bounds.far,
         minAngle: (THREE.MathUtils.degToRad(camera.fov) / height / 2) * MIRROR.smallest,
         layers: camera.layers,
         masks: this.masks,
+        omit: this.omit,
       },
       this.culled,
     );
+    camera.instanceCamera = mirror.bounds;
     try {
       if (post) {
         const map = this.targetFor(mirror, width, height, post.sceneRT?.samples ?? 0);
@@ -182,6 +242,7 @@ export class RearMirrors {
       material.uniforms.drawn.value = 1;
       mirror.stale = false;
     } finally {
+      camera.instanceCamera = null;
       restoreCulled(this.culled, this.masks);
     }
   }

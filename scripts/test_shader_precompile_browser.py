@@ -1,10 +1,12 @@
-"""The first frames link no shader program that the startup precompile left out.
+"""The first frames link no shader program that the startup precompile left out, nor does the first look
+from the driver's seat, whose mirrors keep to a budget.
 
 Each case loads `/?drive=manual&stats=1` in a fresh page with the frame loop held, records the
 programs Three holds once startup has finished, draws the first two frames by hand and lists every
 program they linked: the pass it belongs to, the material and object that asked for it, and how its
 parameters differ from the programs that material already had. With no options it runs CHECKS and
-fails on any program EXCUSED does not explain. `--cases` lists the misses for other cases instead,
+fails on any program EXCUSED does not explain. Then it takes the driver's seat, as the camera button does:
+no frame on the way draws more than one mirror, and no mirror's pass more than MIRROR_BUDGET. `--cases` lists the misses for other cases instead,
 `--changes` also what a camera, weather, time and quality change links in the frame after it, and
 `--timing N` measures startup N times per case with the frame loop free.
 """
@@ -41,6 +43,16 @@ EXCUSED = (
         lambda item: item["object_kind"] == "batched" and item["object"].startswith("moving traffic "),
     ),
 )
+
+# The most triangles one of the driver's mirrors may draw (render/rear-mirrors.js), by day and in the dry, and
+# with the lamps lit or in rain or snow. Low, which draws half as much of the street, has half of it.
+MIRROR_BUDGET = {"low": (200_000, 250_000), "high": (350_000, 500_000), "ultra": (350_000, 500_000)}
+# Where they look: from the start of the drive, down a residential street and a main street of the default map.
+MIRROR_VIEWS = {
+    "start": None,
+    "West 13th Avenue": [-515.369, -500.817, 3.121],
+    "West Broadway": [-1186.483, -85.001, 3.1156],
+}
 
 # Patch SceneView.precompile before boot reaches it: what the scene held and how many programs
 # existed when it ran. Module instances are shared by URL, so the app uses the patched prototype.
@@ -217,6 +229,59 @@ NEXT_DRAW = """([script, seconds]) => {
     linked: window.__probe.found.slice(found) };
 }"""
 
+# The first glide into the driver's seat, a frame at a time, then each of MIRROR_VIEWS from there. What is
+# drawn is counted as Three asks for it, and the browser is spared drawing it.
+TAKE_SEAT = """async (views) => {
+  const app = window.__jev, view = app.view, r = view.renderer, gl = r.getContext(), { render } = r.info;
+  const spare = (owner) => {
+    for (const name in owner)
+      if (/^(draw(Arrays|Elements|Range)|multiDraw)/.test(name))
+        Object.defineProperty(owner, name, { value: () => {}, configurable: true });
+  };
+  spare(gl);
+  const multi = gl.getExtension('WEBGL_multi_draw');
+  if (multi) spare(multi);
+  while (view.compileMore(Infinity));
+  for (let i = 0; i < 80; i++) {
+    app.advance(1 / 60);
+    await new Promise((done) => setTimeout(done));
+  }
+  const ahead = !!view.mirrors;
+  window.__probe.sync();
+  const linked = window.__probe.found.length;
+  r.info.autoReset = false;
+  let passes = [];
+  const watch = (mirrors) => {
+    const draw = mirrors.draw;
+    mirrors.draw = function (mirror) {
+      const before = render.triangles, calls = render.calls;
+      draw.call(this, mirror);
+      passes.push({ mirror: mirror.name, triangles: render.triangles - before, draws: render.calls - calls });
+    };
+  };
+  if (ahead) watch(view.mirrors);
+  view.setCamera('driver');
+  let most = 0, frames = 0;
+  while (frames < 200 && !(view.mirrors?.shown && frames > 20)) {
+    passes.length = 0;
+    app.advance(1 / 60);
+    most = Math.max(most, passes.length);
+    frames++;
+  }
+  if (!ahead) watch(view.mirrors);
+  const seen = {};
+  for (const [name, pose] of Object.entries(views)) {
+    if (pose) Object.assign(app.world.ego, { x: pose[0], y: pose[1], psi: pose[2], v: 0 });
+    view.snapCamera = true;
+    app.advance(0); // (the detail and the traffic for the new place)
+    passes = [];
+    for (const mirror of [view.mirrors.centre, view.mirrors.left]) mirror.stale = true;
+    for (let i = 0; passes.length < 2 && i < 8; i++) app.advance(0);
+    seen[name] = passes.slice();
+  }
+  return { ahead, frames, most, seen, linked: window.__probe.found.slice(linked) };
+}"""
+
 
 def hide_multi_draw(page):
     page.add_init_script("""{
@@ -298,6 +363,8 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
             record["changes"] = []
             for label, script in change_steps(quality, weather):
                 record["changes"].append({"change": label, **page.evaluate(NEXT_DRAW, [script, 0.02])})
+        else:
+            record["seat"] = page.evaluate(TAKE_SEAT, MIRROR_VIEWS)
         record["programs_at_end"] = page.evaluate("window.__jev.view.renderer.info.programs.length")
         record["page_errors"] = errors[:10]
         return record
@@ -434,6 +501,12 @@ def report(record):
     print_groups(record["missed"])
     print(f"  second frame: {len(record['second_frame'])} linked")
     print_groups(record["second_frame"], indent="      ")
+    if seat := record.get("seat"):
+        print(f"  driver's seat: {len(seat['linked'])} linked, at most {seat['most']} mirror a frame on the way in")
+        print_groups(seat["linked"], indent="      ")
+        for place, passes in seat["seen"].items():
+            drawn = ", ".join(f"{p['mirror']} {p['triangles']:,} triangles in {p['draws']} draws" for p in passes)
+            print(f"      {place}: {drawn}")
     for step in record.get("changes", []):
         print(
             f"  after {step['change']}: programs {step['programs_before']} -> {step['programs_after_change']} "
@@ -442,6 +515,32 @@ def report(record):
         print_groups(step["linked"], indent="      ")
     if record["page_errors"]:
         print("  page errors:", record["page_errors"])
+
+
+def seat_failures(record, seat):
+    out = []
+    if not seat["ahead"]:
+        out.append("the driver's seat was not made ready before it was asked for")
+    unexplained = [item for item in seat["linked"] if not excuse(item)]
+    if unexplained:
+        out.append(f"the way into the driver's seat linked {len(unexplained)} program(s):")
+        out += [
+            f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
+            for (pass_, why), materials in sorted(summarise(unexplained).items())
+        ]
+    if seat["most"] > 1:
+        out.append(f"a frame on the way into the driver's seat drew {seat['most']} mirrors")
+    if not record["multi_draw"]:
+        return out  # (a browser without it draws each kind of tree and car on the whole map or not at all)
+    dry_day, otherwise = MIRROR_BUDGET[record["quality"]]
+    budget = dry_day if record["weather"] == "dry" and not record["time"] else otherwise
+    out += [
+        f"the {drawn['mirror']} mirror draws {drawn['triangles']:,} triangles at {place}, over its {budget:,}"
+        for place, passes in seat["seen"].items()
+        for drawn in passes
+        if drawn["triangles"] > budget
+    ]
+    return out
 
 
 # What a checked case got wrong: a program the first two frames linked that EXCUSED does not explain,
@@ -458,6 +557,8 @@ def failures(record):
                 f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
                 for (pass_, why), materials in sorted(summarise(unexplained).items())
             ]
+    if seat := record.get("seat"):
+        out += seat_failures(record, seat)
     if record["page_errors"]:
         out.append(f"page errors: {record['page_errors']}")
     if record["gl_error"]:

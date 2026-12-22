@@ -982,19 +982,32 @@ const signPostMaterial = () => new THREE.MeshStandardMaterial({ color: 0x9aa0a6,
 const signBackMaterial = () => new THREE.MeshStandardMaterial({ color: 0x8d9298, roughness: 0.5, metalness: 0.6 });
 
 const IDENTITY = new THREE.Matrix4();
+// One mesh of them all, or one for each square of the map: batchStaticMeshes draws those with one call too, and
+// each view leaves out the squares it does not see.
+const MERGED_CELL_M = 160;
 function addMerged(group, geos, material, name, shadows) {
   if (!geos.length) {
     material.dispose();
     return;
   }
-  const geometry = mergeGeometries(geos);
+  const squares = new Map();
+  for (const source of geos) {
+    const at = source.getAttribute("position");
+    const square = multiDrawAvailable()
+      ? `${Math.floor(at.getX(0) / MERGED_CELL_M)},${Math.floor(at.getZ(0) / MERGED_CELL_M)}`
+      : "";
+    if (!squares.has(square)) squares.set(square, []);
+    squares.get(square).push(source);
+  }
+  for (const sources of squares.values()) {
+    const mesh = new THREE.Mesh(mergeGeometries(sources), material);
+    mesh.name = name;
+    mesh.castShadow = !shadows;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  }
   for (const source of geos) source.dispose();
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = name;
-  mesh.castShadow = !shadows;
-  mesh.receiveShadow = true;
-  mesh.matrixAutoUpdate = false;
-  group.add(mesh);
 }
 
 function octagon(r, facing) {

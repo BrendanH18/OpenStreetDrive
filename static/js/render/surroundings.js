@@ -492,6 +492,14 @@ export function buildSurroundings(map) {
     wgeo.setAttribute("aShore", new THREE.BufferAttribute(shore, 1));
     const sea = new THREE.Mesh(wgeo, waterMaterial({ deep: 0x1b3440, shallow: 0x3f6a66, chop: 1.3, whitecaps: true }));
     sea.name = "Sea";
+    // Whether any of it lies within `reach` metres of a place in the scene, to a square (rear-mirrors.js).
+    sea.userData.within = ({ x, z }, reach) => {
+      const [column, row] = [(x + R) / cell, (2000 - z) / cell].map(Math.floor);
+      const span = Math.ceil(reach / cell);
+      for (let i = column - span; i <= column + span; i++)
+        for (let j = row - span; j <= row + span; j++) if (squares.has(`${i},${j}`)) return true;
+      return false;
+    };
     groundLayer(sea, LAYER.water);
     group.add(sea);
     swap.swap(sea, (geometry) => openWater(geometry, squares));
