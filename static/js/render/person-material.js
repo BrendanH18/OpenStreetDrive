@@ -119,7 +119,7 @@ if ( personKind < 1.5 ) totalEmissiveRadiance += diffuseColor.rgb * mix( 0.2, 0.
 // Its strength is measured, not judged by eye (scripts/people_shots.py --measure): more where rain, fog or
 // falling snow takes some of it away. By day a beam adds nothing to see by, and would only lift a dark coat
 // toward the snow or the fog behind it.
-const BEAMS = { dry: 1.2, rain: 2.4, fog: 2.4, snow: 3.6 };
+const BEAMS = { dry: 1.2, rain: 2.4, fog: 5, snow: 3.6 };
 const personBeam = { value: BEAMS.dry };
 export function setPersonBeam(weather) {
   personBeam.value = BEAMS[weather] ?? BEAMS.dry;
