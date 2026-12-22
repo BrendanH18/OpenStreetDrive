@@ -5,8 +5,10 @@ Each case loads `/?drive=manual&stats=1` in a fresh page with the frame loop hel
 programs Three holds once startup has finished, draws the first two frames by hand and lists every
 program they linked: the pass it belongs to, the material and object that asked for it, and how its
 parameters differ from the programs that material already had. With no options it runs CHECKS and
-fails on any program EXCUSED does not explain. Then it takes the driver's seat, as the camera button does:
-no frame on the way draws more than one mirror, and no mirror's pass more than MIRROR_BUDGET. `--cases` lists the misses for other cases instead,
+fails on any program EXCUSED does not explain, a WebGL error or a WebGL console message. Then it takes
+the driver's seat, as the camera button does: no frame on the way draws more than one mirror, and no
+mirror's pass more than MIRROR_BUDGET. `--check-group dry` or `wet` runs part of that gate. `--cases`
+lists the misses for other cases instead,
 `--changes` also what a camera, weather, time and quality change links in the frame after it, and
 `--timing N` measures startup N times per case with the frame loop free.
 """
@@ -17,19 +19,20 @@ import sys
 import time
 from pathlib import Path
 
-from playwright.sync_api import sync_playwright
-
 TIMEOUT_MS = 300_000
 
 # The cases CI checks: the canvas, the HDR target with its reflection and the Ultra prepass, the
 # driven car's headlamps (which add two spot lights, one with a shadow, to every lit program), snow
-# with its flakes and black ice, night, and the traffic drawn without WEBGL_multi_draw. Last, a
-# challenge, which opens with its route on the road.
+# with its flakes and black ice, fog, night, and the traffic drawn without WEBGL_multi_draw. Every
+# quality and every weather is drawn at least once. Last, a challenge, which opens with its route on
+# the road.
 CHECKS = (
     ("low", "rain", None, True, None),
     ("high", "rain", None, True, None),
     ("ultra", "dry", None, True, None),
     ("high", "snow", None, True, None),
+    ("low", "fog", None, True, None),
+    ("ultra", "snow", None, True, None),
     ("high", "dry", "night", False, None),
     ("low", "dry", None, True, "school-bus"),
 )
@@ -228,7 +231,8 @@ NEXT_DRAW = """([script, seconds]) => {
   const found = window.__probe.found.length;
   window.__jev.advance(seconds);
   return { programs_before: before, programs_after_change: changed, programs_after_frame: r.info.programs.length,
-    linked: window.__probe.found.slice(found) };
+    linked: window.__probe.found.slice(found), gl_error: r.getContext().getError(),
+    lost: r.getContext().isContextLost() };
 }"""
 
 # The first glide into the driver's seat, a frame at a time, then each of MIRROR_VIEWS from there. What is
@@ -323,12 +327,17 @@ def change_steps(quality, weather):
     ]
 
 
+# What Chromium and Three.js write to the console about WebGL: errors, lost contexts and GPU stalls.
+def is_webgl_message(text):
+    return "WebGL" in text or "GL_" in text or "GL ERROR" in text
+
+
 def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, challenge=None, manual=True):
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
-    errors = []
+    errors, messages = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    # (a program that does not compile is still counted, and its meshes are missing from the picture)
-    page.on("console", lambda said: errors.append(said.text[:2000]) if "THREE.WebGLProgram" in said.text else None)
+    # (a program that does not compile is still counted, and its meshes are missing from the picture: Three.js says so here)
+    page.on("console", lambda said: messages.append(said.text[:2000]) if is_webgl_message(said.text) else None)
     page.add_init_script("window.requestAnimationFrame = () => 0;" if manual else FIRST_FRAME_COMPLETE)
     if not multi_draw:
         hide_multi_draw(page)
@@ -338,12 +347,12 @@ def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=No
     if challenge:
         query += f"&challenge={challenge}"
     page.goto(f"{url.rstrip('/')}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
-    return page, errors
+    return page, errors, messages
 
 
 def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, challenge=None, changes=False):
     started = time.monotonic()
-    page, errors = open_case(
+    page, errors, messages = open_case(
         browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day, challenge=challenge
     )
     try:
@@ -353,10 +362,8 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
         first = page.evaluate(FIRST_DRAW)
         second = page.evaluate(NEXT_DRAW, ["() => {}", 0.02])
         record = {
-            "quality": quality,
-            "weather": weather,
+            "requested": {"quality": quality, "weather": weather, "multi_draw": multi_draw},
             "time": time_of_day,
-            "multi_draw": multi_draw,
             "challenge": challenge,
             **armed,
             "after_first_draw": first["programs"],
@@ -364,6 +371,8 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
             "second_frame": second["linked"],
             "timing": first["timing"],
             "gl_error": first["gl_error"],
+            "second_gl_error": second["gl_error"],
+            "lost": second["lost"],
             "wall_s": round(time.monotonic() - started, 1),
         }
         if changes:
@@ -374,6 +383,7 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
             record["seat"] = page.evaluate(TAKE_SEAT, MIRROR_VIEWS)
         record["programs_at_end"] = page.evaluate("window.__jev.view.renderer.info.programs.length")
         record["page_errors"] = errors[:10]
+        record["webgl_messages"] = messages[:10]
         return record
     finally:
         page.close()
@@ -403,7 +413,7 @@ FIRST_FRAME_COMPLETE = """{
 
 # Startup timing only: the frame loop runs as it does for a visitor.
 def run_timing(browser, url, quality, weather, *, multi_draw=True, time_of_day=None):
-    page, errors = open_case(
+    page, errors, _ = open_case(
         browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day, manual=False
     )
     try:
@@ -522,8 +532,9 @@ def report(record):
             f"on the change, {len(step['linked'])} linked in the next frame"
         )
         print_groups(step["linked"], indent="      ")
-    if record["page_errors"]:
-        print("  page errors:", record["page_errors"])
+    for name in ("page_errors", "webgl_messages"):
+        if record[name]:
+            print(f"  {name.replace('_', ' ')}:", record[name])
 
 
 def seat_failures(record, seat):
@@ -553,9 +564,12 @@ def seat_failures(record, seat):
 
 
 # What a checked case got wrong: a program the first two frames linked that EXCUSED does not explain,
-# a precompile that failed or never ran, a page error or a GL error.
+# a precompile that failed or never ran, a page error, a GL error or a WebGL message in the console.
 def failures(record):
     out = []
+    for setting, wanted in record["requested"].items():
+        if record[setting] != wanted:
+            out.append(f"requested {setting}={wanted}, got {record[setting]}")
     if not record["precompile"] or not all(run["ok"] for run in record["precompile"]):
         out.append(f"the startup precompile did not finish: {record['precompile']}")
     for frame, items in (("first", record["missed"]), ("second", record["second_frame"])):
@@ -570,15 +584,28 @@ def failures(record):
         out += seat_failures(record, seat)
     if record["page_errors"]:
         out.append(f"page errors: {record['page_errors']}")
+    if record["webgl_messages"]:
+        out.append(f"WebGL messages: {record['webgl_messages']}")
     if record["gl_error"]:
         out.append(f"GL error {record['gl_error']} after the first frame")
+    if record["second_gl_error"]:
+        out.append(f"GL error {record['second_gl_error']} after the second frame")
+    if record["lost"]:
+        out.append("WebGL context lost")
     return out
+
+
+def checked_cases(group=None):
+    """Partition the blocking checks by weather without maintaining a second list of cases."""
+    return [case for case in CHECKS if group is None or group == ("dry" if case[1] == "dry" else "wet")]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default="http://localhost:8322")
-    parser.add_argument("--cases", nargs="*", help="QUALITY:WEATHER[:TIME] to report on instead of the checks")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--check-group", choices=("dry", "wet"), help="run part of the blocking checks")
+    selection.add_argument("--cases", nargs="+", help="QUALITY:WEATHER[:TIME] to report on instead of the checks")
     parser.add_argument("--no-multi-draw", action="store_true", help="with --cases: hide WEBGL_multi_draw")
     parser.add_argument("--changes", action="store_true", help="with --cases: also list what later changes link")
     parser.add_argument("--timing", type=int, default=0, help="with --cases: startup timing only, this many runs each")
@@ -587,12 +614,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     checking = args.cases is None
     if checking:
-        cases = list(CHECKS)
+        cases = checked_cases(args.check_group)
+        if not cases:
+            parser.error(f"no checks for {args.check_group}")
     else:
         cases = []
         for case in args.cases:
             quality, weather, *rest = case.split(":")
             cases.append((quality, weather, rest[0] if rest else None, not args.no_multi_draw, None))
+    from playwright.sync_api import sync_playwright
+
     records, problems = [], []
     with sync_playwright() as p:
         browser = launch(p, args.chromium)

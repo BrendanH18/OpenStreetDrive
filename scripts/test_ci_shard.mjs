@@ -3,32 +3,34 @@
 // evenly.
 // node --experimental-default-type=module scripts/test_ci_shard.mjs
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { measuredTimes, plan, testFiles } from "./ci_shard.mjs";
+import { matrixLegs, parseYaml } from "./workflow_tools.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const workflow = readFileSync(`${root}.github/workflows/demo.yml`, "utf8");
+const { node, browser } = parseYaml(readFileSync(`${root}.github/workflows/demo.yml`, "utf8")).jobs;
 
-// the workflow: one matrix of shards 0..N-1, and the step that runs them asks for N shards
-// (the shard reaches the script through the step's env, not pasted into it)
-const counts = [...workflow.matchAll(/scripts\/ci_shard\.mjs --shards (\d+) --shard "\$SHARD"/g)].map((m) =>
-  Number(m[1]),
-);
-assert.equal(counts.length, 1, "demo.yml runs scripts/ci_shard.mjs --shards N --shard <the matrix shard> once");
-assert.match(
-  workflow,
-  /\n {8}env:\n {10}SHARD: \$\{\{ matrix\.shard \}\}\n {8}run: \|\n {10}files=\$\(node scripts\/ci_shard\.mjs/,
-);
-const count = counts[0];
-const matrices = [...workflow.matchAll(/^\s+shard: \[([\d, ]+)\]\s*$/gm)].map((m) => m[1].split(",").map(Number));
-assert.equal(matrices.length, 1, "demo.yml has one shard matrix");
+// The same CLI that runs the checks must select precisely the files of the planned shard.
+const step = node.steps.find((s) => s.name === "Node checks");
+assert.match(step.env.SHARD, /^\$\{\{ matrix\.shard \}\}$/);
+// --list takes every selection option, but cannot also write a check report.
+const selection = step.run.trim().replace(/ --github --json checks\.json --summary "\$GITHUB_STEP_SUMMARY"$/, "");
+const [runtime, runner, ...args] = selection.split(/\s+/);
+assert.equal(runtime, "node");
+assert.equal(runner, "scripts/node_checks.mjs");
+assert.deepEqual(args, ["--shards", String(matrixLegs(node).length), "--shard", '"$SHARD"', "--jobs", "3"]);
+const count = Number(args[1]);
 assert.deepEqual(
-  matrices[0],
+  matrixLegs(node).map((leg) => leg.shard),
   Array.from({ length: count }, (_, i) => i),
   `the shard matrix lists 0 to ${count - 1}`,
 );
+for (const job of [node, browser]) {
+  assert.equal(job.strategy["fail-fast"], false);
+  assert.ok(!job["continue-on-error"]);
+}
 
 // every file in exactly one shard, for the workflow's count and for others
 const files = testFiles(),
@@ -82,6 +84,13 @@ for (let i = 0; i < count; i++) {
     shards[i].files.map((f) => `scripts/${f}`),
     `shard ${i} from the command line`,
   );
+  const cli = args.map((arg) => (arg === '"$SHARD"' ? String(i) : arg));
+  const selected = spawnSync(process.execPath, [runner, "--list", ...cli], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.deepEqual(selected.stdout.trim().split("\n").sort(), listed, `Node runner selects all of shard ${i}`);
   fromCli.push(...listed);
 }
 assert.equal(new Set(fromCli).size, files.length, "the command line covers every file once");
@@ -91,6 +100,29 @@ const bad = spawnSync(
   { encoding: "utf8" },
 );
 assert.notEqual(bad.status, 0, "a shard out of range is an error");
+
+// No browser check can disappear or run twice when a slow group gets split or short ones share a
+// job (one script to a line). --cases on the shader script only reports, so CI must not use it.
+const pages = readFileSync(`${root}scripts/test_browser_pages.py`, "utf8");
+const defaults = pages.match(/^GROUPS\s*=\s*\[([^\]]+)\]/m)[1];
+const groups = [...defaults.matchAll(/"([\w-]+)"/g)].map((m) => m[1]);
+const legs = matrixLegs(browser);
+assert.equal(new Set(legs.map((leg) => leg.title)).size, legs.length, "browser job names are unique");
+const standalone = readdirSync(`${root}scripts`).filter(
+  (name) => /^test_.*_browser\.py$/.test(name) && name !== "test_shader_precompile_browser.py",
+);
+const scripts = legs.flatMap((leg) => leg.script.split("\n"));
+assert.deepEqual(
+  scripts.sort(),
+  [
+    ...groups.map((group) => `scripts/test_browser_pages.py --group ${group}`),
+    "scripts/test_browser_pages.py --group demo",
+    "scripts/test_shader_precompile_browser.py --check-group dry",
+    "scripts/test_shader_precompile_browser.py --check-group wet",
+    ...standalone.map((name) => `scripts/${name}`),
+  ].sort(),
+  "the browser matrix covers every default group and each additional check once",
+);
 
 // the measured table: notes only, so a new or removed check never breaks CI
 const missing = files.filter((f) => !Number.isFinite(times[f])),

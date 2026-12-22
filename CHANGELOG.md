@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When the street opens, the renderer builds the ground behind houses in smaller steps so it can draw
+  the next frame sooner.
 - **A game-wide overhaul.** Every screen, street and sound was rebuilt, with the same drives, scores and published
   results. [How it was measured](docs/validation/game-overhaul-2026-12-21/README.md).
 - [A title screen](docs/validation/game-overhaul-2026-12-21/README.md#menus-and-progress) over the live street, with three

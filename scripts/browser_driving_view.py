@@ -201,7 +201,8 @@ def check_menu_first(browser, url):
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.route("**/api/map*", lambda route: held.append(route))
     try:
-        page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
+        with page.expect_request("**/api/map*"):
+            page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
         lab = page.locator(".lab-dialog")
         lab.get_by_role("button", name="Drive A local route").wait_for()
         scenic, watch = lab.locator('[data-way="drive"]'), lab.locator('[data-way="watch"]')
@@ -222,8 +223,7 @@ def check_menu_first(browser, url):
         assert "golden hour" in scenic.inner_text() and scenic.bounding_box()["height"] == height
         assert lab.get_by_role("progressbar", name="Preparing the street").is_visible()
         assert page.evaluate("!window.__jev")
-        while not held:
-            page.wait_for_timeout(50)
+        assert held, "the menu opened without holding the map request"
         for route in held:
             route.continue_()
         page.unroute("**/api/map*")
@@ -235,6 +235,15 @@ def check_menu_first(browser, url):
         assert page.evaluate("!window.__jev.world.paused")
         # (the loading page stays over the street until its first picture is drawn: seconds in software)
         page.wait_for_function("document.querySelector('#loading').hidden", polling=100, timeout=120_000)
+
+        def still_once_settled(message):
+            # A paused street has a few frames to settle, then nothing draws it or steps the drive.
+            page.evaluate(FRAMES, 4)
+            before = page.evaluate("[window.__draws, window.__jev.world.tick]")
+            page.evaluate(FRAMES, 12)
+            assert page.evaluate("[window.__draws, window.__jev.world.tick]") == before, message
+            return before[0]
+
         # Count frames instead of drawing them: software rendering would take most of a second each.
         page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
         page.evaluate("window.__jev.lab.home()")
@@ -243,12 +252,10 @@ def check_menu_first(browser, url):
         drifting = page.evaluate("window.__draws")
         page.wait_for_function("n => window.__draws > n + 2", arg=drifting, polling=50)
         lab.get_by_role("button", name="Take a challenge").click()
-        page.evaluate(FRAMES, 4)
-        still = page.evaluate("window.__draws")
-        page.evaluate(FRAMES, 12)
-        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the library"
+        still = still_once_settled("the street was redrawn behind the library")
         page.set_viewport_size({"width": 1200, "height": 800})
         page.wait_for_function("n => window.__draws > n", arg=still, polling=50)
+        still_once_settled("the street kept being redrawn after a resize behind the library")
         lab.get_by_role("button", name="Back to street").click()
         moving = page.evaluate("window.__draws")
         page.wait_for_function("n => window.__draws > n + 3", arg=moving, polling=50)

@@ -1,7 +1,7 @@
-"""Playwright checks for the benchmark page additions of the second-thousand batch (area 09, bench and
-results) against a running local app, using two committed runs so nothing is driven: the conditions
-line, failure-reason buttons, comparison searches, the per-route comparison column and its filter, the
-newest matching run, the view kept in the address, the "/" shortcut and the Markdown and CSV exports.
+"""Playwright checks for /bench and the published results against a running local app.
+
+Drive the same routes on the page, in workers and after worker startup fails. Then use committed
+runs for the comparison controls, links, keyboard shortcuts and exports.
 
 uv run --locked --with playwright==1.65.3 python scripts/test_k2_bench_results_browser.py --url http://127.0.0.1:8322
 Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
@@ -9,8 +9,10 @@ Requires Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -23,6 +25,69 @@ REPEATED = "20261201-144911-rules"
 OLD = "20261110-190259-rules"
 PAID = "20261203-233248-jev"
 PAID_EARLIER = "20261121-075524-jev"
+
+
+def check_drive_workers(browser, url):
+    """The real page and both worker entry points agree, including when workers cannot start."""
+    reference = None
+    for mode, query in (
+        ("page", "jobs=1"),
+        ("joined", "jobs=2"),
+        ("modules", "jobs=2&modules=1"),
+        ("fallback", "jobs=2"),
+    ):
+        # A fresh context with the app's own CSP, so a blocked worker import fails the check.
+        page = browser.new_page()
+        workers, requests, errors, warnings = [], [], [], []
+        page.on("worker", lambda worker: workers.append(urlsplit(worker.url).path))
+        page.on("request", lambda request: requests.append(urlsplit(request.url).path))
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda msg: warnings.append(msg.text) if "No drive worker drove" in msg.text else None)
+        try:
+            page.goto(f"{url}/bench?map=kitsilano&{query}")
+            expect(page.locator("#run")).to_be_enabled(timeout=TIMEOUT_MS)
+            if mode == "fallback":
+                page.evaluate("""() => {
+                  window.Worker = class {
+                    constructor() { throw new DOMException('Worker startup denied', 'SecurityError'); }
+                  };
+                }""")
+            options = {"brain": "rules", "seed": 1, "count": 2, "npcs": 10, "weather": "rain"}
+            run = page.evaluate("opts => window.__bench.run({...opts, save: false})", options)
+            expect(page.locator("#status")).to_have_text("Done · 2/2 planned · 2 passed")
+            expect(page.locator("#run")).to_be_enabled()
+            expect(page.locator("#results tbody tr")).to_have_count(2)
+            assert not errors, (mode, errors)
+            assert options.items() <= run["config"].items(), (mode, run["config"])
+            assert run["saved"] is None, mode
+            assert requests.count("/api/map") == 1 and "/api/bench/save" not in requests, mode
+            if mode in ("joined", "modules"):
+                prefix = r"/b/[0-9a-f]{16}" if mode == "joined" else ""
+                assert len(workers) == 2 and all(
+                    re.fullmatch(prefix + r"/js/bench/drive-worker\.js", path) for path in workers
+                ), (mode, workers)
+            else:
+                assert not workers, (mode, workers)
+            expected = ["s1-1", "s1-2"]
+            assert [r["id"] for r in run["results"]] == expected
+            if mode == "fallback":
+                assert len(warnings) == 2 and all(route in warning for route, warning in zip(expected, warnings)), (
+                    warnings
+                )
+            else:
+                assert not warnings, (mode, warnings)
+            # Ignore only real clock readings. Compare the complete results in suite order.
+            del run["config"]["started_at"]
+            for result in run["results"]:
+                del result["wall_ms"]
+            if reference is None:
+                reference = run
+            else:
+                changed = [key for key in run.keys() | reference.keys() if run.get(key) != reference.get(key)]
+                assert run == reference, f"{mode} disagrees with the single-threaded /bench run in {changed}"
+            print(f"✓ /bench {mode}: both rainy drives passed in order, one map load, no save", flush=True)
+        finally:
+            page.close()
 
 
 def choose(page, select, name):
@@ -417,6 +482,7 @@ def check(url, chromium=None):
     errors = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, executable_path=chromium, args=["--no-sandbox"])
+        check_drive_workers(browser, url)
         # (the app's content security policy forbids the eval Playwright's helpers use)
         context = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True, bypass_csp=True)
         page = context.new_page()

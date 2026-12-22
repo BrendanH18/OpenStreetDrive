@@ -46,6 +46,64 @@ try {
   assert.match(twins.out, /1 of 2 passed/);
   assert.match(twins.out, /FAIL .*a\/test_same\.mjs: failed with exit code 4/);
 
+  // Put a timed check between ordinary jobs. The first pair must both finish before it
+  // starts, and the last job must wait for both measurements, even with four free slots.
+  const trace = path.join(dir, "trace");
+  const traced = (name) =>
+    write(
+      name,
+      `
+    import fs from "node:fs";
+    const mark = (event) => fs.appendFileSync(${JSON.stringify(trace)}, event + "\\n");
+    mark("start ${name}");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    mark("end ${name}");
+    console.log("details ${name}");
+  `,
+    );
+  const before = [traced("test_one.mjs"), traced("test_two.mjs")];
+  const yards = traced("test_back_yard_slices.mjs");
+  const lawn = traced("test_lawn.mjs");
+  const after = traced("test_after.mjs");
+  const measured = run("--order", "input", "--jobs", "4", "--github", ...before, yards, lawn, after);
+  assert.equal(measured.status, 0, measured.out);
+  const events = fs.readFileSync(trace, "utf8").trim().split("\n");
+  assert.deepEqual(events.slice(4), [
+    "start test_back_yard_slices.mjs",
+    "end test_back_yard_slices.mjs",
+    "start test_lawn.mjs",
+    "end test_lawn.mjs",
+    "start test_after.mjs",
+    "end test_after.mjs",
+  ]);
+  assert.match(measured.out, /details test_back_yard_slices\.mjs/);
+  assert.doesNotMatch(measured.out, /details test_after\.mjs/);
+  const stopped = run("--order", "input", "--jobs", "3", "--fail-fast", fail, yards, after);
+  assert.equal(stopped.status, 1, stopped.out);
+  assert.match(stopped.out, /2 skipped after a failed check/);
+
+  // The report counts CPU time, worker threads included, so the shard planner can tell a check that
+  // keeps three cores busy from one that waits just as long.
+  if (process.platform === "linux") {
+    const busy = write(
+      "test_busy.mjs",
+      `
+    import { Worker } from "node:worker_threads";
+    const spin = "const end = performance.now() + 400; while (performance.now() < end);";
+    for (let i = 0; i < 3; i++) new Worker(spin, { eval: true });
+  `,
+    );
+    const idle = write("test_idle.mjs", `await new Promise((resolve) => setTimeout(resolve, 900));\n`);
+    const file = path.join(dir, "cpu.json");
+    const both = run("--jobs", "2", "--json", file, busy, idle);
+    assert.equal(both.status, 0, both.out);
+    const cpu = Object.fromEntries(
+      JSON.parse(fs.readFileSync(file, "utf8")).checks.map((c) => [path.basename(c.path), c.cpu_s]),
+    );
+    assert.ok(cpu["test_busy.mjs"] > 2 * cpu["test_idle.mjs"], JSON.stringify(cpu));
+    assert.ok(cpu["test_idle.mjs"] > 0 && cpu["test_idle.mjs"] < 0.6, JSON.stringify(cpu));
+  }
+
   assert.equal(run("--jobs", "0").status, 2, "a bad option is refused");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

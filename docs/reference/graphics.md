@@ -808,7 +808,9 @@ and sheds, Toronto and Calgary board fences. A back fence is 1.5 to 1.8 m and a 
   from the start, so every kind they use must be in `LATER_KINDS`. The yard plan checks hold every map to that,
   and `scripts/test_yards.mjs` checks that their ground is drawn and that lot entrances lower only the curb.
 - They are drawn in 4 ms slices between frames, so no step of theirs may be long: a loop over thousands of
-  pieces or quads yields every few hundred or few thousand (`SWEEP_STEP`, `GROUND_STEP`). Once they are done,
+  pieces or quads yields every few hundred or few thousand (`SWEEP_STEP`, `GROUND_STEP`). With multi-draw,
+  `groundSteps` uses `BatchBuilder.buildSteps()` to pause between preparing hundreds of tiles, copying the
+  geometry and computing the bounds. Only the finished batch joins the scene. Once the yards are done,
   nothing may keep the planner, which with the front yards' plan holds some 50 to 100 MiB.
   `scripts/test_back_yard_slices.mjs` fails a step over 8 ms in Node and a planner still held after a forced
   collection, on Kitsilano and Ottawa, with and without multi-draw.

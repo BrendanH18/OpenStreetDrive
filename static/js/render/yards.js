@@ -244,7 +244,8 @@ export function* groundSteps(root, chunks, more = null) {
     if (!near.parent) root.add(near);
     return done;
   }
-  const mesh = builder.build();
+  const mesh = yield* builder.buildSteps();
+  yield;
   shareSites([mesh]);
   mesh.letGo();
   root.add(groundLayer(mesh, YARD_GROUND));

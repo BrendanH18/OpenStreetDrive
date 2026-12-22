@@ -26,7 +26,7 @@ const USAGE = `Usage: node scripts/node_checks.mjs [options] [FILE...]
                    - reads the list from standard input, one file a line (git diff --name-only main)
   --since REF      run the checks the files changed since the merge base with REF can affect
   --shard I        run the checks CI's shard I runs (with --shards N; scripts/ci_shard.mjs plans them)
-  --shards N       the number of CI shards --shard counts in (demo.yml uses 6)
+  --shards N       the number of CI shards --shard counts in (demo.yml uses 3)
   --max-seconds S  fail when a passing check takes longer than S seconds (new checks: 30)
   --budget S       keep the shortest checks whose measured times add up to S seconds at most
   --repeat N       run the selection N times and name the checks whose verdict changed (flaky)
@@ -203,6 +203,29 @@ function rerunFiles(file, includeSkipped) {
   return failed;
 }
 
+// CPU seconds of the children this process has waited for, with their threads and the programs they
+// ran in turn. Linux only (null elsewhere), where a tick is a hundredth of a second.
+function childCpu() {
+  try {
+    const stat = readFileSync("/proc/self/stat", "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return (Number(fields[13]) + Number(fields[14])) / 100;
+  } catch {
+    return null;
+  }
+}
+
+// The CPU seconds added since the last call: read as each check exits, that check's own. Elapsed
+// seconds cannot stand in for them, as a check with worker threads slows the ones beside it.
+let counted = 0;
+function newChildCpu() {
+  const total = childCpu();
+  if (total === null) return null;
+  const used = Math.round((total - counted) * 100) / 100;
+  counted = total;
+  return used;
+}
+
 // Runs one file in its own process group so the timeout and cancellation cover descendants.
 function runFile(file, { timeout, grace = 10, keepBytes = 256 * 1024, nodeArgs = [] }, running) {
   return new Promise((resolve) => {
@@ -253,7 +276,9 @@ function runFile(file, { timeout, grace = 10, keepBytes = 256 * 1024, nodeArgs =
     }, timeout * 1000);
     // A descendant can keep stdout open even after Node exits. Kill the group here so
     // close can drain the remaining bytes without waiting for the timeout.
+    let cpu = null;
     child.once("exit", () => {
+      cpu = newChildCpu();
       clearTimeout(timer);
       clearTimeout(killer);
       signalGroup("SIGKILL");
@@ -276,6 +301,7 @@ function runFile(file, { timeout, grace = 10, keepBytes = 256 * 1024, nodeArgs =
         interrupted,
         error,
         seconds: (performance.now() - started) / 1000,
+        cpu,
         output: output.subarray(Math.max(0, output.length - keepBytes)),
         cut: cut || kept > keepBytes,
       });
@@ -353,6 +379,11 @@ function workflowEscape(value, property = false) {
   return property ? message.replaceAll(":", "%3A").replaceAll(",", "%2C") : message;
 }
 
+// These checks measure individual rendering steps in milliseconds. Drain the other workers
+// before timing one, then resume the same queue in order, including on a local reproduction.
+const timed = new Set(["test_back_yard_slices.mjs", "test_lawn.mjs"]);
+const needsIdleRunner = (check) => timed.has(path.basename(check.file));
+
 export async function runChecks(opts, log = console.log, selected = queueChecks(opts)) {
   const jobs = wholeNumber("jobs", opts.jobs, os.availableParallelism(), { min: 1 });
   const timeout = wholeNumber("timeout", opts.timeout, 360, { min: 1, max: MAX_TIMER_S });
@@ -372,9 +403,11 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
   }, 500);
   sampler.unref();
   const started = performance.now();
+  newChildCpu(); // (whatever ran before the first check is not its own)
   log(`node-checks: ${total} files, ${parallel} at a time, ${timeout} s each`);
-  const worker = async () => {
-    while (queue.length && !halt && !opts.signal?.aborted) {
+  const pending = () => queue.length > 0 && !halt && !opts.signal?.aborted;
+  const worker = async (alone) => {
+    while (pending() && needsIdleRunner(queue[0]) === alone) {
       const { file, label } = queue.shift();
       const r = await runFile(file, { ...opts, timeout }, running);
       r.label = label;
@@ -382,7 +415,7 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
       const line = `${r.ok ? "ok  " : "FAIL"} ${r.seconds.toFixed(1).padStart(6)} s  ${label}`;
       if (!r.ok || !opts.quiet) log(r.ok ? line : `${line}: ${verdict(r, timeout)}`);
       if (!r.ok && opts["fail-fast"]) halt = true;
-      if (!r.ok || opts["show-output"]) {
+      if (!r.ok || opts["show-output"] || (opts.github && alone)) {
         const size = (opts.keepBytes ?? 256 * 1024) / 1024;
         log(`---- output of ${label}${r.cut ? ` (its last ${size} KiB)` : ""}`);
         log(r.output.toString("utf8").trimEnd());
@@ -391,7 +424,10 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
     }
   };
   try {
-    await Promise.all(Array.from({ length: parallel }, worker));
+    while (pending()) {
+      if (needsIdleRunner(queue[0])) await worker(true);
+      else await Promise.all(Array.from({ length: parallel }, () => worker(false)));
+    }
   } finally {
     clearInterval(sampler);
     opts.signal?.removeEventListener("abort", cancelRunning);
@@ -459,6 +495,7 @@ function report({ results, skipped, skippedPaths, wall, busy, parallel, lowestFr
     path: reportPath(r.file),
     ok: r.ok,
     seconds: r.seconds,
+    ...(r.cpu === null ? {} : { cpu_s: r.cpu }),
     code: r.code,
     signal: r.signal,
     timed_out: r.timedOut,

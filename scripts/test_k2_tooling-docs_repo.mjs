@@ -453,7 +453,7 @@ await test("executable-scripts: a shell script without its #! line or its execut
 await test("browser-groups: a --group the browser check does not have", async () => {
   const script = {
     "scripts/test_browser_pages.py":
-      'GROUPS = ["pages", "practice"]\nparser.add_argument("--group", choices=(*GROUPS, "ui"), help="x")\n',
+      'GROUPS = [\n    "pages", "practice",\n]\nparser.add_argument(\n    "--group",\n    choices=(*GROUPS, "ui",),\n)\n',
   };
   await fires(
     "browser-groups",

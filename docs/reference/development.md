@@ -36,18 +36,42 @@ puts the repository root on `sys.path` and exports it as `ROOT`. Node checks are
 `scripts/test_*.mjs`, run with Node 22 (Node 24 rejects `--experimental-default-type`); one that
 builds an `Autopilot` or loads `bench/runner.js` ends with `process.exit(0)` after its checks.
 
-Start the local server before running `uv run --with playwright python scripts/test_browser_pages.py`. It runs the `/tests`
-page, the renderer assertions, a check that the pilot controls fit the HUD panel, the [viewer check](graphics.md#viewer-check) on desktop and phone, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `ui`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
-arena workflow. Install the browser once with
-`uv run --with playwright python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
+## Browser checks
+
+Start the local server before running `sfw uv run --locked --with playwright==1.65.3 python scripts/test_browser_pages.py`.
+CI runs each default group in its own job. Use `--group` and the name in the first column to
+reproduce one job. Without an option the script runs all seven groups in the same order.
+
+| Group | What it checks | Original selection |
+|---|---|---|
+| `simulation` | `/tests`, explorer routes, [viewer check](graphics.md#viewer-check) on desktop and phone, published replays | `pages` |
+| `renderer` | Live renderer, graphics transitions, garage and its turntable, HUD layout, Low's triangle budget on two recorded streets | `pages` |
+| `driving` | The title screen before the street, the loading page, a page that never starts, Drive Lab, timing and checking a device | `ui` |
+| `controls` | School bus visibility, crossing replay, the HUD's views and panels, keyboard and pointer controls, startup recovery | `ui` |
+| `photos` | Downloaded images, sharing, clipboard and gallery | `ui` |
+| `finishes` | Pothole season and Squeeze in finishes, resuming a failed drive, library progress, incident comparisons and road test reports | `practice` and the finishes from `parking` |
+| `recovery` | Debrief replay, simulation errors and restart | `parking` |
+
+The finish and Drive Lab fixtures advance the simulation by hand. They install `MANUAL_FRAMES`
+before navigation so a reload cannot queue software WebGL draws before the test takes control.
+The renderer, photos and error recovery still exercise real draws. The arena cancellation check
+holds the Kitsilano and Toronto map requests until the user stops the evaluation. It releases both
+requests and checks that the exported run keeps its plan with no attempts recorded.
+
+Install the browser once with
+`sfw uv run --locked --with playwright==1.65.3 python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
 to use an existing browser. Use `--url http://localhost:PORT` for a different application port.
-The Arena check takes the full page URL including `/arena`. The main browser check's `--group ui`
-runs Drive Lab, the driving view, its controls and startup recovery. Its `--group demo` needs no server: it builds the
+The Arena check (`scripts/test_arena_browser.py`) takes the full page URL including `/arena`.
+`scripts/test_k2_bench_results_browser.py` drives two rainy routes on `/bench` on the page, in
+workers with joined and separate modules, and with worker startup denied. It checks that the
+results agree apart from clock readings, that fallback is reported and that the map loads once.
+
+The main browser check's `--group demo` needs no server. It builds the
 static demo with `scripts/build_demo.py`, serves it under `/OpenStreetDrive/` as GitHub Pages does and
 checks [Phase 8's exit](../../ROADMAP.md#phase-8-you-against-the-models) there (a challenge picked in
 Drive Lab and driven by hand, its report beside Rules, Jev and Claude Haiku, and every gallery replay
 playing), failing on any page error, failed request or request outside the demo; CI runs it in the
-browser job ([record](../validation/phase-8-exit-2026-12-10.md)). The opt-in commands below check Low, High and Ultra
+browser job ([record](../validation/phase-8-exit-2026-12-10.md)). The matrix commands below check Low, High and Ultra
 in dry weather, rain, fog and snow on Boat.
 
 - `scripts/test_browser_pages.py --group render-matrix` runs renderer assertions.
@@ -62,16 +86,21 @@ Render cost is measured with `scripts/render_compare.sh` and
 `scripts/render_profile.py` ([rendering performance](../render-performance.md#measuring)); run both
 on Boat. `scripts/test_shader_precompile_browser.py`, which CI runs, fails when the first two frames
 of a drive link a shader program the startup precompile left out
-([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)), when the driver's seat wasn't
-made ready ahead of time, or when a mirror goes over [its triangle budget](../render-performance.md#the-drivers-mirrors-2026-12-22). `--cases high:rain`
+([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)) or cause a WebGL
+error or console message, when the driver's seat wasn't made ready ahead of time, or when a mirror goes
+over [its triangle budget](../render-performance.md#the-drivers-mirrors-2026-12-22). `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
 `scripts/startup_times.py` times a whole opening, from the click, on two or more commits in turns
 ([what it says](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)).
 `scripts/page_memory.py` measures the memory the page holds then and after a drive
 ([what it keeps](../render-performance.md#what-the-page-keeps)).
-On every pull request, CI runs the default browser suites. Use [Boat checks](#boat-checks) for
-targeted checks and the opt-in matrices.
+On every pull request CI runs the default browser suites and the shader check, split across
+`--check-group dry` and `--check-group wet`. Between them its eight cases draw every quality and every
+weather. The live HUD and control assertions give the same answers in any weather, so CI runs them once
+and leaves `ui-matrix` to Boat. Those checks run with 3D drawing stopped. The live garage check draws one
+real frame of the newly chosen car, and the turntable check draws the street before and after a visit.
+Use [Boat checks](#boat-checks) for targeted checks and the full matrices.
 
 ### Node checks without memory blow-ups
 
@@ -107,8 +136,8 @@ holds; CI's shards find it by that name, so it needs no registration.
   one that does not.
 - End with `process.exit(0)` after the assertions when it builds an `Autopilot` or reaches
   `bench/runner.js`, whose `MessageChannel` keeps Node alive (`--rule node-check-exit`).
-- Keep it under a minute and add its measured seconds to `scripts/ci_test_times.json` (the run
-  summary lists a passing check missing from it); split a slower one rather than raise CI's limit.
+- Keep it under a minute and add its CPU seconds to `scripts/ci_test_times.json` (`cpu_s` in a
+  `--json` report; the run summary lists a passing check missing from the table); split a slower one rather than raise CI's limit.
 
 ## Boat checks
 
@@ -134,8 +163,8 @@ CI runs the full suite on every pushed commit; a failed CI job is reproduced on 
 script and fixed. The plain check and `--full` are for reproducing a CI failure, for heavy
 checks that must not run on the Pi or the Mac, and for checks CI doesn't run. Everything the
 script's plain and `--full` runs do is in CI (`lint.yml`, and `demo.yml`'s Python and Node jobs).
-CI doesn't compare a seeded benchmark with the committed baseline, run WebKit or verify Jev
-live, so those stay required before hand-off when a change calls
+CI reports differences from the committed baseline. A local baseline comparison, WebKit checks
+and live Jev verification stay required before hand-off when a change calls
 for them ([Checking work](../../AGENTS.md#checking-work)). The hand-off report names the targeted
 checks that ran and says that CI runs the full check.
 
@@ -247,13 +276,16 @@ alongside `scripts/node_checks.mjs`: a pool of `JEV_BOAT_JOBS` workers (default 
 takes the `scripts/test_*.mjs` files longest first by `scripts/ci_test_times.json`, runs each in
 its own Node process with CI's 360 s limit (killing its process group on a timeout), prints a
 line per file and the output of each failing one, and ends with a summary and the failed files.
-It exits 1 when any file fails. `scripts/test_node_checks.mjs` checks it. CI's sharding is
-unchanged.
+It exits 1 when any file fails. `scripts/test_node_checks.mjs` checks it.
 
-No check needed to run alone: none listens on a port, shares a temporary file or reads wall time,
-and every file passed in all twelve parallel runs (those below and the sizing experiments,
-three to six at each size), as it did in the sequential run. Running together does slow each file 1.3 to 2.2 times (memory and cache, not CPU
-quota: a pure CPU loop scales to 16 jobs). Boat places a size on different hardware from run to
+The runner lets the current checks finish before it starts either `test_back_yard_slices.mjs` or
+`test_lawn.mjs`. Each measures the time spent on individual rendering steps and runs alone in
+the Node pool. The queue then resumes in the selected order.
+
+In the original sizing experiments all files passed together in all twelve parallel runs (those
+below and three to six runs at each size), as they did in the sequential run.
+Running together slowed each file by a factor of 1.3 to 2.2. A pure CPU loop scaled to 16 jobs,
+pointing to memory and cache contention. Boat places a size on different hardware from run to
 run; on an AMD EPYC 8224P host an `xlarge` core ran the checks at half the speed of the others,
 and on an EPYC 4585PX host sixteen checks at once ran each four to five times slower than alone.
 
@@ -448,19 +480,21 @@ missing from `scripts/ci_test_times.json`, with the measured time to add there (
 counts an unlisted check at the median). The summary also names the passing checks that took over
 twice their time in that table, since a stale time skews the shards.
 `--shard I --shards N` runs the files CI's shard I of N runs, in CI's plan
-(`node scripts/node_checks.mjs --shard 2 --shards 6`), which is how to reproduce a failed shard on
+(`node scripts/node_checks.mjs --shard 2 --shards 3 --jobs 3`), which is how to reproduce a failed shard on
 Boat. `--max-seconds S` fails a passing check that takes longer than S seconds; use it on a branch's
 new checks to hold them to a budget (`--max-seconds 30`). `--budget S` keeps the shortest checks whose
 measured times add up to S seconds at most, for a quick pass over a wide selection
 (`--since main --budget 60`), and says how many it left out.
 
-Use `node scripts/ci_shard.mjs --shards 6 --file test_bench_options.mjs` to
+Use `node scripts/ci_shard.mjs --shards 3 --file test_bench_options.mjs` to
 find a check's shard. Add `--json` to a lookup, shard listing or full plan to
 read it from another tool. Use `--times PATH` to experiment with an alternate
 timing table and `--require-measured` to identify tests missing timings.
-`--from-run a.json,b.json` overlays the times of the passing checks in several shard reports at
-once (the six `node-checks-N` artifacts of one run), and `--suggest S` prints the fewest shards
-whose slowest shard is estimated at S seconds or less, for deciding when to add a shard.
+`--from-run a.json,b.json` overlays the CPU times of the passing checks in several shard reports at
+once (the three `node-checks-N` artifacts of one run), each scaled by how fast its runner ran the
+checks already in the table, and `--suggest S` prints the fewest shards whose slowest shard is
+estimated at S seconds or less. Those estimates sum per-file CPU seconds.
+Compare actual [CI elapsed times](ci.md#how-to-measure-the-wait) to account for parallel workers.
 
 Use [saved Node check reports](../validation/hundred-more/checks.md) to combine
 shard or retry artifacts, find flaky checks, compare durations, and build a

@@ -157,13 +157,17 @@ assert.equal(conform(flat, unindexed).getIndex(), null);
 
 // BatchBuilder: exact capacity, colours, hidden shape-less instances.
 const material = new THREE.MeshStandardMaterial();
-const builder = new BatchBuilder(material, { name: "fixture", castShadow: true });
 const small = new THREE.BoxGeometry(1, 1, 1),
   big = new THREE.BoxGeometry(2, 2, 2).toNonIndexed();
 const red = new THREE.Color(1, 0, 0);
-assert.equal(builder.add(small, new THREE.Matrix4().makeTranslation(5, 0, 0), red), 0);
-assert.equal(builder.add(big, new THREE.Matrix4()), 1);
-assert.equal(builder.add(null, new THREE.Matrix4()), 2);
+function fixtureBuilder() {
+  const builder = new BatchBuilder(material, { name: "fixture", castShadow: true });
+  assert.equal(builder.add(small, new THREE.Matrix4().makeTranslation(5, 0, 0), red), 0);
+  assert.equal(builder.add(big, new THREE.Matrix4()), 1);
+  assert.equal(builder.add(null, new THREE.Matrix4()), 2);
+  return builder;
+}
+const builder = fixtureBuilder();
 const batch = builder.build();
 assert.equal(builder.build() === batch, true, "building twice returns the same batch");
 assert.equal(batch.isBatchedMesh && batch.name === "fixture" && batch.castShadow, true);
@@ -174,6 +178,36 @@ assert.equal(batch.getColorAt(0, new THREE.Color()).equals(red), true);
 assert.equal(batch.getMatrixAt(0, new THREE.Matrix4()).elements[12], 5);
 assert.equal(batch.userData.geometryIds.size, 2);
 assert.equal(new BatchBuilder(material).build(), null);
+
+// A sliced build can pause with other batches being built between its steps. It must never
+// publish a partial batch or pick up another builder's bounds, ids or instance transforms.
+const sliced = fixtureBuilder();
+const steps = sliced.buildSteps();
+let part = steps.next();
+let pauses = 0;
+while (!part.done) {
+  assert.equal(sliced.batch === undefined, true);
+  const other = new BatchBuilder(material);
+  other.add(big, new THREE.Matrix4().makeTranslation(100, 200, 300));
+  other.build();
+  part = steps.next();
+  pauses++;
+}
+assert.ok(pauses >= 2, "preparing, copying and measuring the geometry can run in separate slices");
+const built = part.value;
+assert.equal(sliced.build() === built, true);
+assert.ok(built.boundingBox.equals(batch.boundingBox) && built.boundingSphere.equals(batch.boundingSphere));
+assert.deepEqual(built.geometry.getAttribute("position").array, batch.geometry.getAttribute("position").array);
+assert.deepEqual(built.geometry.index.array, batch.geometry.index.array);
+assert.equal(built.instanceCount, batch.instanceCount);
+for (let i = 0; i < batch.instanceCount; i++) {
+  const id = batch.getGeometryIdAt(i);
+  assert.equal(built.getGeometryIdAt(i), id);
+  assert.deepEqual(built.getGeometryRangeAt(id), batch.getGeometryRangeAt(id));
+  assert.equal(built.getVisibleAt(i), batch.getVisibleAt(i));
+  assert.ok(built.getMatrixAt(i, new THREE.Matrix4()).equals(batch.getMatrixAt(i, new THREE.Matrix4())));
+  assert.ok(built.getColorAt(i, new THREE.Color()).equals(batch.getColorAt(i, new THREE.Color())));
+}
 
 // The neighbourhood straddles both axes. A cell centred at the origin can draw all four
 // quadrants together, but still splits larger maps for coarse camera culling.

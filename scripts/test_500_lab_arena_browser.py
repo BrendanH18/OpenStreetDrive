@@ -192,8 +192,7 @@ def check_app(page, url):
     # The library keeps its filters through a reload in the same tab.
     page.reload(wait_until="domcontentloaded")
     page.wait_for_function("!!window.__jev?.lab", timeout=TIMEOUT_MS)
-    # The reload brings rendering back: software WebGL on a CI runner can then starve the page of the
-    # time a click needs, so draw nothing and hold the world still again, as at the start.
+    # Keep the reloaded world still while the saved filters and backup preview are open.
     page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
     page.evaluate("() => window.__jev.lab.challenges()")
     # (a filter in use is named on the toggle and as a chip while the list is closed)
@@ -438,9 +437,6 @@ def check_progress_locks(page, url):
 
 
 def check_finish_before_navigation(page, url):
-    # Navigation and the progress lock need no rendered frames. This also
-    # keeps the tab opened by Ctrl-click from running a second WebGL loop.
-    page.context.add_init_script(MANUAL_FRAMES)
     other = page.context.new_page()
     other.goto(url + "/favicon.svg")
     try:
@@ -706,7 +702,7 @@ def check_k2_arena(page, url, errors):
 
 def check_arena_recovery(page, url, _errors):
     page.route("**/api/status", lambda route: route.abort())
-    page.goto(url + "/arena")
+    page.goto(url + "/arena?jobs=2")
     expect(page.locator("#arena-status")).to_contain_text("Ready · server status unavailable")
     subset = page.locator("#arena-subset")
     subset.select_option("compound")
@@ -748,16 +744,28 @@ def check_arena_recovery(page, url, _errors):
     expect(catalog).to_be_enabled()
 
     page.unroute("**/api/map?*")
+    # Stop while both maps are loading. Release both requests even when the arena
+    # finishes stopping as soon as the first map arrives.
     held = []
     page.route("**/api/map?*", lambda route: held.append(route))
-    with page.expect_request("**/api/map?*"):
-        page.locator("#arena-run").click()
-    page.get_by_role("button", name="Stop evaluation").click()
-    expect(page.locator("#arena-run")).to_be_disabled()
-    expect(page.locator("#arena-status")).to_contain_text("Stopping")
-    held[0].fulfill(json={})
+    try:
+        with page.expect_request("**/api/map?map=kitsilano"), page.expect_request("**/api/map?map=toronto"):
+            page.locator("#arena-run").click()
+        page.get_by_role("button", name="Stop evaluation").click()
+        expect(page.locator("#arena-run")).to_be_disabled()
+        expect(page.locator("#arena-status")).to_contain_text("Stopping")
+    finally:
+        page.unroute("**/api/map?*")
+        for route in held:
+            route.fulfill(json={})
+    assert len(held) == 2
     expect(page.locator("#arena-status")).to_contain_text("Stopped")
     expect(page.locator("#arena-run")).to_be_enabled()
+    with page.expect_download() as exported:
+        page.locator("#arena-export").click()
+    stopped = json.loads(exported.value.path().read_text(encoding="utf-8"))
+    assert stopped["status"] == "stopped" and stopped["results"] == []
+    assert stopped["plan"]["attempts"] == saved["plan"]["attempts"]
     subset.select_option("")
     page.locator('#agents input[value="cautious"]').check()
     page.locator("#arena-road-tests").check()
@@ -790,7 +798,8 @@ def check_arena_recovery(page, url, _errors):
     expect(page.locator("#arena-targeted")).to_be_hidden()
     expect(page.locator('#agents input[value="jev"]')).not_to_be_checked()
     print(
-        "✓ arena recovery: offline setup, compound selection, pre-run preferences and zero-result recovery", flush=True
+        "✓ arena recovery: offline setup, compound selection, pre-run preferences, zero results and stopping two drives",
+        flush=True,
     )
 
 
@@ -1157,6 +1166,11 @@ def check(url, chromium=None):
                 viewport={"width": 1440, "height": 900}, accept_downloads=True, bypass_csp=True
             )
             context.add_init_script(OPEN_FOLDS)
+            # The library, reports and progress tests advance the simulation by hand.
+            # Stop the automatic draw before it can queue software WebGL work on each
+            # navigation, including reloads and the tab opened by Ctrl-click.
+            if name == "app":
+                context.add_init_script(MANUAL_FRAMES)
             page = context.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
             if name == "arena":

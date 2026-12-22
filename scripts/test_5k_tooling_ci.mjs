@@ -47,10 +47,9 @@ try {
   const demo = yaml.get("demo.yml");
   const bench = yaml.get("bench.yml");
   assert.match(demo, /name: Demo checks passed\n\s+needs: \[python, node, browser, build\]\n\s+if: always\(\)/);
-  assert.match(bench, /name: Benchmark passed\n\s+needs: \[suite\]\n\s+if: always\(\)/);
+  assert.match(bench, /name: Benchmark passed\n\s+needs: \[suite, device\]\n\s+if: always\(\)/);
   assert.match(yaml.get("lint.yml"), /name: Lint and format/);
-  assert.match(demo, /node scripts\/node_checks\.mjs --jobs 1 --github --json checks\.json/);
-  assert.match(demo, /mapfile -t checks <<< "\$files"/);
+  assert.match(demo, /--github --json checks\.json --summary "\$GITHUB_STEP_SUMMARY"/);
   assert.match(demo, /name: node-checks-\$\{\{ matrix\.shard \}\}/);
   assert.match(demo, /python -m unittest discover -s tests/);
   assert.match(demo, /needs: demo-passed/);
@@ -75,7 +74,10 @@ try {
   assert.match(demo, /group: pages\n\s+cancel-in-progress: false/);
   assert.match(demo, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
   assert.match(bench, /include:\n\s+- \{ features: hard-city, hard: true \}/);
-  assert.match(bench, /needs: \[suite\]/);
+  assert.match(
+    bench,
+    /DEVICE_CHECK_FULL: 1\s+run: node --experimental-default-type=module scripts\/test_device_check\.mjs/,
+  );
   assert.match(bench, /--mode hard --json hard-city\.json/);
   assert.match(yaml.get("codeql.yml"), /language: \[actions, javascript-typescript, python\]/);
   assert.match(yaml.get("lint.yml"), /uv run --locked ruff format --check/);
@@ -87,15 +89,21 @@ try {
   for (const name of ["bench", "demo", "soak"]) {
     assert.match(yaml.get(`${name}.yml`), /bash \.github\/workflows\/wait-for-local-server\.sh/);
   }
-  for (const workflow of [demo, bench]) {
+  for (const [workflow, jobs] of [
+    [demo, ["python", "node", "browser", "build"]],
+    [bench, ["suite", "device"]],
+  ]) {
     const gate = workflow.split("          set -o pipefail\n")[1].split("\n        env:")[0];
     const result = (needs) => run("bash", ["-e", "-c", gate], { RESULTS: JSON.stringify(needs) });
-    assert.equal(result({ node: { result: "success" } }).status, 0);
+    const passed = Object.fromEntries(jobs.map((job) => [job, { result: "success" }]));
+    assert.equal(result(passed).status, 0);
     assert.equal(result({}).status, 1);
-    for (const state of ["failure", "skipped", "cancelled"]) {
-      const failed = result({ node: { result: "success" }, build: { result: state } });
-      assert.equal(failed.status, 1);
-      assert.match(failed.stdout, new RegExp(`build: ${state}`));
+    for (const job of jobs) {
+      for (const state of ["failure", "skipped", "cancelled"]) {
+        const failed = result({ ...passed, [job]: { result: state } });
+        assert.equal(failed.status, 1);
+        assert.match(failed.stdout, new RegExp(`${job}: ${state}`));
+      }
     }
   }
 

@@ -1,11 +1,11 @@
 // Which scripts/test_*.mjs each parallel CI job runs (.github/workflows/demo.yml, ROADMAP 3.7).
 // Every file goes to exactly one shard. Files are dealt out longest first, each to the shard with the
-// least run time so far, using the seconds measured in scripts/ci_test_times.json; a file not in it
-// counts as the median. The plan depends only on the file names and that table, so every job works
+// least work so far, using the CPU seconds measured in scripts/ci_test_times.json; a file not in it
+// counts as the median. (Elapsed seconds would count a check with four worker threads as one.) The plan depends only on the file names and that table, so every job works
 // out the same one. scripts/test_ci_shard.mjs checks it against the workflow.
 //
-// node scripts/ci_shard.mjs --shards 6 --shard 2   the files of shard 2, one per line
-// node scripts/ci_shard.mjs --shards 6 --plan      every shard with its files and estimated time
+// node scripts/ci_shard.mjs --shards 3 --shard 2   the files of shard 2, one per line
+// node scripts/ci_shard.mjs --shards 3 --plan      every shard with its files and estimated time
 import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,9 @@ const USAGE = `Usage: node scripts/ci_shard.mjs --shards N (--shard I | --plan |
   --suggest S         print the fewest shards whose slowest shard is estimated at S seconds or less
   --json              emit structured JSON for the requested view
   --times FILE        plan with another timing table
-  --from-run LIST     overlay timings from passing checks in Node reports (comma-separated; the six
-                      shards' checks.json of one CI run give a whole new table with --timings)
+  --from-run LIST     overlay timings from passing checks in Node reports (comma-separated; the three
+                      shards' checks.json of one CI run give a whole new table with --timings). A whole
+                      shard's report is scaled by its runner's speed
   --timings           print the current timing table as reusable JSON
   --require-measured  fail if any discovered test is outside the timing table
   --directory DIR     discover checks in another directory
@@ -49,10 +50,23 @@ export function measuredTimes(path = `${SCRIPTS}ci_test_times.json`) {
   return times;
 }
 
+// Hosted runners come in two speeds, about 1.5 times apart, and a shard's report alone cannot tell a slow
+// runner from a heavier shard. With this many checks of a second or more in the table already, the median of
+// how much longer they took says how slow the runner was. A shorter report is taken as it is.
+const ENOUGH_TO_SCALE = 20;
+
+function runnerSpeed(times, observed) {
+  const ratios = [...observed]
+    .filter(([name, seconds]) => measured(times, name) && times[name] >= 1 && seconds > 0)
+    .map(([name, seconds]) => seconds / times[name])
+    .sort((a, b) => a - b);
+  return ratios.length >= ENOUGH_TO_SCALE ? ratios[ratios.length >> 1] : 1;
+}
+
 function overlayRun(times, file, discovered) {
   const report = readJson(file, { maxBytes: 128 * 1024 ** 2 });
   if (!Array.isArray(report?.checks)) throw new Error(`${file}: expected a Node check report.`);
-  const observed = new Set();
+  const observed = new Map();
   for (const check of report.checks) {
     if (typeof check?.file !== "string" || typeof check.ok !== "boolean")
       throw new Error(`${file}: a check is missing its file or pass status.`);
@@ -62,9 +76,14 @@ function overlayRun(times, file, discovered) {
     if (observed.has(name)) throw new Error(`${file}: more than one passing result for ${name}.`);
     if (!Number.isFinite(check.seconds) || check.seconds < 0)
       throw new Error(`${file}: invalid passed duration for ${name}.`);
-    observed.add(name);
-    times[name] = check.seconds;
+    // (a report from a machine that cannot measure CPU time has only the elapsed seconds)
+    if (check.cpu_s !== undefined && (!Number.isFinite(check.cpu_s) || check.cpu_s < 0))
+      throw new Error(`${file}: invalid CPU time for ${name}.`);
+    observed.set(name, check.cpu_s ?? check.seconds);
   }
+  const speed = runnerSpeed(times, observed);
+  for (const [name, seconds] of observed)
+    times[name] = speed === 1 ? seconds : Math.round((seconds / speed) * 100) / 100;
 }
 
 // The measured seconds of each file, the median for one not in `times`.

@@ -6,10 +6,9 @@ the simulator page, a layout check that the pilot controls fit the HUD panel, an
 page on desktop and phone (scripts/browser_viewer_check.py). Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
---group runs one part, so CI can run them side by side: pages (the /tests page, the explorer, viewer check
-and published replays, the renderer and the HUD layout), ui (Drive Lab, the driving view, its controls and
-startup recovery), practice (Pothole season finishes) and parking (Squeeze in finishes, debrief replay and
-simulation error recovery). Without it, all four run.
+--group runs one part. CI uses the individual groups in GROUPS. Without an option all of them run.
+The original selections still work: pages (simulation and renderer), ui (driving, controls and photos),
+practice (Pothole season finishes and reports) and parking (Squeeze in finishes and recovery).
 --group render-matrix (never part of the default run) runs the renderer assertions in each of Low, High
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
 WebGL error. --group ui-matrix runs the live HUD and driving controls across the same cases.
@@ -45,6 +44,7 @@ from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 from browser_viewer_check import check_viewer_check
 from street_views import SHOOT, poses_for
+from test_shader_precompile_browser import is_webgl_message
 
 # Software WebGL (SwiftShader) is slow; the first simulator frame can take a while on CI runners.
 TIMEOUT_MS = 240_000
@@ -165,6 +165,16 @@ LIVE_GARAGE = """() => {
   $('#garage-apply').click();
   const refused = app.vehicle.id === 'suv' && $('#badge').textContent.includes('Stop the car');
   app.world.ego.v = 0;
+  // The checks around this one stub view.render. Draw the new car once, through the real renderer,
+  // so a swap that leaves something the GPU cannot draw fails here.
+  const { view } = app, gl = view.renderer.getContext();
+  let drawnParts = 0;
+  app.egoMesh.traverse(part => {
+    const after = part.onAfterRender;
+    part.onAfterRender = function (...args) { drawnParts++; return after.apply(this, args); };
+  });
+  Object.getPrototypeOf(view).render.call(view, 0);
+  const glError = gl.getError(), drawn = drawnParts > 0 && !glError && !gl.isContextLost();
   $('#garage-apply').click();
   $('[data-paint="1f5fd6"]').click();
   const restored = app.vehicle.id === 'sedan' && app.world.ego.spec.length === spec.length;
@@ -224,6 +234,8 @@ LIVE_GARAGE = """() => {
     { name: 'A paint choice repaints the car in the live scene and the URL', ok: painted },
     { name: 'Choosing a vehicle shows it and compares it, and leaves the car in the street alone', ok: looked },
     { name: 'Drive this car swaps the body and its physics spec without a reload', ok: swapped },
+    { name: 'The swapped car draws in the live scene without a WebGL error', ok: drawn,
+      detail: JSON.stringify({ drawnParts, glError, lost: gl.isContextLost() }) },
     { name: 'The vehicle does not swap while the car is moving', ok: refused },
     { name: 'The original car comes back the same way', ok: restored },
     { name: 'T opens the insights drawer on the pilot tab', ok: drawer && $('#insights-body').hidden },
@@ -252,8 +264,9 @@ GARAGE_TURNTABLE = """async () => {
     for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 40) { drawn++; sum += data[i] + data[i + 1] + data[i + 2]; }
     return { drawn: drawn / (width * height), light: sum / Math.max(1, drawn) };
   };
-  // (the page's own frames would draw the whole street each time: this steps the turntable itself)
-  const render = view.render.bind(view);
+  // (the page's own frames would draw the whole street each time: this steps the turntable itself. The class's own
+  // render draws even where a check before this one has stubbed the view's)
+  const render = Object.getPrototypeOf(view).render.bind(view);
   let contexts = 0;
   const { getContext } = HTMLCanvasElement.prototype;
   HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
@@ -1076,7 +1089,6 @@ def check_snapshot_form(page):
     # Let new decisions arrive both before the next paint and while the name field is open.
     page.evaluate("""() => {
         const app = window.__jev;
-        app.view.render = () => {};
         if (app.lab.dialog.open) app.lab.dialog.close();
         window.showSnapshotDecision = label => app.autopilot.onDecision({
           meta: {}, candidates: [], questions: { vector: label }, state: { label }
@@ -1217,10 +1229,16 @@ def check_incident_comparison(page):
     compare = stop.locator("..").get_by_role("button", name="Compare with Jev")
     pending_button = compare.element_handle()
     compare.click()
-    page.wait_for_function("!!window.pendingIncidentReplay")
-    page.evaluate("window.__jev.driveReport.dialog.close()")
-    page.wait_for_function("window.pendingIncidentReplay.aborted")
-    page.wait_for_function("button => !button.disabled", arg=pending_button)
+    assert pending_button.evaluate("button => button.disabled && window.pendingIncidentReplay?.aborted === false")
+    dialog.get_by_role("button", name="Close report").click()
+    dialog.wait_for(state="hidden")
+    # Closing the dialog aborts the request asynchronously, even when no more frames
+    # are drawn. Check the signal and the original button independently of repaint.
+    page.wait_for_function(
+        "button => window.pendingIncidentReplay.aborted && !button.disabled && button.textContent === 'Compare with Jev'",
+        arg=pending_button,
+        polling=50,
+    )
     assert page.evaluate("!window.__jev.lab.reviewing") and not model.is_visible()
 
     negatives = page.evaluate("""async () => {
@@ -1544,7 +1562,16 @@ def check_public_demo(browser):
     return report("public demo (Phase 8 exit)", results)
 
 
-GROUPS = ["pages", "ui", "practice", "parking"]
+# Every group in the default run gets its own CI job.
+GROUPS = [
+    "simulation",
+    "renderer",
+    "driving",
+    "controls",
+    "photos",
+    "finishes",
+    "recovery",
+]
 MATRIX_QUALITIES = ("low", "high", "ultra")
 MATRIX_WEATHERS = ("dry", "rain", "fog", "snow")
 # The renderer tests on the live page, then whatever WebGL left in its error queue.
@@ -1570,10 +1597,6 @@ RENDER_MATRIX_JS = """async () => {
   return { results, queued, cost, quality: app.view.quality, weather: app.world.weather, multiDraw: !!app.view.multiDraw,
     lost: gl.isContextLost(), renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) };
 }"""
-
-
-def is_webgl_message(text):
-    return "WebGL" in text or "GL_" in text or "GL ERROR" in text
 
 
 def allow_one_driving_frame(page):
@@ -1666,7 +1689,7 @@ def check_render_matrix(browser, url, record=None, only=None):
 
 
 def report_matrix(name, cases, record):
-    ok = all(case["ok"] for case in cases)
+    ok = bool(cases) and all(case["ok"] for case in cases)
     print(f"{name} matrix: {sum(case['ok'] for case in cases)}/{len(cases)} cases passed", flush=True)
     if record:
         with open(record, "w", encoding="utf-8") as out:
@@ -2009,6 +2032,31 @@ def check_startup_preferences(page, url):
     return ok
 
 
+def wait_for_ui_frame(page):
+    # Once the real draws are submitted, keep HUD paints and input live without adding more
+    # software WebGL frames. A click needs two stable animation frames. Poll a WebGL fence
+    # before clicking, since reading pixels to force completion makes Chromium report a GPU stall.
+    ready = page.evaluate_handle("""() => {
+      const view = window.__jev.view;
+      view.render = () => {};
+      const gl = view.renderer.getContext();
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) throw new Error("Could not fence the WebGL frame");
+      gl.flush();
+      return () => {
+        const status = gl.clientWaitSync(fence, 0, 0);
+        if (status === gl.TIMEOUT_EXPIRED) return false;
+        gl.deleteSync(fence);
+        if (status === gl.WAIT_FAILED) throw new Error("WebGL frame did not complete");
+        return true;
+      };
+    }""")
+    try:
+        page.wait_for_function("ready => ready()", arg=ready, polling=100, timeout=TIMEOUT_MS)
+    finally:
+        ready.dispose()
+
+
 def check_select_arrow(page, report_check=report):
     """A dropdown keeps its arrow while the pointer is over it."""
     # (the 3D view stops drawing first: Playwright's hover waits for frames, and each street frame that
@@ -2069,10 +2117,9 @@ def check_live_hud(page, report_check=report):
     ok &= report_check("HUD road share", page.evaluate(HUD_ROAD_SHARE))
     ok &= report_check("live garage", page.evaluate(LIVE_GARAGE))
     ok &= report_check("garage turntable", page.evaluate(GARAGE_TURNTABLE))
+    wait_for_ui_frame(page)  # (both garage checks draw the street)
     ok &= check_select_arrow(page, report_check)
     check_snapshot_form(page)
-    # (after the snapshot form, which stops the 3D view drawing: resized software-WebGL
-    # frames would otherwise queue up behind its checks)
     page.evaluate("() => document.querySelector('#panel-close')?.click()")
     ok &= report_check("second-thousand HUD", page.evaluate(K2_HUD_LIVE))
     ok &= check_hud_viewports(page, report_check)
@@ -2187,6 +2234,7 @@ def check_ui_matrix(browser, url, record=None, only=None):
                     allow_one_driving_frame(page)
                     page.goto(path, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
                     page.wait_for_function("window.__testFrameRendered === true", timeout=TIMEOUT_MS)
+                    wait_for_ui_frame(page)
                     settings.append(page.evaluate("() => [window.__jev.view.quality, window.__jev.world.weather]"))
                     ok &= check_ui(page, report_check=record_checks)
                     errors = page.evaluate("""() => {
@@ -2220,6 +2268,13 @@ def check_ui_matrix(browser, url, record=None, only=None):
 
 
 def check(url, chromium=None, groups=GROUPS, record=None, only=None):
+    groups = set(groups)
+    if "pages" in groups:
+        groups.update(("simulation", "renderer"))
+    if "ui" in groups:
+        groups.update(("driving", "controls", "photos"))
+    practice = "finishes" in groups or "practice" in groups
+    parking = "finishes" in groups or "parking" in groups
     ok = True
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -2234,12 +2289,14 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
             page.on("pageerror", lambda error: errors.append(str(error)))
             if path is not None:
+                if not render:
+                    # Keep the first automatic draw from running before the page is ready for
+                    # Playwright. Finish and report fixtures advance the simulation by hand.
+                    page.add_init_script(MANUAL_FRAMES)
                 page.goto(url.rstrip("/") + path, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
                 page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
-                # Report and replay wiring needs no 3D view. Each software-WebGL frame queued here
-                # (advance() draws one per step) holds up the next page until the GPU process has
-                # drawn it: up to 6 minutes after a 2 s advance.
                 if not render:
+                    # advance() also draws once per step.
                     page.evaluate("() => { window.__jev.view.render = () => {}; }")
             return page
 
@@ -2250,7 +2307,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
         if "ui-matrix" in groups:
             ok &= check_ui_matrix(browser, url, record, only)
 
-        if "pages" in groups:
+        if "simulation" in groups:
             page = open_page(None)
             check_explorer_route_plans(page, url)
             page.close()
@@ -2260,40 +2317,50 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page.goto(url.rstrip("/") + "/tests")
             page.wait_for_function("Array.isArray(window.__results)", timeout=TIMEOUT_MS)
             ok &= report("browser tests", page.evaluate("window.__results"))
+            page.close()
 
+        if "renderer" in groups:
+            page = open_page(None)
             page.goto(url.rstrip("/") + "/")
-            page.wait_for_function("!!window.__jev?.view", timeout=TIMEOUT_MS)
+            page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
             # One frame, as the render matrix gives each case: advance(1) drew 30 software-WebGL frames
             # that the renderer assertions then waited out (about 7 of the group's 15 minutes in CI).
             page.evaluate("window.__jev.advance(0.02)")
             results = page.evaluate("import('/tests/render-tests.js').then(m => m.runRenderTests())")
             ok &= report("renderer tests", results)
+            wait_for_ui_frame(page)
             ok &= check_live_hud(page)
-            page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
+            error, lost = page.evaluate("""() => {
+              const gl = window.__jev.view.renderer.getContext();
+              return [gl.getError(), gl.isContextLost()];
+            }""")
+            assert not error and not lost, f"WebGL error {error}, context lost: {lost}"
+            page.close()  # Release its software-WebGL workload before the recorded streets.
             ok &= check_low_streets(browser, url)
 
-        if "ui" in groups:
-            # Each check closes its own page. Report either failure and still exercise
-            # the remaining controls, including startup recovery.
-            for label, fixture in [
-                ("Drive Lab before the street", check_menu_first),
-                ("The loading page", check_loading_page),
-                ("A page that never starts", check_stuck_page),
-                ("Drive Lab and keyboard navigation", check_drive_picker),
-                ("Drive timing and export", check_drive_timing),
-                ("device check", check_device_check),
-                ("school bus visibility", check_bus_view),
-                ("crossing replay", check_drive_replay),
-                ("the HUD's views and panels", check_hud_views),
-                ("photo export", check_photos),
-            ]:
-                try:
-                    fixture(browser, url)
-                except (AssertionError, PlaywrightError):
-                    result = {"name": label, "ok": False, "detail": traceback.format_exc()}
-                else:
-                    result = {"name": label, "ok": True}
-                ok &= report("driving view", [result])
+        # Each check closes its own page. A failed fixture must not hide the remaining failures.
+        for group, label, fixture in [
+            ("driving", "Drive Lab before the street", check_menu_first),
+            ("driving", "The loading page", check_loading_page),
+            ("driving", "A page that never starts", check_stuck_page),
+            ("driving", "Drive Lab and keyboard navigation", check_drive_picker),
+            ("driving", "Drive timing and export", check_drive_timing),
+            ("driving", "device check", check_device_check),
+            ("controls", "school bus visibility", check_bus_view),
+            ("controls", "crossing replay", check_drive_replay),
+            ("controls", "the HUD's views and panels", check_hud_views),
+            ("photos", "photo export", check_photos),
+        ]:
+            if group not in groups:
+                continue
+            try:
+                fixture(browser, url)
+            except (AssertionError, PlaywrightError):
+                result = {"name": label, "ok": False, "detail": traceback.format_exc()}
+            else:
+                result = {"name": label, "ok": True}
+            ok &= report(label, [result])
+        if "controls" in groups:
             page = open_page(None)
             page.emulate_media(reduced_motion="reduce")
             page.set_viewport_size({"width": 860, "height": 900})
@@ -2308,7 +2375,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= check_startup_preferences(page, url)
             page.close()
 
-        kinds = (PRACTICE_KINDS if "practice" in groups else []) + (PARKING_KINDS if "parking" in groups else [])
+        kinds = (PRACTICE_KINDS if practice else []) + (PARKING_KINDS if parking else [])
         for kind in kinds:
             driver = "rules" if kind == "rules" else "manual"
             challenge = "parallel-park" if kind in PARKING_KINDS else "pothole-season"
@@ -2333,7 +2400,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
                 assert comparison.count() == 0
             page.close()
 
-        if "practice" in groups:
+        if practice:
             page = open_page("/?challenge=road-test-kitsilano&drive=manual&quality=low", render=False)
             check_library_progress(page)
             page.close()
@@ -2391,7 +2458,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             assert comparison.locator("tbody th").all_text_contents() == ["You"]
             page.close()
 
-        if "parking" in groups:
+        if "recovery" in groups or "parking" in groups:
             page = open_page("/?challenge=pothole-season&drive=manual&quality=low")
             ok &= report("debrief replay integration", page.evaluate(DEBRIEF_REPLAY))
             page.close()
@@ -2447,7 +2514,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--group", choices=(*GROUPS, "demo", "render-matrix", "ui-matrix"), help="one part")
+    parser.add_argument(
+        "--group",
+        choices=(*GROUPS, "pages", "ui", "practice", "parking", "demo", "render-matrix", "ui-matrix"),
+        help="one part",
+    )
     parser.add_argument("--record", help="with a matrix group: write each case's results here as JSON")
     parser.add_argument(
         "--case",

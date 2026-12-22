@@ -7,6 +7,7 @@
 // calls than the instanced chunks it replaces. SceneView records whether the extension exists
 // (setMultiDraw) before the scenery is built, and builders keep their instanced layout without it.
 import * as THREE from "three";
+import { atOnce } from "../slices.js";
 import { detailLimits, KEEP_M, NEVER } from "./far-detail.js";
 import { detailLevel } from "./lod.js";
 import { SceneBatch, shareSites } from "./scene-batch.js";
@@ -149,6 +150,13 @@ export class BatchBuilder {
   }
 
   build() {
+    return this.batch ?? atOnce(this.buildSteps());
+  }
+
+  // The back yards put hundreds of ground tiles in one batch between frames. Give the
+  // caller a chance to pause between preparing, copying and measuring their geometry.
+  // Once started, finish this iterator before using the builder again.
+  *buildSteps() {
     if (this.batch) return this.batch;
     if (this.empty) return null;
     const sources = [...this.shapes.keys()];
@@ -162,6 +170,7 @@ export class BatchBuilder {
       vertices += view.getAttribute("position").count;
       indices += view.getIndex()?.count ?? 0;
     }
+    yield;
     const batch = new SceneBatch(this.instances.length, vertices, Math.max(indices, 1), this.material);
     batch.name = this.options.name;
     batch.castShadow = this.options.castShadow;
@@ -177,7 +186,9 @@ export class BatchBuilder {
       if (color) batch.setColorAt(id, color);
       if (slot < 0) batch.setVisibleAt(id, false);
     }
+    yield;
     batch.computeBoundingBox();
+    yield;
     batch.computeBoundingSphere();
     batch.matrixAutoUpdate = false;
     this.instances.length = 0;

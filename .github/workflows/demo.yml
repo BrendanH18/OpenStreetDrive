@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [0, 1, 2]
     env:
       # Seconds each scripts/test_*.mjs may run. The slowest (test_drive_lab.mjs) takes about a minute
       # and a half; a failing assert on a sim object can grow without bound (see AGENTS.md).
@@ -66,15 +66,11 @@ jobs:
         # scripts/check_repo.mjs --rule run-expressions)
         env:
           SHARD: ${{ matrix.shard }}
-        run: |
-          files=$(node scripts/ci_shard.mjs --shards 6 --shard "$SHARD")
-          if [[ -z "$files" ]]; then
-            echo "::error::shard $SHARD has no Node checks"
-            exit 1
-          fi
-          mapfile -t checks <<< "$files"
-          node scripts/node_checks.mjs --jobs 1 --github --json checks.json \
-            --summary "$GITHUB_STEP_SUMMARY" -- "${checks[@]}"
+        # Three independent checks on each four-core runner leave room for checks with workers.
+        # node_checks uses the same measured plan as ci_shard and rejects empty shards.
+        run: >
+          node scripts/node_checks.mjs --shards 3 --shard "$SHARD" --jobs 3
+          --github --json checks.json --summary "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && hashFiles('checks.json') != '' }}
         with:
@@ -90,27 +86,39 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # scripts/test_browser_pages.py would pass the time limit as one job, so each group has its own.
-          - title: simulation, HUD, explorer and renderer
-            script: scripts/test_browser_pages.py --group pages
-          - title: Drive Lab, driving view, controls and startup recovery
-            script: scripts/test_browser_pages.py --group ui
-          - title: practice finishes
-            script: scripts/test_browser_pages.py --group practice
-          - title: parking finishes, debrief replay and error recovery
-            script: scripts/test_browser_pages.py --group parking
-          - title: arena evaluation, history and comparisons
-            script: scripts/test_arena_browser.py
+          # The former pages job alone took 12-18 minutes. Keep independent WebGL contexts
+          # on separate runners so a queued frame cannot delay the next group.
+          - title: simulation, explorer, viewer and published replays
+            script: scripts/test_browser_pages.py --group simulation
+          - title: renderer and live HUD
+            script: scripts/test_browser_pages.py --group renderer
+          - title: Drive Lab, drive timing and device check
+            script: scripts/test_browser_pages.py --group driving
+          - title: bus sightlines, crossing replay, controls and startup
+            script: scripts/test_browser_pages.py --group controls
+          - title: photo exports
+            script: scripts/test_browser_pages.py --group photos
+          # These fixtures advance by hand, so they can share one browser installation.
+          - title: practice and parking finishes, incident comparisons and road test reports
+            script: scripts/test_browser_pages.py --group finishes
+          - title: debrief replay and simulation error recovery
+            script: scripts/test_browser_pages.py --group recovery
           - title: drive lab, arena and leaderboard additions
             script: scripts/test_500_lab_arena_browser.py
           - title: input and accessibility additions
             script: scripts/test_500_input-a11y_browser.py
-          - title: benchmark page additions
-            script: scripts/test_k2_bench_results_browser.py
+          # Two short scripts, one to a line, share a runner: the owner's repositories have 40 between
+          # them, and a run that finds them busy queues.
+          - title: benchmark workers and results, arena evaluation and history
+            script: |-
+              scripts/test_k2_bench_results_browser.py
+              scripts/test_arena_browser.py
           # (the first two frames and the driver's seat link no shader program the startup precompile left out, and the
           # mirrors stay within their triangle budget)
-          - title: shader precompile
-            script: scripts/test_shader_precompile_browser.py
+          - title: shader precompile in dry weather
+            script: scripts/test_shader_precompile_browser.py --check-group dry
+          - title: shader precompile in rain, fog and snow
+            script: scripts/test_shader_precompile_browser.py --check-group wet
           # (builds and serves the static demo itself: Phase 8's exit, with no key and no server API)
           - title: public demo, a challenge beside the models and the replay gallery
             script: scripts/test_browser_pages.py --group demo
@@ -128,8 +136,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ms-playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ env.PLAYWRIGHT }}
+      # The runner image has every library Chromium needs. --with-deps would only add fonts, from an
+      # Ubuntu mirror that once held four of these jobs up, two of them for seven minutes.
       - name: Install Playwright Chromium
-        run: uv run --locked --with "$PLAYWRIGHT" python -m playwright install --with-deps chromium
+        run: uv run --locked --with "$PLAYWRIGHT" python -m playwright install chromium
       - name: Start the local server
         run: |
           uv run --locked server.py > server.log 2>&1 &
@@ -138,8 +148,11 @@ jobs:
         env:
           BROWSER_SCRIPT: ${{ matrix.script }}
         run: |
-          read -r -a arguments <<< "$BROWSER_SCRIPT"
-          uv run --locked --with "$PLAYWRIGHT" python "${arguments[@]}"
+          result=0
+          while read -r -a arguments; do
+            uv run --locked --with "$PLAYWRIGHT" python "${arguments[@]}" < /dev/null || result=1
+          done <<< "$BROWSER_SCRIPT"
+          exit "$result"
       - name: Server log
         if: failure() && hashFiles('server.log') != ''
         run: tail -n 200 server.log
