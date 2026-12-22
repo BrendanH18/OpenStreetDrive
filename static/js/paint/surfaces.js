@@ -272,6 +272,38 @@ export function shingleSurfaceData() {
   );
 }
 
+// A steep metal roof (128 px over 1.2 m, SEAM_TILE): three pans of painted sheet between upright seams, each a
+// little dished, with a faint crimp across.
+export const SEAM_TILE = 1.2;
+const seamAt = (x) => {
+  const pan = (x * 3) / 128;
+  return { pan: Math.floor(pan) % 3, at: pan % 1 };
+};
+const seamRise = (at) => 1 - smoothstep(0.03, 0.055, Math.min(at, 1 - at));
+export function seamPixels() {
+  const stain = tileNoise(128, 4, 3, 31);
+  return paintPixels(128, (x, y) => {
+    const { pan, at } = seamAt(x);
+    const v = 214 + (hash(pan, 0, 6) - 0.5) * 16 + (stain(x, y) - 0.5) * 34 - (at > 0.055 && at < 0.12 ? 62 : 0);
+    return [clamp255(v), clamp255(v), clamp255(v)];
+  });
+}
+export function seamSurfaceData() {
+  const dent = tileNoise(128, 3, 2, 33);
+  return surfaceData(
+    128,
+    SEAM_TILE,
+    (x, y) => {
+      const { at } = seamAt(x);
+      return 0.022 * seamRise(at) + 0.004 * (2 * at - 1) ** 2 + 0.003 * dent(x, y);
+    },
+    (x, y) => {
+      const { at } = seamAt(x);
+      return [at > 0.055 && at < 0.12 ? 0.6 : 1, 0.82 + 0.18 * dent(x, y)];
+    },
+  );
+}
+
 // Flat roofs (256 px over 9 m): torch-on membrane laid in 1 m rolls, each lap a raised seam,
 // with mineral granules.
 export function flatRoofSurfaceData() {

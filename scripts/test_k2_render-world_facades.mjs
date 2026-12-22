@@ -13,6 +13,8 @@ const { FACADE_STYLES, FACADE_TILE, facadeLayout, facadeRepeat, headBoard } = aw
 );
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const { flagPoles } = await import("../static/js/render/flags.js");
+const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
+const { lookOf } = await import("../static/js/render/house-looks.js");
 const { streetHouses, reservedSites } = await import("../static/js/render/street-fronts.js");
 const { outskirtsOf } = await import("../static/js/render/surroundings.js");
 
@@ -296,7 +298,9 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
 
 // --- the drawn walls stop at those heights ---
 {
-  const group = B.buildBuildings(quebec);
+  const { look: lookName } = CITY_STYLES.quebec_city,
+    look = lookOf(lookName);
+  const group = B.buildBuildings(quebec, { look: lookName });
   const tops = new Set([0]);
   // (the houses the renderer adds along streets past the survey get the same treatment)
   const { lots, water } = outskirtsOf(quebec);
@@ -304,18 +308,19 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
   const fringe = streetHouses(quebec, lots, new B.FootprintIndex(reservedSites(quebec, mapped)), water);
   assert.ok(fringe.length > 0);
   for (const shape of mapped.concat(fringe)) {
-    const { wallH, section } = B.wallTop(shape);
+    const style = B.facadeStyle(shape.kind, shape.i, shape.h, look);
+    const { wallH, section } = B.wallTop(shape, style, look);
     tops.add(wallH.toFixed(3));
     if (section) tops.add(section.top.toFixed(3));
     // (a gable end is cut where a window would cross its slope: those corners are on the gable; a
     // house's gable lays its bays as the wall under it does)
     if (section && !section.hip) {
-      const { r, kind, i, h } = shape;
+      const { r, kind, i } = shape;
       const edges = kind === "house" ? B.wallEdges(shape.pts) : [];
       for (const s of [-1, 1])
         for (const { pts } of B.gablePieces(
           kind,
-          B.facadeStyle(kind, i, h),
+          style,
           s * (r.cy * r.ux - r.cx * r.uy),
           r.hw,
           wallH,
@@ -326,14 +331,22 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     }
   }
   let facades = 0,
-    strays = 0;
+    strays = 0,
+    standing = 0;
   for (const mesh of group.children) {
     const g = mesh.geometry;
     if (!g?.getAttribute("aFacade")) continue;
-    const z = g.getAttribute("position");
+    const z = g.getAttribute("position"),
+      house = g.hasAttribute("aDoor"),
+      wall = g.getAttribute("aWall");
     // (Three's y is up)
     for (let k = 0; k < z.count; k++) {
       const y = z.getY(k);
+      // (what stands off a house's walls, its piers, chimney and dormers, is laid in world space)
+      if (house && Math.abs(wall.getX(k)) > B.WORLD_LAID / 2) {
+        standing++;
+        continue;
+      }
       if (y !== 0 && !tops.has(y.toFixed(3))) {
         strays++;
       }
@@ -341,6 +354,7 @@ assert.ok(crossedNear > 0, "the houses at the review pose had an eave across a w
     facades++;
   }
   assert.ok(facades > 0);
+  assert.ok(standing > 1000, `dormers, chimneys and gables with no wall under them: ${standing} corners`);
   assert.equal(strays, 0, "every facade corner is on the ground, a wall top or a gable's apex");
   // the plain pieces of gable ends keep the wall's own texture coordinates (the shader moves only
   // their window texture to the pier), so the finish runs on across them

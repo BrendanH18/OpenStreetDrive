@@ -200,7 +200,7 @@ const WALLS = new Set(["picket", "iron", "slat", "chain", "rail", "granite", "br
 for (const kind of ["board", "mesh", "gate", "cedar"]) WALLS.add(kind); // (the side and back yards')
 
 // Where a point is across the street it is nearest to: on the road, in the grass, on the sidewalk or clear.
-function streetBands(map) {
+export function streetBands(map) {
   const near = new Near(),
     wide = new Near(40);
   for (const e of map.edges.values()) {
@@ -479,7 +479,9 @@ function checkPlan(id, key) {
   const map = loadMap(key);
   const before = JSON.stringify(map.pack);
   const style = CITY_STYLES[id];
-  const buildings = atOnce(buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage }));
+  const buildings = atOnce(
+    buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage, look: style?.look }),
+  );
   const { shapes, doors } = buildings.userData;
   const walks = walksOf(buildings);
   const { water } = outskirtsOf(map);

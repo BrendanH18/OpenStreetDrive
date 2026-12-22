@@ -573,6 +573,8 @@ cheaper ones.
   at each distance keep the hysteresis.
 - **Static chunks leave out their thin parts.** A builder marks them as it emits them (`thin` and `fine` in
   [`geo.js`](../static/js/render/geo.js)), and a far chunk draws the rest with another index over the same vertices.
+- **The houses' fine trim ends sooner.** Railings, brackets, stair treads and shop doors are [built as the car comes
+  near](reference/graphics.md#surfaces-and-buildings) (`near-trim.js`), within 88 m, or 48 m on Low.
 - **Yards end sooner.** Past their distances the [fences, plants, painted ground and lot cars](reference/graphics.md#yards-and-parking-lots)
   are left out instead of swapped, because their farthest shapes are already a few triangles.
 - **The backdrop changes shape inside its batches.** With multi-draw it is one batch per material, and

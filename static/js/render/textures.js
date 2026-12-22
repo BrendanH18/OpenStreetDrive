@@ -18,6 +18,8 @@ import {
   flatRoofSurfaceData,
   hedgePixels,
   mulchPixels,
+  seamPixels,
+  seamSurfaceData,
   shinglePixels,
   shingleSurfaceData,
   waterNormalData,
@@ -198,14 +200,17 @@ export const concreteSurface = () =>
 export const curbSurface = () => once("curbSurface", () => surfaceMaps(128, painted("curbSurface", curbSurfaceData)));
 export const shingleSurface = () =>
   once("shingleSurface", () => surfaceMaps(512, painted("shingleSurface", shingleSurfaceData)));
+export const seamedMetal = () =>
+  once("seamedMetal", () => ({ map: toTexture(putPixels(128, seamPixels())), ...surfaceMaps(128, seamSurfaceData()) }));
 export const flatRoofSurface = () =>
   once("flatRoofSurface", () => surfaceMaps(256, painted("flatRoofSurface", flatRoofSurfaceData)));
 
 // ---- Facades (ROADMAP R1.5) ----
-// One facade tile is 12 m x 12 m: 4 bays x 4 floors of 3 m. Each kind of building has three styles,
-// laid side by side in one atlas so a whole chunk of buildings stays one draw: the building's style
-// picks its column per vertex. Houses: lap siding, cedar shakes or stucco. Apartment and shop
-// blocks: painted render, brick with stone lintels, or a glass curtain wall.
+// One facade tile is 12 m x 12 m: 4 bays x 4 floors of 3 m. The styles of a kind of building are laid
+// side by side in one atlas so a whole chunk of buildings stays one draw: the building's style picks its
+// column per vertex. Houses: lap siding, cedar shakes, stucco, brick or stone, of which an atlas holds the
+// ones its city builds in (facadeTextures). Apartment and shop blocks: painted render, brick with stone
+// lintels, or a glass curtain wall.
 export const FACADE_TILE = 12;
 const FACADE_PX = 512;
 
@@ -218,8 +223,14 @@ export function facadeRepeat(kind) {
 }
 
 // The windows of one facade tile, in meters from its bottom-left corner. Ground-floor shop fronts
-// (`store`) run the width of the bay.
+// (`store`) run the width of the bay. Worked out once a style: not to be changed.
+const layouts = new Map();
 export function facadeLayout(kind, style) {
+  const id = `${kind}:${style}`;
+  if (!layouts.has(id)) layouts.set(id, layFacade(kind, style));
+  return layouts.get(id);
+}
+function layFacade(kind, style) {
   const styles = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
   const si = Math.max(0, styles.indexOf(style));
   const name = styles[si];
@@ -228,7 +239,7 @@ export function facadeLayout(kind, style) {
   for (let floor = 0; floor < 4; floor++)
     for (let bay = 0; bay < 4; bay++) {
       const r = hash(bay, floor, (house ? 41 : 43) + si * 7);
-      if (house && r < (name === "stucco" ? 0.1 : 0.18)) continue; // blank wall
+      if (house && r < (name === "stucco" || isMasonry(name) ? 0.1 : 0.18)) continue; // blank wall
       const store = !house && floor === 0;
       let w = 1.8,
         h = 1.6,
@@ -237,6 +248,7 @@ export function facadeLayout(kind, style) {
       else if (name === "siding") [w, h, sill] = [r > 0.8 ? 1.9 : 1.1, 1.35, 0.95];
       else if (name === "shakes") [w, h, sill] = [r > 0.75 ? 1.6 : 0.95, 1.4, 0.9];
       else if (name === "stucco") [w, h, sill] = [r > 0.6 ? 2.2 : 1.5, 1.25, 1.0];
+      else if (house && isMasonry(name)) [w, h, sill] = [r > 0.82 ? 1.7 : 1.05, name === "brick" ? 1.68 : 1.55, 0.85];
       else if (name === "brick") [w, h, sill] = [1.2, 1.8, 0.8];
       else if (name === "curtain") [w, h, sill] = [2.84, 2.1, 0.6];
       windows.push({
@@ -269,7 +281,11 @@ const FACADE_LOOKS = {
   render: { wall: "#efece6", trim: "#6b6e72", mullion: "#50545a", sill: null, grid: false },
   brick: { wall: "#efe9e4", trim: "#2f3236", mullion: "#2f3236", sill: "#d8d2c4", grid: false },
   curtain: { wall: "#c9d2d8", trim: "#5d666d", mullion: "#4b545b", sill: null, grid: false },
+  // (a brick or stone house has painted window frames and stone sills and lintels)
+  brickHouse: { wall: "#efe9e4", trim: "#f6f3ec", mullion: "#f6f3ec", sill: "#cfc8b8", grid: false },
+  stone: { wall: "#efeae2", trim: "#f6f3ec", mullion: "#f6f3ec", sill: "#d6d0c2", grid: true },
 };
+export const isMasonry = (style) => style === "brick" || style === "stone";
 
 // The painted frame round each window's glass (its casing), and on a wood house (siding and shakes)
 // the head board over the casing: the trim the facade shader recolours per house and, near the
@@ -284,7 +300,8 @@ export const headBoard = (style) => (style === "siding" || style === "shakes" ? 
 function facadeTile(kind, style, c, ox) {
   const size = FACADE_PX,
     m = size / FACADE_TILE;
-  const look = FACADE_LOOKS[style];
+  const look = FACADE_LOOKS[kind === "house" && style === "brick" ? "brickHouse" : style];
+  const lintel = isMasonry(style);
   const Y = (h) => size - h * m; // canvas y of a height (v = 0 is the ground)
   // mask channels: red where the building's tint applies (wall), green on glass, blue on shop glass,
   // alpha on painted trim (casings, sills and head boards, which a house can repaint)
@@ -352,7 +369,7 @@ function facadeTile(kind, style, c, ox) {
       fillRect(trimmed, size, m, hx, hy, hw, head, 1);
     }
     if (look.sill && !store) {
-      // a sill under the window, and over it a stone lintel on brick
+      // a sill under the window, and over it a stone lintel on brick and stone
       c.fillStyle = look.sill;
       c.fillRect(x0 - trim * 1.6, y0 + ph + trim, pw + trim * 3.2, trim * 1.4);
       fillRect(
@@ -365,8 +382,17 @@ function facadeTile(kind, style, c, ox) {
         (trim * 1.4) / m,
         0.04,
       );
-      fillRect(trimmed, size, m, x - (trim * 1.6) / m, y - (trim * 2.4) / m, w + (trim * 3.2) / m, (trim * 1.4) / m, 1);
-      if (style === "brick") {
+      fillRect(
+        trimmed,
+        size,
+        m,
+        x - (trim * 1.6) / m,
+        y - (trim * 2.4) / m,
+        w + (trim * 3.2) / m,
+        (trim * 1.4) / m,
+        lintel ? 0 : 1,
+      );
+      if (lintel) {
         c.fillRect(x0 - trim * 2, y0 - trim * 3, pw + trim * 4, trim * 2);
         fillRect(relief, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0.025);
         fillRect(tint, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0);
@@ -415,10 +441,14 @@ function facadeTile(kind, style, c, ox) {
   return { tint, glass, shop, trimmed, relief };
 }
 
-// The atlas for one kind: { map, mask, normalMap, detailMap, columns, styles }.
-export function facadeTextures(kind) {
-  return once(`facade:${kind}`, () => {
-    const styles = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
+// The atlas for one kind: { map, mask, normalMap, detailMap, columns, columnOf, styles }. `used`: the styles
+// its city builds in, which are all the atlas holds (each is 4 MB); `columnOf` gives every style of the kind its
+// column, the first for one left out (whose plain wall another's stands in for: its finish is in detailMap,
+// which holds them all).
+export function facadeTextures(kind, used = null) {
+  const all = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
+  const styles = used ? all.filter((style) => used.includes(style)) : all;
+  return once(`facade:${kind}:${styles.join("+")}`, () => {
     const n = styles.length,
       size = FACADE_PX;
     const atlas = canvas(size * n);
@@ -450,7 +480,8 @@ export function facadeTextures(kind) {
     // A block samples within the tile (facadeRepeat), so filtering at its top must not reach the
     // foundation band at its foot.
     if (facadeRepeat(kind).from > 0) for (const t of Object.values(textures)) t.wrapT = THREE.ClampToEdgeWrapping;
-    return { ...textures, detailMap: facadeDetailTexture(kind), columns: n, styles };
+    const columnOf = all.map((style) => Math.max(0, styles.indexOf(style)));
+    return { ...textures, detailMap: facadeDetailTexture(kind), columns: n, columnOf, styles };
   });
 }
 

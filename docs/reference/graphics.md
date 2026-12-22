@@ -392,9 +392,36 @@ patches. Lane lines turn solid for the last 30 m before a signal's stop line. St
 grates sit in the gutters before the corners, manhole lids in the lanes, and some streets have a
 darker patched utility cut.
 
-Each building wears one of three facade styles for its kind: houses in lap siding, cedar shakes
-or stucco; apartment and shop blocks in painted render, brick with stone lintels, or a glass
-curtain wall. The styles share one texture atlas per kind, so they add no draw calls. A block
+Each city builds its houses in a look of its own (`render/house-looks.js`, chosen by `look` in `city-identity.js`):
+craftsman houses and Vancouver specials in Vancouver, painted heritage houses in Victoria, brick bay-and-gables in
+Toronto, brick and greystone plexes with outside stairs in Montréal, stone houses under steep metal roofs in Québec
+City, clapboard in Halifax, and bungalows under low hipped roofs on the prairies. A look is a table of shares: the
+walls, the roof's shape, pitch and cover, the porch's roof and posts, dormers, bays, chimneys, and the language of
+the shop signs. Everything a house gets comes from its key, so it is the same house in every drive. The looks are
+stylised cues, not surveyed houses. A map with no look keeps the plain one.
+
+`render/house-fronts.js` draws what stands at the front: a porch (a shed, hipped or gabled roof with a beam under it,
+posts, railings and steps), a stoop with a hood over the door where the map has no porch and the yard has room
+(`stoopBoxes`), a special's balcony, a plex's stair and balconies, a bay over the porch, dormers and chimneys. Rules
+to keep when adding to it:
+
+- **Stay off the street.** Anything past the walls must be off the road and the sidewalk (`offStreet`) below 2.1 m, and take
+  its ground in the shape's `boxes`, which the yard plan keeps clear. `scripts/test_house_looks.mjs` checks every corner.
+  Collision, sight and shade never see any of it.
+- **Fine parts go in the near trim** (`near-trim.js`). Balusters, brackets, treads, shop doors and glazing bars are built
+  square by square as the car comes near, a few houses a frame, and dropped behind it. The parts seen from down the block
+  stay in the merged meshes.
+- **Give a new roof or ledge its snow** (`kit.snow`, drawn by `roof-snow.js`).
+- **Three kinds of wall a city at most.** The house atlas holds only the styles its city uses, 4 MB each.
+
+A house may stand on a brick or stone ground floor, or wear shingles over boards, with a belt board between
+(`wallBand`). Walls weather unevenly: broad patches of tone, streaks below the eaves and the shade under them
+(`facadeWeather`); Low keeps the shade alone.
+
+Each building wears one of its kind's facade styles: houses in lap siding, cedar shakes, stucco, brick or stone;
+apartment and shop blocks in painted render, brick with stone lintels, or a glass curtain wall. Blocks of one style
+differ in their cladding: panels between the windows, piers, a darker base and a set-back top floor on a tall one, and
+mixed panes on a curtain wall (`BLOCK_CLADDING`). The styles share one texture atlas per kind, so they add no draw calls. A block
 shows the tile's shop fronts on its ground storey only; every storey above repeats the tile's upper
 floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md)). A fine
 1.2 m detail map adds the boards, shakes, brick coursing and mortar in the normals and colour,
@@ -442,7 +469,14 @@ Behind each window the shader traces a ray into a room one bay wide and one stor
 (interior mapping), so windows show walls, floor, ceiling and sometimes drawn curtains with
 parallax at no geometry cost. After dark, rooms light up one by one as night deepens. The pattern
 is seeded in world space by each wall and bay, so neighbours never share it. A few windows flicker with a
-television, and shop windows stay lit.
+television, and shop windows stay lit. Some rooms have blinds, part drawn, and pictures or furniture. Behind a shop's glass there
+are shelves of goods, ceiling lamps and a display on a stand; the ground floor of a block with no shop on that wall is an
+entrance hall or an office instead (`NO_SHOPS`). Each shop keeps its own brightness, and about one in nine is
+already shut for the evening.
+
+A shop on a block has a painted front (`shopFront` in `storefronts.js`): pilasters, a fascia with its name and a cornice,
+lamps on some, an emblem hung out over the door, a glazed door, and an awning on two in three. The names are invented, in
+English or French with the city.
 
 The [commercial street views](../validation/storefronts-2026-12-13/README.md) show how
 shops fit the local street. Kitsilano has low shop rows beyond the surveyed buildings.
@@ -450,7 +484,8 @@ In Toronto, several windows can share a canopy and a projecting sign. In Calgary
 market stalls keep open sites visible from the road. The names and window displays
 are fictional. These details affect the view only.
 
-Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
+Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks; a building over 24 m has a
+louvred plant storey set back from its edges instead, where its outline leaves room. Blocks
 have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
 an awning over each ground-floor window. Pitched roofs have a ridge cap and, at their gable ends,
 rake boards under the overhang. Soffits and fascias finish their eaves, with a gutter in white,
