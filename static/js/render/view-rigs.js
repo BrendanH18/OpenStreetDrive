@@ -19,7 +19,8 @@ export const DRIVER = Object.freeze({
   ahead: 30, // where the eyes rest down the road, metres
   drop: 2.1, // and how far below the eye that is
   maxLook: 3.4, // how far into a curve they move, metres
-  rate: 5, // 1/s
+  lookRate: 2.5, // and how quickly, 1/s
+  rate: 5, // 1/s: how quickly the head leans
   share: 0.5, // of the body's roll and pitch that the head takes on
   sway: 0.005, // metres the head leans out per m/s^2 of cornering, up to `maxSway`
   maxSway: 0.022,
@@ -85,14 +86,14 @@ export class ViewRigs {
     const drift = ((DRIVER.ahead * DRIVER.ahead) / 2) * (finite(ego.r) / v);
     const clamp = (value, most) => Math.max(-most, Math.min(most, value));
     const want = [
-      [look, clamp(drift, DRIVER.maxLook)],
-      [sway, clamp(finite(ego.latAccel) * DRIVER.sway, DRIVER.maxSway)],
-      [nod, clamp(-finite(ego.ax) * DRIVER.nod, DRIVER.maxNod)],
+      [look, clamp(drift, DRIVER.maxLook), DRIVER.lookRate],
+      [sway, clamp(finite(ego.latAccel) * DRIVER.sway, DRIVER.maxSway), DRIVER.rate],
+      [nod, clamp(-finite(ego.ax) * DRIVER.nod, DRIVER.maxNod), DRIVER.rate],
     ];
-    for (const [spring, target] of want) {
+    for (const [spring, target, rate] of want) {
       if (!motion) spring.set(0);
       else if (!this.headPlaced || !(dt > 0)) spring.set(this.headPlaced ? spring.value : target);
-      else spring.step(target, DRIVER.rate, dt);
+      else spring.step(target, rate, dt);
     }
     this.headPlaced = motion;
     // (with camera motion off the cabin is held level round the eye: driver-seat.js)
