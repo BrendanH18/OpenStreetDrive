@@ -197,6 +197,16 @@ for (const name of ["kitsilano", "montreal", "halifax"]) {
     const corners = intersections(map);
     assert.ok(corners.length > 50);
     assert.equal(new Set(corners.map((corner) => corner.name)).size, corners.length, "no two corners share a name");
+    // (corners of the same two streets are told apart in words, in the order they lie)
+    const again = corners.filter(({ name }) => name.endsWith(")"));
+    assert.ok(again.length > 0);
+    for (const { name } of again)
+      assert.match(name, /\((north|south|west|east|middle|\d+(st|nd|rd|th) from the (north|west))\)$/);
+    const at = (name) => corners.find((corner) => corner.name === name)?.point;
+    for (const { name, point } of again.filter((corner) => corner.name.endsWith("(north)")))
+      assert.ok(point[1] >= at(name.replace("(north)", "(south)"))[1], name);
+    for (const { name, point } of again.filter((corner) => corner.name.endsWith("(west)")))
+      assert.ok(point[0] <= at(name.replace("(west)", "(east)"))[0], name);
     let routed = 0;
     for (let i = 0; i < 12; i++) {
       const from = corners[(i * 17) % corners.length],

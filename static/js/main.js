@@ -55,7 +55,7 @@ import {
   wiperSweep,
 } from "./render/cars.js";
 import { FOLLOW_SPANS_M, Minimap } from "./render/minimap.js";
-import { Overlays } from "./render/overlays.js";
+import { Overlays, highContrast } from "./render/overlays.js";
 import { Hud } from "./ui/hud.js";
 import { STREET_DONE, leaveLoading, placeLines } from "./ui/loading.js";
 import { drawStreets, showDone } from "./ui/title-backdrop.js";
@@ -65,13 +65,15 @@ import {
   HUD_DEFAULTS,
   bindCompactHud,
   bindLayout,
+  clusterInCar,
   createStore,
   holdUnderSheets,
   watchReplayDeck,
 } from "./ui/hud-layout.js";
+import { holdCovered } from "./ui/covered.js";
 import { HudExtras } from "./ui/hud-extras.js";
 import { Insights } from "./ui/insights.js";
-import { Input } from "./ui/input.js";
+import { Input, SHORTCUT_KEYS } from "./ui/input.js";
 import { GamepadInput, connectMessage } from "./ui/gamepad.js";
 import { DriveAssists } from "./ui/drive-assists.js";
 import { navigate as navigateFocus } from "./ui/focus-nav.js";
@@ -253,6 +255,7 @@ export async function boot() {
   const layout = createStore(HUD_DEFAULTS);
   const hud = new Hud(document, { layout, navigate: navigateAfterFinish });
   bindLayout(hud.el.root, layout);
+  holdCovered(hud.el.root, layout);
   $("#compact-credit").hidden = !!pack.synthetic;
   bindCompactHud(hud.el.root, layout);
   const insights = new Insights(document, layout);
@@ -261,6 +264,8 @@ export async function boot() {
   document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
   // (a touch device starts on Low; a saved choice or a link that names a setting wins)
   const coarsePointer = window.matchMedia?.("(pointer: coarse)");
+  const compactHud = window.matchMedia(COMPACT_HUD),
+    forcedColors = window.matchMedia("(forced-colors: active)");
   const qualitySetting = preference("quality", coarsePointer?.matches ? "low" : "high", undefined, {
     legacy: true,
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
@@ -820,7 +825,12 @@ export async function boot() {
     clearButton: $("#clear-route"),
     modeButton: $("#map-view-toggle"),
     onClearRoute: challenge || replay ? null : () => clearDestination(),
-    onModeChange: (expanded) => layout.set({ mapOverview: expanded }),
+    // (on a small screen the map is a sheet, and there is one sheet at a time)
+    onModeChange: (expanded) =>
+      layout.set({
+        mapOverview: expanded,
+        ...(expanded && compactHud.matches ? { tools: false, insights: false } : {}),
+      }),
     onZoom: (span) => minimapSpan.write(span),
     northButton: $("#map-north-up"),
     onNorthUp: (on) => minimapNorth.write(on),
@@ -878,7 +888,15 @@ export async function boot() {
   const remembered = { decision: modelPreference.decision.read(), llm: modelPreference.llm.read() };
   // What the street goes back to when a panel over it closes. The browser's back button opens the menu before
   // that panel's close event comes: the menu then keeps it, rather than the street setting off behind it.
+  // `underPanel` is that state from the panel's opening until its close event, when `world.paused` is the panel's own.
+  let underPanel = null;
+  const holdStreet = () => {
+    underPanel = world.paused;
+    world.paused = true;
+    return underPanel;
+  };
   const giveBack = (paused) => {
+    underPanel = null;
     if (!paused && lab?.dialog.open) pausedBeforeLab = false;
     else world.paused = paused;
   };
@@ -940,8 +958,7 @@ export async function boot() {
     onUse: (id) => selectBrain(id),
     onPause: (on) => {
       if (on) {
-        pausedBeforeSetup = world.paused;
-        world.paused = true;
+        pausedBeforeSetup = holdStreet();
         input.clear();
       } else giveBack(pausedBeforeSetup);
     },
@@ -1210,9 +1227,13 @@ export async function boot() {
     manualSignal = world.ego.signal ? { t: world.t, heading: world.ego.psi } : null;
   }
   const shortcutSetting = $("#letter-shortcuts");
+  // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
+  // A drive starts then too: when it can be seen. Until then no key changes what is behind it.
+  let covered = true;
   const input = new Input({
     shortcutsEnabled: () => shortcutSetting.checked,
     interceptKey: (key, repeat) => {
+      if (covered) return SHORTCUT_KEYS.includes(key) && key !== "l" && key !== "x"; // (the menu and Explore open over it)
       if (photo.active) {
         if (PHOTO_KEYS.includes(key)) {
           if (!repeat) photo.handleKey(key);
@@ -1288,6 +1309,7 @@ export async function boot() {
       else if (layout.get().insights) insights.close();
       else if (minimap.expanded) minimap.setExpanded(false);
       else if (layout.get().tools) $("#compact-menu").click();
+      else if (lab?.reviewing && !graphicsLost) lab.live();
     },
   });
   shortcutSetting.addEventListener("change", () => {
@@ -1326,7 +1348,7 @@ export async function boot() {
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      blocked: () => covered || input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
       acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
@@ -1379,7 +1401,6 @@ export async function boot() {
   });
   // On a small screen the panels are sheets: a drag on the header puts one away (ui/sheet.js), and a drive by
   // hand waits while one lies over the pedals.
-  const compactHud = window.matchMedia(COMPACT_HUD);
   bindSheets(hud.el.root, {
     compact: compactHud,
     closeMenu: () => layout.set({ tools: false }),
@@ -1387,6 +1408,10 @@ export async function boot() {
     closeMap: () => minimap.setExpanded(false),
     closeSettings: () => hud.toggleSettings(false),
     closeKeys: () => hud.toggleKeys(false),
+  });
+  layout.subscribe((state, previous) => {
+    if (compactHud.matches && state.insights && !previous?.insights && minimap.expanded)
+      queueMicrotask(() => minimap.setExpanded(false));
   });
   let heldBySheet = false;
   holdUnderSheets(layout, {
@@ -1461,8 +1486,7 @@ export async function boot() {
       lab.play.focus({ preventScroll: true });
     },
     onOpen: () => {
-      pausedBeforeReport = world.paused;
-      world.paused = true;
+      pausedBeforeReport = holdStreet();
     },
     onClose: () => {
       giveBack(lab?.reviewing ? true : pausedBeforeReport);
@@ -1614,8 +1638,7 @@ export async function boot() {
     getStart: () => ({ x: world.ego.x, y: world.ego.y, heading: world.ego.psi }),
     onOpen: () => {
       if (lab?.reviewing) lab.live();
-      pausedBeforeExplorer = world.paused;
-      world.paused = true;
+      pausedBeforeExplorer = holdStreet();
     },
     onClose: () => {
       giveBack(pausedBeforeExplorer);
@@ -1643,6 +1666,14 @@ export async function boot() {
     for (const [key, value] of Object.entries({ ...conditions, ...also })) next.searchParams.set(key, String(value));
     return navigateAfterFinish(next);
   }
+
+  // Back on this street from the browser's back/forward cache, after leaving it for another.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    explorer.stay();
+    lab.stay();
+    hud.setAutopilot(autopilot.enabled);
+  });
 
   const routeStatus = $("#route-status");
   const mapCanvas = $("#minimap");
@@ -1724,12 +1755,17 @@ export async function boot() {
     if (drive) recorder.record({ world, fleet, autopilot, drive, clock }, true);
     hud.badge("Route cleared", "", 1000);
   }
-  function installRoute(data, pt, title) {
+  function installRoute(data, pt, title, { manual = false } = {}) {
     const route = new Route(data, map, world.ego.spec);
     if (challenge) challengeModified = true;
     replaceDriveRoute(route, pt);
     hud.badge(`route: ${world.route.summary}`, "", 2200);
-    if (!autopilot.enabled) toggleAutopilot();
+    if (!manual && !autopilot.enabled) toggleAutopilot();
+    if (manual && autopilot.enabled) {
+      autopilot.setEnabled(false);
+      hud.setAutopilot(false);
+      overlays.setCandidates(null);
+    }
     startDrive(title || `Drive to ${map.nearestLane(...pt)?.lane.edgeRef.name || "your destination"}`, world.route);
   }
 
@@ -1800,7 +1836,7 @@ export async function boot() {
     onPause: (on) => {
       if (on) {
         if (lab?.reviewing) lab.live();
-        pausedBeforeLab = world.paused;
+        pausedBeforeLab = underPanel ?? world.paused;
         world.paused = true;
         input.clearKeys();
       } else world.paused = pausedBeforeLab;
@@ -1828,14 +1864,10 @@ export async function boot() {
               route: scenic.route,
               title: scenic.title,
               check: Object.keys(featureRouteOptions(world)).length > 0,
+              manual: driver === "manual",
             }))
           )
             return;
-          if (driver === "manual") {
-            autopilot.setEnabled(false);
-            hud.setAutopilot(false);
-            drive.driver = "manual";
-          }
           world.paused = false;
         },
       ),
@@ -2100,15 +2132,12 @@ export async function boot() {
       recorder.reset();
     },
   });
-  canvas.inert = false;
+  const behind = [canvas, hud.el.root, touch?.el, testStart?.element].filter(Boolean);
+  for (const element of behind) element.inert = true;
   hud.show();
-  testStart?.button.focus({ preventScroll: true });
   if (params.has("explore")) explorer.open();
   if (trip) routeRequests.choose(trip.to);
-  // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
-  // A drive starts then too: when it can be seen.
-  let covered = true,
-    uncover = null;
+  let uncover = null;
   const picture = new Promise((resolve) => {
     uncover = resolve;
   });
@@ -2117,6 +2146,11 @@ export async function boot() {
     covered = false;
     progress(null); // (all of it)
     leaveLoading(loadingPage, { fade: fade && !lab.dialog.open });
+    for (const element of behind) element.inert = false;
+    if (testStart?.waiting) {
+      input.clearKeys(); // (a key held since the loading page does not start a test nobody has read about)
+      if (!graphicsLost) testStart.button.focus({ preventScroll: true });
+    }
     uncover();
   };
   // (a menu closed while the street was being built stays closed)
@@ -2217,7 +2251,7 @@ export async function boot() {
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
     if (simulationError || world.paused || photo.active || covered) input.stepped();
     input.poll();
-    testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
+    if (!covered) testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
     firstDrive.update(now);
@@ -2411,6 +2445,15 @@ export async function boot() {
         clock: formatClockIn(hour, hud.clockStyle),
         night: lighting.night.value,
       };
+    });
+    layout.set({
+      seat: clusterInCar({
+        seated: driverSeat.seated,
+        replay: layout.get().replay,
+        contrast: highContrast() || forcedColors.matches,
+        resized: document.body.classList.contains("ui-scaled"),
+        compact: compactHud.matches,
+      }),
     });
     const drawnEgo = actors.updateEgo(egoMesh, renderEgo, actorDt, lightsOn, renderTime, lab.reviewing);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);

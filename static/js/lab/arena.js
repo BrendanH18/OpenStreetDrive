@@ -1747,6 +1747,7 @@ function disarmDelete() {
   $("#arena-delete").classList.remove("confirming");
 }
 async function boot() {
+  document.querySelector("[data-page-stuck]")?.remove();
   stackTable($("#arena-result-table"));
   const prefs = restorePrefs();
   preferredAgents = prefs?.agents ?? null;

@@ -168,8 +168,9 @@
 .no-limit .dial-limit, .no-set .dial-set { display: none; }
 .cluster.speeding .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 0 5px var(--warn-line); }
 .cluster.well-over .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 0 5px var(--bad-line); }
-/* (who is driving stays in the middle, with a warning over it and the set speed under it) */
-.cluster-mode { display: grid; gap: 2px; width: 104px; font-size: var(--type-small); font-weight: 600; }
+/* (who is driving stays in the middle, with a warning over it and the set speed under it; as wide as
+   "12 km/h over the limit") */
+.cluster-mode { display: grid; gap: 2px; width: 126px; font-size: var(--type-small); font-weight: 600; }
 .cluster-line:last-child { order: -1; }
 .cluster-mode > * { display: flex; gap: 8px; height: 1.5em; line-height: 1.5; white-space: nowrap; overflow: hidden; }
 .cluster-line > * { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -201,6 +202,19 @@
 .replay-heading .label { display: none; }
 #hud[data-replay="controls"] .replay-heading button { min-height: 32px; font-weight: 600; color: var(--text); }
 
+/* From the driver's seat the car's own cluster shows the speed, the limit, the gear and the indicators
+   (clusterInCar, ui/hud-layout.js). The panel keeps who is driving, the set speed and the warnings, and stands
+   to the right with Rewind, off the steering wheel. Screen readers still find the figures, and the sign comes
+   back for what the car's does not say: a school or playground zone, and the limit it has just changed from. */
+#hud[data-seat="on"] .dock-bottom { grid-template-columns: minmax(0, 1fr) auto auto; margin-right: 0; }
+#hud[data-seat="on"] .dock-bottom > .cluster { grid-column: 2; justify-self: end; }
+#hud[data-seat="on"] .dock-bottom > .replay-deck { grid-column: 3; justify-self: end; }
+#hud[data-seat="on"] .cluster :is(#speed-readout, .cluster-limit:not(:has(.zone, .limit-changed))) {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+}
+#hud[data-seat="on"] .cluster .indicator { display: none; }
+#hud[data-seat="on"][data-insights="open"] .hud-right { bottom: 122px; }
+
 /* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
 .badge { pointer-events: auto; cursor: pointer; }
 .badge-repeat { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-soft); }
@@ -217,10 +231,6 @@
   .indicator.active { color: Highlight; opacity: 1; }
   #hud .replay-heading button::before { background: CanvasText; }
 }
-
-/* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
-.badge { pointer-events: auto; cursor: pointer; }
-.badge-repeat { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 
 /* Keep all six tabs on one line, including the counts on Incidents and Log. */
 .insights-tabs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 0; }
@@ -386,9 +396,25 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 [data-map-view="follow"][data-map-hidden="true"] .minimap-footer { position: static; padding: 0 4px 6px; }
 [data-map-view="follow"][data-map-hidden="true"] .minimap-footer .note { margin: 0; background: none; color: var(--muted); }
 .hud-top-right #route-status { padding: 0 10px 8px; }
-/* The full map: the neighbourhood's own shape, one line under it, then the saved places. */
-.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: calc(100dvh - 2 * var(--gap)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
-[data-map-view="overview"] #minimap { width: min(640px, max(440px, 40vw), calc(100vw - 2 * var(--gap) - 30px), calc((100dvh - 2 * var(--gap) - 190px) * var(--overview-ratio, 1))); height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md); }
+/* The full map: the neighbourhood's own shape, one line under it, then the saved places. The instruments, Rewind
+   and Finish stay in reach under it: the Insights card stands beside the instruments, and the open drawer beside
+   the map. (Viewport units grow with a column's zoom, so they are divided by it.) */
+#hud { --zoomed: var(--hud-zoom, 1); --dock-room: 104px; --map-beside: 0px; }
+body.ui-scaled #hud { --zoomed: var(--ui-scale, 1); }
+.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: calc(100dvh / var(--zoomed) - 2 * var(--gap) - var(--dock-room)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
+[data-map-view="overview"] #minimap { width: min(640px, max(440px, 40vw), calc(100vw / var(--zoomed) - 2 * var(--gap) - 30px - var(--map-beside)), calc((100dvh / var(--zoomed) - 2 * var(--gap) - 190px - var(--dock-room)) * var(--overview-ratio, 1))); height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md); }
+#hud[data-map="overview"][data-insights="closed"] .hud-right { justify-content: flex-end; }
+#hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: calc(var(--hud-map) + 2 * var(--gap)); }
+@media (min-width: 1101px) {
+  #hud[data-map="overview"][data-insights="open"] { --map-beside: calc(var(--hud-trip) + var(--hud-drawer) + 2 * var(--gap)); }
+  #hud[data-map="overview"][data-insights="open"] .hud-top-right { right: calc(var(--hud-drawer) + 2 * var(--gap)); }
+}
+/* (no room beside the instruments: the card stands over them) */
+@media (max-width: 1120px) {
+  #hud { --dock-room: 150px; }
+  #hud[data-map="overview"][data-insights="closed"] .hud-right { bottom: calc(var(--gap) + 104px); }
+  #hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: var(--gap); }
+}
 [data-map-view="overview"] .map-head { gap: 14px; min-height: 56px; padding: 0; }
 [data-map-view="overview"] .map-place { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 [data-map-view="overview"] .map-hint { display: block; margin-right: auto; font-size: var(--type-body); color: var(--text-soft); }
@@ -554,8 +580,10 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   .limit-sign { width: 40px; padding: 4px 0 3px; }
   .limit-sign small { font-size: 6px; }
   .limit-sign b { font-size: 18px; }
-  .limit-sign.limit-changed { padding-bottom: 9px; }
-  .cluster-limit .limit-was { inset: auto 0 2px; z-index: 1; width: auto; transform: none; text-align: center; font-size: 7px; font-weight: 700; line-height: 1.2; color: var(--sign-ink-soft); }
+  /* (the limit it was takes the sign's top line while it shows, large enough to read; the sign keeps its size) */
+  .limit-sign.limit-changed { padding-block: 3px; }
+  .limit-sign.limit-changed small { visibility: hidden; height: 8px; }
+  .cluster-limit .limit-was { inset: 3px 0 auto; z-index: 1; width: auto; transform: none; text-align: center; font-size: max(8px, calc(10px / var(--hud-text, 1))); font-weight: 700; letter-spacing: -.04em; line-height: 1; white-space: nowrap; color: var(--sign-ink-soft); }
   .cluster .cluster-mode { display: flex; flex-direction: column; gap: 3px; width: 9.6em; min-width: 0; font-size: 10.5px; }
   .cluster .cluster-line { display: contents; }
   .cluster .cluster-line > * { white-space: normal; overflow: visible; }
@@ -614,4 +642,9 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
     bottom: calc(var(--gap) + env(safe-area-inset-bottom, 0px)); margin-inline: auto;
     width: auto; max-width: 680px; max-height: max(148px, 30dvh);
   }
+}
+/* On a taller one, from the driver's seat, the instruments leave the top corner, where the car's mirror hangs, for the bottom one. */
+@media (min-width: 761px) and (max-width: 1100px) and (min-height: 501px) and (max-height: 800px) {
+  #hud[data-seat="on"] .dock-bottom { top: auto; bottom: var(--gap); }
+  #hud[data-seat="on"] .dock-bottom :is(.badge, .pause-veil) { order: -2; } /* (it grows up from there) */
 }

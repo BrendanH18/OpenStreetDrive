@@ -214,7 +214,7 @@ export async function runRoadTestTests() {
       !!rewind &&
         sheet()
           .querySelector('[data-category="speed"] .incident-replay-unavailable')
-          ?.textContent.includes("outside the current recording"),
+          ?.textContent.includes("no longer in the replay"),
     );
     rewind?.click();
     check("A remark's rewind link seeks the recording before the event", replayIndex === 7 && !driveReport.dialog.open);

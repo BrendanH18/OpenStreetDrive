@@ -8,7 +8,7 @@ globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
 document.querySelector = () => null;
 
-const { TOUCH_SIZES, detent, pedalTravel } = await import("../static/js/ui/touch.js");
+const { HARD_BRAKE_SLIDE_PX, TOUCH_SIZES, brakesHard, detent, pedalTravel } = await import("../static/js/ui/touch.js");
 const { TILT_DEAD_DEG, TILT_LOCK_DEG, TiltSteering, requestTilt, tiltAngle, tiltSteer } = await import(
   "../static/js/ui/tilt.js"
 );
@@ -22,6 +22,10 @@ assert.equal(pedalTravel(-40, 0, 100), 1, "above the pedal is full");
 assert.equal(pedalTravel(140, 0, 100), 0.25, "below it is the least");
 assert.equal(pedalTravel(NaN, 0, 100), 1);
 assert.equal(pedalTravel(10, 0, 0), 1);
+// Sliding up off the brake brakes hard, past a margin a resting finger does not cross.
+assert.equal(brakesHard(100 - HARD_BRAKE_SLIDE_PX, 100), false);
+assert.equal(brakesHard(100 - HARD_BRAKE_SLIDE_PX - 1, 100), true);
+assert.equal(brakesHard(NaN, 100), false);
 // The detent: crossing the centre or reaching full lock.
 assert.equal(detent(-0.2, 0.1), true);
 assert.equal(detent(0.3, 0), true);

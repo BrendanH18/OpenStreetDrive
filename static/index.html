@@ -46,6 +46,7 @@
         <p id="loading-text" role="status">Loading map…</p>
         <p id="loading-step" class="loading-step" aria-hidden="true"></p>
         <p id="loading-slow" class="loading-slow" hidden>Still working. Large maps and software graphics can take a minute to start.</p>
+        <p class="page-stuck" data-page-stuck>Still loading. If nothing changes soon, check your connection and <a href="">reload the page</a>.</p>
         <noscript><p class="noscript-note">The driving simulator runs in JavaScript. Turn JavaScript on for this site, then reload the page.</p></noscript>
         <details id="loading-details" class="loading-details" hidden><summary>Technical details</summary><pre id="loading-details-text"></pre></details>
         <p id="loading-hint" class="loading-hint" hidden><span id="loading-hint-text"></span> <a id="loading-hint-link" class="chip-button" hidden></a></p>
@@ -438,7 +439,7 @@
           <label class="setting check"><span class="label">Gentler steering at speed</span><small id="speed-steer-help" class="setting-help">Turns the wheel less for the same key or stick at higher speeds.</small><input id="speed-steer" type="checkbox" aria-describedby="speed-steer-help"></label>
           <div data-settings-slot="assists"></div>
           <h4 class="settings-section-heading">In the car</h4>
-          <label class="setting check"><span class="label">Wipers</span><small id="wipers-help" class="setting-help">Sweep the windshield in the hood view when it rains or snows.</small><input id="wipers" type="checkbox" checked aria-describedby="wipers-help"></label>
+          <label class="setting check"><span class="label">Wipers</span><small id="wipers-help" class="setting-help">Sweep the windshield when it rains or snows.</small><input id="wipers" type="checkbox" checked aria-describedby="wipers-help"></label>
           <label class="setting check"><span class="label">Camera motion</span><small id="camera-motion-help" class="setting-help">Lets the view lean and shake with the car, and glide from one view to the next.</small><input id="camera-motion" type="checkbox" checked aria-describedby="camera-motion-help"></label>
           <h4 class="settings-section-heading">Away from the wheel</h4>
           <label class="setting check"><span class="label">Pause when the window loses focus</span><small id="focus-pause-help" class="setting-help">Pauses a drive by hand when you switch to another window or tab.</small><input id="focus-pause" type="checkbox" aria-describedby="focus-pause-help"></label>
@@ -601,7 +602,7 @@
         <dt><kbd>X</kbd></dt><dd>Explore cities</dd>
         <dt><kbd>L</kbd></dt><dd>Open Drive Lab</dd>
         <dt><kbd>M</kbd></dt><dd>Sound on / mute</dd>
-        <dt><kbd>Esc</kbd></dt><dd>Close overlays / exit photo mode</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close overlays, or leave a replay or photo mode</dd>
         <dt><kbd>?</kbd> / <kbd>/</kbd></dt><dd id="shortcut-help-keys">Show or hide this list</dd>
       </dl>
       <div class="keys-section-heading"><h3 id="gamepad-help-heading" class="label a11y-heading">Gamepad</h3></div>

@@ -498,7 +498,7 @@ export class DriveReport {
         h(
           "small",
           { class: "incident-replay-unavailable" },
-          brief ? "outside the current recording" : "Replay unavailable · event is outside the current recording.",
+          brief ? "no longer in the replay" : "This moment is no longer in the replay.",
         ),
       );
     if (available)

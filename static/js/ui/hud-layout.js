@@ -14,6 +14,7 @@ export const HUD_DEFAULTS = Object.freeze({
   mapOverview: false,
   keys: false, // the shortcut help
   touch: false,
+  seat: false, // the car's own cluster stands in for the panel's figures (clusterInCar)
 });
 
 export const SETTINGS_TABS = Object.freeze([
@@ -68,7 +69,16 @@ export function layoutAttributes(state) {
     "data-map": state.mapOverview ? "overview" : "follow",
     "data-trip": state.tripMore ? "more" : "compact",
     "data-tools": state.tools ? "open" : "closed",
+    "data-seat": state.seat ? "on" : "off",
   };
+}
+
+// From the driver's seat the car's own cluster (render/driver-seat.js) shows the speed, the limit, the gear and
+// the indicators, so the panel leaves those out and stands clear of the steering wheel and the mirror. It stays
+// whole where a picture in the car is not enough: under the full replay controls, which cover that cluster, with
+// more contrast or forced colours, and with resized text on a small screen, where the car's figures are small.
+export function clusterInCar({ seated = false, replay = "none", contrast = false, resized = false, compact = false }) {
+  return seated && replay !== "controls" && !contrast && !(resized && compact);
 }
 
 export function bindLayout(root, store) {
@@ -99,7 +109,8 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
     place();
   });
   menu.addEventListener("click", () => {
-    // (Insights is a sheet over the menu: opening the menu puts it away)
+    // (Insights is a sheet over the menu, and so is the full map: opening the menu puts them away)
+    if (!store.get().tools && store.get().mapOverview) toggleMap();
     store.set(({ tools }) => (tools ? { tools: false } : { tools: true, insights: false }));
     find("#hud-left").scrollTop = 0;
     menu.focus({ preventScroll: true });

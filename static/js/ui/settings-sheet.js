@@ -31,6 +31,7 @@ export class SettingsSheet {
     this.changes = [];
     this.switches = 0;
     this.keyboard = false;
+    this.from = null; // (what had the focus as the G key opened it)
     this.onShow = null; // (hears the page now in view, or null as the sheet closes)
     this.note = el.worldNote?.textContent ?? "";
     this.saved = preference("settings-tab", "world", storage, { valid: (v) => SETTINGS_TABS.includes(v) });
@@ -147,11 +148,14 @@ export class SettingsSheet {
   toggle(force = !this.open) {
     const { settings, settingsToggle } = this.el;
     if (force === this.open) return;
-    if (!force && settings.contains(document.activeElement)) settingsToggle.focus({ preventScroll: true });
+    const inside = settings.contains(document.activeElement);
     if (!force) this.keepScroll();
     settings.hidden = !force;
     settingsToggle.setAttribute("aria-expanded", String(force));
     this.layout.set({ settings: force });
+    // (once the layout has let go of what the sheet covered: ui/covered.js)
+    if (!force && inside) this.giveBack();
+    if (!force) this.from = null;
     if (force) {
       this.view = "list";
       this.measure();
@@ -159,6 +163,26 @@ export class SettingsSheet {
       if (this.keyboard) this.focusShown();
     }
     this.onShow?.(this.shown);
+  }
+
+  // The G key: the focus goes into the sheet with it, and back to where it was as the sheet closes.
+  key() {
+    if (!this.open) {
+      this.keyboard = true;
+      this.from = document.activeElement;
+    }
+    this.toggle();
+    this.keyboard = false;
+  }
+
+  giveBack() {
+    const { settingsToggle, settings } = this.el;
+    const { from } = this;
+    // (nothing in particular had it, as while driving: the arrow keys go back to the car)
+    if (from === document.body) return document.activeElement?.blur();
+    const menu = settings.ownerDocument.querySelector("#compact-menu");
+    const back = [from, settingsToggle, menu].find((el) => el?.isConnected && el.getClientRects().length);
+    return back?.focus({ preventScroll: true });
   }
 
   // Back from a page to the list, on the page's own row.

@@ -141,7 +141,10 @@ export class DriveLab {
     });
     window.addEventListener("popstate", (ev) => {
       if (this.walking) return this.walking();
-      this.follow(trailOf(ev.state), ev.state?.lab?.street);
+      const trail = trailOf(ev.state);
+      // (forward again to the entry Explore was left on)
+      if (ev.state?.lab?.explore && !trail.length && this.dialog.open) this.exploreOnceClosed();
+      this.follow(trail, ev.state?.lab?.street);
     });
     document.body.append(this.dialog);
     if (!later) this.mount(street);
@@ -430,8 +433,8 @@ export class DriveLab {
     else this.remember("push");
     this.street = 0;
   }
-  remember(how) {
-    const lab = { trail: this.trail, street: this.street };
+  remember(how, more = {}) {
+    const lab = { trail: this.trail, street: this.street, ...more };
     const write = () => {
       try {
         history[`${how}State`]({ ...history.state, lab }, "");
@@ -615,25 +618,42 @@ export class DriveLab {
   goToCity(id, stop) {
     if (id === this.city.id) return this.close();
     if (stop) {
+      this.stay(); // (a second choice before the page has left)
+      const here = this.stage.querySelector('.title-cities [aria-current="true"]');
+      this.leaving = { stop, here };
       stop.setAttribute("aria-busy", "true");
-      this.stage.querySelector('.title-cities [aria-current="true"]')?.removeAttribute("aria-current");
+      here?.removeAttribute("aria-current");
       stop.setAttribute("aria-current", "true");
     }
     return this.onCity ? this.onCity(id) : this.navigate(cityUrl(id));
   }
+  // The page came back from the browser's back/forward cache after leaving for a city: this street's is current.
+  stay() {
+    if (!this.leaving) return;
+    const { stop, here } = this.leaving;
+    this.leaving = null;
+    stop.removeAttribute("aria-busy");
+    stop.removeAttribute("aria-current");
+    here?.setAttribute("aria-current", "true");
+  }
   explore() {
-    // The native close event restores the street's pause state.
-    // Only then can Explorer remember whether to resume the drive.
+    this.exploreOnceClosed();
+    this.close();
+  }
+  // The native close event restores the street's pause state.
+  // Only then can Explorer remember whether to resume the drive.
+  exploreOnceClosed() {
     this.dialog.addEventListener(
       "close",
       () => {
         if (this.dialog.open) return;
         this.exploring = true;
+        // (the street's entry in the browser's history says so, for its forward button)
+        this.remember("replace", { explore: true });
         this.returnFrom(this.onExplore());
       },
       { once: true },
     );
-    this.close();
   }
   // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from. The
   // browser's back button gets there by itself (follow), before `dialog` says it has closed.
@@ -653,6 +673,8 @@ export class DriveLab {
       "close",
       () => {
         events.abort();
+        // (closed by its own controls: from now on that entry is the street)
+        if (!this.trail.length) this.remember("replace");
         if (left) this.home();
         this.exploring = false;
       },
@@ -1038,8 +1060,13 @@ export class DriveLab {
     if (this.onBranch(Number(this.slider.value), driver) !== false) this.endReview();
   }
   live() {
+    const inside = this.controls.contains(document.activeElement);
     this.onLive();
     this.endReview();
+    if (!inside) return;
+    this.rewind.focus({ preventScroll: true });
+    // (on a small screen Rewind is in the closed menu)
+    if (document.activeElement !== this.rewind) document.querySelector("#compact-menu")?.focus({ preventScroll: true });
   }
   endReview() {
     this.modelPlayer = null;

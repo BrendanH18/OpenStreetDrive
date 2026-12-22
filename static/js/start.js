@@ -1,4 +1,5 @@
 // Catch module-download failures as well as map/WebGL startup errors.
+document.querySelector("[data-page-stuck]")?.remove(); // (this script arrived)
 const retry = document.querySelector("#retry-start");
 const freeDrive = document.querySelector("#start-free-drive");
 const loading = document.querySelector("#loading");

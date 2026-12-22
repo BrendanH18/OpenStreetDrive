@@ -65,6 +65,10 @@ export function pedalTravel(y, top, bottom) {
   return Math.round(Math.max(0.25, Math.min(1, 0.25 + 0.75 * u)) * 100) / 100;
 }
 
+// Past the brake pedal's top by this much (CSS pixels), the finger brakes hard.
+export const HARD_BRAKE_SLIDE_PX = 12;
+export const brakesHard = (y, top) => Number.isFinite(y) && Number.isFinite(top) && y < top - HARD_BRAKE_SLIDE_PX;
+
 // Whether a steering change from `before` to `after` crosses a detent (the centre, or full lock).
 export function detent(before, after) {
   if (!Number.isFinite(before) || !Number.isFinite(after)) return false;
@@ -98,7 +102,7 @@ export const TOUCH_BUTTONS = Object.freeze([
 export const TOUCH_HELP = Object.freeze([
   ["Wheel", "Slide left or right to steer. Let go and it straightens"],
   ["Go", "Hold to speed up"],
-  ["Brake", "Hold to slow down. Once stopped, it reverses"],
+  ["Brake", "Hold to slow down, and slide up off it to stop hard. Once stopped, it reverses"],
   ["Arrows", "Left and right indicators"],
   ["Auto", "Hand over to the autopilot, or take back the wheel"],
   ["More", "Hard brake, view, horn, rewind and reset"],
@@ -125,6 +129,7 @@ export class TouchControls {
     this.kind = "touch";
     this.pedals = { throttle: new Set(), brake: new Set(), hardBrake: new Set() };
     this.travel = { throttle: new Map(), brake: new Map() };
+    this.overBrake = new Set(); // (fingers slid up past the brake's top)
     this.analogPedals = false;
     this.haptics = false;
     const helpId = `touch-help-${++controlCount}`;
@@ -163,7 +168,7 @@ export class TouchControls {
           class: "touch-pedal touch-brake",
           type: "button",
           "aria-label": "Brake and reverse",
-          "aria-description": "Continues into reverse when held at a stop.",
+          "aria-description": "Continues into reverse when held at a stop. Slide up off it to brake hard.",
           "aria-pressed": "false",
         },
         "Brake",
@@ -336,9 +341,11 @@ export class TouchControls {
       if (!map) return;
       const rect = this.pedalEls[pedal].getBoundingClientRect?.();
       map.set(ev.pointerId, rect ? pedalTravel(ev.clientY, rect.top, rect.bottom) : 1);
+      if (pedal === "brake") this.slideOver(ev.pointerId, !!rect && brakesHard(ev.clientY, rect.top));
     };
     const release = (ev) => {
       travel?.delete(ev.pointerId);
+      if (name === "brake") this.slideOver(ev.pointerId, false);
       if (held.delete(ev.pointerId)) this.showPedal(name);
     };
     el.addEventListener("pointerdown", (ev) => {
@@ -370,6 +377,7 @@ export class TouchControls {
         return;
       }
       travel?.delete(ev.pointerId);
+      if (name === "brake") this.slideOver(ev.pointerId, false);
       measure(ev, other);
       held.delete(ev.pointerId);
       this.pedals[other].add(ev.pointerId);
@@ -458,6 +466,15 @@ export class TouchControls {
     document.body.classList.toggle("touch-actions-hidden", !on);
   }
 
+  // The brake pressed harder: the finger slid up off its top, until it comes back or lifts.
+  slideOver(id, over) {
+    if (this.overBrake.has(id) === over) return;
+    if (over) this.overBrake.add(id);
+    else this.overBrake.delete(id);
+    this.pedalEls.brake.classList.toggle("hard", this.overBrake.size > 0);
+    if (over) this.tap(24);
+  }
+
   // How far a pedal is pressed now: 1 for a key or an assistive press, else its fingers' travel.
   pedalAmount(name) {
     const held = this.pedals[name];
@@ -496,6 +513,7 @@ export class TouchControls {
       this.steerKeys.clear();
       this.setSteer(0);
     }
+    for (const id of [...this.overBrake]) this.slideOver(id, false);
     for (const [name, held] of Object.entries(this.pedals)) {
       if (!held.size) continue;
       for (const id of held) releaseCapture(this.pedalEls[name], id);
@@ -522,7 +540,7 @@ export class TouchControls {
       steer: this.steer,
       throttle: this.pedalAmount("throttle"),
       brake: this.pedalAmount("brake"),
-      hardBrake: this.pedals.hardBrake.size > 0,
+      hardBrake: this.pedals.hardBrake.size > 0 || this.overBrake.size > 0,
     };
   }
   // An assistive activation stays pressed until a physics step has read it (Input.stepped).

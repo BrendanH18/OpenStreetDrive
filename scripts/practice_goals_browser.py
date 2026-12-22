@@ -7,6 +7,8 @@ import json
 def open_challenges(page):
     page.wait_for_function("!!window.__jev?.lab", timeout=180_000)
     page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
+    # (nothing behind the loading page takes a key)
+    page.wait_for_function("document.querySelector('#loading').hidden", polling=50, timeout=60_000)
     more = page.locator("#trip-more-toggle")
     if more.get_attribute("aria-expanded") == "false":
         more.press("Enter")

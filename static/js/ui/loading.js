@@ -93,7 +93,9 @@ export function startupHint(error, location = globalThis.location, online = glob
   }
   if (/failed to fetch|networkerror|load failed|connection|unreachable|could not reach/.test(message))
     return {
-      text: "The page cannot reach the simulator server. Check that the server (uv run server.py) is still running, then retry.",
+      text: onThisMachine(location)
+        ? "The page cannot reach the simulator server. Check that the server (uv run server.py) is still running, then retry."
+        : "The connection may have dropped. Check it, then retry.",
     };
   if (/unknown challenge/.test(message)) {
     // (the page without a query opens on the drive lab)
@@ -143,7 +145,12 @@ export function slowNote(n, elapsedS = null) {
     ? ` ${start.charAt(0).toLowerCase()}${start.slice(1)} (step ${n} of ${LOADING_STEPS.length})`
     : "";
   const after = Number.isFinite(elapsedS) && elapsedS >= 1 ? ` after ${Math.round(elapsedS)} s` : "";
-  return `Still${doing ? doing : " working"}${after}. Large maps and software graphics can take a minute to start.`;
+  // (the first two steps wait for the network, the rest for this machine)
+  const why =
+    n === 1 || n === 2
+      ? "A slow connection, or a place not opened before, can take a minute."
+      : "Large maps and software graphics can take a minute to start.";
+  return `Still${doing ? doing : " working"}${after}. ${why}`;
 }
 
 // Follows the loading message: "Step n of 6", then a note once startup runs slow.

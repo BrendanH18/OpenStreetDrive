@@ -115,7 +115,7 @@ without enough information show **Completion unavailable**.
 Expand **What happened** and select **Rewind before event** to open paused replay up to three
 seconds before that event. If the event is near the oldest retained checkpoint, replay begins
 there. An event outside the rolling recording, a drive from another session, or an earlier replay
-branch keeps its event text but shows **Replay unavailable**. Saved reports do not store recordings.
+branch keeps its event text but says **This moment is no longer in the replay**. Saved reports do not store recordings.
 
 ## Finding and comparing drives
 
@@ -213,7 +213,8 @@ If a multi-day streak ended yesterday, the library prompts you to keep it going.
   It breaks down progress by skill, weather and time of day. It highlights the challenges with
   the most unfinished attempts and completed drives due for a refresher. Compare your record
   against each published driver, find unbeaten challenges or follow catch-up links. Use
-  **Copy summary** or **Export you against them (CSV)** to share the comparison.
+  **Copy summary** or **Export you against them (CSV)** to share the comparison. It starts open when the window
+  has room for it below the rest of the page.
 - **Progress backup** lets you export or restore JSON. The restore preview compares clean
   completions, passed road tests and attempts before and after the change. It identifies other
   kinds of JSON such as exported history or a single report. **Export CSV** downloads each

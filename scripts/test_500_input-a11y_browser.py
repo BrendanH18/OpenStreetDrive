@@ -229,6 +229,17 @@ CHECKS = """async () => {
     const pointer = (el, type, where) => el.dispatchEvent(new PointerEvent(type, { pointerId: 31, pointerType: 'touch', button: 0, bubbles: true, ...where }));
     pointer(brakePedal, 'pointerdown', at(brakePedal));
     check('A finger on the brake pedal brakes', touch.state.brake === 1 && touch.state.throttle === 0);
+    const over = brakePedal.getBoundingClientRect(), slid = (y) => ({ clientX: over.left + over.width / 2, clientY: y });
+    pointer(brakePedal, 'pointermove', slid(over.top - 6));
+    check('A finger just off the top of the brake still brakes gently', !touch.state.hardBrake && touch.state.brake === 1);
+    pointer(brakePedal, 'pointermove', slid(over.top - 30));
+    check('Sliding up off the brake brakes hard', touch.state.hardBrake && brakePedal.classList.contains('hard'));
+    pointer(brakePedal, 'pointermove', at(brakePedal));
+    check('Sliding back eases off', !touch.state.hardBrake && touch.state.brake === 1);
+    pointer(brakePedal, 'pointermove', slid(over.top - 30));
+    pointer(brakePedal, 'pointerup', slid(over.top - 30));
+    check('Lifting the finger ends a hard brake', !touch.state.hardBrake && touch.state.brake === 0);
+    pointer(brakePedal, 'pointerdown', at(brakePedal));
     pointer(brakePedal, 'pointermove', at(goPedal));
     check('Sliding the finger onto the accelerator moves it there', touch.state.brake === 0 && touch.state.throttle === 1
       && goPedal.getAttribute('aria-pressed') === 'true');
@@ -712,6 +723,7 @@ def check_case(browser, url, case, *, matrix):
             )
             ready = "window.__testFrameRendered === true" if matrix else "!!window.__jev?.advance"
             page.wait_for_function(ready, timeout=TIMEOUT_MS)
+            page.evaluate("window.__jev.advance(0)")  # (no shortcut answers until the loading page has gone)
             if checks == CHECKS:
                 page.emulate_media(reduced_motion="reduce")
             if not pseudo:
