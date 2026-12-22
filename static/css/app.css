@@ -218,6 +218,7 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 }
 @media (forced-colors: active) {
   .overlay :is(.loading-brand, .loading-place, .loading-now) { width: fit-content; max-width: 100%; background: var(--bg); }
+  .loading-mark { border-color: GrayText; border-top-color: Highlight; forced-color-adjust: none; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 

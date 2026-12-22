@@ -348,6 +348,7 @@ body.ui-scaled .title-name { font-size: calc(clamp(34px, 4.9vw + 14px, 64px) / v
 @media (forced-colors: active) {
   .title-main, .title-foot { padding: 16px; margin-inline: -16px; background: var(--bg); }
   .title-main { width: min(512px, 100%); }
+  .lab-progress::after { background: Highlight; forced-color-adjust: none; }
   .title-cities ol { margin-inline: 0; padding-inline: 0; }
   .title-cities i { border: 2px solid; }
   .title-cities [aria-current="true"] i { border-width: 5px; }
