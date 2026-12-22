@@ -266,10 +266,14 @@ its own Node process with CI's 360 s limit (killing its process group on a timeo
 line per file and the output of each failing one, and ends with a summary and the failed files.
 It exits 1 when any file fails. `scripts/test_node_checks.mjs` checks it.
 
-No check needed to run alone: none listens on a port, shares a temporary file or reads wall time,
-and every file passed in all twelve parallel runs (those below and the sizing experiments,
-three to six at each size), as it did in the sequential run. Running together does slow each file 1.3 to 2.2 times (memory and cache, not CPU
-quota: a pure CPU loop scales to 16 jobs). Boat places a size on different hardware from run to
+The runner lets the current checks finish before it starts either `test_back_yard_slices.mjs` or
+`test_lawn.mjs`. Each measures the time spent on individual rendering steps and runs alone in
+the Node pool. The queue then resumes in the selected order.
+
+In the original sizing experiments all files passed together in all twelve parallel runs (those
+below and three to six runs at each size), as they did in the sequential run.
+Running together slowed each file by a factor of 1.3 to 2.2. A pure CPU loop scaled to 16 jobs,
+pointing to memory and cache contention. Boat places a size on different hardware from run to
 run; on an AMD EPYC 8224P host an `xlarge` core ran the checks at half the speed of the others,
 and on an EPYC 4585PX host sixteen checks at once ran each four to five times slower than alone.
 

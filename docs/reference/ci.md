@@ -67,7 +67,8 @@ different measure.
 On PRs #227 through #230 the wait was 18m35s, 11m59s, 13m38s and 16m35s by those timestamps.
 The median was 15m06s. The same browser job finished last each time. To keep the wait under half
 that median (7m33s), independent [browser groups](development.md#browser-checks) run side by side.
-The three Node shards each run up to three checks at once, longest first.
+The three Node shards each run up to three checks at once, longest first. The yard and lawn
+timing checks each get their runner to themselves and print their measurements in the job log.
 `scripts/test_ci_shard.mjs` compares the Node runner's selection with the shard plan and checks
 the browser matrix for omitted or repeated groups. A failed case fails its gate, and the other
 matrix jobs keep running so one run shows all the failures.

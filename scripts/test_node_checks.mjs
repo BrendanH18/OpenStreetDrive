@@ -46,6 +46,42 @@ try {
   assert.match(twins.out, /1 of 2 passed/);
   assert.match(twins.out, /FAIL .*a\/test_same\.mjs: failed with exit code 4/);
 
+  // Put a timed check between ordinary jobs. The first pair must both finish before it
+  // starts, and the last job must wait for both measurements, even with four free slots.
+  const trace = path.join(dir, "trace");
+  const traced = (name) =>
+    write(
+      name,
+      `
+    import fs from "node:fs";
+    const mark = (event) => fs.appendFileSync(${JSON.stringify(trace)}, event + "\\n");
+    mark("start ${name}");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    mark("end ${name}");
+    console.log("details ${name}");
+  `,
+    );
+  const before = [traced("test_one.mjs"), traced("test_two.mjs")];
+  const yards = traced("test_back_yard_slices.mjs");
+  const lawn = traced("test_lawn.mjs");
+  const after = traced("test_after.mjs");
+  const measured = run("--order", "input", "--jobs", "4", "--github", ...before, yards, lawn, after);
+  assert.equal(measured.status, 0, measured.out);
+  const events = fs.readFileSync(trace, "utf8").trim().split("\n");
+  assert.deepEqual(events.slice(4), [
+    "start test_back_yard_slices.mjs",
+    "end test_back_yard_slices.mjs",
+    "start test_lawn.mjs",
+    "end test_lawn.mjs",
+    "start test_after.mjs",
+    "end test_after.mjs",
+  ]);
+  assert.match(measured.out, /details test_back_yard_slices\.mjs/);
+  assert.doesNotMatch(measured.out, /details test_after\.mjs/);
+  const stopped = run("--order", "input", "--jobs", "3", "--fail-fast", fail, yards, after);
+  assert.equal(stopped.status, 1, stopped.out);
+  assert.match(stopped.out, /2 skipped after a failed check/);
+
   assert.equal(run("--jobs", "0").status, 2, "a bad option is refused");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

@@ -353,6 +353,11 @@ function workflowEscape(value, property = false) {
   return property ? message.replaceAll(":", "%3A").replaceAll(",", "%2C") : message;
 }
 
+// These checks measure individual rendering steps in milliseconds. Drain the other workers
+// before timing one, then resume the same queue in order, including on a local reproduction.
+const timed = new Set(["test_back_yard_slices.mjs", "test_lawn.mjs"]);
+const needsIdleRunner = (check) => timed.has(path.basename(check.file));
+
 export async function runChecks(opts, log = console.log, selected = queueChecks(opts)) {
   const jobs = wholeNumber("jobs", opts.jobs, os.availableParallelism(), { min: 1 });
   const timeout = wholeNumber("timeout", opts.timeout, 360, { min: 1, max: MAX_TIMER_S });
@@ -373,8 +378,9 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
   sampler.unref();
   const started = performance.now();
   log(`node-checks: ${total} files, ${parallel} at a time, ${timeout} s each`);
-  const worker = async () => {
-    while (queue.length && !halt && !opts.signal?.aborted) {
+  const pending = () => queue.length > 0 && !halt && !opts.signal?.aborted;
+  const worker = async (alone) => {
+    while (pending() && needsIdleRunner(queue[0]) === alone) {
       const { file, label } = queue.shift();
       const r = await runFile(file, { ...opts, timeout }, running);
       r.label = label;
@@ -382,7 +388,7 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
       const line = `${r.ok ? "ok  " : "FAIL"} ${r.seconds.toFixed(1).padStart(6)} s  ${label}`;
       if (!r.ok || !opts.quiet) log(r.ok ? line : `${line}: ${verdict(r, timeout)}`);
       if (!r.ok && opts["fail-fast"]) halt = true;
-      if (!r.ok || opts["show-output"]) {
+      if (!r.ok || opts["show-output"] || (opts.github && alone)) {
         const size = (opts.keepBytes ?? 256 * 1024) / 1024;
         log(`---- output of ${label}${r.cut ? ` (its last ${size} KiB)` : ""}`);
         log(r.output.toString("utf8").trimEnd());
@@ -391,7 +397,10 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
     }
   };
   try {
-    await Promise.all(Array.from({ length: parallel }, worker));
+    while (pending()) {
+      if (needsIdleRunner(queue[0])) await worker(true);
+      else await Promise.all(Array.from({ length: parallel }, () => worker(false)));
+    }
   } finally {
     clearInterval(sampler);
     opts.signal?.removeEventListener("abort", cancelRunning);
