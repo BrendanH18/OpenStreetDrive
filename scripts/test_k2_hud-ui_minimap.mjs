@@ -1,18 +1,12 @@
-// The minimap's pure helpers (render/minimap.js): the themed palette, the nearest named street for the
-// full map's readout and the route still ahead of the car; and that hud.css defines every token the
-// palette reads, in both HUD themes.
+// The minimap's pure helpers (render/minimap.js, render/street-map.js): the themed palette, the nearest
+// named street for the full map's readout and the route still ahead of the car; and that hud.css defines
+// every token the palette reads, in both HUD themes.
 // node --experimental-default-type=module scripts/test_k2_hud-ui_minimap.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { cumulative } from "../static/js/map/mapdata.js";
-import {
-  driveExtent,
-  MAP_PALETTE,
-  nearestStreet,
-  readPalette,
-  routeAhead,
-  spotLine,
-} from "../static/js/render/minimap.js";
+import { driveExtent, nearestStreet, spotLine } from "../static/js/render/minimap.js";
+import { MAP_PALETTE, readPalette, routeStrokes } from "../static/js/render/street-map.js";
 
 let passed = 0;
 const test = (name, fn) => {
@@ -89,8 +83,8 @@ test("a style's tokens replace palette colours, and blank or missing tokens keep
 
 test("hud.css defines every token the palette reads, for both HUD themes", () => {
   const css = readFileSync(new URL("../static/css/hud.css", import.meta.url), "utf8");
-  const minimap = readFileSync(new URL("../static/js/render/minimap.js", import.meta.url), "utf8");
-  const tokens = [...minimap.matchAll(/"(--map-[a-z-]+)"/g)].map((m) => m[1]);
+  const painter = readFileSync(new URL("../static/js/render/street-map.js", import.meta.url), "utf8");
+  const tokens = [...painter.matchAll(/"(--map-[a-z-]+)"/g)].map((m) => m[1]);
   assert.ok(tokens.length >= 18);
   const light = css.slice(css.indexOf(':root[data-hud-theme="light"] {'));
   const lightBlock = light.slice(0, light.indexOf("}"));
@@ -162,15 +156,19 @@ test("the route ahead starts at the car's place on it and keeps the points still
     [20, 10],
   ];
   const cum = cumulative(pts);
-  assert.deepEqual(routeAhead(pts, cum, 15), [
-    [10, 5],
-    [10, 10],
-    [20, 10],
+  // (a view a pixel to the metre, with the origin at its foot)
+  const view = { scale: 1, ox: 0, oy: 0, width: 100, height: 100 };
+  const ahead = (from) => routeStrokes(pts, cum, [], view, from).lines.map((line) => line.map(([x, y]) => [x, 0 - y]));
+  assert.deepEqual(ahead(15), [
+    [
+      [10, 5],
+      [10, 10],
+      [20, 10],
+    ],
   ]);
-  assert.equal(routeAhead(pts, cum, 0), pts);
-  assert.deepEqual(routeAhead(pts, cum, 40), [[20, 10]]);
-  assert.equal(routeAhead(pts, cum.slice(1), 5), null);
-  assert.equal(routeAhead(pts, cum, Number.NaN), null);
+  assert.deepEqual(ahead(0), [pts]);
+  assert.deepEqual(ahead(40), [], "nothing is left at the end of the route");
+  assert.deepEqual(ahead(-5), [pts]);
 });
 
 console.log(`${passed} passed`);

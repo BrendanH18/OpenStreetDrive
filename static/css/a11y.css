@@ -103,7 +103,7 @@
 /* Touch: on-screen controls at least 44 px tall on a touch screen (WCAG 2.5.5). The touch buttons
    grow only where they sit in one row: on phones their two rows would push the pedals off screen. */
 @media (pointer: coarse) {
-  .city-card, .mission-card, .binding-key { min-height: 44px; }
+  .binding-key { min-height: 44px; }
 }
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 461px) {
   .touch-button { min-height: 44px; }
@@ -116,9 +116,8 @@
   .binding-key.empty { color: var(--text); }
 }
 
-/* Forced colours: selected cards, pressed presets and the key being rebound keep a system mark. */
+/* Forced colours: pressed presets and the key being rebound keep a system mark. */
 @media (forced-colors: active) {
-  .city-card.selected, .city-card[aria-current] { outline: 3px solid Highlight; outline-offset: -3px; }
   .photo-presets [aria-pressed="true"], .photo-cameras [aria-pressed="true"], .binding-key[aria-pressed="true"] { border: 2px solid Highlight; }
   .photo-grid { forced-color-adjust: none; }
 }

@@ -481,11 +481,11 @@ function minimapChecks(check) {
     "Reuse the minimap route path while its points stay the same",
     path === minimap.routePath && pixel(95, 60) === "76,194,255,255",
   );
-  check("Outline the route so it remains distinguishable from underlying lines", pixel(95, 61) === "17,38,59,255");
+  check("Outline the route so it remains distinguishable from underlying lines", pixel(95, 62) === "17,38,59,255");
   check("Mark the exact destination inside its target ring", pixel(75, 75) === "87,210,127,255");
   check(
     "Outline the ego arrow against bright roads and overlays",
-    pixel(85, 65) === "76,194,255,255" && pixel(79, 65) === "16,37,48,255",
+    pixel(85, 65) === "76,194,255,255" && pixel(78, 65) === "16,37,48,255",
   );
   minimap.draw({});
   check(

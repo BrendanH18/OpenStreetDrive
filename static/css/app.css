@@ -515,76 +515,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .history-entry span { font-size: 13px; }
 .history-entry small { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; }
 .empty-state { padding: 30px 0; }
-/* World explorer: controls persist while asynchronous results update. */
-.explorer-dialog { width: min(1100px, calc(100vw - 48px)); scrollbar-gutter: stable; }
 .drive-dialog .dialog-header h2 { font-size: 22px; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
 .dialog-header > :is(.toggle, .chip-button):last-child { flex: none; min-width: 36px; min-height: 36px; padding: 0; font-size: 18px; line-height: 1; }
-.explorer-intro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px; margin: 6px 0 20px; }
-.explorer-dialog .explorer-intro p { margin: 0; }
-.explorer-location strong { font-weight: 600; }
-.explorer-catalog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.explorer-catalog-heading h3 { margin: 0; font-size: 15px; }
-.explorer-summary { font-size: 12px; color: var(--muted); text-align: right; }
-.explorer-filters { display: grid; grid-template-columns: minmax(200px, 1.6fr) repeat(3, minmax(116px, 1fr)); gap: 12px; margin-top: 16px; }
-.explorer-filters label { min-width: 0; }
-.explorer-filters label > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
-.explorer-filters input, .explorer-filters select { box-sizing: border-box; width: 100%; min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background-color: var(--surface-sunken); color: var(--text); font: inherit; font-size: 13px; }
-.explorer-filters input::placeholder { color: var(--faint); }
-.explorer-route-plan { margin: 18px 0; padding: 12px 14px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 8px; }
-.explorer-route-plan summary { cursor: pointer; font-weight: 650; }
-.explorer-route-plan .plan-fields { grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
-.plan-choices { display: grid; gap: 8px; margin: 12px 0; border: 1px solid var(--border); }
-.plan-choices label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.plan-results ol { padding-inline-start: 24px; line-height: 1.6; }
-.plan-results h4 { margin: 16px 0 4px; }
-.plan-results p { margin: 4px 0; }
-.plan-results figure { max-width: 680px; margin: 8px 0 12px; }
-.plan-results figure canvas { display: block; width: 100%; border-radius: 6px; }
-.plan-results figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.plan-results textarea { display: block; width: 100%; min-height: 6em; box-sizing: border-box; }
-.explorer-status:empty { display: none; }
-.explorer-result-count { display: block; margin-top: 12px; font-size: 12px; color: var(--muted); }
-.explorer-loading { color: var(--muted); margin: 16px 0; padding: 12px 16px; background: var(--fill-faint); border-radius: 8px; }
-.explorer-loading::before { content: ""; display: inline-block; vertical-align: middle; margin-right: 9px; width: 6px; height: 6px; background: var(--accent); border-radius: 50%; }
-.explorer-error { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 16px 0; padding: 14px 16px; border: 1px solid var(--warn-line); border-radius: 10px; background: var(--warn-soft); }
-.explorer-error strong { font-size: 13px; color: var(--warn); }
-.explorer-error p { font-size: 12px; color: var(--muted); margin: 5px 0 0; overflow-wrap: anywhere; }
-.explorer-error .toggle { flex-shrink: 0; }
-.explorer-empty { margin: 16px 0; padding: 24px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
-.explorer-empty strong { font-size: 13px; }
-.explorer-empty p { font-size: 12px; }
-.city-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
-.city-card { display: flex; flex-direction: column; padding: 0; min-width: 0; text-align: left; overflow: hidden; color: var(--text); border: 1px solid var(--border); border-radius: 12px; background: var(--surface-sunken); cursor: pointer; transition: border-color .15s, background .15s; }
-.city-card:hover:not(:disabled) { border-color: var(--city-accent); background: var(--fill); }
-.city-card.selected { border-color: var(--city-accent); box-shadow: inset 0 0 0 1px var(--city-accent); }
-.city-card:disabled { opacity: .65; }
-.city-preview { position: relative; width: 100%; }
-.city-card canvas { display: block; width: 100%; height: 86px; object-fit: cover; }
-.city-character, .city-current { position: absolute; font-size: 11px; line-height: 1.3; padding: 4px 7px; border-radius: 4px; background: #0a131ee6; }
-.city-character { left: 10px; bottom: 9px; color: var(--city-accent); }
-.city-current { top: 9px; right: 9px; background: var(--city-accent); color: #102018; font-weight: 600; }
-.city-card-body { display: flex; flex-direction: column; flex: 1; padding: 13px; }
-.city-eyebrow { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
-.city-card h3 { font-size: 16px; margin: 3px 0 0; letter-spacing: -.015em; line-height: 1.25; }
-.city-card p { font-size: 12px; color: var(--muted); line-height: 1.5; margin: 6px 0 10px; }
-.city-meta { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); margin-top: auto; padding-top: 10px; border-top: 1px solid var(--border); }
-.city-meta b { color: var(--city-accent); font-size: 12px; font-weight: 500; }
-.explorer-section { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--border); }
-.explorer-section h3 { font-size: 15px; margin: 0 0 6px; }
-.explorer-section .muted, .explorer-paused { font-size: 12px; }
-.explorer-paused { color: var(--muted); text-align: right; }
-.explorer-dialog .dialog-footer { flex-wrap: wrap; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
-.explorer-dialog .dialog-footer a { color: var(--muted); }
-.explorer-dialog .dialog-footer .toggle { margin-left: auto; }
-.mission-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0 26px; }
-.mission-card { text-align: left; padding: 14px 16px; font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 12px; background: var(--fill-faint); cursor: pointer; }
-.mission-card:hover { border-color: var(--accent); background: var(--accent-tint); }
-.mission-card h3 { font-size: 15px; margin: 4px 0; }
-.mission-card p { color: var(--muted); font-size: 12px; line-height: 1.5; min-height: 36px; margin: 0 0 10px; }
-.mission-difficulty { font-size: 12px; color: var(--muted); }
-.mission-meta { color: var(--muted); font-size: 12px; }
-.mission-start { display: block; margin-top: 8px; color: var(--accent); font-size: 13px; }
 .error-note { color: var(--warn); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cockpit { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-cockpit); }
@@ -600,12 +532,6 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
 @media (prefers-contrast: more), (forced-colors: active) { .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) { display: none; } }
 
 @media (max-width: 850px) {
-  .city-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mission-grid { grid-template-columns: 1fr; }
-  .explorer-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .explorer-search { grid-column: 1 / -1; }
-  .explorer-section { display: block; }
-  .explorer-section > span { display: block; text-align: left; margin-top: 10px; }
   .key-row { flex-wrap: wrap; }
   .key-row > span:first-child { flex-basis: 100%; }
   .key-row .llm-inline { flex-wrap: wrap; justify-content: flex-start; }
@@ -640,15 +566,6 @@ body.high-contrast .cockpit :is(.cockpit-glare, .cockpit-shade, .cockpit-glow) {
   .drawer header { flex-wrap: wrap; }
   .drawer .tabs { order: 3; flex-basis: 100%; }
   #panel-close { margin-left: auto; }
-  .city-grid { grid-template-columns: 1fr; }
-  .explorer-dialog { padding: 18px; width: calc(100vw - 20px); max-height: calc(100dvh - 24px); }
-  .explorer-catalog-heading { align-items: flex-start; }
-  .explorer-summary { max-width: 135px; line-height: 1.5; }
-  .explorer-filters { gap: 10px; }
-  .explorer-filters input, .explorer-filters select { font-size: 16px; }
-  .city-card canvas { height: 100px; }
-  .explorer-error { align-items: flex-start; flex-direction: column; }
-  .explorer-dialog .dialog-footer .muted { flex-basis: 100%; line-height: 1.6; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

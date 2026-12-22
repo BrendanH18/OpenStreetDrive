@@ -463,6 +463,7 @@ def check_finish_before_navigation(page, url):
             if challenge == "flagger":
                 page.locator("#explore-world").click()
                 page.locator('.city-card[data-map="kitsilano"]').click()
+                page.get_by_role("button", name="Drive in Kitsilano", exact=True).click()
             elif challenge == "school-bus":
                 page.locator("#drive-lab").click()
                 page.get_by_role("link", name="Rain at night on West 8th").press("Enter")

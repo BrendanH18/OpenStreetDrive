@@ -23,7 +23,7 @@ export function comeBack(challenges, records) {
 // conditions and the device but nothing that belongs to the city being left.
 export function cityUrl(id, address = globalThis.location?.href) {
   const url = new URL(address);
-  for (const key of ["bbox", "replay", "showcase", "challenge", "drive", "explore", "check"])
+  for (const key of ["bbox", "replay", "showcase", "challenge", "drive", "explore", "trip", "check"])
     url.searchParams.delete(key);
   url.searchParams.set("map", id);
   url.hash = "";

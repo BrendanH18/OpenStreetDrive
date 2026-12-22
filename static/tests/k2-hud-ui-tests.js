@@ -9,7 +9,8 @@ import { FEATURE_GROUPS } from "../js/ui/feature-groups.js";
 import { bindGaragePreview } from "../js/ui/garage.js";
 import { getVehicleModel } from "../js/sim/vehicle-models.js";
 import { followLoading } from "../js/ui/loading.js";
-import { MAP_PALETTE, Minimap } from "../js/render/minimap.js";
+import { Minimap } from "../js/render/minimap.js";
+import { MAP_PALETTE } from "../js/render/street-map.js";
 import { cumulative } from "../js/map/mapdata.js";
 import { bindMapPicker } from "../js/ui/map-picker.js";
 
