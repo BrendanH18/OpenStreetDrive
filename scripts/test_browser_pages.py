@@ -1156,6 +1156,7 @@ def check_incident_comparison(page):
     assert len(replay_requests) == 2 and all(url.endswith("/jev-flagger.json") for url in replay_requests)
     assert model.get_by_text("Open track · Pass", exact=False).is_visible()
     deck = page.get_by_role("region", name="Recorded drive replay")
+    assert deck.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
     # Step the replay clock through the event in one browser task so software WebGL
     # cannot skip to the end while Playwright is waiting to press Pause.
     incident_time = float(model.locator("strong").inner_text().split()[-2])
@@ -1997,7 +1998,10 @@ def check_startup_preferences(page, url):
 
 def check_select_arrow(page, report_check=report):
     """A dropdown keeps its arrow while the pointer is over it."""
-    page.evaluate("""() => { document.querySelector('#settings-toggle').click();
+    # (the 3D view stops drawing first: Playwright's hover waits for frames, and each street frame that
+    # software WebGL has queued holds up every later step, past its time limit after the renderer tests)
+    page.evaluate("""() => { window.__jev.view.render = () => {};
+      document.querySelector('#settings-toggle').click();
       document.querySelector('#settings-tab-display').click(); }""")
     arrow = "el => getComputedStyle(el).backgroundImage"
     select = page.locator("#hud-theme")

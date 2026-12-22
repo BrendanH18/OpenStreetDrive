@@ -337,7 +337,7 @@ export class Explorer {
     const beside = words.right < all.width * 0.7;
     this.atlas.resize(
       beside
-        ? { left: words.right + 20, top: 72, right: 72, bottom: Math.max(16, all.bottom - foot + 8) }
+        ? { left: words.right + 20, top: 72, right: 72, bottom: Math.max(16, all.bottom - foot + 28) }
         : { left: 16, top: 60, right: 16, bottom: Math.max(16, all.bottom - Math.min(words.top, foot) + 12) },
     );
   }

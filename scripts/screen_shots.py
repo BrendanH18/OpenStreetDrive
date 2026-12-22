@@ -31,7 +31,13 @@ DESKTOP, PHONE, LANDSCAPE = (1440, 900), (390, 844), (844, 390)
 STILL = "() => { const v = window.__jev.view; v.__render ||= v.render; v.render = () => {}; }"
 FRAME = """() => {
   const app = window.__jev, view = app.view;
+  // (the HUD's readings change ten times a second of the page's own time, which a drive stepped by hand
+  // outruns, and the page's own frames go on until the picture is taken. So they are brought up to date, then
+  // held: the car's own cluster shows the HUD's speed a frame later)
+  view.render = () => {};
   if (app.hud) app.hud.lastUpdate = -Infinity;
+  app.advance(0.04, 25);
+  if (app.hud) app.hud.lastUpdate = Infinity;
   view.render = view.__render;
   app.advance(0.04, 25);
   view.render = () => {};

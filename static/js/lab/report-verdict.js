@@ -85,5 +85,10 @@ export function storageProblem(saved, practice, storage) {
     // (storage is turned off: a private window, or blocked in the browser's settings)
   }
   const why = readable ? "This browser’s storage is full" : "This browser is not letting the game save anything";
-  return `${why}, so this drive ${practice?.saved === false ? "and your progress were" : "was"} not kept. Export the report if you want it.`;
+  const lost = saved
+    ? "your progress was"
+    : practice?.saved === false
+      ? "this drive and your progress were"
+      : "this drive was";
+  return `${why}, so ${lost} not kept. Export the report if you want it.`;
 }

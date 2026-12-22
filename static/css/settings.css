@@ -109,6 +109,8 @@
 .settings-sheet .segmented { max-width: 100%; }
 .settings-sheet .segmented button { min-height: 32px; padding: 5px 12px; font-size: 12.5px; }
 .settings-sheet .segmented button small { font-size: 11px; color: var(--faint); }
+/* (what stands on the fill of a chosen control is a step brighter, to read as well as it did beside it) */
+.settings-sheet :is(button[aria-checked="true"], button[aria-pressed="true"]) small:not(.vehicle-driving) { color: var(--text-soft); }
 .settings-sheet [aria-disabled="true"] button { opacity: .55; cursor: default; }
 .choices { display: grid; gap: 8px; }
 .choices button { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 10px 12px; font: inherit; text-align: left; color: var(--text); background: var(--fill-faint); border: 0; border-radius: var(--radius); cursor: pointer; }
@@ -161,7 +163,7 @@
 .vehicle-option:hover { color: var(--text); background: var(--fill); }
 .vehicle-option[aria-pressed="true"] { color: var(--text); background: var(--fill-selected); }
 .vehicle-option strong { font-size: 12px; font-weight: 600; line-height: 1.35; text-align: center; }
-.vehicle-driving { font-size: 11px; line-height: 1.2; color: var(--accent); }
+.vehicle-driving { font-size: 11px; line-height: 1.2; color: var(--accent-hover); }
 .vehicle-picture { display: grid; place-items: center; width: 100%; aspect-ratio: 2.3; }
 .vehicle-picture > * { width: 100%; height: 100%; }
 .profile-paint { fill: var(--vehicle-paint); }
