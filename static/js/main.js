@@ -551,9 +551,13 @@ export async function boot() {
     autopilot.bumpEpoch();
     rememberConditions();
   }
-  hud.onTimeChange((name) => {
+  // (a time the strip of sky is dragged over only lights the street, until the drag ends)
+  let skyPreview = false;
+  hud.onTimeChange((name, { live = false, preview = false } = {}) => {
+    skyPreview = preview;
+    if (preview) return applySky(parseHour(name), world.weather, true);
     setHour(name);
-    hud.badge(`time: ${formatClock(hour)}`, "", 800);
+    if (!live) hud.badge(`time: ${formatClock(hour)}`, "", 800);
   });
   $("#clock-rate").value = String(clock.rate);
   $("#clock-rate").addEventListener("change", (ev) => {
@@ -2070,7 +2074,7 @@ export async function boot() {
     hour = clock.update(world.t);
     syncClock();
     if (world.t - skyAt >= 1) {
-      if (clock.rate) applySky();
+      if (clock.rate && !skyPreview) applySky();
       skyAt = world.t;
     }
     const clockLabel = formatClock(hour);

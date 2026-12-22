@@ -1,8 +1,9 @@
-// Finding a setting by name: Settings has five tabs and several folded sections, so a box at its top
-// lists the settings whose name or description holds the typed words, and choosing one opens its tab
-// and section and moves focus to it. The same word filter narrows the shortcut help. The matching is
+// Finding a setting by name: a box at the top of Settings lists the settings and pages whose name, help or
+// choices hold the typed words, and choosing one opens its page and fold and moves focus to it. The same word filter narrows the shortcut help. The matching is
 // pure and checked under Node (scripts/test_k3_hud-input-a11y_notices.mjs); the index is read from
 // the page, so a new setting is found without being listed here.
+
+import { shownControl } from "./choice-group.js";
 
 // Words people type for a setting that its label does not hold.
 export const SYNONYMS = Object.freeze({
@@ -12,8 +13,13 @@ export const SYNONYMS = Object.freeze({
   volume: "sound",
   audio: "sound",
   mute: "sound",
+  music: "sound",
   controller: "gamepad",
   joystick: "gamepad",
+  xbox: "gamepad",
+  playstation: "gamepad",
+  keys: "keyboard driving",
+  rebind: "driving key",
   font: "text size",
   zoom: "text size hud size",
   dark: "theme",
@@ -28,6 +34,15 @@ export const SYNONYMS = Object.freeze({
   backup: "export import",
   subtitles: "captions",
   voice: "spoken",
+  performance: "quality frame graphics",
+  slow: "quality frame",
+  lag: "quality frame",
+  feature: "city life",
+  features: "city life",
+  events: "city life",
+  model: "agents connect",
+  llm: "model agent",
+  api: "model connect",
   fps: "frame rate",
   awake: "screen",
   sleep: "screen",
@@ -68,19 +83,29 @@ export function searchSettings(index, query, limit = 8) {
     .map(({ entry }) => entry);
 }
 
-const TAB_NAMES = { world: "World", garage: "Garage", controls: "Controls", agents: "Agents", features: "Features" };
 const text = (node) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 
-// Reads the settings on the page: every labelled control inside a settings panel, with its tab, the
-// folded section it sits in and its description. Feature switches are left to the Features filter.
+// Whether a control is out of the page for now (a challenge's City life, Share where there is no sheet to
+// share to). A list whose choices stand in front of it, and a switch the filter hides, still count.
+function away(control, panel) {
+  if (control.closest("[data-switch]")) return !!control.closest(".feature-switches")?.hidden;
+  const hidden = shownControl(control).closest("[hidden]");
+  return !!hidden && hidden !== panel && panel.contains(hidden);
+}
+
+// Reads the settings on the page: every page, and every labelled control on it with its page, the fold it
+// sits in, its help and its choices.
 export function settingsIndex(root) {
   const index = [];
   const seen = new Set();
   for (const panel of root.querySelectorAll("[data-settings-panel]")) {
     const tab = panel.dataset.settingsPanel;
-    if (tab === "features") continue;
-    for (const control of panel.querySelectorAll("select, input, button, textarea")) {
-      if (control.type === "hidden" || control.closest("[data-search-skip]") || seen.has(control)) continue;
+    const title = panel.querySelector(".settings-page-title");
+    const tabName = text(root.querySelector(`[data-settings-tab="${tab}"]`)) || text(title) || tab;
+    if (title) index.push({ name: tabName, detail: "", tab, tabName: "Page", section: "", control: title });
+    for (const control of panel.querySelectorAll("select, input, button, textarea, a[href]")) {
+      if (control.type === "hidden" || seen.has(control)) continue;
+      if (control.closest("[data-search-skip], [data-choices-for]") || away(control, panel)) continue;
       const label =
         control.closest("label") ?? (control.id ? root.querySelector(`label[for="${CSS.escape(control.id)}"]`) : null);
       const name = control.getAttribute("aria-label") || text(label?.querySelector(".label") ?? label) || text(control);
@@ -90,23 +115,29 @@ export function settingsIndex(root) {
         .split(/\s+/)
         .map((id) => text(id ? root.querySelector(`#${CSS.escape(id)}`) : null))
         .join(" ");
+      const choices = control.tagName === "SELECT" ? [...control.options].slice(0, 12).map(text).join(" ") : "";
       const section = text(control.closest("details")?.querySelector("summary"));
-      index.push({ name, detail: `${help} ${section}`.trim(), tab, tabName: TAB_NAMES[tab] ?? tab, section, control });
+      index.push({ name, detail: `${help} ${section} ${choices}`.trim(), tab, tabName, section, control });
     }
   }
   return index;
 }
 
-// Shows a found setting: its tab, every folded section around it, then focus and a short highlight.
+// Shows a found setting: its page, every fold around it, then focus and a short highlight.
 export function revealSetting(entry, selectTab) {
   const control = entry?.control;
   if (!control) return false;
   selectTab(entry.tab);
+  // (a switch the City life filter hides comes back with the filter emptied)
+  if (control.closest("[data-switch]")?.hidden)
+    control.closest(".feature-switches")?.querySelector("#feature-switches-filter-clear")?.click();
   for (let node = control.parentElement; node; node = node.parentElement)
     if (node.tagName === "DETAILS") node.open = true;
-  control.scrollIntoView?.({ block: "center" });
-  control.focus?.({ preventScroll: true });
-  const row = control.closest("label") ?? control;
+  const shown = shownControl(control);
+  shown.scrollIntoView?.({ block: "center" });
+  if (control.choices) control.choices.focus();
+  else control.focus?.({ preventScroll: true });
+  const row = control.closest("label") ?? shown.closest(".setting") ?? shown;
   row.classList.add("setting-found");
   setTimeout(() => row.classList.remove("setting-found"), 2000);
   return true;

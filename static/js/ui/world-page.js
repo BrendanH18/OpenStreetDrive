@@ -4,8 +4,9 @@
 
 import { h } from "../common.js";
 import { WEATHER } from "../sim/weather.js";
-import { formatClock, parseHour } from "../sim/world-clock.js";
+import { TIME_PRESETS, formatClock, parseHour } from "../sim/world-clock.js";
 import { choiceGroup } from "./choice-group.js";
+import { describeClock } from "./readouts.js";
 import { drawTimeMark, paintDay, paintWeather } from "./sky-pictures.js";
 import { restyleClock } from "./units.js";
 
@@ -92,12 +93,15 @@ export class WorldPage {
       "aria-label": "Any time of day",
       "aria-describedby": "time-help",
     });
+    // While the sky is dragged the street only shows the light; the world's own clock moves once, where the
+    // drag ends (which a drag back to its start tells by letting go alone).
     this.slider.addEventListener("input", () => this.drag());
-    // (the last place always reaches the street, however fast the drag ended)
     this.slider.addEventListener("change", (event) => {
       event.stopPropagation();
-      this.apply();
+      this.settle();
     });
+    for (const type of ["pointerup", "pointercancel", "blur"])
+      this.slider.addEventListener(type, () => this.settle());
     const strip = h("div", { class: "time-strip" }, this.day, this.mark, this.slider);
     presets.el.before(strip);
     const label = time.parentElement.querySelector(".label");
@@ -112,17 +116,32 @@ export class WorldPage {
   }
 
   drag() {
+    this.dragged = true;
     this.show(Number(this.slider.value) / 60);
     const wait = LIVE_MS - (performance.now() - (this.applied ?? -Infinity));
-    if (wait <= 0) this.apply();
-    else this.timer ??= setTimeout(() => this.apply(), wait);
+    if (wait <= 0) this.apply(true);
+    else this.timer ??= setTimeout(() => this.apply(true), wait);
   }
 
-  apply() {
+  settle() {
+    if (this.dragged) this.apply(false);
+  }
+
+  apply(preview) {
     clearTimeout(this.timer);
     this.timer = null;
     this.applied = performance.now();
-    this.hud.chooseTime(formatClock(Number(this.slider.value) / 60));
+    if (!preview) this.dragged = false;
+    this.hud.chooseTime(formatClock(Number(this.slider.value) / 60), { preview });
+  }
+
+  // A running clock moves the strip along with the day.
+  follow(hour) {
+    if (this.dragged || !Number.isFinite(hour) || !this.visible()) return;
+    const name = describeClock(hour, TIME_PRESETS);
+    if (name === this.followed) return;
+    this.followed = name;
+    if (formatClock(this.hour()) !== formatClock(hour)) this.hud.setTime(name);
   }
 
   show(hour) {
@@ -139,11 +158,11 @@ export class WorldPage {
 
   // The list changed (a preset, a link, the running clock): the strip and the pictures follow it.
   sync() {
-    if (!this.slider) return;
+    if (!this.slider || !this.visible()) return;
     const hour = this.hour();
     this.slider.disabled = this.hud.el.time.disabled;
     // (the thumb is left alone while it is held)
-    if (this.timer == null) this.slider.value = String(Math.round((hour * 60) / TIME_STEP_MIN) * TIME_STEP_MIN);
+    if (!this.dragged) this.slider.value = String(Math.round((hour * 60) / TIME_STEP_MIN) * TIME_STEP_MIN);
     this.show(hour);
     this.draw();
   }

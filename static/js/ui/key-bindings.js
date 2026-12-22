@@ -221,7 +221,7 @@ export function bindingKeys(bindings, actions) {
 // Settings rows to rebind the driving keys. Activate a key button, then press the new key: Escape
 // cancels, Backspace or Delete clears an optional second key. Results are read out in `status`.
 export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [] }) {
-  const status = h("p", { class: "binding-status muted", role: "status", "aria-live": "polite" });
+  const status = h("p", { class: "binding-status setting-status", role: "status", "aria-live": "polite" });
   const rows = new Map();
   let capturing = null;
   const label = (action, slot) => {
@@ -291,7 +291,7 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
       const buttons = [0, 1].map((slot) =>
         h("button", {
           type: "button",
-          class: "chip-button binding-key",
+          class: "button binding-key",
           "data-binding": `${action}:${slot}`,
           "data-local-keys": "",
           onclick: (ev) => {
@@ -313,7 +313,7 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
     "button",
     {
       type: "button",
-      class: "chip-button",
+      class: "button",
       onclick: () => {
         setBindings(copyBindings());
         stop("Driving keys reset to WASD, the arrow keys and Space.");
@@ -343,7 +343,7 @@ export function drivingKeysSettings({ getBindings, setBindings, shortcutKeys = [
   };
   refreshAll();
   return {
-    el: h("div", { class: "binding-settings" }, table, h("div", { class: "binding-footer" }, preset, reset), status),
+    el: h("div", { class: "binding-settings" }, table, h("div", { class: "settings-actions binding-footer" }, preset, reset), status),
     refresh: refreshAll,
   };
 }
