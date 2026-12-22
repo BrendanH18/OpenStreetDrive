@@ -117,8 +117,9 @@ if ( personKind < 1.5 ) totalEmissiveRadiance += diffuseColor.rgb * mix( 0.2, 0.
 // spot lights that stand for them fall away evenly and leave a person 45 m ahead, where the simulation says a
 // driver sees them (sim/visibility.js), as dark as the street. This is the difference, from about 12 m on.
 // Its strength is measured, not judged by eye (scripts/people_shots.py --measure): more where rain, fog or
-// falling snow takes some of it away.
-const BEAMS = { dry: 1.2, rain: 2.4, fog: 2.4, snow: 2.4 };
+// falling snow takes some of it away. By day a beam adds nothing to see by, and would only lift a dark coat
+// toward the snow or the fog behind it.
+const BEAMS = { dry: 1.2, rain: 2.4, fog: 2.4, snow: 3.6 };
 const personBeam = { value: BEAMS.dry };
 export function setPersonBeam(weather) {
   personBeam.value = BEAMS[weather] ?? BEAMS.dry;
@@ -134,7 +135,7 @@ vec3 personBeam( vec3 at, vec3 n ) {
 	away /= max( d, 1e-3 );
 	float reach = smoothstep( 12.0, 34.0, d ) * ( 1.0 - smoothstep( 0.75, 1.1, d / aim.z ) );
 	float facing = 0.4 + 0.6 * saturate( - dot( n, mat3( viewMatrix ) * away ) );
-	return nightBeamColor * ( personBeamGain * lamp.w / ${BEAM.low.intensity.toFixed(1)} * reach * facing * nightBeamShape( away, aim ) );
+	return nightBeamColor * ( personNight * personBeamGain * lamp.w / ${BEAM.low.intensity.toFixed(1)} * reach * facing * nightBeamShape( away, aim ) );
 }
 #endif
 `;
