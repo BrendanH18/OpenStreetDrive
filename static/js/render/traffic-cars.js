@@ -159,7 +159,7 @@ export class TrafficCarBatches {
 
 // Every batched car's brake glows (two additive sprites at its rear lamps) drawn as one instanced
 // draw of camera-facing quads, the way the signal glows are: additive light adds up in any order,
-// so one draw for the fleet looks the same as a sprite per lamp. Each glow's colour carries its
+// so one draw for the fleet looks the same as a sprite per lamp. Each glow's strength carries its
 // sprite's opacity. The sprites stay the animation targets (syncCar sets their opacity and
 // visibility) and leave every camera's layers while the batch draws them.
 export const BRAKE_GLOW_ORDER = 5;
@@ -170,7 +170,6 @@ export class BrakeGlows {
     this.sprites = [];
     this.masks = new WeakMap();
     this.mesh = null;
-    this.color = new THREE.Color();
     this.matrix = new THREE.Matrix4();
     this.position = new THREE.Vector3();
     this.axis = new THREE.Vector3();
@@ -200,7 +199,10 @@ export class BrakeGlows {
       "signalColor",
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage),
     );
-    geometry.setAttribute("signalStrength", new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1));
+    geometry.setAttribute(
+      "signalStrength",
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1).setUsage(THREE.DynamicDrawUsage),
+    );
     const mesh = new THREE.InstancedMesh(geometry, this.mesh?.material ?? signalGlowMaterial(), capacity);
     mesh.name = "moving traffic brake glows";
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -222,7 +224,8 @@ export class BrakeGlows {
     if (!count && !this.mesh) return;
     const rebuilt = !this.mesh || count > this.mesh.instanceMatrix.count;
     const mesh = this.prepare(count);
-    const colors = mesh.geometry.getAttribute("signalColor");
+    const colors = mesh.geometry.getAttribute("signalColor"),
+      strengths = mesh.geometry.getAttribute("signalStrength");
     const matrices = mesh.instanceMatrix.array,
       tints = colors.array,
       f = Math.fround;
@@ -238,11 +241,15 @@ export class BrakeGlows {
       for (let k = 0; k < 16 && !moved; k++) moved = matrices[i * 16 + k] !== f(e[k]);
       mesh.setMatrixAt(i, this.matrix);
       const { color, opacity } = sprite.material;
-      this.color.copy(color).multiplyScalar(opacity / GLOW_OPACITY);
+      const strength = opacity / GLOW_OPACITY;
       const c = i * 3;
-      if (!tinted)
-        tinted = tints[c] !== f(this.color.r) || tints[c + 1] !== f(this.color.g) || tints[c + 2] !== f(this.color.b);
-      colors.setXYZ(i, this.color.r, this.color.g, this.color.b);
+      tinted ||=
+        strengths.getX(i) !== f(strength) ||
+        tints[c] !== f(color.r) ||
+        tints[c + 1] !== f(color.g) ||
+        tints[c + 2] !== f(color.b);
+      strengths.setX(i, strength);
+      colors.setXYZ(i, color.r, color.g, color.b);
       this.masks.set(sprite, sprite.layers.mask);
       sprite.layers.mask = 0;
     }
@@ -254,9 +261,11 @@ export class BrakeGlows {
       mesh.instanceMatrix.needsUpdate = true;
     }
     if (count && tinted) {
-      colors.clearUpdateRanges();
-      colors.addUpdateRange(0, count * 3);
-      colors.needsUpdate = true;
+      for (const attribute of [colors, strengths]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, count * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
     }
     this.sprites.length = 0;
   }

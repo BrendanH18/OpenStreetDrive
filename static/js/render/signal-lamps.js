@@ -50,6 +50,11 @@ export function signalLensMaterial({ texturedFace = false, colorLens = false, te
   return material;
 }
 
+// Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
+// colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour.
+// Fog mixes its own colour into what it hides, so a glow, which adds light, adds a pale disc of that colour. The
+// disc shows where a far signal or car is, but round a wide glow it would be a ghost: a glow whose strength is
+// negative only dims in fog.
 export function signalGlowMaterial() {
   const material = new THREE.MeshBasicMaterial({
     map: glowTexture(),
@@ -60,21 +65,35 @@ export function signalGlowMaterial() {
   });
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = `${signalAttributes}
+      varying float vSignalStrength;
       ${shader.vertexShader.replace(
         "#include <project_vertex>",
         `// Place each quad in camera space so it faces the main and reflection cameras.
         vec4 mvPosition = modelViewMatrix * instanceMatrix[3];
         mvPosition.xy += position.xy * length(instanceMatrix[0].xyz);
-        gl_Position = signalStrength > 0.0 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);
-        vSignalColor = signalColor;`,
+        gl_Position = signalStrength != 0.0 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0);
+        vSignalColor = signalColor;
+        vSignalStrength = signalStrength;`,
       )}`;
     shader.fragmentShader = `
       varying vec3 vSignalColor;
-      ${shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
+      varying float vSignalStrength;
+      ${shader.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
         diffuseColor.rgb *= vSignalColor;`,
-      )}`;
+        )
+        .replace(
+          "#include <fog_fragment>",
+          `#include <fog_fragment>
+        #ifdef USE_FOG
+          vec3 disc = fogColor * fogFactor;
+        #else
+          vec3 disc = vec3( 0.0 );
+        #endif
+        gl_FragColor.rgb = ( gl_FragColor.rgb - disc ) * abs( vSignalStrength ) + disc * step( 0.0, vSignalStrength );`,
+        )}`;
   };
   return material;
 }

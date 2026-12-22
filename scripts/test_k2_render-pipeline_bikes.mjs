@@ -184,7 +184,9 @@ const shown = (batch) => {
     "the sprites leave every camera",
   );
   const colors = mesh.geometry.getAttribute("signalColor");
-  const expected = new THREE.Color(0xff1a0a).multiplyScalar(lit[0].material.opacity / 0.9);
+  const expected = new THREE.Color(0xff1a0a);
+  const strength = mesh.geometry.getAttribute("signalStrength").getX(0);
+  assert.ok(Math.abs(strength - lit[0].material.opacity / 0.9) < 1e-6, "the sprite's opacity");
   assert.ok(Math.abs(colors.getX(0) - expected.r) < 1e-6 && Math.abs(colors.getY(0) - expected.g) < 1e-6);
   const position = new THREE.Vector3(),
     m = new THREE.Matrix4();
