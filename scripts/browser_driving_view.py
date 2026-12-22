@@ -820,6 +820,7 @@ def check_hud_views(browser, url):
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         page.evaluate(START_DRIVE)
         check_driver_seat(page)
+        check_limit_change(page)
         check_covered_controls(page)
         check_settings_key(page)
         check_escape_from_replay(page)
@@ -903,6 +904,31 @@ COVERED = """() => {
     return over && !control.contains(over) && panels.some(panel => panel.contains(over) && !panel.contains(control));
   }).map(control => control.id || control.className);
 }"""
+
+
+def check_limit_change(page):
+    """The limit it was is large enough to read, and moves neither the new one nor the panel."""
+    for width, height, text in ((1440, 900, 100), (844, 390, 100), (390, 844, 100), (390, 844, 150)):
+        page.set_viewport_size({"width": width, "height": height})
+        found = page.evaluate("""text => {
+          const q = s => document.querySelector(s), sign = q('#limit-sign'), was = q('#limit-was');
+          const kept = [document.body.className, document.body.style.getPropertyValue('--ui-scale')];
+          document.body.classList.toggle('ui-scaled', text > 100);
+          document.body.style.setProperty('--ui-scale', text / 100);
+          const box = e => e.getBoundingClientRect(), before = box(sign).height;
+          sign.classList.add('limit-changed'); was.hidden = false; was.textContent = 'was 100';
+          const words = document.createRange(); words.selectNodeContents(was);
+          const number = document.createRange(); number.selectNodeContents(q('#limit'));
+          const zoom = box(was).height / was.offsetHeight, w = words.getBoundingClientRect(), s = box(sign);
+          const found = { size: parseFloat(getComputedStyle(was).fontSize) * zoom, grown: box(sign).height - before,
+            inside: w.left >= s.left && w.right <= s.right, clear: box(was).bottom <= number.getBoundingClientRect().top + 4 };
+          sign.classList.remove('limit-changed'); was.hidden = true;
+          document.body.className = kept[0]; document.body.style.setProperty('--ui-scale', kept[1]);
+          return found;
+        }""", text)
+        assert found["size"] >= 9.9 and abs(found["grown"]) <= 2, (width, text, found)
+        assert width > 1100 or (found["inside"] and found["clear"]), (width, text, found)
+    page.set_viewport_size({"width": 1440, "height": 900})
 
 
 def check_covered_controls(page):

@@ -580,8 +580,10 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   .limit-sign { width: 40px; padding: 4px 0 3px; }
   .limit-sign small { font-size: 6px; }
   .limit-sign b { font-size: 18px; }
-  .limit-sign.limit-changed { padding-bottom: 9px; }
-  .cluster-limit .limit-was { inset: auto 0 2px; z-index: 1; width: auto; transform: none; text-align: center; font-size: 7px; font-weight: 700; line-height: 1.2; color: var(--sign-ink-soft); }
+  /* (the limit it was takes the sign's top line while it shows, large enough to read; the sign keeps its size) */
+  .limit-sign.limit-changed { padding-block: 3px; }
+  .limit-sign.limit-changed small { visibility: hidden; height: 8px; }
+  .cluster-limit .limit-was { inset: 3px 0 auto; z-index: 1; width: auto; transform: none; text-align: center; font-size: max(8px, calc(10px / var(--hud-text, 1))); font-weight: 700; letter-spacing: -.04em; line-height: 1; white-space: nowrap; color: var(--sign-ink-soft); }
   .cluster .cluster-mode { display: flex; flex-direction: column; gap: 3px; width: 9.6em; min-width: 0; font-size: 10.5px; }
   .cluster .cluster-line { display: contents; }
   .cluster .cluster-line > * { white-space: normal; overflow: visible; }
