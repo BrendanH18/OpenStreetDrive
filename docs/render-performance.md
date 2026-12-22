@@ -769,10 +769,25 @@ Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times
   behind (`compileRest`): hidden objects and samples of later actors. Mark an object each frame shows or hides for
   itself just before it draws, as the lit signals' glow does, with `userData.drawsSoon`, and its programs compile before
   the first frame. A change of weather, time or quality goes the same way: what shows first, then the rest.
-- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights. It took @@SNOW@@ of the first
-  change to snow and holds 10 MB on Kitsilano. The snow's own programs still compile as it comes.
+- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights. It was 79 of the
+  228 ms the first change to snow stopped the page for, and holds 10 MB on Kitsilano. The snow's own programs still compile as it comes.
 
-@@TABLE@@
+Medians of seven visits a side, the versions taking turns on one 16-core Boat sandbox (headless Chromium, which draws
+with the CPU, so shaders take far longer than on a graphics card). Kitsilano, dry, from the click:
+
+| | `ab83993d` (`main`) | The overhaul before this | Now |
+| --- | ---: | ---: | ---: |
+| High, first visit: every shader ready | 14.0 s | 16.0 s | 11.7 s |
+| High, return visit: every shader ready | 14.3 s | 16.2 s | 10.7 s |
+| Low, first visit: every shader ready | 9.4 s | 9.6 s | 6.9 s |
+| Low, return visit: every shader ready | 9.8 s | 10.7 s | 7.3 s |
+| High, first visit: the controls work | 7.2 s | 7.9 s | 8.5 s |
+| Low, first visit: the controls work | 4.6 s | 4.1 s | 4.5 s |
+| High, first visit: longest freeze | 6.8 s | 7.9 s | 2.9 s |
+| Low, first visit: longest freeze | 4.9 s | 5.5 s | 2.6 s |
+
+The controls work no sooner, because the compiler now shares the processor with the page. They used to work behind an
+empty canvas; the street can now be seen when they do.
 
 ### The loading page
 
