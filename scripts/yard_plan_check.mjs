@@ -485,7 +485,8 @@ function checkPlan(id, key) {
   const { shapes, doors } = buildings.userData;
   const walks = walksOf(buildings);
   const { water } = outskirtsOf(map);
-  const options = { id, shapes, doors, keep: walks, water };
+  const furniture = streetFurniture(map);
+  const options = { id, shapes, doors, keep: walks, water, furniture };
   const { random } = Math;
   Math.random = () => assert.fail("a plan must not draw random numbers");
   const plan = atOnce(yardPlanSteps(map, options));
@@ -534,7 +535,7 @@ function checkPlan(id, key) {
     fittings.add({ ...boxAt(box), what: "door" }, ...bounds(boxPolygon(box)));
   }
   const things = new Near();
-  for (const { x, y } of streetFurniture(map)) things.add({ x, y, r: 0.3 }, x - 2, y - 2, x + 2, y + 2);
+  for (const { x, y } of furniture) things.add({ x, y, r: 0.3 }, x - 2, y - 2, x + 2, y + 2);
   for (const { x, y } of map.transit?.stops ?? []) things.add({ x, y, r: 8, stop: true }, x - 9, y - 9, x + 9, y + 9);
   const crosswalks = new Near();
   for (const c of map.crosswalks) {

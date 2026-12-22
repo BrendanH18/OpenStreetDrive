@@ -29,9 +29,11 @@ import {
 } from "./sim/features/index.js";
 import { roadSteps } from "./render/roads.js";
 import { lawnFieldLater } from "./render/lawn.js";
+import { lampLights } from "./render/citylights.js";
 import { buildingSteps } from "./render/buildings.js";
 import { chaseIndex } from "./render/street-fronts.js";
-import { LotCars, yardSteps } from "./render/yards.js";
+import { LotCars, yardInputs, yardSteps } from "./render/yards.js";
+import { YardsAhead } from "./render/yards-ahead.js";
 import { paintAhead, paintedSoon, paintsDone } from "./render/paint-ahead.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
@@ -91,7 +93,7 @@ import { challengeScoreInputs } from "./lab/score-inputs.js";
 import { laterGroup, ProgramPrimer } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
-import { setWeather } from "./sim/weather.js";
+import { setWeather, weatherNamed } from "./sim/weather.js";
 import { advanceNotice, approachPhase, pedPhase } from "./sim/signals.js";
 import { atmosphereFor, parseHour, TIME_PRESETS, lighting } from "./render/atmosphere.js";
 import { buildSurroundings, tintSurroundings, inVancouver } from "./render/surroundings.js";
@@ -216,6 +218,9 @@ export async function boot() {
   startup?.endPhase("map_load");
   loadingText.textContent = `Building ${pack.edges.length} road segments…`;
   await breathe();
+  // (a worker plans the gardens and parking lots while the page builds the rest: render/yards-ahead.js)
+  const yardsAhead = new YardsAhead();
+  yardsAhead.send({ pack });
   const map = new MapData(pack);
   await breathe();
   const replay = showcase ? showcase(map) : watch;
@@ -242,9 +247,16 @@ export async function boot() {
   loadingText.textContent = "Starting 3D graphics…";
   await breathe();
   const canvas = $("#view");
+  // (the light the drive opens in: one the car's eyes need not adapt to, and one sky to make reflections of)
+  const openingWeather = weatherNamed(challenge?.weather ?? replay?.weather ?? params.get("weather"));
+  const place = {
+    latitude: pack.origin.lat,
+    longitude: pack.origin.lon,
+    utcOffset: status.map.utc_offset ?? -7,
+  };
   let view;
   try {
-    view = new SceneView(canvas, map.extent, { quality });
+    view = new SceneView(canvas, map.extent, { quality, atmosphere: atmosphereFor(hour, openingWeather, place) });
   } catch (error) {
     throw new Error("3D graphics could not start. Check that WebGL is enabled in your browser.", { cause: error });
   }
@@ -288,11 +300,20 @@ export async function boot() {
   hud.setQuality(view.quality);
   // Each piece of the street lets the page handle input and draw before the next (slices.js), so the menu
   // and the loading page stay responsive.
-  const PIECES = 13;
+  const PIECES = 14;
   let pieces = 0;
+  // (what draws the piece just finished is compiled while the next is built, for the lights the street will have)
+  const lights = {
+    point: lampLights(map),
+    spot: headlampLevel(lighting.night.value, openingWeather !== "dry") > 0 ? 2 : 0,
+  };
+  const breatheAndCompile = () => {
+    view.compileAhead(lights);
+    return breathe();
+  };
   const pause = () => {
     menu?.setProgress(0.15 + (0.6 * ++pieces) / PIECES);
-    return breathe();
+    return breatheAndCompile();
   };
   view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
@@ -307,38 +328,26 @@ export async function boot() {
     }),
   );
   await pause();
-  // (before the buildings are batched: it reads the garden walks they drew; and before the roads, which lower
-  // the curb at the entrance to each parking lot)
-  // (the yards keep clear of the street furniture, which is placed once for both)
+  // The yards keep clear of the buildings, their garden walks (which are read before the buildings are batched) and the
+  // street furniture, which is placed once for both. While they are planned, the page builds what needs nothing of
+  // them; the roads wait for the entrances to the parking lots, where they lower the curb.
   const furniture = streetFurniture(map);
-  // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
-  const atlas = await paintedSoon("yardAtlas");
-  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
+  const yardPlan = yardInputs({ id: status.map.id, buildings, furniture });
+  yardsAhead.send({ inputs: yardPlan });
   await pause();
-  const { entrances } = yards.userData;
-  const roads = await inSlices(
-    roadSteps(map, { city: status.map.id, stopText: cityStyle?.stopText, entrances, lawnLater: true }),
-  );
-  // (the lawns' field bakes in a worker while the rest of the street is built)
-  const lawnField = lawnFieldLater(roads.lawnPlan);
-  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
   // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.addScenery(batchStaticMeshes(roads.group));
+  view.addScenery(batchStaticMeshes(buildings));
+  view.addScenery(buildings.userData.roofSnow);
+  view.addScenery(buildings.userData.nearTrim);
   await pause();
   // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
   const signs = mergeInstancedChunks(
     buildStreetSigns(map, { anisotropy: view.renderer.capabilities.getMaxAnisotropy() }),
   );
   view.addScenery(signs);
-  view.addScenery(yards);
-  await pause();
-  view.addScenery(batchStaticMeshes(buildings));
-  view.addScenery(buildings.userData.roofSnow);
-  view.addScenery(buildings.userData.nearTrim);
   await pause();
   // (bare trees or leafy ones first: the other season's are made if the weather changes)
-  const winter = (challenge?.weather ?? replay?.weather ?? params.get("weather")) === "snow";
-  const trees = buildTrees(map, { winter });
+  const trees = buildTrees(map, { winter: openingWeather === "snow" });
   view.addScenery(trees);
   await pause();
   view.addScenery(buildTreeGround(map));
@@ -356,6 +365,31 @@ export async function boot() {
   await pause();
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
+  await pause();
+  const drawYards = async () => {
+    // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
+    const atlas = await paintedSoon("yardAtlas");
+    const front = await yardsAhead.part("front");
+    return inSlices(yardSteps(map, { id: status.map.id, inputs: yardPlan, atlas, front }));
+  };
+  const entrances = await yardsAhead.part("entrances");
+  // (without the worker the page plans them itself, and the yards have to come first)
+  const planned = entrances ? null : await drawYards();
+  const roads = await inSlices(
+    roadSteps(map, {
+      city: status.map.id,
+      stopText: cityStyle?.stopText,
+      entrances: entrances ?? planned.userData.entrances,
+      lawnLater: true,
+    }),
+  );
+  // (the lawns' field bakes in a worker while the rest of the street is built)
+  const lawnField = lawnFieldLater(roads.lawnPlan);
+  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
+  view.addScenery(batchStaticMeshes(roads.group));
+  await pause();
+  const yards = planned ?? (await drawYards());
+  view.addScenery(yards);
   await pause();
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
   // (every picture the worker paints for a texture already made, the lawn's blades, is in it)
@@ -443,16 +477,16 @@ export async function boot() {
     autopilot = new Autopilot(world, callbacks);
   }
   menu?.setProgress(0.8);
-  await breathe();
+  await breatheAndCompile();
   view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
   const featureViews = mountFeatureViews(view, world);
-  await breathe();
+  await breatheAndCompile();
   const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
-  await breathe();
+  await breatheAndCompile();
   const actors = mountActorViews(view, world, fleet, parkedCars);
   view.addScenery(new LotCars(yards.userData.lots, parkedCars));
   menu?.setProgress(0.88);
-  await breathe();
+  await breatheAndCompile();
   const previousEgo = {};
   world._road = world.roadInfo();
   if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
@@ -479,12 +513,7 @@ export async function boot() {
       featureNeedsDay(world) && world.clock?.day !== undefined
         ? { day: world.clock.day, utcOffset: world.clock.utc_offset ?? pack.origin.lon / 15 }
         : {};
-    const a = atmosphereFor(skyHour, skyWeather, {
-      latitude: pack.origin.lat,
-      longitude: pack.origin.lon,
-      utcOffset: status.map.utc_offset ?? -7,
-      ...sunDay,
-    });
+    const a = atmosphereFor(skyHour, skyWeather, { ...place, ...sunDay });
     view.setAtmosphere(a);
     tintSurroundings(a);
     tintChimneySmoke(chimneySmoke, a);
@@ -534,18 +563,31 @@ export async function boot() {
   // Every precompile covers what the drive may show later too.
   actors.makeBatches(egoMesh);
   view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
-  const precompileLit = (lightsOn) => {
+  const precompileLit = (lightsOn, options) => {
     lightHeadlamps(egoMesh, lightsOn);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
-    return view.precompile();
+    return view.precompile(undefined, options);
   };
   const precompileNextFrame = () => {
     const lightsOn = headlampLevel(lighting.night.value, weatherView.name !== "dry");
     // (a running clock switches the headlamps at dusk and dawn: those programs compile now, ahead
     // of the drive, as a frame that needs them all at once would stop for them)
-    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1);
+    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1, { all: true });
     return precompileLit(lightsOn);
   };
+  // The side and back yards (yards.js), and the porch lamps and lit windows, which show only after dark
+  // (home-lights.js; their programs are compiled now all the same: homeLightSamples). The first picture has them where
+  // they are ready or would be seen; otherwise they come after it, a few milliseconds at a time.
+  let backSteps = null;
+  const backYards = () => {
+    backSteps ??= yards.userData.later((object) => view.addScenery(object), yardsAhead.now("back"));
+    return backSteps;
+  };
+  const homeLights = (function* () {
+    view.scene.add(yield* homeLightSteps(buildings, map));
+  })();
+  if (yardsAhead.now("back")) await inSlices(backYards());
+  if (lighting.night.value > 0) await inSlices(homeLights);
   loadingText.textContent = "Preparing the drive…";
   // (with the weather and light the drive starts in, rather than one by one in the first frame)
   startup?.endPhase("simulation");
@@ -2264,7 +2306,8 @@ export async function boot() {
       // (before the street is drawn: a new size clears the canvas)
       adaptive.hold(photo.active || lab.reviewing);
       if (!first && !manual) adaptive.update(sinceLast);
-      if (!first) primer.update();
+      // (what no frame has needed yet compiles between frames, each program once the last is done)
+      if (!first && primer.update()) view.compileMore();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
@@ -2388,13 +2431,6 @@ export async function boot() {
     } else if (first) timing.startupUnavailable();
     frameStats?.finishFrame();
   }
-  // The side and back yards come once the street is ready, a few milliseconds at a time (yards.js).
-  const backYards = yards.userData.later((object) => view.addScenery(object));
-  // Then the porch lamps and lit windows, which show only after dark (home-lights.js; their programs
-  // were compiled at the start: homeLightSamples).
-  const homeLights = (function* () {
-    view.scene.add(yield* homeLightSteps(buildings, map));
-  })();
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds), which finishes the back yards and the home
   // lights first.
@@ -2403,7 +2439,7 @@ export async function boot() {
   window.__jev.advance = (seconds, fps = 30) => {
     manual = true;
     try {
-      atOnce(backYards);
+      atOnce(backYards());
       atOnce(homeLights);
       lawnField.finish();
       if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
@@ -2418,8 +2454,10 @@ export async function boot() {
   });
   // (after the first frame is up, between frames)
   shown()
-    .then(() => inSlices(backYards, { sliceMs: 4 }))
+    .then(() => yardsAhead.part("back"))
+    .then(() => inSlices(backYards(), { sliceMs: 4 }))
     .catch((error) => console.error("The back yards could not be drawn.", error))
+    .then(() => yardsAhead.clear())
     .then(() => inSlices(homeLights, { sliceMs: 4 }))
     .catch((error) => console.error("The home lights could not be drawn.", error));
 }
