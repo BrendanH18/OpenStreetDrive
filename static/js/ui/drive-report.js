@@ -462,8 +462,9 @@ export class DriveReport {
     // Revalidate when clicked: a new drive or replay branch can replace the recording.
     const index = this.getReplayTarget(report, incident);
     if (!this.onReplay || !Number.isInteger(index)) return false;
-    this.onReplay(index, comparison);
+    // (closed first: closing gives the focus back to what had it before the report)
     this.dialog.close();
+    this.onReplay(index, comparison);
     return true;
   }
 

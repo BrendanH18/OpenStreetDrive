@@ -1358,6 +1358,7 @@ export async function boot() {
     onReplay: (index, comparison) => {
       lab.update(recorder, performance.now());
       lab.openReplay(index, comparison);
+      lab.play.focus({ preventScroll: true });
     },
     onOpen: () => {
       pausedBeforeReport = world.paused;

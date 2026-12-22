@@ -1156,6 +1156,7 @@ def check_incident_comparison(page):
     assert len(replay_requests) == 2 and all(url.endswith("/jev-flagger.json") for url in replay_requests)
     assert model.get_by_text("Open track · Pass", exact=False).is_visible()
     deck = page.get_by_role("region", name="Recorded drive replay")
+    assert deck.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
     # Step the replay clock through the event in one browser task so software WebGL
     # cannot skip to the end while Playwright is waiting to press Pause.
     incident_time = float(model.locator("strong").inner_text().split()[-2])
