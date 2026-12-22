@@ -10,6 +10,8 @@ import {
   roadTestRecord,
   roadTestStatus,
 } from "../lab/practice.js";
+import { recordStars } from "../lab/licence.js";
+import { starRow } from "./licence.js";
 import { failedByText, publishedTally, publishedTallyText } from "../lab/versus-set.js";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
@@ -103,6 +105,12 @@ export const drivePicture = (drive, lazy = false) =>
 export const driveKey = (drive) =>
   drive.roadTest ? "data-road-test" : drive.compound ? "data-compound-drive" : "data-challenge";
 
+// The stars of a clean challenge (lab/licence.js), a tick for a passed road test, or that you have tried it.
+const badge = (drive, status, records) =>
+  status === "completed" && !drive.roadTest
+    ? h("span", { class: "drive-badge drive-stars" }, starRow(recordStars(drive, records)))
+    : h("span", { class: "drive-badge" }, driveIcon(status === "completed" ? "arrived" : "return"));
+
 // `href` drives it at once (a new tab, or a copied link); a plain press goes to `onOpen` instead.
 export function driveCard(
   drive,
@@ -126,9 +134,7 @@ export function driveCard(
       "span",
       { class: "drive-art" },
       drivePicture(drive, true),
-      you.status === "untried"
-        ? null
-        : h("span", { class: "drive-badge" }, driveIcon(you.status === "completed" ? "arrived" : "return")),
+      you.status === "untried" ? null : badge(drive, you.status, records),
     ),
     h("h3", {}, drive.title),
     h("span", { class: "drive-meta" }, conditionIcons(drive), h("span", {}, challengeCity(drive))),

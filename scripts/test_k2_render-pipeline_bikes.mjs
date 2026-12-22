@@ -331,7 +331,7 @@ const shown = (batch) => {
   assert.ok(near >= 3, "hubs, bars and cranks near the camera");
   assert.equal(rider().castShadow, true);
   place(TRAFFIC_DETAIL_M + 30);
-  assert.equal(shown(hubBatch), 1, "only the bars are left far away");
+  assert.equal(shown(hubBatch), 2, "only the bars and the fork are left far away");
   assert.equal(
     hubs().every((o) => o.layers.mask === 0),
     true,

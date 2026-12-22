@@ -188,6 +188,12 @@ draws half the drops and flakes; Ultra draws more. Rain darkens and glosses roof
 foliage as well as paving. Snow lies in drifts and bare patches on fixed surfaces (most thinly on
 plowed roads) and throws a cool, bright light back up.
 
+Drops and flakes fall in three volumes round the camera ([`weather-particles.js`](../../static/js/render/weather-particles.js)),
+so there are large, quick ones close by and faint ones as far as the houses, and each streaks the way it moves past the
+eye. Rain leaves spreading rings and small splashes on the ground nearby and mist behind wheels. In snow, some flakes blow
+low over the road in bands and powder swirls behind moving vehicles, drawn with the falling flakes. Falling rain, its marks on the
+ground and the mist are a draw each, and snow is one.
+
 `scripts/render_looks.py` screenshots the driving view at a list of times and weathers (for
 example `--looks night:rain,golden:dry`) against any running server, for before-and-after
 comparisons.
@@ -317,14 +323,44 @@ While signalling, the driver straightens the parked wheels
 as the remaining gap wait drops from one second to half a second. Actual wheel
 steer and forward motion take precedence. This leaves the recording unchanged.
 
-Pedestrians wear seeded toques or caps, children have proportionally larger heads, people standing
-still shift their weight, runners lean in with bent elbows, and a person knocked down lies on the
-road surface. During a steady stride the planted shoe moves back as far as the body
-moves forward. The toe slopes down from the cuff and the sole stays flat during
-the planted part of the step. The lower limbs have rounded ends that cover the
-join at a bent knee or elbow. Two small contact shadows fade as the feet lift. On a tight turn or as a
-person changes pace the stance can still slide slightly.
+### People and cyclists
 
+A person is built from their look, a seeded id. `personTraits` ([`person-look.js`](../../static/js/render/person-look.js))
+gives the body: height, build, age, skin, hair, a beard, glasses, a headscarf or turban, how long their steps are
+and how they stand and wait. `outfitFor` dresses it for the weather: raincoats, hoods and rubber boots in rain;
+parkas, toques, scarves, gloves and boots in snow. `personGeometry`
+([`person-shape.js`](../../static/js/render/person-shape.js)) makes both into one skinned mesh over 15 bones, so
+a person is one draw and one shadow draw. When the weather changes, people dress for it on a seek or past 45 m, so
+nobody changes clothes in view.
+
+- **The look says nothing about what a person will do.** Clothes and poses come from the look or from what is
+  already happening (walking up to a crossing, waiting at the curb). Never read the simulation's plans for them. The one
+  exception withholds something: a child who runs out without looking (`dart`) doesn't glance either way first.
+- **One index, three runs.** The near figure (about 3,500 triangles), the open umbrella and a plain figure (about
+  900) for beyond 30 m, or further through a long lens. `geometry.userData.ranges` has the offsets and one draw range
+  picks what to show. `ranges.vertices` is how many vertices the near figure has.
+- **One material.** The alpha of the vertex colour says what a surface is made of (`KIND`):
+  [`person-material.js`](../../static/js/render/person-material.js) gives skin, denim, wool, quilting, rainwear, hair and
+  reflective tape their own shine, folds and pattern in one program. Folds fade out by 18 m.
+- **Lay strips on `surfaceOf(rings)`.** Fronts, straps and tape take their rows from it, so the cloth under them never
+  cuts through.
+
+Walking, the heel lands first, the foot rolls flat and the heel lifts over bent toes, and whatever part of a shoe is on
+the ground stays where it landed ([`walk-cycle.js`](../../static/js/render/walk-cycle.js)). The hips dip as the weight
+passes from foot to foot and the shoulders turn against them. People look left, then right, as they step into the road,
+and wait with their hands in their pockets, clasped, crossed or at their sides. Children bounce more, twist on the spot
+and hold their straps; older people take shorter steps. On a tight turn or as a person changes pace the stance can still
+slide slightly. Two small contact shadows fade as the feet lift.
+
+**At night** the driven car's dipped beams light people and riders out to about 60 m (`personBeam` in the material), since a
+real beam is brightest just under its cut-off: legs and coat well, the face only dimly. `setPersonBeam` makes it stronger in
+rain, fog and snow. The simulation counts on a driver seeing a person 45 m ahead on dipped beams, 40 m in snow and 28 m in
+fog. `scripts/people_shots.py --measure` stands people at those distances where no lamp reaches and prints how far their
+pixels are from the street behind them, in lightness and in lightness and colour together. Run it, and again with `--root` on
+an older checkout, after changing people, clothes, headlights or fog.
+
+Every bicycle shares one copy of each part ([`bicycle-shape.js`](../../static/js/render/bicycle-shape.js)): a tubed frame,
+laced spokes, a fork that turns with the bars, a chainring and a saddle on its post. The rider is a person with fists.
 A cyclist's palms follow the steering angle, except when the rider signals. Shoes
 follow separate level pedals. At a stop the left shoe steps clear of the pedal,
 the knee bends to suit the rider's height and the sole rests flat on the street.

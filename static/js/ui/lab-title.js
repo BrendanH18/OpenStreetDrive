@@ -3,10 +3,18 @@ import { appUrl, h } from "../common.js";
 import { driveIcon } from "./drive-icons.js";
 import { challengeArtUrl } from "./challenge-art.js";
 import { conditionsText, placeText } from "./drive-card.js";
-import { CHALLENGES, challengeConfig } from "../lab/challenges.js";
+import { CHALLENGES, COMPOUND_DRIVES, challengeConfig } from "../lab/challenges.js";
 import { ROAD_TESTS } from "../lab/road-tests.js";
-import { PLACES, lastTriedText, libraryProgress, practiceStatus, readPractice } from "../lab/practice.js";
+import {
+  PLACES,
+  lastTriedText,
+  libraryProgress,
+  practiceStatus,
+  readPractice,
+  readRoadTests,
+} from "../lab/practice.js";
 import { resumeChallenge } from "../lab/practice-stats.js";
+import { licence } from "../lab/licence.js";
 import { driveLink } from "../lab/share.js";
 
 // What a returning player presses first: the challenge they left unfinished, else the next one to try.
@@ -143,6 +151,13 @@ export function titleScreen(lab) {
 function continueCard({ drive, unfinished, progress }) {
   const { records } = readPractice();
   const tried = unfinished ? lastTriedText(records[drive.id]?.last_at) : null;
+  // (your licence so far: the Practice tab has it in full, ui/licence.js)
+  const { name, shown, skills } = licence({
+    drives: [...CHALLENGES, ...COMPOUND_DRIVES],
+    tests: ROAD_TESTS,
+    records,
+    testRecords: readRoadTests().records,
+  });
   return h(
     "a",
     {
@@ -165,6 +180,7 @@ function continueCard({ drive, unfinished, progress }) {
       { class: "title-progress" },
       h("i", { style: `transform: scaleX(${(progress.completed / progress.total).toFixed(3)})` }),
       h("span", {}, `${progress.completed} of ${progress.total} challenges clean`),
+      h("span", {}, `${name} · ${shown} of ${skills.length} skills`),
     ),
   );
 }

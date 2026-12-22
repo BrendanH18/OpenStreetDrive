@@ -290,6 +290,13 @@
   --panel: rgba(250, 251, 253, 0.93);
   --panel-solid: #f7f9fc;
   --surface-sunken: #e9eef5;
+  /* (the result slip is paper in either theme, a shade warmer here to stand off the light dialog) */
+  --slip: #f1ecdd;
+  --slip-ink: #1b2430;
+  --slip-soft: #4c5561;
+  --slip-line: rgba(27, 36, 48, 0.2);
+  --slip-pass: #0d6231;
+  --slip-fail: #a81d28;
   --fill-faint: rgba(16, 32, 56, 0.03);
   --fill: rgba(16, 32, 56, 0.06);
   --fill-strong: rgba(16, 32, 56, 0.1);

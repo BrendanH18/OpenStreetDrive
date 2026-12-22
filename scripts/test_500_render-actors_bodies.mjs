@@ -234,7 +234,7 @@ test("the seated driver clears each cabin, holds the rim and rests both heels in
       const neck = driver.userData.neck.getWorldPosition(new THREE.Vector3());
       let high = -Infinity;
       const crown = [];
-      for (let index = 0; index < driver.geometry.drawRange.count; index++) {
+      for (let index = 0; index < driver.geometry.userData.ranges.vertices; index++) {
         driver.getVertexPosition(index, point).applyMatrix4(driver.matrixWorld);
         if (point.y < neck.y + 0.14) continue;
         high = Math.max(high, point.y);
@@ -744,15 +744,15 @@ test("pedestrians: headwear, a child's head, a sway at rest, a run and a fall", 
   const kinds = looks.map(headwearOf);
   assert.ok(kinds.filter((k) => k === "toque").length > 30 && kinds.filter((k) => k === "cap").length > 20);
   const toqued = looks[kinds.indexOf("toque")];
-  const count = (mesh) => mesh.userData.umbrellaStart;
-  assert.ok(count(createPersonMesh(toqued)) > count(createPersonMesh(toqued, { worker: true })));
+  assert.equal(createPersonMesh(toqued).userData.hat, "toque");
+  assert.equal(createPersonMesh(toqued, { worker: true }).userData.hat, null);
   assert.equal(createPersonMesh(toqued, { helmet: true }).userData.hat, null, "no toque under a cyclist's helmet");
   // a child's head is larger for their height than an adult's
   const look = looks.find((l) => !headwearOf(l));
   const headTop = (mesh) => {
     const p = mesh.geometry.attributes.position;
     let top = 0;
-    for (let i = 0; i < mesh.userData.umbrellaStart; i++) top = Math.max(top, p.getY(i));
+    for (let i = 0; i < mesh.userData.ranges.vertices; i++) top = Math.max(top, p.getY(i));
     return top;
   };
   assert.ok(headTop(createPersonMesh(look, { child: true })) > headTop(createPersonMesh(look)) + 0.01);
@@ -763,10 +763,11 @@ test("pedestrians: headwear, a child's head, a sway at rest, a run and a fall", 
   syncPerson(person, at, camera, false, 2.5);
   assert.ok(first !== person.userData.body.rotation.x && Math.abs(first) <= 0.025);
   syncPerson(person, { ...at, v: 1.2, phase: 0.3 }, camera, false, 3);
-  assert.equal(person.userData.body.rotation.x, 0, "walking, no sway");
-  assert.equal(person.userData.body.rotation.z, 0, "walking upright");
+  const { body, chest, stoop } = person.userData;
+  assert.ok(Math.abs(body.rotation.x + chest.rotation.x) < 0.015, "walking, the hips tip and the shoulders stay level");
+  assert.ok(Math.abs(body.rotation.z + chest.rotation.z + stoop) < 0.01, "walking upright");
   syncPerson(person, { ...at, v: 4, phase: 0.3 }, camera, false, 3);
-  assert.ok(person.userData.body.rotation.z < -0.15, "running leans in");
+  assert.ok(body.rotation.z + chest.rotation.z < -0.15, "running leans in");
   assert.ok(person.userData.arms[0].elbow.rotation.z > 1, "with elbows bent");
   syncPerson(person, { ...at, frozen: 1 }, camera, false, 3);
   assert.ok(person.position.y > 0.08, "a fallen person lies on the road, not half under it");
