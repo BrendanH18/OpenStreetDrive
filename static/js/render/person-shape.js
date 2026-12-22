@@ -17,7 +17,7 @@ export const SHOULDER = 1.48;
 export const UPPER_ARM = 0.29;
 export const ELBOW_TO_PALM = 0.28;
 // Where the right palm holds an umbrella's shaft (ahead of the shoulder, and its height).
-export const SHAFT = [0.2115, 1.282];
+const SHAFT = [0.2115, 1.282];
 
 // Bones, in the order the rig (people.js) makes them.
 export const BONE = { body: 0, chest: 1, neck: 2, left: 3, right: 9 };
@@ -25,7 +25,6 @@ const limb = (side) => {
   const first = side < 0 ? BONE.left : BONE.right;
   return { hip: first, knee: first + 1, ankle: first + 2, toe: first + 3, shoulder: first + 4, elbow: first + 5 };
 };
-export const limbBones = limb;
 
 // What a surface is made of, in steps of 20 in the colour's alpha.
 export const KIND = {
