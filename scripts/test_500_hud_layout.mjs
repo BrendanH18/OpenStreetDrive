@@ -196,6 +196,10 @@ await test("compact controls toggle, restore focus and leave the saved desktop l
   find("#compact-map").click();
   assert.equal(store.get().mapOverview, false);
   assert.equal(focus, "compact-map");
+  store.set({ tools: false });
+  find("#compact-map").click();
+  find("#compact-menu").click(); // (it would open behind the map)
+  assert.deepEqual([store.get().mapOverview, store.get().tools, focus], [false, true, "compact-menu"]);
   compact.matches = false;
   compact.dispatchEvent(new Event("change"));
   find("#skip-drive-settings").click();

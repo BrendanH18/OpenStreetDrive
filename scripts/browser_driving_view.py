@@ -961,11 +961,19 @@ def check_covered_controls(page):
                 assert page.evaluate(in_reach, ".replay-heading button"), (width, height)
                 if width != 1024:
                     assert page.evaluate(in_reach, "#insights-finish"), (width, height)
-                else:  # (in the Menu there)
+                else:  # (in the Menu there, which puts the map away; and the map the Menu)
                     page.locator("#compact-menu").click()
                     page.evaluate(FRAMES, 3)
                     assert page.evaluate(in_reach, "#compact-finish"), (width, height)
-                    page.locator("#compact-menu").click()
+                    page.locator("#compact-map").click()
+                    page.evaluate(FRAMES, 3)
+                    hud = page.locator("#hud")
+                    assert hud.get_attribute("data-tools") == "closed" and hud.get_attribute("data-map") == "overview"
+                    page.evaluate("window.__jev.insights.open('pilot')")
+                    page.evaluate(FRAMES, 3)
+                    assert hud.get_attribute("data-insights") == "open" and hud.get_attribute("data-map") == "follow"
+                    page.evaluate("window.__jev.insights.close()")
+                    continue
             page.evaluate("id => document.querySelector(id).click()", close)
             page.evaluate(FRAMES, 3)
         assert not page.locator("#hud :is(button, a)[inert]").count(), (width, height)

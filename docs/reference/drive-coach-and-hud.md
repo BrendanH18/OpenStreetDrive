@@ -130,7 +130,8 @@ The menu, the map, Insights, Settings, the keyboard help and the drive report ar
 (`static/js/ui/sheet.js`): they rise from the bottom edge, keep their header in view and close with a drag
 down on it, a tap outside, their button or `Escape`. A drive by hand waits while one covers the pedals
 (`holdUnderSheets` in `hud-layout.js`). On a phone's side the menu, the map and Insights take the right of
-the screen and leave the road beside them.
+the screen and leave the road beside them. There is one at a time: the menu and the map put each other away
+(only Insights lies over the menu it opens from).
 On a landscape window taller than 500 px without touch the full map opens below the instruments, and on a desktop above them, so
 **Rewind** and **Finish** stay in reach. Controls that Settings, the full map or Insights lies over can't take the
 focus until it closes (`static/js/ui/covered.js`).

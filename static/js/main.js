@@ -825,7 +825,9 @@ export async function boot() {
     clearButton: $("#clear-route"),
     modeButton: $("#map-view-toggle"),
     onClearRoute: challenge || replay ? null : () => clearDestination(),
-    onModeChange: (expanded) => layout.set({ mapOverview: expanded }),
+    // (on a small screen the map is a sheet, and there is one sheet at a time)
+    onModeChange: (expanded) =>
+      layout.set({ mapOverview: expanded, ...(expanded && compactHud.matches ? { tools: false, insights: false } : {}) }),
     onZoom: (span) => minimapSpan.write(span),
     northButton: $("#map-north-up"),
     onNorthUp: (on) => minimapNorth.write(on),
@@ -1391,6 +1393,10 @@ export async function boot() {
     closeMap: () => minimap.setExpanded(false),
     closeSettings: () => hud.toggleSettings(false),
     closeKeys: () => hud.toggleKeys(false),
+  });
+  layout.subscribe((state, previous) => {
+    if (compactHud.matches && state.insights && !previous?.insights && minimap.expanded)
+      queueMicrotask(() => minimap.setExpanded(false));
   });
   let heldBySheet = false;
   holdUnderSheets(layout, {
