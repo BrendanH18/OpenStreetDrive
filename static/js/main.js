@@ -888,7 +888,15 @@ export async function boot() {
   const remembered = { decision: modelPreference.decision.read(), llm: modelPreference.llm.read() };
   // What the street goes back to when a panel over it closes. The browser's back button opens the menu before
   // that panel's close event comes: the menu then keeps it, rather than the street setting off behind it.
+  // `underPanel` is that state from the panel's opening until its close event, when `world.paused` is the panel's own.
+  let underPanel = null;
+  const holdStreet = () => {
+    underPanel = world.paused;
+    world.paused = true;
+    return underPanel;
+  };
   const giveBack = (paused) => {
+    underPanel = null;
     if (!paused && lab?.dialog.open) pausedBeforeLab = false;
     else world.paused = paused;
   };
@@ -950,8 +958,7 @@ export async function boot() {
     onUse: (id) => selectBrain(id),
     onPause: (on) => {
       if (on) {
-        pausedBeforeSetup = world.paused;
-        world.paused = true;
+        pausedBeforeSetup = holdStreet();
         input.clear();
       } else giveBack(pausedBeforeSetup);
     },
@@ -1474,8 +1481,7 @@ export async function boot() {
       lab.play.focus({ preventScroll: true });
     },
     onOpen: () => {
-      pausedBeforeReport = world.paused;
-      world.paused = true;
+      pausedBeforeReport = holdStreet();
     },
     onClose: () => {
       giveBack(lab?.reviewing ? true : pausedBeforeReport);
@@ -1627,8 +1633,7 @@ export async function boot() {
     getStart: () => ({ x: world.ego.x, y: world.ego.y, heading: world.ego.psi }),
     onOpen: () => {
       if (lab?.reviewing) lab.live();
-      pausedBeforeExplorer = world.paused;
-      world.paused = true;
+      pausedBeforeExplorer = holdStreet();
     },
     onClose: () => {
       giveBack(pausedBeforeExplorer);
@@ -1826,7 +1831,7 @@ export async function boot() {
     onPause: (on) => {
       if (on) {
         if (lab?.reviewing) lab.live();
-        pausedBeforeLab = world.paused;
+        pausedBeforeLab = underPanel ?? world.paused;
         world.paused = true;
         input.clearKeys();
       } else world.paused = pausedBeforeLab;

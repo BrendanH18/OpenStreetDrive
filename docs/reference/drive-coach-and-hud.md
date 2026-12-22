@@ -157,7 +157,8 @@ then the streets, bus stops and, once they fit, street names. On the left are wh
 for and what makes driving there hard (`neighbourhoods.js`), the ways to start, and three suggested drives.
 The twelve neighbourhoods run along the bottom, west to east, each with a sketch of its own streets; the
 arrow keys move along them, and the search and filters are there too. Escape, a gamepad's `B` and the browser's back
-button return to where you came from.
+button return to where you came from. On a page that opened on the title screen, the forward button then
+returns to Explore.
 
 **Plan a route** (`explorer-route-plan.js`) takes a start and an end, by clicking the map or by typing a street
 or a corner. The route is drawn before you commit to it, with its distance, its turns, lights and stop

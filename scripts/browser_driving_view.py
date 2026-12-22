@@ -274,6 +274,30 @@ def check_menu_first(browser, url):
         page.close()
 
 
+def check_way_forward(page, lab):
+    """The browser's forward button returns to Explore after its back button has left it, and only then."""
+    explore, title = page.locator(".explorer-dialog"), lab.get_by_role("button", name="Explore cities")
+    title.click()
+    explore.wait_for()
+    for _ in range(2):
+        page.go_back()
+        title.wait_for()
+        page.wait_for_function("!document.querySelector('.explorer-dialog').open", polling=50)
+        page.go_forward()
+        explore.wait_for()
+        assert page.evaluate("window.__jev.world.paused")
+    page.keyboard.press("Escape")
+    title.wait_for()
+    page.go_back()  # (that entry is the street now)
+    moving = "!document.querySelector('dialog[open]') && !window.__jev.world.paused"
+    page.wait_for_function(moving, polling=50)
+    # Back and on again before Explore has said it closed: the street is not left paused.
+    page.evaluate("window.__jev.explorer.open()")
+    page.evaluate("window.__jev.lab.follow([{ view: 'title' }]); window.__jev.lab.follow([])")
+    page.wait_for_function(moving, polling=50)
+    page.evaluate("window.__jev.lab.home()")
+
+
 def check_drive_picker(browser, url):
     """A first drive and the library are usable from small phones through desktop."""
     page = browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, bypass_csp=True)
@@ -348,6 +372,7 @@ def check_drive_picker(browser, url):
         assert search.input_value() == "door zone" and card.is_visible()
         lab.locator(".lab-back").tap()
 
+        check_way_forward(page, lab)
 
         # Move directly between the two pausing dialogs and restore both possible starting states.
         for paused, way in ((False, "Escape"), (False, "back"), (True, "Escape"), (True, "back")):
