@@ -355,7 +355,7 @@ export async function runPracticeTests() {
       driveReport.dialog.querySelectorAll(".incident-replay").length === 1 &&
         driveReport.dialog
           .querySelector(".incident-replay-unavailable")
-          ?.textContent.includes("outside the current recording") &&
+          ?.textContent.includes("no longer in the replay") &&
         driveReport.dialog.querySelector(".report-events")?.textContent.includes("Earlier event"),
     );
     driveReport.dialog.querySelector(".incident-replay").click();
