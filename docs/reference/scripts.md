@@ -106,6 +106,7 @@ fails the Lint job when it is out of date.
 | `scripts/node_checks.mjs` | Run Node checks locally, in Boat and in the CI shards. |
 | `scripts/open_track_flags.py` | Compare open-track prediction flags on the published Jev and Claude Haiku drives. |
 | `scripts/parity_js.mjs` | The JavaScript side of the rules that exist in both Python and JavaScript (ROADMAP 3.8): reads tests/fixtures/parity_cases.json and prints what the browser code makes of each case as JSON. tests/test_parity.py runs… |
+| `scripts/people_shots.py` | Photograph people and cyclists at set distances in the real scene, or measure how well they stand out. |
 | `scripts/practice_baselines.mjs` | Look up historical built-in driver references for authored practice drives. |
 | `scripts/practice_catalog.mjs` | Offline companion to the Drive Lab's browser library. |
 | `scripts/practice_goals_browser.py` | Exercise the practice goal editor in the running Drive Lab. |
@@ -156,6 +157,7 @@ fails the Lint job when it is out of date.
 | `scripts/submission_tools.mjs` | Offline helpers around a submission bundle (scripts/driver_submission.mjs): what it will add to the repository, how two bundles differ, a summary to paste into a pull request, a readiness checklist, a scan for things… |
 | `scripts/suite_artifact_matrix.mjs` | Reviews one saved run report or recording against the suite definition it declares, and lists what disagrees. |
 | `scripts/suite_evolution.mjs` | Review numbered suite declarations and saved provenance without rebuilding or driving routes. |
+| `scripts/tmp_smoke.mjs` | No description at the top of the file. |
 | `scripts/triage.mjs` | The weekly triage (ROADMAP "Every week"): turns the Thursday city soak's summary and the Monday benchmark matrix's reports into a list of items to act on. |
 | `scripts/vehicle_shots.py` | Photograph vehicle models from several angles in the real scene, as one contact sheet per light. |
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |

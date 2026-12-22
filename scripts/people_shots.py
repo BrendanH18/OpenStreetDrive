@@ -10,7 +10,7 @@ Each sheet has a row per distance, seen from the driver's eye with a lens that k
 height, so the rows show what is lost with distance. --cast is street, riders, crew, faces or stride.
 --measure stands people at the unlit kerbs the driver is meant to see them at (sim/visibility.js: 45 m ahead
 on dipped beams, less in fog and snow), at the size the game draws them, and prints how far their pixels are
-from the street behind them in CIE lightness (0 to 100). --root photographs another checkout.
+from the street behind them in CIE lightness (0 to 100), then with colour too. --root photographs another checkout.
 """
 
 import argparse
@@ -66,12 +66,8 @@ CASTS = {
         {"right": 2.0, "turn": 2.4, "v": 1.2, "phase": 0.2, "look": 21, "child": True},
         {"right": 2.9, "turn": -2.4, "v": 1.2, "phase": 0.6, "look": 22, "child": True},
     ],
-    "faces": [
-        {"right": 0.62 * (i - 4), "turn": 3.14 + 0.35 * ((i % 3) - 1), "v": 0, "look": 30 + i} for i in range(9)
-    ],
-    "stride": [
-        {"right": 1.02 * (i - 3.5), "turn": -1.57, "v": 1.3, "phase": 0.6 * i / 4, "look": 2} for i in range(8)
-    ],
+    "faces": [{"right": 0.62 * (i - 4), "turn": 3.14 + 0.35 * ((i % 3) - 1), "v": 0, "look": 30 + i} for i in range(9)],
+    "stride": [{"right": 1.02 * (i - 3.5), "turn": -1.57, "v": 1.3, "phase": 0.6 * i / 4, "look": 2} for i in range(8)],
 }
 
 SCENE = """
@@ -223,9 +219,14 @@ MEASURE = (
     return pen.getImageData(0, 0, w, h).data;
   };
   const linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  const light = (d, i) => {
-    const Y = 0.2126 * linear(d[i]) + 0.7152 * linear(d[i + 1]) + 0.0722 * linear(d[i + 2]);
-    return Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y;
+  // (CIE Lab: lightness, then two axes of colour)
+  const root = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+  const lab = (d, i) => {
+    const r = linear(d[i]), g = linear(d[i + 1]), b = linear(d[i + 2]);
+    const x = root((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505);
+    const y = root(0.2126 * r + 0.7152 * g + 0.0722 * b);
+    const z = root((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
   };
   const flat = new THREE.MeshBasicMaterial({ color: 0xff00ff, fog: false, toneMapped: false });
   const out = [], strips = [];
@@ -262,16 +263,18 @@ MEASURE = (
       const mask = read();
       mesh.material = own;
       view.scene.remove(mesh);
-      let n = 0, sum = 0, signed = 0, clearly = 0;
+      let n = 0, sum = 0, signed = 0, clearly = 0, colour = 0;
       for (let i = 0; i < mask.length; i += 4) {
         if (mask[i] - mask[i + 1] < 90 || mask[i + 2] - mask[i + 1] < 90) continue;
-        const delta = light(shown, i) - light(empty, i);
+        const a = lab(shown, i), b = lab(empty, i);
+        const delta = a[0] - b[0];
         n++;
         sum += Math.abs(delta);
         signed += delta;
+        colour += Math.hypot(delta, a[1] - b[1], a[2] - b[2]);
         if (Math.abs(delta) > 6) clearly++;
       }
-      out.push({ place, look, pixels: n, contrast: sum / n, signed: signed / n, clearly });
+      out.push({ place, look, pixels: n, contrast: sum / n, signed: signed / n, clearly, colour: colour / n });
     }
   }
   const sheet = document.createElement('canvas');
@@ -369,7 +372,9 @@ def main():
                         f"{light}, {SIGHT.get(light, 45)} m, {place} (nearest lamp {result['far']} m): lightness"
                         f" difference median {statistics.median(values):.1f}, least {values[0]:.1f};"
                         f" pixels {statistics.median(row['pixels'] for row in rows):.0f},"
-                        f" clearly different {statistics.median(row['clearly'] for row in rows):.0f}",
+                        f" clearly different {statistics.median(row['clearly'] for row in rows):.0f};"
+                        f" lightness and colour together {statistics.median(row['colour'] for row in rows):.1f},"
+                        f" least {min(row['colour'] for row in rows):.1f}",
                         flush=True,
                     )
     finally:

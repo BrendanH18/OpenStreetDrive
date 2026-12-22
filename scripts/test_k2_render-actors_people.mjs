@@ -61,7 +61,10 @@ test("the stride eases out when someone stops and back in when they set off", ()
   const settled = createPersonMesh(looks[1]);
   syncPerson(settled, { ...at, v: 0, phase: 0.4 }, camera, false, 2.45);
   const rest = settled.userData.legs[0].hip.rotation.z;
-  assert.ok(Math.abs(hip.rotation.z - rest) < 0.02 && Math.abs(rest) < 0.16, `then at rest (${hip.rotation.z}, ${rest})`);
+  assert.ok(
+    Math.abs(hip.rotation.z - rest) < 0.02 && Math.abs(rest) < 0.16,
+    `then at rest (${hip.rotation.z}, ${rest})`,
+  );
   // a seek or a first frame snaps
   syncPerson(person, { ...at, v: 1.3, phase: 0.4 }, camera, false, 50);
   assert.ok(Math.abs(hip.rotation.z - walking) < 1e-9);
@@ -404,4 +407,26 @@ test("people look left, then right, as they step out; a child who runs out does 
   // Held up at the kerb, they face the far side.
   syncPerson(person, { ...at, x: 10, psi: 0, waiting: 1.5, path: [{ p: cross.to, cross }] }, camera, "dry", 500);
   assert.ok(Math.abs(person.rotation.y - Math.PI / 2) < 1e-6);
+});
+
+test("the driven car's beams reach a person down the road, more in rain, fog and snow", async () => {
+  const { WeatherView } = await import("../static/js/render/weather.js");
+  const { material } = createPersonMesh(looks[0]);
+  const shader = {
+    uniforms: {},
+    vertexShader: THREE.ShaderLib.standard.vertexShader,
+    fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+  };
+  material.onBeforeCompile(shader, null);
+  assert.equal(shader.fragmentShader.split("personBeam(").length, 3, "defined once and used once");
+  const strength = shader.uniforms.personBeamGain;
+  const weather = new WeatherView({ scene: new THREE.Scene(), camera });
+  const seen = {};
+  for (const name of ["dry", "rain", "fog", "snow"]) {
+    weather.apply(name);
+    seen[name] = strength.value;
+  }
+  // (measured with people_shots.py --measure: weaker beams leave someone at an unlit kerb harder to find)
+  assert.ok(seen.dry >= 1, `in clear air (${seen.dry})`);
+  for (const name of ["rain", "fog", "snow"]) assert.ok(seen[name] >= 2, `in ${name} (${seen[name]})`);
 });

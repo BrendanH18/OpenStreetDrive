@@ -8,6 +8,7 @@ import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitatio
 import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
+import { setPersonBeam } from "./person-material.js";
 
 // Shadows of a broken cloud deck drifting over the ground, with the wind the sky's deck drifts on
 // (scene.js): the sun's light at a point is dimmed where the ray toward the sun crosses a cloud.
@@ -219,6 +220,7 @@ export class WeatherView {
             : 0;
       }
     });
+    setPersonBeam(this.name);
     this.setParticles(P.particles || null);
   }
 
