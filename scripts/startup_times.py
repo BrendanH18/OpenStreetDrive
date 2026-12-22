@@ -9,7 +9,8 @@ A case is CITY:QUALITY:ENTRY:CACHE[:WEATHER]. ENTRY is `menu` (a plain visit, wh
 `drive` (`?drive=manual`, the loading page). CACHE is `cold` (a first visit) or `warm` (a browser started again after
 two earlier visits). Every visit starts a browser, one at a time, and the versions swap order each turn. For each:
 
-  menu, ready    the title screen opens; the loading page goes and the controls work
+  menu, ready    the title screen opens; the street is built and the controls work
+  shown          the loading page goes, or the title's streets in the dark
   linked         every shader made so far has been compiled, just before the first frame is drawn, which it then
                  is not (--until linked): how soon a graphics card would have shown the street
   submitted      the street's first frame has been sent to be drawn, its shaders compiled
@@ -18,6 +19,7 @@ two earlier visits). Every visit starts a browser, one at a time, and the versio
   settled        nothing is being built any more: the back yards and the home lights are in (--settle)
   frozen         the longest the page's thread did not answer, before the first frame was sent and after it
   steps          how long each loading message stayed
+  line off       how far the progress line was from the share of the time that had passed, at worst (0 to 1)
 
 --cpu slows the page's thread, --latency and --mbps the network. --profile adds a CPU profile of one visit per
 version by function and by step, and --trace what the browser itself did (compiling scripts, style, layout, GPU).
@@ -49,7 +51,8 @@ EARLIER = 2
 # Watches the page from its first byte. It reads only what every version has: the menu's dialog, the loading
 # page, window.__jev and the scene's render call.
 WATCH = """(() => {
-  const seen = (window.__startup = { marks: {}, steps: [], long: [], frames: [], shift: 0, paints: {} });
+  const seen = (window.__startup = { marks: {}, steps: [], long: [], frames: [], shift: 0, paints: {},
+    line: [] });
   const mark = (name, at = performance.now()) => { seen.marks[name] ??= at; };
   const observe = (type, use) => {
     try { new PerformanceObserver((list) => list.getEntries().forEach(use)).observe({ type, buffered: true }); } catch {}
@@ -61,13 +64,17 @@ WATCH = """(() => {
   const look = () => {
     const menu = document.querySelector('dialog.lab-dialog');
     if (menu?.open) mark('menu');
-    if (menu?.open && menu.dataset.street === 'ready') mark('revealed');
-    if (document.querySelector('#loading')?.hidden) mark('ready');
+    if (menu?.open && menu.dataset.street === 'ready') mark('shown');
+    if (document.querySelector('#hud')?.hidden === false) mark('ready');
+    const loading = document.querySelector('#loading');
+    if (loading && (loading.hidden || 'leaving' in loading.dataset) && !menu?.open) mark('shown');
+    const done = Number((menu?.open ? menu : loading)?.style.getPropertyValue('--done') || 0);
+    if (done && seen.line.at(-1)?.[1] !== done) seen.line.push([performance.now(), done]);
     const text = document.querySelector('#loading-text')?.textContent.trim();
     if (text && seen.steps.at(-1)?.[1] !== text) seen.steps.push([performance.now(), text]);
   };
   new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ['open', 'hidden', 'data-street'] });
+    attributeFilter: ['open', 'hidden', 'data-street', 'data-leaving', 'style'] });
   let last = 0;
   const tick = (now) => { if (last) seen.frames.push([last, now - last]); last = now; if (!seen.done) requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
@@ -120,7 +127,7 @@ READ = """() => {
   seen.marks.settled = seen.grew;
   return {
     marks: { ...seen.marks, painted: seen.paints['first-contentful-paint'], largest: seen.paints.largest },
-    steps: seen.steps, long: seen.long, frames: seen.frames, shift: seen.shift, programs: seen.programs,
+    steps: seen.steps, line: seen.line, long: seen.long, frames: seen.frames, shift: seen.shift, programs: seen.programs,
     sent: nav.transferSize + performance.getEntriesByType('resource').reduce((sum, r) => sum + r.transferSize, 0),
     requests: 1 + performance.getEntriesByType('resource').length,
     heap: performance.memory?.usedJSHeapSize ?? null,
@@ -190,6 +197,8 @@ def visit(playwright, url, case, options, profile_dir=None, profile=False, trace
                 browser.start_tracing(page=page, categories=TRACED)
             page.goto(address, wait_until="commit", timeout=TIMEOUT_MS)
             page.wait_for_function(f"window.__startup?.marks.{options.until}", polling=50, timeout=TIMEOUT_MS)
+            if options.until != "ready":
+                page.wait_for_function("window.__startup.marks.shown", polling=20, timeout=TIMEOUT_MS)
             result = None
             if profile:
                 result = cdp.send("Profiler.stop")["profile"]
@@ -224,7 +233,7 @@ def numbers(record):
     marks = record["marks"]
     out = {
         name: marks[name]
-        for name in ("painted", "menu", "ready", "linked", "submitted", "picture", "settled")
+        for name in ("painted", "menu", "ready", "linked", "submitted", "picture", "shown", "settled")
         if marks.get(name)
     }
     sent = marks.get("linked") or marks.get("submitted") or marks["ready"]
@@ -241,6 +250,8 @@ def numbers(record):
     for (at, text), end in zip(record["steps"], ends, strict=True):
         name = " ".join(text.split()[:2]).rstrip("…")
         out[f"step: {name if name != 'Building the' else 'Building scenery'}"] = end - at
+    if record["line"] and marks.get("shown"):
+        out["line off"] = max(abs(done - min(1, at / marks["shown"])) for at, done in record["line"])
     out["megabytes"] = record["sent"] / 1e6
     out["requests"] = record["requests"]
     if record["heap"]:
@@ -326,7 +337,7 @@ def browser_work(trace):
 
 
 def median(values):
-    return round(statistics.median(values), 1)
+    return round(statistics.median(values), 1 if max(map(abs, values)) >= 10 else 2)
 
 
 def table(case, results, versions):
@@ -409,6 +420,7 @@ def main():
                             f"  {label} {turn + 1}: {seen['marks'][options.until]:.0f} ms", file=sys.stderr, flush=True
                         )
                 entry = record["cases"][case[0]] = {"runs": dict(results)}
+                entry["line"] = {label: seen[-1]["line"] for label, seen in raw.items() if seen}
                 if options.runs:
                     print(table(case[0], results, labels), flush=True)
                 for kind in ("profile", "trace"):

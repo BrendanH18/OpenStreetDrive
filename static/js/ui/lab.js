@@ -578,13 +578,13 @@ export class DriveLab {
     const status = this.dialog.querySelector(".lab-waiting");
     if (status) status.textContent = choice ? "Starts when the street is ready" : "";
   }
-  streetReady() {
+  // The street can be used. `picture` resolves once its first picture is on screen (a page that is not drawing gets
+  // there all the same): the streets in the dark go then.
+  streetReady(picture = shown(600)) {
     if (this.ready) return;
     this.ready = true;
-    this.setProgress(1);
-    this.progressLine?.remove();
-    // (once its first picture is on screen; a page that is not drawing gets there all the same)
-    shown(600).then(() => {
+    picture.then(() => {
+      this.progressLine?.remove();
       this.dialog.dataset.street = "ready";
       setTimeout(() => this.backdrop.replaceChildren(), 400);
     });

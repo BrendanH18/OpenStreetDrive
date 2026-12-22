@@ -1323,7 +1323,8 @@ export class SceneView {
   // latest (whatever is still compiling then finishes on use): true once everything has compiled (or,
   // without the extension, has been issued), false when compiling failed or ran out of time.
   // What is hidden now and what may come later (`later`) follow with compileMore, or at once with `all`.
-  precompile(timeoutMs = 4000, { all = false } = {}) {
+  // `linked` is told the share of the programs that are ready, while it waits.
+  precompile(timeoutMs = 4000, { all = false, linked = null } = {}) {
     const renderer = this.renderer;
     if (!renderer.compile) return Promise.resolve(false);
     let pending;
@@ -1340,7 +1341,8 @@ export class SceneView {
     }
     if (!renderer.extensions?.has?.("KHR_parallel_shader_compile")) return Promise.resolve(true);
     return new Promise((resolve) => {
-      const started = performance.now();
+      const started = performance.now(),
+        total = pending.length;
       const check = () => {
         try {
           // (a program released meanwhile, its material disposed, is no longer waited for)
@@ -1350,11 +1352,31 @@ export class SceneView {
           resolve(false);
           return;
         }
+        linked?.(1 - pending.length / Math.max(1, total));
         if (!pending.length) resolve(true);
         else if (performance.now() - started >= timeoutMs) resolve(false);
         else setTimeout(check, 10);
       };
       check();
+    });
+  }
+
+  // Once the graphics card has finished the last frame drawn, or `limitMs` later: until then the page still shows what
+  // was there before it.
+  drawn(limitMs = 10_000) {
+    const gl = this.renderer.getContext();
+    const fence = gl.fenceSync?.(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!fence) return Promise.resolve();
+    gl.flush();
+    const until = performance.now() + limitMs;
+    return new Promise((resolve) => {
+      const look = () => {
+        if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() < until)
+          return setTimeout(look, 8);
+        gl.deleteSync(fence);
+        resolve();
+      };
+      look();
     });
   }
 
