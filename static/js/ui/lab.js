@@ -1063,7 +1063,10 @@ export class DriveLab {
     const inside = this.controls.contains(document.activeElement);
     this.onLive();
     this.endReview();
-    if (inside) this.rewind.focus({ preventScroll: true });
+    if (!inside) return;
+    this.rewind.focus({ preventScroll: true });
+    // (on a small screen Rewind is in the closed menu)
+    if (document.activeElement !== this.rewind) document.querySelector("#compact-menu")?.focus({ preventScroll: true });
   }
   endReview() {
     this.modelPlayer = null;
