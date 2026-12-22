@@ -6,6 +6,7 @@
 // and, for parts, what they are made of (`FINISH`) or, on a rear lamp, whether only the brakes light it.
 
 import * as THREE from "three";
+import { lighting } from "./atmosphere.js";
 import { snowable } from "./weather.js";
 import { shareActorResources } from "./actor-resources.js";
 
@@ -78,7 +79,7 @@ function patch(material, key, uniforms, edits) {
 const PAINT_EDITS = [
   ["vertexShader", "common", `@\n${CAR_VERTEX.pars}`],
   ["vertexShader", "begin_vertex", `@\n${CAR_VERTEX.main}`],
-  ["fragmentShader", "common", `@\n${CAR_VERTEX.pars}\nuniform vec3 uCarFilm;\n${HASH}`],
+  ["fragmentShader", "common", `@\n${CAR_VERTEX.pars}\nuniform vec3 uCarFilm;\nuniform float uCarNight;\n${HASH}`],
   ["fragmentShader", "color_fragment", ""],
   [
     "fragmentShader",
@@ -100,7 +101,14 @@ const PAINT_EDITS = [
   ["fragmentShader", "metalnessmap_fragment", "@\nmetalnessFactor *= 1.0 - carDirt;"],
   ["fragmentShader", "lights_physical_fragment", "@\nmaterial.clearcoat *= 1.0 - 0.92 * carDirt;"],
   ["fragmentShader", "lights_fragment_maps", STREET],
-  ["fragmentShader", "aomap_fragment", SHADE],
+  // From the driver's own seat the hood is a metre off, and a street lamp's broad sheen on its base coat
+  // slid across it as a pale patch. Up close after dark the lacquer's sharp glint stands for the lamp.
+  [
+    "fragmentShader",
+    "aomap_fragment",
+    `${SHADE}
+    reflectedLight.directSpecular *= 1.0 - 0.96 * uCarNight * ( 1.0 - smoothstep( 1.8, 4.0, carFar ) );`,
+  ],
 ];
 
 export function carPaint(hex) {
@@ -114,7 +122,7 @@ export function carPaint(hex) {
       envMapIntensity: 1.15,
     }),
     "car-paint",
-    { uCarFilm: film },
+    { uCarFilm: film, uCarNight: lighting.night },
     PAINT_EDITS,
   );
   return snowable(material, "car");

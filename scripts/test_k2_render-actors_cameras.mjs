@@ -17,12 +17,12 @@ const settle = (rig, ego, frames = 240, ...rest) => {
 };
 const behind = (pose, ego) => Math.hypot(pose.position[0] - ego.x, pose.position[1] - ego.y);
 
-test("chase: braking carries the camera a little toward the car; accelerating, it lags back", () => {
+test("chase: the camera eases back under braking and is left behind a little pulling away", () => {
   const cruise = behind(settle(new ChaseCamera(), car), car);
   const braking = behind(settle(new ChaseCamera(), { ...car, ax: -7 }), car);
   const pulling = behind(settle(new ChaseCamera(), { ...car, ax: 3 }), car);
-  assert.ok(cruise - braking > 0.4 && cruise - braking <= CHASE.maxSurge + 1e-9);
-  assert.ok(pulling > cruise + 0.15);
+  assert.ok(braking - cruise > 0.4 && braking - cruise <= CHASE.maxSurge + 1e-9);
+  assert.ok(pulling > cruise + 0.15 && pulling < braking);
   // with camera motion reduced, none of it
   const rig = new ChaseCamera();
   for (let i = 0; i < 60; i++) rig.pose({ ...car, ax: -7 }, 1 / 60, 1.45, false);
@@ -43,7 +43,7 @@ test("chase: a taller vehicle's camera aims higher", () => {
   const car145 = new ChaseCamera().pose(car, 0, 1.45);
   const van = new ChaseCamera().pose(car, 0, 2.6);
   assert.ok(van.look[2] > car145.look[2] + 0.5);
-  assert.equal(car145.look[2], 1.1);
+  assert.equal(car145.look[2], CHASE.aim);
 });
 
 test("orbit: a flung drag coasts on and slows; a held one stops; reduced motion never coasts", () => {

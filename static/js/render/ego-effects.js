@@ -391,7 +391,7 @@ export function syncEgoEffects(mesh, vehicle, dt, weather = null, lightsOn = 0) 
   if (fx.instruments) {
     const glow = Math.max(0, Math.min(1, Number(lightsOn) || 0));
     fx.instruments.material.opacity = 0.85 * glow;
-    fx.instruments.visible = glow > 0.05;
+    fx.instruments.visible = glow > 0.05 && !u.seated; // (the driver's own view has real ones: driver-seat.js)
   }
   const step = animationTime(dt),
     snow = weather === "snow";

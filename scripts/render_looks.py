@@ -29,7 +29,7 @@ import json
 import pathlib
 import sys
 
-CAMERAS = ("chase", "hood", "top", "far", "orbit", "cinematic", "rear", "wheel")
+CAMERAS = ("chase", "hood", "top", "far", "orbit", "cinematic", "rear", "wheel", "driver")
 ORBIT_VIEWS = ("rear", "front", "left", "right", "front-quarter", "rear-quarter", "above")
 
 

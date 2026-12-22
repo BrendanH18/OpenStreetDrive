@@ -4,6 +4,9 @@
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
 const ZOOM_RATE = 12; // 1/s
+const WALL_M = 0.5, // the camera stops this far short of a wall,
+  NEAREST_M = 3.2, // but no nearer to the middle of the car than this,
+  OUT_RATE = 3; // and goes back out at this rate, 1/s
 // Let go mid-drag and the view keeps turning, slowing over about a third of a second.
 export const COAST_S = 0.35;
 // Left alone this long beside a car standing still, the view slowly turns round it, a turntable.
@@ -44,6 +47,7 @@ export class OrbitCamera {
     this.elevation = 0.34;
     this.distance = 10;
     this.shown = null;
+    this.room = 1; // the share of its distance that walls leave it
     this.spin = 0; // rad/s the view turns with the drag, and keeps turning once flung
     this.turned = 0; // how far input turned it since the last frame
     this.flung = false;
@@ -130,6 +134,19 @@ export class OrbitCamera {
     const length = Number.isFinite(spec?.length) && spec.length > 0 ? spec.length : 4.5;
     const min = Math.max(4.2, length * 0.9);
     this.distance = clamp(distance, min, Math.max(35, min));
+  }
+
+  // `open`: how much of the way out from the car is clear of walls (sight-line.js openShare). The camera
+  // comes in ahead of a wall at once, no nearer than NEAREST_M, and eases out past it.
+  // Returns the share of its distance to stand at.
+  keepOut(open, dt = 0, motion = true) {
+    const out = Math.max(1, this.shown || this.distance);
+    const share = open < 1 ? clamp(open - WALL_M / out, Math.min(1, NEAREST_M / out), 1) : 1;
+    const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (!motion || !step || share <= this.room) this.room = share;
+    else this.room += (share - this.room) * (1 - Math.exp(-OUT_RATE * step));
+    if (this.room > 0.9995) this.room = 1;
+    return this.room;
   }
 
   // `motion` false (reduced motion): no coasting after a drag and no turntable. `fov`: the photo lens,

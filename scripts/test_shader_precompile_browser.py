@@ -239,13 +239,14 @@ def select(name, value):
 
 
 def camera(mode):
-    return f"() => {{ window.__jev.view.setCamera({json.dumps(mode)}); }}"
+    return f"() => {{ const {{ view }} = window.__jev; view.setCamera({json.dumps(mode)}); view.snapCamera = true; }}"
 
 
 def change_steps(quality, weather):
     other_weather = "dry" if weather != "dry" else "rain"
     other_quality = {"low": "high", "high": "ultra", "ultra": "low"}[quality]
     return [
+        ("camera driver", camera("driver")),
         ("camera hood", camera("hood")),
         ("camera chase", camera("chase")),
         (f"weather {other_weather}", select("weather", other_weather)),
