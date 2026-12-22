@@ -839,14 +839,17 @@ function contactShape(spec, margin) {
 }
 
 // The red of a stop and tail lamp, for syncBrakeMaterial (actor-motion.js): each vehicle has its own.
-export const brakeLamp = () =>
-  new THREE.MeshStandardMaterial({
+export function brakeLamp() {
+  const lamp = new THREE.MeshStandardMaterial({
     color: 0x6a0808,
-    emissive: 0x800000, // (deep enough to stay red when the brakes drive it hard)
+    emissive: 0x800000,
     emissiveIntensity: 0.3,
     roughness: 0.14,
     metalness: 0.1,
   });
+  lamp.userData.deep = lamp.emissive.toArray();
+  return lamp;
+}
 
 const TIRE = 0x1a1b1d,
   WALL = 0x232427,
