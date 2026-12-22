@@ -24,6 +24,7 @@ import {
   FACADE_TILE,
   casingWidth,
   facadeLayout,
+  isMasonry,
   facadeRepeat,
   facadeTextures,
   headBoard,
@@ -33,11 +34,15 @@ import {
   facadeReliefMaterial,
   shingleSurface,
   shingleTexture,
+  seamedMetal,
   hedgeTexture,
   solarTexture,
 } from "./textures.js";
-import { masonryWindows, pairedEntrance } from "./frontage.js";
-import { dressShop, drawMarket, shopSign, shopTexture } from "./storefronts.js";
+import { masonryWindows, pairedEntrance, streetDoor } from "./frontage.js";
+import { chimney, dormers, frameOn, frontColors, oriel, plexOverDoors, porch } from "./house-fronts.js";
+import { chance, lookOf, pick } from "./house-looks.js";
+import { NearTrim } from "./near-trim.js";
+import { dressShop, drawMarket, lobbyFront, shopFront, shopSign, shopTexture } from "./storefronts.js";
 import { buildingShapes, minRect } from "../map/building-scenery.js";
 import { outskirtsOf } from "./surroundings.js";
 import {
@@ -45,6 +50,7 @@ import {
   clearShop,
   commercialFronts,
   gardenWalk,
+  offStreet,
   walkToSidewalk,
   buildingSites,
   reservedSites,
@@ -55,6 +61,7 @@ import { groundLayer, LAYER } from "./scene.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, facadeLit, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
 
+const PLAIN_LOOK = Object.freeze(lookOf()); // a house in no city (house-looks.js)
 const CHUNK = 180;
 const DIRECTIONAL_INFO = "getDirectionalLightInfo( directionalLight, directLight );";
 const SHINGLE_TILE = 4;
@@ -70,7 +77,8 @@ const HOUSE_COLORS = [
 const BLOCK_COLORS = [0xdad2c4, 0xc9b9a0, 0xaba59c, 0x9d6c56, 0xe4dfd5, 0x8f9296, 0xb98b6b, 0xcfc8bb];
 // stained cedar, weathered grey shakes, and the clay-to-chocolate range of brick
 const CEDAR_COLORS = [0x9a6b47, 0x7d5a40, 0xa98a6c, 0x8c8a84, 0x6f6a62, 0xb08b62];
-const BRICK_COLORS = [0xa4553f, 0x8e4a3a, 0xb26a4e, 0x7a4636, 0x9c6a52, 0xb98a6a];
+const BRICK_COLORS = [0x94594a, 0x834f43, 0xa36e59, 0x70483d, 0x93705f, 0xad8b72];
+const STONE_COLORS = [0xa39c8e, 0x928d84, 0xb3a994, 0x85837f];
 const CURTAIN_COLORS = [0x5d7480, 0x4f6670, 0x6e8792, 0x55636c, 0x708a8a];
 const ROOF_COLORS = [0x6d7075, 0x585b60, 0x80695a, 0x777b80, 0x5d6e67, 0x8c7765, 0x4c4e53, 0x9a6452];
 const FLAT_COLORS = [0x9c9c98, 0x8b8d8f, 0xa9a59c, 0x7a7d80];
@@ -83,11 +91,11 @@ const color = (list, key, salt, jitter = 0.08) => {
   return c.multiplyScalar(1 - jitter + 2 * jitter * hash01(key, salt + 1));
 };
 
-// Which facade style a building wears: mostly the plain one of its kind, with taller blocks more
-// often glazed and low ones more often brick.
-export function facadeStyle(kind, key, height = 0) {
+// Which facade style a building wears: a house one of its city's (`look`, house-looks.js), a block mostly the
+// plain one, with taller blocks more often glazed and low ones more often brick.
+export function facadeStyle(kind, key, height = 0, look = PLAIN_LOOK) {
+  if (kind === "house") return pick(look.styles, key, 13);
   const r = hash01(key, 13);
-  if (kind === "house") return r < 0.55 ? "siding" : r < 0.8 ? "shakes" : "stucco";
   const glass = height > 18 ? 0.45 : 0.12;
   return r < glass ? "curtain" : r < glass + (height > 18 ? 0.2 : 0.4) ? "brick" : "render";
 }
@@ -115,6 +123,7 @@ export const WINDOW_RELIEF = Object.freeze({
   siding: Object.freeze({ recess: 0.11, sill: 0.05, head: 0.035, boards: 0.13 }),
   shakes: Object.freeze({ recess: 0.11, sill: 0.05, head: 0.035, boards: 0.12 }),
   stucco: Object.freeze({ recess: 0.16, sill: 0.04, head: 0, boards: 0 }),
+  stone: Object.freeze({ recess: 0.2, sill: 0.06, head: 0.03, boards: 0 }),
   render: Object.freeze({ recess: 0.18, sill: 0, head: 0, boards: 0 }),
   brick: Object.freeze({ recess: 0.2, sill: 0.06, head: 0.025, boards: 0 }),
   curtain: Object.freeze({ recess: 0, sill: 0, head: 0, boards: 0 }),
@@ -141,6 +150,10 @@ export const CORNER_EDGE = 2;
 export const STRAIGHT_TURN = (3 * Math.PI) / 180;
 // Where the shader stops tracing: metres of wall height per pixel.
 export const RELIEF_PX = [0.035, 0.075];
+// aFinish of a wall in its own style's finish, as far under an eave as makes no difference (metres).
+export const OWN_FINISH = -1;
+export const NO_SHOPS = -2; // and with no shop behind a block's ground floor glass: an entrance hall or an office
+export const NO_EAVE = 90;
 export const FOUNDATION = { house: [0.3, 0.62], block: [0.22, 0.22] }; // its height at the foot of the wall
 // The house trim colours: one of TRIMS a house (its key's hash) for its casings, sills, boards and eaves.
 export const TRIMS = 4;
@@ -325,10 +338,11 @@ export function facadeTables(kind) {
   // reach past the glass on each side, and their foot and top (above the glass's top, below its foot)
   const heads = styles.map((s) => {
     const c = casingWidth(s);
-    return s === "brick" ? [2 * c, c, 3 * c, 0] : headBoard(s) ? [c + 0.03, c, c + headBoard(s), 0] : [0, 0, 0, 0];
+    return isMasonry(s) ? [2 * c, c, 3 * c, 0] : headBoard(s) ? [c + 0.03, c, c + headBoard(s), 0] : [0, 0, 0, 0];
   });
   const sills = styles.map((s) => [1.6 * casingWidth(s), 2.4 * casingWidth(s), casingWidth(s), 0]);
-  const courses = styles.map((s) => [...(COURSES[s] ?? [0, 0]), 0, 0]);
+  // (and whether a house paints this style's window frames in its trim)
+  const courses = styles.map((s) => [...(COURSES[s] ?? [0, 0]), kind === "house" && s !== "stucco" ? 1 : 0, 0]);
   return [
     vec4s("FACADE_WINDOWS", windows),
     vec4s("FACADE_RELIEF", relief),
@@ -407,7 +421,8 @@ export const FACADE_ROOMS = `
           float bedtime = fract( roomSeed * 31.7 ) * 0.8;
           inUse *= 1.0 - smoothstep( bedtime, bedtime + 0.05, late );
           // shop windows dim to a night light once the shop has closed
-          float shopLit = shop * step( 0.12, night ) * ( 1.0 - 0.75 * closed );
+          // (each window as bright as its shop keeps it, and one in nine already shut for the day)
+          float shopLit = shop * step( 0.12, night ) * mix( 0.6 + 0.5 * fract( roomSeed * 53.9 ), 0.22, max( closed, step( fract( roomSeed * 37.3 ), 0.11 ) ) );
           float lit = max( inUse * smoothstep( onAt, onAt + 0.08, night ), shopLit );
           float screen = step( 0.94, fract( roomSeed * 23.1 ) ) * ( 1.0 - shop );
           // warm incandescent and halogen in most rooms, a few cool LED ceilings
@@ -416,6 +431,105 @@ export const FACADE_ROOMS = `
           vec3 tone = mix( lamp, vec3( 0.62, 0.74, 1.0 ), screen );
           tone *= 1.0 - screen * 0.35 * ( 0.5 + 0.5 * sin( time * ( 7.0 + 9.0 * roomSeed ) ) * sin( time * 3.1 + roomSeed * 40.0 ) );
           return vec4( tone, lit );
+        }`;
+// How a wall has weathered, as a factor on its colour, at u along it and z up it, `below` metres under its top
+// (aFinish): a tone that wanders over the wall, streaks where rain runs off the eaves, and the shade under
+// them. Low takes the shade alone.
+const FACADE_WALLS = `
+        float wallNoise( vec2 p ) {
+          vec2 i = floor( p ), f = fract( p );
+          f = f * f * ( 3.0 - 2.0 * f );
+          return mix( mix( facadeHash( vec3( i, 7.0 ) ), facadeHash( vec3( i + vec2( 1.0, 0.0 ), 7.0 ) ), f.x ), mix( facadeHash( vec3( i + vec2( 0.0, 1.0 ), 7.0 ) ), facadeHash( vec3( i + 1.0, 7.0 ) ), f.x ), f.y );
+        }
+        vec3 facadeWeather( float u, float z, float below, float wear, float seed ) {
+          vec3 tone = mix( vec3( 0.64, 0.68, 0.76 ), vec3( 1.0 ), smoothstep( 0.0, 1.15, below ) );
+          #ifdef FACADE_TRACE
+            vec2 at = vec2( u + floor( seed * 97.0 ) * 5.0, z );
+            float broad = wallNoise( at * vec2( 0.31, 0.43 ) ) - 0.5, blot = wallNoise( at * vec2( 1.2, 1.6 ) + 9.0 ) - 0.5;
+            tone *= 1.0 + ( 0.17 + 0.12 * wear ) * broad + 0.1 * blot;
+            tone = mix( tone, tone * vec3( 1.05, 1.0, 0.92 ), clamp( 0.5 + 1.5 * broad, 0.0, 1.0 ) * wear );
+            float run = wallNoise( vec2( at.x * 3.3, z * 0.21 ) );
+            tone *= 1.0 - ( 0.08 + 0.17 * wear ) * smoothstep( 0.5, 0.85, run ) * smoothstep( 3.2, 0.3, below );
+          #endif
+          return tone;
+        }`;
+// What a block's upper walls are clad in, so two of a style do not match: darker panels between the windows of
+// a stack, darker piers between the stacks, or pairs of bays in two tones; on a curtain wall, panes and spandrels
+// of slightly different glass. Taller ones stand on a darker ground storey, and some end in a darker top one.
+const BLOCK_CLADDING = `{
+          float tall = wallZ + vFinish.y, scheme = fract( facadeSeed * 57.3 ), upper = step( 3.0, wallZ );
+          float bayN = floor( wallUv.x * 4.0 ), storeyN = floor( wallZ / 3.0 );
+          float inBay = win.z > win.x ? step( win.x - 0.16, tileM.x ) * step( tileM.x, win.z + 0.16 ) : 0.0;
+          vec3 clad = vec3( 1.0 );
+          if ( facadeStyle == ${FACADE_STYLES.block.indexOf("curtain")} ) {
+            float pane = facadeHash( vec3( bayN, storeyN, floor( facadeSeed * 64.0 ) ) );
+            clad = mix( vec3( 0.72, 0.78, 0.86 ), vec3( 1.18, 1.14, 1.08 ), scheme < 0.5 ? pane : step( 0.5, fract( bayN * 0.25 + 0.1 ) ) );
+          } else if ( upper > 0.5 ) {
+            if ( scheme < 0.3 ) clad = mix( vec3( 1.0 ), vec3( 0.52, 0.55, 0.6 ), inBay );
+            else if ( scheme < 0.52 ) clad = mix( vec3( 0.66, 0.64, 0.62 ), vec3( 1.0 ), inBay );
+            else if ( scheme < 0.72 ) clad = mix( vec3( 1.0 ), vec3( 0.7, 0.66, 0.62 ), step( 0.5, fract( bayN * 0.25 + 0.1 ) ) );
+          }
+          if ( tall > 14.0 ) {
+            if ( fract( facadeSeed * 23.7 ) < 0.5 ) clad *= mix( vec3( 0.6, 0.62, 0.66 ), vec3( 1.0 ), step( 3.1, vFinish.y ) );
+            clad = mix( mix( vec3( 0.5 ), vec3( 0.62, 0.56, 0.5 ), fract( facadeSeed * 71.9 ) ), clad, upper );
+          }
+          diffuseColor.rgb *= mix( vec3( 1.0 ), clad, facadeMask.r );
+        }`;
+// The inside of a shop as the eye's ray d meets it from `at` on the glass (metres along the wall and up from the
+// ground): shelves of goods along the back, rows of lamps in the ceiling, a floor, and on a low stand behind the
+// glass what the window shows. With no shop there (`hall`: NO_SHOPS), a panelled hall with pictures, and a plant or
+// a seat by the glass. `px`: the wall a pixel covers, past which each part goes to its average. Returns its colour,
+// and how much of it is a lamp (a); `goods`, how much of the window's own display stands there.
+const SHOP_ROOM = `
+        // (goods in earth, cream and muted colours, a bright one here and there)
+        vec3 shopTone( float h ) {
+          float k = fract( h * 7.7 );
+          vec3 hue = 0.5 + 0.5 * cos( 6.2832 * ( h * 1.7 + vec3( 0.0, 0.14, 0.3 ) ) );
+          return mix( vec3( 0.2, 0.15, 0.11 ), vec3( 0.95, 0.88, 0.74 ), k ) * mix( vec3( 1.0 ), 0.55 + 0.75 * hue, 0.5 + 0.35 * step( 0.8, fract( h * 13.3 ) ) );
+        }
+        vec4 shopRoom( vec2 at, vec3 d, float shop, float hall, float px, out float goods ) {
+          goods = 0.0;
+          vec3 paint = mix( vec3( 0.86, 0.79, 0.68 ), shopTone( shop * 3.1 ), 0.3 );
+          if ( d.z > -0.02 ) return vec4( paint * 0.6, 0.0 );
+          const float deep = 4.4, high = 2.72;
+          float crisp = 1.0 - smoothstep( 0.03, 0.12, px );
+          float tz = - deep / d.z;
+          float ty = d.y > 1e-4 ? ( high - at.y ) / d.y : d.y < -1e-4 ? ( 0.05 - at.y ) / d.y : 1e5;
+          vec3 q = vec3( at + d.xy * min( tz, ty ), d.z * min( tz, ty ) );
+          vec4 seen;
+          if ( tz <= ty ) {
+            float row = floor( q.y / 0.45 ), up = fract( q.y / 0.45 );
+            float ware = facadeHash( vec3( floor( q.x / 0.24 ), row, shop * 97.0 ) );
+            float stands = step( 0.1, up ) * step( up, 0.4 + 0.5 * fract( ware * 7.3 ) ) * step( 0.09, fract( q.x / 0.24 ) ) * step( 0.18, ware );
+            // (a gap for the counter or a doorway now and then)
+            float rack = ( 1.0 - hall ) * step( q.y, 2.05 ) * step( 0.24, facadeHash( vec3( floor( q.x / 1.9 ), shop * 31.0, 2.0 ) ) );
+            float art = abs( fract( q.x / 2.3 ) - 0.5 );
+            vec3 hung = mix( mix( paint, paint * 0.58, step( q.y, 0.95 ) ), shopTone( floor( q.x / 2.3 ) * 0.37 + shop ), step( art, 0.17 ) * step( abs( q.y - 1.62 ), 0.3 ) * crisp );
+            paint = mix( paint, hung, hall );
+            vec3 shelf = mix( vec3( 0.3, 0.22, 0.16 ), shopTone( ware ), stands );
+            seen = vec4( mix( paint, mix( mix( vec3( 0.42, 0.34, 0.27 ), paint, 0.3 ), shelf, crisp ), rack ), 0.0 );
+          } else if ( d.y > 0.0 ) {
+            float lamp = smoothstep( 0.3, 0.34, abs( fract( q.x / 1.5 + shop ) - 0.5 ) ) * step( 0.45, fract( q.z / 1.4 ) );
+            seen = vec4( vec3( 0.78, 0.76, 0.72 ), mix( 0.12, lamp, crisp ) );
+          } else seen = vec4( mix( vec3( 0.46, 0.37, 0.28 ), vec3( 0.5, 0.49, 0.47 ), step( 0.5, fract( shop * 13.7 ) ) ) * ( 0.92 + 0.16 * step( 0.5, fract( q.x / 1.2 ) ) * crisp ), 0.0 );
+          seen.rgb *= 1.0 - 0.45 * clamp( - q.z / deep, 0.0, 1.0 );
+          // the stand and what is on it, 35 cm behind the glass
+          vec2 show = at + d.xy * ( - 0.35 / d.z );
+          float place = floor( show.x / 0.46 ), item = facadeHash( vec3( place, shop * 53.0, 5.0 ) );
+          float off = abs( fract( show.x / 0.46 ) - 0.5 ) * 2.0;
+          float topAt = 0.52 + step( 0.3, item ) * ( 0.14 + 0.62 * fract( item * 9.7 ) ) * ( fract( item * 3.3 ) < 0.5 ? 1.0 : sqrt( max( 0.0, 1.0 - off * off ) ) ) * step( off, 0.35 + 0.5 * fract( item * 5.1 ) );
+          vec3 shown = show.y < 0.52 ? paint * 0.5 : shopTone( item * 2.3 + shop );
+          if ( hall > 0.5 ) {
+            place = floor( show.x / 0.92 );
+            item = facadeHash( vec3( place, shop * 53.0, 6.0 ) );
+            off = abs( fract( show.x / 0.92 ) - 0.5 ) * 2.0;
+            // (a plant in its pot, a low seat, or nothing)
+            float leaf = 0.34 * ( 0.75 + 0.25 * sin( show.y * 31.0 + item * 9.0 ) );
+            topAt = item < 0.3 ? ( show.y > 0.38 ? step( off, leaf * 1.6 ) * ( 0.85 + 0.5 * item ) : step( off, 0.3 ) * 0.4 ) : item < 0.52 ? 0.42 * step( off, 0.9 ) : 0.0;
+            shown = item < 0.3 ? ( show.y > 0.38 ? vec3( 0.13, 0.24, 0.1 ) * ( 0.7 + 0.5 * fract( show.y * 9.0 ) ) : vec3( 0.42, 0.36, 0.31 ) ) : shopTone( item * 5.0 ) * 0.7;
+          }
+          goods = ( 1.0 - smoothstep( topAt - 0.01, topAt + 0.02, show.y ) ) * mix( 0.35 * step( show.y, 0.9 ) * ( 1.0 - hall ), 1.0, crisp );
+          return vec4( mix( seen.rgb, shown, goods ), seen.a * ( 1.0 - goods ) );
         }`;
 // The facade shader's house door (aDoor, houseDoors). DOOR_PARS: its uniforms and the raised panel of a
 // leaf. DOOR_CUT: the wall's door, whose windows facadeCut keeps clear. DOOR_DRAW: a door on the wall,
@@ -556,8 +670,9 @@ const DOOR_DRAW = `
             if ( doorSolid > 0.5 ) onFoot = 0.0;
           }
         }`;
-function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
-  const { map, mask, normalMap, detailMap, columns } = facadeTextures(kind);
+function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS, used = null) {
+  const { map, mask, normalMap, detailMap, columns, columnOf } = facadeTextures(kind, used);
+  const finishes = FACADE_STYLES[kind].length;
   // the tile's height (in tiles) for a height z up the wall
   const { from, span } = facadeRepeat(kind),
     f = from.toFixed(1),
@@ -605,11 +720,11 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        `#include <common>\nattribute float aFacade;\nattribute ${wallVec} aWall;\nvarying float vFacade;\nvarying ${wallVec} vWall;${doorAttr}`,
+        `#include <common>\nattribute float aFacade;\nattribute ${wallVec} aWall;\nattribute vec2 aFinish;\nvarying float vFacade;\nvarying ${wallVec} vWall;\nvarying vec2 vFinish;${doorAttr}`,
       )
       .replace(
         "#include <uv_vertex>",
-        `#include <uv_vertex>\nvFacade = aFacade;\nvWall = aWall;${block ? "" : "\nvDoor = aDoor;"}`,
+        `#include <uv_vertex>\nvFacade = aFacade;\nvWall = aWall;\nvFinish = aFinish;${block ? "" : "\nvDoor = aDoor;"}`,
       );
     // The driven car's real spots cast shadows on walls. Only traffic needs analytic beams here
     // (EGO_SPOTLIGHTS: facadeLit defines it).
@@ -636,7 +751,10 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         uniform vec3 uTrim[ ${TRIMS} ];
         varying float vFacade;
         varying ${wallVec} vWall;
+        varying vec2 vFinish; // a finish other than the style's own (or OWN_FINISH), and the metres to the wall's top
         ${facadeTables(kind)}
+        // (the colour atlas holds the city's styles, the fine one every style of the kind)
+        const float FACADE_COLUMN[ ${finishes} ] = float[ ${finishes} ]( ${columnOf.map((c) => c.toFixed(1)).join(", ")} );
         // (set in main: 1 on a gable's plain piece and in a bay whose window a corner would cut, where
         // the window texture comes from the pier; and the facade coordinates' screen derivatives, taken
         // where every pixel of a quad runs the same code)
@@ -644,13 +762,13 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         vec2 facadeDx, facadeDy;
         // One style's column of the atlas at tile height v, repeating, with the derivatives of the
         // unwrapped coordinates so the mip level does not jump at the tile seams.
-        vec4 facadeAt( sampler2D t, vec2 uv, float v, vec2 gx, vec2 gy, float column ) {
-          vec2 k = vec2( ${(1 / columns).toFixed(6)}, 1.0 );
+        vec4 facadeAt( sampler2D t, vec2 uv, float v, vec2 gx, vec2 gy, float column, float share ) {
+          vec2 k = vec2( share, 1.0 );
           return textureGrad( t, vec2( ( fract( uv.x ) + column ) * k.x, v ), gx * k, gy * k );
         }
         // The fine finish (detailMap) of a column at a point of the wall.
         vec4 facadeFineAt( vec2 uv, float column ) {
-          return facadeAt( detailMap, uv * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, uv.y * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, facadeDx * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, facadeDy * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, column );
+          return facadeAt( detailMap, uv * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, uv.y * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, facadeDx * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, facadeDy * ${(FACADE_TILE / DETAIL_TILE).toFixed(3)}, column, ${(1 / finishes).toFixed(6)} );
         }
         float facadeTileV( vec2 uv ) {
           float z = uv.y * ${FACADE_TILE.toFixed(1)};
@@ -663,7 +781,7 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         // own coordinates.
         vec4 facadeWall( sampler2D t, vec2 uv ) {
           vec2 keep = vec2( 1.0 - facadePlain, 1.0 );
-          return facadeAt( t, vec2( mix( uv.x, ${(GABLE_PIER / FACADE_TILE).toFixed(4)}, facadePlain ), uv.y ), facadeTileV( uv ), facadeDx * keep, facadeDy * keep, floor( vFacade ) );
+          return facadeAt( t, vec2( mix( uv.x, ${(GABLE_PIER / FACADE_TILE).toFixed(4)}, facadePlain ), uv.y ), facadeTileV( uv ), facadeDx * keep, facadeDy * keep, FACADE_COLUMN[ int( vFacade ) ], ${(1 / columns).toFixed(6)} );
         }
         ${FACADE_ROOMS}
         bool facadeInside( vec2 p, vec4 r ) { return p.x > r.x && p.x < r.z && p.y > r.y && p.y < r.w; }
@@ -686,6 +804,8 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
           return leave >= enter ? leave : -1.0;
         }
         ${block ? "" : DOOR_PARS}
+        ${FACADE_WALLS}
+        ${block ? SHOP_ROOM : ""}
         float facadeSunLit = 1.0;`,
       )
       .replace(
@@ -734,7 +854,10 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
           const float near = 0.0;
         #endif
         float footTop = ${footLow.toFixed(2)} + ${(footHigh - footLow).toFixed(2)} * fract( facadeSeed * 37.0 );
-        float onFoot = 1.0 - step( footTop, wallZ );
+        // (a pier, a cheek or a gable in a finish of its own stands on none)
+        bool ownFinish = vFinish.x < -0.5;
+        float onFoot = ownFinish ? 1.0 - step( footTop, wallZ ) : 0.0;
+        int fineStyle = ownFinish ? facadeStyle : int( vFinish.x + 0.5 );
         float corner = min( fromStart, toEnd );
         float cornerSign = fromStart < toEnd ? 1.0 : -1.0; // the way along u from the nearest corner into the wall
         // --- the relief the eye meets ---
@@ -817,15 +940,17 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         ${block ? "" : DOOR_DRAW}
         float solid = max( max( board, traced * near ), doorSolid );
         vec4 facadeMask = facadeWall( tintMask, fUv );
-        vec4 facadeFine = facadeFineAt( wallUv, floor( vFacade ) );
+        vec4 facadeFine = facadeFineAt( wallUv, float( fineStyle ) );
         #ifdef USE_MAP
           diffuseColor *= facadeWall( map, fUv );
         #endif
-        // a house's trim in its own colour (the atlas paints a wood house's casings white)
-        diffuseColor.rgb = mix( diffuseColor.rgb, houseTrim * min( 1.0, diffuseColor.g / 0.96 ), facadeMask.a * wood );
+        // a house's trim in its own colour (the atlas paints its casings white)
+        diffuseColor.rgb = mix( diffuseColor.rgb, houseTrim * min( 1.0, diffuseColor.g / 0.96 ), facadeMask.a * FACADE_COURSE[ facadeStyle ].z );
         diffuseColor.rgb *= mix( 1.0, facadeFine.b * 2.0, facadeMask.r );
+        diffuseColor.rgb *= mix( vec3( 1.0 ), facadeWeather( wallUv.x * ${FACADE_TILE.toFixed(1)}, wallZ, vFinish.y, houseWear, facadeSeed ), facadeMask.r * ( 1.0 - onFoot ) );
+        ${block ? BLOCK_CLADDING : ""}
         // the butt of each course of siding or shakes shades the top of the course below it
-        vec4 course = FACADE_COURSE[ facadeStyle ];
+        vec4 course = FACADE_COURSE[ fineStyle ];
         float courseSun = 1.0;
         if ( course.x > 0.0 && sunW.z > 0.0 && sunW.y > 0.0 ) {
           float lap = fract( wallZ / course.x ), w = zPerPx / course.x;
@@ -854,7 +979,17 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
         vec2 roomCell = floor( fUv * 4.0 ), roomAt = fract( fUv * 4.0 );
         float roomSeed = facadeRoom( roomCell, wallPlane );
         vec3 roomColor = vec3( 0.0 );
-        {
+        float shopGoods = 0.0, shopLamp = 0.0, drawnShade = 0.0;
+        ${
+          block
+            ? `if ( facadeMask.b > 0.5 ) {
+          // (a shop runs over two bays)
+          vec4 inside = shopRoom( vec2( fUv.x * ${FACADE_TILE.toFixed(1)}, wallZ + ( fUv.y - wallUv.y ) * ${FACADE_TILE.toFixed(1)} ), d, facadeRoom( vec2( floor( roomCell.x * 0.5 ), 0.0 ), wallPlane ), step( vFinish.x, -1.5 ), zPerPx, shopGoods );
+          roomColor = inside.rgb;
+          shopLamp = inside.a;
+        } else`
+            : ""
+        } {
           vec3 roomAverage = mix( vec3( 0.80, 0.73, 0.62 ), vec3( 0.62, 0.69, 0.74 ), fract( roomSeed * 3.7 ) ) * 0.6;
           roomColor = roomAverage;
           if ( d.z < -1e-4 ) {
@@ -868,7 +1003,13 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
             float t = back ? tz : side ? tx : ty;
             vec3 hit = vec3( roomAt, 0.0 ) + d * t;
             vec3 wallTone = mix( vec3( 0.80, 0.73, 0.62 ), vec3( 0.62, 0.69, 0.74 ), fract( roomSeed * 3.7 ) );
-            if ( back ) roomColor = wallTone * ( 0.9 + 0.1 * step( 0.55, fract( hit.x * 1.7 + roomSeed ) ) );
+            if ( back ) {
+              // (a picture on the wall, and something low before it)
+              roomColor = wallTone;
+              vec2 frame = abs( hit.xy - vec2( 0.3 + 0.4 * fract( roomSeed * 5.9 ), 0.6 ) );
+              if ( frame.x < 0.12 && frame.y < 0.09 ) roomColor = mix( vec3( 0.3, 0.36, 0.42 ), vec3( 0.62, 0.4, 0.26 ), fract( roomSeed * 8.3 ) );
+              if ( hit.y < 0.28 && abs( hit.x - 0.25 - 0.5 * fract( roomSeed * 2.9 ) ) < 0.24 ) roomColor = mix( vec3( 0.24, 0.27, 0.31 ), vec3( 0.42, 0.28, 0.2 ), fract( roomSeed * 6.7 ) );
+            }
             else if ( side ) roomColor = wallTone * 0.7;
             else if ( d.y < 0.0 ) roomColor = vec3( 0.40, 0.29, 0.20 ) * mix( 0.75, 1.15, fract( roomSeed * 5.3 ) );
             else roomColor = vec3( 0.95 );
@@ -879,8 +1020,16 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
           // drawn curtains on some windows, closing in from both sides
           float curtain = step( 0.62, fract( roomSeed * 13.1 ) ) * step( 0.12 + 0.3 * fract( roomSeed * 7.7 ), abs( roomAt.x - 0.5 ) );
           roomColor = mix( roomColor, mix( vec3( 0.85, 0.80, 0.70 ), vec3( 0.55, 0.30, 0.25 ), fract( roomSeed * 19.3 ) ), curtain );
+          // and a blind or a shade let down some of the way on others
+          if ( hasWindow && fract( roomSeed * 47.1 ) < 0.46 ) {
+            float down = ( win.w - float( bay.y ) * 3.0 - roomAt.y * 3.0 ) / ( win.w - win.y );
+            drawnShade = step( down, 0.16 + 0.7 * fract( roomSeed * 61.7 ) );
+            float slats = fract( roomSeed * 27.7 ) < 0.5 ? 1.0 - 0.22 * step( 0.6, fract( roomAt.y * 42.0 ) ) * ( 1.0 - smoothstep( 0.008, 0.03, zPerPx ) ) : 1.0;
+            roomColor = mix( roomColor, mix( vec3( 0.88, 0.85, 0.78 ), vec3( 0.66, 0.68, 0.7 ), fract( roomSeed * 71.3 ) ) * slats, drawnShade );
+          }
+          drawnShade = max( drawnShade, curtain );
         }
-        diffuseColor.rgb = mix( diffuseColor.rgb, roomColor * 0.6, facadeMask.g * 0.4 );
+        diffuseColor.rgb = mix( diffuseColor.rgb, roomColor * 0.6, facadeMask.g * ( 0.4 + 0.3 * drawnShade + 0.25 * facadeMask.b ) );
         // what the trace found in place of the wall's face: painted trim, or the wall's own reveal
         vec3 seenSolid = solidTint > 0.5 ? solidColor * mix( 1.0, facadeFine.b * 2.0, 0.6 ) : solidColor;
         diffuseColor.rgb = mix( diffuseColor.rgb, seenSolid, solid );
@@ -939,10 +1088,11 @@ function wallMaterial(kind, trims = DEFAULT_TRIMS, doors = DOOR_COLORS) {
           // (the lamp hangs somewhere in the upper half of the room and its light falls off from there; what
           // a shop has in its window stands dark against it, up close where it is wider than a few pixels)
           vec2 fromLamp = roomAt - vec2( 0.3 + 0.4 * fract( roomSeed * 41.3 ), 0.74 );
-          float goods = 0.1 + 0.3 * facadeHash( vec3( floor( roomAt.x * 7.0 ), roomSeed * 91.0, 3.0 ) );
-          goods = facadeMask.b * ( 1.0 - smoothstep( goods - 0.02, goods + 0.02, roomAt.y ) ) * ( 1.0 - smoothstep( 0.06, 0.2, zPerPx ) );
-          totalEmissiveRadiance += facadeMask.g * room.rgb * room.a * uNight * ( 0.08 + 0.92 * roomColor ) * ( 1.0 - 0.75 * goods )
-            * ( 0.2 + mix( 1.05, 0.8, facadeMask.b ) / ( 1.0 + 7.0 * dot( fromLamp, fromLamp ) ) );
+          float goods = facadeMask.b * shopGoods;
+          // (an entrance hall is lit lower than a shop, and an office after hours lower still)
+          float hall = ${block ? "facadeMask.b * step( vFinish.x, -1.5 ) * ( 0.3 + 0.45 * fract( roomSeed * 61.7 ) )" : "0.0"};
+          totalEmissiveRadiance += facadeMask.g * room.rgb * room.a * uNight * ( 0.08 + 0.92 * roomColor ) * ( 1.0 - 0.6 * goods ) * ( 1.0 - hall )
+            * ( 0.2 + mix( 1.05, 0.8, facadeMask.b ) / ( 1.0 + 7.0 * dot( fromLamp, fromLamp ) ) + 1.1 * shopLamp );
         }`,
       );
   };
@@ -991,6 +1141,23 @@ function roofMoss(material) {
   return material;
 }
 
+// Québec City's steep roofs: painted sheet metal in upright pans, bright where it catches the sky.
+function metalRoof() {
+  const { map, normalMap, roughnessMap } = seamedMetal();
+  return snowable(
+    new THREE.MeshStandardMaterial({
+      map,
+      normalMap,
+      roughnessMap,
+      vertexColors: true,
+      roughness: 0.62,
+      metalness: 0.25,
+      side: THREE.DoubleSide,
+    }),
+    "roof",
+  );
+}
+
 // Rain stands in shallow ponds on a flat roof's membrane, where it sags between the drains: dark,
 // glossy patches in world-space noise, only while it is wet.
 function roofPonding(material) {
@@ -1033,11 +1200,11 @@ function roofPonding(material) {
 
 // Light the printed faces and the plain porch lights in the same draw.
 export const GLOW_NIGHT = 1.6;
-function glowMaterial(retail) {
+function glowMaterial(signs) {
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.45,
-    map: retail ? shopTexture() : null,
+    map: shopTexture(signs),
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.glowNight = lighting.night;
@@ -1091,50 +1258,46 @@ function beaconMaterial() {
 const FINE_M = 0.18;
 
 class Chunk {
-  constructor(retail) {
+  constructor() {
     const facade = (house) => {
       const b = new IndexedGeoBuilder({
         colors: true,
+        floats: true,
         // (a house wall's aWall carries its run's plane too: wallEdges)
         attributes: house
-          ? { aFacade: 1, aWall: [WORLD_LAID, WORLD_LAID, 0], aDoor: [DOOR_NONE] }
-          : { aFacade: 1, aWall: [WORLD_LAID, WORLD_LAID] },
+          ? { aFacade: 1, aWall: [WORLD_LAID, WORLD_LAID, 0], aDoor: [DOOR_NONE], aFinish: [OWN_FINISH, NO_EAVE] }
+          : { aFacade: 1, aWall: [WORLD_LAID, WORLD_LAID], aFinish: [OWN_FINISH, NO_EAVE] },
       });
       b.uvScale = 1 / FACADE_TILE;
       return b;
     };
     this.house = facade(true);
     this.block = facade(false);
-    this.roof = new IndexedGeoBuilder({ colors: true });
+    this.roof = new IndexedGeoBuilder({ colors: true, floats: true });
     this.roof.uvScale = 1 / SHINGLE_TILE;
-    this.flat = new IndexedGeoBuilder({ colors: true });
+    this.flat = new IndexedGeoBuilder({ colors: true, floats: true });
     // Untextured trim, porch lights and beacons use vertex colour and world position.
-    const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false });
+    const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false, floats: true });
     this.detail = Object.assign(solid(), { thin: FINE_M });
-    this.hedge = new IndexedGeoBuilder({ colors: true });
+    this.hedge = new IndexedGeoBuilder({ colors: true, floats: true });
     this.hedge.uvScale = 1 / 3;
-    this.glow = new IndexedGeoBuilder({ colors: true, uvs: retail });
+    this.glow = new IndexedGeoBuilder({ colors: true, floats: true });
     this.glow.uvScale = 0; // white corner of the shop atlas for all unlettered lights
     this.solar = new IndexedGeoBuilder();
     this.beacon = solid();
     this.snow = []; // what carries a depth of snow in winter (roof-snow.js)
+    this.fronts = []; // the fine parts of each building, drawn only near the car (near-trim.js)
   }
 }
 
 const DOOR_PAINT = DOOR_COLORS.map((c) => new THREE.Color(c));
-const WHITE = new THREE.Color(0xf4f2ec),
-  DECK = new THREE.Color(0x7d746a),
-  BRICK = new THREE.Color(0x8a4c3c),
-  STEP = new THREE.Color(0xa9a59c);
+const WHITE = new THREE.Color(0xf4f2ec);
 const HEDGE = [0x6f9a50, 0x7fa85a, 0x648c48];
-const CAP_STONE = new THREE.Color(0x9c978d),
-  FLUE = new THREE.Color(0x8a4a32),
-  PORCH_LAMP = new THREE.Color(0xffd28c),
+const PORCH_LAMP = new THREE.Color(0xffd28c),
   LAMP_OFF = new THREE.Color(0xcfc9b8),
   BEACON = new THREE.Color(0xff2a1a);
 export const ANTENNA_SHARE = 0.12;
 const ANTENNA = new THREE.Color(0x8a8f94),
-  LOBBY = new THREE.Color(0xf6ead2),
   SKYLIGHT = new THREE.Color(0xb9c9cf);
 export const BEACON_MIN_H = 45; // flat roofs this tall carry red aircraft-warning lamps at their corners
 
@@ -1186,35 +1349,201 @@ export function clippedHedge(b, { cx, cy, ux, uy, hl, hw, z0, z1 }, key, color) 
   }
 }
 
-// The details of a house with a street in front: porch, chimney, hedge.
-// `doors` (houseDoors): a door the facade shader draws (`on`) has no box; a box door takes a colour of
-// `doorColors`.
-function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, doors = [], doorColors = null) {
-  if (chunk && hash01(key, 41) < 0.45) {
-    // a chimney up through the roof near one gable end
-    const end = hash01(key, 42) < 0.5 ? -1 : 1;
-    const a = end * Math.max(0, r.hl - 0.9),
-      c = r.hw * 0.35 * (hash01(key, 43) < 0.5 ? -1 : 1);
-    chunk.detail.box(
-      r.cx + r.ux * a - r.uy * c,
-      r.cy + r.uy * a + r.ux * c,
-      r.ux,
-      r.uy,
-      0.35,
-      0.3,
-      wallH - 0.5,
-      roofTop + 0.7,
-      BRICK,
-    );
-    // its concrete cap and a clay flue pot
-    const cx = r.cx + r.ux * a - r.uy * c,
-      cy = r.cy + r.uy * a + r.ux * c;
-    chunk.detail.box(cx, cy, r.ux, r.uy, 0.41, 0.36, roofTop + 0.7, roofTop + 0.78, CAP_STONE);
-    chunk.detail.box(cx, cy, r.ux, r.uy, 0.1, 0.1, roofTop + 0.78, roofTop + 1.02, FLUE);
+// What house-fronts.js needs to build on a house: the builders of its chunk, its colours, `near` (functions
+// that draw its fine parts into a builder) and `ground` (boxes the yards leave clear), and the parts of its walls
+// that stand off the wall itself, in a finish of FACADE_STYLES.house.
+const STANDING = [-1 - WORLD_LAID, WORLD_LAID, 0]; // (aWall: plain, laid in world space)
+function houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim, gable, clear }) {
+  const b = chunk.house;
+  const near = [],
+    ground = [];
+  const finishOf = (finish) => FACADE_STYLES.house.indexOf(finish);
+  const plainly = (finish, draw) => {
+    b.use("aWall", STANDING).use("aFinish", [finishOf(finish), NO_EAVE]);
+    draw();
+    b.use("aWall", null).use("aFinish", null);
+  };
+  // a window of the style's own tile above the ground storey: { x, floor } its centre and its storey
+  const windowAt = (k) => {
+    const narrow = facadeLayout("house", style)
+      .filter((w) => w.floor >= 1 && w.floor < 3)
+      .sort((m, n) => m.w - n.w || hash01(i, 290 + m.bay + 4 * m.floor) - hash01(i, 290 + n.bay + 4 * n.floor));
+    const least = narrow.filter((w) => w.w < narrow[0].w + 0.01);
+    const w = least[(Math.floor(hash01(i, 291) * least.length) + k) % least.length];
+    return { x: w.x + w.w / 2, floor: w.floor };
+  };
+  const planeOf = (F, s, d) => {
+    const [x, y] = F.at(s, d);
+    return wallPlane([x, y], F.n[0], F.n[1]);
+  };
+  return {
+    detail: chunk.detail,
+    roof: chunk.roof,
+    snow: chunk.snow,
+    near,
+    ground,
+    clear,
+    key: i,
+    look,
+    trim,
+    roofCol,
+    wallH,
+    gable: gable?.color ?? wallCol,
+    dormerCol: gable?.color ?? wallCol,
+    dormerFinish: gable || isMasonry(style) ? "shakes" : style,
+    special: form.special,
+    plex: form.row && !!look.stairs,
+    ...frontColors(look, i, { style, wallCol, trim }),
+    masonry(F, s, d, hs, hd, z0, z1, colour, finish) {
+      plainly(finish, () => F.box(b, s, d, hs, hd, z0, z1, colour, { top: false }));
+    },
+    // a flat polygon of [s, z] points facing F.n
+    siding(F, pts, d, colour, finish) {
+      plainly(finish, () => {
+        const at = pts.map(([s, z]) => F.P(s, d, z));
+        for (let j = 1; j + 1 < at.length; j++) b.tri(at[0], at[j], at[j + 1], null, colour, F.n);
+      });
+    },
+    // one face of a bay on the first floor, from [s0, d0] to [s1, d1], with a window in its middle drawn `scale`
+    // times its width
+    windowWall(F, [s0, d0], [s1, d1], z0, z1, scale) {
+      const l = Math.hypot(s1 - s0, d1 - d0);
+      const upper = facadeLayout("house", style)
+        .filter((w) => w.floor === 1)
+        .sort((m, n) => m.w - n.w)[0];
+      const out = [F.t[0] * -(d1 - d0) + F.n[0] * (s1 - s0), F.t[1] * -(d1 - d0) + F.n[1] * (s1 - s0), 0];
+      const centre = (upper ? upper.x + upper.w / 2 : GABLE_PIER) / FACADE_TILE,
+        reach = l / 2 / scale / FACADE_TILE;
+      const v = (z) => z / FACADE_TILE;
+      b.use("aWall", [WORLD_LAID, WORLD_LAID, planeOf(F, (s0 + s1) / 2, (d0 + d1) / 2)]);
+      b.quad(
+        F.P(s0, d0, z0),
+        F.P(s1, d1, z0),
+        F.P(s1, d1, z1),
+        F.P(s0, d0, z1),
+        [
+          [centre - reach, v(z0)],
+          [centre + reach, v(z0)],
+          [centre + reach, v(z1)],
+          [centre - reach, v(z1)],
+        ],
+        wallCol,
+        out,
+        [z0, z0, z1, z1].map((z) => ({ aFinish: [OWN_FINISH, z1 - z] })),
+      );
+      b.use("aWall", null);
+    },
+    // the face of a dormer about s at d, `half` to either side and `high` up from `base` to its eaves, then up to a
+    // point at topZ where that is higher; the k-th of its roof
+    dormerFace(F, s, d, base, half, high, topZ, scale, k) {
+      const { x, floor } = windowAt(k);
+      const eave = base + high;
+      const pts = [
+        [-half, base],
+        [half, base],
+        [half, eave],
+        ...(topZ > eave + 0.02 ? [[0, topZ]] : []),
+        [-half, eave],
+      ];
+      const at = pts.map(([a, z]) => F.P(s + a, d, z)),
+        uv = pts.map(([a, z]) => [(x + a / scale) / FACADE_TILE, (floor * 3 + 0.7 + (z - base) / scale) / FACADE_TILE]);
+      b.use("aWall", [WORLD_LAID, WORLD_LAID, planeOf(F, s, d)]);
+      b.use("aFinish", [gable || isMasonry(style) ? finishOf("shakes") : OWN_FINISH, 0.6]);
+      for (let j = 1; j + 1 < at.length; j++)
+        b.tri(at[0], at[j], at[j + 1], [uv[0], uv[j], uv[j + 1]], gable?.color ?? wallCol, F.n);
+      b.use("aWall", null).use("aFinish", null);
+    },
+    reserve(F, s, d, hs, hd) {
+      const [cx, cy] = F.at(s, d);
+      ground.push({
+        part: "porch_step",
+        stair: true,
+        cx,
+        cy,
+        ux: F.t[0],
+        uy: F.t[1],
+        hl: hs,
+        hw: hd,
+        z0: 0,
+        z1: 0.05,
+        id: `porch_stair:${i}:${ground.length}`,
+      });
+    },
+  };
+}
+
+// The details of a house with a street in front: its porch or stoop, the bay over it, its door and lamp and
+// its hedge. `doors` (houseDoors): a door the facade shader draws (`on`) has no box; a box door takes a colour
+// of `doorColors`. `wall`: what is over the door's wall (house-fronts.js porch).
+function houseFront(chunk, kit, wall, boxes, doors = [], doorColors = null, bayAt = null) {
+  const { key, wallH, look } = kit;
+  const over = porch(kit, boxes, wall);
+  let bay = false;
+  if (
+    over &&
+    !over.balcony &&
+    bayAt !== null &&
+    !wall.low &&
+    Math.abs(bayAt) + 1.22 <= over.W &&
+    chance(look.oriel, key, 15)
+  )
+    bay = oriel(kit, over, bayAt, wall.eave ? wall.eave - 0.55 : wallH - 0.1);
+  for (const box of boxes) {
+    const { part, cx, cy, ux, uy, hl, hw, z0, z1 } = box;
+    if (part === "hedge") {
+      clippedHedge(chunk.hedge, box, key, new THREE.Color(HEDGE[Math.floor(hash01(key, 48) * HEDGE.length)]));
+      continue;
+    }
+    if (part !== "door") continue;
+    const front = doors.find((d) => d.box === box);
+    const drawn = front?.on ? front : null;
+    const paints = doorColors ?? DOOR_PAINT;
+    if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, paints[doorIndex(key) % paints.length]);
+    // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
+    const tx = -uy,
+      ty = ux;
+    const { gap, half, cap } = LAMP_BESIDE;
+    const lx = cx + tx * (hw + gap) + ux * 0.09,
+      ly = cy + ty * (hw + gap) + uy * 0.09;
+    const lit = porchLampLit(key);
+    // (home-lights.js lights the wall's face round the door, as far as it runs (houseDoors: face and
+    // span) and no higher than the wall, and the door: the facade shader draws it in the wall, or its
+    // box stands before it; and the underside of what is drawn over it, `under`, in place of its box's)
+    if (lit)
+      (chunk.porchLamps ??= []).push({
+        x: lx,
+        y: ly,
+        z: z1 - 0.42,
+        door: box,
+        wall: front?.face,
+        span: front?.span,
+        drawn: !!drawn,
+        top: wallH,
+        boxes: over?.under ? boxes.map((b) => (b.part === "porch_roof" ? over.under : b)) : boxes,
+      });
+    (lit ? chunk.glow : chunk.detail).box(lx, ly, ux, uy, half, half, z1 - 0.55, z1 - 0.3, lit ? PORCH_LAMP : LAMP_OFF);
+    chunk.detail.box(lx, ly, ux, uy, cap, cap, z1 - 0.3, z1 - 0.26, DARK_METAL);
+  }
+  return { over, bay };
+}
+
+// What stands on a house's roof: a chimney up through it near one end ([u, v] in the roof's frame, or null) and
+// an old television aerial.
+function roofChimney(r, key, look) {
+  if (!chance(look.chimneys, key, 41)) return null;
+  const end = hash01(key, 42) < 0.5 ? -1 : 1;
+  return [end * Math.max(0, r.hl - 0.9), r.hw * 0.35 * (hash01(key, 43) < 0.5 ? -1 : 1)];
+}
+function roofDetails(chunk, kit, r, wallH, roofTop, flue, chimneys) {
+  const { key } = kit;
+  if (flue) {
+    const cx = r.cx + r.ux * flue[0] - r.uy * flue[1],
+      cy = r.cy + r.uy * flue[0] + r.ux * flue[1];
+    chimney(kit, cx, cy, r.ux, r.uy, wallH - 0.5, roofTop + 0.7, kit.pierFinish, kit.pier);
     chunk.snow.push({ key, slab: { cx, cy, ux: r.ux, uy: r.uy, hl: 0.41, hw: 0.36, z: roofTop + 0.78 }, deep: 0.1 });
     chimneys?.push([cx, cy, roofTop + 1.02]);
   }
-  if (chunk && hash01(key, 150) < ANTENNA_SHARE) {
+  if (hash01(key, 150) < ANTENNA_SHARE) {
     // an old rooftop TV antenna on the ridge: a mast with its elements across the top
     const a = (hash01(key, 151) - 0.5) * r.hl;
     const mx = r.cx + r.ux * a,
@@ -1228,63 +1557,49 @@ function houseDetails(chunk, r, wallH, roofTop, key, roofCol, boxes, chimneys, d
       chunk.detail.box(ex, ey, -r.uy, r.ux, half, 0.01, roofTop + 2.08, roofTop + 2.1, ANTENNA);
     }
   }
-  for (const box of boxes) {
-    const { part, cx, cy, ux, uy, hl, hw, z0, z1 } = box;
-    if (part === "hedge") {
-      clippedHedge(chunk.hedge, box, key, new THREE.Color(HEDGE[Math.floor(hash01(key, 48) * HEDGE.length)]));
-      continue;
-    }
-    const materialColor =
-      part === "porch"
-        ? DECK
-        : part === "porch_step"
-          ? STEP
-          : part === "porch_roof"
-            ? roofCol
-            : part === "door"
-              ? (doorColors ?? DOOR_PAINT)[doorIndex(key) % (doorColors ?? DOOR_PAINT).length]
-              : WHITE;
-    const front = part === "door" ? doors.find((d) => d.box === box) : null;
-    const drawn = front?.on ? front : null;
-    if (!drawn) chunk.detail.box(cx, cy, ux, uy, hl, hw, z0, z1, materialColor);
-    if (part === "porch_roof") chunk.snow.push({ key, slab: { cx, cy, ux, uy, hl, hw, z: z1 } });
-    if (part === "door" && chunk.glow) {
-      // a porch lamp beside the door, toward the wall's end, on at night at about two houses in three
-      const tx = -uy,
-        ty = ux;
-      const { gap, half, cap } = LAMP_BESIDE;
-      const lx = cx + tx * (hw + gap) + ux * 0.09,
-        ly = cy + ty * (hw + gap) + uy * 0.09;
-      const lit = porchLampLit(key);
-      // (home-lights.js lights the wall's face round the door, as far as it runs (houseDoors: face and
-      // span) and no higher than the wall, and the door: the facade shader draws it in the wall, or its
-      // box stands before it)
-      if (lit)
-        (chunk.porchLamps ??= []).push({
-          x: lx,
-          y: ly,
-          z: z1 - 0.42,
-          door: box,
-          wall: front?.face,
-          span: front?.span,
-          drawn: !!drawn,
-          top: wallH,
-          boxes,
-        });
-      (lit ? chunk.glow : chunk.detail).box(
-        lx,
-        ly,
-        ux,
-        uy,
-        half,
-        half,
-        z1 - 0.55,
-        z1 - 0.3,
-        lit ? PORCH_LAMP : LAMP_OFF,
-      );
-      chunk.detail.box(lx, ly, ux, uy, cap, cap, z1 - 0.3, z1 - 0.26, DARK_METAL);
+}
+
+// A stoop for a house whose lot leaves no porch (houseExterior gives it none): a landing, three steps and a door
+// in the bay nearest the middle of a wall on the street, as the boxes of a porch. `fronts`: its street walls,
+// nearest the street first; `pathFrom`: the walk from a point of one to the sidewalk (walkToSidewalk); `clear(x, y)`:
+// whether a point is off the street.
+const STOOP = Object.freeze({ half: 0.85, deep: [0.55, 1.15], steps: 0.92, yard: 1.6 });
+function stoopBoxes(fronts, i, pathFrom, clear) {
+  for (const w of fronts) {
+    if (w.streetDistance > 20) break;
+    const at = [];
+    for (let s = w.origin - 1.5; s < w.l; s += BAY) if (s > 1.1 && s < w.l - 1.1) at.push(s);
+    if (!at.length && w.l > 2.3) at.push(w.l / 2);
+    at.sort((a, b) => Math.abs(a - w.l / 2) - Math.abs(b - w.l / 2));
+    for (const s of at.slice(0, 2)) {
+      const x = w.p[0] + w.tx * s,
+        y = w.p[1] + w.ty * s;
+      const path = pathFrom({ x, y, ux: w.nx, uy: w.ny });
+      if (!path || path.length - 0.14 < STOOP.yard) continue;
+      const depth = Math.min(STOOP.deep[1], Math.max(STOOP.deep[0], path.length - 0.14 - STOOP.steps - 0.13));
+      // (where the sidewalk runs at a slant, the steps' corners must be off it too)
+      const out = depth + STOOP.steps + 0.08;
+      if (![-0.95, 0.95].every((s2) => clear(x + w.tx * s2 + w.nx * out, y + w.ty * s2 + w.ny * out))) continue;
+      const box = (part, d, hl, hw, z0, z1, k = 0) => ({
+        part,
+        cx: x + w.nx * d,
+        cy: y + w.ny * d,
+        ux: w.nx,
+        uy: w.ny,
+        hl,
+        hw,
+        z0,
+        z1,
+        id: `stoop_${part}:${i}:${k}`,
+      });
+      return [
+        { ...box("porch", depth / 2, depth / 2, STOOP.half, 0, DOOR.foot), stoop: true },
+        ...[0, 1, 2].map((k) => box("porch_step", depth + 0.16 + k * 0.3, 0.16, 0.7, 0, DOOR.foot - (k + 1) * 0.18, k)),
+        box("door", 0.03, 0.03, DOOR.half, DOOR.foot, DOOR.top),
+      ];
     }
   }
+  return null;
 }
 
 // A footprint's walls. On a house each wall carries (aWall) its distance along itself to its start and
@@ -1405,19 +1720,49 @@ export function facadeWalls({ pts, kind }, doors = null, edges = null) {
 // A building's aFacade: its style's column (FACADE_STYLES) and its seed (facadeSeed).
 export const facadeCode = (kind, style, key) => FACADE_STYLES[kind].indexOf(style) + facadeSeed(key);
 // On a house `faces` (facadeWalls) gives each wall its aWall (its distances along its run and its plane)
-// and its aDoor.
-function walls(b, pts, h, col, faces = null) {
+// and its aDoor. `over(i)`: the height of the eave or the coping over wall i, whose shade lies on it (aFinish),
+// or null for none. `band`: { z, foot, rest }, a wall in two parts at z, each { finish, color } or null for
+// the wall's own. `own(i)`: the aFinish of wall i in its own finish.
+function walls(b, pts, h, col, faces = null, over = () => null, band = null, own = () => OWN_FINISH) {
+  const parts =
+    band && h > band.z + 0.5
+      ? [
+          [0, band.z, band.foot],
+          [band.z, h, band.rest],
+        ]
+      : [[0, h, null]];
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i],
       q = pts[(i + 1) % pts.length];
-    let extras = null;
-    if (faces) {
-      const { l, s0, s1, plane, door } = faces[i];
-      const atP = { aWall: [s0, l + s1, plane], aDoor: door },
-        atQ = { aWall: [l + s0, s1, plane], aDoor: door };
-      extras = [atP, atQ, atQ, atP];
+    const eave = over(i);
+    for (const [z0, z1, part] of parts) {
+      const finish = part?.finish ?? own(i);
+      const low = [finish, eave === null ? NO_EAVE : eave - z0],
+        high = [finish, eave === null ? NO_EAVE : eave - z1];
+      let extras;
+      if (faces) {
+        const { l, s0, s1, plane, door } = faces[i];
+        const atP = [s0, l + s1, plane],
+          atQ = [l + s0, s1, plane],
+          aDoor = [door];
+        extras = [
+          { aFinish: low, aWall: atP, aDoor },
+          { aFinish: low, aWall: atQ, aDoor },
+          { aFinish: high, aWall: atQ, aDoor },
+          { aFinish: high, aWall: atP, aDoor },
+        ];
+      } else extras = [low, low, high, high].map((aFinish) => ({ aFinish }));
+      b.quad(
+        [p[0], p[1], z0],
+        [q[0], q[1], z0],
+        [q[0], q[1], z1],
+        [p[0], p[1], z1],
+        null,
+        part?.color ?? col,
+        null,
+        extras,
+      );
     }
-    b.quad([p[0], p[1], 0], [q[0], q[1], 0], [q[0], q[1], h], [p[0], p[1], h], null, col, null, extras);
   }
 }
 
@@ -1464,13 +1809,38 @@ export function gableOrigin(wall, key) {
 // often on a house trimmed white. `front`: its front door, if it has one.
 export const GUTTER_COLORS = Object.freeze([0xf0efea, 0xb9bcbd, 0x4a3a2e, 0x232323]);
 const GUTTERS = GUTTER_COLORS.map((c) => new THREE.Color(c));
-function houseTrim(trimOf, key, boxes) {
+export const SPOUT_PAINTED = 0.7; // the share of downspouts painted with the wall they run down
+function houseTrim(trimOf, key, boxes, wallCol) {
   const trim = trimOf[trimIndex(key) % trimOf.length];
   const g = hash01(key, 35),
     light = trim.r + trim.g + trim.b > 1.5;
   const gutter = light && g < 0.5 ? trim : GUTTERS[Math.floor(hash01(key, 36) * GUTTERS.length)];
   const door = boxes?.find((b) => b.part === "door");
-  return { trim, gutter, front: door ? [door.cx, door.cy] : null };
+  const spout = hash01(key, 37) < SPOUT_PAINTED ? wallCol.clone().multiplyScalar(0.94) : gutter;
+  return { trim, gutter, spout, front: door ? [door.cx, door.cy] : null };
+}
+// The paint of a house's shingled gable ends: an accent of its city's, or the wall's own a shade darker.
+function gableColor(look, key, style, wallCol) {
+  if (!isMasonry(style) && hash01(key, 38) < 0.45) return wallCol.clone().multiplyScalar(0.8);
+  return color(look.accents ?? CEDAR_COLORS, key, 39);
+}
+// Two storeys of a house in two materials (walls' `band`): brick or stone round the ground floor of a Vancouver
+// special, or shingles over boards on some wooden houses, with a belt board between.
+const STOREY = 2.98;
+export const TWO_STOREY_SHARE = 0.34;
+function wallBand(look, form, key, style, wallH, wallCol) {
+  const finishOf = (finish) => FACADE_STYLES.house.indexOf(finish);
+  if (form.special) {
+    const brick = hash01(key, 16) < 0.6;
+    const foot = {
+      finish: finishOf(brick ? "brick" : "stone"),
+      color: color(brick ? BRICK_COLORS : STONE_COLORS, key, 17),
+    };
+    return { z: STOREY, foot, rest: null };
+  }
+  if (!look.brackets || isMasonry(style) || form.row || wallH < 5.2 || hash01(key, 16) >= TWO_STOREY_SHARE) return null;
+  const upper = style === "shakes" ? "siding" : "shakes";
+  return { z: STOREY, foot: null, rest: { finish: finishOf(upper), color: gableColor(look, key, style, wallCol) } };
 }
 
 // Under a pitched roof's overhang: a soffit board from the wall out to the eave, and along the eave a
@@ -1479,7 +1849,7 @@ function houseTrim(trimOf, key, boxes) {
 // down it to a kick-out at the foot. Colours: `trim` for the soffit and fascia, `gutter` for the rest.
 export const GUTTER = { out: 0.11, foot: 0.1, top: 0.03 }; // its depth out of the fascia, and its foot and top about the eave
 export const DOWNSPOUT = { at: 0.12, half: 0.04, off: 0.02, deep: 0.06, bend: 0.45, kick: 0.3 };
-function eaves(detail, r, zE, hip, key, trim, gutter, front = null) {
+function eaves(detail, r, zE, hip, key, trim, gutter, front = null, spout = gutter) {
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
   const trough = gutter.clone().multiplyScalar(0.35);
   const sides = hip ? [-1, 1, -2, 2] : [-1, 1];
@@ -1548,10 +1918,10 @@ function eaves(detail, r, zE, hip, key, trim, gutter, front = null) {
       hi0 = [d0 + md * h, z0 + mz * h],
       hi1 = [d1 + md * h, z1 + mz * h];
     const face = [-s * r.uy * md, s * r.ux * md, mz];
-    detail.quad(A(t0 - w, ...hi0), A(t0 + w, ...hi0), A(t0 + w, ...hi1), A(t0 - w, ...hi1), null, gutter, face);
+    detail.quad(A(t0 - w, ...hi0), A(t0 + w, ...hi0), A(t0 + w, ...hi1), A(t0 - w, ...hi1), null, spout, face);
     for (const side of [-1, 1]) {
       const t = t0 + side * w;
-      detail.quad(A(t, ...lo0), A(t, ...hi0), A(t, ...hi1), A(t, ...lo1), null, gutter, [side * r.ux, side * r.uy, 0]);
+      detail.quad(A(t, ...lo0), A(t, ...hi0), A(t, ...hi1), A(t, ...lo1), null, spout, [side * r.ux, side * r.uy, 0]);
     }
   };
   const wall = r.hw + off + deep / 2,
@@ -1636,9 +2006,18 @@ export function drawnRows(kind, style, z0, z1) {
   return out;
 }
 
-// Does a horizontal band of trim from z0 to z1 cross a window row of this style?
+// Does a horizontal band of trim from z0 to z1 cross a window row of this style? (Asked many times a building.)
 export function crossesWindow(kind, style, z0, z1) {
-  return drawnRows(kind, style, z0, z1).some(([lo, hi]) => z0 < hi - 1e-6 && z1 > lo + 1e-6);
+  const rows = windowRows(kind, style),
+    { from, span } = facadeRepeat(kind);
+  const meets = (lo, hi) => z0 < hi - 1e-6 && z1 > lo + 1e-6;
+  for (let t = Math.min(0, Math.floor(z0 / FACADE_TILE) - 1); t <= 0; t++)
+    for (const [lo, hi] of rows)
+      if ((t < 0 || lo < from) && meets(lo + t * FACADE_TILE, (t < 0 ? hi : Math.min(hi, from)) + t * FACADE_TILE))
+        return true;
+  for (let t = Math.max(0, Math.floor((z0 - from) / span) - 1); t <= Math.floor((z1 - from) / span) + 1; t++)
+    for (const [lo, hi] of rows) if (hi > from && meets(Math.max(lo, from) + t * span, hi + t * span)) return true;
+  return false;
 }
 
 // The nearest wall top to `top` (and not below `min`) whose trim, hanging `depth` below it (the
@@ -1658,31 +2037,48 @@ export function clearWallTop(kind, style, top, depth, min = 0) {
 }
 
 // How far each kind of roof's trim hangs below the top of the walls: a pitched roof's fascia
-// (zE - 0.16) under its soffit, a block's cornice, or the cap of a house's flat roof.
+// (zE - 0.16) under its soffit, a block's cornice or a flat-roofed row house's (`row`), or the cap of
+// another house's flat roof.
 export const EAVE_FASCIA = 0.16;
-export function trimDepth(pitched, kind, style, section = null, wallH = 0) {
+export function trimDepth(pitched, kind, style, section = null, wallH = 0, row = false) {
   if (pitched) return wallH - section.zE + EAVE_FASCIA + 0.02;
   if (kind === "block") return corniceTall(style) + 0.02;
-  return 0.08;
+  return row ? ROW_CORNICE.tall + 0.02 : 0.08;
+}
+export const ROW_CORNICE = Object.freeze({ tall: 0.52, depth: 0.3 });
+
+// What a city makes of a house's roof (house-looks.js): `row`, a flat roof behind a cornice on two storeys or
+// more, `special`, a Vancouver special's low gable, else the pitched roof (or none) the footprint gives it.
+export function houseForm({ h, kind, pitched, i, boxes }, look = PLAIN_LOOK) {
+  if (kind !== "house") return { row: false, special: false };
+  const row = h >= 5.5 && (pitched ? chance(look.flat, i, 6) : !!look.cornices);
+  const special = pitched && !row && h > 6.4 && !!boxes?.length && chance(look.special, i, 14);
+  return { row, special: special && boxes.some((b) => b.part === "porch") };
 }
 
 // The height of a building's walls as drawn, and for a pitched roof its section: the mapped
 // height, moved by at most one window row so the roof's trim stays in the plain wall between rows.
-export function wallTop({ h, kind, r, pitched, i }, style = facadeStyle(kind, i, h)) {
-  if (pitched) {
+export function wallTop(shape, style = facadeStyle(shape.kind, shape.i, shape.h), look = PLAIN_LOOK) {
+  const { h, kind, r, pitched, i } = shape;
+  const { row, special } = houseForm(shape, look);
+  if (pitched && !row) {
     const first = Math.max(2.8, h - Math.min(4.2, r.hw * 0.7));
-    const depth = trimDepth(true, kind, style, roofSection(r.hw, first, i), first);
+    const depth = trimDepth(true, kind, style, roofSection(r.hw, first, i, look, special), first);
     const wallH = clearWallTop(kind, style, first, depth, 2.8);
-    return { wallH, section: roofSection(r.hw, wallH, i), depth };
+    return { wallH, section: roofSection(r.hw, wallH, i, look, special), depth };
   }
-  const depth = trimDepth(false, kind, style);
+  const depth = trimDepth(false, kind, style, null, 0, row);
   return { wallH: clearWallTop(kind, style, h, depth, Math.min(h, 2.8)), section: null, depth };
 }
 
 // The entry and the roof must agree on the height of the soffit.
-export function roofSection(hw, wallH, key) {
-  const hip = hash01(key, 5) < 0.4;
-  const rise = hip ? Math.min(3.4, Math.max(1.3, hw * 0.62)) : Math.min(4.2, Math.max(1.5, hw * 0.78));
+export function roofSection(hw, wallH, key, look = PLAIN_LOOK, special = false) {
+  const hip = !special && hash01(key, 5) < look.hip;
+  const k = special ? 0.5 : look.pitch,
+    least = Math.min(1, k);
+  const rise = hip
+    ? Math.min(3.4 * k, Math.max(1.3 * least, hw * 0.62 * k))
+    : Math.min(4.2 * k, Math.max(1.5 * least, hw * 0.78 * k));
   return { hip, top: wallH + rise, zE: wallH - EAVE * (rise / hw) };
 }
 
@@ -1793,7 +2189,22 @@ function clipPolygon(pts, axis, value, sign) {
   return out;
 }
 
-function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, kind, style, trim, edges = null) {
+// `gable`: { finish, color } its gable ends take in place of the wall's own (shingles over the eaves), or null.
+function pitchedRoof(
+  chunk,
+  wallsB,
+  r,
+  wallH,
+  key,
+  wallCol,
+  roofCol,
+  section,
+  kind,
+  style,
+  trim,
+  edges = null,
+  gable = null,
+) {
   const { hw, hl } = r;
   const { hip, top, zE } = section;
   const P = (u, v, z) => [r.cx + u * r.ux - v * r.uy, r.cy + u * r.uy + v * r.ux, z];
@@ -1822,6 +2233,7 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, ki
     // on a block, they run on in world space (a house's gable with the plane of its own face).
     const c0 = r.cy * r.ux - r.cx * r.uy;
     const house = kind === "house";
+    if (gable) wallsB.use("aFinish", [gable.finish, NO_EAVE]);
     for (const s of [-1, 1]) {
       const out = [s * r.ux, s * r.uy, 0];
       const under = house ? gableWall(edges, r, s) : null;
@@ -1838,15 +2250,118 @@ function pitchedRoof(chunk, wallsB, r, wallH, key, wallCol, roofCol, section, ki
         };
         const flags = house || plain ? pts.map(wallAt) : null;
         for (let j = 1; j + 1 < at.length; j++)
-          wallsB.tri(at[0], at[j], at[j + 1], null, wallCol, out, flags && [flags[0], flags[j], flags[j + 1]]);
+          wallsB.tri(
+            at[0],
+            at[j],
+            at[j + 1],
+            null,
+            gable?.color ?? wallCol,
+            out,
+            flags && [flags[0], flags[j], flags[j + 1]],
+          );
       }
+      // the belt board under the shingles
+      if (gable) beltBoard(chunk.detail, P(s * hl, -s * hw, 0), P(s * hl, s * hw, 0), wallH, trim.trim);
     }
+    if (gable) wallsB.use("aFinish", null);
     if (chunk.solar) solarPanels(chunk.solar, r, zE, top, key, P);
   }
   roofTrim(chunk.detail, r, section, top, trim.trim, roofCol);
   chunk.snow.push({ key, r, hip, top, zE, eave: EAVE, gutter: GUTTER.out + 0.03 });
-  eaves(chunk.detail, r, zE, hip, key, trim.trim, trim.gutter, trim.front);
+  eaves(chunk.detail, r, zE, hip, key, trim.trim, trim.gutter, trim.front, trim.spout);
   return top;
+}
+// A board across a wall from p to q (the outside on its right), its top at z.
+const BELT = 0.14;
+function beltBoard(detail, [x0, y0], [x1, y1], z, trim) {
+  const l = Math.hypot(x1 - x0, y1 - y0);
+  if (!(l > 0.4)) return;
+  const nx = (y1 - y0) / l,
+    ny = -(x1 - x0) / l,
+    d = 0.03;
+  const a = [x0 + nx * d, y0 + ny * d],
+    b = [x1 + nx * d, y1 + ny * d];
+  const { thin } = detail;
+  detail.thin = 0; // (it parts two finishes, so it stays as far off as they do)
+  detail.quad([...a, z - BELT], [...b, z - BELT], [...b, z], [...a, z], null, trim, [nx, ny, 0]);
+  detail.thin = thin;
+  detail.quad([x0, y0, z], [x1, y1, z], [...b, z], [...a, z], null, trim, [0, 0, 1]);
+}
+
+// The fine woodwork of a gable end: the knee braces that carry the overhang and a louvred vent under the peak.
+function gableTrim({ near, trim, look, key, roofCol }, r, { hip, top, zE }, wallH) {
+  if (hip) return;
+  const slope = (top - zE) / (r.hw + EAVE);
+  const vent = hash01(key, 292) < 0.6 && top - wallH > 1.9;
+  if (!look.brackets && !vent) return;
+  near.push((b) => {
+    for (const s of [-1, 1]) {
+      const F = frameOn(r.cx + s * r.ux * r.hl, r.cy + s * r.uy * r.hl, s * r.ux, s * r.uy);
+      if (look.brackets)
+        for (const at of [-(r.hw - 0.15), 0, r.hw - 0.15]) {
+          const z = top - slope * Math.abs(at) - 0.14;
+          F.box(b, at, 0.17, 0.045, 0.17, z - 0.1, z, trim, { bottom: true });
+          F.box(b, at, 0.045, 0.045, 0.045, z - 0.5, z - 0.1, trim, { bottom: true, top: false });
+          for (const face of [-1, 1])
+            b.quad(
+              F.P(at + face * 0.035, 0.07, z - 0.46),
+              F.P(at + face * 0.035, 0.07, z - 0.36),
+              F.P(at + face * 0.035, 0.32, z - 0.1),
+              F.P(at + face * 0.035, 0.24, z - 0.1),
+              null,
+              trim,
+              [F.t[0] * face, F.t[1] * face, 0],
+            );
+          b.quad(
+            F.P(at - 0.035, 0.07, z - 0.46),
+            F.P(at + 0.035, 0.07, z - 0.46),
+            F.P(at + 0.035, 0.32, z - 0.1),
+            F.P(at - 0.035, 0.32, z - 0.1),
+            null,
+            trim,
+            [F.n[0], F.n[1], -1],
+          );
+        }
+      if (vent) {
+        const z = top - 0.95,
+          dark = roofCol.clone().multiplyScalar(0.35);
+        F.box(b, 0, 0.012, 0.24, 0.012, z - 0.34, z + 0.1, trim);
+        F.box(b, 0, 0.02, 0.18, 0.01, z - 0.28, z + 0.04, dark);
+        for (let k = 0; k < 4; k++) F.box(b, 0, 0.034, 0.18, 0.008, z - 0.26 + k * 0.08, z - 0.22 + k * 0.08, trim);
+      }
+    }
+  });
+}
+
+// The cornice of a flat-roofed row house on its street walls: a deep painted moulding on brackets with a
+// raised panel in the middle, over a frieze.
+function rowCornice(chunk, kit, pts, top, fronts) {
+  const { look, key, near, trim } = kit;
+  const on = new Set(fronts.map((w) => w.index));
+  if (!on.size) return;
+  const paint = look.cornices ? color(look.cornices, key, 293) : trim;
+  cornice(chunk.detail, pts, top, "render", paint, { depth: ROW_CORNICE.depth, tall: 0.2, on });
+  const dark = paint.clone().multiplyScalar(0.82);
+  const crown = hash01(key, 294) < 0.55;
+  for (const w of fronts) {
+    const F = frameOn(w.p[0] + (w.tx * w.l) / 2, w.p[1] + (w.ty * w.l) / 2, w.nx, w.ny);
+    const half = w.l / 2;
+    F.box(chunk.detail, 0, 0.035, half, 0.035, top - ROW_CORNICE.tall, top - 0.2, dark, { bottom: true, top: false });
+    if (crown && w.l > 4) {
+      // a stepped or pointed crown over the middle
+      const wide = Math.min(1.5, half * 0.45);
+      F.box(chunk.detail, 0, -0.03, wide, 0.1, top + 0.04, top + 0.42, paint);
+      F.box(chunk.detail, 0, 0, wide + 0.12, 0.16, top + 0.42, top + 0.5, dark, { bottom: true });
+    }
+    near.push((b) => {
+      const n = Math.max(2, Math.round(w.l / 0.85));
+      for (let k = 0; k <= n; k++) {
+        const s = -half + 0.12 + ((w.l - 0.24) * k) / n;
+        F.box(b, s, 0.15, 0.05, 0.11, top - 0.36, top - 0.2, paint, { bottom: true, top: false });
+        F.box(b, s, 0.1, 0.045, 0.06, top - 0.5, top - 0.36, paint, { bottom: true, top: false });
+      }
+    });
+  }
 }
 
 // Solar panels on the slope of a gable roof that faces the sun (south, give or take 70 degrees),
@@ -1928,19 +2443,25 @@ function flatRoof(chunk, pts, h, key, wallCol) {
 }
 
 export const SKYLIGHT_SHARE = 0.4;
-// What stands on a flat roof: on larger roofs a stair penthouse, then one to three air handlers
+const TOWER_H = 24; // a roof this high carries a plant storey
+// What stands on a flat roof: on larger roofs a stair penthouse or a plant storey, then one to three air handlers
 // and a few vent stacks, each kept clear of the parapet and inside the footprint.
 export function rooftopUnits(pts, key, height) {
   const r = minRect(pts);
   if (!r || r.hl < 3 || r.hw < 2.5 || height < 5) return [];
   const units = [];
+  const corners = [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ];
+  // (a plant storey is large enough to bridge a light well or a courtyard between its corners)
+  const across = corners.concat(
+    [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].flatMap((a) => [-1, -0.5, 0, 0.5, 1].map((b) => [a, b])),
+  );
   const fits = (u, v, hl, hw) =>
-    [
-      [-1, -1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ].every(([a, b]) => {
+    (hl > 2 ? across : corners).every(([a, b]) => {
       const x = r.cx + r.ux * (u + a * hl) - r.uy * (v + b * hw),
         y = r.cy + r.uy * (u + a * hl) + r.ux * (v + b * hw);
       return insideOrNear(pts, x, y, 0);
@@ -1967,7 +2488,14 @@ export function rooftopUnits(pts, key, height) {
       }
     }
   };
-  if (r.area > 260 && height > 9) place("penthouse", 61, 1.6, 1.3, 2.6);
+  // (a tower's plant and lift motors fill a storey set back on its roof; a smaller one on a lower block or where
+  // the outline leaves no room)
+  if (height > TOWER_H && r.area > 200)
+    for (const share of [0.62, 0.46, 0.32]) {
+      if (units.length) break;
+      place("plant", 66, Math.min(11, r.hl * share), Math.min(8, r.hw * share), 3.4 + 1.6 * hash01(key, 67));
+    }
+  if (!units.length && r.area > 260 && height > 9) place("penthouse", 61, 1.6, 1.3, 2.6);
   const handlers = 1 + Math.floor(hash01(key, 62) * (r.area > 200 ? 3 : 2));
   for (let n = 0; n < handlers; n++)
     place(
@@ -1988,12 +2516,18 @@ export function rooftopUnits(pts, key, height) {
 // A cornice along the top of a block's walls (a deep moulded band on render and brick, a slim metal
 // coping on a curtain wall): a projecting strip with its face, soffit and top.
 export const corniceTall = (style) => (style === "curtain" ? 0.16 : 0.38);
-function cornice(detail, pts, h, style, trim) {
-  const depth = style === "curtain" ? 0.08 : 0.24,
-    tall = corniceTall(style);
+function cornice(
+  detail,
+  pts,
+  h,
+  style,
+  trim,
+  { depth = style === "curtain" ? 0.08 : 0.24, tall = corniceTall(style), on = null } = {},
+) {
   const z0 = h - tall,
     z1 = h + 0.04;
   for (let k = 0; k < pts.length; k++) {
+    if (on && !on.has(k)) continue;
     const p = pts[k],
       q = pts[(k + 1) % pts.length];
     const dx = q[0] - p[0],
@@ -2021,14 +2555,14 @@ function cornice(detail, pts, h, style, trim) {
 export function shopAwnings(map, pts, key, retail = null, row = null) {
   if (typeof map?.nearestLane !== "function" || (!row && hash01(key, 81) > 0.65)) return [];
   const out = [];
-  for (const { p, tx, ty, nx, ny, l, u0, streetClass } of streetWalls(map, pts)) {
+  for (const { p, tx, ty, nx, ny, l, u0, streetClass, index } of streetWalls(map, pts)) {
     if (row && nx * row.ux + ny * row.uy < 0.99) continue;
     const named = retail && (streetClass === "primary" || streetClass === "secondary");
     for (let c = Math.ceil((u0 + 1.4 - 1.5) / 3) * 3 + 1.5; c + 1.4 <= u0 + l; ) {
       const last = Math.floor((u0 + l - (c + 1.4)) / 3);
       const extra = named ? Math.min(last, hash01(key, 300 + out.length) < 0.5 ? 1 : 2) : 0;
       const s = c - u0 + extra * 1.5;
-      const a = { x: p[0] + tx * s, y: p[1] + ty * s, ux: tx, uy: ty, nx, ny, half: 1.35 + extra * 1.5 };
+      const a = { x: p[0] + tx * s, y: p[1] + ty * s, ux: tx, uy: ty, nx, ny, half: 1.35 + extra * 1.5, wall: index };
       c += 3 * (extra + 1);
       if (named) {
         if (!clearShop(map, a, retail)) continue;
@@ -2239,18 +2773,8 @@ export function lobbyDoor(map, pts) {
   return { x: w.p[0] + w.tx * s, y: w.p[1] + w.ty * s, ux: w.tx, uy: w.ty, nx: w.nx, ny: w.ny };
 }
 
-// A shop's fascia sign above its awning, in its own colour, lit from within after dark (the glow
-// builder's vertex colour is its light).
-const SIGN_COLORS = [0xe9e2cf, 0x1f3b5a, 0x7a1f24, 0x223a2a, 0xd9a53a, 0x2b2b2b, 0xf2f0ea, 0x5a2e4a];
-function fasciaSign(glow, a, key, i) {
-  const { x, y, ux, uy, nx, ny, half } = a;
-  const c = new THREE.Color(SIGN_COLORS[Math.floor(hash01(`${key}:${i >> 1}`, 120) * SIGN_COLORS.length)]);
-  const cx = x + nx * 0.06,
-    cy = y + ny * 0.06;
-  glow.box(cx, cy, ux, uy, half * (0.7 + 0.25 * hash01(key, 121)), 0.05, 3.2, 3.62, c);
-}
-
 export const STRIPED_SHARE = 0.4;
+export const AWNING_SHARE = 0.66;
 const CANVAS = new THREE.Color(0xefe9dc);
 function awning(detail, a, col, striped = false) {
   const { x, y, ux, uy, nx, ny, half } = a;
@@ -2305,14 +2829,16 @@ export function* buildingSteps(
     frontage = null,
     trims = DEFAULT_TRIMS,
     doors: doorPaint = DOOR_COLORS,
+    look: lookName = null,
   } = {},
 ) {
+  const look = lookOf(lookName);
   const group = new THREE.Group();
   const chunks = new Map();
   const retail = ["arcade", "shop-row", "market"].includes(frontage);
   const chunkAt = (cx, cy) => {
     const key = `${Math.floor(cx / CHUNK)},${Math.floor(cy / CHUNK)}`;
-    if (!chunks.has(key)) chunks.set(key, new Chunk(retail));
+    if (!chunks.has(key)) chunks.set(key, new Chunk());
     return chunks.get(key);
   };
   const chimneys = []; // the top of each flue, for the smoke (chimney-smoke.js)
@@ -2335,6 +2861,13 @@ export function* buildingSteps(
     pairedEntrances: 0,
     masonryWindows: 0,
     shopfronts: 0,
+    dormers: 0,
+    bays: 0,
+    stoops: 0,
+    streetDoors: 0,
+    stairs: 0,
+    rows: 0,
+    specials: 0,
   };
   const mapped = buildingShapes(map);
   yield;
@@ -2357,33 +2890,62 @@ export function* buildingSteps(
   const pairedEntrances = []; // where each paired entrance stands on its house's wall (frontage.js)
   const facadeWallsOf = new Map(); // each building's walls as its facade lays them (facadeWalls)
   const index = new FootprintIndex(shapes.map((b) => b.pts));
+  // (returns the shape as drawn: with a stoop's boxes, or the ground an outside stair takes, where it has one)
   const drawBuilding = (shape) => {
-    const { pts, i, h, kind, r, pitched, cx, cy, boxes, shopRow } = shape;
+    const { pts, i, h, kind, r, cx, cy, shopRow } = shape;
+    let { boxes } = shape;
     const chunk = chunkAt(cx, cy);
-    const style = facadeStyle(kind, i, h);
+    const style = facadeStyle(kind, i, h, look);
     counts.styles[style] = (counts.styles[style] ?? 0) + 1;
     const palette =
       style === "shakes"
         ? CEDAR_COLORS
         : style === "brick"
-          ? BRICK_COLORS
-          : style === "curtain"
-            ? CURTAIN_COLORS
-            : kind === "house"
-              ? wallColors
-              : towerColors;
+          ? ((kind === "house" ? look.bricks : null) ?? BRICK_COLORS)
+          : style === "stone"
+            ? (look.stones ?? STONE_COLORS)
+            : style === "curtain"
+              ? CURTAIN_COLORS
+              : kind === "house"
+                ? wallColors
+                : towerColors;
     const wallCol = color(palette, i, 11);
     const builder = kind === "house" ? chunk.house : chunk.block;
     builder.use("aFacade", facadeCode(kind, style, i));
     // (flat roofs: `top` is the drawn wall height; `h`, the mapped one, still decides what stands on it)
-    const { wallH, section } = wallTop({ h, kind, r, pitched, i }, style);
+    const { wallH, section } = wallTop(shape, style, look);
     const top = wallH;
     const house = kind === "house";
+    const form = houseForm(shape, look);
+    const pitched = !!section;
     // a house's walls with their corners, and the doors that keep each wall's windows clear (aDoor)
     const edges = house ? wallEdges(pts) : null;
     const doorOf = new Map();
-    // (only a pitched house draws its porch and door: houseDetails)
-    const frontDoors = house && pitched ? houseDoors(edges, boxes) : [];
+    // (its bays are the wall's own, bayOrigin, and may stand across a point where its run goes on straight)
+    const fronts =
+      house && (form.row || !boxes.length)
+        ? streetWalls(map, pts)
+            .map((w) => {
+              const e = edges[w.index];
+              const on = e?.run ? [e.s0 - e.run.s0, e.s1 - e.run.s1] : [0, 0];
+              return { ...w, origin: bayOrigin(e, w.u0), on };
+            })
+            .sort((a, b) => a.streetDistance - b.streetDistance)
+        : [];
+    const clear = (x, y) => offStreet(map, x, y);
+    const pathFrom =
+      (half) =>
+      ({ x, y, ux, uy }) =>
+        walkToSidewalk(map, x, y, ux, uy, half, sites);
+    const paired = frontage === "paired" && house && !boxes.length;
+    if (house && !boxes.length && !paired && wallH > 2.75) {
+      const stoop = stoopBoxes(fronts, i, pathFrom(0.62), clear);
+      if (stoop) {
+        boxes = stoop;
+        counts.stoops++;
+      }
+    }
+    const frontDoors = house ? houseDoors(edges, boxes) : [];
     // (a wall carries one door: a second on it keeps its box)
     for (const door of frontDoors) {
       if (doorOf.has(door.wall)) door.on = false;
@@ -2397,22 +2959,24 @@ export function* buildingSteps(
       runOf(door.wall, edges[door.wall].s0 + door.at + DOOR_STEP);
     }
     let path = house ? gardenWalk(map, boxes, sites) : null;
-    if (frontage === "paired" && house && !boxes.length) {
-      // (its bays are the wall's own, bayOrigin, and may stand across a point where its run goes on straight)
-      const fronts = streetWalls(map, pts).map((w) => {
-        const e = edges[w.index];
-        const on = e?.run ? [e.s0 - e.run.s0, e.s1 - e.run.s1] : [0, 0];
-        return { ...w, origin: bayOrigin(e, w.u0), on };
-      });
-      path = pairedEntrance(chunk.detail, fronts, sites, i, section?.zE ?? wallH, ({ x, y, ux, uy }) =>
-        walkToSidewalk(map, x, y, ux, uy, 1.12, sites),
+    if (house && !boxes.length) {
+      // (a pair of doors at the sidewalk on a city of flats, and one on a house with no room for a stoop)
+      path = (paired ? pairedEntrance : streetDoor)(
+        chunk.detail,
+        fronts,
+        sites,
+        i,
+        section?.zE ?? wallH,
+        pathFrom(paired ? 1.12 : 0.62),
       );
       if (path) {
-        counts.pairedEntrances++;
         const { wall: w, at } = path.entrance;
         const x = w.p[0] + w.tx * at,
           y = w.p[1] + w.ty * at;
-        pairedEntrances.push({ i, x, y, nx: w.nx, ny: w.ny });
+        if (paired) {
+          counts.pairedEntrances++;
+          pairedEntrances.push({ i, x, y, nx: w.nx, ny: w.ny });
+        } else counts.streetDoors++;
         // (its wall, and any wall beside it in its plane, keep their windows clear of it)
         edges.forEach((e, k) => {
           const tx = (e.q[0] - e.p[0]) / e.l,
@@ -2426,9 +2990,18 @@ export function* buildingSteps(
         if (edges[w.index]) runOf(w.index, edges[w.index].s0 + at + 2 * DOOR_STEP);
       }
     }
+    // the trim, the roof and what the house is built with
+    const trim = house ? houseTrim(trimOf, i, boxes, wallCol) : { trim: WHITE, gutter: WHITE, front: null };
+    const roofCol = color(look.roofs ?? ROOF_COLORS, i, 21, 0.12);
+    const gable =
+      house && pitched && !section.hip && chance(look.gables, i, 7)
+        ? { finish: FACADE_STYLES.house.indexOf("shakes"), color: gableColor(look, i, style, wallCol) }
+        : null;
+    const kit = house
+      ? houseKit(chunk, i, { look, style, form, wallH, wallCol, roofCol, trim: trim.trim, gable, clear })
+      : null;
     // (the window spill lays its light by the same walls: userData.facadeWalls)
     const faces = facadeWalls(shape, doorOf, edges);
-    facadeWallsOf.set(shape, faces);
     if (path) {
       counts.gardenWalks++;
       const { x, y, ux, uy, length, width } = path;
@@ -2439,17 +3012,66 @@ export function* buildingSteps(
         paths.rect(x + ux * mid, y + uy * mid, Math.atan2(uy, ux), length / n - 0.018, width, 0, stone, 1.5);
       }
     }
-    if (pitched) {
-      walls(builder, pts, wallH, wallCol, house ? faces : null);
-      const roofCol = color(ROOF_COLORS, i, 21, 0.12);
-      const trim = house ? houseTrim(trimOf, i, boxes) : { trim: WHITE, gutter: WHITE, front: null };
-      const ridge = pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style, trim, edges);
-      if (!section.hip && solarSlope(r, i)) counts.solar++;
-      if (kind === "house") {
-        houseDetails(chunk, r, wallH, ridge, i, roofCol, boxes, chimneys, frontDoors, doorColors);
+    const band = house ? wallBand(look, form, i, style, wallH, wallCol) : null;
+    // (a gable end has no eave over its wall)
+    const slope = pitched ? (section.top - section.zE) / (r.hw + EAVE) : 0;
+    const eaveOver = (k) => {
+      if (!pitched) return top;
+      const { p, q, l } = faces[k];
+      return !section.hip && Math.abs((q[0] - p[0]) * r.uy - (q[1] - p[1]) * r.ux) > 0.7 * l ? null : section.zE;
+    };
+    const shops = house ? [] : shopAwnings(map, pts, i, h >= 3.5 ? commercial : null, shopRow ? r : null);
+    const shopWalls = new Set(shops.map((a) => a.wall));
+    const own = (k) => (house || shopWalls.has(k) ? OWN_FINISH : NO_SHOPS);
+    walls(builder, pts, wallH, wallCol, house ? faces : null, eaveOver, band, own);
+    if (band) for (const { p, q, l } of faces) if (l > 1.5) beltBoard(chunk.detail, p, q, band.z + 0.02, trim.trim);
+    if (house) {
+      const door = frontDoors[0];
+      // (the bay of its wall nearest the door's, for a bay window over the porch)
+      let bayAt = null;
+      if (door?.on) {
+        const e = edges[door.wall];
+        const from = bayOrigin(e, 0) + BAY / 2 - door.at;
+        bayAt = from - BAY * Math.round(from / BAY);
       }
+      const gabled = pitched && !section.hip && door && Math.abs(door.box.ux * r.ux + door.box.uy * r.uy) > 0.7;
+      const over =
+        pitched && !gabled
+          ? { eave: section.zE, slope, top: wallH, low: section.zE < 3.3 }
+          : { eave: pitched ? null : top };
+      const { over: front, bay } = houseFront(chunk, kit, over, boxes, frontDoors, doorColors, bayAt);
+      if (bay) counts.bays++;
+      if (path?.entrance && kit.plex && paired) {
+        const { wall: w, at } = path.entrance;
+        const stairs = plexOverDoors(kit, w.p[0] + w.tx * at, w.p[1] + w.ty * at, w.nx, w.ny, path.length - 0.14, [
+          -at,
+          w.l - at,
+        ]);
+        if (stairs) counts.stairs++;
+      } else if (front?.stair) counts.stairs++;
+      if (form.row) counts.rows++;
+      if (form.special) counts.specials++;
+      if (pitched) {
+        const flue = roofChimney(r, i, look);
+        // (on the slopes the street sees: both from a gable end, else the front one and some at the back)
+        if (chance(look.dormers, i, 8) && !form.special) {
+          const facing = door ? Math.sign((door.box.cx - r.cx) * -r.uy + (door.box.cy - r.cy) * r.ux) || 1 : 0;
+          const sun = section.hip ? 0 : solarSlope(r, i);
+          const sides = [-1, 1].filter(
+            (s) =>
+              s !== sun && !(over.low && s === facing) && (!facing || gabled || s === facing || hash01(i, 9) < 0.3),
+          );
+          counts.dormers += dormers(kit, r, section, EAVE, sides, flue);
+        }
+        roofDetails(chunk, kit, r, wallH, section.top, flue, chimneys);
+        gableTrim(kit, r, section, wallH);
+      }
+      if (kit.near.length) chunk.fronts.push({ x: cx, y: cy, draw: kit.near });
+    }
+    if (pitched) {
+      pitchedRoof(chunk, builder, r, wallH, i, wallCol, roofCol, section, kind, style, trim, edges, gable);
+      if (!section.hip && solarSlope(r, i)) counts.solar++;
     } else {
-      walls(builder, pts, top, wallCol, house ? faces : null);
       const roofZ = flatRoof(chunk, pts, top, i, wallCol);
       for (const u of shopRow ? [] : rooftopUnits(pts, i, h)) {
         if (u.part === "skylight") {
@@ -2472,13 +3094,33 @@ export function* buildingSteps(
         }
         const tint =
           u.part === "penthouse" ? wallCol.clone().multiplyScalar(0.9) : u.part === "vent" ? DARK_METAL : METAL;
+        if (u.part === "plant") {
+          // louvred screens round it, between a plain base and a capping
+          const skin = wallCol.clone().multiplyScalar(0.72),
+            box = (d, z0, z1, col) =>
+              chunk.detail.box(u.x, u.y, u.ux, u.uy, u.hl + d, u.hw + d, roofZ + z0, roofZ + z1, col);
+          box(0, 0, u.tall, skin);
+          box(0.06, u.tall - 0.22, u.tall + 0.04, METAL);
+          for (let z = 0.9; z < u.tall - 0.6; z += 0.7) box(0.04, z, z + 0.34, DARK_METAL);
+          const [mx, my] = [u.x + u.ux * u.hl * 0.6, u.y + u.uy * u.hl * 0.6];
+          chunk.detail.box(mx, my, u.ux, u.uy, 0.05, 0.05, roofZ + u.tall, roofZ + u.tall + 3.2, DARK_METAL);
+          counts.rooftop++;
+          continue;
+        }
         chunk.detail.box(u.x, u.y, u.ux, u.uy, u.hl, u.hw, roofZ, roofZ + u.tall, tint);
         counts.rooftop++;
       }
+      if (form.row) rowCornice(chunk, kit, pts, top, fronts);
+      else if (fronts.length) {
+        // (all round a simple outline, and on the street's side of a long one)
+        const on = pts.length > 14 ? new Set(fronts.map((w) => w.index)) : null;
+        cornice(chunk.detail, pts, top, "render", trim.trim, { depth: 0.12, tall: 0.07, on });
+      }
       if (kind === "block") {
+        const near = [];
+        chunk.fronts.push({ x: cx, y: cy, draw: near });
         cornice(chunk.detail, pts, top, style, wallCol.clone().lerp(WHITE, 0.35));
         const fabric = new THREE.Color(AWNING_COLORS[Math.floor(hash01(i, 82) * AWNING_COLORS.length)]);
-        const shops = shopAwnings(map, pts, i, h >= 3.5 ? commercial : null, shopRow ? r : null);
         const striped = hash01(i, 83) < STRIPED_SHARE;
         shops.forEach((a, n) => {
           doors.push({ i, x: a.x, y: a.y, nx: a.nx, ny: a.ny, half: a.half, shop: true });
@@ -2486,18 +3128,19 @@ export function* buildingSteps(
             dressShop(chunk, paths, a, map, sites, awning);
             counts.shopfronts++;
           } else {
-            awning(chunk.detail, a, fabric, striped);
-            fasciaSign(chunk.glow, a, i, n);
+            // (each shop its own canvas, and some none)
+            const own = `${i}:shop:${n}`;
+            if (hash01(own, 84) < AWNING_SHARE)
+              awning(chunk.detail, a, n % 2 ? color(AWNING_COLORS, own, 85) : fabric, striped);
+            shopFront(chunk, near, a, i, n, { lang: look.signs });
           }
           counts.awnings++;
           counts.signs++;
         });
         const lobby = shops.length ? null : lobbyDoor(map, pts);
         if (lobby && (!commercial || clearShop(map, lobby, commercial))) {
-          // the lit glass doors of the lobby, under a canopy
-          const { x, y, ux, uy, nx, ny } = lobby;
-          chunk.glow.box(x + nx * 0.04, y + ny * 0.04, ux, uy, 0.9, 0.04, 0.05, 2.5, LOBBY);
-          chunk.detail.box(x + nx * 0.8, y + ny * 0.8, ux, uy, 1.4, 0.8, 2.75, 2.9, DARK_METAL, { bottom: true });
+          const { x, y, nx, ny } = lobby;
+          lobbyFront(chunk, near, lobby, i, clear);
           doors.push({ i, x, y, nx, ny, half: 1.4 });
           counts.lobbies++;
         }
@@ -2529,17 +3172,21 @@ export function* buildingSteps(
           }
       }
     }
+    const drawn = boxes === shape.boxes && !kit?.ground.length ? shape : { ...shape, boxes: boxes.concat(kit.ground) };
+    facadeWallsOf.set(drawn, faces);
+    return drawn;
   };
-  for (const shape of shapes) {
-    drawBuilding(shape);
+  for (const [k, shape] of shapes.entries()) {
+    shapes[k] = drawBuilding(shape);
     yield;
   }
   for (const market of markets) drawMarket(chunkAt(market.cx, market.cy), paths, market);
 
   const makeMaterial = {
-    house: () => wallMaterial("house", trimColors, doorList),
+    house: () => wallMaterial("house", trimColors, doorList, Object.keys(look.styles)),
     block: () => wallMaterial("block"),
     roof: () => {
+      if (look.cover === "metal") return metalRoof();
       const { normalMap, roughnessMap } = shingleSurface();
       return snowable(
         roofMoss(
@@ -2575,7 +3222,7 @@ export function* buildingSteps(
       );
     },
     detail: () => facadeLit(snowable(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), "roof")),
-    glow: () => glowMaterial(retail),
+    glow: () => glowMaterial(look.signs),
     // (glass: tilted and smooth, the panels shed the snow the shingles keep)
     solar: () =>
       snowable(
@@ -2595,12 +3242,15 @@ export function* buildingSteps(
   };
   const mats = {};
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);
+  // (the facades keep the normals in floats: their shader works out the plane of a wall from them)
+  const LAID_BY_NORMAL = new Set(["house", "block"]);
   for (const chunk of chunks.values()) {
     for (const name of Object.keys(makeMaterial)) {
       const b = chunk[name];
       if (b.empty) continue;
       mats[name] ??= makeMaterial[name]();
-      const mesh = new THREE.Mesh(b.toGeometry(), mats[name]);
+      const geometry = b.toGeometry({ smallNormals: !LAID_BY_NORMAL.has(name) });
+      const mesh = new THREE.Mesh(geometry, mats[name]);
       // (lamps, signs, beacons and the panels lying on a roof cast no shadow worth a shadow draw)
       mesh.castShadow = !NO_SHADOW.has(name);
       mesh.receiveShadow = true;
@@ -2631,6 +3281,11 @@ export function* buildingSteps(
   group.userData.chimneys = chimneys;
   // (its own scenery, so that every mesh in here is a part of a building)
   group.userData.roofSnow = new RoofSnow([...chunks.values()].flatMap((chunk) => chunk.snow));
+  group.userData.nearTrim = new NearTrim(
+    [...chunks.values()].flatMap((chunk) => chunk.fronts),
+    mats.detail ?? makeMaterial.detail(),
+  );
+  group.userData.look = lookName;
   group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps ?? []);
   return group;
 }
@@ -2639,6 +3294,7 @@ export function* buildingSteps(
 export class FootprintIndex {
   constructor(polys, cell = 25) {
     this.polys = [];
+    this.bounds = []; // [x0, y0, x1, y1] of each
     this.cell = Number.isFinite(cell) && cell > 0 ? cell : 25;
     this.grid = new Map();
     this.add(polys);
@@ -2658,6 +3314,7 @@ export class FootprintIndex {
         x1 = Math.max(x1, x);
         y1 = Math.max(y1, y);
       }
+      this.bounds[i] = [x0, y0, x1, y1];
       for (let gx = Math.floor(x0 / this.cell); gx <= Math.floor(x1 / this.cell); gx++)
         for (let gy = Math.floor(y0 / this.cell); gy <= Math.floor(y1 / this.cell); gy++) {
           const k = `${gx},${gy}`;
@@ -2689,6 +3346,12 @@ export class FootprintIndex {
       iy = Math.floor((y - margin) / this.cell),
       ax = Math.floor((x + margin) / this.cell),
       ay = Math.floor((y + margin) / this.cell);
+    // (a footprint whose bounds are out of reach matches nothing; a hair over, for the rounding)
+    const reach = margin + 1e-6;
+    const inReach = (idx) => {
+      const [x0, y0, x1, y1] = this.bounds[idx];
+      return x > x0 - reach && x < x1 + reach && y > y0 - reach && y < y1 + reach;
+    };
     // A very wide query is cheaper to check against occupied cells than to span empty tiles.
     const candidates = new Set();
     if (![ix, iy, ax, ay].every(Number.isSafeInteger) || (ax - ix + 1) * (ay - iy + 1) > this.grid.size) {
@@ -2696,14 +3359,14 @@ export class FootprintIndex {
         const [gx, gy] = key.split(",").map(Number);
         if (ix <= gx && gx <= ax && iy <= gy && gy <= ay) for (const idx of indices) candidates.add(idx);
       }
-      return [...candidates].some((idx) => matches(this.polys[idx]));
+      return [...candidates].some((idx) => inReach(idx) && matches(this.polys[idx]));
     }
     for (let i = ix; i <= ax; i++)
       for (let j = iy; j <= ay; j++) {
         for (const idx of this.grid.get(`${i},${j}`) ?? []) {
           if (candidates.has(idx)) continue;
           candidates.add(idx);
-          if (matches(this.polys[idx])) return true;
+          if (inReach(idx) && matches(this.polys[idx])) return true;
         }
       }
     return false;

@@ -872,7 +872,8 @@ export class DriveLab {
   }
   update(recorder, now) {
     this.recorder = recorder;
-    this.replay.hidden = recorder.frames.length < 2;
+    const short = recorder.frames.length < 2;
+    if (this.replay.hidden !== short) this.replay.hidden = short;
     if (this.reviewing && this.scrubTo !== null && this.scrubTo !== undefined) {
       this.showTime(this.scrubTo);
       this.scrubTo = null;
@@ -900,8 +901,9 @@ export class DriveLab {
       this.modelTime = at;
     }
     if (!this.reviewing) {
-      this.slider.max = Math.max(0, recorder.frames.length - 1);
-      this.slider.value = this.slider.max;
+      const end = String(Math.max(0, recorder.frames.length - 1));
+      if (this.slider.max !== end) this.slider.max = end;
+      if (this.slider.value !== end) this.slider.value = end;
     }
   }
   togglePlayback() {

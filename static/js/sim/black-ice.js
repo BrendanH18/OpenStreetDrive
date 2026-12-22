@@ -35,6 +35,7 @@
 //     drive, only once the car has come near a patch (World.iceSeen).
 
 import { rng } from "../common.js";
+import { cellKey } from "../map/keys.js";
 import { ROAD, G } from "./vehicle.js";
 import { cumulative, pointAt } from "../map/mapdata.js";
 import { approachSpeed, slowCap } from "./potholes.js";
@@ -325,6 +326,8 @@ function placePatches(map, random) {
   return out.filter(Boolean);
 }
 
+const NONE = Object.freeze([]);
+
 // The black ice of a world. With `enabled`, its patches are placed from their own random stream, and
 // lie on the road (`list`) while conditions favour ice (refresh, each step); the grip hook is installed.
 export class BlackIce {
@@ -386,7 +389,7 @@ export class BlackIce {
     for (const p of list) {
       for (let i = Math.floor(p.box[0] / CELL); i <= Math.floor(p.box[2] / CELL); i++)
         for (let j = Math.floor(p.box[1] / CELL); j <= Math.floor(p.box[3] / CELL); j++) {
-          const k = `${i},${j}`;
+          const k = cellKey(i, j);
           if (!this.grid.has(k)) this.grid.set(k, []);
           this.grid.get(k).push(p);
         }
@@ -401,8 +404,9 @@ export class BlackIce {
   // The patch at (x, y), or null.
   at(x, y) {
     if (!this.list.length) return null;
-    for (const p of this.grid.get(`${Math.floor(x / CELL)},${Math.floor(y / CELL)}`) || [])
-      if (inPatch(p, x, y)) return p;
+    // (asked for both axles of every vehicle at every step of its motion: nearly always, no patch is near)
+    const near = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(y / CELL)));
+    if (near !== undefined) for (let i = 0; i < near.length; i++) if (inPatch(near[i], x, y)) return near[i];
     return null;
   }
 
@@ -415,7 +419,7 @@ export class BlackIce {
 
   // The patches along an edge, { patch, from, to } in metres along it, in order (its own, and its twin's).
   onEdge(id) {
-    return this.byEdge.get(id) || [];
+    return this.byEdge.get(id) || NONE;
   }
 }
 
@@ -686,7 +690,8 @@ export function npcIce(world, n, front) {
       );
     }
     if (ice.conditions)
-      for (const b of ice.bridgeByEdge.get(pe.id) || []) cap(pe.sStart + b.from * k, pe.sStart + b.to * k, CAUTION_MPS);
+      for (const b of ice.bridgeByEdge.get(pe.id) || NONE)
+        cap(pe.sStart + b.from * k, pe.sStart + b.to * k, CAUTION_MPS);
   }
   return limit === Infinity ? null : { limit };
 }

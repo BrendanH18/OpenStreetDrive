@@ -21,6 +21,11 @@ export const SIM_CLASSES = new Set([
   "NpcFleet",
   "Autopilot",
   "Vehicle",
+  "DrivenVehicle",
+  "TrafficVehicle",
+  "ParkedVehicle",
+  "ContraflowRider",
+  "ReversingCar",
   "Pedestrians",
   "Recorder",
 ]);

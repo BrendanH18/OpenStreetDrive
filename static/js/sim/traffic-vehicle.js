@@ -2,8 +2,9 @@
 // the simulation comes to note on one, most of it `undefined` until then, which reads like a field that is not
 // there. Added one by one as they came up, in another order for each driver, those fields gave 60 vehicles some 20
 // hidden classes. Code that meets more than four stops being compiled for them, and makes an object of every
-// number it reads: most of a step's garbage came from that. A field missing here costs only that, so add the ones
-// that many vehicles get; `parker` and `tailgate` are left out because they are deleted again.
+// number it reads: most of a step's garbage came from that. Worse, one field more than V8 has room for turns a
+// vehicle into a table of names, and then every function that meets it looks its fields up in that. So a field noted
+// on a vehicle belongs here, and is set back to `undefined`, never deleted.
 
 import { Vehicle } from "./vehicle.js";
 
@@ -42,6 +43,7 @@ export class TrafficVehicle extends Vehicle {
   lcCooldown;
   pull;
   parking;
+  parker;
   parkerTried;
   parkWait;
   reverseLamps;
@@ -81,6 +83,7 @@ export class TrafficVehicle extends Vehicle {
   cornerSweep;
   cornerChecked;
   cornerHeld;
+  tailgate;
   tgPeek;
   doors;
   doubleParked;
@@ -96,6 +99,60 @@ export class TrafficVehicle extends Vehicle {
   slot;
   door;
   stay;
+}
+
+// A cyclist riding a contraflow lane (sim/contraflow.js).
+export class ContraflowRider extends Vehicle {
+  id;
+  kind;
+  contra;
+  color;
+  path;
+  v0;
+  signal;
+  stopState;
+  stopS;
+  held;
+  extended;
+  frozen;
+  blocked;
+  squeeze;
+  gone;
+  waitedOn;
+  waited;
+  hug;
+  widePass;
+}
+
+// A car backing out of a driveway (sim/driveway-reversers.js).
+export class ReversingCar extends Vehicle {
+  id;
+  kind;
+  reverser;
+  reverseLamps;
+  color;
+  style;
+  driveway;
+  geo;
+  phase;
+  trigger;
+  routeS;
+  keep;
+  ps;
+  retreat;
+  blockedS;
+  heldBy;
+  waited;
+  pause;
+  since;
+  frozen;
+}
+
+// The driven car, with what is noted on it as it drives.
+export class DrivenVehicle extends Vehicle {
+  signal;
+  highBeam;
+  amberChoices;
 }
 
 export class ParkedVehicle extends Vehicle {

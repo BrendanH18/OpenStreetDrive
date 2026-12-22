@@ -129,6 +129,15 @@ function auditCyclistPasses(world, road) {
 const mayPass = (n, b) =>
   b.kind === "bike" && !(Math.abs(b.x - n.x) > CP_DECIDE_M + 10 || Math.abs(b.y - n.y) > CP_DECIDE_M + 10);
 
+// The cyclists among `all`, the list of everyone moving that each driver is handed in a step (sim/npc.js makes a new
+// one every step): picked out once for all of them.
+const ridersKept = new WeakMap();
+function ridersAmong(all) {
+  let riders = ridersKept.get(all);
+  if (!riders) ridersKept.set(all, (riders = all.filter((b) => b.kind === "bike")));
+  return riders;
+}
+
 // Passing a cyclist riding in the driver's lane ahead, on a two-way street with one lane each way
 // (sim/cyclist-pass.js). Once its front is within DECIDE_M of the cyclist's rear, with nobody between
 // them, it starts over if the pass is on, it is where the pass would start easing over, and the way is
@@ -139,9 +148,15 @@ const mayPass = (n, b) =>
 // ({ id, phase: "out" | "back", shift, min }), `n.cpShift` how far across it is now. Returns { bike,
 // min (the minimum passing distance) } while it is passing or easing back, or null.
 function passInTraffic(world, n, pe, all, dt, held, driver) {
-  const { map } = world;
+  const { map } = world,
+    riders = ridersAmong(all);
   if (n.cycWait > 0) n.cycWait -= dt;
-  if (!n.cyc && !all.some((b) => mayPass(n, b))) return null;
+  if (!n.cyc) {
+    if (n.cycWait > 0 || held) return null;
+    let near = false;
+    for (let i = 0; i < riders.length && !near; i++) near = mayPass(n, riders[i]);
+    if (!near) return null;
+  }
   const e = map.edges.get(pe.id),
     street = passStreet(map, pe.id),
     on = street ? onStreet(e, n) : null;
@@ -160,9 +175,9 @@ function passInTraffic(world, n, pe, all, dt, held, driver) {
     }
     bon = bike && on?.same ? ridingIn(e, bike) : null;
   } else {
-    if (!on?.same || n.cycWait > 0 || held) return null;
+    if (!on?.same) return null;
     let best = Infinity;
-    for (const b of all) {
+    for (const b of riders) {
       if (!mayPass(n, b)) continue;
       const q = ridingIn(e, b),
         g = q ? q.s - (b.spec || BIKE).rearOverhang - front : Infinity;

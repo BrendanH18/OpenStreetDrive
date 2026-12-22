@@ -6,8 +6,9 @@ import { advanceStyle, timingPlan } from "../sim/signals.js";
 import { zoneAt, zoneSpans } from "../sim/speed-zones.js";
 import { calmingSpans } from "../sim/traffic-calming.js";
 import { withClearBuildings } from "./building-clearance.js";
+import { cellKey, laneKey } from "./keys.js";
 import { requireMapGraph } from "./pack-issues.js";
-import { polylineIndex, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
+import { lengthOver, polylineIndex, shorter, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
 
 export { inspectMapPack } from "./pack-issues.js";
 
@@ -267,6 +268,20 @@ export function joinLanes(before, after, { radius = 6, blend = 4, turn = null } 
 
 const halfWidths = new WeakMap(); // edge -> MapData.crossingHalfWidth
 
+// A pack's street edge with its running lengths. Every street names the fields only some have (undefined
+// where it has none), so the browser reads them all the same way: they are read many times a step.
+function street(e) {
+  const control = e.control && { all_way: undefined, group: undefined, roundabout: undefined, ...e.control };
+  return {
+    control: undefined,
+    bike: undefined,
+    ring: undefined,
+    ...e,
+    ...(control ? { control } : {}),
+    cum: cumulative(e.pts),
+  };
+}
+
 export class MapData {
   // `clearBuildings: false` keeps the footprints as given, for synthetic scenes that put a building on
   // the road on purpose (a wall to drive into, a corner hiding a street)
@@ -287,8 +302,10 @@ export class MapData {
     // how an advance green shows here: a flashing green ball or a green left arrow (sim/signals.js)
     this.advanceStyle = advanceStyle(this.routingBbox);
     this.extent = pack.extent;
-    this.edges = new Map(pack.edges.map((e) => [e.id, { ...e, cum: cumulative(e.pts) }]));
+    this.edges = new Map(pack.edges.map((e) => [e.id, street(e)]));
     this.lanes = new Map();
+    // the turns between edges asked for so far: turnAngle
+    this.turnsKept = new Map();
     this.out = new Map();
     this.inn = new Map();
     for (const e of pack.edges) {
@@ -302,7 +319,7 @@ export class MapData {
       const lane = { ...l, cum: cumulative(l.pts), edgeRef: this.edges.get(l.edge) };
       lane.length = lane.cum[lane.cum.length - 1];
       lane.offset = lane.edgeRef.lane_offsets[l.idx];
-      this.lanes.set(`${l.edge}:${l.idx}`, lane);
+      this.lanes.set(laneKey(l.edge, l.idx), lane);
       this.laneList.push(lane);
     }
     // signal timing is worked out here from the streets meeting at each junction (see signals.js)
@@ -397,7 +414,7 @@ export class MapData {
   }
 
   lane(edgeId, idx) {
-    return this.lanes.get(`${edgeId}:${idx}`);
+    return this.lanes.get(laneKey(edgeId, idx));
   }
   // The school or playground zone in effect `s` metres along a lane (as the lane measures it), at a
   // clock (sim/speed-zones.js), or null.
@@ -421,8 +438,18 @@ export class MapData {
     if (p.length === 1) return 0;
     return headingOf(p[0], p[1]);
   }
+  // (kept once worked out: traffic asks for the same few turns many times a step, and streets never move)
   turnAngle(a, b) {
-    return wrapAngle(this.headingOut(b) - this.headingIn(a));
+    const kept = this.turnsKept?.get(a)?.get(b);
+    if (kept !== undefined) return kept;
+    const angle = wrapAngle(this.headingOut(b) - this.headingIn(a));
+    if (Number.isFinite(angle)) {
+      this.turnsKept ??= new Map();
+      let from = this.turnsKept.get(a);
+      if (!from) this.turnsKept.set(a, (from = new Map()));
+      from.set(b, angle);
+    }
+    return angle;
   }
   // A signal's junction: its vertices, and where its approaches start (a junction drawn as two
   // nodes may list only one).
@@ -496,7 +523,7 @@ export class MapData {
       Number.isSafeInteger(Math.abs(cy) + r)
     ) {
       for (let i = cx - r; i <= cx + r; i++)
-        for (let j = cy - r; j <= cy + r; j++) appendLanes(this.grid.get(`${i},${j}`), out, seen);
+        for (let j = cy - r; j <= cy + r; j++) appendLanes(this.grid.get(cellKey(i, j)), out, seen);
     } else {
       // Iterate populated cells for sparse or enormous windows. Sort the same way as the normal
       // traversal so nearest-lane ties keep their original winner.
@@ -516,7 +543,8 @@ export class MapData {
     if (heading !== null && !Number.isFinite(heading)) return null;
     if (!Number.isFinite(tolerance) || tolerance < 0) return null;
     let lane = null,
-      nearest = Infinity,
+      nearX = Infinity, // (the way to the nearest point of it)
+      nearY = Infinity,
       headed = false,
       // (a lane surely further away than the one to beat is passed over without measuring how far)
       limit = Infinity;
@@ -524,12 +552,14 @@ export class MapData {
       const index = polylineIndex(other.pts, other.cum);
       index.findWithin(x, y, limit);
       if (index.at < 0) continue;
-      const { distance } = index;
-      if (distance > radius) continue;
+      const { ex, ey } = index;
+      if (lengthOver(ex, ey, radius) > 0) continue;
       const along = heading !== null && Math.abs(wrapAngle(index.headings[index.at] - heading)) <= tolerance;
-      if (along ? headed && !(distance < nearest) : headed || (lane && !(distance < nearest))) continue;
+      if (along ? headed && !shorter(ex, ey, nearX, nearY) : headed || (lane && !shorter(ex, ey, nearX, nearY)))
+        continue;
       lane = other;
-      nearest = distance;
+      nearX = ex;
+      nearY = ey;
       headed = along;
       if (along || heading === null) ({ limit } = index);
     }

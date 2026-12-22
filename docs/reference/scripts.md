@@ -77,6 +77,7 @@ fails the Lint job when it is out of date.
 | `scripts/driver_submission.mjs` | Packs, verifies and publishes an outside driver's submission: a recording with its report. |
 | `scripts/facade_layout.mjs` | The windows of a wall's ground storey as the facade shader lays them (render/buildings.js FACADE_ROOMS: facadeWallU, facadeCut), worked out here from what the wall carries: its distances along its run to the run's… |
 | `scripts/fetch_map.py` | Build a prepared street map and its layers from OpenStreetMap data. |
+| `scripts/frame_costs.py` | What a steady drive's frames cost the page thread and ask of the GPU, on one or more servers. |
 | `scripts/frame_spikes.py` | Rank the causes of frame spikes from per-frame work counters (static/js/render/frame-work.js). |
 | `scripts/graphics_drive.py` | Record the playable Kitsilano references from chase and hood cameras at matching sim times. |
 | `scripts/hard_city_report.mjs` | Consolidate the fixed slice's soak artifacts without running or replaying any drives. |
@@ -105,6 +106,7 @@ fails the Lint job when it is out of date.
 | `scripts/node_checks.mjs` | Run Node checks locally, in Boat and in the CI shards. |
 | `scripts/open_track_flags.py` | Compare open-track prediction flags on the published Jev and Claude Haiku drives. |
 | `scripts/parity_js.mjs` | The JavaScript side of the rules that exist in both Python and JavaScript (ROADMAP 3.8): reads tests/fixtures/parity_cases.json and prints what the browser code makes of each case as JSON. tests/test_parity.py runs… |
+| `scripts/people_shots.py` | Photograph people and cyclists at set distances in the real scene, or measure how well they stand out. |
 | `scripts/practice_baselines.mjs` | Look up historical built-in driver references for authored practice drives. |
 | `scripts/practice_catalog.mjs` | Offline companion to the Drive Lab's browser library. |
 | `scripts/practice_goals_browser.py` | Exercise the practice goal editor in the running Drive Lab. |
@@ -140,6 +142,7 @@ fails the Lint job when it is out of date.
 | `scripts/run_table.mjs` | Print a saved run's per-route table offline, with the /bench page's columns (static/js/bench/columns.js): the route, its verdict and tags, the display scores and every measurement the page shows. |
 | `scripts/run_trend.mjs` | How a driver's results moved from run to run, offline, from saved reports in the order they were made. |
 | `scripts/safe_assert.mjs` | node:assert/strict for Node checks, made safe for the simulation's object graphs. |
+| `scripts/same_pixels.py` | Whether this tree draws the same pictures as another commit, pixel for pixel, along a drive. |
 | `scripts/scenario_readiness.mjs` | Capture authored setup evidence without starting the simulator or a model. |
 | `scripts/score_report.mjs` | Offline score attribution, distribution and study sample-size planner (bench/score-display.js and bench/stats.js): where a saved run lost points, which driving habit cost the most, what moved scores between two runs… |
 | `scripts/screen_shots.py` | Photograph every screen of the app in parallel, optionally beside an earlier commit. |

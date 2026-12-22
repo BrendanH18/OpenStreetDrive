@@ -27,11 +27,14 @@
 //     come near one (World.potholesSeen).
 
 import { rng } from "../common.js";
+import { cellKey, laneKey } from "../map/keys.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { polylineIndex } from "../map/polyline-index.js";
 import { comfort, CAR } from "./vehicle.js";
 import { current as weather } from "./weather.js";
 import { CELL, MAIN, QUIET, marksAlong } from "./lane-hazards.js";
+import { LOOK_M, middleBeside, parkedBeside } from "./parked-beside.js";
+import { wayOf } from "./path-way.js";
 
 // The speed to drive over a pothole REF_DEPTH_M deep at, and the range for others (shallower ones a
 // little faster, deeper ones slower: v ~ 1/sqrt(depth)).
@@ -302,11 +305,11 @@ export class Potholes {
       const r = Math.max(h.a, h.b) + 0.5;
       for (let i = Math.floor((h.x - r) / CELL); i <= Math.floor((h.x + r) / CELL); i++)
         for (let j = Math.floor((h.y - r) / CELL); j <= Math.floor((h.y + r) / CELL); j++) {
-          const key = `${i},${j}`;
+          const key = cellKey(i, j);
           if (!this.grid.has(key)) this.grid.set(key, []);
           this.grid.get(key).push(h);
         }
-      const key = `${h.edge}:${h.lane}`;
+      const key = laneKey(h.edge, h.lane);
       if (!this.byLane.has(key)) this.byLane.set(key, []);
       this.byLane.get(key).push(h);
     }
@@ -319,14 +322,14 @@ export class Potholes {
     const out = new Set();
     for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++)
       for (let j = Math.floor((y - r) / CELL); j <= Math.floor((y + r) / CELL); j++) {
-        for (const h of this.grid.get(`${i},${j}`) || [])
+        for (const h of this.grid.get(cellKey(i, j)) || [])
           if (Math.abs(h.x - x) <= r + 1 && Math.abs(h.y - y) <= r + 1) out.add(h);
       }
     return [...out];
   }
 
   onLane(edge, lane) {
-    return this.byLane.get(`${edge}:${lane}`) || null;
+    return this.byLane.get(laneKey(edge, lane)) || null;
   }
 }
 
@@ -420,16 +423,35 @@ export function slowCap(slow, s) {
 // target speed then takes off as it does anywhere else.
 export const potholeLimit = (a, s) => slowCap({ ...a.slow, mps: a.safe_mps * PLAN_SHARE }, s);
 
-// Whether any of `o`, between arc lengths `from` and `to` of a driver's path, is within the usual clearance of a
-// body `half` wide to each side that keeps `right` metres right of it.
-function besideWay(path, o, from, to, right, half) {
-  const box = o.obb(),
-    index = polylineIndex(path.pts, path.cum);
-  index.find(box.center[0], box.center[1]);
-  if (index.s + box.halfLength < from || index.s - box.halfLength > to) return false;
-  const angle = box.heading - index.headings[index.at];
-  const across = Math.abs(Math.sin(angle)) * box.halfLength + Math.abs(Math.cos(angle)) * box.halfWidth;
-  return Math.abs(index.lateral - right) < half + across + 0.3;
+// Whether anything near driver `n`, between arc lengths `from` and `to` of its path, is within the usual clearance
+// of its body, keeping `right` metres right of the path. `reach`: how far away to look.
+function wayTaken(world, n, from, to, right, reach) {
+  const index = polylineIndex(n.path.pts, n.path.cum),
+    half = (n.spec || CAR).width / 2;
+  // (`s`, `lateral`, `along`: where the middle of a body heading `heading` is along the path, how far right of it,
+  // and which way the path goes there)
+  const beside = (s, lateral, along, heading, halfLength, halfWidth) => {
+    if (s + halfLength < from || s - halfLength > to) return false;
+    const angle = heading - along;
+    const across = Math.abs(Math.sin(angle)) * halfLength + Math.abs(Math.cos(angle)) * halfWidth;
+    return Math.abs(lateral - right) < half + across + 0.3;
+  };
+  const inTheWay = (o) => {
+    if (o === n) return false;
+    const { center, heading, halfLength, halfWidth } = o.obb();
+    index.find(center[0], center[1]);
+    return beside(index.s, index.lateral, index.headings[index.at], heading, halfLength, halfWidth);
+  };
+  if (inTheWay(world.ego)) return true;
+  // (where each parked car stands along the path is known already: sim/parked-beside.js)
+  const known = reach <= LOOK_M;
+  if (known)
+    for (const b of parkedBeside(index, world.parked, n.x, n.y, LOOK_M, true)) {
+      if ((b.cx - n.x) ** 2 + (b.cy - n.y) ** 2 > reach * reach) continue;
+      const { midS, midLateral, midHeading, psi, spec } = middleBeside(index, b);
+      if (beside(midS, midLateral, midHeading, psi, spec.length / 2, spec.width / 2)) return true;
+    }
+  return world.obstaclesNear(n.x, n.y, reach, !known).some(inTheWay);
 }
 
 // What traffic does for the potholes on its path (sim/npc.js): { shift (metres right of its lane's
@@ -443,16 +465,22 @@ export function npcPothole(world, n, front) {
   if (!ph?.list.length || !path?.edges) return null;
   const wb = spec.wheelbase,
     s = path.s;
+  const way = wayOf(path);
+  if (way.holesOf !== ph.byLane) {
+    way.holesOf = ph.byLane;
+    way.holes = way.gather(
+      (pe) => ph.onLane(pe.id, pe.lane),
+      (pe, h) => {
+        const k = (pe.sEnd - pe.sStart) / Math.max(1e-6, map.lane(pe.id, pe.lane).length);
+        return { h, at: pe.sStart + h.s * k };
+      },
+    );
+  }
   const plan = { shift: null, limit: Infinity };
-  for (const pe of path.edges) {
-    if (pe.sEnd < s - 2) continue;
-    if (pe.sStart > front + NPC_LOOK_M) break;
-    const list = ph.onLane(pe.id, pe.lane);
-    if (!list) continue;
-    const lane = map.lane(pe.id, pe.lane),
-      k = (pe.sEnd - pe.sStart) / Math.max(1e-6, lane.length);
-    for (const h of list) {
-      const at = pe.sStart + h.s * k;
+  for (const { street, start, things } of way.holes) {
+    if (street.sEnd < s - 2) continue;
+    if (start > front + NPC_LOOK_M) break;
+    for (const { h, at } of things) {
       if (at + h.a < s - 0.5) continue;
       if (at - h.a > front + NPC_LOOK_M) break;
       let room = roomInLane(h, spec);
@@ -461,10 +489,8 @@ export function npcPothole(world, n, front) {
       // waiting forever behind a parked car. Keep the usual traffic clearance, and slow over
       // the hole instead when the way across is occupied.
       if (room && ahead < NPC_EASE_M) {
-        const reach = Math.max(0, at - s) + spec.length + 5,
-          end = at + h.a + 5;
-        const inTheWay = (o) => o !== n && besideWay(path, o, s - spec.rearOverhang, end, room, spec.width / 2);
-        if (inTheWay(world.ego) || world.obstaclesNear(n.x, n.y, reach).some(inTheWay)) room = null;
+        const reach = Math.max(0, at - s) + spec.length + 5;
+        if (wayTaken(world, n, s - spec.rearOverhang, at + h.a + 5, room, reach)) room = null;
       }
       npcEaseOrSlow(plan, h, {
         at,

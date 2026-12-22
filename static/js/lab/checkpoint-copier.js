@@ -16,7 +16,17 @@
 
 const isPart = (value) => value !== null && (typeof value === "object" || typeof value === "function");
 const sameValue = (a, b) => (a === b ? a !== 0 || Object.is(a, b) : Object.is(a, b));
-const isList = (value) => value instanceof Map || value instanceof Set;
+
+const RECORD = 0,
+  LIST = 1, // an array
+  KEYED = 2, // a Map or Set
+  STREAM = 3; // a function: a seeded random stream
+const kindOf = (value) => {
+  if (typeof value === "function") return STREAM;
+  if (Array.isArray(value)) return LIST;
+  return value instanceof Map || value instanceof Set ? KEYED : RECORD;
+};
+const NOTHING = [];
 
 // What is known of one live object: its newest copy, and what that copy holds.
 class Part {
@@ -26,6 +36,8 @@ class Part {
     this.prototype = null;
     this.keys = null; // an ordinary object's, in order
     this.held = null; // what the copy holds: by key, by index (the copy itself), or as a Map's or Set's entries
+    this.parts = NOTHING; // the part each of those is a copy of, or null for an object held as it is
+    this.kind = RECORD;
     this.getters = false;
     this.round = 0; // the copy it was last reached in
     this.changed = false;
@@ -45,6 +57,9 @@ export class CheckpointCopier {
     this.next = new Int32Array(1 << 16);
     this.links = 0;
     this.shared = null;
+    this.sharedBefore = null;
+    this.sharedSize = 0;
+    this.sameShared = false;
   }
 
   // Forget every copy given out: the next one is made afresh.
@@ -73,6 +88,11 @@ export class CheckpointCopier {
     this.reached.length = 0;
     this.links = 0;
     this.shared = shared;
+    // (the set only ever grows: at the same size it holds the same objects, and a part looked up for the
+    // copy before is still the one)
+    this.sameShared = shared === this.sharedBefore && shared.size === this.sharedSize;
+    this.sharedBefore = shared;
+    this.sharedSize = shared.size;
     const { reached } = this;
     const first = this.reach(root);
     for (let i = 0; i < reached.length; i++) reached[i].changed = !this.unchanged(reached[i], i);
@@ -97,20 +117,29 @@ export class CheckpointCopier {
     if (this.shared.has(value) || (typeof value === "function" && !value.clone)) return null;
     let part = this.parts.get(value);
     if (!part) this.parts.set(value, (part = new Part(value)));
-    if (part.round !== this.round) {
-      part.round = this.round;
-      part.holders = -1;
-      this.reached.push(part);
-    }
+    if (part.round !== this.round) this.meet(part);
     return part;
   }
 
+  meet(part) {
+    part.round = this.round;
+    part.holders = -1;
+    this.reached.push(part);
+  }
+
   // Whether the copy of the part at `at` in `reached` can hold `held` for a `value` it now has, if what
-  // `value` holds is unchanged too.
-  keeps(value, held, at) {
-    if (!isPart(value)) return sameValue(value, held);
-    const part = this.reach(value);
-    if (!part) return value === held;
+  // `value` holds is unchanged too. `last`: the part `held` is a copy of (Part.parts), which saves
+  // looking up one that is still there.
+  keeps(value, held, last, at) {
+    if (value === null || (typeof value !== "object" && typeof value !== "function")) return sameValue(value, held);
+    let part = last;
+    if (part !== null && part !== undefined && part.value === value && this.sameShared) {
+      if (part.round !== this.round) this.meet(part);
+    } else {
+      if (part === null && value === held && this.sameShared) return true;
+      part = this.reach(value);
+      if (!part) return value === held;
+    }
     if (part.copy === null || part.copy !== held) return false;
     if (this.links === this.next.length) this.moreLinks();
     this.holder[this.links] = at;
@@ -132,24 +161,28 @@ export class CheckpointCopier {
     const { value, held } = part;
     const prototype = Object.getPrototypeOf(value);
     const known = part.copy !== null && part.prototype === prototype;
+    if (!known) part.kind = kindOf(value);
     part.prototype = prototype;
+    const { kind, parts } = part;
     // (a seeded random stream is copied with its state: common.js rng)
-    if (typeof value === "function") return known && !!value.getState && value.getState() === part.copy.getState?.();
+    if (kind === STREAM) return known && !!value.getState && value.getState() === part.copy.getState?.();
     let same = known;
-    if (Array.isArray(value)) {
+    if (kind === LIST) {
       if (known && held.length !== value.length) same = false;
       for (let i = 0; i < value.length; i++) {
         const item = value[i];
-        if (!this.keeps(item, known ? held[i] : undefined, at)) same = false;
+        if (!this.keeps(item, known ? held[i] : undefined, parts[i], at)) same = false;
         else if (known && item === undefined && i in value !== i in held) same = false;
       }
       return same;
     }
-    if (isList(value)) {
+    if (kind === KEYED) {
       let n = 0;
       value.forEach((item, key) => {
-        if (!this.keeps(key, held?.[n++], at)) same = false;
-        if (!this.keeps(item, held?.[n++], at)) same = false;
+        if (!this.keeps(key, held?.[n], parts[n], at)) same = false;
+        n++;
+        if (!this.keeps(item, held?.[n], parts[n], at)) same = false;
+        n++;
       });
       return same && held.length === n;
     }
@@ -163,7 +196,8 @@ export class CheckpointCopier {
           break;
         }
         // (Three.js handles belong to the renderer: held as they are)
-        if (key === "instances" ? value[key] !== held[n] : !this.keeps(value[key], held[n], at)) same = false;
+        const item = value[key];
+        if (key === "instances" ? item !== held[n] : !this.keeps(item, held[n], parts[n], at)) same = false;
         n++;
       }
       if (alike && n === keys.length) return same;
@@ -187,25 +221,32 @@ export class CheckpointCopier {
     }
   }
 
-  // What a copy holds for `value`.
-  copyOf(value) {
-    if (!isPart(value) || this.shared.has(value)) return value;
-    return typeof value === "function" && !value.clone ? value : this.parts.get(value).copy;
+  // What the copy of `part` holds for `value`, the `n`th of what it holds.
+  copyOf(value, part, n) {
+    if (!isPart(value)) return value;
+    const asItIs = this.shared.has(value) || (typeof value === "function" && !value.clone);
+    const held = asItIs ? null : this.parts.get(value);
+    if (part.parts === NOTHING) part.parts = [];
+    part.parts[n] = held;
+    return asItIs ? value : held.copy;
   }
 
   // Put a changed part's values into its new copy.
   fill(part) {
-    const { value, copy, keys } = part;
-    if (typeof value === "function") return;
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length; i++) if (value[i] !== undefined || i in value) copy[i] = this.copyOf(value[i]);
+    const { value, copy, keys, kind } = part;
+    if (kind === STREAM) return;
+    part.parts = NOTHING;
+    if (kind === LIST) {
+      for (let i = 0; i < value.length; i++)
+        if (value[i] !== undefined || i in value) copy[i] = this.copyOf(value[i], part, i);
       part.held = copy;
       return;
     }
     const held = [];
-    if (isList(value)) {
+    if (kind === KEYED) {
       value.forEach((item, key) => {
-        held.push(this.copyOf(key), this.copyOf(item));
+        const n = held.length;
+        held.push(this.copyOf(key, part, n), this.copyOf(item, part, n + 1));
         if (value instanceof Map) copy.set(held.at(-2), held.at(-1));
         else copy.add(held.at(-1));
       });
@@ -217,7 +258,7 @@ export class CheckpointCopier {
           held.push(undefined);
           continue;
         }
-        const kept = key === "instances" ? value[key] : this.copyOf(value[key]);
+        const kept = key === "instances" ? value[key] : this.copyOf(value[key], part, held.length);
         copy[key] = kept;
         held.push(kept);
       }

@@ -101,7 +101,20 @@ function shiftSum(moves, s) {
   return sum;
 }
 
+const BEND = 1e-3; // rad in 12 m: less is not a bend (curveSpeedAt)
+const STRAIGHT = BEND - 1e-6; // (less than this in all: no bend, however its parts are added up)
+const ASKED = 16; // the places beside a route's edges it keeps the arc lengths of (edgePointArc)
+
 export class Route {
+  // (worked out when first asked for, and the features' own: sim/features/bus-lanes.js)
+  _lanes;
+  _same;
+  _chains;
+  _shifts;
+  _merges;
+  _asked;
+  busLanePolicy;
+
   constructor(data, map, vehicleSpec = CAR) {
     this.cum = routeGeometry(data, map);
     this.id = data.id;
@@ -254,11 +267,27 @@ export class Route {
     if (p && hint === null) this.hint = p.index;
     return p;
   }
+  // What `project` finds for anything but the ego, left in the index returned (its `s`, `lateral` and `distance`)
+  // until that is asked for something else; null where there is no telling.
+  seek(x, y, hint) {
+    if (!(Number.isInteger(hint) && hint >= 0) || !(this.pts.length > 1 && Number.isFinite(x) && Number.isFinite(y)))
+      return null;
+    const index = polylineIndex(this.pts, this.cum);
+    index.findFrom(x, y, hint);
+    return index;
+  }
+  // (pointAt and headingAt of map/mapdata.js, looking from where they were asked about last)
   pointAt(s) {
-    return pointAt(this.pts, this.cum, s);
+    const { pts, cum } = this;
+    if (!(s > 0) || pts.length < 2 || cum.length !== pts.length) return pointAt(pts, cum, s);
+    return polylineIndex(pts, cum).pointAt(s);
   }
   headingAt(s) {
-    return headingAt(this.pts, this.cum, s);
+    const { pts, cum } = this;
+    if (!(s > 0) || pts.length < 2 || cum.length !== pts.length) return headingAt(pts, cum, s);
+    const index = polylineIndex(pts, cum);
+    index.behind = index.segmentNear(Math.min(s, cum[index.segments]), index.behind);
+    return index.headings[index.behind];
   }
   offsetPointAt(s, d) {
     const p = this.pointAt(s);
@@ -286,17 +315,42 @@ export class Route {
     while (i + 1 < this.edgeStarts.length - 1 && this.edgeStarts[i + 1] <= s) i++;
     return i;
   }
+  // Whether curveSpeedAt has no bend to slow for anywhere from `s` to `lookahead` metres on.
+  straightOn(s, lookahead) {
+    const { pts, cum } = this;
+    if (!(s >= 0) || !(this.length > 1) || pts.length < 2 || cum.length !== pts.length) return false;
+    const index = polylineIndex(pts, cum),
+      end = cum[index.segments];
+    index.behind = index.segmentNear(Math.min(Math.max(0, Math.min(s, this.length - 1) - 6), end), index.behind);
+    index.ahead = index.segmentNear(Math.min(s + lookahead + 6, this.length, end), index.ahead);
+    return index.swing(index.behind, index.ahead) < STRAIGHT;
+  }
   // Curvature-limited comfortable speed a bit ahead: v = sqrt(a_lat * R)
   curveSpeedAt(s, lookahead = 15, aLat = 2.5) {
     if (!Number.isFinite(aLat) || aLat < 0) throw new RangeError("Lateral acceleration must be finite and nonnegative");
     if (!Number.isFinite(s) || !Number.isFinite(lookahead))
       throw new RangeError("Curve speed requires a finite route distance and lookahead");
     const s0 = Math.min(s + lookahead, this.length - 1);
-    const h0 = this.headingAt(Math.max(0, s0 - 6));
-    const h1 = this.headingAt(Math.min(this.length, s0 + 6));
+    const from = Math.max(0, s0 - 6),
+      to = Math.min(this.length, s0 + 6);
+    const { pts, cum } = this;
+    let h0, h1;
+    if (to > 0 && pts.length > 1 && cum.length === pts.length) {
+      // (the car looks along a stretch many times a decision: each end is looked for from where it was last)
+      const index = polylineIndex(pts, cum),
+        end = cum[index.segments];
+      const behind = (index.behind = index.segmentNear(Math.min(from, end), index.behind)),
+        ahead = (index.ahead = index.segmentNear(Math.min(to, end), index.ahead));
+      if (ahead === behind) return Infinity;
+      h0 = index.headings[behind];
+      h1 = index.headings[ahead];
+    } else {
+      h0 = this.headingAt(from);
+      h1 = this.headingAt(to);
+    }
     const delta = Math.abs(h1 - h0);
     const dh = delta > Math.PI ? Math.abs(delta - 2 * Math.PI) : delta;
-    if (dh < 1e-3) return Infinity;
+    if (dh < BEND) return Infinity;
     const radius = 12 / dh;
     return Math.sqrt(aLat * radius);
   }
@@ -337,9 +391,15 @@ export class Route {
   // onto the polyline when that is within `near` metres of q and 15 m of edgeArc(i, x) (not another
   // visit of the route nearby), otherwise edgeArc(i, x).
   edgePointArc(i, x, q, near = 1.5) {
+    // (the car asks about the ends of the same work zone every step it is near it)
+    const asked = (this._asked ??= []);
+    for (const a of asked) if (a.i === i && a.x === x && a.qx === q[0] && a.qy === q[1] && a.near === near) return a.s;
     const est = this.edgeArc(i, x),
       r = projectPoint(this.pts, this.cum, q);
-    return r && r.distance < near && Math.abs(r.s - est) < 15 ? r.s : est;
+    const s = r && r.distance < near && Math.abs(r.s - est) < 15 ? r.s : est;
+    if (asked.length >= ASKED) asked.shift();
+    asked.push({ i, x, qx: q[0], qy: q[1], near, s });
+    return s;
   }
   // The first route edge `match(id, i)` accepts whose end, on the route's polyline, is beyond s; -1 with none.
   edgeEndingAfter(s, match) {

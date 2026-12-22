@@ -144,7 +144,7 @@ assert.equal(sealed > N && sealed < N * N * 0.03, true, `sealant covers a small 
 assert.equal(seam < 200, true, "bands continue across the tile seam");
 
 // --- facades ---
-assert.deepEqual(T.FACADE_STYLES.house, ["siding", "shakes", "stucco"]);
+assert.deepEqual(T.FACADE_STYLES.house, ["siding", "shakes", "stucco", "brick", "stone"]);
 assert.deepEqual(T.FACADE_STYLES.block, ["render", "brick", "curtain"]);
 for (const [kind, styles] of Object.entries(T.FACADE_STYLES))
   for (const style of styles) {
@@ -188,18 +188,19 @@ assert.equal(
 );
 
 const house = T.facadeTextures("house");
-assert.equal(house.columns, 3);
-assert.equal(house.mask.image.width, 3 * 512);
-assert.equal(house.normalMap.image.width, 3 * 512);
-assert.equal(house.detailMap.image.width, 3 * 256);
-assert.equal(house.map.image.width, 3 * 512);
+assert.equal(house.columns, 5);
+assert.equal(house.mask.image.width, 5 * 512);
+assert.equal(house.normalMap.image.width, 5 * 512);
+assert.equal(house.detailMap.image.width, 5 * 256);
+assert.equal(house.map.image.width, 5 * 512);
 assert.equal(house.map.image.height, 512, "the colour atlas is one row of tiles, matching the mask");
 assert.equal(T.facadeTextures("house"), house, "atlases are built once per kind");
 const block = T.facadeTextures("block");
 const maskAt = (atlas, col, xm, ym) => {
   const x = Math.floor(col * 512 + (xm / 12) * 512),
     y = Math.floor((ym / 12) * 512); // upload rows run up from the ground
-  return [...atlas.mask.image.data.subarray((y * 3 * 512 + x) * 4, (y * 3 * 512 + x) * 4 + 3)];
+  const at = (y * atlas.mask.image.width + x) * 4;
+  return [...atlas.mask.image.data.subarray(at, at + 3)];
 };
 for (let col = 0; col < 3; col++) {
   const shopWin = T.facadeLayout("block", T.FACADE_STYLES.block[col]).find((v) => v.store);
@@ -215,13 +216,14 @@ assert.equal(maskAt(house, 0, 0.6, 0.1)[0], 255, "the tile paints no foundation 
 const trimAt = (atlas, col, xm, ym) => {
   const x = Math.floor(col * 512 + (xm / 12) * 512),
     y = Math.floor((ym / 12) * 512);
-  return atlas.mask.image.data[(y * 3 * 512 + x) * 4 + 3];
+  return atlas.mask.image.data[(y * atlas.mask.image.width + x) * 4 + 3];
 };
 for (const [col, style] of T.FACADE_STYLES.house.entries()) {
   const w = T.facadeLayout("house", style).find((v) => v.floor === 1);
   const c = T.casingWidth(style);
   assert.equal(trimAt(house, col, w.x - c / 2, w.y + w.h / 2), 255, `${style}: the casing is trim`);
-  assert.equal(trimAt(house, col, w.x + w.w / 2, w.y - 1.7 * c), 255, `${style}: the sill is trim`);
+  // (a brick or stone house's sill is stone, which its paint leaves alone)
+  assert.equal(trimAt(house, col, w.x + w.w / 2, w.y - 1.7 * c), T.isMasonry(style) ? 0 : 255, `${style}: the sill`);
   assert.equal(trimAt(house, col, w.x + w.w / 2, w.y + w.h / 2), 0, `${style}: the glass is not`);
   assert.equal(trimAt(house, col, 0.2, 7.8), 0, `${style}: nor the wall`);
 }
@@ -229,7 +231,7 @@ for (const [col, style] of T.FACADE_STYLES.house.entries()) {
 const relief = (atlas, col, xm, ym) => {
   const x = Math.floor(col * 512 + (xm / 12) * 512),
     y = Math.floor((ym / 12) * 512);
-  return atlas.normalMap.image.data[(y * 3 * 512 + x) * 4];
+  return atlas.normalMap.image.data[(y * atlas.normalMap.image.width + x) * 4];
 };
 const win = T.facadeLayout("block", "brick").find((v) => v.floor === 2);
 assert.equal(relief(block, 1, win.x + 0.001, win.y + win.h / 2) > 140, true, "the reveal faces into the opening");

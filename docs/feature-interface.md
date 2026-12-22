@@ -115,6 +115,11 @@ speed limits and lateral offsets can both apply. Its deferred `stop()` can retur
 speed of a vehicle already moving through the merge. The `detour` slot `laneControl` applies the
 matching detour to ego following and every lane candidate.
 
+`trafficLane` returns the move a driver makes inside its lane, or `null` when it makes none, as most
+drivers do at most steps.
+
+A hook runs without a `this`: name the record's own functions directly.
+
 `trafficOvertaking` returns a temporary lateral shift for a passing driver and the clearance the
 driver needs from the vehicle it is passing. The core supplies whether another manoeuvre prevents
 the start of a pass. An ego pass can use an `optional` detour, which sensing can follow while

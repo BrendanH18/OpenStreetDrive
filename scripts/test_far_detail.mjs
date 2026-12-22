@@ -23,7 +23,7 @@ assert.equal(farShadows, true);
 assert.deepEqual(backdrop, [0, 0], "the backdrop starts past the map's edge, so it needs no distance");
 assert.deepEqual(
   Object.keys(ranges).sort(),
-  ["bank", "ground", "lamp", "lotCars", "parked", "traffic", "tree", "trim", "yard", "yardGround"],
+  ["bank", "fronts", "ground", "lamp", "lotCars", "parked", "traffic", "tree", "trim", "yard", "yardGround"],
   "people, cyclists, animals, signals, signs, markings and lamps have no entry",
 );
 for (const [kind, [inward, outward]] of Object.entries(ranges)) {
