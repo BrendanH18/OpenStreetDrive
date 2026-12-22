@@ -26,6 +26,8 @@ const RAINWEAR = [0xe0b42c, 0x2d6fa3, 0x3f6d58, 0xc4553b, 0x27406b, 0x6b7a86, 0x
 const DENIM = [0x2c3e58, 0x3f5878, 0x1f2a3c, 0x6d84a0];
 const TROUSERS = [0x24272d, 0x8d7b60, 0x4a4e55, 0x5a5f4c, 0x343b48, 0x6d5a48];
 const BRIGHT = [0xd9483b, 0x2f8fd0, 0xf0b429, 0x3aa776, 0xe07aa8, 0x7a5cc7, 0xf07c35, 0x35b0b8];
+// Cyclists dress to be seen, over dark tights or trousers.
+const RIDER_LEGS = [0x1c1f26, 0x24272d, 0x1f2a3c, 0x343b48, 0x2c3e58, 0x3a2f33];
 const SHOES = [0xe9e7e2, 0x23252a, 0x5a3b27, 0x7a7f87, 0x2a2c31, 0xc9c5bb, 0x2f4668, 0x3f3029, 0x8c2f2f];
 const BOOTS = [0x4a3324, 0x1f2126, 0x6b5136, 0x3a4048];
 const WARM_HATS = [0x8c1d24, 0x27406b, 0x2f4f3a, 0xd7d2c4, 0x3b3f46, 0xc76b1e, 0x6d3b6b, 0x4d8aa5];
@@ -132,7 +134,7 @@ export function outfitFor(traits, season = "dry", { hardHat = false, seated = fa
   const pick = (list, i) => list[Math.floor(r(i) * list.length)];
   const wet = season === "rain",
     cold = season === "snow";
-  const lively = child || r(50) < 0.07;
+  const lively = child || r(50) < (helmet ? 0.65 : 0.07);
   const denim = r(51) < 0.5;
   const out = {
     season,
@@ -193,7 +195,7 @@ export function outfitFor(traits, season = "dry", { hardHat = false, seated = fa
     out.top = slicker
       ? {
           cut: "raincoat",
-          color: child ? pick([0xe8b923, 0xe0583f, 0x3a8fc4], 54) : pick(RAINWEAR, 54),
+          color: child ? pick([0xe8b923, 0xe0583f, 0x3a8fc4], 54) : pick(helmet && lively ? BRIGHT : RAINWEAR, 54),
           hem: child ? 0.68 : 0.76,
         }
       : { cut: "coat", color: pick(COATS, 54), inner, hem: 0.62 + 0.16 * r(55) };
@@ -255,7 +257,8 @@ export function outfitFor(traits, season = "dry", { hardHat = false, seated = fa
     out.legs = { cut: cold || wet || r(65) < 0.5 ? "tights" : "bare", color: 0x23252b, fabric: "cloth" };
     if (out.top.cut === "coat" && out.top.hem < out.skirt.hem + 0.06) out.top.hem = out.skirt.hem + 0.06;
   }
-  if (!child) {
+  if (helmet) out.legs = { ...out.legs, color: pick(RIDER_LEGS, 3), fabric: "cloth" };
+  else if (!child) {
     out.top.color = quiet(out.top.color);
     if (out.skirt) out.skirt.color = quiet(out.skirt.color);
   }
