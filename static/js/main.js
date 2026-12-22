@@ -123,6 +123,8 @@ import { ExaminerPrompt } from "./ui/road-test.js";
 import { DriveRecorder } from "./lab/recorder.js";
 import { reportIncidentTarget } from "./lab/playback.js";
 import { DriveLab } from "./ui/lab.js";
+import { TitleView } from "./ui/title-view.js";
+import { cityUrl } from "./ui/lab-title.js";
 import { PerceptionView } from "./render/perception.js";
 import { setupChallenge } from "./lab/evaluation.js";
 import { buildBirds } from "./render/birds.js";
@@ -202,10 +204,11 @@ export async function boot() {
     });
   const menu = challenge || watch || showcase || params.has("drive") || params.has("explore") ? null : driveLab();
   if (menu) {
-    menu.home();
+    menu.start();
     await shown();
   }
   const pack = await packRequest;
+  menu?.setMap(pack);
   menu?.setProgress(0.1);
   if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
   // (it arrives beside the map, so a check's startup is timed like any other)
@@ -1467,24 +1470,17 @@ export async function boot() {
       if (!installed && !routeStatus.hidden)
         hud.badge(`Could not start the suggested drive. ${routeStatus.textContent}`, "safety", 2500);
     },
-    onMap: (id) => {
-      if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("map changed")));
-      autopilot.setEnabled(false);
-      const next = new URL(location.href);
-      next.searchParams.delete("bbox");
-      next.searchParams.delete("replay");
-      next.searchParams.delete("showcase");
-      next.searchParams.delete("challenge");
-      next.searchParams.delete("drive");
-      next.searchParams.set("map", id);
-      next.searchParams.set("explore", "1");
-      next.searchParams.set("weather", world.weather);
-      next.searchParams.set("time", formatClock(hour));
-      next.searchParams.set("clock", String(clock.rate));
-      next.searchParams.set("quality", view.quality);
-      return navigateAfterFinish(next);
-    },
+    onMap: (id) => changeCity(id, { explore: "1" }),
   });
+  // Leaves for another neighbourhood in the same conditions, keeping the drive so far.
+  function changeCity(id, also = {}) {
+    if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("map changed")));
+    autopilot.setEnabled(false);
+    const next = new URL(cityUrl(id));
+    const conditions = { weather: world.weather, time: formatClock(hour), clock: clock.rate, quality: view.quality };
+    for (const [key, value] of Object.entries({ ...conditions, ...also })) next.searchParams.set(key, String(value));
+    return navigateAfterFinish(next);
+  }
 
   const routeStatus = $("#route-status");
   const mapCanvas = $("#minimap");
@@ -1621,8 +1617,22 @@ export async function boot() {
     driveReport.update(drive);
   }
   lab = menu ?? driveLab();
+  // The title screen's own framing of the street (ui/title-view.js).
+  const titleView = new TitleView(view, {
+    hide: (on) => {
+      overlays.setVisible(!on);
+      if (on) perceptionShown = perception.group.visible;
+      perception.group.visible = on ? false : perceptionShown;
+    },
+    clear: () => lab.clearAbove(),
+  });
   lab.mount({
-    onExplore: () => explorer.open(),
+    onExplore: () => {
+      explorer.open();
+      return explorer.dialog;
+    },
+    onCity: (id) => changeCity(id),
+    onView: (name) => titleView.set(name),
     agentNote: agentNote(),
     onConnectModel: () => setup.open(),
     onPause: (on) => {
@@ -1929,10 +1939,16 @@ export async function boot() {
       stillStreet = null;
       return false;
     }
+    // (the title screen drifts slowly past it: ui/title-view.js)
+    const due = titleView.due();
+    if (due !== null) {
+      stillStreet = null;
+      return !due;
+    }
     view.adaptExposure(10); // (or the light would still be changing when the menu closes)
     const { innerWidth, innerHeight, devicePixelRatio } = window;
     const street = [innerWidth, innerHeight, devicePixelRatio, world.t, clock.hour, drive?.finished, egoMesh.id];
-    street.push(view.quality, view.mode, weatherView.name, graphicsLost, autopilot.brainName);
+    street.push(view.quality, view.mode, titleView.active, weatherView.name, graphicsLost, autopilot.brainName);
     const key = street.join();
     stillFrames = key === stillStreet ? stillFrames + 1 : 0;
     stillStreet = key;
@@ -2143,6 +2159,7 @@ export async function boot() {
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
     featureViews.updateSignals();
     roads.streetLights.setOutage?.(!!world.streetLightsOut);
+    titleView.update(world.ego.spec);
     view.updateCamera(renderEgo, dt);
     // (lamps are chosen from where the camera is this frame, not where it was the last)
     if (roads.streetLights.lights) roads.streetLights.lights.update(view.camera, dt);

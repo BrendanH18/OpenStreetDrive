@@ -5,8 +5,8 @@ all twelve combinations of quality and weather, and proposes the next round of w
 
 ## Drive the reference block
 
-Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** under the West 8th
-crossing. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
+Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** beside **The crossing on
+West 8th**. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
 [repeat it in rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night).
 Use **View** or `C` twice to go from chase through orbit to the hood. A pedestrian steps out
 from behind a parked vehicle. **Pedestrian ahead** reports what the driver senses and

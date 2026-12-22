@@ -537,7 +537,8 @@ Two rules follow for new render code:
 - **One script.** The page's modules arrive as [one script](reference/development.md#joined-modules)
   that the browser keeps, instead of 400-odd requests on every visit.
 - **The menu comes first.** A plain visit opens Drive Lab as soon as the app's code runs, over the
-  street being built behind it. A line across the top of the menu shows how far the street has got.
+  street being built behind it. Until the street is there, the map's own streets light up behind the title
+  ([`ui/title-backdrop.js`](../static/js/ui/title-backdrop.js)) and a line across the top shows how far it has got.
   Pick a drive early and the card says **Starts when the street is ready…**. A challenge opens
   without waiting.
 - **The street is built in slices.** A builder that takes long is a generator that yields between
@@ -548,7 +549,9 @@ Two rules follow for new render code:
   generated textures hash the same as before.
 - **Nothing is drawn behind a menu.** While a dialog is open over a paused world, the app skips
   frames until something in view changes, such as the window's size, the weather, the hour or the
-  camera.
+  camera. The title screen is the exception: its camera drifts at about 30 frames a second
+  ([`ui/title-view.js`](../static/js/ui/title-view.js)). It holds still with reduced motion, after 90 seconds, and on a
+  device that takes over 70 ms a frame.
 
 When you add a builder that takes more than a few milliseconds, write it as a generator and run it
 with `inSlices`. `scripts/test_slices.mjs` checks the helpers, and **Drive Lab before the street** in

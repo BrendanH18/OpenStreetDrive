@@ -62,6 +62,24 @@ const PROVINCES = {
   winnipeg: "Manitoba",
   saskatoon: "Saskatchewan",
 };
+// The neighbourhoods in order from west to east, as the title screen's line of cities lists them
+// (jev/maps.py MAP_CATALOG has the maps; scripts/test_title_screen.mjs compares the two).
+export const PLACES = Object.freeze(
+  [
+    "victoria",
+    "kitsilano",
+    "mount_pleasant",
+    "calgary",
+    "edmonton",
+    "saskatoon",
+    "winnipeg",
+    "toronto",
+    "ottawa",
+    "montreal",
+    "quebec_city",
+    "halifax",
+  ].map((id) => Object.freeze({ id, city: CITIES[id], name: NEIGHBOURHOODS[id] })),
+);
 const normalize = (value) =>
   String(value || "")
     .normalize("NFD")
