@@ -373,6 +373,20 @@ compared across 72 poses, including walking, falling, cycling and carrying a gua
 Chromium also rendered all twelve combinations of Low, High and Ultra with dry weather, rain,
 fog and snow without WebGL errors.
 
+On 2026-12-21 the same one mesh took on faces, hair, hands and clothes: about 3,500 triangles near by
+and 900 further off ([people and cyclists](reference/graphics.md#people-and-cyclists)). Boat Chromium
+drew the same frame of Kitsilano, seed 1, with and without the change (`render_profile.py`, four frames).
+No case took a draw more, and falling snow and the powder behind cars still share one draw:
+
+| Case | Draw calls before → after | Triangles before → after |
+|---|---:|---:|
+| High, dry, at the start | 222 → 222 | 2,190,330 → 2,206,274 (+0.7%) |
+| Low, dry, at the start | 205 → 205 | 1,110,947 → 1,126,891 (+1.4%) |
+| High, rain, at the start | 330 → 330 | 2,976,231 → 2,994,239 (+0.6%) |
+| High, snow, at the start | 251 → 251 | 2,526,287 → 2,554,231 (+1.1%) |
+| High, dry, 12 m behind `ped_1` | 177 → 177 | 1,175,950 → 1,203,514 (+2.3%) |
+| High, rain, 12 m behind `ped_1` | 273 → 273 | 1,781,517 → 1,815,762 (+1.9%) |
+
 ## Multi-draw batches and the wet-road mirror (2026-11-28)
 
 Where the browser offers `WEBGL_multi_draw`, static scenery and traffic draw through `BatchedMesh`

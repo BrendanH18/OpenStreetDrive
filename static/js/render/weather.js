@@ -5,9 +5,10 @@
 
 import * as THREE from "three";
 import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitation } from "./weather-particles.js";
-import { TireSpray } from "./tire-spray.js";
+import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
+import { setPersonBeam } from "./person-material.js";
 
 // Shadows of a broken cloud deck drifting over the ground, with the wind the sky's deck drifts on
 // (scene.js): the sun's light at a point is dimmed where the ray toward the sun crosses a cloud.
@@ -219,6 +220,7 @@ export class WeatherView {
             : 0;
       }
     });
+    setPersonBeam(this.name);
     this.setParticles(P.particles || null);
   }
 
@@ -243,7 +245,10 @@ export class WeatherView {
       this.spray = new TireSpray();
       this.view.scene.add(this.spray.mesh);
     }
-    if (kind === "snow") this.snow = makeSnow(PARTICLES[quality].snow);
+    if (kind === "snow") {
+      this.snow = makeSnow(PARTICLES[quality].snow, SNOW_WAKES);
+      this.spray = new SnowWake(this.snow); // (in the flakes' own draw)
+    }
     const effect = this.rain ?? this.snow;
     if (effect) {
       updatePrecipitation(effect, 0, this.view.camera);
