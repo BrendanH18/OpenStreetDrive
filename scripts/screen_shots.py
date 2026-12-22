@@ -31,9 +31,13 @@ DESKTOP, PHONE, LANDSCAPE = (1440, 900), (390, 844), (844, 390)
 STILL = "() => { const v = window.__jev.view; v.__render ||= v.render; v.render = () => {}; }"
 FRAME = """() => {
   const app = window.__jev, view = app.view;
-  if (app.hud) app.hud.lastUpdate = -Infinity;
-  view.render = view.__render;
-  app.advance(0.04, 25);
+  // (the HUD's readings change ten times a second of the page's own time, which a drive stepped by hand
+  // outruns; the car's own cluster shows the HUD's speed a frame later, so it is brought up to date first)
+  for (const render of [() => {}, view.__render]) {
+    if (app.hud) app.hud.lastUpdate = -Infinity;
+    view.render = render;
+    app.advance(0.04, 25);
+  }
   view.render = () => {};
 }"""
 # A destination a few hundred metres away, and five seconds of Rules driving toward it.
