@@ -67,73 +67,72 @@ export async function runPracticeTests() {
         crossing[1].get("weather") === "rain",
     );
     check(
-      "The title's count follows the authored catalog",
-      lab.dialog.textContent.includes(`${CHALLENGES.length} situations`),
+      "The title counts the authored challenges from the catalog",
+      lab.dialog.querySelector('[data-way="challenges"]')?.textContent.includes(`${CHALLENGES.length} situations`),
     );
     lab.challenges();
-    const cards = () => [...lab.dialog.querySelectorAll("[data-challenge]")];
+    const cards = () => [...lab.dialog.querySelectorAll(".challenge-grid [data-challenge]")];
+    const card = (challenge) => cards().find((anchor) => anchor.dataset.challenge === challenge.id);
     const control = (label) => lab.dialog.querySelector(`[aria-label="${label}"]`);
+    const skill = (name) => lab.dialog.querySelector(`.library-skills [data-skill="${name}"]`);
     const search = () => control("Search challenges");
+    const nextLink = () => lab.dialog.querySelector(".challenge-next");
     const type = (value) => {
       search().value = value;
       search().dispatchEvent(new Event("input", { bubbles: true }));
     };
-    const skill = (value) => lab.dialog.querySelector(`[data-skill="${value}"]`);
-    const card = (challenge) => lab.dialog.querySelector(`[data-challenge="${challenge.id}"]`);
     const choose = (label, value) => {
       const node = control(`Filter by ${label}`);
       node.value = value;
       node.dispatchEvent(new Event("change", { bubbles: true }));
     };
+    const count = lab.dialog.querySelector(".library-count");
     check(
       "Practice library initially exposes every challenge and clean completion count",
       cards().length === CHALLENGES.length &&
-        lab.dialog.querySelector(".library-count")?.textContent === `${CHALLENGES.length} challenges` &&
+        count.textContent === `${CHALLENGES.length} challenges` &&
+        skill("all").getAttribute("aria-label") === `All skills: ${CHALLENGES.length} challenges, 1 clean`,
+    );
+    check(
+      "Challenge cards distinguish manual attempts and clean completions",
+      card(completed).dataset.status === "completed" &&
+        card(completed).querySelector(".drive-you").textContent === "Clean 95" &&
+        card(attempted).dataset.status === "attempted" &&
+        card(attempted).querySelector(".drive-you").textContent === "Not clean yet",
+    );
+    check(
+      "A clean challenge's card shows its stars, and one not clean yet has none",
+      card(completed).querySelector(".drive-stars .sr-only")?.textContent === "3 of 3 stars" &&
+        !card(attempted).querySelector(".drive-stars"),
+    );
+    check(
+      "The Practice tab opens with your licence, a drive that fills it and the clean count",
+      !!lab.dialog.querySelector(".practice-licence .licence")?.dataset.stage &&
+        lab.dialog.querySelectorAll(".practice-licence .licence-skill").length === 7 &&
+        new URL(lab.dialog.querySelector(".practice-licence .report-next-main").href).searchParams.get("drive") ===
+          "manual" &&
         lab.dialog
           .querySelector(".library-progress-count")
           ?.textContent.startsWith(`1 of ${CHALLENGES.length} challenges completed cleanly`),
     );
     check(
-      "Library cards distinguish manual attempts and clean completions",
-      card(completed)?.dataset.status === "completed" &&
-        card(completed).querySelector(".drive-you")?.textContent === "Clean 95" &&
-        card(completed).querySelector(".drive-stars .sr-only")?.textContent === "3 of 3 stars" &&
-        card(attempted)?.dataset.status === "attempted" &&
-        card(attempted).querySelector(".drive-you")?.textContent === "Not clean yet" &&
-        !card(attempted).querySelector(".drive-stars"),
-    );
-    check(
-      "The Practice tab opens with your licence and a drive that fills it",
-      !!lab.dialog.querySelector(".practice-licence .licence")?.dataset.stage &&
-        lab.dialog.querySelectorAll(".practice-licence .licence-skill").length === 7 &&
-        new URL(lab.dialog.querySelector(".practice-licence .report-next-main").href).searchParams.get("drive") ===
-          "manual",
-    );
-    check(
       "Practise next prioritizes an attempted challenge before an untried one",
-      authoredLink(lab.dialog.querySelector(".challenge-next"), attempted, "manual"),
+      authoredLink(nextLink(), attempted, "manual") && nextLink().textContent === `Continue: ${attempted.title}`,
     );
-    check(
-      "Challenge cards are authored manual links",
+    const authoredCards = (driver) =>
       cards().every((anchor) =>
         authoredLink(
           anchor,
           CHALLENGES.find((c) => c.id === anchor.dataset.challenge),
-          "manual",
+          driver,
         ),
-      ),
-    );
+      );
+    check("Challenge cards are authored manual links", authoredCards("manual"));
     lab.challengeDriver.value = "rules";
     lab.challengeDriver.dispatchEvent(new Event("change", { bubbles: true }));
     check(
       "Changing the challenge driver updates card and next links",
-      cards().every((anchor) =>
-        authoredLink(
-          anchor,
-          CHALLENGES.find((c) => c.id === anchor.dataset.challenge),
-          "rules",
-        ),
-      ) && authoredLink(lab.dialog.querySelector(".challenge-next"), attempted, "rules"),
+      authoredCards("rules") && authoredLink(nextLink(), attempted, "rules"),
     );
     check(
       "City filters group Vancouver neighbourhoods once",
@@ -173,7 +172,8 @@ export async function runPracticeTests() {
       cards().length === 1 && cards()[0].dataset.challenge === attempted.id,
     );
     lab.dialog.close();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // (closing steps back through the browser's history, which takes a moment)
+    await new Promise((resolve) => setTimeout(resolve, 200));
     lab.challenges();
     check(
       "Reopening the library preserves search and filter choices",
@@ -185,22 +185,19 @@ export async function runPracticeTests() {
         cards().length === 1,
     );
     type("no matching challenge qvzt");
+    const empty = lab.dialog.querySelector(".challenge-empty");
     check(
-      "Empty challenge searches expose recovery and hide stale next links",
-      cards().length === 0 &&
-        !lab.dialog.querySelector(".challenge-empty").hidden &&
-        lab.dialog.querySelector(".library-next").hidden,
+      "Empty challenge searches expose recovery and hide the stale next drive",
+      cards().length === 0 && !empty.hidden && nextLink().closest(".library-next").hidden,
     );
-    lab.dialog.querySelector(".challenge-empty button").click();
+    empty.querySelector("button").click();
     check(
       "Clearing empty-search filters restores the catalog and search focus",
       cards().length === CHALLENGES.length &&
-        [...lab.dialog.querySelectorAll(".library-find input, .library-find select")].every(
-          (node) => node.value === "",
-        ) &&
+        [search(), ...lab.dialog.querySelectorAll("#library-filters select")].every((node) => node.value === "") &&
         skill("all").getAttribute("aria-pressed") === "true" &&
         document.activeElement === search() &&
-        lab.dialog.querySelector(".challenge-empty").hidden,
+        empty.hidden,
     );
     choose("progress", "completed");
     check(
@@ -208,10 +205,10 @@ export async function runPracticeTests() {
       cards().length === 1 && cards()[0].dataset.challenge === completed.id,
     );
     choose("progress", "");
+    const announced = lab.dialog.querySelector(".library-count");
     check(
       "Challenge result counts announce changes to assistive technology",
-      lab.dialog.querySelector(".library-count")?.getAttribute("role") === "status" &&
-        lab.dialog.querySelector(".library-count")?.getAttribute("aria-live") === "polite",
+      announced.getAttribute("role") === "status" && announced.getAttribute("aria-live") === "polite",
     );
     lab.dialog.close();
 
