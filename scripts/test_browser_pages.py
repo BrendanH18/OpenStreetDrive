@@ -1998,7 +1998,10 @@ def check_startup_preferences(page, url):
 
 def check_select_arrow(page, report_check=report):
     """A dropdown keeps its arrow while the pointer is over it."""
-    page.evaluate("""() => { document.querySelector('#settings-toggle').click();
+    # (the 3D view stops drawing first: Playwright's hover waits for frames, and each street frame that
+    # software WebGL has queued holds up every later step, past its time limit after the renderer tests)
+    page.evaluate("""() => { window.__jev.view.render = () => {};
+      document.querySelector('#settings-toggle').click();
       document.querySelector('#settings-tab-display').click(); }""")
     arrow = "el => getComputedStyle(el).backgroundImage"
     select = page.locator("#hud-theme")
