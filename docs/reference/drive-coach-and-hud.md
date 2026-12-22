@@ -17,6 +17,35 @@ shows the last 20 reports stored in this browser, and **Export JSON** saves a re
 event timeline and scoring-model version. Starting a replacement route or changing cities
 saves a non-empty drive without claiming arrival.
 
+The report opens with one verdict and one number, then the moment that mattered most: its recorded event drawn
+from above, with **Watch it again** to replay it. One blue button is what to do next: the same drive again, or the next
+one after a clean arrival. Your licence follows. The events, the scores, the AI comparison and the notes
+are folded away below, each with the line worth knowing beside its name.
+
+| Part | Where | Notes |
+|---|---|---|
+| Verdict, number and news | `lab/report-verdict.js` | Restates `challengeFailures`, `examine` and the coaching score. It never judges a drive itself. It also says when storage is full or blocked |
+| The moment | `lab/key-moment.js`, drawn by `ui/moment-picture.js` | Reads the finished report and the recorder's checkpoints (the last two minutes). Without them the report shows the challenge's own picture |
+| Report layout | `ui/drive-report.js`, `ui/report-parts.js` | `fold` makes a folded part, `nextStep` the one main action |
+| Your drives | `ui/drive-history.js` | The saved reports; filters, files and clearing are behind **Filters and files** |
+
+### Your licence
+
+Clean manual drives of the challenges fill seven skills: junctions, people, traffic, the road ahead, weather,
+night and parking. Passing one road test turns the learner's plate into a novice's; every skill and both road
+tests make a full licence. `lab/licence.js` counts it all from the practice and road-test records the browser
+already keeps, so progress from before the licence counts and nothing new is saved. Nothing expires. A new
+kind of hazard needs a line in its `HAZARD_SKILLS`, which `scripts/test_licence.mjs` checks.
+
+A challenge's stars restate its best clean score: one for a clean arrival, two from 80 points, three from 90. A run of
+clean drives counts drives in the saved reports, never days.
+
+### Road tests
+
+A road test you drive yourself waits, paused, on a start card until you press **Start the test** or pull away. The
+examiner's directions come up once each as subtitles and, with voice guidance on, are spoken in place of the usual
+turn cues. The report opens with the examiner's sheet as a stamped result slip (`ui/road-test.js`).
+
 Grades require at least **100 m and 10 seconds**. Short sessions remain practice drives. A
 collision caps the total at 59; a red light or failed yield caps it at 69. Waiting at lights,
 pausing and driving slowly carry no penalty. Emergency braking can reduce smoothness even when

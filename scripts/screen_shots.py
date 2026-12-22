@@ -48,6 +48,89 @@ DRIVE = """async () => {
 }"""
 STREET = "/?drive=manual&seed=1"
 
+# Somebody who has practised for a while, for the progress- screens: clean and failed challenges, a passed road
+# test and a dozen saved drives. It runs before the page's own scripts and leaves saved progress alone.
+PROGRESS = """
+if (!localStorage.getItem('jev-fsd-practice-v1')) {
+  const day = 86400000, now = Date.now(), at = days => new Date(now - days * day).toISOString();
+  const best = {
+    'four-way-stop': 95, 'right-on-red': 84, 'school-bus': 96, 'blind-left': 91, 'fog-junction': 74, 'door-zone': 78,
+    'curb-merge': 82, 'right-hook': 88, 'school-zone': 93, 'unprotected-left': 90, 'blind-crossing': 87,
+    'on-your-bumper': 81, 'rain-crossing': 92, 'one-car-at-a-time': 85, 'make-room': 80, 'roundabout-gap': 94,
+    'streetcar': 90, 'dip-your-lights': 83,
+  };
+  const practice = {}, version = id => id === 'rain-crossing' ? 2 : 1;
+  Object.entries(best).forEach(([id, score], i) => {
+    practice[id] = { version: version(id), attempts: 1 + i % 4, completed: true, best_score: score, last_at: at(1 + i) };
+  });
+  for (const [id, days] of [['flagger', 0.9], ['brakes-ahead', 3], ['pothole-season', 6]])
+    practice[id] = { version: 1, attempts: 2, completed: false, best_score: null, last_at: at(days) };
+  localStorage.setItem('jev-fsd-practice-v1', JSON.stringify(practice));
+  localStorage.setItem('jev-fsd-road-tests-v1', JSON.stringify({ 'road-test-kitsilano': {
+    version: 1, attempts: 2, passes: 1, best: { pass: true, demerits: 4, fails: 0, at: at(2) }, last_at: at(2) } }));
+  const grade = s => s >= 90 ? 'A' : s >= 80 ? 'B' : s >= 70 ? 'C' : s >= 60 ? 'D' : 'E';
+  const places = { kitsilano: 'Kitsilano, Vancouver', toronto: 'The Annex, Toronto', calgary: 'Beltline, Calgary',
+    ottawa: 'Centretown, Ottawa', victoria: 'Old Town, Victoria', halifax: 'Downtown Halifax' };
+  const drives = [
+    ['Four-way stop', 'four-way-stop', 'toronto', 9042, 'afternoon', 95, 0.05],
+    ['Right on red', 'right-on-red', 'calgary', 8042, 'afternoon', 84, 0.08],
+    ['Flashing reds', 'school-bus', 'kitsilano', 15042, 'afternoon', 96, 0.2],
+    ['Follow the flagger', 'flagger', 'ottawa', 22042, 'afternoon', 61, 1.1, 'Missed stop'],
+    ['Blind left', 'blind-left', 'kitsilano', 27042, 'afternoon', 91, 1.2],
+    ['Into the unknown', 'fog-junction', 'victoria', 2042, 'morning', 74, 1.3],
+    ['Drive to Broadway', null, 'kitsilano', 1, 'day', 88, 2.1],
+    ['Blind left', 'blind-left', 'kitsilano', 27042, 'afternoon', 55, 2.2, 'Collision'],
+    ['Find your gap', 'roundabout-gap', 'halifax', 42042, 'afternoon', 94, 4],
+    ['Drive to the beach', null, 'kitsilano', 1, 'day', 72, 5, 'Hard brake'],
+    ['The door zone', 'door-zone', 'kitsilano', 1042, 'afternoon', 78, 6],
+    ['Make room', 'make-room', 'kitsilano', 47042, 'afternoon', 80, 7],
+  ];
+  const zero = ['collisions', 'at_fault', 'red_lights', 'stop_signs', 'failed_to_yield', 'speeding_s', 'zone_speeding_s',
+    'stopped_on_tracks', 'blocked_junction', 'off_road_s', 'wrong_way_s', 'close_following_s', 'danger_s',
+    'hard_brakes', 'resets', 'hidden_cutoffs'];
+  localStorage.setItem('jev-fsd-drives-v1', JSON.stringify(drives.map(
+    ([title, challenge, map, seed, time, score, days, message]) => ({
+    model_version: 1, title, map: places[map], driver: 'manual', started_at: at(days), status: 'arrived',
+    score, grade: grade(score), qualified: true,
+    categories: { safety: score, legality: Math.min(100, score + 3), comfort: Math.max(0, score - 6), control: 97 },
+    elapsed_s: 40 + score / 3, distance_m: 260 + score * 3, moving_s: 40, max_kmh: 41.2, progress: 1,
+    ...Object.fromEntries(zero.map(key => [key, 0])),
+    ...(message === 'Missed stop' ? { stop_signs: 1 } : {}),
+    ...(message === 'Collision' ? { collisions: 1, at_fault: 1 } : {}),
+    branched: false, modified: false, tips: ['A composed drive. Keep scanning ahead and make room for people crossing.'],
+    incidents: message ? [{ type: message.toLowerCase(), message, at_s: 21.4, at_m: 120 }] : [],
+    config: { map, seed, weather: challenge === 'fog-junction' ? 'fog' : 'dry', time,
+      ...(challenge ? { version: 1, challenge, traffic: 0, car: 'compact', clock: 0 } : {}) },
+  }))));
+}
+"""
+
+
+def progress(script):
+    """A script for the progress- screens. It draws nothing while the drive is stepped."""
+    return f"async () => {{ const app = window.__jev, report = app.driveReport; {script} }}"
+
+
+# A finished drive of this address: held accelerator until the report opens by itself, or a Rules drive whose
+# report is then shown as yours (a clean arrival nobody has to drive by hand).
+FAILED = progress("""
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'w', code: 'KeyW' }));
+  app.advance(9, 20);
+  dispatchEvent(new KeyboardEvent('keyup', { key: 'w', code: 'KeyW' }));
+  await app.finishDrive('finished');
+""")
+CLEAN = progress("""
+  for (let i = 0; i < 60 && !app.drive.finished; i++) app.advance(5, 20);
+  await new Promise(done => setTimeout(done, 400));
+  const mine = { ...JSON.parse(localStorage.getItem('jev-fsd-drives-v1'))[0], driver: 'manual' };
+  report.remember?.();
+  mine.practice = { outcome: mine.config.challenge.startsWith('road-test') ? 'passed' : 'completed', saved: true };
+  report.show(mine, true);
+""")
+# (the library fades in)
+PRACTICE = """async () => { window.__jev.lab.challenges(); document.querySelector('#library-tab-practice')?.click();
+  await new Promise(done => setTimeout(done, 700)); }"""
+
 
 def click(selector):
     return f"() => document.querySelector({selector!r}).click()"
@@ -100,6 +183,39 @@ SCREENS = {
         "() => window.__jev.advance(5, 10)",
         False,
     ),
+    "progress-title": (DESKTOP, "/?seed=1&quality=low", False, "", False),
+    "progress-practice": (
+        DESKTOP,
+        "/?seed=1&quality=low",
+        False,
+        PRACTICE,
+        False,
+    ),
+    "progress-history": (DESKTOP, f"{STREET}&quality=low", False, progress("report.showHistory();"), False),
+    "progress-report-failed": (DESKTOP, "/?challenge=flagger&drive=manual&quality=low", False, FAILED, False),
+    "progress-report-clean": (DESKTOP, "/?challenge=right-on-red&drive=rules&quality=low", False, CLEAN, False),
+    "progress-road-test-hud": (
+        DESKTOP,
+        "/?challenge=road-test-kitsilano&drive=manual&quality=low",
+        False,
+        progress(""),
+        False,
+    ),
+    "progress-road-test-slip": (
+        DESKTOP,
+        "/?challenge=road-test-kitsilano&drive=rules&quality=low",
+        False,
+        CLEAN,
+        False,
+    ),
+    "progress-phone-report": (PHONE, "/?challenge=flagger&drive=manual&quality=low&touch=1", False, FAILED, True),
+    "progress-phone-practice": (
+        PHONE,
+        "/?seed=1&quality=low&touch=1",
+        False,
+        PRACTICE,
+        True,
+    ),
     "phone-home": (PHONE, "/?seed=1&quality=low&touch=1", False, "", True),
     "phone-drive": (PHONE, f"{STREET}&quality=low&touch=1", True, "", True),
     "phone-landscape": (LANDSCAPE, f"{STREET}&quality=low&touch=1", True, "", True),
@@ -139,7 +255,7 @@ def broken_shader(message):
     return message.type == "error" and ("THREE." in message.text or "WebGL" in message.text)
 
 
-def shoot(url, screen, path, quality):
+def shoot(url, name, screen, path, quality):
     """Take one photo in its own browser and return the page's errors."""
     # (imported here so --help and --list work where Playwright is not installed)
     from playwright.sync_api import Error, sync_playwright
@@ -151,6 +267,8 @@ def shoot(url, screen, path, quality):
         context = browser.new_context(
             viewport={"width": width, "height": height}, bypass_csp=True, has_touch=touch, is_mobile=touch
         )
+        if name.startswith("progress-"):
+            context.add_init_script(PROGRESS)
         page = context.new_page()
         page.set_default_timeout(TIMEOUT_MS)
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -221,10 +339,10 @@ def main():
                 servers.append(process)
                 for name, screen in screens.items():
                     file = args.out / (f"{name}.{label}.jpg" if args.base else f"{name}.jpg")
-                    jobs.append((url, screen, file, args.jpeg))
+                    jobs.append((url, name, screen, file, args.jpeg))
             with ThreadPoolExecutor(args.jobs) as pool:
                 for job, errors in zip(jobs, pool.map(lambda job: shoot(*job), jobs)):
-                    print(f"{job[2]}{': ' + '; '.join(errors) if errors else ''}", flush=True)
+                    print(f"{job[3]}{': ' + '; '.join(errors) if errors else ''}", flush=True)
                     failed = failed or bool(errors)
         finally:
             for process in servers:

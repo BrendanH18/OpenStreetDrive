@@ -61,6 +61,13 @@
   --rose-text: #ffb3b5;
   --rose-tint: rgba(255, 153, 156, 0.09);
   --rose-line: rgba(255, 153, 156, 0.45);
+  /* The examiner's result slip: paper in every theme, as the road signs keep their own colours */
+  --slip: #f4f1e8;
+  --slip-ink: #1b2430;
+  --slip-soft: #535c68;
+  --slip-line: rgba(27, 36, 48, 0.18);
+  --slip-pass: #0f6b35;
+  --slip-fail: #b3202b;
   /* Shape and rhythm */
   --radius-sm: 6px;
   --radius-md: 9px;
@@ -444,11 +451,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 .drive-dialog h3 { margin-top: 22px; font-size: 14px; }
 .drive-dialog :is(p, li) { font-size: 13px; line-height: 1.6; }
 .drive-dialog a:not([class]) { color: var(--accent); }
-.report-score { display: flex; gap: 16px; align-items: center; margin: 20px 0; }
-.report-score strong { font-size: 56px; color: var(--good); line-height: 1; letter-spacing: -0.06em; }
-.report-score span { color: var(--muted); font-size: 13px; }
-.report-metrics { display: flex; justify-content: space-between; padding: 14px 0; font-size: 13px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.report-categories { margin-top: 20px; }
 .report-categories .score-category { font-size: 13px; grid-template-columns: 90px 1fr 30px; margin: 12px 0; }
 .report-tips, .report-events { padding-left: 20px; color: var(--text-soft); }
 .report-tips li { margin: 8px 0; }
@@ -508,11 +510,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 .llm-browse-list { max-height: 230px; overflow-y: auto; }
 .llm-browse-row { display: flex; flex-direction: column; width: 100%; font: inherit; font-size: 12px; text-align: left; color: var(--text); background: none; border: 0; border-top: 1px solid var(--border); padding: 7px 4px; cursor: pointer; }
 .llm-browse-row:hover, .llm-browse-row:focus-visible { background: var(--fill-strong); outline: none; }
-.history-list { display: grid; gap: 8px; margin-top: 24px; }
-.history-entry { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; color: var(--text); background: var(--fill-faint); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
-.history-entry strong { flex: none; min-width: 52px; color: var(--good); }
-.history-entry span { font-size: 13px; }
-.history-entry small { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; }
 .empty-state { padding: 30px 0; }
 .drive-dialog .dialog-header h2 { font-size: 22px; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
 .dialog-header > :is(.toggle, .chip-button):last-child { flex: none; min-width: 36px; min-height: 36px; padding: 0; font-size: 18px; line-height: 1; }

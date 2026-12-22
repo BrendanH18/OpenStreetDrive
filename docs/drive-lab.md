@@ -100,18 +100,19 @@ the actor to react to the car. Environment controls are locked during a challeng
 the destination, driver or vehicle makes a modified attempt; exported reports label it.
 
 **Finish & review** and arrival reports offer **Save score card**, **Copy challenge link**,
-**Try with Rules**, and **Review replay** for the currently recorded drive. A copied link
+**Watch Rules drive it** and **Review replay** for the currently recorded drive, under
+**Notes, comparing and sharing**. A copied link
 recreates conditions; it does not contain the original result or recording. Images include
 the drive status, so unfinished drives do not claim arrival. Reports and arena results remain
 local to the browser. Scores do not establish real-world driving ability.
 
-Challenge reports begin with a debrief: **Clean arrival** or the specific reasons the drive was
-**Not completed cleanly**, followed by the authored lesson. The verdict shares the challenge's
+Challenge reports begin with the verdict, **Clean arrival** or **Not clean yet**, your stars and the moment
+that decided it. **What happened** has the specific reasons and the authored lesson. The verdict shares the challenge's
 arrival, safety and parking rules with manual practice; a high coaching grade does not override
 a failure, and a clean AI or modified drive still earns no manual completion. Older reports
 without enough information show **Completion unavailable**.
 
-Expand **recorded events** and select **Rewind before event** to open paused replay up to three
+Expand **What happened** and select **Rewind before event** to open paused replay up to three
 seconds before that event. If the event is near the oldest retained checkpoint, replay begins
 there. An event outside the rolling recording, a drive from another session, or an earlier replay
 branch keeps its event text but shows **Replay unavailable**. Saved reports do not store recordings.
@@ -158,8 +159,10 @@ start a drive.
 On **Road tests**, each card shows your passes out of your recorded attempts. A test's own page says how
 many warm-up challenges you have completed cleanly on the same map.
 
-The same-drive comparison opens with a one-line verdict: whether you passed, how many of the
-published drivers did, and which of them failed where you passed. Where the leaderboard's replay
+**You against the AI drivers**, in the report, opens with the biggest difference in one sentence. Under it every
+driver has a place on each measure, further right being better, and where a published replay of the same
+drive exists your speed is drawn beside Jev's along the route. The table and the one-line verdict follow: whether
+you passed, how many of the published drivers did, and which of them failed where you passed. Where the leaderboard's replay
 gallery holds a model drive of the challenge, the comparison links to it. On a road test the HUD
 shows how far ahead the examiner's next manoeuvre is (in 10 m steps; the spoken instruction is
 not repeated as it counts down), and the report's practice note gives your passes out of your
@@ -202,6 +205,9 @@ If a multi-day streak ended yesterday, the library prompts you to keep it going.
   you have driven.
 - **Practice goal** shows a progress meter and links to drives that advance your goal.
   Choose **Suggest a goal** for a target based on your progress.
+- **Your licence** has a ring for each of seven skills that fills as you complete challenges cleanly, the plate you
+  have earned, and the drive that fills it soonest. Road tests move it from learner to novice to full
+  ([how it counts](reference/drive-coach-and-hud.md#your-licence)).
 - **Your practice at a glance** shows totals, the next milestone, today's driving, a seven-day
   activity chart, longest streak, completed cities, coaching grades and road-test summaries.
   It breaks down progress by skill, weather and time of day. It highlights the challenges with
@@ -214,8 +220,8 @@ If a multi-day streak ended yesterday, the library prompts you to keep it going.
   challenge and road test with its status, attempts, best and last try. If you reset progress,
   **Undo** is available for the current visit.
 
-In the challenge debrief, each failure includes a plain-language explanation, the first recorded
-event that marks it (with an inline rewind link when available) and a next-attempt tip; unfinished
+In the challenge debrief, under **What happened**, each failure includes a plain-language explanation, when it
+was first recorded and a next-attempt tip; the events below it have the rewind links. Unfinished
 drives show how far along the route they ended, clean arrivals note remaining rough spots (harsh
 brakes, speeding, close following or tight gaps), attempts show where they stand in your saved
 record, ineligible drives name the changed settings or other reasons they did not count, and

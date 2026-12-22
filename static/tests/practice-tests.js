@@ -101,6 +101,21 @@ export async function runPracticeTests() {
         card(attempted).querySelector(".drive-you").textContent === "Not clean yet",
     );
     check(
+      "A clean challenge's card shows its stars, and one not clean yet has none",
+      card(completed).querySelector(".drive-stars .sr-only")?.textContent === "3 of 3 stars" &&
+        !card(attempted).querySelector(".drive-stars"),
+    );
+    check(
+      "The Practice tab opens with your licence, a drive that fills it and the clean count",
+      !!lab.dialog.querySelector(".practice-licence .licence")?.dataset.stage &&
+        lab.dialog.querySelectorAll(".practice-licence .licence-skill").length === 7 &&
+        new URL(lab.dialog.querySelector(".practice-licence .report-next-main").href).searchParams.get("drive") ===
+          "manual" &&
+        lab.dialog
+          .querySelector(".library-progress-count")
+          ?.textContent.startsWith(`1 of ${CHALLENGES.length} challenges completed cleanly`),
+    );
+    check(
       "Practise next prioritizes an attempted challenge before an untried one",
       authoredLink(nextLink(), attempted, "manual") && nextLink().textContent === `Continue: ${attempted.title}`,
     );
@@ -218,7 +233,7 @@ export async function runPracticeTests() {
     };
     driveReport.show(report);
     const links = () => [...driveReport.dialog.querySelectorAll("a")];
-    const retry = links().find((anchor) => anchor.textContent === "Retry manually");
+    const retry = links().find((anchor) => anchor.textContent.startsWith("Drive it yourself"));
     check(
       "Report retry restores authored conditions and manual driving after an AI drive",
       authoredLink(retry, completed, "manual"),
@@ -274,10 +289,25 @@ export async function runPracticeTests() {
       verdict() === "Clean arrival" &&
         driveReport.dialog.querySelector(".challenge-lesson")?.textContent === completed.lesson,
     );
+    const number = () => driveReport.dialog.querySelector(".report-number")?.textContent;
+    driveReport.show(clean);
+    check(
+      "The report opens with its verdict, its one number, its stars and one main action",
+      number() === "95out of 100Grade A" &&
+        driveReport.dialog.querySelector(".report-stars .sr-only")?.textContent === "3 of 3 stars" &&
+        driveReport.dialog.querySelectorAll(".button.primary").length === 1 &&
+        document.activeElement === driveReport.dialog.querySelector(".challenge-verdict") &&
+        [...driveReport.dialog.querySelectorAll("details")].every((fold) => !fold.open),
+    );
+    driveReport.show(clean, false);
+    check(
+      "A report that could not be saved says so and offers its export",
+      driveReport.dialog.querySelector(".report-storage")?.textContent.includes("not kept. Export the report"),
+    );
     driveReport.show({ ...clean, score: 100, red_lights: 1, pothole_hits: 1, status: "finished" });
     check(
       "High scores cannot hide incomplete arrivals or specific safety failures",
-      verdict() === "Not completed cleanly" &&
+      verdict() === "Not clean yet" &&
         [...driveReport.dialog.querySelectorAll(".challenge-failures li")].map((li) => li.textContent).join("|") ===
           "Destination not reached.|red light|hit a pothole too fast",
     );
@@ -289,13 +319,13 @@ export async function runPracticeTests() {
     });
     check(
       "Parking debrief explains why reaching the destination was insufficient",
-      verdict() === "Not completed cleanly" &&
+      verdict() === "Not clean yet" &&
         driveReport.dialog.querySelector(".challenge-failures")?.textContent.includes("Not parked within 30 cm"),
     );
     driveReport.show({ ...clean, resets: 1 });
     check(
       "Debrief explains why a reset prevents manual completion",
-      verdict() === "Not completed cleanly" &&
+      verdict() === "Not clean yet" &&
         driveReport.dialog.querySelector(".challenge-failures")?.textContent.includes("Retry without resetting"),
     );
     driveReport.show({ ...clean, off_road_s: undefined });
@@ -303,7 +333,10 @@ export async function runPracticeTests() {
     driveReport.show({ ...clean, config: undefined });
     check(
       "Free-drive reports keep coaching without an authored challenge verdict",
-      !driveReport.dialog.querySelector(".challenge-debrief"),
+      !driveReport.dialog.querySelector(".challenge-debrief") &&
+        verdict() === "Clean drive" &&
+        number() === "95out of 100Grade A" &&
+        driveReport.dialog.querySelector(".report-next-main")?.textContent.startsWith("Choose your next drive"),
     );
 
     let replayIndex = null,

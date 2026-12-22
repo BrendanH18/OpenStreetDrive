@@ -47,6 +47,16 @@
   .replay-buttons select { max-width: 100%; }
   .replay-more summary { min-height: 40px; align-content: center; }
 }
+/* A wide, short window: the deck keeps off the crossing ahead of the car. */
+@media (min-width: 1101px) and (max-height: 720px) {
+  #hud[data-replay="controls"] .replay-deck { padding-block: 5px 6px; }
+  #hud[data-replay="controls"] .replay-heading { top: 3px; }
+  .replay-controls { gap: 2px; }
+  .replay-now { min-height: 26px; }
+  .replay-now b { font-size: 17px; }
+  .replay-timeline { height: 28px; margin-top: 5px; }
+  .replay-more summary { padding: 1px 0; }
+}
 @media (max-height: 500px) {
   .replay-controls { gap: 3px; }
   .replay-now { min-height: 30px; }
