@@ -149,6 +149,8 @@ owner asks ([checking work](../AGENTS.md#checking-work)).
 - **The saved model case**: write it with the feature test's `--write-snapshot`, check it offline
   with `uv run scripts/verify_jev.py --offline`, and live with `uv run scripts/verify_jev.py
   data/snapshots/<case>.json`. The live check spends model credits; agree the budget first.
+- **Picture**: a scene for the hazard in `static/js/ui/challenge-art.js`, which the drive library draws on the
+  challenge's card. `scripts/test_challenge_art.mjs` fails until it has one.
 - **Docs**: a row in the [Drive Lab](drive-lab.md) challenge table and a short section, the
   challenge count wherever the docs give it, and a changelog entry.
 - **Static checks**: `node scripts/import_graph.mjs --check` (every import of the new module and

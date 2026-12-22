@@ -19,6 +19,12 @@ MANUAL_FRAMES = """{
   };
 }"""
 
+# Waits until the page has had `n` more frames: a busy machine takes as long as it needs.
+FRAMES = """n => new Promise(done => {
+  const next = () => (n-- > 0 ? requestAnimationFrame(next) : done());
+  next();
+})"""
+
 BUS_APPROACH = """() => {
   const { view, advance } = window.__jev;
   const draw = view.render;
@@ -148,7 +154,8 @@ def check_compact_turn(page):
 
 
 def check_menu_first(browser, url):
-    """Drive Lab takes a choice while the street is still being built, and a street behind a menu isn't redrawn."""
+    """Drive Lab takes a choice while the street is still being built. The street drifts past behind its title
+    and holds still behind its library."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     errors, held = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -156,11 +163,19 @@ def check_menu_first(browser, url):
     try:
         page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
         lab = page.locator(".lab-dialog")
-        scenic = lab.get_by_role("button", name="Take a scenic drive")
-        watch = lab.get_by_role("button", name="Watch the AI drive")
-        scenic.click()
+        lab.get_by_role("button", name="Drive A local route").wait_for()
+        scenic, watch = lab.locator('[data-way="drive"]'), lab.locator('[data-way="watch"]')
+        page.wait_for_function("document.activeElement?.dataset.way === 'drive'")  # the first press drives
+        page.keyboard.press("Enter")
         assert scenic.get_attribute("aria-busy") == "true" and "when the street is ready" in scenic.inner_text()
         height = scenic.bounding_box()["height"]
+        # The library opens meanwhile, and the title takes the choice again.
+        lab.get_by_role("button", name="Take a challenge").click()
+        assert lab.locator(".challenge-grid [data-challenge]").count() == 60
+        page.keyboard.press("Escape")
+        page.wait_for_function("document.activeElement?.dataset.way === 'challenges'")
+        assert scenic.get_attribute("aria-busy") is None
+        scenic.click()
         # The last choice wins, and the first card reads as it did.
         watch.click()
         assert watch.get_attribute("aria-busy") == "true" and scenic.get_attribute("aria-busy") is None
@@ -181,15 +196,25 @@ def check_menu_first(browser, url):
         page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
         page.evaluate("window.__jev.lab.home()")
         page.wait_for_function("window.__draws > 0", polling=50)
-        page.wait_for_timeout(400)
+        page.evaluate(FRAMES, 4)  # (what a paused street still has to settle)
+        drifting = page.evaluate("window.__draws")
+        page.wait_for_function("n => window.__draws > n + 2", arg=drifting, polling=50)
+        lab.get_by_role("button", name="Take a challenge").click()
+        page.evaluate(FRAMES, 4)
         still = page.evaluate("window.__draws")
-        page.wait_for_timeout(400)
-        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the menu"
+        page.evaluate(FRAMES, 12)
+        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the library"
         page.set_viewport_size({"width": 1200, "height": 800})
         page.wait_for_function("n => window.__draws > n", arg=still, polling=50)
         lab.get_by_role("button", name="Back to street").click()
         moving = page.evaluate("window.__draws")
         page.wait_for_function("n => window.__draws > n + 3", arg=moving, polling=50)
+        # With reduced motion the title's street stands still too.
+        page.evaluate("() => { window.__jev.view.cameraMotion = false; window.__jev.lab.home(); }")
+        page.evaluate(FRAMES, 4)
+        still = page.evaluate("window.__draws")
+        page.evaluate(FRAMES, 12)
+        assert page.evaluate("window.__draws") == still, "the title drifted with reduced motion"
         assert not errors, errors
     finally:
         page.close()
@@ -210,8 +235,9 @@ def check_drive_picker(browser, url):
         lab = page.locator(".lab-dialog")
         for width, height in ((390, 844), (320, 568), (1440, 900)):
             page.set_viewport_size({"width": width, "height": height})
-            buttons = lab.locator(".welcome-card, .lab-crossing a, .lab-place button")
-            assert buttons.count() == 6
+            buttons = lab.locator(".title-way, .title-crossing a, .title-place button, .title-view .lab-close")
+            assert buttons.count() == 7
+            assert lab.locator('.title-cities [aria-current="true"]').inner_text().startswith("Vancouver")
             assert buttons.evaluate_all("""buttons => buttons.every(button => {
               const box = button.getBoundingClientRect(), dialog = button.closest('dialog').getBoundingClientRect();
               return box.left >= dialog.left && box.right <= dialog.right && box.bottom <= dialog.bottom &&
@@ -220,12 +246,12 @@ def check_drive_picker(browser, url):
             })"""), (width, height)
 
         page.set_viewport_size({"width": 390, "height": 844})
-        photo = lab.locator(".lab-crossing img")
-        lab.get_by_role("link", name="Rain at night").focus()
-        assert photo.get_attribute("src").endswith("west-8th-rain.jpg") and "umbrella" in photo.get_attribute("alt")
-        lab.get_by_role("link", name="Afternoon").focus()
-        assert photo.get_attribute("src").endswith("west-8th.jpg") and "coat" in photo.get_attribute("alt")
-        lab.get_by_role("button", name="Can you beat the AI?").tap()
+        for name, conditions in (("Afternoon", "weather=dry"), ("Rain at night", "weather=rain")):
+            href = lab.get_by_role("link", name=f"{name} on West 8th").get_attribute("href")
+            assert "showcase=crossing" in href and conditions in href, href
+        cities = lab.get_by_role("navigation", name="Choose a city").get_by_role("link")
+        assert cities.count() == 12 and "map=toronto" in cities.filter(has_text="Toronto").get_attribute("href")
+        lab.get_by_role("button", name="Take a challenge").tap()
         search = lab.get_by_role("searchbox")
         assert search.bounding_box()["y"] < 460
         search.fill("door zone")
@@ -244,9 +270,24 @@ def check_drive_picker(browser, url):
         page.keyboard.press("/")
         assert search.evaluate("el => el === document.activeElement") and search.input_value() == "door zone"
         assert "drive=rules" in card.get_attribute("href")
+        # One drive up close and back, by touch, keys and the browser's own back button.
+        for back in ("tap", "Escape", "history"):
+            card.tap()
+            detail = lab.locator('.drive-detail[data-drive="door-zone"]')
+            assert detail.get_by_role("heading", name="The door zone").is_visible()
+            assert "drive=manual" in detail.get_by_role("link", name="Start").get_attribute("href")
+            assert "drive=rules" in detail.get_by_role("link", name="Watch an AI").get_attribute("href")
+            assert "challenges-query=door-zone" in detail.get_by_role("link", name="Compare").get_attribute("href")
+            if back == "tap":
+                lab.get_by_role("button", name="Back to the library").tap()
+            elif back == "Escape":
+                page.keyboard.press("Escape")
+            else:
+                page.go_back()
+            page.wait_for_function("document.activeElement?.dataset.challenge === 'door-zone'")
         lab.get_by_role("tab", name="Road tests").tap()
         lab.get_by_role("button", name="Back to Drive Lab").tap()
-        lab.get_by_role("button", name="Can you beat the AI?").tap()
+        lab.get_by_role("button", name="Take a challenge").tap()
         assert lab.get_by_role("tab", name="Road tests").get_attribute("aria-selected") == "true"
         lab.get_by_role("tab", name="Challenges").tap()
         assert lab.get_by_role("button", name="Filters · 1").get_attribute("aria-expanded") == "false"
