@@ -133,7 +133,7 @@ await test("ci_shard --from-run takes several reports and prints one new timing 
     "shard1.json": JSON.stringify({
       checks: [
         { file: "scripts/test_b.mjs", ok: false, seconds: 99 },
-        { file: "scripts/test_c.mjs", ok: true, seconds: 2.5 },
+        { file: "scripts/test_c.mjs", ok: true, seconds: 2.5, cpu_s: 7.5 },
       ],
     }),
   });
@@ -148,7 +148,7 @@ await test("ci_shard --from-run takes several reports and prints one new timing 
   assert.deepEqual(JSON.parse(table.stdout).seconds, {
     "test_a.mjs": 4.5,
     "test_b.mjs": 1,
-    "test_c.mjs": 2.5,
+    "test_c.mjs": 7.5,
     "test_gone.mjs": 9,
   });
   const one = cli("ci_shard.mjs", [...args, "--from-run", path.join(dir, "shard0.json"), "--timings"]);

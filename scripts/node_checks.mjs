@@ -203,6 +203,29 @@ function rerunFiles(file, includeSkipped) {
   return failed;
 }
 
+// CPU seconds of the children this process has waited for, with their threads and the programs they
+// ran in turn. Linux only (null elsewhere), where a tick is a hundredth of a second.
+function childCpu() {
+  try {
+    const stat = readFileSync("/proc/self/stat", "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return (Number(fields[13]) + Number(fields[14])) / 100;
+  } catch {
+    return null;
+  }
+}
+
+// The CPU seconds added since the last call: read as each check exits, that check's own. Elapsed
+// seconds cannot stand in for them, as a check with worker threads slows the ones beside it.
+let counted = 0;
+function newChildCpu() {
+  const total = childCpu();
+  if (total === null) return null;
+  const used = Math.round((total - counted) * 100) / 100;
+  counted = total;
+  return used;
+}
+
 // Runs one file in its own process group so the timeout and cancellation cover descendants.
 function runFile(file, { timeout, grace = 10, keepBytes = 256 * 1024, nodeArgs = [] }, running) {
   return new Promise((resolve) => {
@@ -253,7 +276,9 @@ function runFile(file, { timeout, grace = 10, keepBytes = 256 * 1024, nodeArgs =
     }, timeout * 1000);
     // A descendant can keep stdout open even after Node exits. Kill the group here so
     // close can drain the remaining bytes without waiting for the timeout.
+    let cpu = null;
     child.once("exit", () => {
+      cpu = newChildCpu();
       clearTimeout(timer);
       clearTimeout(killer);
       signalGroup("SIGKILL");
@@ -276,6 +301,7 @@ function runFile(file, { timeout, grace = 10, keepBytes = 256 * 1024, nodeArgs =
         interrupted,
         error,
         seconds: (performance.now() - started) / 1000,
+        cpu,
         output: output.subarray(Math.max(0, output.length - keepBytes)),
         cut: cut || kept > keepBytes,
       });
@@ -377,6 +403,7 @@ export async function runChecks(opts, log = console.log, selected = queueChecks(
   }, 500);
   sampler.unref();
   const started = performance.now();
+  newChildCpu(); // (whatever ran before the first check is not its own)
   log(`node-checks: ${total} files, ${parallel} at a time, ${timeout} s each`);
   const pending = () => queue.length > 0 && !halt && !opts.signal?.aborted;
   const worker = async (alone) => {
@@ -468,6 +495,7 @@ function report({ results, skipped, skippedPaths, wall, busy, parallel, lowestFr
     path: reportPath(r.file),
     ok: r.ok,
     seconds: r.seconds,
+    ...(r.cpu === null ? {} : { cpu_s: r.cpu }),
     code: r.code,
     signal: r.signal,
     timed_out: r.timedOut,

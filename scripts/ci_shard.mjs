@@ -1,7 +1,7 @@
 // Which scripts/test_*.mjs each parallel CI job runs (.github/workflows/demo.yml, ROADMAP 3.7).
 // Every file goes to exactly one shard. Files are dealt out longest first, each to the shard with the
-// least run time so far, using the seconds measured in scripts/ci_test_times.json; a file not in it
-// counts as the median. The plan depends only on the file names and that table, so every job works
+// least work so far, using the CPU seconds measured in scripts/ci_test_times.json; a file not in it
+// counts as the median. (Elapsed seconds would count a check with four worker threads as one.) The plan depends only on the file names and that table, so every job works
 // out the same one. scripts/test_ci_shard.mjs checks it against the workflow.
 //
 // node scripts/ci_shard.mjs --shards 3 --shard 2   the files of shard 2, one per line
@@ -63,7 +63,10 @@ function overlayRun(times, file, discovered) {
     if (!Number.isFinite(check.seconds) || check.seconds < 0)
       throw new Error(`${file}: invalid passed duration for ${name}.`);
     observed.add(name);
-    times[name] = check.seconds;
+    // (a report from a machine that cannot measure CPU time has only the elapsed seconds)
+    if (check.cpu_s !== undefined && (!Number.isFinite(check.cpu_s) || check.cpu_s < 0))
+      throw new Error(`${file}: invalid CPU time for ${name}.`);
+    times[name] = check.cpu_s ?? check.seconds;
   }
 }
 

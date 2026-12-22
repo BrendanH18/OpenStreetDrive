@@ -131,8 +131,8 @@ holds; CI's shards find it by that name, so it needs no registration.
   one that does not.
 - End with `process.exit(0)` after the assertions when it builds an `Autopilot` or reaches
   `bench/runner.js`, whose `MessageChannel` keeps Node alive (`--rule node-check-exit`).
-- Keep it under a minute and add its measured seconds to `scripts/ci_test_times.json` (the run
-  summary lists a passing check missing from it); split a slower one rather than raise CI's limit.
+- Keep it under a minute and add its CPU seconds to `scripts/ci_test_times.json` (`cpu_s` in a
+  `--json` report; the run summary lists a passing check missing from the table); split a slower one rather than raise CI's limit.
 
 ## Boat checks
 
@@ -484,9 +484,9 @@ Use `node scripts/ci_shard.mjs --shards 3 --file test_bench_options.mjs` to
 find a check's shard. Add `--json` to a lookup, shard listing or full plan to
 read it from another tool. Use `--times PATH` to experiment with an alternate
 timing table and `--require-measured` to identify tests missing timings.
-`--from-run a.json,b.json` overlays the times of the passing checks in several shard reports at
+`--from-run a.json,b.json` overlays the CPU times of the passing checks in several shard reports at
 once (the three `node-checks-N` artifacts of one run), and `--suggest S` prints the fewest shards
-whose slowest shard is estimated at S seconds or less. Those estimates sum per-file seconds.
+whose slowest shard is estimated at S seconds or less. Those estimates sum per-file CPU seconds.
 Compare actual [CI elapsed times](ci.md#how-to-measure-the-wait) to account for parallel workers.
 
 Use [saved Node check reports](../validation/hundred-more/checks.md) to combine

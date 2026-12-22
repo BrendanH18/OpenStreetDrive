@@ -75,11 +75,12 @@ matrix jobs keep running so one run shows all the failures.
 
 Two things lengthen the wait without any check getting slower:
 
-- **Uneven Node shards.** Checks that share a runner slow each other down by different amounts, so
-  the times in `scripts/ci_test_times.json` come from CI's own reports. When one shard finishes well
-  after the others, or a job summary lists checks over twice their time, download the
-  `node-checks-*` artifacts of a passing run and pass the three files to
-  `node scripts/ci_shard.mjs --shards 3 --from-run A,B,C --timings`.
+- **Uneven Node shards.** `scripts/ci_test_times.json` holds CPU seconds. `test_drive_lab.mjs` starts
+  four threads and slows the checks beside it, so shards balanced by elapsed time finished two
+  minutes apart. Each `node-checks-*` artifact records every check's CPU time as `cpu_s`. When one
+  shard finishes well after the others, or a job summary lists checks over twice their time, pass
+  the three files of a passing run to
+  `node scripts/ci_shard.mjs --shards 3 --from-run A,B,C --timings` and update the table.
 - **Too many jobs.** With 32 to 34 jobs in a run, some waited up to two minutes for a runner. The
   26 jobs of earlier runs all started at once. A browser leg can list several short scripts, one to
   a line, to share a runner.

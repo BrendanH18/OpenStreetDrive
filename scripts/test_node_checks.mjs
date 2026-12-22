@@ -82,6 +82,28 @@ try {
   assert.equal(stopped.status, 1, stopped.out);
   assert.match(stopped.out, /2 skipped after a failed check/);
 
+  // The report counts CPU time, worker threads included, so the shard planner can tell a check that
+  // keeps three cores busy from one that waits just as long.
+  if (process.platform === "linux") {
+    const busy = write(
+      "test_busy.mjs",
+      `
+    import { Worker } from "node:worker_threads";
+    const spin = "const end = performance.now() + 400; while (performance.now() < end);";
+    for (let i = 0; i < 3; i++) new Worker(spin, { eval: true });
+  `,
+    );
+    const idle = write("test_idle.mjs", `await new Promise((resolve) => setTimeout(resolve, 900));\n`);
+    const file = path.join(dir, "cpu.json");
+    const both = run("--jobs", "2", "--json", file, busy, idle);
+    assert.equal(both.status, 0, both.out);
+    const cpu = Object.fromEntries(
+      JSON.parse(fs.readFileSync(file, "utf8")).checks.map((c) => [path.basename(c.path), c.cpu_s]),
+    );
+    assert.ok(cpu["test_busy.mjs"] > 2 * cpu["test_idle.mjs"], JSON.stringify(cpu));
+    assert.ok(cpu["test_idle.mjs"] > 0 && cpu["test_idle.mjs"] < 0.6, JSON.stringify(cpu));
+  }
+
   assert.equal(run("--jobs", "0").status, 2, "a bad option is refused");
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
