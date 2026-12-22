@@ -198,7 +198,6 @@ canvas#view.orbit-dragging { cursor: grabbing; }
 .overlay p.noscript-note { max-width: 36ch; margin: 12px auto 0; font-family: var(--sans); font-size: 13px; color: var(--text); }
 .loading-details { margin-top: 14px; text-align: left; font-size: 11px; color: var(--muted); }
 .loading-details pre { margin: 8px 0 0; padding: 8px 10px; max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--mono); background: var(--fill); border-radius: var(--radius-sm); }
-.settings-reset { display: grid; justify-items: start; gap: 8px; font-size: 11.5px; line-height: 1.5; }
 .loading-mark { position: relative; display: grid; place-items: center; width: 76px; height: 76px; margin: 0 auto; }
 .loading-mark::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--lab-line); border-top-color: var(--lab); animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -245,7 +244,6 @@ select option { background: var(--panel-solid); color: var(--text); }
 
 #minimap { display: block; width: 220px; height: 220px; background: var(--map-ground); cursor: crosshair; }
 .note { color: var(--faint); font-size: 11px; line-height: 1.45; margin: 6px 2px 0; }
-.note .warn-text { color: var(--warn); }
 .card-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .source-tag { font-size: var(--type-small); color: var(--muted); }
 .source-tag.fallback { color: var(--warn); }
@@ -361,7 +359,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 .empty-state { padding: 30px 0; }
 .drive-dialog .dialog-header h2 { font-size: 22px; line-height: 1.2; letter-spacing: -.02em; margin: 0; }
 .dialog-header > :is(.toggle, .chip-button):last-child { flex: none; min-width: 36px; min-height: 36px; padding: 0; font-size: 18px; line-height: 1; }
-.error-note { color: var(--warn); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cockpit { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: var(--z-cockpit); }
 /* Its sheets (beyond the glass, each blade, the inside of the car) stacked in one frame; all but the inside
