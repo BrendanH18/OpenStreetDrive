@@ -127,6 +127,7 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0, leafy
     // (the twigs of a bare crown, frosted, average to a warm grey from this far away; its underside is in its own
     // shade, and what rootedCrown draws down to the ground is bark)
     if (leafy) frag = frag.replace("#include <common>", "#include <common>\nvarying float vCrownY;");
+    // (blown snow greys an upright side, or a dark gable end stands out black between two white slopes)
     frag = frag.replace(
       "#include <alphamap_fragment>",
       `#include <alphamap_fragment>
@@ -135,7 +136,9 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0, leafy
           ? `diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.28, 0.27 ), hazeSnow );
       diffuseColor.rgb *= mix( 0.55, 1.0, smoothstep( -0.8, 0.2, vCrownY ) );
       diffuseColor.rgb = mix( vec3( 0.075, 0.055, 0.04 ), diffuseColor.rgb, smoothstep( -0.84, -0.7, vCrownY ) );`
-          : ""
+          : facade
+            ? ""
+            : "diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.6, 0.62, 0.65 ), hazeSnow * 0.7 * ( 1.0 - smoothstep( 0.02, 0.1, abs( vWN.y ) ) ) );"
       }
       diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.93, 0.95, 0.98 ), hazeSnow * ${leafy ? "0.5" : "0.92"} * smoothstep( 0.35, 0.85, vWN.y ) );`,
     );
