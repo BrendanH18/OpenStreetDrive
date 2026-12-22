@@ -11,6 +11,10 @@ import { featurePerceptionRejection, hooks } from "../sim/features/index.js";
 const PERCEPTION_LINES = hooks("perceptionLine");
 const PERCEPTION_FOCUS = hooks("perceptionFocus");
 const SIGHT_SAMPLES = 64;
+// (the colours of the route and its paths, overlays.js, and of the interface: sky blue where all is
+// well, amber where something limits the drive)
+const CLEAR = new THREE.Color(0x4cc2ff),
+  LIMITED = new THREE.Color(0xf2b84b);
 
 function visibilityFootprint() {
   const geometry = new THREE.BufferGeometry();
@@ -19,16 +23,16 @@ function visibilityFootprint() {
     new THREE.BufferAttribute(new Float32Array(3 * (SIGHT_SAMPLES + 1)), 3).setUsage(THREE.DynamicDrawUsage),
   );
   const indices = [],
-    colors = [1, 1, 1, 0.07];
+    colors = [1, 1, 1, 0.03];
   for (let i = 0; i < SIGHT_SAMPLES; i++) {
     indices.push(0, i + 1, ((i + 1) % SIGHT_SAMPLES) + 1);
-    colors.push(1, 1, 1, 0.27);
+    colors.push(1, 1, 1, 0.15);
   }
   geometry.setIndex(indices);
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
   const mesh = new THREE.Mesh(
     geometry,
-    new THREE.MeshBasicMaterial({ color: 0x64d9ce, vertexColors: true, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: CLEAR, vertexColors: true, transparent: true, depthWrite: false }),
   );
   mesh.renderOrder = -1; // below route ribbons and road-user outlines
   return mesh;
@@ -39,7 +43,7 @@ function visibilityRim(footprint) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", footprint.geometry.attributes.position);
   geometry.setIndex(Array.from({ length: SIGHT_SAMPLES }, (_, i) => i + 1));
-  // (its own colours: teal where the view reaches the weather's or the light's limit, orange where
+  // (its own colours: pale blue where the view reaches the weather's or the light's limit, orange where
   // something in the way cuts it short)
   geometry.setAttribute(
     "color",
@@ -78,10 +82,8 @@ function stoppingArc() {
   return arc;
 }
 
-// The footprint's colour: teal, warming to amber as the sight ahead holds the safe speed below the
+// The footprint's colour: sky blue, warming to amber as the sight ahead holds the safe speed below the
 // limit (fog, a blind bend), by how much (`safe` and `limit` in m/s).
-const CLEAR = new THREE.Color(0x64d9ce),
-  LIMITED = new THREE.Color(0xf2b544);
 export function footprintTint(safe, limit, out = new THREE.Color()) {
   const k = Number.isFinite(safe) && limit > 0 ? Math.max(0, Math.min(1, (1 - safe / limit) * 2)) : 0;
   return out.copy(CLEAR).lerp(LIMITED, k);
@@ -104,7 +106,7 @@ export function easeRanges(current, target, dt, rate = 10) {
 }
 
 // Colour the footprint's edge: OPEN where sight runs to its limit, BLOCKED where something cuts it.
-const OPEN = new THREE.Color(0x8ff0e6),
+const OPEN = new THREE.Color(0xa6e0ff),
   BLOCKED = new THREE.Color(0xff9a3c);
 export function rimColours(attribute, blocked) {
   for (let i = 0; i < blocked.length; i++) {
@@ -250,7 +252,7 @@ export class PerceptionView {
     positions.needsUpdate = true;
     this.arc.geometry.computeBoundingSphere();
     const ahead = this.ranges?.[0] ?? Infinity;
-    this.arc.material.color.set(d > ahead ? 0xf2b544 : 0xffffff);
+    this.arc.material.color.set(d > ahead ? 0xf2b84b : 0xffffff);
     this.arc.material.opacity = 0.8 * this.shown;
   }
   // `executing`: the manoeuvre the car is carrying out, so the snapshot sees it as the brain does

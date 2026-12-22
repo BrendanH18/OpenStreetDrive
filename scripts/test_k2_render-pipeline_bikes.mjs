@@ -1,8 +1,8 @@
 // Bicycles in the moving-traffic batches: shared shapes and paint materials, every rigid part (the
 // rider's helmet included) drawn by the fleet's multi-draw batches with the paint in the instance
 // colour, the contact shadow in the decal batch, the instanced fallback, bicycles kept beside the
-// fleet, and colours that upload only when they change. Also the fleet's batched brake glows and the
-// driven car's wipers.
+// fleet, and colours that upload only when they change. Also the fleet's batched brake glows and
+// headlamp glare, and the driven car's wipers.
 import "./render_actor_test_support.mjs";
 import assert from "node:assert/strict";
 
@@ -177,14 +177,16 @@ const shown = (batch) => {
   assert.ok(mesh?.isInstancedMesh);
   assert.equal(mesh.count, lit.length);
   assert.equal(mesh.renderOrder, BRAKE_GLOW_ORDER);
-  assert.equal(mesh.material.blending, THREE.AdditiveBlending);
+  assert.equal(mesh.material.blendSrc, THREE.OneFactor, "a glow adds light");
   assert.equal(
     lit.every((s) => s.layers.mask === 0),
     true,
     "the sprites leave every camera",
   );
   const colors = mesh.geometry.getAttribute("signalColor");
-  const expected = new THREE.Color(0xff1a0a).multiplyScalar(lit[0].material.opacity / 0.9);
+  const expected = new THREE.Color(0xff1a0a);
+  const strength = mesh.geometry.getAttribute("signalStrength").getX(0);
+  assert.ok(Math.abs(strength - lit[0].material.opacity / 0.9) < 1e-6, "the sprite's opacity");
   assert.ok(Math.abs(colors.getX(0) - expected.r) < 1e-6 && Math.abs(colors.getY(0) - expected.g) < 1e-6);
   const position = new THREE.Vector3(),
     m = new THREE.Matrix4();
@@ -203,7 +205,99 @@ const shown = (batch) => {
   );
 }
 
-// 6. The adapter batches bicycles in the fleet and those a feature keeps beside it.
+// 6. Lit headlamps' glare shares that draw: over each lamp of a car or a bus, bright from ahead, gone from
+// behind and with the lamps off. So does the glow of a bus's brake lamps. The sprites that mark the places never draw.
+{
+  const { addHeadGlare, setHeadGlare } = await import("../static/js/render/head-glare.js");
+  const { createBusMesh, syncBus } = await import("../static/js/render/bus.js");
+  const { createEmergencyMesh, syncEmergency, WIGWAG_S } = await import("../static/js/render/emergency.js");
+  for (const vehicle of [createCarMesh(0x2f7cff, "car_1"), createBusMesh("bus_1", "4 Downtown")]) {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const glows = new BrakeGlows(scene, camera);
+    scene.add(vehicle);
+    addHeadGlare(vehicle);
+    const { glare, brakeGlow } = vehicle.userData;
+    assert.equal(glare.length, brakeGlow ? 6 : 4, "a hot spot and a halo on each side, and a bus's two brake lamps");
+    assert.equal(
+      glare.every((sprite) => !sprite.visible),
+      true,
+    );
+    const brightness = (x) => {
+      camera.position.set(x, 1.3, 1);
+      glows.add(vehicle);
+      glows.flush();
+      if (!glows.mesh?.count) return null;
+      return glows.mesh.geometry.getAttribute("signalStrength").getX(0);
+    };
+    setHeadGlare(1);
+    // (negative: it only dims in fog)
+    assert.ok(brightness(40) < -1, "lit for a driver coming the other way");
+    assert.equal(glows.mesh.count, 4);
+    const lens = new THREE.Box3().setFromObject(
+      vehicle.getObjectByName("headlamps") ?? vehicle.getObjectByName("headlamp-lenses"),
+    );
+    const matrix = new THREE.Matrix4(),
+      at = new THREE.Vector3();
+    for (let i = 0; i < 4; i++) {
+      glows.mesh.getMatrixAt(i, matrix);
+      const gap = lens.distanceToPoint(at.setFromMatrixPosition(matrix));
+      assert.ok(gap < 0.1, `each glare sits on a lamp, not ${gap.toFixed(2)} m from one`);
+    }
+    assert.equal(Math.abs(brightness(-40)), 0, "nothing shines through from behind");
+    setHeadGlare(0);
+    assert.equal(brightness(40), null, "nothing by day");
+  }
+  const { createVanMesh } = await import("../static/js/render/delivery-van.js");
+  for (const [vehicle, name] of [
+    [createBusMesh("bus_2", "4 Downtown"), "brake-lamps"],
+    [createVanMesh({ id: "van_1", x: 0, y: 0, psi: 0 }), "tail-lamps"],
+  ]) {
+    addHeadGlare(vehicle);
+    const { position } = vehicle.getObjectByName(name).geometry.attributes;
+    const rear = vehicle.userData.glare.filter((sprite) => sprite.material === vehicle.userData.brakeGlow);
+    assert.deepEqual(rear.map((sprite) => Math.sign(sprite.position.z)).sort(), [-1, 1]);
+    // (not in the doors' windows, between a van's side lamps and the one over its doors)
+    const lens = new THREE.Vector3();
+    for (const sprite of rear) {
+      let gap = Infinity;
+      for (let i = 0; i < position.count; i++)
+        gap = Math.min(gap, lens.fromBufferAttribute(position, i).distanceTo(sprite.position));
+      assert.ok(gap < 0.35, `${name}: a brake lamp's glow sits on it, not ${gap.toFixed(2)} m away`);
+    }
+  }
+  {
+    const bus = createBusMesh("bus_3", "4 Downtown");
+    addHeadGlare(bus);
+    const glow = (ax, lightsOn) => {
+      for (let i = 0; i < 20; i++) syncBus(bus, { x: 0, y: 0, psi: 0, v: 6, ax, delta: 0 }, 0.1, i / 10, lightsOn);
+      return bus.userData.brakeGlow.opacity;
+    };
+    assert.ok(glow(-3, 1) > 4 * glow(0, 1) && glow(0, 1) > 0, "brighter while it brakes after dark");
+    assert.equal(glow(-3, 0), 0, "no glow by day");
+  }
+  // An emergency vehicle's follow its lamps: both with the siren off, left and right in turn with it on.
+  for (const kind of ["ambulance", "fire_truck"]) {
+    const vehicle = createEmergencyMesh(kind);
+    const glows = new BrakeGlows(new THREE.Scene(), null);
+    addHeadGlare(vehicle);
+    const lit = (siren, t, lightsOn) => {
+      syncEmergency(vehicle, { x: 0, y: 0, psi: 0, v: 5, siren }, 0.02, t, lightsOn);
+      glows.add(vehicle);
+      const sides = glows.sprites.flatMap(({ material, position }) =>
+        material === vehicle.userData.brakeGlow ? [] : Math.sign(position.z),
+      );
+      glows.flush();
+      return sides.join();
+    };
+    assert.equal(lit(false, 0, 1), "-1,-1,1,1", `${kind}: both lamps glare`);
+    const halves = [0.25, 0.75].map((part) => lit(true, part * WIGWAG_S - vehicle.userData.phase + WIGWAG_S, 1));
+    assert.deepEqual(halves, ["-1,-1", "1,1"], `${kind}: only the lit lamp glares`);
+    assert.equal(lit(true, 0, 0), "", `${kind}: nothing by day`);
+  }
+}
+
+// 7. The adapter batches bicycles in the fleet and those a feature keeps beside it.
 {
   setMultiDraw(true);
   const { mountActorViews } = await import("../static/js/render/feature-views.js");
@@ -252,10 +346,33 @@ const shown = (batch) => {
   const frame = byName(scene, "moving traffic frame");
   assert.ok(frame, "bicycle frames batch through the adapter");
   assert.equal(shown(frame), 2, "the fleet's bicycle and the one kept beside the fleet");
+
+  // The fleet's and the driven car's batches are made before anything is placed, for the precompile to
+  // find, and the first frame then adds none of its own.
+  const early = new THREE.Scene();
+  const car = { id: "npc_1", x: 30, y: -2, psi: 0, v: 5, ax: 0, steer: 0, spec: CAR, color: 0x8a1c1c };
+  const drivers = mountActorViews(
+    { scene: early, camera, addScenery: (group) => early.add(group) },
+    { ...world, contraflow: { riders: [] }, highBeams: false, potholes: { enabled: false } },
+    { vehicles: [car, ...fleet.vehicles] },
+  );
+  const ego = createCarMesh(0x2f7cff, "ego");
+  early.add(ego);
+  assert.equal(batchesIn(early).length, 0);
+  drivers.makeBatches(ego);
+  const made = batchesIn(early).map((batch) => batch.uuid);
+  assert.ok(made.length > 5, `${made.length} batches made ahead`);
+  drivers.updateEgo(ego, { x: 0, y: 0, psi: 0, v: 3, ax: 0, spec: CAR }, 0.1, 0);
+  drivers.updateVehicles(0.1, 0, 1, null, 0);
+  assert.equal(
+    batchesIn(early).every((batch) => made.includes(batch.uuid)),
+    true,
+    "the first frame makes no batch, so no program, of its own",
+  );
   setMultiDraw(false);
 }
 
-// 7. The driven car's wiper blades join the batches too.
+// 8. The driven car's wiper blades join the batches too.
 {
   const { addWipers } = await import("../static/js/render/cars.js");
   const scene = new THREE.Scene();
@@ -280,7 +397,7 @@ const shown = (batch) => {
   assert.equal(n, 2);
 }
 
-// 8. A distant bicycle leaves out its spokes, cranks and mudguards, and its rider casts no shadow.
+// 9. A distant bicycle leaves out its spokes, cranks and mudguards, and its rider casts no shadow.
 {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera();
@@ -308,7 +425,7 @@ const shown = (batch) => {
   assert.ok(near >= 3, "hubs, bars and cranks near the camera");
   assert.equal(rider().castShadow, true);
   place(TRAFFIC_DETAIL_M + 30);
-  assert.equal(shown(hubBatch), 1, "only the bars are left far away");
+  assert.equal(shown(hubBatch), 2, "only the bars and the fork are left far away");
   assert.equal(
     hubs().every((o) => o.layers.mask === 0),
     true,
@@ -320,7 +437,7 @@ const shown = (batch) => {
   assert.equal(rider().castShadow, true);
 }
 
-// 9. setMatrixIfChanged: a part that did not move uploads nothing.
+// 10. setMatrixIfChanged: a part that did not move uploads nothing.
 {
   const batch = new THREE.BatchedMesh(2, 8, 8, new THREE.MeshBasicMaterial());
   batch.addInstance(batch.addGeometry(new THREE.PlaneGeometry()));
@@ -333,7 +450,7 @@ const shown = (batch) => {
   batch.dispose();
 }
 
-// 10. Car paint: every colour in one batch, coloured per instance, with the paint's own shader hooks
+// 11. Car paint: every colour in one batch, coloured per instance, with the paint's own shader hooks
 // (snow and the analytic night lights) and its finish.
 {
   const { WeatherView } = await import("../static/js/render/weather.js");

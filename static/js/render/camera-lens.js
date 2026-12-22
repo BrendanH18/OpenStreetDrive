@@ -3,8 +3,8 @@
 //
 // A portrait window (a phone held upright) keeps the vertical field of view and so shows a narrow
 // slice of the road: at 390x844 the chase lens covers under 29 degrees across. `fovForAspect` widens
-// the vertical lens there so the road still fits. The hood sits much closer to the
-// crossing and needs more room to keep both kerbs between the windshield pillars.
+// the vertical lens there so the road still fits. The hood and the driver's seat are much closer to
+// the crossing and need more room to keep both kerbs between the windshield pillars.
 // A landscape window keeps its lens exactly.
 //
 // The overhead camera sits more than a hundred metres up, where a 0.3 m near plane spends almost
@@ -16,6 +16,7 @@
 export const MIN_HFOV = 50;
 export const MAX_VFOV = 85;
 export const HOOD_FOV = 64;
+export const DRIVER_FOV = 60;
 const HOOD_ACROSS = 70;
 const HOOD_MAX_VFOV = 115;
 
@@ -32,7 +33,7 @@ export function horizontalFov(fov, aspect) {
 // open it just far enough to reach the horizontal target for the current rig.
 export function fovForAspect(fov, aspect, mode) {
   if (!(fov > 0 && fov < 180) || !(aspect > 0) || aspect >= 1) return fov;
-  const hood = mode === "hood";
+  const hood = mode === "hood" || mode === "driver";
   // Ease into the wider view between square and 3:4. Only the lens changes,
   // leaving the driver's position and real obstructions in place.
   const across = hood ? fov + (HOOD_ACROSS - fov) * Math.min(1, (1 - aspect) * 4) : MIN_HFOV;
@@ -44,6 +45,8 @@ export function fovForAspect(fov, aspect, mode) {
 export const CLIP = Object.freeze({
   near: 0.3,
   far: 6000,
+  // the driver's seat has the steering wheel at arm's length
+  driver: Object.freeze({ near: 0.2, far: 6000 }),
   // the overhead camera looks straight down from TOP.height (130 m) or more, and above any tower
   top: Object.freeze({ near: 20, far: 6000 }),
   // the far camera is 17 m up and 28 m back
@@ -55,6 +58,7 @@ export const CLIP = Object.freeze({
 // plane moves in, so the tower is not cut open.
 export function clipPlanes(mode, room = Infinity) {
   if (mode === "far") return CLIP.far_view;
+  if (mode === "driver") return CLIP.driver;
   if (mode !== "top") return CLIP;
   if (room >= CLIP.top.near) return CLIP.top;
   return { near: Math.max(CLIP.near, room), far: CLIP.top.far };

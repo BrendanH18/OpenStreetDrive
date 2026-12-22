@@ -4,7 +4,7 @@ import { MapData } from "../map/mapdata.js";
 import { challengeById, CHALLENGES, CHALLENGE_VERSION, COMPOUND_DRIVES } from "./challenges.js";
 import { evaluateChallenge } from "./evaluation.js";
 import { DrivePool, driveAll, drivesAnywhere, poolSize } from "../bench/drive-pool.js";
-import { agentDefinitions, registerAgent, agentOptionLabel, setAgentAvailability } from "../brain/registry.js";
+import { agentDefinitions, registerAgent, setAgentAvailability } from "../brain/registry.js";
 import { registerLlmAgents, checkLlmEndpoints, llmSummary } from "../brain/llm.js";
 import { registerDecisionAgents, checkDecisionEndpoints, decisionSummary } from "../brain/decision.js";
 import { readHistory } from "../sim/drive-score.js";
@@ -20,10 +20,11 @@ import {
 import { arenaRetryPlan, describeArenaPlan, makeArenaPlan, MAX_ARENA_ATTEMPTS } from "./arena-plan.js";
 import { ROAD_TESTS } from "./road-tests.js";
 import { decidedByText } from "../bench/metrics.js";
-import { driveScores, rankDrivers, scoresText } from "../bench/scores.js";
+import { driverScores, driveScores, rankDrivers, scoresText } from "../bench/scores.js";
 import { CUSTOM_SUITE, suiteVersion } from "../bench/suite-version.js";
 import { examine } from "./examiner.js";
 import {
+  aboutDriver,
   agentTallies,
   arenaCsv,
   arenaDrives,
@@ -84,12 +85,22 @@ import {
   readHiddenColumns,
   sampleDrives,
   tableTotalsExtra,
+  verdictText,
   writeArenaSetup,
   writeHiddenColumns,
   ARENA_NOTIFY_KEY,
   ARENA_SETUP_KEYS,
 } from "./arena-insights.js";
-import { columnsMenu, detailsReadings, matrixTable, outcomeChips, trendPanel } from "./arena-panels.js";
+import {
+  arenaStanding,
+  columnsMenu,
+  detailsReadings,
+  differencesPanel,
+  matrixTable,
+  outcomeChips,
+  savedList,
+  trendPanel,
+} from "./arena-panels.js";
 import {
   evaluationBundle,
   evaluationsOf,
@@ -108,6 +119,7 @@ import {
   usageWarning,
 } from "./arena-history-tools.js";
 import { downloadBlob } from "../ui/export.js";
+import { stackTable } from "../ui/stacked-table.js";
 
 let running = false,
   loadingAgent = false,
@@ -272,6 +284,8 @@ function restoreView() {
   pendingRun = (params.get("run") ?? "").slice(0, 80);
   pendingAttempt = (params.get("attempt") ?? "").slice(0, 600);
   $("#arena-matrix-toggle").checked = params.get("matrix") === "1";
+  // (a filter the address sets is shown, even one that is usually folded away)
+  if (view.track || facets.map || facets.failure || facets.split || facets.changed) $("#arena-more-tools").open = true;
 }
 // Opens the saved run and the attempt the address names, once, after the history is listed.
 function openLinked() {
@@ -301,27 +315,36 @@ function agents() {
         ? preferredAgents
         : DEFAULT_AGENTS,
   );
-  $("#agents").replaceChildren(
-    ...definitions.map((a) =>
-      h(
-        "label",
-        {
-          title:
-            a.decision || a.llm
-              ? `${(a.decision || a.llm).model} at ${(a.decision || a.llm).endpoint}`
-              : a.description || null,
-        },
-        h("input", {
-          type: "checkbox",
-          value: a.id,
-          checked: selection.has(a.id) && a.available !== false,
-          disabled: a.available === false || running || editingHistory || Boolean(targetedPlan),
-        }),
-        agentOptionLabel(a),
-      ),
-    ),
-  );
+  const list = $("#agents");
+  const drawn = new Map([...list.children].map((tile) => [tile.querySelector("input").value, tile]));
+  const tiles = definitions.map((a) => {
+    const tile = drawn.get(a.id) ?? agentTile(a.id);
+    const model = a.decision || a.llm;
+    const title = model ? `${model.model} at ${model.endpoint}` : a.description;
+    if (title) tile.title = title;
+    else tile.removeAttribute("title");
+    const input = tile.querySelector("input");
+    input.checked = selection.has(a.id) && a.available !== false;
+    input.disabled = a.available === false || running || editingHistory || Boolean(targetedPlan);
+    write(tile.querySelector(".agent-name"), a.label);
+    write(tile.querySelector("small"), a.note || aboutDriver(a));
+    return tile;
+  });
+  if (tiles.length !== list.children.length || tiles.some((tile, i) => tile !== list.children[i]))
+    list.replaceChildren(...tiles);
 }
+// The tiles of the drivers every visit has are in the page (arena.html), so they are drawn with it, and stay
+// the same elements: scripts/test_k2_lab-arena_arena.mjs checks that they say what the drivers' definitions do.
+const agentTile = (id) =>
+  h(
+    "label",
+    { class: "agent-tile" },
+    h("input", { type: "checkbox", value: id }),
+    h("span", {}, h("span", { class: "agent-name" }), h("small")),
+  );
+const write = (element, text) => {
+  if (element.textContent !== text) element.textContent = text;
+};
 function historyControls(baseline = null) {
   const view = $("#arena-history").value;
   $("#arena-history").replaceChildren(
@@ -355,7 +378,92 @@ function delta(result, before, metric, format = (n) => signed(n)) {
   if (!before || !Number.isFinite(result[metric]) || !Number.isFinite(before[metric])) return null;
   return h("small", { class: "delta" }, `${format(result[metric] - before[metric])} vs baseline`);
 }
+// An agent's numbers beside its strip. The score averages the drives it finished (bench/scores.js).
+function standingMeasures(run) {
+  const open = run.results.some((r) => r.track === "open") || run.plan?.track === "open";
+  const paid = run.results.some((r) => r.cost_usd > 0);
+  return ({ id, passed, done }) => {
+    const rows = run.results.filter((r) => r.brain === id && !r.stopped);
+    const total = (value) => rows.reduce((sum, r) => sum + (value(r) || 0), 0);
+    const { score } = driverScores(rows);
+    return [
+      ["Drives passed", String(passed), `of ${done} finished`],
+      ["Driving score", score == null ? "–" : String(Math.round(score)), "out of 100, on average"],
+      open
+        ? ["Flagged choices", String(total((r) => r.flagged_choices)), "moves that break a road rule"]
+        : ["Incidents", String(total(incidentCount)), "crashes and broken rules"],
+      ...(paid ? [["Model cost", usd(total((r) => r.cost_usd)), null]] : []),
+    ];
+  };
+}
+let standingDrawn = null;
+const drivePlace = (id) => placeName(challengeById(id) ?? {});
+// The evaluation shown at a glance: what it found, every drive as a mark and the drives that differ.
+function renderStanding(run) {
+  const shown = run?.results ?? [];
+  const live = running && run === current;
+  const any = shown.length > 0 || Boolean(run?.plan);
+  $("#arena-empty").hidden = any;
+  $("#arena-outcome").hidden = !any;
+  $("#arena-count").hidden = !live;
+  if (live) $("#arena-count").textContent = `${shown.length} of ${run.plan.attempts.length}`;
+  if (!any) {
+    standingDrawn = null;
+    return;
+  }
+  // (the marks and the differences stand still while the table below is filtered or a run's details open)
+  const drawn = [run, shown.length, live, run.status, agentDefinitions().length];
+  if (standingDrawn?.every((value, i) => value === drawn[i])) return;
+  standingDrawn = drawn;
+  const names = { agentLabel, challengeLabel, placeOf: drivePlace, onOpen: details };
+  $("#arena-verdict").textContent = live ? "Driving now. Each mark is one drive." : verdictText(shown, agentLabel);
+  $("#arena-standing").replaceChildren(
+    ...arenaStanding(run, { ...names, running: live, measures: standingMeasures(run) }),
+  );
+  $("#arena-differences").replaceChildren(
+    ...(live
+      ? []
+      : differencesPanel(shown, {
+          ...names,
+          driveUrl: (id) => appUrl("", { challenge: id, drive: "manual" }),
+          onAll(kind) {
+            if (kind === "split") {
+              $("#arena-filter-split").checked = true;
+              $("#arena-more-tools").open = true;
+            } else $("#arena-filter-outcome").value = "fail";
+            render();
+            saveView();
+            $("#arena-search").focus();
+          },
+        })),
+  );
+}
+// The list of saved evaluations. Its buttons work the two pickers over the results, which hold the state.
+function renderSaved() {
+  const pressed = document.activeElement?.dataset.saved;
+  const pick = (selector, value) => {
+    $(selector).value = value;
+    $(selector).dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  $("#arena-saved").replaceChildren(
+    ...savedList(saved, {
+      shown: $("#arena-history").value === "current" ? saved.indexOf(current) : Number($("#arena-history").value),
+      baseline: $("#arena-baseline").value === "" ? -1 : Number($("#arena-baseline").value),
+      agentLabel,
+      disabled: running || editingHistory,
+      onShow(index) {
+        pick("#arena-history", String(index));
+        $("#arena-results-section").scrollIntoView({ block: "start" });
+        $("#arena-results-section").focus({ preventScroll: true });
+      },
+      onCompare: (index) => pick("#arena-baseline", index < 0 ? "" : String(index)),
+    }),
+  );
+  if (pressed) $(`[data-saved="${pressed}"]`)?.focus({ preventScroll: true });
+}
 function render() {
+  renderStanding(visibleRun());
+  renderSaved();
   const run = visibleRun(),
     shown = run?.results || [],
     baseline = baselineRun(),
@@ -483,7 +591,7 @@ function render() {
                 s.score,
                 h(
                   "small",
-                  { class: "delta" },
+                  { class: "delta minor" },
                   `comfort ${s.comfort} · margin ${s.margin} · lost ${s.time_lost_s_per_km ?? "–"} s/km`,
                 ),
                 before
@@ -565,7 +673,9 @@ function render() {
         ]
       : []),
   );
-  $("#arena-result-table").className = [...hiddenColumns].map((index) => `hide-col-${index + 1}`).join(" ");
+  $("#arena-result-table").className = ["stacked", ...[...hiddenColumns].map((index) => `hide-col-${index + 1}`)].join(
+    " ",
+  );
   // (built once: each box keeps its own state, and redrawing it would drop the keyboard focus)
   if (!$("#arena-column-choices").childElementCount)
     $("#arena-column-choices").replaceChildren(
@@ -596,7 +706,9 @@ function render() {
     ...(matrix
       ? [
           filtered.length
-            ? matrixTable(filtered, { agentLabel, challengeLabel, onOpen: (r, trigger) => details(r, trigger) })
+            ? stackTable(
+                matrixTable(filtered, { agentLabel, challengeLabel, onOpen: (r, trigger) => details(r, trigger) }),
+              )
             : h("p", {}, shown.length ? "No matching drives." : "Run an evaluation to see results."),
         ]
       : []),
@@ -675,24 +787,6 @@ function render() {
         "article",
         { class: "agent-summary" },
         h("h3", {}, agentLabel(id)),
-        ids.length > 1
-          ? h(
-              "button",
-              {
-                type: "button",
-                class: "toggle agent-only",
-                "aria-pressed": String($("#arena-filter-agent").value === id),
-                onclick: () => {
-                  const filter = $("#arena-filter-agent");
-                  filter.value = filter.value === id ? "" : id;
-                  pendingAgentFilter = "";
-                  render();
-                  saveView();
-                },
-              },
-              $("#arena-filter-agent").value === id ? "Show every agent" : "Show only its attempts",
-            )
-          : null,
         h("p", {}, `${percent(summary.pass_rate)} passes · ${summary.count} attempts · ${summary.incidents} incidents`),
         // (challenges and road tests apart, when the evaluation has both)
         ((split) =>
@@ -750,6 +844,24 @@ function render() {
                 { class: "delta" },
                 `${after.latency_p50_ms == null || before.latency_p50_ms == null ? "— latency" : `${signed(after.latency_p50_ms - before.latency_p50_ms)} ms mean p50`} · ${signed(after.cost_usd - before.cost_usd, 6)} USD`,
               ),
+            )
+          : null,
+        ids.length > 1
+          ? h(
+              "button",
+              {
+                type: "button",
+                class: "toggle agent-only",
+                "aria-pressed": String($("#arena-filter-agent").value === id),
+                onclick: () => {
+                  const filter = $("#arena-filter-agent");
+                  filter.value = filter.value === id ? "" : id;
+                  pendingAgentFilter = "";
+                  render();
+                  saveView();
+                },
+              },
+              $("#arena-filter-agent").value === id ? "Show every agent" : "Show only its attempts",
             )
           : null,
       );
@@ -899,12 +1011,12 @@ function detailsLinks(result) {
           ),
           " ",
           h("a", { href: driveLink({ ...challengeConfig(drive), drive: "manual" }) }, "Drive it yourself"),
-          " · ",
+          " ",
           h("a", { href: driveLink({ ...challengeConfig(drive), drive: "rules" }) }, "Watch Rules drive it"),
           // (and the attempt's own agent, where this browser has it)
           result.brain !== "rules" && agentDefinitions().some((a) => a.id === result.brain && a.available !== false)
             ? [
-                " · ",
+                " ",
                 h(
                   "a",
                   { href: driveLink({ ...challengeConfig(drive), drive: result.brain }) },
@@ -982,38 +1094,13 @@ function details(result, trigger) {
       detailsNavigation(result),
       h(
         "p",
-        {},
-        `${result.mode} · challenge v${result.version} · map pack ${result.pack} · seed ${result.seed} · ${result.weather} · ${result.time} · ${result.car}`,
-      ),
-      drive?.description ? h("p", { class: "details-lesson" }, drive.description) : null,
-      drive?.lesson ? h("p", { class: "details-lesson" }, h("strong", {}, "The lesson: "), drive.lesson) : null,
-      decidedByText(result)
-        ? h(
-            "p",
-            {},
-            `Decisions: ${decidedByText(result)}. Only the model's share is the driver's own; local answers and Rules fallbacks are not.`,
-          )
-        : null,
-      h(
-        "p",
-        {},
+        { class: "details-verdict" },
         result.stopped
           ? "Stopped attempts cannot pass."
           : result.pass
             ? "Arrived with no audited failure. Coaching and comfort are reported separately."
             : `Failed: ${result.failures.join(", ")}.`,
       ),
-      h(
-        "p",
-        {},
-        "Each event links to the most recent recorded decision, not proof that the decision caused it. Emergency braking and unseen hazards can intervene.",
-      ),
-      detailsLinks(result),
-      ...readings,
-      !result.decisions_trace ? h("p", {}, "This older export has scoring incidents but no decision context.") : null,
-      result.trace_truncated
-        ? h("p", {}, "Recording reached its size limit; some later events or decisions are unavailable.")
-        : null,
       flaggedByCheck(result).length
         ? h(
             "p",
@@ -1023,6 +1110,31 @@ function details(result, trigger) {
               .join(" · ")}`,
           )
         : null,
+      drive?.description ? h("p", { class: "details-lesson" }, drive.description) : null,
+      drive?.lesson ? h("p", { class: "details-lesson" }, h("strong", {}, "The lesson: "), drive.lesson) : null,
+      decidedByText(result)
+        ? h(
+            "p",
+            {},
+            `Decisions: ${decidedByText(result)}. Only the model's share is the driver's own; local answers and Rules fallbacks are not.`,
+          )
+        : null,
+      detailsLinks(result),
+      h(
+        "p",
+        { class: "details-small" },
+        `${result.mode} · challenge v${result.version} · map pack ${result.pack} · seed ${result.seed} · ${result.weather} · ${result.time} · ${result.car}`,
+      ),
+      ...readings,
+      !result.decisions_trace ? h("p", {}, "This older export has scoring incidents but no decision context.") : null,
+      result.trace_truncated
+        ? h("p", {}, "Recording reached its size limit; some later events or decisions are unavailable.")
+        : null,
+      h(
+        "p",
+        { class: "details-small" },
+        "Each event links to the most recent recorded decision, not proof that the decision caused it. Emergency braking and unseen hazards can intervene.",
+      ),
       events.length > 1 ? h("label", {}, "Event type ", eventType, eventCount) : null,
       events.length ? timeline : h("p", {}, "No incidents recorded."),
       trace.length ? decisionsSection(trace) : null,
@@ -1177,6 +1289,8 @@ function updateEstimate() {
   $("#arena-estimate").textContent = parts.join(" ");
 }
 function updatePlan() {
+  $("#arena-options-now").textContent =
+    `${$("#arena-track").value} track, ${$("#arena-mode").value} clock${$("#arena-notify").checked ? ", notify" : ""}`;
   if (running) return;
   if (paidArmed) disarmPaid();
   updateEstimate();
@@ -1412,6 +1526,7 @@ async function run() {
   $("#arena-history").value = "current";
   $("#arena-details").hidden = true;
   busy(true);
+  setRunLayout(true);
   render();
   $("#arena-run").textContent = "Stop evaluation";
   const progress = $("#arena-progress");
@@ -1428,6 +1543,7 @@ async function run() {
     return packs.get(path);
   };
   const startedAt = performance.now();
+  let drawnAt = -Infinity;
   let previousChallenge = null;
   let map;
   // Attempts that go the same anywhere are driven a few at once by workers, and their results taken in
@@ -1499,7 +1615,14 @@ async function run() {
       }
       results.push({ ...result, engine_version: HISTORY_ENGINE_VERSION, suite_version: current.suite_version });
       progress.value = results.length;
-      render();
+      // (the marks fill in with each attempt; the summaries and the table, which grow, redraw now and then)
+      if (performance.now() - drawnAt > LIVE_TABLE_MS) {
+        render();
+        drawnAt = performance.now();
+      } else {
+        renderStanding(current);
+        $("#arena-run-description").textContent = runDescription(current, agentLabel);
+      }
     }
     const incomplete = results.length < total || results.some((r) => r.stopped);
     current.status = incomplete ? "stopped" : "complete";
@@ -1535,7 +1658,24 @@ async function run() {
     if (document.hidden) notifyFinished(current);
     render();
     updatePlan();
+    setRunLayout(false);
   }
+}
+const LIVE_TABLE_MS = 1500;
+// While an evaluation runs, its progress takes the place of the setup. Whoever is watching the marks fill
+// in keeps them where they are on the screen when the setup comes back.
+function setRunLayout(live) {
+  const setup = $("#evaluation-controls"),
+    results_ = $("#arena-results-section");
+  const before = results_.getBoundingClientRect().top;
+  setup.classList.toggle("running", live);
+  $("#arena-run").classList.toggle("quiet-action", live);
+  $("#arena-run").classList.toggle("primary-action", !live);
+  if (live) {
+    if (setup.getBoundingClientRect().top < 0 || setup.getBoundingClientRect().bottom > innerHeight)
+      setup.scrollIntoView({ behavior: "instant", block: "start" });
+  } else if (before < innerHeight)
+    scrollBy({ top: results_.getBoundingClientRect().top - before, behavior: "instant" });
 }
 // Imports one or more chosen or dropped files: plain or gzip-compressed JSON, each one evaluation
 // or a bundle of several (lab/arena-history-tools.js). An evaluation already saved is shown, not saved a
@@ -1607,6 +1747,8 @@ function disarmDelete() {
   $("#arena-delete").classList.remove("confirming");
 }
 async function boot() {
+  document.querySelector("[data-page-stuck]")?.remove();
+  stackTable($("#arena-result-table"));
   const prefs = restorePrefs();
   preferredAgents = prefs?.agents ?? null;
   restoreView();
@@ -1640,6 +1782,20 @@ async function boot() {
   $("#arena-custom-all").addEventListener("click", () => selectAll(true));
   $("#arena-custom-none").addEventListener("click", () => selectAll(false));
   $("#arena-custom").addEventListener("change", updateCustomCount);
+  // (a click adds a drive or takes it out, with no modifier key to hold; touch pickers do so already)
+  $("#arena-custom").addEventListener("mousedown", (event) => {
+    const list = event.currentTarget;
+    if (event.button || list.disabled || event.target.tagName !== "OPTION") return;
+    event.preventDefault();
+    const top = list.scrollTop;
+    event.target.selected = !event.target.selected;
+    list.focus({ preventScroll: true });
+    list.scrollTop = top;
+    requestAnimationFrame(() => {
+      list.scrollTop = top;
+    });
+    list.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   // (the remembered subset and drives, where they still exist)
   if (prefs?.subset && [...subset.options].some((option) => option.value === prefs.subset)) subset.value = prefs.subset;
   if (prefs?.drives.length) {
@@ -1712,6 +1868,7 @@ async function boot() {
       event.target.matches?.("select, input, textarea, [contenteditable]")
     )
       return;
+    if ($("#arena-outcome").hidden) return;
     event.preventDefault();
     $("#arena-search").focus();
     $("#arena-search").select();

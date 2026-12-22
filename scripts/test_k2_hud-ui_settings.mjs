@@ -1,6 +1,6 @@
 // Settings and garage helpers without a browser: the free-drive switch list uses each feature's own
-// query flag (ui/hud.js), the Features tab's groups, labels, filter and counts (ui/feature-groups.js),
-// and the garage's spec line and comparisons (ui/garage.js).
+// query flag (ui/hud.js), City life's groups, labels, sentences, presets, filter and counts
+// (ui/feature-groups.js), and the garage's spec line and comparisons (ui/garage.js).
 // node --experimental-default-type=module scripts/test_k2_hud-ui_settings.mjs
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -8,10 +8,15 @@ import { FEATURES } from "../static/js/sim/features/index.js";
 import { VEHICLE_MODELS, getVehicleModel, PAINT_COLORS } from "../static/js/sim/vehicle-models.js";
 import { freeDriveSwitchList } from "../static/js/ui/hud.js";
 import {
+  CITY_PRESETS,
   FEATURE_GROUPS,
+  SWITCH_HELP,
   SWITCH_LABELS,
   groupCount,
   groupSwitches,
+  presetFlags,
+  presetOf,
+  presetSuits,
   switchMatches,
   switchTip,
 } from "../static/js/ui/feature-groups.js";
@@ -90,8 +95,54 @@ test("the filter matches every word, in the label, flag or group", () => {
 
 test("each switch's tooltip names the link flag that turns it off", () => {
   assert.equal(switchTip("cyclistpass"), "Link flag: ?cyclistpass=0 turns this off");
-  const hud = readFileSync(new URL("../static/js/ui/hud.js", import.meta.url), "utf8");
-  assert.ok(/title:\s*switchTip\(flag\)/.test(hud), "the Features tab no longer gives switches their flag tooltip");
+  const page = readFileSync(new URL("../static/js/ui/city-life.js", import.meta.url), "utf8");
+  assert.ok(/title:\s*switchTip\(flag\)/.test(page), "City life no longer gives switches their flag tooltip");
+});
+
+test("every switch says what it brings in one or two plain sentences", () => {
+  assert.deepEqual(Object.keys(SWITCH_HELP).sort(), [...flags].sort());
+  const labels = new Map(switches);
+  for (const [flag, help] of Object.entries(SWITCH_HELP)) {
+    assert.ok(/^[A-Z].*\.$/.test(help), `${flag}: ${help}`);
+    assert.ok(help.length >= 30 && help.length <= 110, `${flag} says ${help.length} characters`);
+    assert.notEqual(help.toLowerCase(), `${labels.get(flag)}.`.toLowerCase());
+  }
+});
+
+test("each preset is its own set of switches, and is known again from them", () => {
+  assert.equal(new Set(CITY_PRESETS.map((preset) => preset.id)).size, CITY_PRESETS.length);
+  const sets = new Set();
+  for (const preset of CITY_PRESETS) {
+    // (a flag that is not a switch would leave the preset never matching what it set)
+    assert.deepEqual(
+      (preset.flags ?? []).filter((flag) => !flags.includes(flag)),
+      [],
+      preset.id,
+    );
+    const on = presetFlags(preset, flags);
+    sets.add([...on].sort().join());
+    assert.equal(presetOf(on, flags)?.id, preset.id);
+    assert.equal(presetOf(on.slice(1), flags), null, `${preset.id} less a switch`);
+  }
+  assert.equal(sets.size, CITY_PRESETS.length);
+  assert.equal(presetFlags(CITY_PRESETS[0], flags).length, flags.length);
+});
+
+test("a preset the weather or the hour would hide says so", () => {
+  const find = (id) => CITY_PRESETS.find((preset) => preset.id === id);
+  assert.equal(presetSuits(find("winter"), { weather: "dry", hour: 12 }), false);
+  assert.equal(presetSuits(find("winter"), { weather: "snow", hour: 12 }), true);
+  assert.equal(presetSuits(find("school"), { hour: 12 }), true);
+  assert.equal(presetSuits(find("school"), { hour: 20 }), false);
+  // (over midnight)
+  for (const [hour, suits] of [
+    [22, false],
+    [23.5, true],
+    [2, true],
+    [6, false],
+  ])
+    assert.equal(presetSuits(find("late"), { hour }), suits, `${hour}:00`);
+  assert.equal(presetSuits(find("everything"), { weather: "fog", hour: 3 }), true);
 });
 
 test("group counts say all, none or how many", () => {
@@ -112,7 +163,7 @@ test("the garage names its paints and compares cars by size, mass, power and dri
   assert.ok(!specLine(sedan, null).includes(" in "));
   const delta = specDelta(pickup, sedan);
   assert.ok(/m longer/.test(delta) && /kg heavier/.test(delta) && delta.includes("RWD"), delta);
-  assert.ok(delta.endsWith("than the Touring sedan"));
+  assert.ok(delta.endsWith("than the Touring sedan · RWD"));
   assert.ok(/m shorter/.test(specDelta(compact, sedan)) && /lighter/.test(specDelta(compact, sedan)));
   assert.equal(specDelta(sedan, sedan), "");
   for (const model of VEHICLE_MODELS) assert.ok(specLine(model, PAINT_COLORS[0]).includes(model.name));

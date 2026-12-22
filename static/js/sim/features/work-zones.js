@@ -99,26 +99,33 @@ function workZoneSpeed(wz) {
 function workZoneAhead(world, path, front) {
   const zones = world.workZones;
   if (!zones?.zones.length) return null;
-  for (const e of path.edges) {
+  for (let i = 0; i < path.edges.length; i++) {
+    const e = path.edges[i];
     if (e.sEnd < path.s) continue;
     if (e.sStart - front > WZ_LOOK_M) break;
-    const hit = zones.on(e.id);
-    if (!hit) continue;
-    const k = (e.sEnd - e.sStart) / Math.max(1, world.map.edges.get(e.id).length),
-      at = (s) => e.sStart + s * k,
-      m = marksOn(hit.zone, hit.side);
-    if (front > at(m.to) + 2 || at(m.line) - front > WZ_LOOK_M) continue;
-    const d = hit.side === "closed" ? detourOf(hit.zone) : null;
-    return {
-      zone: hit.zone,
-      side: hit.side,
-      line: at(m.line),
-      from: at(m.from),
-      to: at(m.to),
-      detour: d ? { from: at(d.from), full: at(d.full), back: at(d.back), to: at(d.to), shift: d.shift } : null,
-    };
+    const hit = zones.on(e.id),
+      ahead = hit && zoneOnStreet(world, hit, e, front);
+    if (ahead) return ahead;
   }
   return null;
+}
+
+// The same for the zone and side `hit` (WorkZones.on) on street `e` of its path: null once past it, or still far
+// from it.
+function zoneOnStreet(world, { zone, side }, e, front) {
+  const k = (e.sEnd - e.sStart) / Math.max(1, world.map.edges.get(e.id).length),
+    at = (s) => e.sStart + s * k,
+    m = marksOn(zone, side);
+  if (front > at(m.to) + 2 || at(m.line) - front > WZ_LOOK_M) return null;
+  const d = side === "closed" ? detourOf(zone) : null;
+  return {
+    zone,
+    side,
+    line: at(m.line),
+    from: at(m.from),
+    to: at(m.to),
+    detour: d ? { from: at(d.from), full: at(d.full), back: at(d.back), to: at(d.to), shift: d.shift } : null,
+  };
 }
 
 // The speed a driver keeps to at a work zone (sim/work-zone.js): its limit from 5 m short of the stop

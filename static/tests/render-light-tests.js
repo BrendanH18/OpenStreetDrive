@@ -11,6 +11,7 @@ import { retireActor } from "../js/render/actor-resources.js";
 import { BEAM, beamCones, nightLights } from "../js/render/night-lights.js";
 import { LAYER, grassGeometry, groundLayer, setSkyUniforms, skyMaterial } from "../js/render/scene.js";
 import { atmosphereFor } from "../js/render/atmosphere.js";
+import { TONE_GLSL, toneMap } from "../js/render/tone.js";
 
 const SIZE = 64;
 
@@ -213,6 +214,75 @@ function checkSky(check, renderer) {
     checkNightSky(check, renderer, scene, material.uniforms);
   } finally {
     material.dispose();
+  }
+}
+
+// The display transform the materials and the display pass share, beside its JavaScript twin.
+function checkTone(check, renderer) {
+  const color = { value: new THREE.Color() };
+  const material = new THREE.ShaderMaterial({
+    uniforms: { color, toneMappingExposure: { value: 1.3 } },
+    toneMapped: false,
+    vertexShader: "void main() { gl_Position = vec4( position.xy, 0.0, 1.0 ); }",
+    fragmentShader: `uniform vec3 color; uniform float toneMappingExposure;
+      ${TONE_GLSL}
+      void main() { gl_FragColor = vec4( CustomToneMapping( color ), 1.0 ); }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const scene = new THREE.Scene().add(quad);
+  try {
+    const off = [
+      [0, 0, 0],
+      [0.01, 0.012, 0.02],
+      [0.18, 0.18, 0.18],
+      [0.05, 0.1, 0.9],
+      [12, 0.6, 0.3],
+      [900, 700, 500],
+    ].map((rgb) => {
+      color.value.setRGB(...rgb);
+      const drawn = shoot(renderer, scene, topDown(1), 2, 2)(0.5, 0.5);
+      return Math.max(...toneMap(rgb, 1.3).map((v, i) => Math.abs(v * 255 - drawn[i])));
+    });
+    check(`the display transform draws what tone.js works out (${off.map((v) => v.toFixed(1))})`, Math.max(...off) < 2);
+  } finally {
+    quad.geometry.dispose();
+    material.dispose();
+  }
+}
+
+// The live street as the player sees it after sunset, away from every lamp (the caller's frames switch none
+// on): the share of its ground half under 10 of 255, which was more than half with the old film curve.
+export function checkDarkStreet(check, view) {
+  const before = view.atmosphere,
+    exposure = view.exposure;
+  const canvas = view.renderer.domElement;
+  const copy = document.createElement("canvas");
+  copy.width = 240;
+  copy.height = 150;
+  const g = copy.getContext("2d", { willReadFrequently: true });
+  try {
+    const middles = [19.4, 23].map((hour) => {
+      const a = atmosphereFor(hour, "dry");
+      view.exposure = a.exposure;
+      view.setAtmosphere(a);
+      view.render(0);
+      g.drawImage(canvas, 0, 0, copy.width, copy.height);
+      const px = g.getImageData(0, 68, copy.width, copy.height - 68).data;
+      const lumas = [];
+      for (let i = 0; i < px.length; i += 4) lumas.push(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]);
+      lumas.sort((x, y) => x - y);
+      const black = lumas.findIndex((v) => v >= 10) / lumas.length;
+      check(
+        `an unlit street keeps its shape at ${hour} h (${(black * 100).toFixed(1)}% black)`,
+        black >= 0 && black < 0.12,
+      );
+      return lumas[lumas.length >> 1];
+    });
+    check(`night is darker than dusk (${middles.map(Math.round)})`, middles[1] < middles[0]);
+  } finally {
+    view.exposure = exposure;
+    view.setAtmosphere(before);
   }
 }
 
@@ -505,19 +575,38 @@ function checkLanePaint(check, renderer) {
     }
     check("the street's two tyre paths continue through the red surface", outside > track * 1.5);
 
-    // Force even the barest patch to full cover. Without the alpha
-    // mask every sample inside the stencil should have the snow colour,
-    // including spots where paint has worn through to asphalt.
+    // Force even the barest patch to full cover. Paint thins out under
+    // snow, so that the road's own snow and wheel tracks show. What is left of
+    // it, without the alpha mask, should have the snow colour everywhere,
+    // including spots where paint has worn through to asphalt: over black
+    // and over white, the two pictures give its opacity and its own colour.
     const mask = letters.material.alphaMap;
     letters.material.alphaMap = null;
     letters.material.needsUpdate = true;
     letters.material.userData.snow.value = 1.4;
-    const drift = shoot(renderer, scene, above, 256, 256);
+    const background = scene.background;
+    street.visible = red.visible = false;
+    const [onBlack, onWhite] = [0x000000, 0xffffff].map((color) => {
+      scene.background = new THREE.Color(color);
+      return shoot(renderer, scene, above, 256, 256, THREE.FloatType);
+    });
+    scene.background = background;
+    street.visible = red.visible = true;
     letters.material.alphaMap = mask;
-    let white = 255;
+    let white = 1,
+      thinnest = 1,
+      thickest = 0;
     for (let i = 70; i < 186; i++)
-      for (let j = 112; j < 144; j++) white = Math.min(white, drift((i + 0.5) / 256, (j + 0.5) / 256)[0]);
-    check("paint wear stays beneath a full cover of snow", white > 225);
+      for (let j = 112; j < 144; j++) {
+        const [u, v] = [(i + 0.5) / 256, (j + 0.5) / 256];
+        const ink = onBlack(u, v)[0],
+          opacity = 1 - (onWhite(u, v)[0] - ink);
+        thinnest = Math.min(thinnest, opacity);
+        thickest = Math.max(thickest, opacity);
+        white = Math.min(white, ink / opacity);
+      }
+    check("paint wear stays beneath a full cover of snow", white * 255 > 225);
+    check("snow lies over the paint as it does on the road round it", thinnest > 0 && thickest < 0.4);
   } finally {
     restore();
     reflection.strength.value = wet;
@@ -584,6 +673,7 @@ function checkFog(check, renderer) {
 }
 
 export function runRenderLightTests(check, renderer) {
+  checkTone(check, renderer);
   const gl = renderer.getContext();
   for (let i = 0; i < 10 && gl.getError() !== gl.NO_ERROR; i++) {
     /* drain earlier errors */

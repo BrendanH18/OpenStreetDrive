@@ -1,5 +1,5 @@
-// Feedback and assists around manual driving, kept out of main.js: the Controls and sound, Test
-// controls and Accessibility settings, the driving keys (with the keyboard help kept in step), the
+// Feedback and assists around manual driving, kept out of main.js: the Controls, Sound
+// and Accessibility settings, the driving keys (with the keyboard help kept in step), the
 // steering wheel and tilt sources, haptic, sound, caption and screen-reader feedback for incidents,
 // the speeding chime, spoken guidance and the spoken status. Display and input only: nothing here
 // writes simulation state (the world is only read: the car, its road and what is near it).
@@ -8,6 +8,7 @@ import { $, h } from "../common.js";
 import { accessibilitySettings } from "./a11y-settings.js";
 import { Announcer, incidentsReadout, statusReadout } from "./announcer.js";
 import { RangeRate, rearGap } from "./audio-cues.js";
+import { SoundScene } from "./audio-scene.js";
 import { Captions, soundCaption } from "./captions.js";
 import {
   analogPedalsPreference,
@@ -21,6 +22,7 @@ import {
 } from "./controls-settings.js";
 import { SpeedingCue } from "./drive-audio.js";
 import { BUTTON, buttonName, getPedalLayout } from "./gamepad.js";
+import { HelpView } from "./help-view.js";
 import { SHORTCUT_KEYS } from "./input.js";
 import { InputMonitor } from "./input-monitor.js";
 import { bindingKeys, bindingsPreference, copyBindings } from "./key-bindings.js";
@@ -42,6 +44,11 @@ export function incidentFeedback(ev) {
     return { rumble: [0.45, 120], buzz: 50, impact: 0.35, say: t("incident.kerb"), caption: "kerb" };
   return null;
 }
+
+// The things in the sound scene worth a caption (ui/audio-scene.js).
+const CAPTIONED = new Set(["bike", "doorOpen", "tram", "air", "goose", "bump"]);
+// A new limit is sounded once it has held this long, so a corner clipped past another street is not one.
+const LIMIT_HOLD_S = 0.8;
 
 // The vehicles within earshot of the car (for the city's background hum). Read only.
 export function trafficNear(world, radius = 80) {
@@ -80,6 +87,7 @@ export class DriveAssists {
     settingsRoot = $("#settings"),
     keysHelp = $("#keys-help"),
     blocked = () => false,
+    onFirstDrive = null,
   }) {
     Object.assign(this, { input, audio, getTouch });
     this.pad = null;
@@ -88,6 +96,11 @@ export class DriveAssists {
     this.captions = new Captions();
     this.narrator = new Narrator();
     this.speeding = new SpeedingCue();
+    this.ears = new SoundScene();
+    this.struck = null; // (what the car hit in this step, if anything)
+    this.limit = null; // (the limit last sounded, and one waiting to be)
+    this.nextLimit = null;
+    this.limitSince = 0;
     this.kerbStrikes = 0;
     this.lastStatusAt = -Infinity;
     this.wasAutopilot = null;
@@ -123,6 +136,8 @@ export class DriveAssists {
       onTouchRange: (px) => this.getTouch()?.setRange(px),
       onAlertVolume: (value) => audio.setAlertVolume(value),
       onAmbienceVolume: (value) => audio.setAmbienceVolume?.(value),
+      onStreetVolume: (value) => audio.setStreetVolume?.(value),
+      onWeatherVolume: (value) => audio.setWeatherVolume?.(value),
       onPadButtons: (table) => this.pad?.setButtonActions(table),
       onTouch: () => this.applyTouch(),
       padFamily: () => this.pad?.family() ?? "xbox",
@@ -132,20 +147,21 @@ export class DriveAssists {
     });
     audio.setAlertVolume(this.controls.alertVolume());
     audio.setAmbienceVolume?.(this.controls.ambienceVolume());
+    audio.setStreetVolume?.(this.controls.streetVolume());
+    audio.setWeatherVolume?.(this.controls.weatherVolume());
     this.monitor = new InputMonitor({ describe: () => input.describe() });
     this.a11y = accessibilitySettings({
       systemMotion: globalThis.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null,
       onChange: (name) => this.applyAccessibility(name),
     });
     this.applyAccessibility();
-    // Settings > Controls holds the sections (hud.js would otherwise adopt a stray into Agents).
-    const panel = settingsRoot?.querySelector('[data-settings-panel="controls"]');
-    const footer = settingsRoot?.querySelector(".world-settings-footer");
-    const sections = [this.controls.el, this.monitor.el, this.a11y.el];
-    if (panel) panel.append(...sections);
-    else if (footer) footer.before(...sections);
-    else settingsRoot?.append(...sections);
+    // (index.html keeps a place for each section on its page of Settings)
+    const sections = { ...this.controls.sections, ...this.a11y.sections, monitor: [this.monitor.el] };
+    for (const [name, nodes] of Object.entries(sections))
+      settingsRoot?.querySelector(`[data-settings-slot="${name}"]`)?.replaceWith(...nodes);
     this.extendHelp(keysHelp);
+    if (keysHelp?.querySelector(".keys-section-heading"))
+      this.help = new HelpView(keysHelp, { getBindings: () => input.bindings, onFirstDrive });
     this.showBindings();
     input.onDevice = () => this.monitor.update();
     this.autostart();
@@ -273,13 +289,16 @@ export class DriveAssists {
     $("#keyboard-drive-keys")?.replaceChildren(...bindingKeys(b, ["throttle", "left", "brake", "right"]));
     $("#keyboard-hard-brake-keys")?.replaceChildren(...bindingKeys(b, ["hardBrake"]));
     this.controls.refreshKeys();
+    this.help?.refresh();
   }
 
   // Feedback for this step's drive events.
   events(events) {
+    this.struck = null;
     for (const ev of events || []) {
       const feedback = incidentFeedback(ev);
       if (!feedback) continue;
+      this.struck = ev.type;
       if (ev.type === "kerb_strike") this.kerbStrikes++;
       if (this.controls.vibration()) {
         this.pad?.rumble(...feedback.rumble);
@@ -294,6 +313,8 @@ export class DriveAssists {
   // A new drive: incident counts start again.
   resetDrive() {
     this.kerbStrikes = 0;
+    this.limit = null;
+    this.ears.reset();
     this.lastStatusAt = -Infinity;
   }
 
@@ -334,11 +355,34 @@ export class DriveAssists {
     if (this.audio.enabled) this.audio.shutter?.();
   }
 
-  // What the sounds need from the world this frame (read only): the gap behind while reversing
-  // with the sensor on, and the traffic within earshot.
+  // Where the drive is heard from (main.js): the camera, the city and the wipers (SoundScene.hear).
+  hear(links) {
+    this.ears.hear(links);
+  }
+
+  // A notice came up on the HUD (hud.js). One that asks something of the driver sounds a soft note, and its
+  // words are on screen already, so it needs no caption. An alert (a rule broken, a crash) sounds the low
+  // one: after the crash itself, and not at all for a kerb, whose knock is enough.
+  notice(kind) {
+    if (kind === "safety") {
+      if (this.controls.toneCues()) this.audio.notice?.();
+    } else if (kind === "alert" && this.struck !== "kerb_strike") {
+      this.audio.incident?.(this.struck === "collision" ? 0.7 : 0);
+      this.captions.show("incident", t("caption.incident"), 1300);
+    }
+  }
+
+  // What there is to hear from the world this frame (read only, ui/audio-scene.js), with the pedal, the gap
+  // behind while reversing with the sensor on, and the traffic within earshot.
   soundScene(world, throttle) {
-    const ego = world?.ego;
-    const scene = { throttle, traffic: trafficNear(world) };
+    const ego = world?.ego,
+      scene = this.ears;
+    scene.eventCount = 0;
+    if (!world?.paused && (this.audio.enabled || this.captions.enabled)) scene.read(world);
+    scene.throttle = throttle;
+    scene.traffic = trafficNear(world);
+    scene.rearGap = undefined;
+    if (this.captions.enabled) this.captionScene(scene);
     if (ego && this.controls.parkingSensor() && Number.isFinite(ego.v) && ego.v < -0.1) {
       let near = [];
       try {
@@ -350,6 +394,33 @@ export class DriveAssists {
     }
     this.scene = scene;
     return scene;
+  }
+
+  // Name what happens in the scene for those who cannot hear it.
+  captionScene(scene) {
+    for (let i = 0; i < scene.eventCount; i++) {
+      const { name, distance, level } = scene.events[i];
+      if (!CAPTIONED.has(name) || (name === "bump" && level < 0.6)) continue;
+      this.captions.show(name, soundCaption(name, distance), 1500);
+    }
+    if (scene.crossing.distance < Infinity)
+      this.captions.show("crossing", soundCaption("crossing", scene.crossing.distance), 900);
+  }
+
+  // Two notes for a new speed limit, up or down, once it has held a moment.
+  limitChange(limit, now) {
+    if (!(limit > 0)) return;
+    if (this.limit === null) this.limit = this.nextLimit = limit;
+    if (limit !== this.nextLimit) {
+      this.nextLimit = limit;
+      this.limitSince = now;
+    }
+    if (limit === this.limit || Math.abs(now - this.limitSince) < LIMIT_HOLD_S) return;
+    const up = limit > this.limit;
+    this.limit = limit;
+    if (!this.controls.toneCues()) return;
+    this.audio.limit?.(up);
+    this.captions.show("limit", t(up ? "caption.limit.up" : "caption.limit.down"), 1300);
   }
 
   // Once a frame: the speeding chime while driving by hand, spoken guidance, captions for the
@@ -364,6 +435,7 @@ export class DriveAssists {
     nav = null,
     autopilot = false,
     finished = false,
+    clean = false,
     reversing = false,
   }) {
     const chime = !paused && this.speeding.check(speed, limit, manual);
@@ -371,14 +443,19 @@ export class DriveAssists {
       if (this.audio.enabled) this.audio.chime();
       this.captions.show("chime", t("caption.chime"), 1200);
     }
+    this.audio.nextTurn = nav?.next_turn ?? null;
+    if (!manual)
+      this.limit = null; // (the autopilot minds the limit, and the one it hands back on is not news)
+    else if (!paused) this.limitChange(limit, this.ears.t ?? 0);
     if (this.wasAutopilot != null && autopilot !== this.wasAutopilot) {
       if (this.audio.enabled) this.audio.handover?.(autopilot);
       this.captions.show("autopilot", t(autopilot ? "caption.autopilot.on" : "caption.autopilot.off"), 1300);
     }
     this.wasAutopilot = autopilot;
-    if (finished && !this.wasFinished) {
-      if (this.audio.enabled) this.audio.arrival?.();
-      this.captions.show("arrival", t("caption.arrival"), 1600);
+    // (a drive given up, or replaced by another, ends without a tone)
+    if (finished && !this.wasFinished && (finished === true || finished === "arrived" || finished === "finished")) {
+      if (this.audio.enabled) this.audio.arrival?.(clean);
+      this.captions.show("arrival", t(clean ? "caption.finish" : "caption.arrival"), 1600);
     }
     this.wasFinished = finished;
     if (this.a11y.values.guidance) {

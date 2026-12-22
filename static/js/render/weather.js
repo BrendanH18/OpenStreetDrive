@@ -5,9 +5,10 @@
 
 import * as THREE from "three";
 import { makeRain, makeSnow, makeSplashes, tintPrecipitation, updatePrecipitation } from "./weather-particles.js";
-import { TireSpray } from "./tire-spray.js";
+import { SNOW_WAKES, SnowWake, TireSpray } from "./tire-spray.js";
 import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, nightLights, withoutPointLights } from "./night-lights.js";
 import { lighting } from "./atmosphere.js";
+import { setPersonWeather } from "./person-material.js";
 
 // Shadows of a broken cloud deck drifting over the ground, with the wind the sky's deck drifts on
 // (scene.js): the sun's light at a point is dimmed where the ray toward the sun crosses a cloud.
@@ -44,6 +45,8 @@ const SNOW_COVER = {
   asphalt: 0.42,
   paint: 0.35,
   car: 0.8,
+  bark: 0.9,
+  ledge: 1,
 };
 const WET = {
   asphalt: { color: 0.62, roughness: 0.28, env: 1.6 },
@@ -135,8 +138,17 @@ export function snowable(material, surface, retention = 1) {
         "#include <map_fragment>",
         `#include <map_fragment>
         vec3 snowColor = vec3(0.93, 0.95, 0.98);
-        ${drifts}
-        diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * smoothstep(0.35, 0.85, vUp));`,
+        ${drifts}`,
+      )
+      // (last of all, over the surface's own vertex and instance colours, or a red roof would carry red snow)
+      .replace(
+        "#include <alphamap_fragment>",
+        `#include <alphamap_fragment>
+        // (a surface may say how much of it clings to its sides)
+        #ifndef SNOW_CLING
+        #define SNOW_CLING 0.0
+        #endif
+        if (uSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, snowColor, snowCover * max(smoothstep(0.35, 0.85, vUp), SNOW_CLING));`,
       )
       .replace(
         "#include <roughnessmap_fragment>",
@@ -183,8 +195,15 @@ export class WeatherView {
     const P = PRESETS[this.name];
     const v = this.view;
     const updated = new Set();
+    // (scenery that changes its shapes with the weather does so first: it may add materials)
+    const changing = [];
+    v.scene.traverse((o) => {
+      if (o.userData?.onWeather) changing.push(o);
+    });
+    for (const o of changing) o.userData.onWeather(this.name);
     v.scene.traverse((o) => {
       if (o.userData?.snowOnly) o.visible = !!P.snow;
+      if (o.userData?.noSnow) o.visible = !P.snow;
       const mats = !o.material ? [] : Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         const surface = m?.userData.surface;
@@ -205,6 +224,7 @@ export class WeatherView {
             : 0;
       }
     });
+    setPersonWeather(this.name);
     this.setParticles(P.particles || null);
   }
 
@@ -229,10 +249,13 @@ export class WeatherView {
       this.spray = new TireSpray();
       this.view.scene.add(this.spray.mesh);
     }
-    if (kind === "snow") this.snow = makeSnow(PARTICLES[quality].snow);
+    if (kind === "snow") {
+      this.snow = makeSnow(PARTICLES[quality].snow, SNOW_WAKES);
+      this.spray = new SnowWake(this.snow); // (in the flakes' own draw)
+    }
     const effect = this.rain ?? this.snow;
     if (effect) {
-      updatePrecipitation(effect, 0, this.view.camera);
+      updatePrecipitation(effect, 0, this.view.camera, this.view.mirrors?.active);
       this.view.scene.add(effect.mesh);
     }
     this.kind = kind;
@@ -256,7 +279,7 @@ export class WeatherView {
     }
     const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
     const effect = this.rain ?? this.snow;
-    if (effect) updatePrecipitation(effect, step, this.view.camera);
+    if (effect) updatePrecipitation(effect, step, this.view.camera, this.view.mirrors?.active);
     if (this.splash) updatePrecipitation(this.splash, step, this.view.camera);
   }
 }

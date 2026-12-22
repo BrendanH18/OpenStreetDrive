@@ -4,7 +4,7 @@ Drive Canadian streets in 3D and compare your decisions with an AI driver’s. O
 
 **[Drive now](https://brendanh18.github.io/OpenStreetDrive/)** · [Results](#results) · [Run locally](#run-locally)
 
-[![A blue sedan approaches a marked crossing on West 8th Avenue. A pedestrian in a yellow coat has stepped out from behind a parked car.](docs/readme/west-8th-afternoon.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon)
+[![A blue sedan approaches a marked crossing on West 8th Avenue. A pedestrian has stepped out from behind a parked car.](docs/readme/west-8th-afternoon.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon)
 
 *West 8th Avenue, Vancouver.* Watch for the yellow coat just beyond the parked car on the left. Try the crossing [in the afternoon](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=dry&time=afternoon) or [in rain at night](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night).
 
@@ -12,14 +12,14 @@ Drive Canadian streets in 3D and compare your decisions with an AI driver’s. O
 
 ## What you can drive
 
-Open **Drive Lab** (**Menu → Drive Lab** on a phone). Choose **Take a scenic drive** to start at the wheel, or **Back to street** to pick a destination on the map. The [browser demo](docs/browser-demo.md) works without an account or API key.
+The title screen has three ways in: **Drive** puts you at the wheel, **Take a challenge** opens the drive library, and **Watch an AI drive** lets the free Rules driver take you round. Choose any of the cities along the bottom to go there. Press **L** to come back to it (**Menu → Drive Lab** on a phone). The [browser demo](docs/browser-demo.md) works without an account or API key.
 
 - **Free drive** · Explore [12 neighbourhoods in 11 Canadian cities](docs/maps.md). Change the time of day, add traffic, or drive through fog, rain and snow.
 - **[60 challenges](docs/challenges.md)** · Meet a [school bus in Vancouver](https://brendanh18.github.io/OpenStreetDrive/?challenge=school-bus&drive=manual), pass a [delivery van in Toronto](https://brendanh18.github.io/OpenStreetDrive/?challenge=double-parked&drive=manual), or wait for the [last goose in Ottawa](https://brendanh18.github.io/OpenStreetDrive/?challenge=goose-crossing&drive=manual). Each driver gets the same starting conditions.
 - **Compound drives** · Handle several hazards in sequence during [rush hour on West 4th](https://brendanh18.github.io/OpenStreetDrive/?challenge=rush-hour&drive=manual) or [the first snow in Centretown](https://brendanh18.github.io/OpenStreetDrive/?challenge=first-snow&drive=manual).
 - **Road tests** · Follow an examiner on a [Class 5-style route in Kitsilano](https://brendanh18.github.io/OpenStreetDrive/?challenge=road-test-kitsilano&drive=manual) or a [G2-style route in Toronto’s Annex](https://brendanh18.github.io/OpenStreetDrive/?challenge=road-test-toronto&drive=manual). Review your demerits and driving decisions at the end.
 
-Choose **Can you beat the AI?** to open the drive library. Pick **Me · manual** or **Rules** under **Drive with**, then select a drive. The **Practice** tab keeps your manual progress in this browser.
+Each challenge has its own page with what it teaches, the time to beat and who passed. Press **Start** to drive it, or **Watch an AI** first. Clean drives fill the skills on your licence, which this browser keeps.
 
 ### Controls
 
@@ -29,7 +29,7 @@ Use **WASD** or the **arrow keys** to drive and take over from autopilot. **Spac
 
 [![The same West 8th crossing through a rain-streaked windshield at night. Headlights illuminate the pedestrian and the dashboard shows Braking.](docs/readme/west-8th-night.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night)
 
-*The same crossing, 10.5 seconds into the drive.* Press **C** twice from chase view to look through the windshield. Use **Rewind** to find the first brake lights. The [recorded comparison](docs/validation/graphics-2026-12-12/README.md#the-crossing) shows both cameras in four kinds of weather.
+*The same crossing, 10.5 seconds into the drive.* Press **C** for the driver's seat, and again for this view over the hood. Use **Rewind** to find the first brake lights. The [recorded comparison](docs/validation/graphics-2026-12-12/README.md#the-crossing) shows both cameras in four kinds of weather.
 
 Every automated driver gets the same observations, candidate manoeuvres and vehicle controller. The simulation repeats three steps every 650 ms, or every 250 ms near a hazard.
 

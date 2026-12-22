@@ -50,6 +50,9 @@ export const LAMP_COLOR = 0xffe4bf; // 4000 K LED, a touch warm
 // receives the full original beam.
 export const BEAM = { low: { intensity: 300, range: 70 }, high: { intensity: 700, range: 125 } };
 export const GRAZE = 0.5;
+// How far the ground's grain may turn from a beam (the cosine to the lamp) before it starts to darken, and where
+// it takes none of it.
+const GRAIN = { lit: 0.02, dark: -0.25 };
 // The driven car's two real spot lights (cars.js addHeadlights): their cone and penumbra (rad, as Three
 // takes them) and where they aim, `ahead` metres on at the height of `aim` (low and high beam), from a
 // lamp at the beam's own height. A material that takes them (EGO_SPOTLIGHTS) takes that car's beam only
@@ -239,13 +242,19 @@ export const NIGHT_LIGHT_FRAGMENT = `
 				}
 			#endif
 			directLight.direction = nightView * toLamp;
-			float graze = max( dot( geometryNormal, directLight.direction ), 1e-3 );
-			float lift = mix( 1.0, max( graze, ${GRAZE} ) / graze, nightUp );
+			// (a beam skims the road, so the least tilt in its grain decides whether it faces the lamp. Grain that does
+			// takes the floor below in full, so on ground that faces the lamp, grain turned a little away from it
+			// darkens rather than going black)
+			float facing = dot( geometryNormal, directLight.direction );
+			float grain = nightUp * smoothstep( 0.0, 0.005, dot( nonPerturbedNormal, directLight.direction ) );
+			vec3 beamNormal = normalize( geometryNormal + directLight.direction * ( grain * max( 0.0, ${GRAIN.lit} - facing ) ) );
+			float graze = max( dot( beamNormal, directLight.direction ), 1e-3 );
+			float lift = mix( 1.0, max( graze, ${GRAZE} ) / graze, nightUp ) * mix( 1.0, smoothstep( ${GRAIN.dark}, ${GRAIN.lit}, facing ), grain );
 			float nearPool = 1.0 - smoothstep( 5.0, 22.0, d );
 			float pool = nightFalloff( sqrt( d2 + 16.0 * nearPool ), aim.z, 1.6 ) * ( 1.0 - 0.32 * nearPool );
 			directLight.color = nightBeamColor * ( beam.w * lift * pool * nightBeamShape( - toLamp, aim ) * nightShare );
 			directLight.visible = true;
-			RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+			RE_Direct( directLight, geometryPosition, beamNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 		}
 	}
 #endif

@@ -181,10 +181,10 @@ export function driveTiming({ readout, context, paused, start, notify }) {
       list.replaceChildren(...[...results.values()].map(describeRun));
       output.hidden = false;
       status.textContent = "Timing complete.";
-      notify("Drive timing complete · Settings → World");
+      notify("Drive timing complete · Settings → Graphics");
     } catch (error) {
       status.textContent = controller.signal.aborted ? "Timing cancelled." : error.message;
-      if (!controller.signal.aborted) notify("Drive timing stopped · Settings → World");
+      if (!controller.signal.aborted) notify("Drive timing stopped · Settings → Graphics");
     } finally {
       controller = null;
       readout.setVisible(visible);

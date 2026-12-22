@@ -1,7 +1,7 @@
 /* The driving HUD's third layer (the "third thousand" batch, area 09): the Trip tab and directions,
-   saved places, the minimap's zoom buttons and off-map pointer, the notice log's tools, the settings
-   search and backup, input bars, the cluster's clock and frame rate, the paused card, focus mode and
-   the display choices in Settings > Controls. Colours come from app.css's token layer only. */
+   saved places, the minimap's zoom buttons and off-map pointer, the notice log's tools, input bars, the
+   cluster's clock and frame rate, the paused card, focus mode and what the display choices change.
+   Colours come from app.css's token layer only. */
 
 /* Trip tab: figures in two columns, then the directions. */
 .trip-rows { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 4px 0 8px; font-size: 11.5px; }
@@ -27,63 +27,17 @@
   .hud[data-notice-place="bottom"] .badge { position: static; transform: none; align-self: center; max-width: min(560px, 100%); }
 }
 
-/* Guidance: off the route. */
-.nav-card.off-route { border-color: var(--warn); }
-.nav-card.off-route .nav-arrow { color: var(--warn); }
-
 /* Minimap: zoom buttons, the pointer to a destination outside the view, and places in the full map. */
-.map-zoom { display: inline-flex; gap: 4px; }
-.map-zoom .chip-button { min-width: 28px; padding-inline: 4px; font-weight: 700; }
-.map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 10px; line-height: 1.1; color: var(--text); }
+.map-pointer { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; pointer-events: none; font-size: 10px; line-height: 1.1; white-space: nowrap; color: var(--text); }
 .map-pointer i { font-style: normal; font-size: 11px; color: var(--accent); text-shadow: 0 0 3px var(--bg); }
 .map-pointer b { padding: 0 3px; border-radius: var(--radius-sm); font-weight: 600; background: var(--panel-solid); font-variant-numeric: tabular-nums; }
 .map-places { margin-top: 6px; }
-.map-places-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.map-places-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
 .map-places-head .label { margin-right: auto; }
 .map-places-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .map-places-list .place { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-places-list .place[data-pinned="true"] { color: var(--text); border-color: var(--accent-line); }
 .map-places-list small { color: var(--muted); }
-
-.feature-switches .settings-section-heading { margin-bottom: 8px; }
-/* Settings: the search box and its results, the backup row and a found setting's highlight. */
-.settings-search { position: relative; flex: 1; min-width: 120px; max-width: 190px; margin-left: auto; }
-.settings-search .feature-filter { min-height: 34px; margin: 0; padding: 4px 9px; }
-.settings-search-results { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow-y: auto; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 10px; }
-.settings-search-results .chip-button { width: 100%; text-align: left; color: var(--text); }
-.settings-search-results small { color: var(--muted); }
-.settings-search-results li.muted { font-size: 11px; padding: 2px 4px; }
-.settings-sheet { container: settings / inline-size; }
-@media (max-width: 760px) {
-  .settings-grid :is(select, input[type="number"]), .world-settings-footer .toggle { min-height: 36px; }
-}
-@container settings (max-width: 460px) {
-  .settings-sheet-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; padding: 10px 10px 0; gap: 6px; }
-  .settings-search { grid-column: 1 / -1; grid-row: 2; margin: 0; max-width: none; }
-  .settings-checks { grid-template-columns: minmax(0, 1fr); }
-  .settings-tabs { padding: 4px 6px 0; }
-  .settings-tabs [role="tab"] { min-height: 36px; padding-inline: 6px; }
-}
-@container settings (max-width: 260px) {
-  .settings-sheet-head { padding-inline: 6px; gap: 4px; }
-  .settings-inspect { width: min-content; padding-inline: 4px; }
-  .settings-subtitle { display: none; }
-}
-@media (max-height: 460px) {
-  /* At landscape phone height the fixed header and footer can consume the
-     whole sheet. Scroll them with the settings. */
-  .settings-sheet { overflow-y: auto; overscroll-behavior: contain; }
-  .settings-panel { flex: none; overflow: visible; }
-  .settings-sheet-head { padding-top: 5px; }
-  .settings-tabs { padding-top: 2px; }
-  .world-settings-footer { flex-direction: row; align-items: center; padding-block: 5px; }
-  .settings-search-results { max-height: 45dvh; }
-}
-.setting-found { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
-.settings-backup { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.garage-tools { margin-top: 8px; }
-.vehicle-details { margin-top: 10px; font-size: 12px; }
-.vehicle-details summary { cursor: pointer; color: var(--muted); }
 
 /* Shortcut help: the filter. */
 .keys-filter { margin-bottom: 6px; }
@@ -96,7 +50,7 @@
 .input-pedal { position: relative; width: 6px; height: 100%; border-radius: var(--radius-pill); background: var(--fill-faint); overflow: hidden; }
 .input-pedal b { position: absolute; left: 0; right: 0; bottom: 0; height: var(--amount, 0%); background: var(--good); }
 .input-pedal.brake b { background: var(--bad); }
-.cluster-extra { display: flex; flex-direction: column; gap: 2px; font-size: 10px; letter-spacing: 0.06em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cluster-extra { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Pilot tab: the latency trend. Incidents tab: the last incident and the rate. */
 .latency-trend { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; }
@@ -105,27 +59,31 @@
 .pilot-totals { margin: 4px 0 0; font-size: 11px; font-variant-numeric: tabular-nums; }
 
 /* The paused card. */
-.pause-veil { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 22px; text-align: center; }
-.pause-veil strong { font-size: 15px; letter-spacing: 0.12em; text-transform: uppercase; }
-.pause-veil .muted { font-size: 11px; }
+.pause-veil { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 24px 16px; text-align: center; }
+.pause-veil strong { font-size: 18px; letter-spacing: -.01em; }
+.pause-veil .muted { font-size: var(--type-small); }
+.pause-veil .button { margin-top: 8px; min-width: 120px; }
 
 /* Trip card tools. */
 .last-device { grid-column: 1 / -1; font-size: 11px; }
 .last-device:empty { display: none; }
 
 /* HUD opacity: the driving panels fade; Settings, the help and the inspector stay solid. */
-.hud :is(.hud-top-left, .hud-top-right, .insights, .cluster) { opacity: var(--hud-opacity, 1); }
-.hud :is(.hud-top-left, .hud-top-right, .insights, .cluster):is(:hover, :focus-within) { opacity: 1; }
+.hud :is(.hud-top-left, .hud-top-right, .insights, .cluster, .replay-deck) { opacity: var(--hud-opacity, 1); }
+.hud :is(.hud-top-left, .hud-top-right, .insights, .cluster, .replay-deck):is(:hover, :focus-within) { opacity: 1; }
 
 /* Focus mode: guidance, the instruments and notices stay. */
-.hud[data-focus="true"] :is(.hud-top-right[data-map-view="follow"], .insights, .world-heading, .pilot-row, .toolbar, .orbit-toolbar, .orbit-actions, .camera-help, .street-line) { display: none; }
+.hud[data-focus="true"] :is(.hud-top-right[data-map-view="follow"], .insights, .world-heading, .pilot-row, .toolbar, .orbit-toolbar, .orbit-actions, .camera-help, .street-line, .replay-deck) { display: none; }
 .hud[data-focus="true"] .trip-more > :not(.trip-tools) { display: none; }
-.hud[data-focus="true"] .trip-more { display: grid; }
+.hud[data-focus="true"] .trip-more { display: grid; grid-template-columns: auto; margin: 0; padding: 0; border: 0; }
+.hud[data-focus="true"] .drive-controls { justify-self: start; align-self: flex-start; padding: 3px; }
 .hud[data-focus="true"] .trip-tools > :not(#focus-mode) { display: none; }
-.hud[data-focus="true"] .hud-top-left { width: min(100%, 300px); }
 
-/* Larger buttons and a stronger focus ring (Settings > Controls > Display). */
+/* Larger buttons and a stronger focus ring (Settings > Accessibility). */
 body.large-targets .hud :is(button, select, [role="tab"], [role="switch"], input[type="checkbox"], summary) { min-height: 44px; min-width: 44px; }
+body.large-targets .toolbar { grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); }
+body.large-targets .hud .toolbar .tool { height: auto; }
+body.large-targets .pilot-row > .label { display: none; }
 body.large-targets .hud input[type="checkbox"] { min-width: 24px; min-height: 24px; width: 24px; height: 24px; }
 body.large-targets .hud label.check { min-height: 44px; display: flex; align-items: center; gap: 8px; }
 body.large-targets .settings-sheet label.check { --switch: 24px; display: grid; }
@@ -134,14 +92,18 @@ body.large-targets .settings-sheet label.check { --switch: 24px; display: grid; 
 }
 body.strong-focus :is(button, a, input, select, summary, canvas, [tabindex]):focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 0 7px var(--bg); }
 
-/* Sound captions at the top. */
+/* Sound captions: the HUD's own surface, clear of the instruments; or at the top. */
+body .sound-caption { padding: 6px 14px; border-radius: var(--radius-pill); letter-spacing: 0; color: var(--text); background: var(--panel); border: 1px solid var(--border); }
+@media (min-width: 1101px), (min-width: 761px) and (min-height: 801px) {
+  body .sound-captions { bottom: calc(var(--gap) + var(--touch-h, 0px) + 96px * var(--hud-zoom, 1) + 12px); }
+}
 body.captions-top .sound-captions { top: 64px; bottom: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   .direction, .input-steer b { transition: none; }
 }
 @media (forced-colors: active) {
-  .direction[aria-current="step"], .setting-found { outline: 2px solid Highlight; }
+  .direction[aria-current="step"] { outline: 2px solid Highlight; }
   .input-steer b, .input-pedal b { background: Highlight; }
   .map-pointer i { color: Highlight; }
 }
@@ -151,7 +113,3 @@ body.captions-large .sound-captions { font-size: 16px; }
 body.captions-larger .sound-captions { font-size: 20px; }
 .limiter-lamp { color: var(--warn); }
 
-/* Photo mode: the caption box, the size note and removing a photo from the strip. */
-.photo-caption { flex: 1 1 140px; min-width: 0; font: inherit; font-size: 11px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; }
-.photo-thumb-item { position: relative; flex: 0 0 auto; }
-.photo-thumb-remove { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; padding: 0; border-radius: var(--radius-pill); font-size: 12px; line-height: 16px; color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); cursor: pointer; }

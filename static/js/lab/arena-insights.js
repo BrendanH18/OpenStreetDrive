@@ -378,3 +378,92 @@ export function comparableAttempts(plan, baseline) {
   );
   return plan.attempts.filter((pair) => saved.has(JSON.stringify(pair))).length;
 }
+
+// The evaluation as one mark per drive for each agent, for the arena's strips: { columns, agents }, the
+// columns in the plan's order and each agent's marks in theirs. A planned attempt that has not finished
+// waits ("wait"), or is under way ("now") for the next one of a run still going.
+export function runMarks(run, { running = false } = {}) {
+  const results = run?.results ?? [];
+  const planned = (run?.plan?.attempts ?? []).map(([challenge, brain]) => ({
+    challenge,
+    brain,
+    track: run.plan.track ?? "guarded",
+  }));
+  const keyOf = (r) => `${r.challenge}|${r.track ?? "guarded"}`;
+  const columns = new Map();
+  for (const entry of [...planned, ...results])
+    if (!columns.has(keyOf(entry)))
+      columns.set(keyOf(entry), { challenge: entry.challenge, track: entry.track ?? "guarded" });
+  const next = running ? planned[results.length] : null;
+  const agents = [...new Set([...planned, ...results].map((entry) => entry.brain))].map((id) => {
+    const mine = new Map(results.filter((r) => r.brain === id).map((r) => [keyOf(r), r]));
+    const waiting = new Set(planned.filter((entry) => entry.brain === id).map(keyOf));
+    const marks = [...columns.keys()].map((key) => {
+      const result = mine.get(key);
+      if (result && !result.stopped) {
+        const outcome = arenaOutcome(result);
+        return { state: outcome === "pass" ? (result.flagged_choices ? "flag" : "pass") : "fail", result };
+      }
+      if (result) return { state: "wait", result };
+      if (!waiting.has(key)) return null;
+      return { state: next?.brain === id && keyOf(next) === key ? "now" : "wait", result: null };
+    });
+    const done = marks.filter((mark) => mark?.result && !mark.result.stopped);
+    return {
+      id,
+      marks,
+      planned: marks.filter(Boolean).length,
+      done: done.length,
+      passed: done.filter((mark) => mark.result.pass).length,
+    };
+  });
+  return { columns: [...columns.values()], agents };
+}
+
+// Where the agents of an evaluation part ways: the drives one passed and another failed, each with every
+// agent's attempt. With one agent, or where all fail alike, `failed` lists the drives nobody passed.
+export function outcomeDifferences(results) {
+  const { rows } = resultMatrix(results);
+  const list = (keep) =>
+    rows.filter(keep).map((row) => ({
+      challenge: row.challenge,
+      track: row.track,
+      results: row.cells.filter((r) => r && !r.stopped),
+    }));
+  const finished = (row) => row.cells.filter((r) => r && !r.stopped);
+  return {
+    split: list((row) => row.split),
+    failed: list((row) => finished(row).length > 0 && finished(row).every((r) => !r.pass)),
+    drives: rows.filter((row) => finished(row).length).length,
+  };
+}
+
+// The result in a sentence, differences first: "Rules passed 4 of 4 and Cautious starter 3 of 4. They
+// disagree on 1 drive." Only finished attempts count.
+export function verdictText(results, label = (id) => id) {
+  const { agents } = runMarks({ results });
+  const done = agents.filter((agent) => agent.done);
+  if (!done.length) return "No attempt finished.";
+  const tally = (agent, i) => `${label(agent.id)}${i ? "" : " passed"} ${agent.passed} of ${agent.done}`;
+  const names = done.map(tally);
+  const all = names.length < 2 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  if (done.length < 2) return `${all} drives.`;
+  const { split, failed } = outcomeDifferences(results);
+  const s = (n) => `${n} drive${n === 1 ? "" : "s"}`;
+  if (split.length) return `${all}. They disagree on ${s(split.length)}.`;
+  return `${all}. ${failed.length ? `They failed the same ${s(failed.length)}` : "No drive tells them apart"}.`;
+}
+
+// One saved evaluation for the list of them: when it was made, who drove and how each did.
+export function savedRunSummary(run, label = (id) => id) {
+  const { columns, agents } = runMarks(run);
+  const made = Date.parse(run.created_at);
+  return {
+    title: run.label || (Number.isFinite(made) ? new Date(made).toLocaleString() : "Evaluation"),
+    made: run.label && Number.isFinite(made) ? new Date(made).toLocaleString() : null,
+    drives: columns.length,
+    track: run.results.some((r) => r.track === "open") ? "open track" : "guarded track",
+    status: run.status && run.status !== "complete" ? run.status : null,
+    agents: agents.map((agent) => ({ name: label(agent.id), passed: agent.passed, done: agent.done })),
+  };
+}

@@ -29,7 +29,8 @@ export function usesSceneFog(material) {
 }
 
 function shouldCull(object, { position, forward, distance, minAngle, layers, fogLimited }) {
-  if (!object.isMesh || !object.frustumCulled) return false;
+  // (a batch of moving things is culled one by one: its own sphere is out of date)
+  if (!object.isMesh || !object.frustumCulled || object.wholeCull === false) return false;
   if (layers && !object.layers.test(layers)) return false;
   const s = worldBounds(object);
   if (!s) return false;
@@ -55,7 +56,7 @@ export function hideForPass(object, masks, shadowLayer = null) {
 
 function walkVisible(object, state, underCulledAncestor = false) {
   if (object.visible === false) return;
-  const culled = state.limited && shouldCull(object, state);
+  const culled = state.omit?.(object) || (state.limited && shouldCull(object, state));
   if (culled) {
     hideForPass(object, state.masks, state.shadowLayer);
     state.out.push(object);
@@ -73,7 +74,8 @@ function walkVisible(object, state, underCulledAncestor = false) {
 // measured along `forward` when given (view depth, which is what fog and the occlusion fade use) or
 // straight from `position` otherwise, or when it subtends less than `minAngle` (radians of bounding
 // radius per meter: too small to cover a texel of the pass's target). `layers` limits it to the meshes
-// the pass's camera would draw; `visit` sees visible objects not under a cull in traversal order.
+// the pass's camera would draw; `omit` says of any object whether to leave it out whatever its size and place;
+// `visit` sees visible objects not under a cull in traversal order.
 // Meshes that skip frustum culling (the sky) always stay. Supply a reusable
 // masks array to preserve children, then pass it back to restoreCulled.
 export function cullForPass(
@@ -87,12 +89,13 @@ export function cullForPass(
     fogLimited = false,
     masks = null,
     shadowLayer = null,
+    omit = null,
   },
   out,
   visit = null,
 ) {
   const limited = distance < Infinity || minAngle > 0;
-  if (!limited && !visit) return out;
+  if (!limited && !visit && !omit) return out;
   walkVisible(scene, {
     position,
     forward,
@@ -102,6 +105,7 @@ export function cullForPass(
     fogLimited,
     masks,
     shadowLayer,
+    omit,
     out,
     visit,
     limited,

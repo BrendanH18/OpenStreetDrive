@@ -121,6 +121,10 @@ assert.ok(
     `smoothstep(${AO_FADE_M[0].toFixed(1)}, ${AO_FADE_M[1].toFixed(1)}, -viewPos.z)`,
   ),
 );
+// It fades with the fog as well, which lies in front of what is occluded.
+real.setOcclusion(0.8, 0.02);
+assert.equal(real.ao.gtaoMaterial.uniforms.fogDensity.value, 0.02);
+assert.ok(real.ao.gtaoMaterial.fragmentShader.includes("exp(-2.0 * pow2(fogDensity * viewPos.z))"));
 real.dispose();
 
 // A visit-only pass follows traverseVisible order without culling anything.

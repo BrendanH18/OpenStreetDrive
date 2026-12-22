@@ -93,9 +93,20 @@ export function vehicleBrakeLevel(actor, { v, ax }, dt, replay, threshold = BRAK
   return actor.brakeLevel;
 }
 
+// What a truck's lamps (coachwork.js brakeLamp) burn at while it brakes, by day and after dark. By day a strong
+// pure red stands out most: a paler one is lighter but loses its colour. After dark, beside a tail lamp already
+// lit, it takes a hot core and a glow.
+const STOP_DAY = [0.76, 0.004, 0.004],
+  STOP_DARK = [1.33, 0.033, 0.025]; // (linear, before the strength below)
 export function syncBrakeMaterial(actor, vehicle, dt, lightsOn, replay, threshold) {
   const level = vehicleBrakeLevel(actor, vehicle, dt, replay, threshold);
-  actor.brake.emissiveIntensity = 0.3 + lightsOn * 1.5 + level * (2.2 + lightsOn * 2);
+  const { brake } = actor;
+  brake.emissiveIntensity = 0.3 + lightsOn * 1.5 + level * (2.2 + lightsOn * 2);
+  if (actor.brakeGlow) actor.brakeGlow.opacity = lightsOn * (0.15 + 0.6 * level); // (head-glare.js; none by day)
+  const { deep } = brake.userData;
+  if (!deep) return;
+  const at = (k) => deep[k] + (STOP_DAY[k] + (STOP_DARK[k] - STOP_DAY[k]) * lightsOn - deep[k]) * level;
+  brake.emissive.setRGB(at(0), at(1), at(2));
 }
 
 export function flashPhase(t, period, offset = 0) {

@@ -45,10 +45,10 @@ reproduce one job. Without an option the script runs all seven groups in the sam
 | Group | What it checks | Original selection |
 |---|---|---|
 | `simulation` | `/tests`, explorer routes, [viewer check](graphics.md#viewer-check) on desktop and phone, published replays | `pages` |
-| `renderer` | Live renderer, graphics transitions, garage and HUD layout | `pages` |
-| `driving` | Drive Lab, timing and checking a device | `pages`, `ui` |
-| `controls` | School bus visibility, crossing replay, keyboard and pointer controls, startup recovery | `pages`, `ui` |
-| `photos` | Downloaded images, sharing, clipboard and gallery | `pages`, `ui` |
+| `renderer` | Live renderer, graphics transitions, garage and its turntable, HUD layout, Low's triangle budget on two recorded streets | `pages` |
+| `driving` | The title screen before the street, the loading page, a page that never starts, Drive Lab, timing and checking a device | `ui` |
+| `controls` | School bus visibility, crossing replay, the HUD's views and panels, keyboard and pointer controls, startup recovery | `ui` |
+| `photos` | Downloaded images, sharing, clipboard and gallery | `ui` |
 | `finishes` | Pothole season and Squeeze in finishes, resuming a failed drive, library progress, incident comparisons and road test reports | `practice` and the finishes from `parking` |
 | `recovery` | Debrief replay, simulation errors and restart | `parking` |
 
@@ -87,14 +87,19 @@ Render cost is measured with `scripts/render_compare.sh` and
 on Boat. `scripts/test_shader_precompile_browser.py`, which CI runs, fails when the first two frames
 of a drive link a shader program the startup precompile left out
 ([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)) or cause a WebGL
-error or console message. `--cases high:rain`
+error or console message, when the driver's seat wasn't made ready ahead of time, or when a mirror goes
+over [its triangle budget](../render-performance.md#the-drivers-mirrors-2026-12-22). `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
+`scripts/startup_times.py` times a whole opening, from the click, on two or more commits in turns
+([what it says](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)).
+`scripts/page_memory.py` measures the memory the page holds then and after a drive
+([what it keeps](../render-performance.md#what-the-page-keeps)).
 On every pull request CI runs the default browser suites and the shader check, split across
-`--check-group dry` and `--check-group wet`. Between them its seven cases draw every quality and every
+`--check-group dry` and `--check-group wet`. Between them its eight cases draw every quality and every
 weather. The live HUD and control assertions give the same answers in any weather, so CI runs them once
 and leaves `ui-matrix` to Boat. Those checks run with 3D drawing stopped. The live garage check draws one
-real frame of the newly chosen car.
+real frame of the newly chosen car, and the turntable check draws the street before and after a visit.
 Use [Boat checks](#boat-checks) for targeted checks and the full matrices.
 
 ### Node checks without memory blow-ups
@@ -404,8 +409,9 @@ modules cannot be joined.
   copy. The worker then takes the joined script from the browser's cache, and everything it imports
   comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
   requested one by one. The [drive workers](benchmarks.md#drive-workers), the lawn worker
-  ([lawns](graphics.md#lawns-and-sidewalks)) and the paint worker
-  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) start this way.
+  ([lawns](graphics.md#lawns-and-sidewalks)), the paint worker
+  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) and the
+  [yard worker](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21) start this way.
 - **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
   for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's
   reply for the joined script therefore says `Vary: Accept-Encoding` alone. When it also varied by
@@ -485,8 +491,9 @@ find a check's shard. Add `--json` to a lookup, shard listing or full plan to
 read it from another tool. Use `--times PATH` to experiment with an alternate
 timing table and `--require-measured` to identify tests missing timings.
 `--from-run a.json,b.json` overlays the CPU times of the passing checks in several shard reports at
-once (the three `node-checks-N` artifacts of one run), and `--suggest S` prints the fewest shards
-whose slowest shard is estimated at S seconds or less. Those estimates sum per-file CPU seconds.
+once (the three `node-checks-N` artifacts of one run), each scaled by how fast its runner ran the
+checks already in the table, and `--suggest S` prints the fewest shards whose slowest shard is
+estimated at S seconds or less. Those estimates sum per-file CPU seconds.
 Compare actual [CI elapsed times](ci.md#how-to-measure-the-wait) to account for parallel workers.
 
 Use [saved Node check reports](../validation/hundred-more/checks.md) to combine

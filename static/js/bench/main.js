@@ -34,6 +34,7 @@ import {
   validateRunInputs,
 } from "./view-options.js";
 import { agentDefinitions, agentOptionLabel, agentAvailable } from "../brain/registry.js";
+import { stackTable } from "../ui/stacked-table.js";
 import { registerLlmAgents, checkLlmEndpoints } from "../brain/llm.js";
 import { registerDecisionAgents, checkDecisionEndpoints } from "../brain/decision.js";
 import {
@@ -78,6 +79,7 @@ async function boot() {
   status = await api(`/api/status${query}`);
   mapPath = `/api/map${query}`;
   map = new MapData(await api(mapPath));
+  stackTable($("#results"));
   const mapSelect = $("#bench-map");
   const { maps } = await api("/api/maps").catch(() => ({ maps: [] }));
   // (a run saved by this page names its map by the pack, which only the loaded map's entry can match)
@@ -105,6 +107,8 @@ async function boot() {
   };
   syncCity();
   $("#features").addEventListener("change", syncCity);
+  for (const id of ["#features", ...MORE_SETTINGS]) $(id).addEventListener("change", showMoreSettings);
+  showMoreSettings();
   $("#cover").max = String(coveringArray().length - 1);
   $("#bench-search").addEventListener("input", () => lastRun && render(lastRun));
   $("#bench-failures").addEventListener("change", () => lastRun && render(lastRun));
@@ -132,12 +136,18 @@ async function boot() {
     }
     syncHeldout();
     syncCity();
+    showMoreSettings();
     $("#status").textContent =
       $("#brain").value === config.brain
         ? "The form has this run's settings."
         : `The form has this run's settings, but the driver ${config.brain} is not available here.`;
     if ($("#brain").value !== config.brain) $("#brain").value = "rules";
     showCostEstimate();
+  });
+  $("#bench-newest").addEventListener("click", () => {
+    const [newest] = $("#compare")._runs || [];
+    if (newest) chooseRun($("#saved-run"), newest.name);
+    $("#benchmark-results").focus({ preventScroll: true });
   });
   // (the compared run becomes the shown one and the other way round)
   $("#bench-swap").addEventListener("click", () => {
@@ -366,6 +376,23 @@ async function boot() {
   }
 }
 
+// The settings under "More settings" that are not at their defaults, named beside the closed fold so none
+// is forgotten there.
+const MORE_SETTINGS = ["#without", "#cover", "#park", "#bench-diagnostics", "#bench-save"];
+function showMoreSettings() {
+  const city = $("#features").value === "city";
+  const without = $("#without").value.trim();
+  $("#bench-more-now").textContent = [
+    city && without ? `without ${without}` : null,
+    city && $("#cover").value !== "" ? `covering row ${$("#cover").value}` : null,
+    $("#park").checked ? "parks at the destination" : null,
+    $("#bench-diagnostics").checked ? "incident diagnostics" : null,
+    $("#bench-save").checked ? null : "the run is not saved",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 function showRun(data) {
   lastRun = { ...data, suite: data.results.map((r) => ({ id: r.id, tags: r.tags || {} })) };
   render(lastRun);
@@ -378,6 +405,9 @@ const downloadName = (state, extension) =>
     stopped: Boolean(state.stopped || state.config.stopped || state.complete === false),
     driven: state.results.length,
   });
+
+// What a route's card shows on a small screen while the column menu says "all", beside whatever went wrong.
+const CARD_KEYS = ["score", "time_s", "avg_kmh"];
 
 // The columns the table shows: all of them, or a named set from the column menu.
 const shownColumns = () => {
@@ -420,6 +450,7 @@ async function loadRuns() {
   );
   if (keep) sel.value = keep;
   sel._runs = runs;
+  $("#bench-newest").hidden = !runs.length;
   const saved = $("#saved-run");
   const previous = saved.value;
   saved.replaceChildren(
@@ -480,6 +511,7 @@ export async function run(options) {
   const controls = [$("#bench-map"), $("#saved-run")];
   for (const control of controls) control.disabled = true;
   $("#run").textContent = "Stop";
+  $("#run").className = "quiet-action";
   try {
     return await runBenchmark(options);
   } finally {
@@ -487,7 +519,9 @@ export async function run(options) {
     runController = null;
     for (const control of controls) control.disabled = false;
     $("#run").textContent = "Run";
+    $("#run").className = "primary-action";
     $("#run").disabled = false;
+    $("#bench-progress").hidden = true;
     document.title = PAGE_TITLE;
     // (a run that ended in a background tab says so in the tab bar until the tab is looked at)
     if (document.visibilityState === "hidden" && lastRun?.results.length) {
@@ -907,6 +941,27 @@ function tableRows(state, changes = comparedRoutes(state)) {
     });
 }
 
+// The run in one line, and how far a run under way has got.
+function renderVerdict(state) {
+  const driven = state.results.filter((result) => !result.stopped);
+  const passed = driven.filter((result) => result.pass).length;
+  const total = state.suite.length;
+  const live = state.complete === false;
+  const text = !driven.length
+    ? live
+      ? "Driving the first routes…"
+      : "No route was finished"
+    : live
+      ? `${driven.length} of ${total} driven, ${passed === driven.length ? "all passed" : `${passed} passed`} so far`
+      : `${passed === driven.length ? (passed === 1 ? "The route passed" : `All ${passed} routes passed`) : `${passed} of ${driven.length} routes passed`}${driven.length < total ? `, ${total - driven.length} not driven` : ""}`;
+  // (written only when it changes: a run redraws often)
+  if ($("#bench-verdict").textContent !== text) $("#bench-verdict").textContent = text;
+  const progress = $("#bench-progress");
+  progress.hidden = !live;
+  progress.max = Math.max(1, total);
+  progress.value = driven.length;
+}
+
 // The shown run's conditions, and the held-out warning when it is a held-out suite.
 function renderConditions(state) {
   $("#bench-conditions").textContent = runConditionsText(state);
@@ -918,7 +973,7 @@ function renderReasons(state) {
   const reasons = failureCounts(state.results);
   $("#bench-reasons").hidden = !reasons.length;
   $("#bench-reasons").replaceChildren(
-    ...(reasons.length ? [h("span", { class: "muted" }, "Failures:")] : []),
+    ...(reasons.length ? [h("span", {}, "Failed for")] : []),
     ...reasons.map(([reason, n]) =>
       h(
         "button",
@@ -996,6 +1051,8 @@ function render(state) {
   const issue = compareError || (baseline && state.complete !== false && comparisonIssue(state, baseline));
   const prev = baseline && !issue && state.complete !== false ? { ...baseline.summary, ...baseline.scores } : null;
   const changes = prev ? comparedRoutes(state) : null;
+  $("#bench-empty").hidden = true;
+  $("#bench-shown").hidden = false;
   const baselineById = prev && baseline ? new Map(baseline.results.map((result) => [result.id, result])) : null;
   // (a comparable run says at once how many verdicts moved and what moved scores, before any row is read)
   const moved = changes
@@ -1020,6 +1077,7 @@ function render(state) {
   const hash = viewHash();
   if (hash !== (location.hash || "") && globalThis.history?.replaceState)
     history.replaceState(null, "", `${location.pathname}${location.search}${hash}`);
+  renderVerdict(state);
   renderConditions(state);
   renderReasons(state);
   // (a held-out run is read in aggregate: its routes are not looked at one by one, docs/rules-baseline.md)
@@ -1094,6 +1152,7 @@ function render(state) {
   $("#results thead").replaceChildren(head);
   const visible = tableRows(state, changes);
   const width = columns.length + 4 + (changes ? 1 : 0);
+  const minor = (k) => (columns === COLUMNS && !CARD_KEYS.includes(k) ? "minor" : "");
   // (the route this page waits for, and those a drive worker has taken)
   const underWay = (i) => state.current === i || !!state.driving?.has(i);
   const rows = visible.map(({ scenario: sc, index: i, result: r, scored, change }) => {
@@ -1121,7 +1180,7 @@ function render(state) {
       // (the score's cell explains it: progress, pace, comfort, margin, point losses and pace split)
       const why = k === "score" && !heldout ? [scoreLossText(r), pacePartsText(r)] : [];
       const title = k === "score" ? [scoresText(scored), scorePartsText(r), ...why].filter(Boolean).join("\n") : null;
-      return h("td", { class: bad ? "failed" : warn ? "warn" : "", title }, fmt(v, f));
+      return h("td", { class: bad ? "failed" : warn ? "warn" : minor(k), title }, fmt(v, f));
     });
     return h(
       "tr",
@@ -1181,7 +1240,7 @@ function render(state) {
         h("td", { class: "left" }, `${s.km} km`),
         h("td", { class: "left" }, `${Math.round(s.pass_rate * 100)}% pass`),
         ...(changes ? [h("td", {}, "")] : []),
-        ...columns.map(([k, , f]) => h("td", {}, s[k] !== undefined ? fmt(s[k], f) : "")),
+        ...columns.map(([k, , f]) => h("td", { class: minor(k) }, s[k] !== undefined ? fmt(s[k], f) : "")),
         h("td", {}, ""),
       )
     : null;

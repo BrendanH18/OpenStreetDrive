@@ -1,7 +1,7 @@
 # Challenges
 
 Sixty hand-built scenarios, each on a real street with its own authored seed, weather, time of day
-and traffic, so every driver meets exactly the same situation. Open **Drive Lab → Can you beat the AI?**
+and traffic, so every driver meets exactly the same situation. Open **Drive Lab → Take a challenge**
 and select **Challenges** to drive one yourself, or to set Rules, a decision model, an LLM or your own agent
 loose on it. A challenge also opens directly with `?challenge=<id>` (add `&drive=rules` to watch
 Rules drive it).

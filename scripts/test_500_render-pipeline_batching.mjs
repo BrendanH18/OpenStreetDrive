@@ -21,6 +21,7 @@ const { worldBounds } = await import("../static/js/render/pass-culling.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { buildTrees, TREE_DETAIL_M } = await import("../static/js/render/trees.js");
 const { buildParkedCars, hideParkedCar, restoreParkedCar } = await import("../static/js/render/cars.js");
+const { streetLook } = await import("../static/js/render/car-body.js");
 const { levelCounts, projectionScale, setLodScale, SHADOW_ONLY_LAYER } = await import("../static/js/render/lod.js");
 const { PARKED_DETAIL_M } = await import("../static/js/render/parked-batch.js");
 const { buildStreetSigns } = await import("../static/js/render/signs.js");
@@ -306,33 +307,33 @@ const countsFor = (group) =>
     .reduce((a, b) => a + b, 0);
 assert.equal(countsFor(chunked), 40, "one instance per tree, including conifers");
 assert.equal(countsFor(batched), 40);
-assert.deepEqual(
-  worldPositions(batched),
-  worldPositions(chunked),
-  "every trunk, core, crown and conifer is placed alike",
-);
-assert.equal(batches.length, 4, "trees on both sides of the map centre share one batch per part");
-assert.equal(new Set(batches.map((o) => o.name)).size, 4);
+assert.deepEqual(worldPositions(batched), worldPositions(chunked), "every trunk, limb and crown is placed alike");
+assert.equal(batches.length, 2, "trees on both sides of the map centre share a batch of wood and one of leaves");
+assert.equal(new Set(batches.map((o) => o.name)).size, 2);
 const crownBatch = batches.find((o) => o.name === "Street trees crown");
 assert.equal(crownBatch.customDepthMaterial?.isMeshDepthMaterial, true, "leaves keep their swaying shadow caster");
 assert.equal(
   batches.every((o) => o.castShadow),
   true,
 );
-assert.equal(crownBatch.userData.geometryIds.size >= 2, true, "detailed crowns and the distant one");
+assert.equal(crownBatch.userData.geometryIds.size >= 3, true, "detailed crowns and the distant ones");
 // Detail follows each tree's own distance.
 const tree = treeLod.objects[0];
 camera.position.set(tree.x, 3, tree.z);
 treeLod.update(camera);
 assert.equal(tree.level, 0);
-camera.position.set(tree.x + TREE_DETAIL_M[1] + 5, 3, tree.z);
-treeLod.update(camera);
-assert.equal(tree.level, 1);
-assert.equal(
-  tree.parts.every((p) => p.batch.getGeometryIdAt(p.id) === p.ids[1]),
-  true,
-  "every part takes its distant shape",
-);
+for (const [k, [, outward]] of TREE_DETAIL_M.entries()) {
+  camera.position.set(tree.x + outward + 5, 3, tree.z);
+  treeLod.update(camera);
+  assert.equal(tree.level, k + 1);
+  assert.equal(
+    tree.parts.every((p) =>
+      p.ids[k + 1] < 0 ? !p.batch.getVisibleAt(p.id) : p.batch.getGeometryIdAt(p.id) === p.ids[k + 1],
+    ),
+    true,
+    "every part takes its distant shape, or none",
+  );
+}
 // The wind sways batched leaves and their shadows like instanced ones.
 const shader = {
   uniforms: {},
@@ -360,18 +361,12 @@ setMultiDraw(false);
 assert.equal(parked.userData.batched && parked.userData.count === 12, true);
 const parkedBatches = parked.children.filter((o) => o.isBatchedMesh);
 assert.deepEqual([...new Set(parkedBatches.map((o) => o.name.replace("Parked cars ", "")))].sort(), [
-  "chrome",
   "glass",
-  "head",
   "paint",
-  "plate",
-  "rim",
   "shadow",
-  "tail",
-  "tire",
   "trim",
 ]);
-assert.equal(parkedBatches.length, 10, "the fixture fits one cell");
+assert.equal(parkedBatches.length, 4, "the fixture fits one cell");
 const paintBatch = parkedBatches.find((o) => o.name === "Parked cars paint");
 assert.equal(paintBatch.instanceCount, 12);
 assert.equal(
@@ -385,8 +380,10 @@ const carLod = parked.children.find((o) => o.isLOD);
 const visibleParts = () => carLod.objects[handle.index].parts.filter((p) => p.batch.getVisibleAt(p.id)).length;
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(visibleParts(), 10);
-const tirePart = carLod.objects[handle.index].parts.find((p) => p.batch.name === "Parked cars tire");
+assert.equal(visibleParts(), 6);
+// (paint, glass, trim, then the wheels by pairs, which draw with the trim, and the shadow)
+const tirePart = carLod.objects[handle.index].parts[3];
+assert.equal(tirePart.batch.name, "Parked cars trim");
 assert.equal(tirePart.batch.getGeometryIdAt(tirePart.id), tirePart.ids[0], "spoked wheels up close");
 camera.position.set(cars[5].x + 20, 1.5, -cars[5].y);
 carLod.update(camera);
@@ -400,14 +397,14 @@ for (const part of carLod.objects[handle.index].parts.filter((p) => / (tire|rim)
 }
 camera.position.set(cars[5].x + PARKED_DETAIL_M[1] + 50, 1.5, -cars[5].y);
 carLod.update(camera);
-assert.equal(visibleParts(), 6, "the distant silhouette drops chrome, plates and lamps");
+assert.equal(visibleParts(), 6, "the distant silhouette is drawn in the same few parts");
 hideParkedCar(handle);
 assert.equal(visibleParts(), 0);
 camera.position.set(cars[5].x + 3, 1.5, -cars[5].y);
 carLod.update(camera);
 assert.equal(visibleParts(), 0, "a car that pulled out stays hidden when the camera comes close");
 restoreParkedCar(handle);
-assert.equal(visibleParts(), 10);
+assert.equal(visibleParts(), 6);
 const neighbour = parked.userData.instances.get(cars[6]);
 assert.equal(carLod.objects[neighbour.index].hidden, false);
 // Same placement as the chunked parked cars.
@@ -516,8 +513,11 @@ setMultiDraw(false);
 // Exercise swaps at the head, middle and tail of all active buffers. A
 // camera cut and a replay restore can happen without an intervening draw.
 {
+  // (cars of one look, which share a set of instances)
+  const { key } = streetLook("swap0", 1);
+  const ids = Array.from({ length: 400 }, (_, i) => `swap${i}`).filter((id) => streetLook(id, 1).key === key);
   const list = Array.from({ length: 31 }, (_, i) => ({
-    id: `swap${i}`,
+    id: ids[i],
     style: 1,
     x: 9 * i,
     y: 0,

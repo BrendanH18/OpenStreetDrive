@@ -29,9 +29,12 @@ import {
 } from "./sim/features/index.js";
 import { roadSteps } from "./render/roads.js";
 import { lawnFieldLater } from "./render/lawn.js";
+import { lampLights } from "./render/citylights.js";
 import { buildingSteps } from "./render/buildings.js";
+import { farDetail } from "./render/far-detail.js";
 import { chaseIndex } from "./render/street-fronts.js";
-import { LotCars, yardSteps } from "./render/yards.js";
+import { LotCars, yardInputs, yardSteps } from "./render/yards.js";
+import { YardsAhead } from "./render/yards-ahead.js";
 import { paintAhead, paintedSoon, paintsDone } from "./render/paint-ahead.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
@@ -40,7 +43,7 @@ import { buildStreetFurniture, streetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
 import { FrameStats, StartupStats } from "./render/frame-stats.js";
-import { AdaptiveResolution } from "./render/adaptive-resolution.js";
+import { AdaptiveResolution, followsDevice, GOAL_FPS } from "./render/adaptive-resolution.js";
 import { boxNotice } from "./sim/junction-box.js";
 import { ZONE_NAMES, mapClock } from "./sim/speed-zones.js";
 import { frontTo, looked, stoppedAt } from "./sim/crosswalk.js";
@@ -53,24 +56,30 @@ import {
   wiperSweep,
 } from "./render/cars.js";
 import { FOLLOW_SPANS_M, Minimap } from "./render/minimap.js";
-import { Overlays } from "./render/overlays.js";
+import { Overlays, highContrast } from "./render/overlays.js";
 import { Hud } from "./ui/hud.js";
+import { STREET_DONE, leaveLoading, placeLines } from "./ui/loading.js";
+import { drawStreets, showDone } from "./ui/title-backdrop.js";
 import { CHALLENGE_CUES } from "./ui/challenge-cues.js";
 import {
   COMPACT_HUD,
   HUD_DEFAULTS,
   bindCompactHud,
   bindLayout,
+  clusterInCar,
   createStore,
+  holdUnderSheets,
   watchReplayDeck,
 } from "./ui/hud-layout.js";
+import { holdCovered } from "./ui/covered.js";
 import { HudExtras } from "./ui/hud-extras.js";
 import { Insights } from "./ui/insights.js";
-import { Input } from "./ui/input.js";
+import { Input, SHORTCUT_KEYS } from "./ui/input.js";
 import { GamepadInput, connectMessage } from "./ui/gamepad.js";
 import { DriveAssists } from "./ui/drive-assists.js";
 import { navigate as navigateFocus } from "./ui/focus-nav.js";
 import { TouchControls, touchWanted } from "./ui/touch.js";
+import { bindSheets } from "./ui/sheet.js";
 import { Panel } from "./ui/panel.js";
 import { Autopilot } from "./brain/brain.js";
 import { agentDefinitions, agentAvailable, pillarOf } from "./brain/registry.js";
@@ -88,41 +97,51 @@ import { stepWorld } from "./sim/step.js";
 import { setupScenario } from "./bench/runner.js";
 import { DriveMetrics, decidedByCounts } from "./bench/metrics.js";
 import { challengeScoreInputs } from "./lab/score-inputs.js";
-import { laterGroup } from "./render/precompile.js";
+import { laterGroup, ProgramPrimer } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
-import { setWeather } from "./sim/weather.js";
+import { setWeather, weatherNamed } from "./sim/weather.js";
 import { advanceNotice, approachPhase, pedPhase } from "./sim/signals.js";
 import { atmosphereFor, parseHour, TIME_PRESETS, lighting } from "./render/atmosphere.js";
 import { buildSurroundings, tintSurroundings, inVancouver } from "./render/surroundings.js";
-import { DriveScore, saveDrive } from "./sim/drive-score.js";
+import { DriveScore, readHistory, saveDrive, SPEED_GRACE_MPS } from "./sim/drive-score.js";
 import { DriveReport } from "./ui/drive-report.js";
 import { Explorer } from "./ui/explorer.js";
 import { ExplorerRoutePlan } from "./ui/explorer-route-plan.js";
+import { keptRoute, plannedTrip, startAt } from "./ui/trip-link.js";
 import { buildStreetSigns } from "./render/signs.js";
 import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
+import { DriverSeat } from "./render/driver-seat.js";
+import { speedingLevel } from "./ui/guidance.js";
+import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
-import { getVehicleModel, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
+import { VEHICLE_MODELS, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
 import { OrbitControls } from "./ui/orbit-controls.js";
 import { bindMapPicker } from "./ui/map-picker.js";
-import { bindGaragePreview } from "./ui/garage.js";
+import { GaragePage } from "./ui/garage-page.js";
 import { preference } from "./ui/preferences.js";
 import { describeClock } from "./ui/readouts.js";
 import { readWatchReplay } from "./ui/replay-link.js";
 import { graphicsDrive } from "./ui/graphics-drive.js";
 import { ROUTE_TIMEOUT_MS, RouteRequest } from "./ui/route-request.js";
+import { FirstDrive } from "./ui/first-drive.js";
 import { PHOTO_KEYS, PhotoMode } from "./ui/photo-mode.js";
+import { PhotoLens } from "./render/photo-lens.js";
 import { challengeById, challengeConfig } from "./lab/challenges.js";
-import { practiceEligible, savePractice } from "./lab/practice.js";
+import { practiceEligible, readRoadTests, roadTestRecord, savePractice } from "./lab/practice.js";
 import { saveRoadTest } from "./lab/practice.js";
 import { RoadTestObserver, examine } from "./lab/examiner.js";
-import { ExaminerPrompt } from "./ui/road-test.js";
+import { ExaminerPrompt, RoadTestStart } from "./ui/road-test.js";
 import { DriveRecorder } from "./lab/recorder.js";
 import { reportIncidentTarget } from "./lab/playback.js";
+import { momentScene, routeScene } from "./lab/key-moment.js";
+import { momentPicture, pictureUrl, routePicture } from "./ui/moment-picture.js";
 import { DriveLab } from "./ui/lab.js";
+import { TitleView } from "./ui/title-view.js";
+import { cityUrl } from "./ui/lab-title.js";
 import { PerceptionView } from "./render/perception.js";
 import { setupChallenge } from "./lab/evaluation.js";
 import { buildBirds } from "./render/birds.js";
@@ -141,6 +160,7 @@ const FIXED_DT = 1 / 60;
 const CHECK_MODULE = "./ui/device-check.js";
 const CHECK_DRIVE =
   "drive=rules&stats=1&map=kitsilano&seed=1&traffic=40&weather=dry&time=afternoon&clock=0&roadclosures=0";
+const loadingPage = $("#loading");
 const loadingText = $("#loading-text");
 
 export async function boot() {
@@ -173,10 +193,9 @@ export async function boot() {
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
-  // (the loading page names the city it is fetching)
-  loadingText.textContent = status.map.label
-    ? `Loading streets and traffic controls for ${status.map.label}…`
-    : "Loading streets and traffic controls…";
+  // (the loading page names the neighbourhood on its way)
+  for (const [line, text] of Object.entries(placeLines(status.map))) $(`#loading-${line}`).textContent = text;
+  loadingText.textContent = "Loading streets and traffic controls…";
   // The three pillars: Rules, decision models (Jev plus decision:<name>) and LLMs (llm:<name>).
   registerDecisionAgents(status.decision, { demo: !!status.demo });
   registerLlmAgents(status.llm);
@@ -202,17 +221,34 @@ export async function boot() {
     });
   const menu = challenge || watch || showcase || params.has("drive") || params.has("explore") ? null : driveLab();
   if (menu) {
-    menu.home();
+    menu.start();
     await shown();
   }
+  // How far the street has got, for the page over it: the line across the top, and its streets lighting up.
+  // `part` is how much of the piece after `name` is done.
+  const progress = (name, part = 0) => {
+    const reached = STREET_DONE[name] ?? 1;
+    const next = Math.min(1, ...Object.values(STREET_DONE).filter((done) => done > reached));
+    const done = reached + part * (next - reached);
+    menu?.setProgress(done);
+    showDone(loadingPage, done);
+  };
   const pack = await packRequest;
-  menu?.setProgress(0.1);
+  menu?.setMap(pack);
+  progress("map");
   if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
+  // (behind the menu only once it has been closed early)
+  const lightStreets = () => loadingPage.hidden || drawStreets($("#loading-streets"), pack);
+  if (menu) menu.dialog.addEventListener("close", lightStreets, { once: true });
+  else lightStreets();
   // (it arrives beside the map, so a check's startup is timed like any other)
   const check = checkModule && (await checkModule).deviceCheck(params);
   startup?.endPhase("map_load");
   loadingText.textContent = `Building ${pack.edges.length} road segments…`;
   await breathe();
+  // (a worker plans the gardens and parking lots while the page builds the rest: render/yards-ahead.js)
+  const yardsAhead = new YardsAhead();
+  yardsAhead.send({ pack });
   const map = new MapData(pack);
   await breathe();
   const replay = showcase ? showcase(map) : watch;
@@ -220,6 +256,7 @@ export async function boot() {
   const layout = createStore(HUD_DEFAULTS);
   const hud = new Hud(document, { layout, navigate: navigateAfterFinish });
   bindLayout(hud.el.root, layout);
+  holdCovered(hud.el.root, layout);
   $("#compact-credit").hidden = !!pack.synthetic;
   bindCompactHud(hud.el.root, layout);
   const insights = new Insights(document, layout);
@@ -228,6 +265,8 @@ export async function boot() {
   document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
   // (a touch device starts on Low; a saved choice or a link that names a setting wins)
   const coarsePointer = window.matchMedia?.("(pointer: coarse)");
+  const compactHud = window.matchMedia(COMPACT_HUD),
+    forcedColors = window.matchMedia("(forced-colors: active)");
   const qualitySetting = preference("quality", coarsePointer?.matches ? "low" : "high", undefined, {
     legacy: true,
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
@@ -239,16 +278,35 @@ export async function boot() {
   loadingText.textContent = "Starting 3D graphics…";
   await breathe();
   const canvas = $("#view");
+  // (the light the drive opens in: one the car's eyes need not adapt to, and one sky to make reflections of)
+  const openingWeather = weatherNamed(challenge?.weather ?? replay?.weather ?? params.get("weather"));
+  const place = {
+    latitude: pack.origin.lat,
+    longitude: pack.origin.lon,
+    utcOffset: status.map.utc_offset ?? -7,
+  };
   let view;
   try {
-    view = new SceneView(canvas, map.extent, { quality });
+    view = new SceneView(canvas, map.extent, { quality, atmosphere: atmosphereFor(hour, openingWeather, place) });
   } catch (error) {
     throw new Error("3D graphics could not start. Check that WebGL is enabled in your browser.", { cause: error });
   }
   // `?stats=1`: live frame rate, draw calls and triangles (render/frame-stats.js)
   const frameStats = startup ? new FrameStats(view.renderer, { view }) : null;
-  // `?adaptive=1`: the pixel ratio steps down while frames run long (render/adaptive-resolution.js)
-  const adaptive = params.get("adaptive") === "1" ? new AdaptiveResolution(view) : null;
+  // The pixel ratio steps down while frames run long (render/adaptive-resolution.js)
+  const adaptive = new AdaptiveResolution(view, {
+    goalMs: 1000 / GOAL_FPS[coarsePointer?.matches ? "mobile" : "desktop"],
+  });
+  const adaptiveSetting = preference("adaptive-resolution", true);
+  adaptive.setEnabled(
+    followsDevice({
+      link: params.get("adaptive"),
+      setting: adaptiveSetting.read(),
+      timed: !!frameStats,
+      recorded: !!showcase,
+      scripted: navigator.webdriver === true,
+    }),
+  );
   startup?.endPhase("graphics");
   loadingText.textContent = "Building the neighbourhood…";
   const graphicsNotice = h(
@@ -273,68 +331,102 @@ export async function boot() {
   hud.setQuality(view.quality);
   // Each piece of the street lets the page handle input and draw before the next (slices.js), so the menu
   // and the loading page stay responsive.
-  const PIECES = 13;
-  let pieces = 0;
-  const pause = () => {
-    menu?.setProgress(0.15 + (0.6 * ++pieces) / PIECES);
+  // (what draws the piece just finished is compiled while the next is built, for the lights the street will have)
+  const lights = {
+    point: lampLights(map),
+    spot: headlampLevel(lighting.night.value, openingWeather !== "dry") > 0 ? 2 : 0,
+  };
+  const breatheAndCompile = () => {
+    view.compileAhead(lights);
     return breathe();
+  };
+  const pause = (name) => {
+    progress(name);
+    return breatheAndCompile();
   };
   view.roofAt = tallRoofs(map.pack.buildings); // (the overhead view climbs over towers)
   const cityStyle = Object.hasOwn(CITY_STYLES, status.map.id) ? CITY_STYLES[status.map.id] : undefined;
-  await pause();
+  await pause("scene");
   const buildings = await inSlices(
     buildingSteps(map, {
       houseColors: cityStyle?.houses,
       frontage: cityStyle?.frontage,
       trims: cityStyle?.trims,
       doors: cityStyle?.doors,
+      look: cityStyle?.look,
+      smallChunks: !!farDetail(view.quality),
     }),
+    {
+      pause(part) {
+        if (part) progress("scene", part);
+        return breathe();
+      },
+    },
   );
-  await pause();
-  // (before the buildings are batched: it reads the garden walks they drew; and before the roads, which lower
-  // the curb at the entrance to each parking lot)
-  // (the yards keep clear of the street furniture, which is placed once for both)
+  await pause("buildings");
+  // The yards keep clear of the buildings, their garden walks (which are read before the buildings are batched) and the
+  // street furniture, which is placed once for both. While they are planned, the page builds what needs nothing of
+  // them; the roads wait for the entrances to the parking lots, where they lower the curb.
   const furniture = streetFurniture(map);
-  // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
-  const atlas = await paintedSoon("yardAtlas");
-  const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
-  await pause();
-  const { entrances } = yards.userData;
-  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances, lawnLater: true }));
-  // (the lawns' field bakes in a worker while the rest of the street is built)
-  const lawnField = lawnFieldLater(roads.lawnPlan);
-  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
+  const yardPlan = yardInputs({ id: status.map.id, buildings, furniture });
+  yardsAhead.send({ inputs: yardPlan });
+  await pause("plans");
   // (one multi-draw per road surface and building material where the browser has multi-draw)
-  view.addScenery(batchStaticMeshes(roads.group));
-  await pause();
+  view.addScenery(batchStaticMeshes(buildings));
+  view.addScenery(buildings.userData.roofSnow);
+  view.addScenery(buildings.userData.nearTrim);
+  await pause("walls");
   // (the plates and posts of every chunk share a draw per atlas page: they are a few triangles each)
   const signs = mergeInstancedChunks(
     buildStreetSigns(map, { anisotropy: view.renderer.capabilities.getMaxAnisotropy() }),
   );
   view.addScenery(signs);
-  view.addScenery(yards);
-  await pause();
-  view.addScenery(batchStaticMeshes(buildings));
-  await pause();
-  const trees = buildTrees(map);
+  await pause("signs");
+  // (bare trees or leafy ones first: the other season's are made if the weather changes)
+  const trees = buildTrees(map, { winter: openingWeather === "snow" });
   view.addScenery(trees);
-  await pause();
+  await pause("trees");
   view.addScenery(buildTreeGround(map));
-  await pause();
+  await pause("ground");
   mountFeatureScenery(view, map);
   view.scene.add(buildParks(map));
-  await pause();
+  await pause("parks");
   view.addScenery(batchStaticMeshes(buildStreetFurniture(map, furniture)));
   view.scene.add(buildBridges(map));
-  await pause();
+  await pause("furniture");
   view.addScenery(buildSurroundings(map));
-  await pause();
+  await pause("surroundings");
   view.scene.add(buildHarbour(map, { sea: !inVancouver(pack.origin) }));
   view.scene.add(buildCityIdentity(map, status.map.id));
-  await pause();
+  await pause("shore");
   const chimneySmoke = buildChimneySmoke(buildings.userData.chimneys);
   view.scene.add(buildBirds(map, { gulls: !!cityStyle?.coast }), buildFlags(map), chimneySmoke);
-  await pause();
+  await pause("sky");
+  const drawYards = async () => {
+    // (the yards' atlas as the worker made it, its mip chain, or none, and the yards make their own)
+    const atlas = await paintedSoon("yardAtlas");
+    const front = await yardsAhead.part("front");
+    return inSlices(yardSteps(map, { id: status.map.id, inputs: yardPlan, atlas, front }));
+  };
+  const entrances = await yardsAhead.part("entrances");
+  // (without the worker the page plans them itself, and the yards have to come first)
+  const planned = entrances ? null : await drawYards();
+  const roads = await inSlices(
+    roadSteps(map, {
+      city: status.map.id,
+      stopText: cityStyle?.stopText,
+      entrances: entrances ?? planned.userData.entrances,
+      lawnLater: true,
+    }),
+  );
+  // (the lawns' field bakes in a worker while the rest of the street is built)
+  const lawnField = lawnFieldLater(roads.lawnPlan);
+  roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
+  view.addScenery(batchStaticMeshes(roads.group));
+  await pause("roads");
+  const yards = planned ?? (await drawYards());
+  view.addScenery(yards);
+  await pause("yards");
   view.backdrop.visible = inVancouver(pack.origin); // the North Shore mountains
   // (every picture the worker paints for a texture already made, the lawn's blades, is in it)
   await paintsDone();
@@ -350,6 +442,7 @@ export async function boot() {
   let lab;
   let challengeModified = false;
   let examinerPrompt = null;
+  let testStart = null; // (the card a road test waits on until you start it)
   let drive = null,
     driveBookmark = null,
     arrivalPending = false,
@@ -391,6 +484,7 @@ export async function boot() {
   };
   // A benchmark scenario opened with "watch" replays with the same start, route, and traffic seed.
   let world, fleet, autopilot;
+  const trip = challenge || replay ? null : plannedTrip(params);
   if (challenge) {
     ({ world, fleet, autopilot } = setupChallenge(map, challenge, callbacks));
     autopilot.setEnabled(false);
@@ -417,20 +511,19 @@ export async function boot() {
       vehicleSpec: garage.vehicle.spec,
       ...free.world,
     });
+    if (trip) startAt(world, map, trip); // (a trip planned in Explore starts where it was planned from)
     fleet = new NpcFleet(world, { count: options.traffic, seed: options.seed + 6, ...free.fleet });
     autopilot = new Autopilot(world, callbacks);
   }
-  menu?.setProgress(0.8);
-  await breathe();
+  await pause("world");
   view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
   const featureViews = mountFeatureViews(view, world);
-  await breathe();
+  await pause("features");
   const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
-  await breathe();
+  await pause("parked");
   const actors = mountActorViews(view, world, fleet, parkedCars);
   view.addScenery(new LotCars(yards.userData.lots, parkedCars));
-  menu?.setProgress(0.88);
-  await breathe();
+  await pause("actors");
   const previousEgo = {};
   world._road = world.roadInfo();
   if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
@@ -457,12 +550,7 @@ export async function boot() {
       featureNeedsDay(world) && world.clock?.day !== undefined
         ? { day: world.clock.day, utcOffset: world.clock.utc_offset ?? pack.origin.lon / 15 }
         : {};
-    const a = atmosphereFor(skyHour, skyWeather, {
-      latitude: pack.origin.lat,
-      longitude: pack.origin.lon,
-      utcOffset: status.map.utc_offset ?? -7,
-      ...sunDay,
-    });
+    const a = atmosphereFor(skyHour, skyWeather, { ...place, ...sunDay });
     view.setAtmosphere(a);
     tintSurroundings(a);
     tintChimneySmoke(chimneySmoke, a);
@@ -510,24 +598,42 @@ export async function boot() {
   // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
   // air are made on first use, so they are made here too. The frame sets both again before it draws.
   // Every precompile covers what the drive may show later too.
+  actors.makeBatches(egoMesh);
   view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
-  const precompileLit = (lightsOn) => {
+  const precompileLit = (lightsOn, options) => {
     lightHeadlamps(egoMesh, lightsOn);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
-    return view.precompile();
+    return view.precompile(undefined, options);
   };
-  const precompileNextFrame = () => {
+  const precompileNextFrame = (options) => {
     const lightsOn = headlampLevel(lighting.night.value, weatherView.name !== "dry");
     // (a running clock switches the headlamps at dusk and dawn: those programs compile now, ahead
     // of the drive, as a frame that needs them all at once would stop for them)
-    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1);
-    return precompileLit(lightsOn);
+    if (clock.rate && weatherView.name === "dry") precompileLit(lightsOn > 0 ? 0 : 1, { all: true });
+    return precompileLit(lightsOn, options);
   };
+  // The side and back yards (yards.js), and the porch lamps and lit windows, which show only after dark
+  // (home-lights.js; their programs are compiled now all the same: homeLightSamples). The first picture has them where
+  // they are ready or would be seen; otherwise they come after it, a few milliseconds at a time.
+  let backSteps = null;
+  const backYards = () => {
+    backSteps ??= yards.userData.later((object) => view.addScenery(object), yardsAhead.now("back"));
+    return backSteps;
+  };
+  const homeLights = (function* () {
+    view.scene.add(yield* homeLightSteps(buildings, map));
+  })();
+  if (yardsAhead.now("back")) await inSlices(backYards());
+  if (lighting.night.value > 0) await inSlices(homeLights);
+  progress("controls");
   loadingText.textContent = "Preparing the drive…";
   // (with the weather and light the drive starts in, rather than one by one in the first frame)
   startup?.endPhase("simulation");
   await breathe();
-  const precompiled = await precompileNextFrame();
+  const precompiled = await precompileNextFrame({ linked: (share) => progress("controls", share) });
+  progress("shaders");
+  const primer = new ProgramPrimer(view.renderer);
+  let pictured = null; // whether the first picture is up: null before it is begun, false while it is being drawn
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
     world.weather = setWeather(name).name;
@@ -548,9 +654,13 @@ export async function boot() {
     autopilot.bumpEpoch();
     rememberConditions();
   }
-  hud.onTimeChange((name) => {
+  // (a time the strip of sky is dragged over only lights the street, until the drag ends)
+  let skyPreview = false;
+  hud.onTimeChange((name, { live = false, preview = false } = {}) => {
+    skyPreview = preview;
+    if (preview) return applySky(parseHour(name), world.weather, true);
     setHour(name);
-    hud.badge(`time: ${formatClock(hour)}`, "", 800);
+    if (!live) hud.badge(`time: ${formatClock(hour)}`, "", 800);
   });
   $("#clock-rate").value = String(clock.rate);
   $("#clock-rate").addEventListener("change", (ev) => {
@@ -565,51 +675,32 @@ export async function boot() {
   }
   trafficSelect.value = String(trafficCount);
   $("#world-seed").value = String(replay ? replay.scenario.traffic_seed : options.seed);
-  // Start new world lights up, and says what it will change, once traffic or the seed differ from this world.
+  // Start new world lights up, and says what it will change, once a setting differs from this world
+  // (the traffic and the seed here, the city life switches in ui/hud.js).
   const runningWorld = { traffic: trafficSelect.value, seed: $("#world-seed").value };
   hud.setSettingsSubtitle(
     `${challenge?.title || (pack.synthetic ? "Practice grid" : status.map.label)} · seed ${runningWorld.seed} · ${trafficCount} traffic car${trafficCount === 1 ? "" : "s"}`,
   );
-  const worldNote = $("#world-settings-note"),
-    worldNoteText = worldNote.textContent;
   function showPendingWorld() {
     const changes = [];
     if (trafficSelect.value !== runningWorld.traffic)
       changes.push(`traffic ${trafficSelect.selectedOptions[0]?.textContent || trafficSelect.value}`);
     if ($("#world-seed").value !== runningWorld.seed) changes.push(`seed ${$("#world-seed").value || "–"}`);
-    $("#restart-world").classList.toggle("on", changes.length > 0);
-    worldNote.textContent = changes.length ? `Start a new world to apply ${changes.join(" and ")}.` : worldNoteText;
+    hud.setWorldChanges(changes);
   }
   trafficSelect.addEventListener("change", showPendingWorld);
   $("#world-seed").addEventListener("input", showPendingWorld);
   $("#world-seed").addEventListener("change", showPendingWorld);
+  hud.onUndoWorld = () => {
+    trafficSelect.value = runningWorld.traffic;
+    $("#world-seed").value = runningWorld.seed;
+    showPendingWorld();
+  };
   // The garage swaps the car in the live scene (ROADMAP R3.2): paint at once, the vehicle once the car
   // stands still in a free drive. A challenge or a watched benchmark keeps the car it was set up with.
   let selectedVehicle = garage.vehicle,
     selectedPaint = garage.paint;
   const vehicleLocked = Boolean(challenge || replay);
-  function updateGarage() {
-    $("#vehicle-options").style.setProperty("--vehicle-paint", `#${selectedPaint}`);
-    document.querySelectorAll("[data-vehicle]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.vehicle === selectedVehicle.id));
-      button.disabled = vehicleLocked && button.dataset.vehicle !== selectedVehicle.id;
-    });
-    document.querySelectorAll("[data-paint]").forEach((button) => {
-      button.setAttribute("aria-pressed", String(button.dataset.paint === selectedPaint));
-    });
-    restoreGarageSpec();
-  }
-  // (hovering or focusing a vehicle previews its spec against the car in use; a paint, its colour)
-  const restoreGarageSpec = bindGaragePreview({
-    vehicles: $("#vehicle-options"),
-    paints: $("#paint-options"),
-    spec: $("#vehicle-spec"),
-    current: () => ({ model: selectedVehicle, paint: selectedPaint }),
-    modelFor: getVehicleModel,
-  });
-  $("#garage-mode").textContent = vehicleLocked
-    ? `${challenge ? "This challenge" : showcase ? "This drive" : "This replay"} keeps its car. Paint changes straight away.`
-    : "Changes apply to the car you are driving";
   // Keep the car on reload and in shared links, without adding history entries.
   function rememberGarage() {
     if (vehicleLocked) return;
@@ -675,25 +766,31 @@ export async function boot() {
     hud.badge(hadRoute ? `car: ${model.name} · choose the destination again` : `car: ${model.name}`, "", 1800);
     return true;
   }
-  $("#vehicle-options").addEventListener("click", (ev) => {
-    const button = ev.target.closest("[data-vehicle]");
-    if (!button) return;
-    if (chooseVehicle(getVehicleModel(button.dataset.vehicle))) {
-      updateGarage();
+  const garagePage = new GaragePage(document, {
+    models: VEHICLE_MODELS,
+    current: () => ({ model: selectedVehicle, paint: selectedPaint }),
+    choose(model) {
+      if (!chooseVehicle(model)) return false;
       rememberGarage();
-    }
+      return true;
+    },
+    paint(hex) {
+      if (!PAINT_COLORS.includes(hex)) return;
+      selectedPaint = hex;
+      rebuildEgoMesh();
+      rememberGarage();
+    },
+    locked: vehicleLocked ? (challenge ? "This challenge" : showcase ? "This drive" : "This replay") : "",
+    moving: () => Math.abs(world.ego.v) > 0.5,
+    routed: () => !!world.route,
+    view,
+    relight: () => shineCars(),
+    still: () => assists.reducedMotion(),
   });
-  $("#paint-options").addEventListener("click", (ev) => {
-    const button = ev.target.closest("[data-paint]");
-    if (!button || !PAINT_COLORS.includes(button.dataset.paint) || button.dataset.paint === selectedPaint) return;
-    selectedPaint = button.dataset.paint;
-    rebuildEgoMesh();
-    updateGarage();
-    rememberGarage();
-  });
-  updateGarage();
-  $("#restart-world").addEventListener("click", () => {
+  hud.onSettingsPage = (page) => garagePage.show(page === "garage");
+  hud.startWorld = () => {
     const seed = $("#world-seed");
+    if (!seed.checkValidity()) hud.selectSettingsTab("world"); // (where the seed can say what is wrong with it)
     if (!seed.reportValidity()) return;
     if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("world restarted")));
     autopilot.setEnabled(false);
@@ -709,8 +806,10 @@ export async function boot() {
     next.searchParams.set("weather", world.weather);
     next.searchParams.set("quality", view.quality);
     next.searchParams.set("clock", String(clock.rate));
+    if (!challenge && !replay) hud.city?.write(next.searchParams);
     navigateAfterFinish(next);
-  });
+  };
+  $("#restart-world").addEventListener("click", () => hud.startWorld());
   hud.onQualityChange((name) => {
     // (the rain or snow at the new preset's count now, not in the next frame, so it compiles too)
     view.setQuality(name, () => weatherView.update(0));
@@ -729,7 +828,12 @@ export async function boot() {
     clearButton: $("#clear-route"),
     modeButton: $("#map-view-toggle"),
     onClearRoute: challenge || replay ? null : () => clearDestination(),
-    onModeChange: (expanded) => layout.set({ mapOverview: expanded }),
+    // (on a small screen the map is a sheet, and there is one sheet at a time)
+    onModeChange: (expanded) =>
+      layout.set({
+        mapOverview: expanded,
+        ...(expanded && compactHud.matches ? { tools: false, insights: false } : {}),
+      }),
     onZoom: (span) => minimapSpan.write(span),
     northButton: $("#map-north-up"),
     onNorthUp: (on) => minimapNorth.write(on),
@@ -785,6 +889,20 @@ export async function boot() {
     llm: preference("llm", "", undefined, { legacy: true }),
   };
   const remembered = { decision: modelPreference.decision.read(), llm: modelPreference.llm.read() };
+  // What the street goes back to when a panel over it closes. The browser's back button opens the menu before
+  // that panel's close event comes: the menu then keeps it, rather than the street setting off behind it.
+  // `underPanel` is that state from the panel's opening until its close event, when `world.paused` is the panel's own.
+  let underPanel = null;
+  const holdStreet = () => {
+    underPanel = world.paused;
+    world.paused = true;
+    return underPanel;
+  };
+  const giveBack = (paused) => {
+    underPanel = null;
+    if (!paused && lab?.dialog.open) pausedBeforeLab = false;
+    else world.paused = paused;
+  };
   let pausedBeforeSetup = false;
   const pillarDefault = (pillar) => {
     const current = pillarOf(autopilot.brainName) === pillar ? autopilot.brainName : remembered[pillar];
@@ -843,10 +961,9 @@ export async function boot() {
     onUse: (id) => selectBrain(id),
     onPause: (on) => {
       if (on) {
-        pausedBeforeSetup = world.paused;
-        world.paused = true;
+        pausedBeforeSetup = holdStreet();
         input.clear();
-      } else world.paused = pausedBeforeSetup;
+      } else giveBack(pausedBeforeSetup);
     },
   });
   setup.setStatus("decision", status.decision);
@@ -920,11 +1037,14 @@ export async function boot() {
     volumePreference.write(Number(volume.value));
   });
   const cockpit = new Cockpit();
+  const driverSeat = new DriverSeat(view);
+  const SEAT_AFTER_FRAMES = 60; // (once the street has opened and settled)
   function cameraChanged() {
     const orbit = view.mode === "orbit";
     // (the button names the camera; its accessible name says what the name is)
     const camera = orbit ? "360°" : view.mode[0].toUpperCase() + view.mode.slice(1);
     $("#camera-view span").textContent = camera;
+    $("#hud").dataset.view = view.mode; // (the notices keep off the driver's mirror: touch.css)
     $("#camera-view").setAttribute("aria-label", `Camera view: ${orbit ? "360°" : view.mode}`);
     if (photo?.active) photo.setCamera(view.mode);
     $("#camera-orbit").setAttribute("aria-pressed", String(orbit));
@@ -1007,6 +1127,17 @@ export async function boot() {
     motionPreference.write(motionOverride);
     applyMotion();
   });
+  const adaptiveControl = $("#adaptive-resolution");
+  adaptiveControl.checked = adaptive.enabled;
+  adaptiveControl.addEventListener("change", () => {
+    adaptive.setEnabled(adaptiveControl.checked);
+    const saved = adaptiveSetting.write(adaptiveControl.checked);
+    // (the choice replaces the link's, on a reload too)
+    const next = new URL(location.href);
+    if (saved) next.searchParams.delete("adaptive");
+    else next.searchParams.set("adaptive", adaptiveControl.checked ? "1" : "0");
+    if (next.href !== location.href) history.replaceState(history.state, "", next);
+  });
   for (const id of ["wipers", "letter-shortcuts", "left-handed-touch"]) {
     const control = $(`#${id}`);
     const setting = preference(id, control.checked);
@@ -1036,6 +1167,8 @@ export async function boot() {
       egoMesh.visible = on;
     },
     onShutter: () => assists.shutter(),
+    lens: new PhotoLens(view),
+    subject: () => egoMesh.position,
     setWeather: (value) => {
       photoWeather = value;
       if (!photo.active) return;
@@ -1087,6 +1220,8 @@ export async function boot() {
   pauseButton.addEventListener("click", togglePause);
   const conditionsReadout = $("#world-conditions");
   const wipers = $("#wipers");
+  const shineCars = () =>
+    syncCarLights(lighting.night.value, weatherView.name !== "dry", weatherView.name, wipers.checked);
   const leftIndicator = $("#left-indicator");
   const rightIndicator = $("#right-indicator");
   function signal(side) {
@@ -1095,9 +1230,13 @@ export async function boot() {
     manualSignal = world.ego.signal ? { t: world.t, heading: world.ego.psi } : null;
   }
   const shortcutSetting = $("#letter-shortcuts");
+  // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
+  // A drive starts then too: when it can be seen. Until then no key changes what is behind it.
+  let covered = true;
   const input = new Input({
     shortcutsEnabled: () => shortcutSetting.checked,
     interceptKey: (key, repeat) => {
+      if (covered) return SHORTCUT_KEYS.includes(key) && key !== "l" && key !== "x"; // (the menu and Explore open over it)
       if (photo.active) {
         if (PHOTO_KEYS.includes(key)) {
           if (!repeat) photo.handleKey(key);
@@ -1116,6 +1255,7 @@ export async function boot() {
     camera: switchCamera,
     signalLeft: () => signal("left"),
     signalRight: () => signal("right"),
+    rewind: (event) => lab?.toggleReview(event),
     horn: () => {
       if (!assists.horn()) hud.badge("Sound is off · press M or Sound to hear the horn", "", 1600);
     },
@@ -1172,6 +1312,7 @@ export async function boot() {
       else if (layout.get().insights) insights.close();
       else if (minimap.expanded) minimap.setExpanded(false);
       else if (layout.get().tools) $("#compact-menu").click();
+      else if (lab?.reviewing && !graphicsLost) lab.live();
     },
   });
   shortcutSetting.addEventListener("change", () => {
@@ -1184,14 +1325,20 @@ export async function boot() {
     audio,
     getTouch: () => touch,
     blocked: () => photo.active || settingsOpen(),
+    onFirstDrive: () => {
+      firstDrive.restart();
+      hud.toggleKeys(false);
+    },
   });
+  assists.hear({ camera: view.camera, city: status.map.id, wiper: () => wiperSweep(world.t) });
+  hud.onNotice = (kind) => assists.notice(kind);
   assists.onMotionChange = applyMotion;
   applyMotion();
   // A gamepad and, on touch screens, the on-screen controls drive through the same input (ui/gamepad.js,
   // ui/touch.js); they change nothing in the simulation.
   // While a dialog or photo mode holds the drive, the pad moves through its controls (ui/focus-nav.js).
-  // The Settings sheet is a section, not a native dialog: while it is open the pad moves through it
-  // (B closes it) rather than driving.
+  // The Settings sheet and the replay's deck are sections, not native dialogs: while one is open the pad
+  // moves through it (B closes the sheet, or returns to the drive) rather than driving.
   const settingsSheet = $("#settings");
   const settingsOpen = () => !!settingsSheet && !settingsSheet.hidden;
   const navigationRoot = () =>
@@ -1199,11 +1346,13 @@ export async function boot() {
       ? photo.panel.hidden
         ? photo.reveal
         : photo.panel
-      : [...document.querySelectorAll("dialog[open]")].at(-1) || (settingsOpen() ? settingsSheet : null);
+      : [...document.querySelectorAll("dialog[open]")].at(-1) ||
+        (settingsOpen() ? settingsSheet : lab?.reviewing ? lab.replay : null);
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => input.isBlocked() || photo.active || settingsOpen(),
+      blocked: () => covered || input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
@@ -1211,9 +1360,12 @@ export async function boot() {
         const onBack = photo.active
           ? () => photo.exit()
           : root === settingsSheet
-            ? () => hud.toggleSettings(false)
-            : null;
+            ? () => hud.sheet.leave()
+            : root === lab?.replay
+              ? () => lab.live()
+              : null;
         if (photo.active && photo.panel.hidden && action !== "back") photo.collapse(false);
+        else if (root === settingsSheet && hud.sheet.turnPage(action)) return;
         else navigateFocus(root, action, { onBack });
       },
       canLook: () => !input.isBlocked() && !settingsOpen() && !lab?.reviewing,
@@ -1250,6 +1402,29 @@ export async function boot() {
     announcer: assists.announcer,
     captions: assists.captions,
   });
+  // On a small screen the panels are sheets: a drag on the header puts one away (ui/sheet.js), and a drive by
+  // hand waits while one lies over the pedals.
+  bindSheets(hud.el.root, {
+    compact: compactHud,
+    closeMenu: () => layout.set({ tools: false }),
+    closeInsights: () => insights.close(),
+    closeMap: () => minimap.setExpanded(false),
+    closeSettings: () => hud.toggleSettings(false),
+    closeKeys: () => hud.toggleKeys(false),
+  });
+  layout.subscribe((state, previous) => {
+    if (compactHud.matches && state.insights && !previous?.insights && minimap.expanded)
+      queueMicrotask(() => minimap.setExpanded(false));
+  });
+  let heldBySheet = false;
+  holdUnderSheets(layout, {
+    compact: compactHud,
+    byHand: () => !(world.paused || autopilot.enabled || photo.active || lab?.reviewing || simulationError),
+    hold: (on) => {
+      heldBySheet = on;
+      if (!simulationError && !graphicsLost) world.paused = on;
+    },
+  });
   let touch = null;
   const touchSetting = $("#touch-setting");
   const touchPreference = preference("touch", "auto", undefined, {
@@ -1275,11 +1450,14 @@ export async function boot() {
     if (on && !touch) {
       touch = input.addSource(new TouchControls({ actions: input.actions, range: assists.touchRange() }));
       assists.applyTouch(touch);
+      // (an Insights left open last time would start the drive under a sheet)
+      if (compactHud.matches) layout.set({ insights: false });
       input.refreshShortcutHints(touch.el);
     }
     if (touch) {
       if (!on && touch.el.contains(document.activeElement)) {
-        const focusTarget = touchSetting.getClientRects().length ? touchSetting : $("#settings-toggle");
+        const { choices } = touchSetting; // (the buttons in front of the list)
+        const focusTarget = choices.el.getClientRects().length ? choices : $("#settings-toggle");
         focusTarget.focus({ preventScroll: true });
       }
       touch.el.hidden = !on;
@@ -1294,16 +1472,27 @@ export async function boot() {
     onFinish: () => finishDrive("finished"),
     onNewDrive: () => explorer.open(),
     getReplayTarget: (report, incident) => reportIncidentTarget(recorder, report, incident),
+    // (the moment close up; a drive with none, and a road test, get their whole route)
+    drawMoment: (report, moment) => {
+      const scene = challenge?.roadTest && !moment.incident ? null : momentScene(recorder, report, moment);
+      if (scene) return { url: pictureUrl(momentPicture(map, scene)), at_s: scene.at_s };
+      const whole = routeScene(recorder, report);
+      return whole && { url: pictureUrl(routePicture(map, whole)), whole: true };
+    },
+    drivenPath: (report) =>
+      reportIncidentTarget(recorder, report) === null
+        ? null
+        : recorder.frames.map(({ state: { world: w } }) => ({ x: w.ego.x, y: w.ego.y, kmh: Math.abs(w.ego.v) * 3.6 })),
     onReplay: (index, comparison) => {
       lab.update(recorder, performance.now());
       lab.openReplay(index, comparison);
+      lab.play.focus({ preventScroll: true });
     },
     onOpen: () => {
-      pausedBeforeReport = world.paused;
-      world.paused = true;
+      pausedBeforeReport = holdStreet();
     },
     onClose: () => {
-      world.paused = lab?.reviewing ? true : pausedBeforeReport;
+      giveBack(lab?.reviewing ? true : pausedBeforeReport);
     },
   });
   insights.adopt("coach", driveReport.card); // (the drive coach lives in the insights drawer)
@@ -1408,6 +1597,7 @@ export async function boot() {
       driveReport.show(report, saved);
     };
     if (challenge) {
+      driveReport.remember();
       const saving = challenge.roadTest
         ? saveRoadTest(challenge, report, examine(challenge, report))
         : savePractice(challenge, report);
@@ -1429,56 +1619,63 @@ export async function boot() {
   let pausedBeforeExplorer = false;
   const explorer = new Explorer({
     map: { ...status.map, synthetic: pack.synthetic },
+    streets: map,
+    loadMap: async (id, signal) => new MapData(await api(`/api/map?map=${id}`, undefined, { signal })),
     routePlan:
       challenge || replay
         ? null
         : new ExplorerRoutePlan({
-            map,
-            label: status.map.label,
-            load: (point, signal) => api("/api/route", routePayload(point, 3), { signal, timeoutMs: ROUTE_TIMEOUT_MS }),
-            build: (data) => new Route(data, map, world.ego.spec),
-            drive: async (route, point, name) => {
-              if (await routeRequests.choose(point, { route, title: `Drive to ${name}`, check: false }))
-                explorer.close();
-              else
-                explorer.routePlan.status.textContent = routeStatus.textContent || "The drive cannot start right now.";
-            },
+            load: (point, signal, { streets, from }) =>
+              api(
+                "/api/route",
+                {
+                  ...routePayload(point, 3),
+                  from,
+                  ...(streets !== map && { bbox: streets.routingBbox.join(","), avoid: [] }),
+                },
+                { signal, timeoutMs: ROUTE_TIMEOUT_MS },
+              ),
+            build: (data, streets) => new Route(data, streets, world.ego.spec),
+            drive: (trip) => explorer.setOff(trip),
           }),
     getStart: () => ({ x: world.ego.x, y: world.ego.y, heading: world.ego.psi }),
     onOpen: () => {
       if (lab?.reviewing) lab.live();
-      pausedBeforeExplorer = world.paused;
-      world.paused = true;
+      pausedBeforeExplorer = holdStreet();
     },
     onClose: () => {
-      world.paused = pausedBeforeExplorer;
+      giveBack(pausedBeforeExplorer);
     },
     onDrive: async (d) => {
       const installed = await routeRequests.choose(d.destination, {
         route: d.route,
         title: d.title,
-        check: Object.keys(featureRouteOptions(world)).length > 0,
+        check: !d.planned && Object.keys(featureRouteOptions(world)).length > 0,
       });
-      if (!installed && !routeStatus.hidden)
+      if (installed) return "";
+      const why = routeStatus.textContent || "The drive cannot start right now.";
+      if (!d.planned && !routeStatus.hidden)
         hud.badge(`Could not start the suggested drive. ${routeStatus.textContent}`, "safety", 2500);
+      return why;
     },
-    onMap: (id) => {
-      if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("map changed")));
-      autopilot.setEnabled(false);
-      const next = new URL(location.href);
-      next.searchParams.delete("bbox");
-      next.searchParams.delete("replay");
-      next.searchParams.delete("showcase");
-      next.searchParams.delete("challenge");
-      next.searchParams.delete("drive");
-      next.searchParams.set("map", id);
-      next.searchParams.set("explore", "1");
-      next.searchParams.set("weather", world.weather);
-      next.searchParams.set("time", formatClock(hour));
-      next.searchParams.set("clock", String(clock.rate));
-      next.searchParams.set("quality", view.quality);
-      return navigateAfterFinish(next);
-    },
+    onMap: changeCity,
+  });
+  // Leaves for another neighbourhood in the same conditions, keeping the drive so far.
+  function changeCity(id, also = {}) {
+    if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("map changed")));
+    autopilot.setEnabled(false);
+    const next = new URL(cityUrl(id));
+    const conditions = { weather: world.weather, time: formatClock(hour), clock: clock.rate, quality: view.quality };
+    for (const [key, value] of Object.entries({ ...conditions, ...also })) next.searchParams.set(key, String(value));
+    return navigateAfterFinish(next);
+  }
+
+  // Back on this street from the browser's back/forward cache, after leaving it for another.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    explorer.stay();
+    lab.stay();
+    hud.setAutopilot(autopilot.enabled);
   });
 
   const routeStatus = $("#route-status");
@@ -1561,12 +1758,17 @@ export async function boot() {
     if (drive) recorder.record({ world, fleet, autopilot, drive, clock }, true);
     hud.badge("Route cleared", "", 1000);
   }
-  function installRoute(data, pt, title) {
+  function installRoute(data, pt, title, { manual = false } = {}) {
     const route = new Route(data, map, world.ego.spec);
     if (challenge) challengeModified = true;
     replaceDriveRoute(route, pt);
     hud.badge(`route: ${world.route.summary}`, "", 2200);
-    if (!autopilot.enabled) toggleAutopilot();
+    if (!manual && !autopilot.enabled) toggleAutopilot();
+    if (manual && autopilot.enabled) {
+      autopilot.setEnabled(false);
+      hud.setAutopilot(false);
+      overlays.setCandidates(null);
+    }
     startDrive(title || `Drive to ${map.nearestLane(...pt)?.lane.edgeRef.name || "your destination"}`, world.route);
   }
 
@@ -1616,14 +1818,28 @@ export async function boot() {
     driveReport.update(drive);
   }
   lab = menu ?? driveLab();
+  // The title screen's own framing of the street (ui/title-view.js).
+  const titleView = new TitleView(view, {
+    hide: (on) => {
+      overlays.setVisible(!on);
+      if (on) perceptionShown = perception.group.visible;
+      perception.group.visible = on ? false : perceptionShown;
+    },
+    clear: () => lab.clearAbove(),
+  });
   lab.mount({
-    onExplore: () => explorer.open(),
+    onExplore: () => {
+      explorer.open({ fromTitle: true });
+      return explorer.dialog;
+    },
+    onCity: (id) => changeCity(id),
+    onView: (name) => titleView.set(name),
     agentNote: agentNote(),
     onConnectModel: () => setup.open(),
     onPause: (on) => {
       if (on) {
         if (lab?.reviewing) lab.live();
-        pausedBeforeLab = world.paused;
+        pausedBeforeLab = underPanel ?? world.paused;
         world.paused = true;
         input.clearKeys();
       } else world.paused = pausedBeforeLab;
@@ -1651,14 +1867,10 @@ export async function boot() {
               route: scenic.route,
               title: scenic.title,
               check: Object.keys(featureRouteOptions(world)).length > 0,
+              manual: driver === "manual",
             }))
           )
             return;
-          if (driver === "manual") {
-            autopilot.setEnabled(false);
-            hud.setAutopilot(false);
-            drive.driver = "manual";
-          }
           world.paused = false;
         },
       ),
@@ -1790,8 +2002,24 @@ export async function boot() {
     hud.setAutopilot(autopilot.enabled);
     overlays.setRoute(world.route);
     startDrive(challenge.title, world.route);
-    if (challenge.roadTest) examinerPrompt = new ExaminerPrompt(challenge, world.route);
-    $(".hud-top-left").append(
+    if (challenge.roadTest) {
+      examinerPrompt = new ExaminerPrompt(challenge, world.route, { say: (line) => extras.voice.say(line) });
+      extras.examiner = true; // (who calls the turns instead of the voice guidance)
+      document.body.append(examinerPrompt.subtitle);
+      if (driver === "manual") {
+        world.paused = true;
+        testStart = new RoadTestStart(challenge, world.route, {
+          place: status.map.label,
+          best: roadTestRecord(challenge, readRoadTests().records)?.best,
+          onStart: () => {
+            world.paused = false;
+            canvas.focus({ preventScroll: true, focusVisible: false });
+          },
+        });
+        document.body.append(testStart.element);
+      }
+    }
+    $("#guide").after(
       examinerPrompt?.element ||
         h(
           "details",
@@ -1824,15 +2052,21 @@ export async function boot() {
     seed: Number(runningWorld.seed),
     traffic: trafficCount,
     driver: autopilot.enabled ? autopilot.brainName : "manual",
-    adaptive: !!adaptive,
+    adaptive: adaptive.enabled,
   });
   if (frameStats) {
     const { driveTiming } = await import("./ui/drive-timing.js");
     timing = driveTiming({
       readout: frameStats,
       context: timingContext,
+      // (a drive that only waits under the sheet goes on as start() closes it)
       paused: () =>
-        world.paused || lab.reviewing || photo.active || simulationError || graphicsLost || finishing.has(drive),
+        (world.paused && !heldBySheet) ||
+        lab.reviewing ||
+        photo.active ||
+        simulationError ||
+        graphicsLost ||
+        finishing.has(drive),
       start() {
         hud.toggleSettings(false);
         layout.set({ tools: false });
@@ -1840,7 +2074,7 @@ export async function boot() {
       },
       notify: (text) => hud.badge(text, "", 4000),
     });
-    $("#settings-panel-world").append(timing.element);
+    $("#settings-panel-graphics").append(timing.element);
   }
   window.__jev = {
     world,
@@ -1878,6 +2112,9 @@ export async function boot() {
     get touch() {
       return touch;
     },
+    get firstDrive() {
+      return firstDrive;
+    },
     get drive() {
       return drive;
     },
@@ -1898,13 +2135,76 @@ export async function boot() {
       recorder.reset();
     },
   });
-  $("#loading").hidden = true;
-  canvas.inert = false;
+  const behind = [canvas, hud.el.root, touch?.el, testStart?.element].filter(Boolean);
+  for (const element of behind) element.inert = true;
   hud.show();
   if (params.has("explore")) explorer.open();
+  if (trip) {
+    // (a route picked for another hour, or on a map built since, is asked for again)
+    const kept = keptRoute(params.get("trip"), [params.get("time"), map.edges.size, map.laneList.length].join());
+    routeRequests
+      .choose(trip.to, { route: kept, check: false })
+      .then((chosen) => chosen || !kept || routeRequests.choose(trip.to, { check: false }));
+  }
+  let uncover = null;
+  const picture = new Promise((resolve) => {
+    uncover = resolve;
+  });
+  const showStreet = ({ fade = true } = {}) => {
+    if (!covered) return;
+    covered = false;
+    progress(null); // (all of it)
+    leaveLoading(loadingPage, { fade: fade && !lab.dialog.open });
+    for (const element of behind) element.inert = false;
+    if (testStart?.waiting) {
+      input.clearKeys(); // (a key held since the loading page does not start a test nobody has read about)
+      if (!graphicsLost) testStart.button.focus({ preventScroll: true });
+    }
+    uncover();
+  };
   // (a menu closed while the street was being built stays closed)
-  lab.streetReady();
+  lab.streetReady(picture);
+  // The first minutes' hints (ui/first-drive.js), for a newcomer who came in through the title or a trip.
+  const newcomer = (!!menu || !!trip) && !readHistory().length;
+  const firstDrive = new FirstDrive({
+    root: document.body, // (over the touch controls)
+    bindings: () => input.bindings,
+    padFamily: () => assists.padFamily,
+    read: () => ({
+      speed: world.ego.v,
+      steer: world.ego.delta,
+      braking: input.rawBrake > 0.1 || input.hardBrake,
+      autopilot: autopilot.enabled,
+      route: !!world.route,
+      reviewing: lab.reviewing,
+      recorded: recorder.frames.length,
+      device: input.lastDevice ?? (touch && !touch.el.hidden ? "touch" : "keyboard"),
+      quiet:
+        covered ||
+        (world.paused && !lab.reviewing) ||
+        photo.active ||
+        settingsOpen() ||
+        !hud.el.keysHelp.hidden ||
+        minimap.expanded ||
+        !!challenge ||
+        !!document.querySelector("dialog[open]"),
+    }),
+    targets: (step, device) => {
+      const onTouch = device === "touch" && touch && !touch.el.hidden;
+      if (step === "rewind") return [lab.rewind, onTouch && !lab.replay.hidden ? touch.more : null];
+      if (step === "autopilot")
+        return [
+          onTouch ? touch.buttons.find((b) => b.dataset.action === "autopilot") : $("#autopilot"),
+          $("#compact-menu"),
+        ];
+      return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
+    },
+    keep: [$("#instrument-group"), $("#instrument-group .cluster-mode"), $("#badge")],
+    active: newcomer,
+  });
 
+  // (the junctions with a signal to light: most have none)
+  const signalled = [...map.intersections.values()].filter(({ id }) => roads.signals.has?.(id));
   let last = performance.now();
   let acc = 0;
   const announcedFeatures = new Map();
@@ -1924,14 +2224,20 @@ export async function boot() {
       stillStreet = null;
       return false;
     }
+    // (the title screen drifts slowly past it: ui/title-view.js)
+    const due = titleView.due();
+    if (due !== null) {
+      stillStreet = null;
+      return !due;
+    }
     view.adaptExposure(10); // (or the light would still be changing when the menu closes)
     const { innerWidth, innerHeight, devicePixelRatio } = window;
     const street = [innerWidth, innerHeight, devicePixelRatio, world.t, clock.hour, drive?.finished, egoMesh.id];
-    street.push(view.quality, view.mode, weatherView.name, graphicsLost, autopilot.brainName);
+    street.push(view.quality, view.mode, titleView.active, weatherView.name, graphicsLost, autopilot.brainName);
     const key = street.join();
     stillFrames = key === stillStreet ? stillFrames + 1 : 0;
     stillStreet = key;
-    return stillFrames > 1;
+    return stillFrames > 1 && view.arrived;
   }
   function frame(now) {
     // Consume this once. A failed frame must not get a later frame's timings.
@@ -1942,7 +2248,8 @@ export async function boot() {
     }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
-    if (!first && !manual && nothingToDraw()) {
+    // (behind the first picture another would only queue, until the page had to wait for room)
+    if (!first && !manual && pictured !== null && ((covered && !pictured) || nothingToDraw())) {
       input.stepped();
       input.poll();
       last = now;
@@ -1952,17 +2259,20 @@ export async function boot() {
     frameStats?.startFrame();
     if (simulationError || graphicsLost) world.paused = true;
     // A pulse queued while driving was suspended never reaches physics, even if this poll resumes it.
-    if (simulationError || world.paused || photo.active) input.stepped();
+    if (simulationError || world.paused || photo.active || covered) input.stepped();
     input.poll();
+    if (!covered) testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
+    firstDrive.update(now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
-    const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
+    const sinceLast = now - last;
+    const dt = Math.max(0, Math.min(0.25, sinceLast / 1000));
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
     let steps = 0;
-    if (!simulationError && !world.paused && !photo.active && !finishing.has(drive)) {
+    if (!simulationError && !world.paused && !photo.active && !covered && !finishing.has(drive)) {
       acc = Math.min(acc + dt, FIXED_DT * 5);
       while (acc >= FIXED_DT && steps < 5) {
         if (input.anyDriving && (!drive || drive.finished)) startDrive("Free drive");
@@ -2065,7 +2375,7 @@ export async function boot() {
     hour = clock.update(world.t);
     syncClock();
     if (world.t - skyAt >= 1) {
-      if (clock.rate) applySky();
+      if (clock.rate && !skyPreview) applySky();
       skyAt = world.t;
     }
     const clockLabel = formatClock(hour);
@@ -2078,12 +2388,11 @@ export async function boot() {
       conditionsReadout.textContent = conditions;
     }
     const paused = lab.reviewing ? !lab.playing : world.paused;
-    touch?.setPressed("pause", paused);
     touch?.setPressed("signalLeft", world.ego.signal === "left");
     touch?.setPressed("signalRight", world.ego.signal === "right");
     if (pauseButton.getAttribute("aria-pressed") !== String(paused)) {
       pauseButton.setAttribute("aria-pressed", String(paused));
-      pauseButton.textContent = paused ? "Resume" : "Pause";
+      pauseButton.querySelector("span").textContent = paused ? "Resume" : "Pause";
     }
     const alpha = world.paused || photo.active ? 1 : acc / FIXED_DT;
     const replayNext = lab.reviewing ? recorder.frames[Number(lab.slider.value) + 1]?.state : null;
@@ -2093,7 +2402,7 @@ export async function boot() {
       : Number.isFinite(previousEgo.x)
         ? interpolatePose(world.ego, previousEgo, alpha)
         : world.ego;
-    for (const inter of map.intersections.values()) {
+    for (const inter of signalled) {
       // (with an advance green, each approach shows its own lights; a feature may put them out)
       const dark = featureSignalLamp(world, inter.id) === "dark";
       roads.signals.set(
@@ -2124,7 +2433,7 @@ export async function boot() {
         manualSignal = null;
       }
     }
-    const lightsOn = syncCarLights(lighting.night.value, weatherView.name !== "dry", weatherView.name, wipers.checked);
+    const lightsOn = shineCars();
     const renderTime = actorTime(world.t, replayNext?.world.t, replayAlpha);
     // A frame step starts with a fresh pose. While playing, animate wheels
     // and springs by time travelled on the recording, even at half speed.
@@ -2134,10 +2443,33 @@ export async function boot() {
         ? 0
         : dt;
     lastReplayTime = lab.reviewing ? renderTime : null;
+    // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
+    driverSeat.update(egoMesh, renderEgo, dt, () => {
+      const limit = world._road?.limit ?? null;
+      return {
+        speed: hud.shownKmh ?? 0, // (the same figure as the panel below it)
+        unit: unitLabel(hud.units),
+        limit: limitIn(limit, hud.units),
+        over: speedingLevel(world.ego.v, limit, SPEED_GRACE_MPS) !== "",
+        blink: world.t % 0.8 < 0.45 ? world.ego.signal : null,
+        clock: formatClockIn(hour, hud.clockStyle),
+        night: lighting.night.value,
+      };
+    });
+    layout.set({
+      seat: clusterInCar({
+        seated: driverSeat.seated,
+        replay: layout.get().replay,
+        contrast: highContrast() || forcedColors.matches,
+        resized: document.body.classList.contains("ui-scaled"),
+        compact: compactHud.matches,
+      }),
+    });
     const drawnEgo = actors.updateEgo(egoMesh, renderEgo, actorDt, lightsOn, renderTime, lab.reviewing);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
     featureViews.updateSignals();
     roads.streetLights.setOutage?.(!!world.streetLightsOut);
+    titleView.update(world.ego.spec);
     view.updateCamera(renderEgo, dt);
     // (lamps are chosen from where the camera is this frame, not where it was the last)
     if (roads.streetLights.lights) roads.streetLights.lights.update(view.camera, dt);
@@ -2207,38 +2539,40 @@ export async function boot() {
     weatherView.update(dt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
+      // (before the street is drawn: a new size clears the canvas)
+      adaptive.hold(photo.active || lab.reviewing);
+      if (!first && !manual) adaptive.update(sinceLast);
+      // (what no frame has needed yet compiles between frames, each program once the last is done)
+      if (!first && (pictured || manual) && primer.update()) view.compileMore();
+      // (and the driver's seat is made ready, a part to a frame, so the first look from it is a frame like any other)
+      if (view.frameId > SEAT_AFTER_FRAMES) driverSeat.prepare();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
-        else view.render(dt, photo.active);
+        else if (photo.active) photo.draw(dt);
+        else view.render(dt);
       } catch (error) {
         frameStats?.discardFrame();
         if (first) timing.startupUnavailable();
         throw error;
       }
+      primer.sent();
       frameStats?.end(
         now,
         manual || world.paused || lab.reviewing || photo.active || finishing.has(drive) ? null : world.t,
         weatherView.name,
         clock.hour,
       );
-      adaptive?.update(dt * 1000);
     }
     cockpit.update(
-      view.mode,
+      view.arrived ? view.mode : null, // (drawn round the glass, so only once the camera is behind it)
       weatherView.name,
       wiperSweep(renderTime),
       view.camera.fov,
       view.atmosphere,
       wipers.checked,
     );
-    audio.update(
-      world.ego,
-      world.weather,
-      world.paused,
-      view.mode === "hood",
-      assists.soundScene(world, input.throttle),
-    );
+    audio.update(world.ego, world.weather, world.paused, view.inside, assists.soundScene(world, input.throttle));
     assists.frame({
       speed: world.ego.v,
       limit: world._road?.limit,
@@ -2248,7 +2582,8 @@ export async function boot() {
       signal: world.ego.signal,
       nav: autopilot.enabled ? autopilot.snap?.nav : routeNav(now),
       autopilot: autopilot.enabled,
-      finished: !!drive?.finished,
+      finished: drive?.finished || false,
+      clean: drive?.finished === "arrived" && !drive.incidents.length,
       reversing: world.ego.v < -0.3,
     });
     const blink = !!world.ego.signal && world.t % 0.8 < 0.45;
@@ -2279,7 +2614,7 @@ export async function boot() {
         violations: world.violations,
         decision: autopilot.lastDecision,
         totals: autopilot.totals,
-        paused: world.paused,
+        paused: world.paused && !testStart?.waiting,
         replayAt: lab.reviewing ? world.t : null,
         autopilot: autopilot.enabled,
         hasRoute: !!world.route,
@@ -2312,7 +2647,7 @@ export async function boot() {
     });
     panel.render(now);
     driveReport.update(drive, now);
-    examinerPrompt?.update(world, drive, now);
+    examinerPrompt?.update(world, drive, now, { quiet: world.paused || lab.reviewing || photo.active });
     if (lab.reviewing) driveReport.finishButton.disabled = true;
     // The desktop drawer and compact menu offer Finish whenever the coach card would.
     for (const button of finishShortcuts)
@@ -2330,22 +2665,18 @@ export async function boot() {
     } else if (first) timing.startupUnavailable();
     frameStats?.finishFrame();
   }
-  // The side and back yards come once the street is ready, a few milliseconds at a time (yards.js).
-  const backYards = yards.userData.later((object) => view.addScenery(object));
-  // Then the porch lamps and lit windows, which show only after dark (home-lights.js; their programs
-  // were compiled at the start: homeLightSamples).
-  const homeLights = (function* () {
-    view.scene.add(yield* homeLightSteps(buildings, map));
-  })();
   // Headless screenshots run in a hidden page where requestAnimationFrame never fires; they advance
   // frames by hand through window.__jev.advance(seconds), which finishes the back yards and the home
   // lights first.
   let manual = false;
+  let byHand = false; // (whether they ever have)
   const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
-    manual = true;
+    manual = byHand = true;
+    showStreet({ fade: false });
+    if (seconds * fps > 1) testStart?.begin(); // (one frame only draws the street it waits on)
     try {
-      atOnce(backYards);
+      atOnce(backYards());
       atOnce(homeLights);
       lawnField.finish();
       if (seconds === 0) frame(last); // Populate the actors and HUD for an initial still.
@@ -2354,14 +2685,39 @@ export async function boot() {
       manual = false;
     }
   };
-  requestAnimationFrame((now) => {
-    frame(now);
-    lawnField.showing(); // (the street is drawn: a field that comes from now on fades in)
-  });
-  // (after the first frame is up, between frames)
-  shown()
-    .then(() => inSlices(backYards, { sliceMs: 4 }))
+  const drawFirst = (now) => {
+    try {
+      frame(now);
+    } finally {
+      lawnField.showing(); // (the street is drawn: a field that comes from now on fades in)
+      pictured = false;
+      const drawn = view.drawn(30_000); // (a processor may take 20 s over it)
+      drawn.then(() => {
+        pictured = true;
+      });
+      drawn.then(shown).then(showStreet);
+    }
+  };
+  // (a drive that opens with its route shows it in the first frame)
+  if (world.route) view.compile(overlays.root);
+  const ask = () =>
+    primer
+      .all({ drawn: () => byHand || graphicsLost })
+      .catch((error) => console.error("The shaders could not be made ready ahead.", error));
+  const asked = ask();
+  // (asked for at once: a script that steps the page by hand takes this first request away, and then no frame is
+  // the page's own. What a tab in the background had no time to ask is asked once it is looked at.)
+  requestAnimationFrame(() => asked.then(ask).then(() => requestAnimationFrame(drawFirst)));
+  asked
+    .then(() => shown())
+    // (after the first frame is up, between frames)
+    .then(() => yardsAhead.part("back"))
+    .then(() => inSlices(backYards(), { sliceMs: 4 }))
     .catch((error) => console.error("The back yards could not be drawn.", error))
+    .then(() => yardsAhead.clear())
     .then(() => inSlices(homeLights, { sliceMs: 4 }))
-    .catch((error) => console.error("The home lights could not be drawn.", error));
+    .catch((error) => console.error("The home lights could not be drawn.", error))
+    // (and what the first snow would stop the drive to make)
+    .then(() => inSlices(buildings.userData.roofSnow.steps(), { sliceMs: 4 }))
+    .catch((error) => console.error("The snow on the roofs could not be made.", error));
 }

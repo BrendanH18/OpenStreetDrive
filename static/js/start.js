@@ -1,4 +1,5 @@
 // Catch module-download failures as well as map/WebGL startup errors.
+document.querySelector("[data-page-stuck]")?.remove(); // (this script arrived)
 const retry = document.querySelector("#retry-start");
 const freeDrive = document.querySelector("#start-free-drive");
 const loading = document.querySelector("#loading");
@@ -7,13 +8,12 @@ const message = document.querySelector("#loading-text");
 retry.addEventListener("click", () => location.reload());
 // (the remembered HUD theme and size before anything draws, so a light HUD does not start dark)
 import("./ui/hud-look.js").then(({ applyStoredLook }) => applyStoredLook()).catch(() => {});
-// (a step meter and a note if startup runs slow; ui/loading.js)
+// (which step is running, and a note if startup runs slow; ui/loading.js)
 let stopFollowing = () => {};
 const loadingHelpers = import("./ui/loading.js")
   .then((helpers) => {
     stopFollowing = helpers.followLoading({
       text: message,
-      meter: document.querySelector("#loading-meter"),
       step: document.querySelector("#loading-step"),
       slow: document.querySelector("#loading-slow"),
     });
@@ -32,6 +32,8 @@ import("./main.js")
     document.querySelector("#loading-meter").hidden = true;
     document.querySelector("#loading-step").hidden = true;
     loading.hidden = false;
+    loading.dataset.failed = "";
+    delete loading.dataset.leaving;
     // (the menu opens before the street is built: what went wrong is on the page under it)
     for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
     mark.hidden = true;
@@ -51,7 +53,7 @@ import("./main.js")
     retry.hidden = false;
     const url = new URL(location.href);
     if (url.search) {
-      for (const key of ["challenge", "replay", "explore", "bbox", "map"]) url.searchParams.delete(key);
+      for (const key of ["challenge", "replay", "explore", "trip", "bbox", "map"]) url.searchParams.delete(key);
       url.searchParams.set("drive", "manual");
       freeDrive.href = url;
       freeDrive.hidden = false;

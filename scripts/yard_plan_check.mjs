@@ -200,7 +200,7 @@ const WALLS = new Set(["picket", "iron", "slat", "chain", "rail", "granite", "br
 for (const kind of ["board", "mesh", "gate", "cedar"]) WALLS.add(kind); // (the side and back yards')
 
 // Where a point is across the street it is nearest to: on the road, in the grass, on the sidewalk or clear.
-function streetBands(map) {
+export function streetBands(map) {
   const near = new Near(),
     wide = new Near(40);
   for (const e of map.edges.values()) {
@@ -479,11 +479,14 @@ function checkPlan(id, key) {
   const map = loadMap(key);
   const before = JSON.stringify(map.pack);
   const style = CITY_STYLES[id];
-  const buildings = atOnce(buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage }));
+  const buildings = atOnce(
+    buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage, look: style?.look }),
+  );
   const { shapes, doors } = buildings.userData;
   const walks = walksOf(buildings);
   const { water } = outskirtsOf(map);
-  const options = { id, shapes, doors, keep: walks, water };
+  const furniture = streetFurniture(map);
+  const options = { id, shapes, doors, keep: walks, water, furniture };
   const { random } = Math;
   Math.random = () => assert.fail("a plan must not draw random numbers");
   const plan = atOnce(yardPlanSteps(map, options));
@@ -532,7 +535,7 @@ function checkPlan(id, key) {
     fittings.add({ ...boxAt(box), what: "door" }, ...bounds(boxPolygon(box)));
   }
   const things = new Near();
-  for (const { x, y } of streetFurniture(map)) things.add({ x, y, r: 0.3 }, x - 2, y - 2, x + 2, y + 2);
+  for (const { x, y } of furniture) things.add({ x, y, r: 0.3 }, x - 2, y - 2, x + 2, y + 2);
   for (const { x, y } of map.transit?.stops ?? []) things.add({ x, y, r: 8, stop: true }, x - 9, y - 9, x + 9, y + 9);
   const crosswalks = new Near();
   for (const c of map.crosswalks) {
@@ -706,7 +709,8 @@ function checkPlan(id, key) {
     else if (Math.min(...inBed.map(away)) > 0.8 && ![...around(trunks)].some((trunk) => away(trunk) < 0.8))
       fault("trunk", { kind: "bed", x, y });
   }
-  assert.ok(beds > 300, `${id}: ${beds} beds beside the curb`);
+  // (some street trees have a bed; most stand in plain grass)
+  assert.ok(beds > 150, `${id}: ${beds} beds beside the curb`);
 
   // --- the painted ground ---
   // (a bed or a lot starts right behind the sidewalk, and a lot's entrance meets it)

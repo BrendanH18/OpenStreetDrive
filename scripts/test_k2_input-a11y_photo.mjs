@@ -88,7 +88,7 @@ assert.equal(big.scale, 1.3);
 for (const name of ["ui-scaled", "high-contrast", "cvd-palette", "text-spacing"])
   assert.equal(big.classes[name], true, name);
 assert.equal(displayState({ textSize: 999 }).scale, 1, "only the offered sizes");
-assert.deepEqual([...TEXT_SIZES], [100, 115, 130, 150]);
+assert.deepEqual([...TEXT_SIZES], [100, 115, 130, 150, 200]);
 // Motion: the system's preference unless the driver chose.
 assert.equal(displayState({ motion: "system" }, true).classes["reduce-motion"], true);
 assert.equal(displayState({ motion: "system" }, false).classes["reduce-motion"], false);

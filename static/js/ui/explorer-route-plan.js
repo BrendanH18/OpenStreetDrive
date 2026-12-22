@@ -1,11 +1,36 @@
+// Explore's planner: a trip from the car, or from any corner, to any other, seen on the map with its
+// length, its difficulty and its directions before anyone sets off (ui/explorer.js holds the map).
 import { copyText, h } from "../common.js";
-import { searchText } from "./explorer.js";
+import { driveIcon } from "./drive-icons.js";
+import { ordinal } from "./guidance.js";
 import { turnInstruction } from "./narrator.js";
+import { PlaceField } from "./place-field.js";
+import { distanceText, routeDifficulty, routeFacts, routeMinutes } from "./route-brief.js";
+import { startSpot } from "./trip-link.js";
 
 const metres = (number) => `${Math.round(number)} m`;
+// How far along a turn is: as a route's own length reads, with one more figure past a kilometre.
+const alongText = (number) => (number < 995 ? distanceText(number) : `${(number / 1000).toFixed(2)} km`);
 const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-function intersections(map) {
+// Corners of the same two streets are told apart by where each lies among them, along the way they are
+// furthest apart: "(north)" and "(south)", with "(middle)" for a third, or "(2nd from the west)" of more.
+function tellApart(corners) {
+  const spread = (axis) => {
+    const along = corners.map(({ point }) => point[axis]);
+    return Math.max(...along) - Math.min(...along);
+  };
+  const upright = spread(1) >= spread(0);
+  const [first, last] = upright ? ["north", "south"] : ["west", "east"];
+  corners.sort((a, b) => (upright ? b.point[1] - a.point[1] : a.point[0] - b.point[0]));
+  for (const [i, corner] of corners.entries()) {
+    const where = [first, ...(corners.length === 3 ? ["middle"] : []), last][i];
+    corner.name += ` (${corners.length > 3 ? `${ordinal(i + 1)} from the ${first}` : where})`;
+  }
+}
+
+// Every corner where named streets meet, as something to search for or click: { id, name, point }.
+export function intersections(map) {
   const places = [];
   const byName = new Map();
   for (const node of map.nodes.values()) {
@@ -15,18 +40,15 @@ function intersections(map) {
     const names = [...new Set(roads.map((road) => road.name).filter(Boolean))];
     if (names.length < 2) continue;
     const name = names.sort((a, b) => a.localeCompare(b)).join(" & ");
-    byName.set(name, (byName.get(name) || 0) + 1);
-    places.push({ id: String(node.id), name, point: [node.x, node.y] });
+    const place = { id: node.id, name, point: [node.x, node.y] };
+    places.push(place);
+    byName.set(name, [...(byName.get(name) ?? []), place]);
   }
-  for (const place of places) {
-    if (byName.get(place.name) > 1) {
-      const [x, y] = place.point;
-      place.name += ` (${metres(Math.abs(x))} ${x < 0 ? "W" : "E"}, ${metres(Math.abs(y))} ${y < 0 ? "S" : "N"} of map origin)`;
-    }
-  }
+  for (const corners of byName.values()) if (corners.length > 1) tellApart(corners);
   return places.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// How a route differs from the first one offered.
 function difference(route, primary) {
   const chosen = route.edges,
     first = primary.edges;
@@ -41,229 +63,293 @@ function difference(route, primary) {
   const roads = chosen
     .slice(start, chosen.length - commonEnd)
     .map((edge) => route.map.edges.get(edge)?.name || "Unnamed street");
-  const change = Math.round(route.length) - Math.round(primary.length);
-  const distance = change ? `${metres(Math.abs(change))} ${change > 0 ? "longer" : "shorter"}` : "same distance";
+  const change = route.length - primary.length;
+  const distance =
+    Math.abs(change) < 5 ? "same distance" : `${distanceText(Math.abs(change))} ${change > 0 ? "longer" : "shorter"}`;
   const via = roads.filter((name, i) => name !== roads[i - 1]).join(" → ");
-  const rejoin = commonEnd ? route.map.edges.get(chosen.at(-commonEnd))?.name : null;
-  return [`Compared with Route 1: ${distance}.`, via && `Different section: ${via}.`, rejoin && `Rejoins on ${rejoin}.`]
-    .filter(Boolean)
-    .join(" ");
+  return `Compared with Route 1: ${distance}.${via ? ` Different section: ${via}.` : ""}`;
 }
 
-function planSheet(route, place, number, primary) {
+// A route as its driver reads it: what it takes, why, and each turn.
+export function routeSheet(route, place, number, primary) {
   const name = (edge) => route.map.edges.get(edge)?.name || "an unnamed street";
   const end = route.endPoint();
-  const offset = Math.hypot(end[0] - place.point[0], end[1] - place.point[1]);
-  const controls = route.controls.map((c) => c.control.type);
-  const metrics = [
-    metres(route.length),
-    count(route.turns.length, "turn"),
-    count(controls.filter((t) => t === "signal").length, "signal"),
-    count(controls.filter((t) => t === "stop").length, "stop sign"),
-  ].join(" · ");
-  const steps = [
-    `Start on ${name(route.edges[0])}`,
-    ...route.turns.map((turn) => {
-      const action = turnInstruction({ next_turn: turn.dir, turn_street: turn.street, exit: turn.exit });
-      return `${metres(turn.at_m)} · ${action}`;
-    }),
-    `${metres(route.length)} · arrive on ${name(route.edges.at(-1))}, ${metres(offset)} from the chosen intersection`,
-  ];
-  return { title: `Route ${number}`, metrics, comparison: number > 1 ? difference(route, primary) : "", steps, end };
+  const facts = routeFacts(route);
+  const offset = place && Math.hypot(end[0] - place.point[0], end[1] - place.point[1]);
+  return {
+    title: `Route ${number}`,
+    facts,
+    difficulty: routeDifficulty(facts),
+    minutes: routeMinutes(route, facts),
+    metrics: [
+      distanceText(route.length),
+      count(facts.turns, "turn"),
+      count(facts.lights, "signal"),
+      count(facts.stops, "stop sign"),
+    ].join(" · "),
+    comparison: number > 1 ? difference(route, primary) : "",
+    steps: [
+      `Start on ${name(route.edges[0])}`,
+      ...route.turns.map((turn) => {
+        const action = turnInstruction({ next_turn: turn.dir, turn_street: turn.street, exit: turn.exit });
+        return `${alongText(turn.at_m)} · ${action}`;
+      }),
+      `${alongText(route.length)} · arrive on ${name(route.edges.at(-1))}${
+        place?.id === undefined ? "" : `, ${metres(offset)} from the chosen corner`
+      }`,
+    ],
+    end,
+  };
 }
 
-// Keep the same north-up scale across the choices. A common stretch is drawn in the selected colour.
-function routeMap(map, plan, plans) {
-  const width = 680,
-    height = 240,
-    inset = 14;
-  const canvas = h("canvas", { width, height, "aria-hidden": "true" });
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return null;
-  let left = Infinity,
-    right = -Infinity,
-    bottom = Infinity,
-    top = -Infinity;
-  for (const other of plans) {
-    for (const [x, y] of other.data.polyline) {
-      left = Math.min(left, x);
-      right = Math.max(right, x);
-      bottom = Math.min(bottom, y);
-      top = Math.max(top, y);
-    }
-  }
-  const scale = Math.min(
-    (width - 2 * inset) / Math.max(1, right - left),
-    (height - 2 * inset) / Math.max(1, top - bottom),
-  );
-  const px = (x) => width / 2 + (x - (left + right) / 2) * scale;
-  const py = (y) => height / 2 - (y - (bottom + top) / 2) * scale;
-  const path = (points) => {
-    ctx.moveTo(px(points[0][0]), py(points[0][1]));
-    for (let i = 1; i < points.length; i++) ctx.lineTo(px(points[i][0]), py(points[i][1]));
-  };
-  ctx.fillStyle = "#111e26";
-  ctx.fillRect(0, 0, width, height);
-  ctx.beginPath();
-  for (const road of map.edges.values()) path(road.pts);
-  ctx.strokeStyle = "#41515c";
-  ctx.stroke();
-  if (plan !== plans[0]) {
-    ctx.beginPath();
-    path(plans[0].data.polyline);
-    ctx.strokeStyle = "#dedee9";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([6, 4]);
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  path(plan.data.polyline);
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "#83d9c4";
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  const [sx, sy] = plan.data.polyline[0];
-  ctx.fillStyle = "#83d9c4";
-  ctx.beginPath();
-  ctx.arc(px(sx), py(sy), 5, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.fillStyle = "#ffca80";
-  ctx.fillRect(px(plan.end[0]) - 5, py(plan.end[1]) - 5, 10, 10);
-  return h(
-    "figure",
-    {},
-    canvas,
-    h(
-      "figcaption",
-      {},
-      `North up · ● Start · ■ Arrival · Solid line: ${plan.title}${plan === plans[0] ? "" : " · Dashed line: Route 1"}`,
-    ),
-  );
-}
+export const difficultyTag = ({ level, label }) => h("span", { class: "difficulty", "data-level": level }, label);
 
 export class ExplorerRoutePlan {
-  constructor({ map, label, load, build, drive }) {
-    Object.assign(this, { map, label, load, build, drive });
-    this.search = h("input", { type: "search", placeholder: "Street name", oninput: () => this.filter() });
-    this.select = h("select", { onchange: () => this.preview() });
-    this.status = h("p", { class: "muted", role: "status" });
+  // `load(point, signal, { streets, from })` asks for the routes, `build(data, streets)` makes a Route of
+  // one, `drive(trip)` sets off, and `show(trip)` puts it on the map.
+  constructor({ load, build, drive, show = () => {}, back = () => {} }) {
+    Object.assign(this, { load, build, drive, show, back });
+    this.city = null; // { label, streets, corners, start(), car }
+    this.from = null;
+    this.to = null;
+    this.plans = [];
+    this.chosen = 0;
+    this.fromField = new PlaceField({
+      label: "From",
+      icon: "wheel",
+      placeholder: "Search for a corner",
+      places: () => this.city?.corners ?? [],
+      onPick: (place) => this.set("from", place),
+      onClear: () => this.set("from", null),
+    });
+    this.toField = new PlaceField({
+      label: "To",
+      icon: "pin",
+      placeholder: "Search for a corner, or pick on the map",
+      places: () => this.city?.corners ?? [],
+      onPick: (place) => this.set("to", place),
+      onClear: () => this.set("to", null),
+    });
+    this.swap = h(
+      "button",
+      {
+        type: "button",
+        class: "icon-button plan-swap",
+        "aria-label": "Swap the start and the end",
+        "data-tip": "Swap the start and the end",
+        onclick: () => this.turnRound(),
+      },
+      driveIcon("swap"),
+    );
+    this.status = h("p", { class: "plan-status muted", role: "status" });
     this.result = h("div", { class: "plan-results" });
+    this.name = h("span", {});
     this.view = h(
-      "details",
-      { class: "explorer-route-plan", ontoggle: () => this.toggle() },
-      h("summary", {}, `Plan a route in ${label}`),
+      "section",
+      { class: "explorer-route-plan", "aria-label": "Plan a route", hidden: true },
       h(
-        "div",
-        { class: "explorer-filters plan-fields" },
-        h("label", {}, h("span", {}, "Find a street"), this.search),
-        h("label", {}, h("span", {}, "Destination intersection"), this.select),
+        "button",
+        { type: "button", class: "button quiet plan-back", onclick: () => this.back() },
+        driveIcon("back"),
+        this.name,
       ),
+      h("div", { class: "plan-ends" }, this.fromField.element, this.toField.element, this.swap),
       this.status,
       this.result,
     );
   }
 
-  toggle() {
-    if (!this.view.open) {
-      this.clear();
-      return;
-    }
-    this.filter();
+  // The neighbourhood it plans in. `start()` is where the car is, or would be put down.
+  setCity(city) {
+    if (this.city === city) return;
+    this.reset();
+    this.city = city;
+    this.name.textContent = city?.label ?? "";
+    this.fromField.set(null, city?.carText ?? "");
+  }
+
+  open(to = null) {
+    this.view.hidden = false;
+    if (to) this.set("to", to);
+    else if (!this.request && !this.plans.length) this.say(); // (a trip left waiting says its own piece)
+  }
+
+  reset() {
+    this.clear();
+    this.from = this.to = this.suggested = null;
+    this.fromField.set(null, this.city?.carText ?? "");
+    this.toField.set(null);
+    this.view.hidden = true;
   }
 
   clear() {
     this.request?.abort();
     this.request = null;
+    this.plans = [];
+    this.chosen = 0;
     this.result.replaceChildren();
     this.status.replaceChildren();
+    this.view.removeAttribute("aria-busy");
   }
 
-  reset() {
-    this.clear();
-    this.search.value = "";
-    this.view.open = false;
+  say() {
+    this.status.textContent = this.to ? "" : "Pick where to go on the map, or search for a corner.";
   }
 
-  filter() {
-    this.places ??= intersections(this.map);
+  set(end, place) {
+    this[end] = place;
+    this.suggested = null;
+    this[`${end}Field`].set(place, end === "from" ? (this.city?.carText ?? "") : "");
+    return this.preview();
+  }
+
+  // A pick on the map: where to go, and then, once there is somewhere, somewhere else to go.
+  pick(place) {
+    this.view.hidden = false;
+    return this.set("to", place);
+  }
+
+  turnRound() {
+    if (!this.to) return undefined;
+    const [from, to] = [this.to, this.from ?? this.city.carPlace()];
+    this.from = from;
+    this.fromField.set(from);
+    return this.set("to", to);
+  }
+
+  // Where the trip starts: the car as it stands, or a little way along the street that leaves the corner.
+  start() {
+    if (!this.from) return this.city.start();
+    return startSpot(this.city.streets, this.from, this.to?.point);
+  }
+
+  marks() {
+    const start = this.from ? { point: this.from.point } : this.city?.start();
+    return {
+      from: start && (start.point ? start : { point: [start.x, start.y], heading: start.heading }),
+      to: this.to,
+      routes: this.plans.map((plan) => plan.route),
+      chosen: this.chosen,
+    };
+  }
+
+  // One of the suggested drives, as a trip to look over first.
+  suggest(drive) {
     this.clear();
-    const words = searchText(this.search.value).trim().split(/\s+/);
-    const matches = this.places.filter((p) => words.every((w) => searchText(p.name).includes(w)));
-    this.select.replaceChildren(
-      h("option", { value: "" }, "Choose an intersection"),
-      ...matches.map((p) => h("option", { value: p.id }, p.name)),
-    );
-    this.select.disabled = !matches.length;
-    this.status.textContent = matches.length
-      ? `${count(matches.length, "intersection")} available.`
-      : "No matching intersections. Try another street or choose a point on the minimap.";
+    this.from = null;
+    this.fromField.set(null, this.city.carText);
+    const route = this.build(drive.route, this.city.streets);
+    const name = this.city.nameAt(drive.destination);
+    this.to = { name, point: drive.destination };
+    this.toField.set(this.to);
+    this.suggested = drive;
+    this.view.hidden = false;
+    this.plans = [{ data: drive.route, route, ...routeSheet(route, null, 1, route) }];
+    this.showChoices();
   }
 
   async preview() {
     this.clear();
-    const place = this.places.find((p) => p.id === this.select.value);
-    if (!place) return;
+    if (!this.to || !this.city?.streets) {
+      this.say();
+      this.show(this.marks());
+      return;
+    }
+    const { to, city } = this;
+    const from = this.start();
     const request = (this.request = new AbortController());
-    this.status.textContent = "Finding routes from your car…";
+    this.status.textContent = "Finding a route…";
+    this.view.setAttribute("aria-busy", "true");
+    this.show(this.marks());
     try {
-      const result = await this.load(place.point, request.signal);
+      const result = await this.load(to.point, request.signal, { streets: city.streets, from });
       if (request.signal.aborted) return;
-      const routes = result.routes.map(this.build);
-      const plans = routes.map((route, i) => ({
-        data: result.routes[i],
-        ...planSheet(route, place, i + 1, routes[0]),
-      }));
-      if (!plans.length) {
+      const routes = result.routes.map((data) => this.build(data, city.streets));
+      this.view.removeAttribute("aria-busy");
+      if (!routes.length) {
         this.status.textContent = result.reason
-          ? `No route to this intersection: ${result.reason}.`
-          : "No route to this intersection. Choose another destination.";
+          ? `No route there: ${result.reason}.`
+          : "No route there. Pick another corner.";
         return;
       }
-      this.status.textContent = `${count(plans.length, "route")} to ${place.name}.`;
-      this.showChoices(plans, place);
+      this.plans = routes.map((route, i) => ({
+        data: result.routes[i],
+        route,
+        ...routeSheet(route, to, i + 1, routes[0]),
+      }));
+      this.startedFrom = from;
+      this.showChoices();
     } catch (err) {
       if (request.signal.aborted) return;
+      this.view.removeAttribute("aria-busy");
       this.status.replaceChildren(
         `Could not plan this trip. ${err.message} `,
-        h("button", { class: "chip-button", onclick: () => this.preview() }, "Retry route"),
+        h("button", { type: "button", class: "chip-button", onclick: () => this.preview() }, "Retry route"),
       );
     }
   }
 
-  showChoices(plans, place) {
-    const sheet = h("div");
-    if (plans.length > 1) {
-      this.result.append(
-        h(
-          "fieldset",
-          { class: "plan-choices" },
-          h("legend", {}, "Compare routes"),
-          plans.map((plan, index) =>
-            h(
-              "label",
-              {},
-              h("input", {
-                type: "radio",
-                name: "explorer-route-choice",
-                checked: index === 0,
-                onchange: () => this.showSheet(sheet, plan, place, plans),
-              }),
-              `${plan.title} · ${plan.metrics}`,
+  showChoices() {
+    const { plans } = this;
+    this.status.textContent = this.suggested
+      ? this.suggested.title
+      : `${count(plans.length, "route")} to ${this.to.name}.`;
+    this.sheet = h("div", { class: "plan-sheet" });
+    this.result.replaceChildren(
+      plans.length > 1
+        ? h(
+            "fieldset",
+            { class: "plan-choices" },
+            h("legend", { class: "sr-only" }, "Compare routes"),
+            plans.map((plan, index) =>
+              h(
+                "label",
+                {},
+                h("input", {
+                  type: "radio",
+                  name: "explorer-route-choice",
+                  checked: index === 0,
+                  onchange: () => this.choose(index),
+                }),
+                h("strong", {}, plan.title),
+                h("span", {}, distanceText(plan.facts.metres)),
+                difficultyTag(plan.difficulty),
+              ),
             ),
-          ),
-        ),
-      );
-    }
-    this.result.append(sheet);
-    this.showSheet(sheet, plans[0], place, plans);
+          )
+        : "",
+      this.sheet,
+    );
+    this.choose(0);
   }
 
-  showSheet(sheet, plan, place, plans) {
+  choose(index) {
+    this.chosen = index;
+    this.showSheet(this.plans[index]);
+    this.show(this.marks(), { frame: true });
+  }
+
+  trip() {
+    const plan = this.plans[this.chosen];
+    return {
+      city: this.city,
+      from: this.from ? this.startedFrom : null,
+      data: plan.data,
+      end: plan.end,
+      name: this.to.name,
+      suggested: this.suggested,
+    };
+  }
+
+  showSheet(plan) {
     const message = h("div", { role: "status", class: "muted" });
     const copy = async () => {
-      const text = [this.label, `Destination: ${place.name}`, `${plan.title} · ${plan.metrics}`, ...plan.steps].join(
-        "\n",
-      );
+      const text = [
+        this.city.label,
+        `Destination: ${this.to.name}`,
+        `${plan.title} · ${plan.metrics}`,
+        ...plan.steps,
+      ].join("\n");
       if (await copyText(text)) message.textContent = "Directions copied.";
       else {
         if (!message.isConnected) return;
@@ -272,27 +358,43 @@ export class ExplorerRoutePlan {
         field.select();
       }
     };
-    sheet.replaceChildren(
-      h("h4", {}, `${plan.title} directions`),
-      routeMap(this.map, plan, plans),
-      h("p", {}, plan.metrics),
-      plan.comparison && h("p", { class: "plan-comparison" }, plan.comparison),
+    this.sheet.replaceChildren(
       h(
-        "ol",
-        {},
-        plan.steps.map((s) => h("li", {}, s)),
+        "p",
+        { class: "plan-headline" },
+        h("strong", {}, distanceText(plan.facts.metres)),
+        h("span", {}, `about ${plan.minutes} min`),
+        difficultyTag(plan.difficulty),
       ),
+      h(
+        "ul",
+        { class: "plan-reasons" },
+        plan.difficulty.reasons.map((reason) => h("li", {}, reason)),
+      ),
+      h("p", { class: "plan-metrics muted" }, plan.metrics),
+      plan.comparison ? h("p", { class: "plan-comparison muted" }, plan.comparison) : "",
       h(
         "div",
         { class: "plan-actions" },
         h(
           "button",
-          { class: "toggle", onclick: () => this.drive(plan.data, plan.end, place.name) },
+          { type: "button", class: "button primary", onclick: () => this.drive(this.trip()) },
+          driveIcon("play"),
           "Drive this route",
         ),
-        h("button", { class: "chip-button", onclick: copy }, "Copy directions"),
       ),
-      message,
+      h(
+        "details",
+        { class: "plan-directions" },
+        h("summary", {}, `Directions for ${plan.title}`),
+        h(
+          "ol",
+          {},
+          plan.steps.map((step) => h("li", {}, step)),
+        ),
+        h("button", { type: "button", class: "chip-button", onclick: copy }, "Copy directions"),
+        message,
+      ),
     );
   }
 }

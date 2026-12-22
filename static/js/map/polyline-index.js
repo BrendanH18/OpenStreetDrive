@@ -10,6 +10,7 @@ const BLOCK = 8; // segments
 // The boxes are this much larger all round than what they hold, so that a nearest point rounded to just
 // outside its segment is still inside its block's box.
 const BOX_SLACK_M = 1e-6;
+const FAR_M = 100; // a place this far along from the last one is looked for by halves
 
 // A point whose squared distance is over the nearest so far's times this is further away, whatever the
 // rounding of the squares and of Math.hypot (a few parts in 2^52): only the others need Math.hypot, whose
@@ -17,6 +18,50 @@ const BOX_SLACK_M = 1e-6;
 // leaving out: it is slow, and leaves an array behind each time.
 export const SURELY_FURTHER = 1 + 1e-9;
 export const SQUARE_FLOOR = 1e-300;
+
+// The sign of Math.hypot(dx, dy) - r, for r from 0 up: over 0 when (dx, dy) is longer than r.
+export function lengthOver(dx, dy, r) {
+  const square = dx * dx + dy * dy,
+    r2 = r * r;
+  if (square > r2 * SURELY_FURTHER + SQUARE_FLOOR) return 1;
+  if (square * SURELY_FURTHER + SQUARE_FLOOR < r2) return -1;
+  return Math.hypot(dx, dy) - r;
+}
+
+// Whether (ax, ay) is shorter than (bx, by), as Math.hypot has them.
+export function shorter(ax, ay, bx, by) {
+  const a = ax * ax + ay * ay,
+    b = bx * bx + by * by;
+  if (a * SURELY_FURTHER + SQUARE_FLOOR < b) return true;
+  if (b * SURELY_FURTHER + SQUARE_FLOOR < a) return false;
+  return Math.hypot(ax, ay) < Math.hypot(bx, by);
+}
+
+// Where a point is along a line, as PolylineIndex.found gives it, with its distance and the nearest point on the
+// line worked out only when asked for.
+class Spot {
+  constructor(index) {
+    const { x, y, at, along } = index;
+    this.s = index.s;
+    this.lateral = index.lateral;
+    this.index = at;
+    this.heading = index.headings[at];
+    this.ex = index.ex;
+    this.ey = index.ey;
+    this.px = x[at] + (x[at + 1] - x[at]) * along;
+    this.py = y[at] + (y[at + 1] - y[at]) * along;
+  }
+  get distance() {
+    return Math.hypot(this.ex, this.ey);
+  }
+  get point() {
+    return [this.px, this.py];
+  }
+  // Whether it is more than `r` metres from the line.
+  beyond(r) {
+    return lengthOver(this.ex, this.ey, r) > 0;
+  }
+}
 
 export class PolylineIndex {
   constructor(pts, cum) {
@@ -65,7 +110,37 @@ export class PolylineIndex {
     this.s = this.lateral = NaN;
     // For the line's owner: the segment it was on last, and what it has worked out along the line.
     this.own = 0;
+    this.behind = this.ahead = 0; // (and those it asked about last, looking along the line: map/route.js)
+    this.stood = null;
+    this.bends = { s: NaN, lat: NaN, decel: NaN, length: NaN, speed: NaN };
     this.beside = null;
+    this.way = null;
+    this.swings = null;
+    this.spans = null;
+  }
+
+  // How long each segment is, as Math.hypot has it (`cum` has their sums).
+  lengths() {
+    if (this.spans === null) {
+      const { x, y } = this;
+      this.spans = new Float64Array(this.segments);
+      for (let i = 0; i < this.segments; i++) this.spans[i] = Math.hypot(x[i + 1] - x[i], y[i + 1] - y[i]);
+    }
+    return this.spans;
+  }
+
+  // How far the line turns, left and right alike, from segment `from` to segment `to` (rad): no two of the
+  // segments there head further apart than that.
+  swing(from, to) {
+    const { headings } = this;
+    if (this.swings === null) {
+      this.swings = new Float64Array(this.segments);
+      for (let i = 1; i < this.segments; i++) {
+        const turn = Math.abs(headings[i] - headings[i - 1]);
+        this.swings[i] = this.swings[i - 1] + (turn > Math.PI ? 2 * Math.PI - turn : turn);
+      }
+    }
+    return this.swings[to] - this.swings[from];
   }
 
   // How far away what was found is.
@@ -120,7 +195,7 @@ export class PolylineIndex {
     this.limit = Infinity;
     this.search(lo, hi);
     const atEdge = (this.at === lo && lo > 0) || (this.at === hi - 1 && hi < last);
-    if (!(this.distance < 6) || atEdge) this.search(0, last);
+    if (!(lengthOver(this.ex, this.ey, 6) < 0) || atEdge) this.search(0, last);
     this.place();
   }
 
@@ -202,6 +277,22 @@ export class PolylineIndex {
     };
   }
 
+  // The same, for one who seldom asks how far away it is or which point of the line is nearest.
+  spot() {
+    return new Spot(this);
+  }
+
+  // The point of the line at arc length `s`, as pointAt has it.
+  pointAt(s) {
+    const { pts, cum, x, y, segments } = this;
+    if (s <= 0) return pts[0];
+    if (s >= cum[segments]) return pts[segments];
+    const i = (this.behind = this.segmentNear(s, this.behind)),
+      length = cum[i + 1] - cum[i],
+      t = length > 0 ? (s - cum[i]) / length : 0;
+    return [x[i] + (x[i + 1] - x[i]) * t, y[i] + (y[i + 1] - y[i]) * t];
+  }
+
   // The point `d` metres to the right of the line at arc length `s`, put into `out` at `k` and `k + 1`: what
   // pointAt and headingAt make of it, without an array for each. Returns the segment it is on, from which to look
   // for one further along.
@@ -234,16 +325,38 @@ export class PolylineIndex {
     while (i + 1 < segments && cum[i + 1] <= s) i++;
     return i;
   }
+
+  // The same, looked for either way from segment `from`: for a line asked about here and there.
+  segmentNear(s, from) {
+    const { cum } = this,
+      last = this.segments - 1;
+    let i = Math.min(from, last);
+    if (Math.abs(cum[i] - s) > FAR_M) {
+      let hi = last;
+      i = 0;
+      while (i < hi) {
+        const mid = (i + hi + 1) >> 1;
+        if (cum[mid] <= s) i = mid;
+        else hi = mid - 1;
+      }
+      return i;
+    }
+    while (i < last && cum[i + 1] <= s) i++;
+    while (i > 0 && cum[i] > s) i--;
+    return i;
+  }
 }
 
 const indexes = new WeakMap();
+let last = null; // the one asked for last: a driver asks for its path's several times in a row
 
 // The index of the polyline `pts`, with its arc lengths `cum`.
 export function polylineIndex(pts, cum) {
+  if (last !== null && last.pts === pts && last.cum === cum && last.x.length === pts.length) return last;
   let index = indexes.get(pts);
   if (!index || index.cum !== cum || index.x.length !== pts.length) {
     index = new PolylineIndex(pts, cum);
     indexes.set(pts, index);
   }
-  return index;
+  return (last = index);
 }

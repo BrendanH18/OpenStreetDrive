@@ -74,9 +74,12 @@ assert.equal(freeDriveOptions(new URLSearchParams(), { hour: 23 }).world.pedestr
 assert.equal(freeDriveOptions(new URLSearchParams(), { hour: 18 }).fleet.schoolBuses, 0);
 console.log("✓ free drives turn every feature on unless its query parameter is 0");
 
-// The app builds its free-drive world from this one function, with nothing set inline beside it.
+// The app builds its free-drive world from this one function, with nothing set inline beside it. A trip planned
+// in Explore only moves the car to its start, which has to come before any traffic is placed.
 const main = fs.readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8");
-const freeWorld = main.match(/world = new World\(map, \{([^}]*)\}\);\n\s*fleet = new NpcFleet\(world, \{([^}]*)\}\);/);
+const freeWorld = main.match(
+  /world = new World\(map, \{([^}]*)\}\);\n(?:\s*if \(trip\) startAt\(world, map, trip\);[^\n]*\n)?\s*fleet = new NpcFleet\(world, \{([^}]*)\}\);/,
+);
 assert.ok(freeWorld, "main.js builds the free drive's world and fleet together");
 assert.deepEqual(
   freeWorld[1]

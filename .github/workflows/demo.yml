@@ -113,6 +113,8 @@ jobs:
             script: |-
               scripts/test_k2_bench_results_browser.py
               scripts/test_arena_browser.py
+          # (the first two frames and the driver's seat link no shader program the startup precompile left out, and the
+          # mirrors stay within their triangle budget)
           - title: shader precompile in dry weather
             script: scripts/test_shader_precompile_browser.py --check-group dry
           - title: shader precompile in rain, fog and snow

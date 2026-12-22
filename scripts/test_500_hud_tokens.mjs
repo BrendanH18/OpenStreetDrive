@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const app = read("static/css/app.css");
+const settings = read("static/css/settings.css");
 const lab = read("static/css/lab.css");
 const a11y = read("static/css/a11y.css");
 // (the HUD's second token layer: sign art, lamps and the minimap palette)
@@ -23,7 +24,9 @@ const test = (name, fn) => {
 
 // Custom properties a stylesheet declares, and those the scripts set on elements.
 const declared = new Set(
-  [...`${app}\n${lab}\n${a11y}\n${hud}\n${html}`.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((match) => match[1]),
+  [...`${app}\n${lab}\n${a11y}\n${hud}\n${settings}\n${html}`.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map(
+    (match) => match[1],
+  ),
 );
 for (const name of ["--progress", "--vehicle-paint", "--steer", "--city-accent"]) declared.add(name);
 const rootBlock = app.slice(app.indexOf(":root {"), app.indexOf("}", app.indexOf(":root {")));
@@ -81,8 +84,20 @@ test("lab.css draws only with tokens: no colour literal", () => {
   assert.equal(literals.length, 0, `lab.css colour literals: ${literals.join(", ")}`);
 });
 
-test("every var() in the app and lab stylesheets resolves to a declared token", () => {
-  const used = new Set([...`${app}\n${lab}`.matchAll(/var\((--[a-z0-9-]+)/gi)].map((match) => match[1]));
+test("settings.css draws only with tokens, but for the glass and tyres of the garage's drawings", () => {
+  const drawn = settings.replace(/^\.(profile-[a-z]+|garage-panel) \{[^}]*\}$/gm, "");
+  assert.deepEqual(drawn.match(COLOUR) || [], []);
+});
+
+test("a dropdown keeps its arrow under the pointer", () => {
+  // (the arrow is a background image: the `background` shorthand would take it away)
+  for (const css of [app, settings])
+    for (const [rule] of css.matchAll(/[^{}]*select[^{}]*:hover[^{}]*\{[^}]*\}/g))
+      assert.equal(/background\s*:/.test(rule), false, rule.trim());
+});
+
+test("every var() in the app, lab and settings stylesheets resolves to a declared token", () => {
+  const used = new Set([...`${app}\n${lab}\n${settings}`.matchAll(/var\((--[a-z0-9-]+)/gi)].map((match) => match[1]));
   const missing = [...used].filter((name) => !declared.has(name));
   assert.deepEqual(missing, []);
 });
@@ -94,20 +109,57 @@ test("the accent and status tints come from tokens outside :root", () => {
     assert.equal(body.includes(literal), false, `${literal} appears outside the token layer`);
 });
 
+// WCAG contrast of two tokens as one theme's block gives them, `under` a translucent fill over a surface.
+const token = (block, name) => {
+  const value = block.match(new RegExp(`${name}:\\s*([^;]+);`))?.[1] ?? "";
+  if (value.startsWith("#")) return [1, 3, 5].map((i) => Number.parseInt(value.slice(i, i + 2), 16)).concat(1);
+  return value.match(/[\d.]+/g).map(Number);
+};
+const over = ([r, g, b, a], under) => [r, g, b].map((v, i) => v * a + under[i] * (1 - a)).concat(1);
+const light = (colour) => {
+  const [r, g, b] = colour
+    .slice(0, 3)
+    .map((v) => (v / 255 <= 0.03928 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+
+test("small words on a chosen control read as well as the rest: 4.5 to 1 in both themes", () => {
+  const themes = { dark: rootBlock, light: hud.slice(hud.indexOf(':root[data-hud-theme="light"] {')) };
+  for (const [theme, block] of Object.entries(themes))
+    for (const surface of ["--bg", "--panel-solid"]) {
+      const chosen = over(token(block, "--fill-selected"), token(block, surface));
+      const pilot = over(token(block, "--accent-soft"), token(block, surface));
+      for (const [ink, ground] of [
+        ["--text-soft", chosen],
+        ["--accent-hover", chosen],
+        ["--accent-hover", pilot],
+      ])
+        assert.ok(contrast(token(block, ink), ground) >= 4.5, `${ink} in the ${theme} theme, on ${surface}`);
+    }
+  // (and these are the rules that put them there)
+  assert.match(
+    lab,
+    /\.library-tabs \[aria-selected="true"\] span, [^{]*\.skill-count \{ color: var\(--text-soft\); \}/,
+  );
+  assert.match(settings, /button\[aria-checked="true"\][^{]*small[^{]*\{ color: var\(--text-soft\); \}/);
+});
+
 test("HUD stacking uses the z-index scale", () => {
-  const raw = [...`${app}\n${lab}`.matchAll(/z-index:\s*(-?\d+)/g)].map((match) => Number(match[1]));
+  const raw = [...`${app}\n${lab}\n${settings}`.matchAll(/z-index:\s*(-?\d+)/g)].map((match) => Number(match[1]));
   // (0 and 1 order siblings inside one component; the touch strip and the photo panel keep theirs)
   assert.deepEqual(
     raw.filter((n) => n > 1 && ![11, 28, 30, 40].includes(n)),
     [],
   );
   for (const layer of ["--z-hud", "--z-drawer", "--z-sheet", "--z-map-overview", "--z-help", "--z-alert"])
-    assert.ok(app.includes(`var(${layer})`), `${layer} is not used`);
+    assert.ok(`${app}\n${settings}`.includes(`var(${layer})`), `${layer} is not used`);
 });
 
 test("no layout offset is computed with :has() in the HUD stylesheets", () => {
   assert.equal(/:has\(/.test(app), false);
   assert.equal(/:has\(/.test(lab), false);
+  assert.equal(/:has\(/.test(settings), false);
   assert.equal(/--replay-h/.test(app), false);
 });
 
@@ -147,6 +199,7 @@ test("the settings sheet keeps every control the app wires up", () => {
     "weather",
     "time",
     "quality",
+    "adaptive-resolution",
     "clock-rate",
     "traffic-density",
     "world-seed",

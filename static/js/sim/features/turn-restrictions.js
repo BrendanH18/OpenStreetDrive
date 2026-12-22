@@ -144,9 +144,10 @@ export default {
       const path = n.path;
       if (!world.restrictions || path.bike || n.transit) return false;
       path.constraintsWorld = world;
-      const cur = path.currentEdge(),
-        next = path.edges[path.edges.indexOf(cur) + 1];
-      if (next && turnBanned(world.map, cur.id, next.id, world.clock) && cur.sEnd - path.s > 12) {
+      const cur = path.currentEdge();
+      if (!(cur?.sEnd - path.s > 12)) return false;
+      const next = path.edges[path.edges.indexOf(cur) + 1];
+      if (next && turnBanned(world.map, cur.id, next.id, world.clock)) {
         const lane = world.map.lane(cur.id, cur.lane),
           at = projectPoint(lane.pts, lane.cum, [n.x, n.y]).s;
         path.start(cur.id, cur.lane, at);

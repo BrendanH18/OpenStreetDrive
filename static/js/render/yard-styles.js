@@ -25,7 +25,7 @@ const GREENS = [0x55803c, 0x6a9440, 0x47743f, 0x7c9c4a];
 
 export const YARD_STYLES = {
   kitsilano: {
-    edges: { granite: 30, border: 26, box: 14, slat: 12, picket: 10, none: 8 },
+    edges: { granite: 30, border: 12, box: 14, slat: 12, picket: 10, none: 22 },
     cover: { lawn: 52, ivy: 26, garden: 22 },
     tight: "ivy",
     veg: 0.06,
@@ -49,7 +49,7 @@ export const YARD_STYLES = {
     },
   },
   mount_pleasant: {
-    edges: { timber: 26, slat: 26, border: 18, box: 8, granite: 8, none: 8 },
+    edges: { timber: 26, slat: 26, border: 8, box: 8, granite: 8, none: 18 },
     cover: { lawn: 46, ivy: 18, garden: 30, gravel: 6 },
     tight: "ivy",
     veg: 0.26,
@@ -73,7 +73,7 @@ export const YARD_STYLES = {
     },
   },
   victoria: {
-    edges: { picket: 34, border: 28, granite: 14, box: 10, none: 8 },
+    edges: { picket: 34, border: 13, granite: 14, box: 10, none: 23 },
     cover: { lawn: 50, garden: 40, ivy: 10 },
     tight: "garden",
     veg: 0.05,
@@ -97,7 +97,7 @@ export const YARD_STYLES = {
     },
   },
   toronto: {
-    edges: { iron: 36, box: 18, border: 18, brick: 12, none: 8 },
+    edges: { iron: 36, box: 18, border: 8, brick: 12, none: 18 },
     cover: { lawn: 38, ivy: 28, paver: 24, garden: 10 },
     tight: "ivy",
     veg: 0.03,
@@ -121,7 +121,7 @@ export const YARD_STYLES = {
     },
   },
   montreal: {
-    edges: { iron: 54, border: 18, box: 10, none: 10 },
+    edges: { iron: 54, border: 8, box: 10, none: 20 },
     cover: { garden: 40, ivy: 28, paver: 24, lawn: 8 },
     tight: "garden",
     veg: 0.03,
@@ -145,7 +145,7 @@ export const YARD_STYLES = {
     },
   },
   calgary: {
-    edges: { none: 12, iron: 18, border: 24, rail: 16, rocks: 22 },
+    edges: { none: 25, iron: 18, border: 11, rail: 16, rocks: 22 },
     cover: { lawn: 44, gravel: 48, garden: 8 },
     tight: "gravel",
     veg: 0.03,
@@ -169,7 +169,7 @@ export const YARD_STYLES = {
     },
   },
   ottawa: {
-    edges: { brick: 26, box: 22, border: 28, iron: 8, none: 8 },
+    edges: { brick: 26, box: 22, border: 13, iron: 8, none: 23 },
     cover: { lawn: 66, ivy: 18, garden: 16 },
     tight: "ivy",
     veg: 0.03,
@@ -193,7 +193,7 @@ export const YARD_STYLES = {
     },
   },
   quebec_city: {
-    edges: { granite: 34, box: 18, border: 22, iron: 12, none: 8 },
+    edges: { granite: 34, box: 18, border: 10, iron: 12, none: 20 },
     cover: { garden: 34, paver: 34, lawn: 20, ivy: 12 },
     tight: "paver",
     veg: 0.02,
@@ -217,7 +217,7 @@ export const YARD_STYLES = {
     },
   },
   halifax: {
-    edges: { picket: 38, border: 20, granite: 16, rail: 10, none: 8 },
+    edges: { picket: 38, border: 9, granite: 16, rail: 10, none: 19 },
     cover: { lawn: 56, garden: 34, gravel: 10 },
     tight: "garden",
     veg: 0.08,
@@ -241,7 +241,7 @@ export const YARD_STYLES = {
     },
   },
   winnipeg: {
-    edges: { border: 26, box: 14, rail: 14, brick: 10, chain: 10, none: 12 },
+    edges: { border: 12, box: 14, rail: 14, brick: 10, chain: 10, none: 26 },
     cover: { lawn: 64, garden: 26, gravel: 10 },
     tight: "garden",
     veg: 0.12,
@@ -265,7 +265,7 @@ export const YARD_STYLES = {
     },
   },
   edmonton: {
-    edges: { chain: 26, border: 22, box: 12, picket: 14, none: 14 },
+    edges: { chain: 26, border: 10, box: 12, picket: 14, none: 26 },
     cover: { lawn: 70, garden: 20, gravel: 10 },
     tight: "garden",
     veg: 0.26,
@@ -289,7 +289,7 @@ export const YARD_STYLES = {
     },
   },
   saskatoon: {
-    edges: { chain: 18, picket: 16, rail: 14, border: 26, none: 14 },
+    edges: { chain: 18, picket: 16, rail: 14, border: 12, none: 28 },
     cover: { lawn: 58, gravel: 26, garden: 16 },
     tight: "gravel",
     veg: 0.16,
@@ -316,7 +316,7 @@ export const YARD_STYLES = {
 
 // A map without a style of its own (one a player built) gets a plain mix.
 export const DEFAULT_YARDS = {
-  edges: { border: 24, box: 14, picket: 12, rail: 8, none: 14 },
+  edges: { border: 11, box: 14, picket: 12, rail: 8, none: 27 },
   cover: { lawn: 74, garden: 18, ivy: 8 },
   tight: "ivy",
   veg: 0.06,

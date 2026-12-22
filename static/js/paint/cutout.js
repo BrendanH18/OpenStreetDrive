@@ -1,5 +1,5 @@
 // The mip chain of an alpha-tested picture (leaves, needles, the yards' atlas), worked out from its pixels alone,
-// so the page's paint worker can build it too (render/paint-ahead.js). render/textures.js cutoutTexture makes the
+// so the page's paint worker can build it too (render/paint-ahead.js). render/textures.js levelsTexture makes the
 // texture from it.
 
 // Three's shadow pass tests alpha-to-coverage materials at 0.5, so the leaves use the same cutoff.

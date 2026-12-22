@@ -20,6 +20,16 @@ from practice_goals_browser import check_practice_goals
 
 TIMEOUT_MS = 180_000
 
+# The arena folds away the options most runs leave alone. The checks reach them open.
+OPEN_FOLDS = """addEventListener('DOMContentLoaded', () => {
+  for (const fold of document.querySelectorAll('details.arena-fold')) fold.open = true;
+});"""
+
+
+def open_history_tools(dialog):
+    """The drive history's filters, exports and clearing wait behind one button."""
+    dialog.get_by_role("button", name="Filters and files").click()
+
 
 def check_page_header(page):
     original = page.viewport_size
@@ -134,7 +144,13 @@ def check_app(page, url):
     expect(library.locator('[data-challenge="flagger"] .beat-ai-badge')).to_be_visible(timeout=30_000)
     assert "Claude Haiku 5.5" in library.locator('[data-challenge="flagger"] .beat-ai-badge').get_attribute("title")
     expect(library.locator('[data-challenge="door-zone"] .beat-ai-badge')).to_have_count(0)
-    expect(library.locator('[data-challenge="flagger"]')).to_contain_text("3 attempts")
+    expect(library.locator('[data-challenge="flagger"]')).to_contain_text("Not clean yet")
+    library.locator('[data-challenge="flagger"]').click()
+    expect(library.locator(".detail-record")).to_contain_text("3 attempts")
+    # (on the open track: its row in the list above is a pass, and the line says how both can be true)
+    expect(library.locator(".detail-lost")).to_contain_text("Claude Haiku 5.5 failed this challenge on the open track.")
+    expect(library.locator(".detail-lost")).to_contain_text("only flags a choice that breaks a road rule")
+    library.get_by_role("button", name="Back to the library").click()
     expect(library.get_by_role("button", name="Surprise me")).to_be_enabled()
     library.get_by_role("button", name="Filters", exact=True).click()
     library.get_by_role("combobox", name="Filter by weather").select_option("rain")
@@ -153,7 +169,8 @@ def check_app(page, url):
       tick.click();
       const atTick = Number(lab.slider.value);
       const target = Math.max(frames[0].t, app.recorder.markers.at(-1).t - 3);
-      const expected = frames.findLastIndex((f) => f.t <= target);
+      // (checkpoint times are sums of ticks: 4.499999999999977 and 4.499999999999989 are the same moment)
+      const expected = frames.findLastIndex((f) => f.t <= target + 1e-6);
       lab.jump(0);
       const oldest = Number(lab.slider.value);
       lab.jump(Infinity);
@@ -183,8 +200,9 @@ def check_app(page, url):
     expect(page.get_by_role("combobox", name="Filter by weather")).to_have_value("rain")
     check_backup_preview(page)
     page.evaluate("() => window.__jev.lab.home()")
-    # The footer counts the bundled maps from the catalog.
-    expect(page.locator(".lab-footer span").first).to_contain_text("Canadian cities", timeout=30_000)
+    # Every bundled map is on the title's line of cities, and whoever has progress is asked to carry on.
+    expect(page.locator(".title-cities [data-city]")).to_have_count(12)
+    expect(page.locator(".title-continue")).to_contain_text("of 60 challenges clean")
     page.evaluate("() => window.__jev.lab.dialog.close()")
 
     # Drive history: sort, road-test filter, CSV export and the way back from a report.
@@ -206,6 +224,7 @@ def check_app(page, url):
     expect(entries).to_have_count(2)
     dialog.get_by_role("combobox", name="Sort drive history").select_option("score")
     expect(entries.first).to_contain_text("Annex road test")
+    open_history_tools(dialog)
     dialog.get_by_role("combobox", name="Filter by drive type").select_option("road-test")
     expect(entries).to_have_count(1)
     with page.expect_download() as history_csv:
@@ -432,8 +451,11 @@ def check_finish_before_navigation(page, url):
                 wait_until="domcontentloaded",
                 timeout=TIMEOUT_MS,
             )
-            page.wait_for_function("!!window.__jev?.lab", timeout=TIMEOUT_MS)
-            page.evaluate("() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; }")
+            page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
+            # (the loading page waits for a first picture, which a held frame loop never brings by itself)
+            page.evaluate(
+                "() => { window.__jev.view.render = () => {}; window.__jev.world.paused = true; window.__jev.advance(0); }"
+            )
             original = page.url
             lock = other.evaluate("import('/js/lab/practice.js').then(m => m.PRACTICE_LOCK)")
             other.evaluate(
@@ -449,6 +471,7 @@ def check_finish_before_navigation(page, url):
             if challenge == "flagger":
                 page.locator("#explore-world").click()
                 page.locator('.city-card[data-map="kitsilano"]').click()
+                page.get_by_role("button", name="Drive in Kitsilano", exact=True).click()
             elif challenge == "school-bus":
                 page.locator("#drive-lab").click()
                 page.get_by_role("link", name="Rain at night on West 8th").press("Enter")
@@ -485,6 +508,7 @@ def check_finish_before_navigation(page, url):
                 link.focus()
                 link.press("Enter")
                 assert page.evaluate("window.linkClicks") == [[True, False], [False, True]]
+                page.get_by_role("link", name="Start", exact=True).press("Enter")
             assert page.url == original, (
                 f"Navigation left the finished {challenge} while its save was queued: {page.url}"
             )
@@ -794,9 +818,11 @@ def check_k2_app(page, url):
     }"""
     )
     library = page.locator(".lab-dialog")
-    expect(library.locator(".library-progress-text")).to_contain_text("1 of 60 challenges completed cleanly")
+    expect(library.locator(".library-progress-count")).to_contain_text("1 of 60 challenges completed cleanly")
     expect(library.locator(".library-progress-text")).to_contain_text("road tests passed")
-    expect(library.locator('[data-challenge="flagger"] .challenge-last-tried')).to_have_text("Last tried today")
+    library.locator('[data-challenge="flagger"]').click()
+    expect(library.locator(".challenge-last-tried")).to_contain_text("Last tried today")
+    library.get_by_role("button", name="Back to the library").click()
     library.get_by_role("button", name=re.compile(r"^Filters")).click()
     city = library.get_by_role("combobox", name="Filter by city")
     assert any("(" in text for text in city.locator("option").all_text_contents())
@@ -848,6 +874,7 @@ def check_k2_app(page, url):
     expect(dialog.locator(".history-sparkline polyline")).to_have_count(1)
     expect(dialog.locator(".history-trend")).to_contain_text("Event-free: 1")
     assert "drive=manual" in dialog.locator(".history-retry").first.get_attribute("href")
+    open_history_tools(dialog)
     dialog.get_by_role("combobox", name="Filter by challenge verdict").select_option("fail")
     expect(entries).to_have_count(1)
     dialog.get_by_role("combobox", name="Filter by challenge verdict").select_option("")
@@ -997,9 +1024,11 @@ def check_k3_app(page, url):
     meter = library.locator("[aria-valuetext]").first
     expect(meter).to_have_attribute("aria-valuetext", re.compile(r"1 of 60"))
     expect(library.locator(".practice-day a")).to_have_count(3)
-    expect(library.locator('[data-challenge="flagger"] .challenge-to-beat')).to_contain_text(
+    library.locator('[data-challenge="flagger"]').click()
+    expect(library.locator(".challenge-to-beat")).to_contain_text(
         re.compile(r"Time to beat: [\d.]+ s \("), timeout=30_000
     )
+    library.get_by_role("button", name="Back to the library").click()
     # The challenges shown copy as links.
     library.get_by_role("searchbox").first.fill("flagger")
     shown = library.locator(".challenge-grid [data-challenge]:visible").count()
@@ -1077,12 +1106,14 @@ def check_k3_app(page, url):
     )
     expect(dialog.locator(".history-entry")).to_have_count(2)
     expect(dialog.locator(".history-filters")).to_be_visible()
+    open_history_tools(dialog)
     expect(dialog.get_by_role("button", name="Export CSV")).to_be_enabled()
     expect(dialog.locator(".history-driven")).to_have_text("Driven: 0.8 km in 3 min")
     city = dialog.get_by_role("combobox", name="Filter by city")
     assert "Toronto" in city.locator("option").all_text_contents()
     # A report compares with any other saved drive of the same one, and keeps a note for its card.
     dialog.locator(".history-entry").first.click()
+    dialog.locator(".report-keep > summary").click()
     picker = dialog.get_by_role("combobox", name="Saved drive to compare with")
     picker.select_option(index=1)
     table = dialog.locator(".attempt-compare-table")
@@ -1095,7 +1126,7 @@ def check_k3_app(page, url):
     )
     # An AI's drive has no same-drive comparison: the report says why and links the published results.
     dialog.get_by_role("button", name="Next drive in the list").click()
-    expect(dialog.locator(".comparison-unavailable")).to_contain_text("your own unchanged manual attempt")
+    expect(dialog.locator(".comparison-unavailable")).to_contain_text("when you drive a challenge yourself, unchanged")
     assert "/results" in dialog.locator(".comparison-unavailable a").get_attribute("href")
     page.evaluate(
         """() => { const key = 'jev-fsd-drives-v1', saved = JSON.parse(localStorage.getItem(key));
@@ -1105,7 +1136,9 @@ def check_k3_app(page, url):
     expect(dialog.locator(".history-entry").filter(has_text="undated")).to_have_count(1)
     assert "Invalid Date" not in dialog.inner_text()
     page.evaluate("() => { window.__jev.driveReport.dialog.close(); window.__jev.lab.challenges(); }")
-    expect(page.locator('[data-challenge="four-way-stop"] .challenge-note')).to_have_text("Your note: Look left twice.")
+    page.get_by_role("tab", name="Challenges").click()  # (the library remembers the Practice tab)
+    page.locator('.challenge-grid [data-challenge="four-way-stop"]').click()
+    expect(page.locator(".drive-detail .challenge-note")).to_have_text("Your note: Look left twice.")
     print("✓ k3 app: progress sync, undo and notices, today's drives, links, history import, notes", flush=True)
 
 
@@ -1132,6 +1165,7 @@ def check(url, chromium=None):
             context = browser.new_context(
                 viewport={"width": 1440, "height": 900}, accept_downloads=True, bypass_csp=True
             )
+            context.add_init_script(OPEN_FOLDS)
             # The library, reports and progress tests advance the simulation by hand.
             # Stop the automatic draw before it can queue software WebGL work on each
             # navigation, including reloads and the tab opened by Ctrl-click.

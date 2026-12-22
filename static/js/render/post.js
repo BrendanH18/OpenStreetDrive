@@ -18,6 +18,7 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { SMAAPass } from "three/addons/postprocessing/SMAAPass.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { cullForPass, hideForPass, restoreCulled } from "./pass-culling.js";
+import { TONE_FUNCTION } from "./tone.js";
 
 // Ambient occlusion fades out between these view depths (meters): depth-reconstructed normals are
 // noise a few hundred meters out, and occlusion there is invisible anyway.
@@ -85,8 +86,10 @@ export function passMaterials(post) {
   return list;
 }
 
-// Display-referred grade. Contrast pivots around mid-grey, saturation is measured against Rec. 709
-// luma, and a half-step of blue-noise-like dither hides 8-bit banding in smooth sky gradients.
+// The display transform (tone.js), then the grade on what it gives. Saturation is measured against
+// Rec. 709 luma, and a half-step of blue-noise-like dither hides 8-bit banding in smooth sky gradients.
+// Contrast above 1 is an S-curve through black, mid-grey and white, so it never clips a dark street to
+// black; below 1 it fades toward mid-grey.
 const displayShader = {
   vertexShader: `
     precision highp float;
@@ -107,9 +110,9 @@ const displayShader = {
     void main() {
       vec4 texel = texture2D(tDiffuse, vUv);
       texel.rgb += texture2D(tBloom, vUv).rgb; // the glow, added here rather than copied onto the scene
-      texel.rgb = ACESFilmicToneMapping(texel.rgb);
+      texel.rgb = ${TONE_FUNCTION}(texel.rgb);
       vec3 c = sRGBTransferOETF(texel).rgb;
-      c = (c - 0.5) * contrast + 0.5;
+      c = contrast > 1.0 ? mix(c, c * c * (3.0 - 2.0 * c), min((contrast - 1.0) * 2.0, 1.0)) : (c - 0.5) * contrast + 0.5;
       float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(luma), c, saturation) * tint;
       vec2 q = (vUv - 0.5) * vec2(aspect, 1.0);
@@ -136,6 +139,7 @@ export function prepassRole(object) {
   let cutout = false;
   for (const m of materials) {
     if (!m || m.transparent || m.depthWrite === false || m.depthTest === false || m.colorWrite === false) return "hide";
+    if (m.userData?.unshaded) return "hide"; // (bare trees: trees.js)
     if (m.alphaTest > 0 || m.alphaToCoverage) cutout = true;
   }
   if (!cutout) return "depth";
@@ -155,6 +159,8 @@ export class PostFX {
     this.blendRT = null;
     this.depthRT = null;
     this.ao = null;
+    this.occlusion = 1;
+    this.fogDensity = { value: 0 };
     this.prepassMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     this.prepassHidden = [];
     this.prepassSwapped = [];
@@ -239,13 +245,16 @@ export class PostFX {
       distanceFallOff: 1.0,
     });
     this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 3, rings: 2, samples: 8 });
-    this.ao.blendIntensity = 1.0;
+    this.ao.blendIntensity = this.occlusion;
     // depth-reconstructed normals are noise a few hundred meters out (depth precision runs out),
-    // and occlusion there is invisible anyway: fade it away with distance
+    // and occlusion there is invisible anyway: fade it away with distance. It darkens the finished picture,
+    // so it fades with the fog too, which lies in front of what is occluded.
     const m = this.ao.gtaoMaterial;
-    m.fragmentShader = m.fragmentShader.replace(
+    m.uniforms.fogDensity = this.fogDensity;
+    m.fragmentShader = `uniform float fogDensity;\n${m.fragmentShader}`.replace(
       "ao = pow(ao, scale);",
-      `ao = pow(ao, scale);\n\t\t\tao = mix(ao, 1.0, smoothstep(${AO_FADE_M[0].toFixed(1)}, ${AO_FADE_M[1].toFixed(1)}, -viewPos.z));`,
+      `ao = pow(ao, scale);\n\t\t\tao = mix(ao, 1.0, smoothstep(${AO_FADE_M[0].toFixed(1)}, ${AO_FADE_M[1].toFixed(1)}, -viewPos.z));
+			ao = mix(1.0, ao, exp(-2.0 * pow2(fogDensity * viewPos.z)));`,
     );
     m.needsUpdate = true;
     namePassMaterials(this);
@@ -270,6 +279,14 @@ export class PostFX {
   setBloom(strength, threshold) {
     this.bloom.strength = strength;
     this.bloom.threshold = threshold;
+  }
+
+  // How strongly the occlusion darkens (Ultra). It stands for skylight that a corner hides, but it darkens
+  // the light of lamps and headlights with it, so it gives way at night.
+  setOcclusion(strength, fogDensity = 0) {
+    this.occlusion = strength;
+    this.fogDensity.value = fogDensity;
+    if (this.ao) this.ao.blendIntensity = strength;
   }
 
   setGrade({ contrast, saturation, tint, vignette }) {

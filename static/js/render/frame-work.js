@@ -10,6 +10,7 @@
 // ran before the next frame. That is the work that delays the next animation timestamp, so the
 // record of the frame at an interval's left end explains the interval.
 import { BatchedMesh, Object3D } from "three";
+import { attributeBytes } from "./sent-arrays.js";
 
 // How many names a record keeps for its programs and for the objects it built.
 export const NAMES = 6;
@@ -402,7 +403,7 @@ export class FrameWork {
           const version = attribute.version;
           if (versions.get(attribute) === version) continue;
           versions.set(attribute, version);
-          bytes += attribute.array.byteLength;
+          bytes += attributeBytes(attribute);
         }
       });
       if (bytes) {

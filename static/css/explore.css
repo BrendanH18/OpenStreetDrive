@@ -1,0 +1,218 @@
+/* Explore (ui/explorer.js): one neighbourhood's map fills the window, as the street fills it on the title
+   screen (lab.css), with the words on the left in the same shade and the neighbourhoods along the foot. */
+.explorer-dialog { --gutter: clamp(16px, 4.4vw, 64px); --shade: color-mix(in srgb, var(--bg) 95%, transparent); position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; color: var(--text); background: var(--bg); overflow: hidden; }
+.explorer-dialog::backdrop { background: none; }
+.explorer-dialog[open] .atlas { animation: lab-fade var(--quick); }
+.explorer-dialog .button { min-height: 40px; }
+.atlas { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(340px, 30%) minmax(0, 1fr); }
+.atlas-map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: var(--map-ground); cursor: grab; touch-action: none; }
+.atlas-map:focus-visible { outline-offset: -4px; }
+.atlas > .dialog-header { position: absolute; z-index: 3; top: 20px; left: var(--gutter); }
+
+.atlas-words { position: relative; z-index: 2; min-height: 0; padding: 76px 40px 20px var(--gutter); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--fill-selected) transparent; background: linear-gradient(90deg, var(--shade) 78%, transparent); }
+.atlas-words > * { animation: lab-fade var(--quick); }
+.atlas-place { display: flex; flex-direction: column; }
+.atlas-place p { margin: 0; }
+.atlas-where { color: var(--text-soft); font-size: 14px; }
+.atlas-name { margin: 4px 0 14px -2px; font-size: clamp(30px, 3.1vw, 46px); font-weight: 750; line-height: 1.02; letter-spacing: -.045em; text-wrap: balance; }
+.atlas-known { font-size: 15px; line-height: 1.5; }
+.atlas-place .atlas-hard { margin-top: 12px; color: var(--text-soft); font-size: var(--type-body); line-height: 1.55; }
+.atlas-hard strong { display: block; color: var(--text); font-weight: 650; }
+.atlas-hard:empty { display: none; }
+.atlas-place .atlas-facts { margin-top: 12px; font-size: var(--type-small); font-variant-numeric: tabular-nums; }
+.atlas-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; }
+.atlas-actions .button { min-height: 44px; padding-inline: 16px 18px; font-size: 14px; }
+.atlas-heading { margin: 26px 0 6px; font-size: 14px; font-weight: 650; }
+
+/* Suggested drives: a line each, with how long and how hard. */
+.explorer-drives { margin-inline: -12px; }
+.explorer-drives > p { margin-inline: 12px; font-size: var(--type-body); line-height: 1.55; }
+.mission-card { display: grid; grid-template-columns: minmax(0, 1fr) auto 62px; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; color: var(--text); font: inherit; font-size: var(--type-body); text-align: left; background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.mission-card:hover { background: var(--fill-strong); }
+.mission-card strong { font-size: 14px; font-weight: 600; }
+.mission-card .muted { font-variant-numeric: tabular-nums; }
+/* How hard: a word, and as many bars lit as it asks for. */
+.difficulty { --second: var(--border-strong); --third: var(--border-strong); display: inline-flex; align-items: center; gap: 7px; color: var(--text-soft); font-size: var(--type-small); white-space: nowrap; }
+.difficulty[data-level="medium"], .difficulty[data-level="hard"] { --second: currentColor; }
+.difficulty[data-level="hard"] { --third: currentColor; }
+.difficulty[data-level]::before { content: ""; flex: none; width: 13px; height: 11px; background: linear-gradient(currentColor 0 0) 0 100% / 3px 5px no-repeat, linear-gradient(var(--second) 0 0) 5px 100% / 3px 8px no-repeat, linear-gradient(var(--third) 0 0) 100% 100% / 3px 11px no-repeat; }
+
+/* The planner: two ends, then what the road between them asks. */
+.plan-back { margin: 0 0 10px -14px; }
+.plan-ends { position: relative; display: grid; gap: 6px; padding-right: 44px; }
+.plan-swap { position: absolute; top: 50%; right: 0; min-width: 40px; min-height: 40px; transform: translateY(-50%); }
+.place-field { position: relative; display: grid; grid-template-columns: 18px 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 46px; padding: 0 6px 0 12px; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.place-field:focus-within { border-color: var(--accent); }
+.place-field label { color: var(--muted); font-size: var(--type-small); }
+.place-field > .drive-icon { color: var(--text-soft); }
+.place-field input { width: 100%; min-height: 44px; padding: 0; color: var(--text); font: inherit; font-size: 14px; text-overflow: ellipsis; background: none; border: 0; outline: none; }
+.place-field input::placeholder { color: var(--muted); }
+.place-field .icon-button { min-width: 36px; min-height: 36px; }
+.place-list { position: absolute; z-index: 3; top: calc(100% + 4px); left: -1px; right: -1px; margin: 0; padding: 4px; list-style: none; background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-panel); }
+.place-list li { display: flex; align-items: center; min-height: 40px; padding: 4px 10px; font-size: var(--type-body); line-height: 1.35; border-radius: var(--radius-sm); cursor: pointer; }
+.place-list li[aria-selected="true"], .place-list li[role="option"]:hover { background: var(--fill-selected); }
+.place-list .place-none { color: var(--muted); cursor: default; }
+.plan-status { margin: 14px 0 0; font-size: var(--type-body); line-height: 1.5; }
+.plan-status:empty { display: none; }
+.plan-choices { display: grid; gap: 2px; min-width: 0; margin: 12px -12px 0; padding: 0; border: 0; }
+.plan-choices label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 62px; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; font-size: var(--type-body); border-radius: var(--radius-md); cursor: pointer; }
+.plan-choices label:hover { background: var(--fill); }
+.plan-choices label:has(:checked) { background: var(--fill-selected); }
+.plan-choices input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.plan-choices strong { font-weight: 600; }
+.plan-headline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin: 18px 0 0; }
+.plan-headline strong { font-size: 32px; font-weight: 700; line-height: 1.1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.plan-headline > span { color: var(--text-soft); font-size: 14px; }
+.plan-headline .difficulty { margin-left: auto; color: var(--text); font-weight: 600; }
+.plan-reasons { display: grid; gap: 4px; margin: 10px 0 0; padding: 0; font-size: 14px; line-height: 1.45; list-style: none; }
+.plan-sheet :is(.plan-metrics, .plan-comparison) { margin: 8px 0 0; font-size: var(--type-small); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.plan-actions { margin: 18px 0 0; }
+.plan-actions .button { min-height: 48px; padding-inline: 18px 22px; font-size: 15px; }
+.plan-directions { margin-top: 16px; font-size: var(--type-body); }
+.plan-directions summary { display: flex; align-items: center; min-height: 40px; color: var(--text-soft); cursor: pointer; }
+.plan-directions summary:hover { color: var(--text); }
+.plan-directions ol { display: grid; gap: 6px; margin: 4px 0 14px; padding-left: 22px; line-height: 1.45; }
+.plan-directions textarea { display: block; width: 100%; min-height: 6em; margin-top: 6px; }
+
+/* What went wrong, what is on its way, and nothing found. */
+.explorer-status:empty { display: none; }
+.explorer-loading { margin: 0; color: var(--muted); font-size: var(--type-body); }
+.explorer-error { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 12px; font-size: var(--type-body); background: var(--panel-solid); border: 1px solid var(--warn-line); border-radius: var(--radius-md); }
+.explorer-error strong { color: var(--warn); }
+.explorer-error p { margin: 3px 0 0; color: var(--text-soft); line-height: 1.45; overflow-wrap: anywhere; }
+.explorer-error .button { flex: none; }
+.explorer-empty { display: flex; align-items: center; gap: 16px; min-height: 96px; font-size: 14px; }
+
+/* The neighbourhoods, west to east, each by the shape of its own streets. */
+.atlas-strip { position: relative; z-index: 1; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px var(--gutter) 14px; background: var(--shade); }
+/* (the map fades out into the strip, as it does into the words) */
+.atlas-strip::before { content: ""; position: absolute; inset: auto 0 100%; height: 48px; background: linear-gradient(0deg, var(--shade), transparent); pointer-events: none; }
+.atlas-find { display: flex; align-items: center; gap: 6px; }
+.atlas-search { position: relative; flex: 0 1 280px; }
+.atlas-search .drive-icon { position: absolute; top: 12px; left: 12px; width: 16px; height: 16px; color: var(--muted); }
+.atlas-search input { width: 100%; min-height: 40px; padding: 6px 10px 6px 36px; color: var(--text); font: inherit; font-size: var(--type-body); background: var(--fill); border: 1px solid transparent; border-radius: var(--radius-md); }
+.atlas-search input::placeholder { color: var(--muted); }
+.atlas-find .icon-button { min-width: 40px; min-height: 40px; }
+.atlas-find .icon-button:is([aria-expanded="true"], .is-on) { color: var(--accent); background: var(--accent-soft); }
+.explorer-summary { margin-left: 8px; font-size: var(--type-small); }
+.atlas-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.atlas-filters label { display: grid; gap: 4px; color: var(--muted); font-size: var(--type-small); }
+.atlas-filters select { min-height: 40px; padding: 6px 28px 6px 12px; font-size: var(--type-body); }
+.atlas-filters .chip-button { min-height: 40px; }
+.atlas-tiles { display: flex; gap: 4px; margin-inline: -8px; padding: 3px 3px 3px 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.atlas-tiles:focus { outline: none; }
+.city-card { flex: 1 0 100px; display: grid; align-content: start; gap: 1px; min-width: 0; max-width: 176px; padding: 8px; color: var(--text-soft); font: inherit; text-align: left; background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.city-card canvas { display: block; width: 100%; height: auto; margin-bottom: 5px; opacity: .72; }
+.city-card strong { font-size: var(--type-body); font-weight: 600; line-height: 1.3; }
+.city-card span { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+.city-card:hover { color: var(--text); background: var(--fill); }
+.city-card[aria-pressed="true"] { color: var(--text); background: var(--fill-selected); }
+.city-card:is(:hover, [aria-pressed="true"]) canvas { opacity: 1; }
+.city-card[aria-pressed="true"] span { color: var(--text-soft); }
+/* Where the car is, marked as the title's line of cities marks it. */
+.city-card[aria-current] strong::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; vertical-align: 1px; background: var(--accent); border-radius: 50%; }
+.city-card[aria-disabled] { cursor: progress; opacity: .6; }
+
+.atlas-zoom { position: relative; z-index: 2; align-self: end; justify-self: end; display: grid; gap: 2px; margin: 0 var(--gutter) 16px 0; padding: 3px; background: var(--map-chip); border-radius: var(--radius-md); }
+.atlas-zoom .icon-button { min-width: 38px; min-height: 38px; color: var(--map-text); }
+.explorer-dialog .lab-close { z-index: 3; background: var(--panel-solid); }
+
+/* A tall window: the map above, the neighbourhoods under it, and the words below them. */
+@media (max-aspect-ratio: 1/1) {
+  .atlas { grid-template: minmax(200px, 1fr) auto minmax(0, 46%) / minmax(0, 1fr); }
+  .atlas > .dialog-header { top: 10px; }
+  .explorer-dialog .lab-close { top: 10px; }
+  .atlas-zoom { grid-area: 1 / 1; margin-bottom: 10px; }
+  .atlas-strip { grid-area: 2 / 1; padding: 8px var(--gutter) 6px; background: var(--bg); }
+  .atlas-strip::before { display: none; }
+  .atlas-words { grid-area: 3 / 1; padding: 10px var(--gutter) 24px; background: var(--bg); }
+  .atlas-name { margin-bottom: 8px; font-size: clamp(28px, 7.6vw, 46px); }
+  .atlas-actions { margin-top: 14px; }
+  .atlas-heading { margin-top: 20px; }
+  .city-card { flex-basis: 96px; padding: 5px; }
+  .explorer-summary, .atlas-strip .lab-footer > span:first-child { display: none; }
+  .atlas-search { flex: 1; }
+  .atlas[data-planning] { grid-template-rows: minmax(200px, 1fr) auto minmax(0, 58%); }
+  .atlas[data-planning] .atlas-strip > :not(.lab-footer) { display: none; }
+}
+/* A small phone held upright: the ways on come before the story here too. */
+@media (max-aspect-ratio: 1/1) and (max-height: 760px) {
+  .atlas-place > * { order: 1; }
+  .atlas-place > :is(.atlas-where, .atlas-name, .atlas-actions) { order: 0; }
+  .atlas-actions { margin: 4px 0 14px; }
+}
+/* A laptop's window: closer together, with the credits beside the search, so all the suggested drives show. */
+@media (min-aspect-ratio: 1/1) and (min-height: 641px) and (max-height: 820px) {
+  .atlas-words { padding: 62px 14px 8px var(--gutter); }
+  .atlas > .dialog-header, .explorer-dialog .lab-close { top: 12px; }
+  .atlas-name { margin-bottom: 8px; }
+  .atlas-place :is(.atlas-hard, .atlas-facts) { margin-top: 8px; }
+  .atlas-actions { margin-top: 14px; }
+  .atlas-actions .button { padding-inline: 13px 14px; font-size: 13px; }
+  .atlas-heading { margin: 16px 0 2px; }
+  .atlas-strip { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding-block: 8px; }
+  .atlas-strip > * { grid-column: 1 / -1; }
+  .atlas-find { grid-column: 1; grid-row: 1; }
+  .atlas-strip .lab-footer { grid-column: 2; grid-row: 1; align-content: center; padding: 0; }
+  .atlas-strip .lab-footer > span:first-child { display: none; }
+  .city-card { padding-block: 6px; }
+  .city-card canvas { height: 30px; object-fit: cover; }
+}
+@media (min-aspect-ratio: 1/1) and (min-height: 641px) and (max-height: 820px) and (pointer: fine) {
+  .mission-card { min-height: 38px; }
+}
+/* A window with little height: the search and the credits give way to the map. */
+@media (min-aspect-ratio: 1/1) and (max-height: 640px) {
+  .atlas-words { padding-top: 60px; }
+  .atlas > .dialog-header, .explorer-dialog .lab-close { top: 10px; }
+  .atlas-strip { gap: 4px; padding-block: 6px 8px; }
+  .atlas-strip .lab-footer > span:first-child { display: none; }
+  .city-card { flex-basis: 92px; padding: 4px 6px; }
+  .city-card canvas { max-width: 72px; }
+}
+/* A phone on its side: the neighbourhoods by name alone. */
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  .atlas-words { padding-block: 54px 12px; }
+  .atlas-name { margin-bottom: 4px; font-size: 26px; }
+  /* (the ways on come before the story, which scrolls) */
+  .atlas-place > * { order: 1; }
+  .atlas-place > :is(.atlas-where, .atlas-name, .atlas-actions) { order: 0; }
+  .atlas-actions { flex-wrap: nowrap; margin: 8px 0 14px; }
+  .atlas-actions .button { padding-inline: 12px 14px; white-space: nowrap; }
+  .atlas-find, .atlas-filters, .atlas-strip .lab-footer { display: none; }
+  .city-card { flex-basis: auto; min-height: 44px; }
+  .city-card canvas { display: none; }
+  .atlas[data-planning] .atlas-strip { display: none; }
+  .atlas-zoom { grid-auto-flow: column; margin-bottom: 8px; }
+}
+@media (pointer: coarse) {
+  .atlas-zoom .icon-button, .atlas-find .icon-button, .plan-swap, .place-field .icon-button { min-width: 44px; min-height: 44px; }
+  .explorer-dialog :is(.button, .chip-button), .atlas-search input, .atlas-filters select, .place-list li, .plan-directions summary { min-height: 44px; }
+  .explorer-dialog .lab-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  .explorer-dialog .lab-footer { margin-block: -8px; }
+  /* (16 px, or Safari on a phone zooms the page to a focused field) */
+  .place-field input, .atlas-search input { font-size: 16px; }
+}
+@media (max-width: 380px) {
+  body:not(.ui-scaled) .atlas-strip .lab-footer-links { flex-wrap: nowrap; gap: 12px; font-size: 11px; white-space: nowrap; }
+}
+/* Text size enlarges the words and the strip; the map behind them stays as it is. */
+body.ui-scaled .explorer-dialog { --gutter: 20px; }
+body.ui-scaled .explorer-dialog :is(.atlas-words, .atlas-strip, .lab-close, .dialog-header) { zoom: var(--ui-scale, 1); }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  body.ui-scaled .atlas-words { padding-top: calc(62px / var(--ui-scale, 1)); }
+  body.ui-scaled .atlas-where { display: none; }
+}
+body.ui-scaled .atlas-name { font-size: calc(clamp(30px, 3.1vw, 46px) / var(--ui-scale, 1)); }
+/* With the system's own colours there is no shade, so the words get a plain ground. */
+@media (forced-colors: active) {
+  .atlas-words, .atlas-strip { background: var(--bg); }
+  .atlas-strip::before { display: none; }
+  .atlas-zoom, .place-list, .place-field { border: 1px solid; }
+  .city-card { border: 1px solid transparent; }
+  .city-card[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -3px; }
+  .city-card[aria-current] strong::after { box-sizing: border-box; border: 4px solid Highlight; }
+  .place-list li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .difficulty { --second: GrayText; --third: GrayText; }
+  .difficulty::before { forced-color-adjust: none; color: CanvasText; }
+}

@@ -6,93 +6,127 @@
   <title>Benchmark · OpenStreetDrive</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/app.css">
+  <link rel="stylesheet" href="/css/pages.css">
   <link rel="stylesheet" href="/css/bench.css">
   <link rel="stylesheet" href="/css/a11y.css">
 </head>
-<body class="bench">
+<body class="page bench">
   <a id="skip-bench-controls" class="skip-link" href="#benchmark-controls">Skip to benchmark controls</a>
   <a id="skip-bench-results" class="skip-link" href="#benchmark-results">Skip to benchmark results</a>
-  <header>
-    <h1>Benchmark</h1>
-    <span id="map-note" class="muted" role="status"></span>
-    <a href="/" class="toggle">Back to driving</a>
-  </header>
-
   <main id="benchmark-main">
-  <section id="benchmark-controls" class="controls panel" aria-label="Benchmark controls" tabindex="-1">
-    <label>brain
-      <select id="brain" aria-describedby="brain-help">
-        <option value="rules">Rules (code only)</option>
-        <option value="cautious">Cautious agent</option>
-        <option value="jev">Jev (TypeSafe)</option>
-      </select>
-    </label>
-    <label>map <select id="bench-map" aria-describedby="bench-map-help"></select></label>
-    <label>scenarios <input id="count" type="number" min="1" max="60" value="12" aria-describedby="count-help"></label>
-    <label>traffic <input id="npcs" type="number" min="0" max="120" value="40" aria-describedby="npcs-help"></label>
-    <label>suite seed <input id="seed" type="number" min="0" value="1" aria-describedby="seed-help"></label>
-    <label>weather
-      <select id="weather">
-        <option value="dry">dry</option>
-        <option value="rain">rain</option>
-        <option value="fog">fog</option>
-        <option value="snow">snow</option>
-      </select>
-    </label>
-    <label>world
-      <select id="features" aria-describedby="features-help">
-        <option value="bare">bare (every opt-in feature off)</option>
-        <option value="city">city (the free drive's features)</option>
-      </select>
-    </label>
-    <label title="Guarded: the safety filter removes every manoeuvre that fails a road-rule check. Open: it flags them instead, and the driver decides (brain/tracks.js)">track
-      <select id="track" aria-describedby="track-help">
-        <option value="guarded">guarded (the filter removes rule breaks)</option>
-        <option value="open">open (the filter flags them; the driver decides)</option>
-      </select>
-    </label>
-    <label>park at destination <input id="park" type="checkbox" aria-describedby="park-help"></label>
-    <label>hour <input id="hour" type="number" min="0" max="23.99" step="any" placeholder="default" aria-describedby="hour-help"></label>
-    <label>without (city) <input id="without" type="text" placeholder="geese,ice" aria-describedby="without-help" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
-    <label>covering row (city) <input id="cover" type="number" min="0" placeholder="none" aria-describedby="cover-help"></label>
-    <label><input id="bench-diagnostics" type="checkbox" aria-describedby="bench-diagnostics-help"> Incident diagnostics</label>
-    <label><input id="bench-save" type="checkbox" checked aria-describedby="bench-save-help"> Save run</label>
-    <label title="The map's held-out routes, which no fix was tuned against (docs/rules-baseline.md); they replace the scenario count and suite seed">held-out routes <input id="heldout" type="checkbox" aria-describedby="heldout-help"></label>
-    <label>clock
-      <select id="mode" aria-describedby="mode-help">
-        <option value="lockstep">lockstep (waits for each decision)</option>
-        <option value="realtime">realtime (latency counts)</option>
-      </select>
-    </label>
-    <label>compare with <select id="compare" aria-describedby="compare-help"><option value="">none</option></select></label>
-    <button id="bench-match" class="toggle" type="button" disabled aria-describedby="bench-match-help">Newest matching run</button>
-    <label>view saved run <select id="saved-run" aria-describedby="saved-run-help"><option value="">choose a run</option></select></label>
-    <button id="bench-swap" class="toggle" type="button" disabled aria-describedby="bench-swap-help">Swap with compared</button>
-    <label>open a report file <input id="bench-file" type="file" accept=".json,application/json" aria-describedby="bench-file-help"></label>
-    <button id="run" class="toggle on" disabled aria-controls="status benchmark-results">Run</button>
-    <span id="status" class="muted" role="status"></span>
-    <span id="bench-cost" class="muted" role="status" hidden></span>
+  <header class="page-head"><a class="brand" href="/"><img src="/favicon.svg" width="30" height="30" alt="">OpenStreetDrive</a><nav id="bench-navigation" class="page-nav" aria-label="Benchmark navigation"><a href="/">Drive</a><a href="/results">Results</a><a href="/arena">Arena</a><a href="/bench" aria-current="page">Benchmark</a><a href="https://github.com/BrendanH18/OpenStreetDrive" target="_blank" rel="noopener">GitHub ↗</a></nav></header>
+  <h1>Benchmark</h1>
+  <p class="page-lede">Drive a suite of seeded routes, score every one, and set the run beside an earlier one.</p>
+  <p class="page-note bench-map-note"><span id="map-note" role="status"></span></p>
+
+  <section id="benchmark-controls" class="bench-setup" aria-label="Benchmark controls" tabindex="-1">
+    <div class="bench-groups">
+      <fieldset class="bench-group">
+        <legend>Driver</legend>
+        <label>Brain
+          <select id="brain" aria-describedby="brain-help">
+            <option value="rules">Rules (code only)</option>
+            <option value="cautious">Cautious agent</option>
+            <option value="jev">Jev (TypeSafe)</option>
+          </select>
+        </label>
+        <label title="Guarded: the safety filter removes every manoeuvre that fails a road-rule check. Open: it flags them instead, and the driver decides (brain/tracks.js)">Track
+          <select id="track" aria-describedby="track-help">
+            <option value="guarded">Guarded: the filter removes rule breaks</option>
+            <option value="open">Open: the filter flags them, the driver decides</option>
+          </select>
+        </label>
+        <label>Clock
+          <select id="mode" aria-describedby="mode-help">
+            <option value="lockstep">Lockstep: waits for each decision</option>
+            <option value="realtime">Realtime: latency counts</option>
+          </select>
+        </label>
+      </fieldset>
+      <fieldset class="bench-group">
+        <legend>Routes</legend>
+        <label>Map <select id="bench-map" aria-describedby="bench-map-help"></select></label>
+        <div class="bench-pair">
+          <label>Scenarios <input id="count" type="number" min="1" max="60" value="12" aria-describedby="count-help"></label>
+          <label>Suite seed <input id="seed" type="number" min="0" value="1" aria-describedby="seed-help"></label>
+        </div>
+        <label class="bench-check" title="The map's held-out routes, which no fix was tuned against (docs/rules-baseline.md); they replace the scenario count and suite seed"><input id="heldout" type="checkbox" aria-describedby="heldout-help"> Held-out routes</label>
+      </fieldset>
+      <fieldset class="bench-group">
+        <legend>World</legend>
+        <label>Features
+          <select id="features" aria-describedby="features-help">
+            <option value="bare">Bare: every opt-in feature off</option>
+            <option value="city">City: the free drive's features</option>
+          </select>
+        </label>
+        <label>Weather
+          <select id="weather">
+            <option value="dry">Dry</option>
+            <option value="rain">Rain</option>
+            <option value="fog">Fog</option>
+            <option value="snow">Snow</option>
+          </select>
+        </label>
+        <div class="bench-pair">
+          <label>Traffic <input id="npcs" type="number" min="0" max="120" value="40" aria-describedby="npcs-help"></label>
+          <label>Hour <input id="hour" type="number" min="0" max="23.99" step="any" placeholder="default" aria-describedby="hour-help"></label>
+        </div>
+      </fieldset>
+    </div>
+    <details id="bench-more" class="page-fold bench-fold">
+      <summary>More settings <span id="bench-more-now" class="fold-now"></span></summary>
+      <div class="bench-more">
+        <label>Leave out (city) <input id="without" type="text" placeholder="geese,ice" aria-describedby="without-help" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+        <label>Covering row (city) <input id="cover" type="number" min="0" placeholder="none" aria-describedby="cover-help"></label>
+        <label class="bench-check"><input id="park" type="checkbox" aria-describedby="park-help"> Park at the destination</label>
+        <label class="bench-check"><input id="bench-diagnostics" type="checkbox" aria-describedby="bench-diagnostics-help"> Incident diagnostics</label>
+        <label class="bench-check"><input id="bench-save" type="checkbox" checked aria-describedby="bench-save-help"> Save run</label>
+      </div>
+    </details>
+    <div class="bench-go">
+      <button id="run" type="button" class="primary-action" disabled aria-controls="status benchmark-results">Run</button>
+      <div class="bench-said">
+        <span id="status" role="status"></span>
+        <span id="bench-cost" class="page-note" role="status" hidden></span>
+        <progress id="bench-progress" max="1" value="0" aria-label="Routes driven" hidden></progress>
+      </div>
+    </div>
   </section>
 
   <section id="benchmark-results" aria-label="Benchmark results" tabindex="-1">
-  <p id="bench-conditions" class="muted bench-conditions"></p>
+  <div class="bench-results-head">
+    <h2>Results</h2>
+    <label>Saved run <select id="saved-run" aria-describedby="saved-run-help"><option value="">choose a run</option></select></label>
+    <label>Compared with <select id="compare" aria-describedby="compare-help"><option value="">none</option></select></label>
+    <button id="bench-match" class="toggle" type="button" disabled aria-describedby="bench-match-help">Newest matching run</button>
+    <button id="bench-swap" class="toggle" type="button" disabled aria-describedby="bench-swap-help">Swap with compared</button>
+    <label class="toggle import-button">Open a report file<input id="bench-file" type="file" accept=".json,application/json" aria-describedby="bench-file-help"></label>
+  </div>
+  <div id="bench-empty" class="page-empty">
+    <p><strong>No run on show.</strong> Press Run to drive the routes above. With Rules, twelve of them take seconds and call no model.</p>
+    <p>You can also open a saved run, or drop a report from <code>bench_node.mjs --json</code> anywhere on this page.</p>
+    <button id="bench-newest" class="quiet-action" type="button" hidden>Open the newest saved run</button>
+  </div>
+  <div id="bench-shown" hidden>
+  <p id="bench-verdict" class="bench-verdict"></p>
+  <p id="bench-conditions" class="page-note bench-conditions"></p>
   <p id="bench-heldout" class="bench-heldout" role="note" hidden>Held-out routes: no fix was tuned against them. Report these results apart from the tuned suites and never debug against them.</p>
-  <p id="bench-earlier" class="muted bench-conditions" hidden></p>
+  <p id="comparison-note" class="bench-comparison" role="status" hidden></p>
   <div id="bench-strip" class="bench-strip" role="group" aria-label="Routes in suite order" hidden></div>
   <section id="summary" class="cards" aria-label="Run summary"></section>
-  <p id="comparison-note" class="muted" role="status" hidden></p>
-  <div id="bench-score-dist" class="bench-score-dist muted" hidden></div>
-  <details id="bench-kinds" class="bench-kinds" hidden>
+  <p id="bench-earlier" class="page-note bench-conditions" hidden></p>
+  <div id="bench-score-dist" class="bench-score-dist" hidden></div>
+  <details id="bench-kinds" class="page-fold bench-kinds" hidden>
     <summary>Results by kind of route</summary>
     <table aria-label="Results by kind of route">
-      <thead><tr><th>routes</th><th>passed</th><th>pass rate (95% interval)</th><th>mean score</th></tr></thead>
+      <thead><tr><th>Routes</th><th>Passed</th><th>Pass rate (95% interval)</th><th>Mean score</th></tr></thead>
       <tbody></tbody>
     </table>
   </details>
+  <h3 class="bench-routes">Every route</h3>
   <div class="bench-table-tools">
-    <label>Find routes <input id="bench-search" type="search" placeholder="Route ID, failure, -word or score<50" aria-describedby="bench-search-help" aria-controls="results"></label>
-    <label><input id="bench-failures" type="checkbox" aria-controls="results"> Failures only</label>
-    <label><input id="bench-changed" type="checkbox" aria-controls="results" aria-describedby="bench-changed-help" disabled> Changed from compared run</label>
+    <label class="grow">Find routes <input id="bench-search" type="search" placeholder="Route ID, failure, -word or score<50" aria-describedby="bench-search-help" aria-controls="results"></label>
     <label>Columns
       <select id="bench-columns" aria-describedby="bench-columns-help" aria-controls="results">
         <option value="">all</option>
@@ -102,26 +136,38 @@
         <option value="decisions">decisions and cost</option>
       </select>
     </label>
+    <label class="bench-check"><input id="bench-failures" type="checkbox" aria-controls="results"> Failures only</label>
+    <label class="bench-check"><input id="bench-changed" type="checkbox" aria-controls="results" aria-describedby="bench-changed-help" disabled> Changed from compared run</label>
     <button id="bench-clear-filters" class="toggle" type="button" disabled aria-describedby="bench-clear-filters-help" aria-controls="results">Clear filters</button>
-    <button id="bench-csv" class="toggle" disabled aria-describedby="bench-csv-help">Export CSV</button>
-    <button id="bench-json" class="toggle" disabled aria-describedby="bench-json-help">Export JSON</button>
-    <button id="bench-markdown" class="toggle" disabled aria-describedby="bench-markdown-help">Export Markdown</button>
-    <button id="bench-copy-md" class="toggle" type="button" disabled aria-describedby="bench-copy-md-help">Copy summary</button>
-    <button id="bench-copy-table" class="toggle" type="button" disabled aria-describedby="bench-copy-table-help">Copy table</button>
-    <button id="bench-settings" class="toggle" type="button" disabled aria-describedby="bench-settings-help">Use these settings</button>
-    <button id="bench-command" class="toggle" type="button" disabled aria-describedby="bench-command-help">Copy run command</button>
-    <button id="bench-only" class="toggle" disabled aria-describedby="bench-only-help">Copy rerun command</button>
-    <span id="bench-count" class="muted" role="status"></span>
+    <span id="bench-count" class="bench-count" role="status"></span>
   </div>
   <div id="bench-reasons" class="bench-reasons" aria-label="Failure reasons" hidden></div>
-  <section id="benchmark-table-wrap" class="panel table-wrap" aria-label="Scrollable route table" tabindex="0">
+  <p class="page-note stacked-note">Each route shows its score, its time and anything that went wrong. Choose a set of columns to see the rest.</p>
+  <section id="benchmark-table-wrap" class="table-wrap" aria-label="Scrollable route table" tabindex="0">
     <table id="results" aria-label="Route results">
       <thead></thead>
-      <tbody><tr><td class="muted">No run yet. Pick a brain and press Run.</td></tr></tbody>
+      <tbody></tbody>
     </table>
   </section>
+  <div class="bench-take">
+    <div role="group" aria-label="Export">
+      <button id="bench-csv" class="toggle" disabled aria-describedby="bench-csv-help">Export CSV</button>
+      <button id="bench-json" class="toggle" disabled aria-describedby="bench-json-help">Export JSON</button>
+      <button id="bench-markdown" class="toggle" disabled aria-describedby="bench-markdown-help">Export Markdown</button>
+    </div>
+    <div role="group" aria-label="Copy">
+      <button id="bench-copy-md" class="toggle" type="button" disabled aria-describedby="bench-copy-md-help">Copy summary</button>
+      <button id="bench-copy-table" class="toggle" type="button" disabled aria-describedby="bench-copy-table-help">Copy table</button>
+    </div>
+    <div role="group" aria-label="Run it again">
+      <button id="bench-settings" class="toggle" type="button" disabled aria-describedby="bench-settings-help">Use these settings</button>
+      <button id="bench-command" class="toggle" type="button" disabled aria-describedby="bench-command-help">Copy run command</button>
+      <button id="bench-only" class="toggle" disabled aria-describedby="bench-only-help">Copy rerun command</button>
+    </div>
+  </div>
+  </div>
   </section>
-  <p class="muted foot">The result lists any failed driving checks, including arrival, collisions and road rules.
+  <p class="page-note foot">The result lists any failed driving checks, including arrival, collisions and road rules.
     Comfort measurements help compare drives. Score, comfort, margin and time lost rank drivers that both pass; they are
     computed from the saved results when shown (formulas in bench/scores.js and docs/rules-baseline.md). Lockstep with the Rules brain is fully reproducible: the same
     suite seed gives the same numbers until the sim changes.</p>

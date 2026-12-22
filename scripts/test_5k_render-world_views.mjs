@@ -28,6 +28,8 @@ const { GroundReflection, reflection, wetReflective } = await import("../static/
 const { SceneView, SUN_CASCADES } = await import("../static/js/render/scene.js");
 const { setMaxAnisotropy, withMacroVariation } = await import("../static/js/render/textures.js");
 const { snowable, WeatherView } = await import("../static/js/render/weather.js");
+const { POWDER } = await import("../static/js/render/weather-particles.js");
+const { SNOW_WAKES } = await import("../static/js/render/tire-spray.js");
 
 class Context {
   calls = [];
@@ -49,8 +51,9 @@ class Context {
   strokeText() {}
   setLineDash() {}
   drawImage() {}
-  fill(rule) {
-    this.calls.push(rule);
+  // (the fill rule comes last, after a path when there is one)
+  fill(...args) {
+    this.calls.push(args.at(-1));
   }
   arc(x, y) {
     assert.equal(Number.isFinite(x) && Number.isFinite(y), true);
@@ -142,11 +145,12 @@ view.setCamera("chase");
 view.updateCamera(ego, 0);
 const back = camera.position.x;
 view.updateCamera({ ...ego, x: 10 }, -10);
-assert.equal(camera.position.x, back, "negative frame time cannot extrapolate the camera");
+assert.equal(camera.position.x, back + 10, "negative frame time cannot extrapolate the camera past its car");
 view.updateCamera({ ...ego, x: 10 }, NaN);
-assert.equal(camera.position.x, back);
+assert.equal(camera.position.x, back + 10);
 assert.equal(projectionUpdates, 0, "steady camera field of view reuses the projection");
 view.setCamera("hood");
+view.updateCamera(ego, 0); // (cut to while time stands still)
 view.updateCamera({ ...ego, ax: Infinity, latAccel: NaN }, 0.1);
 assert.equal(Number.isFinite(camera.quaternion.x), true);
 assert.equal(view.cameraPitch, 0);
@@ -344,6 +348,20 @@ weather.update(0.1);
 assert.equal(rain.version, rainVersion);
 assert.equal(rainUniforms.weatherCamera.value.x, 180);
 assert.equal(rainUniforms.weatherTime.value, 0.1);
+assert.deepEqual(rainUniforms.weatherMotion.value.toArray(), [0, 0, 0], "a cut is not motion");
+parent.position.x += 1;
+weather.update(0.1);
+assert.ok(
+  rainUniforms.weatherMotion.value.x > 1 && rainUniforms.weatherMotion.value.x <= 10,
+  "driving slants the rain",
+);
+assert.equal(rainUniforms.weatherShelter.value, 0);
+weather.view.mirrors = { active: true };
+weather.update(0.1);
+assert.ok(rainUniforms.weatherShelter.value > 0.5, "no rain falls inside the cabin");
+weather.view.mirrors = { active: false };
+weather.update(0.1);
+assert.equal(rainUniforms.weatherShelter.value, 0);
 const spray = weather.spray;
 const carPose = { x: 100, y: 20, psi: 0, v: 10, spec: { track: 1.5, wheelbase: 2.5 } };
 const sprayCamera = new THREE.PerspectiveCamera(58, 2, 0.3, 100);
@@ -371,7 +389,18 @@ spray.end();
 assert.equal(spray.mesh.visible, false);
 assert.equal(spray.mesh.geometry.attributes.spraySeed.version, 0);
 weather.apply("snow");
-const snow = weather.snow.mesh.geometry.getAttribute("position");
+// Powder behind the cars is part of the flakes' own draw: more instances, no other mesh.
+assert.equal(weather.spray.mesh === weather.snow.mesh, true);
+assert.equal(weatherScene.children.filter((o) => o.name === "snow" || o.name === "tire-spray").length, 1);
+weather.spray.begin(sprayCamera, 0.25);
+weather.spray.add(carPose);
+weather.spray.end();
+assert.equal(weather.snow.mesh.geometry.instanceCount, weather.snow.count + POWDER);
+assert.ok(weather.snow.mesh.geometry.getAttribute("flakeSeed").count >= weather.snow.count + POWDER * SNOW_WAKES);
+weather.spray.begin(sprayCamera, 0.25);
+weather.spray.end();
+assert.equal(weather.snow.mesh.geometry.instanceCount, weather.snow.count, "no car, no powder");
+const snow = weather.snow.mesh.geometry.getAttribute("flakeSeed");
 const snowUniforms = weather.snow.uniforms;
 const snowVersion = snow.version;
 weather.update(Infinity);

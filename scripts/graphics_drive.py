@@ -92,7 +92,7 @@ DECISIONS = """() => {
 
 # Capture the composited view, including the real hood pillars, wipers and
 # droplets. Hide only UI outside the glass. This does not reflow the controls.
-CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; }"
+CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; transition: none !important; }"
 
 
 def frame_index(seconds):

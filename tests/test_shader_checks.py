@@ -14,7 +14,8 @@ class ShaderChecks(unittest.TestCase):
         self.assertEqual(checked_cases(), list(CHECKS))
         self.assertCountEqual(dry + wet, CHECKS)
         self.assertEqual(len(set(dry + wet)), len(CHECKS))
-        self.assertIn(("high", "dry", "night", False), dry)
+        self.assertIn(("high", "dry", "night", False, None), dry)
+        self.assertIn(("low", "dry", None, True, "school-bus"), dry)
         self.assertEqual({case[1] for case in wet}, {"rain", "fog", "snow"})
         self.assertEqual({case[0] for case in CHECKS}, {"low", "high", "ultra"})
 

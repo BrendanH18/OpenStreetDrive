@@ -83,9 +83,9 @@ between the instructions and instruments.
 This is verifiable in screen coordinates. A point 1.5 m above the bus's rear axle projects
 to **(178, 372)** CSS pixels. The [challenge banner](../static/js/main.js#L1582-L1586)
 occupies x 29–361 and y 311–399. The browser hit test at that point returned the banner.
-The minimap covers a further 135 × 51 pixels of the banner. The [narrow layout](../static/css/app.css#L597-L605)
+The minimap covers a further 135 × 51 pixels of the banner. The [narrow layout](../static/css/app.css)
 gives the left column almost the full width and anchors the map above the replay strip.
-[Touch controls](../static/css/app.css#L653-L686) push that dock up again.
+[Touch controls](../static/css/app.css) push that dock up again.
 
 **Fix this before the next art pass.** Reserve a clear view from the roof to the
 vanishing point. Collapse the challenge to a line such as “Stop for the school bus”
@@ -259,11 +259,11 @@ avoidable submissions at this location. Measure the effect on a GPU and repeat a
 
 **Treat the fallback as its own performance target.** Hiding `WEBGL_multi_draw` at the
 same dry start produced **5.2× the calls and 3.5× the triangles**. The three largest
-labels in the [instanced parked group](../static/js/render/cars.js#L1149-L1223) account
+labels in the [instanced parked group](../static/js/render/parked-instances.js) account
 for 21.04 million triangles, including 10.31 million in shadows. I verified the unnamed
 root by checking its instance lookup against the actual parked list. It held 3,181 of
 3,183 cars. Only a subset of those cars is visible. The
-[fallback](../static/js/render/cars.js#L1115-L1148) groups cars by 360 m cell and style.
+[fallback](../static/js/render/parked-instances.js) groups cars by 360 m cell and style.
 Test smaller spatial cells, a shared low-detail shadow proxy, then packing only visible
 instances by style and material into reusable buffers. Use separate lists for shadow
 and mirror visibility. Compare CPU work, calls and triangles because a finer grid can
@@ -367,7 +367,7 @@ Track extra calls as well as triangles.
 
 **Spend less on parked cars at distance.** [The current batches](../static/js/render/parked-batch.js#L1-L16)
 swap the wheels around 12–16 m and retain full body detail to 180–200 m. The
-[distant shell](../static/js/render/cars.js#L1079-L1112) still uses a loft. Add an intermediate shell
+[distant shell](../static/js/render/car-body.js) still uses a loft. Add an intermediate shell
 with no interior, underside, fine arches or shut lines. Use a very low polygon body,
 glass area and tire silhouette for the last level. Select by screen height, with a conservative
 floor near a door, reversing car, crossing or parking manoeuvre. Preserve style and paint
@@ -405,7 +405,7 @@ Check the live trend across weather switches and restarts before calling growth 
 * **Daylight.** Start with a neutral asphalt, concrete, foliage, skin and paint reference
   strip viewed in sun and shade. Balance hemisphere fill, sky reflection and direct light
   together. Test restrained contact shading along building bases, hedge bottoms and tire
-  contact patches on High. The existing [car contact decal](../static/js/render/cars.js#L715-L727)
+  contact patches on High. The existing [car contact decal](../static/js/render/car-contact.js)
   and Ultra ambient occlusion need a shared strength budget to avoid two black halos.
 * **Night.** Tune actual headlight energy, analytic beams, emissive fixtures, glow sprites
   and bloom in that order. Save the same corner with each contributor disabled for diagnosis.
@@ -505,11 +505,10 @@ and keep ordering deterministic. Never delay a collision surface or a signal nee
 **Give Low an actual geometry budget.** Low and High currently share the 1× cap and most
 scene geometry. Lower the distant body and canopy cost, shrink secondary shadow work and
 protect sign, pedestrian and road-marking visibility. Preserve an explicit quality choice.
-[Adaptive resolution](../static/js/render/adaptive-resolution.js) is opt-in and changes only
-pixel ratio. Use it for sustained pixel pressure. Use CPU measurements to target work on the main thread.
-The controller ignores gaps of at least a second, yet
-[the caller](../static/js/main.js#L1666-L1674) passes an interval already capped at 250 ms.
-Feed it an uncapped visible-frame interval and reset on tab return, seek and photo capture.
+[Adaptive resolution](../static/js/render/adaptive-resolution.js) changes only pixel ratio. It is
+[on by default](render-performance.md#resolution-that-follows-the-device) since 2026-12-21, reads the
+uncapped time between frames, and holds still for photos and replays. Use it for sustained pixel
+pressure. Use CPU measurements to target work on the main thread.
 
 **Make repeatable shots possible.** The car uses interpolated simulation or replay poses.
 [Clouds and wind](../static/js/render/scene.js#L1124-L1131) and [precipitation](../static/js/render/weather.js)

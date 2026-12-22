@@ -5,7 +5,7 @@ import { headingAt, pointAt } from "../map/mapdata.js";
 import { analyzeStreets } from "../map/scenery.js";
 import { CURB, GUTTER, sidewalkOffset, streetOf } from "../map/streets.js";
 import { segmentHitsBox } from "../sim/crosswalk.js";
-import { hash01 } from "./geo.js";
+import { sceneryHash as hash01 } from "../map/scenery-hash.js";
 import { PointGrid, apronSites, fixedScenery } from "./street-space.js";
 
 const CELL = 64;
@@ -262,6 +262,16 @@ export function gardenWalk(map, boxes, sites) {
   const x = step.cx + ux * step.hl,
     y = step.cy + uy * step.hl;
   return walkToSidewalk(map, x, y, ux, uy, 0.62, sites);
+}
+
+// Whether a point is off the street it is nearest to: past the far edge of its sidewalk.
+export function offStreet(map, x, y) {
+  const near = map.nearestLane(x, y, null, 30);
+  if (!near) return true;
+  const { lane, lateral, distance } = near;
+  const back =
+    Math.abs(sidewalkOffset(lane.edgeRef, lateral > 0 ? 1 : -1) - lane.offset) + streetOf(lane.edgeRef)[1] / 2;
+  return Math.max(Math.abs(lateral), distance) > back;
 }
 
 // The front edge of a porch step or a street-level threshold. A pair of

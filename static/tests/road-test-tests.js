@@ -55,31 +55,44 @@ export async function runRoadTestTests() {
       onPerception: noop,
     });
     lab.challenges();
-    const cards = () => [...lab.dialog.querySelectorAll(".road-test-card")];
+    const cards = () => [...lab.dialog.querySelectorAll(".road-test-grid [data-road-test]")];
+    const card = (test) => cards().find((a) => a.dataset.roadTest === test.id);
     check(
       "The lab library has a Road tests section beside the challenges",
       lab.dialog.querySelector("#road-tests-heading")?.textContent === "Road tests" &&
         cards().length === ROAD_TESTS.length &&
-        lab.dialog.querySelectorAll(".challenge-card").length > 0,
+        lab.dialog.querySelectorAll(".challenge-grid [data-challenge]").length > 0,
     );
     check(
-      "Road test cards are authored manual links, by style and province",
-      cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "manual")) &&
-        cards().some((a) => a.textContent.includes("Class 5-style road test")) &&
-        cards().some((a) => a.textContent.includes("G2-style road test")),
+      "Road test cards are authored manual links",
+      cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "manual")),
     );
     check(
-      "A road test card shows the best manual attempt and its status",
-      lab.dialog.querySelector(`[data-road-test="${kits.id}"] .practice-completed`)?.textContent === "Passed" &&
-        lab.dialog.querySelector(`[data-road-test="${kits.id}"] .road-test-best`)?.textContent ===
-          "Best: Pass · 3 demerits" &&
-        lab.dialog.querySelector(`[data-road-test="${ROAD_TESTS[1].id}"] .practice-untried`)?.textContent === "Untried",
+      "A road test card shows how many attempts passed",
+      card(kits).dataset.status === "completed" &&
+        card(kits).querySelector(".drive-you").textContent === "1 of 2 passed" &&
+        card(ROAD_TESTS[1]).querySelector(".drive-you").textContent === "Untried",
     );
+    lab.drive(kits.id);
+    check(
+      "A road test's page names its style and shows the best attempt",
+      lab.dialog.querySelector(".detail-kind").textContent.includes("Class 5-style road test") &&
+        lab.dialog
+          .querySelector(".detail-record")
+          .textContent.startsWith("Best: Pass, 3 demerits · 1/2 attempts passed"),
+    );
+    lab.drive(ROAD_TESTS[1].id);
+    check(
+      "A road test's page names another province's style",
+      lab.dialog.querySelector(".detail-kind").textContent.includes("G2-style road test"),
+    );
+    lab.challenges();
     lab.challengeDriver.value = "rules";
     lab.challengeDriver.dispatchEvent(new Event("change", { bubbles: true }));
     check(
       "Changing the driver lets an AI take the road test",
-      cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "rules")),
+      cards().length === ROAD_TESTS.length &&
+        cards().every((a) => authoredLink(a, challengeById(a.dataset.roadTest), "rules")),
     );
     lab.dialog.close();
 
@@ -201,7 +214,7 @@ export async function runRoadTestTests() {
       !!rewind &&
         sheet()
           .querySelector('[data-category="speed"] .incident-replay-unavailable')
-          ?.textContent.includes("outside the current recording"),
+          ?.textContent.includes("no longer in the replay"),
     );
     rewind?.click();
     check("A remark's rewind link seeks the recording before the event", replayIndex === 7 && !driveReport.dialog.open);

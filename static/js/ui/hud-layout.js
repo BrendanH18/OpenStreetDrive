@@ -12,10 +12,26 @@ export const HUD_DEFAULTS = Object.freeze({
   tools: false, // transient compact menu, independent of the remembered More preference
   replay: "none", // "none", "deck" (the recording strip) or "controls" (the full replay controls)
   mapOverview: false,
+  keys: false, // the shortcut help
   touch: false,
+  seat: false, // the car's own cluster stands in for the panel's figures (clusterInCar)
 });
 
-export const SETTINGS_TABS = Object.freeze(["world", "garage", "controls", "agents", "features"]);
+export const SETTINGS_TABS = Object.freeze([
+  "world",
+  "garage",
+  "features",
+  "graphics",
+  "driving",
+  "controls",
+  "sound",
+  "voice",
+  "display",
+  "notices",
+  "accessibility",
+  "agents",
+  "backup",
+]);
 export const INSIGHTS_TABS = Object.freeze(["pilot", "incidents", "coach", "eyes", "log", "trip"]);
 
 // A store with get, set and subscribe. set() merges a patch (or the result of patch(state)), notifies
@@ -53,7 +69,16 @@ export function layoutAttributes(state) {
     "data-map": state.mapOverview ? "overview" : "follow",
     "data-trip": state.tripMore ? "more" : "compact",
     "data-tools": state.tools ? "open" : "closed",
+    "data-seat": state.seat ? "on" : "off",
   };
+}
+
+// From the driver's seat the car's own cluster (render/driver-seat.js) shows the speed, the limit, the gear and
+// the indicators, so the panel leaves those out and stands clear of the steering wheel and the mirror. It stays
+// whole where a picture in the car is not enough: under the full replay controls, which cover that cluster, with
+// more contrast or forced colours, and with resized text on a small screen, where the car's figures are small.
+export function clusterInCar({ seated = false, replay = "none", contrast = false, resized = false, compact = false }) {
+  return seated && replay !== "controls" && !contrast && !(resized && compact);
 }
 
 export function bindLayout(root, store) {
@@ -65,19 +90,39 @@ export function bindLayout(root, store) {
 
 // Keep this in sync with hud.css. A tall tablet has room for the pedals,
 // but the scaled trip panel can still cover the middle of the road.
-export const COMPACT_HUD =
-  "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (max-width: 1100px) and (pointer: coarse)";
+export const COMPACT_HUD = "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (pointer: coarse)";
 export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_HUD)) {
   const find = (selector) => root.querySelector(selector);
   const menu = find("#compact-menu");
   const map = find("#compact-map");
   const toggleMap = () => find("#map-view-toggle").click();
-  compact.addEventListener("change", () => store.set({ tools: false }));
+  // The neighbourhood's name heads the driving map. A compact screen hides that map, so there the
+  // name (the way to Explore cities) heads the Menu.
+  const place = () => {
+    const city = find("#explore-world");
+    const home = find(compact.matches ? "#drive-place" : "#map-place");
+    if (city && home && city.parentNode !== home) home.prepend(city);
+  };
+  place();
+  compact.addEventListener("change", () => {
+    store.set({ tools: false });
+    place();
+  });
   menu.addEventListener("click", () => {
-    // (Insights is a sheet over the menu: opening the menu puts it away)
+    // (Insights is a sheet over the menu, and so is the full map: opening the menu puts them away)
+    if (!store.get().tools && store.get().mapOverview) toggleMap();
     store.set(({ tools }) => (tools ? { tools: false } : { tools: true, insights: false }));
     find("#hud-left").scrollTop = 0;
     menu.focus({ preventScroll: true });
+  });
+  find("#menu-close")?.addEventListener("click", () => {
+    store.set({ tools: false });
+    menu.focus({ preventScroll: true });
+  });
+  // (by touch, a tap on the road beside a sheet puts it away)
+  root.ownerDocument?.querySelector?.("#view")?.addEventListener("pointerdown", () => {
+    const { touch, tools, insights } = store.get();
+    if (touch && compact.matches && (tools || insights)) store.set({ tools: false, insights: false });
   });
   map.addEventListener("click", toggleMap);
   find("#skip-drive-map").addEventListener("click", (event) => {
@@ -107,6 +152,23 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
         (pick.hidden ? find("#focus-mode") : pick).focus({ preventScroll: true });
       }
     }
+  });
+}
+
+// By touch, a sheet lies over the pedals. A drive by hand waits while one is open and goes on once it closes;
+// the autopilot drives on, as it needs none of them. `byHand` says whether someone is driving now, `hold`
+// pauses the drive (true) and lets it go on (false).
+export function holdUnderSheets(store, { compact, byHand, hold }) {
+  let covered = false;
+  let held = false;
+  return store.subscribe((state) => {
+    const { touch, tools, insights, mapOverview, settings, keys } = state;
+    const now = !!(touch && compact?.matches && (tools || insights || mapOverview || settings || keys));
+    if (now === covered) return;
+    covered = now;
+    if (now && !byHand()) return;
+    if (now || held) hold(now);
+    held = now;
   });
 }
 

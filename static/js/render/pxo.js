@@ -4,6 +4,7 @@ import { headingAt, pointAt } from "../map/mapdata.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { pxoPedestrian } from "../sim/pxo.js";
 import { GeoBuilder } from "./geo.js";
+import { MARK_ATTRIBUTES, WHITE, markRect, paintMaterial } from "./road-marks.js";
 
 export function buildPxos(world) {
   const group = new THREE.Group();
@@ -30,13 +31,13 @@ export function buildPxos(world) {
   const signShape = new THREE.PlaneGeometry(1.1, 1.1).rotateY(-Math.PI / 2);
   const signMaterial = new THREE.MeshBasicMaterial({ map: texture });
   const lightShape = new THREE.SphereGeometry(0.22, 10, 8);
-  const paint = new GeoBuilder();
+  const paint = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   for (const cw of crossings) {
     const e = cw.st.edge,
       h = headingAt(e.pts, e.cum, cw.s),
       mid = pointAt(e.pts, e.cum, cw.s);
     for (let z = e.asphalt[0] + 0.3; z < e.asphalt[1] - 0.2; z += 0.9)
-      paint.rect(mid[0] + Math.sin(h) * z, mid[1] - Math.cos(h) * z, h, 3, 0.4);
+      markRect(paint, mid[0] + Math.sin(h) * z, mid[1] - Math.cos(h) * z, h, 3, 0.4, 0.95);
     const beacon = cw.beacons ? new THREE.MeshBasicMaterial({ color: 0x6b4500 }) : null;
     if (beacon) lights.set(cw.id, beacon);
     for (const side of [1, -1]) {
@@ -56,9 +57,7 @@ export function buildPxos(world) {
     }
   }
   if (!paint.empty)
-    group.add(
-      groundLayer(new THREE.Mesh(paint.toGeometry(), new THREE.MeshBasicMaterial({ color: 0xeeeeee })), LAYER.marking),
-    );
+    group.add(groundLayer(new THREE.Mesh(paint.toGeometry(), paintMaterial(WHITE, { shaped: true })), LAYER.marking));
   return {
     group,
     update() {

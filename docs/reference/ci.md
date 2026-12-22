@@ -84,8 +84,9 @@ Four things lengthen the wait without any check getting slower:
   run here starts 28. When another repository's CI overlapped it, jobs queued for up to three and a
   half minutes. Rerun a timing measurement that overlapped one. To need fewer runners, a browser leg
   can list several short scripts, one to a line.
-- **A slow runner.** Some hosted runners take about 1.6 times as long as others over a whole Node
-  shard. Refresh the timing table only when the same shard is slowest in several runs.
+- **A slow runner.** Hosted runners come in two speeds: some take about 1.5 times as long over the same
+  Node shard, and use as much more CPU time doing it. Refresh the timing table only when the same shard
+  is slowest in several runs. `--from-run` allows for each runner's speed.
 - **Downloads in every leg.** One slow mirror holds up the whole run, and each browser leg is another
   chance to meet it. The legs take Chromium from the Actions cache and install no Ubuntu packages.
 

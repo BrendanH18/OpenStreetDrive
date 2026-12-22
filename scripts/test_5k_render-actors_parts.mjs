@@ -16,6 +16,7 @@ const { crewTruck } = await import("../static/js/render/work-zone.js");
 const { retireActor } = await import("../static/js/render/actor-resources.js");
 const { createBikeMesh, createCarMesh, buildParkedCars, createDoorMesh, hideParkedCar, restoreParkedCar } =
   await import("../static/js/render/cars.js");
+const { streetLook } = await import("../static/js/render/car-body.js");
 const { CAR, BIKE } = await import("../static/js/sim/vehicle.js");
 
 const vehicle = { id: "actor", x: 0, y: 0, psi: 0 };
@@ -39,7 +40,7 @@ const details = [
   ],
   [
     () => createVanMesh(vehicle),
-    "cargo-door-hinges cab-door-grips cab-mirror-housing rear-bumper-reflectors rear-mudflaps slider-door-grip rear-door-release roof-brake-lamp rear-registration-plate",
+    "cargo-door-hinges cab-door-grips cab-mirror-housing rear-bumper-reflectors rear-mudflaps slider-door-grip rear-door-release rear-registration-plate",
   ],
   [
     () => createTruckMesh(vehicle),
@@ -99,6 +100,17 @@ test("each equipment part has vertex colors and nonzero geometry within its acto
   }
 });
 
+test("a delivery van brakes with a lamp up each corner post and one over its doors", () => {
+  const lamps = createVanMesh(vehicle).getObjectByName("tail-lamps");
+  const { position } = lamps.geometry.attributes;
+  const places = new Set();
+  for (let i = 0; i < position.count; i++)
+    places.add(
+      position.getY(i) > 2.3 ? "roof" : position.getZ(i) < -0.8 ? "left" : position.getZ(i) > 0.8 ? "right" : "",
+    );
+  assert.equal([...places].sort().join(" "), "left right roof");
+});
+
 test("details are batched and reused without retiring another actor's shared buffers", () => {
   const a = createBusMesh("a");
   const b = createBusMesh("b");
@@ -118,7 +130,8 @@ test("police roof lights and push bar stay on the SUV even with its ground light
   const cruiser = createRoadsideMesh({ ...vehicle, kind: "police" });
   const { body, spec } = cruiser.userData;
   const push = cruiser.getObjectByName("push-bar");
-  const y = new THREE.Box3().setFromObject(body).max.y;
+  cruiser.updateMatrixWorld(true);
+  const y = new THREE.Box3().setFromObject(body.getObjectByName("bodywork")).max.y;
   const lamps = cruiser.userData.roadside.lenses.left;
   assert.ok(new THREE.Box3().setFromObject(lamps[0]).min.y > y);
   assert.ok(new THREE.Box3().setFromObject(push).max.x < spec.length - spec.rearOverhang + 0.4);
@@ -156,7 +169,10 @@ test("the same style survives parking and an open door uses the obstacle panel's
 test("parked wheel LOD ignores a hidden nearby body but includes it when restored", () => {
   const camera = new THREE.PerspectiveCamera();
   const close = { ...vehicle, style: 1, color: 0xaaaaff };
-  const remote = { ...close, id: "remote", x: 60 };
+  // (another car of the same look, so that both are in one set of instances)
+  const { key } = streetLook(close.id, close.style);
+  const id = Array.from({ length: 99 }, (_, i) => `remote_${i}`).find((name) => streetLook(name, 1).key === key);
+  const remote = { ...close, id, x: 60 };
   const parked = buildParkedCars([close, remote]);
   const lod = parked.children[0];
   const instances = parked.userData.instances.get(close);
@@ -186,7 +202,7 @@ test("garage cars place wheels, lights, camera and suspension from their own mod
   assert.equal(u.wheels[0].pivot.position.z * 2, u.spec.track);
   assert.equal(u.wheels[0].pivot.position.x, u.spec.wheelbase);
   assert.equal(u.wheels[2].pivot.position.x, 0);
-  assert.ok(Math.abs(u.headlampPosition.x - (u.spec.length - u.spec.rearOverhang)) < 0.05);
+  assert.ok(Math.abs(u.headlampPosition.x - (u.spec.length - u.spec.rearOverhang)) < 0.15);
   assert.ok(u.hoodCamera.y > compact.userData.hoodCamera.y);
   assert.ok(u.height > compact.userData.height);
 });

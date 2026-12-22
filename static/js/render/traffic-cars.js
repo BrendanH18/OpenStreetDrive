@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { conform, harmonize, multiDrawAvailable, SceneBatch, splitGroups } from "./batching.js";
+import { LAMP_SIGNATURE, LAMP_VARYING } from "./car-finish.js";
 import { signalGlowMaterial } from "./signal-lamps.js";
 
 // Keep batches spatial so reflection, shadow and main cameras can still cull distant traffic.
@@ -44,7 +45,7 @@ export class TrafficCarBatches {
     this.farRange = farRange;
     this.buckets = new Map();
     this.multi = multiDraw ? new MultiDrawTraffic(scene, camera) : null;
-    this.brakes = new BrakeGlows(scene);
+    this.brakes = new BrakeGlows(scene, camera);
   }
 
   // A bicycle's rigid parts (frame, wheels, bars, saddle, lamps, cranks, fittings, the rider's helmet)
@@ -58,19 +59,23 @@ export class TrafficCarBatches {
       if (!part.material.transparent && !part.material.userData.batchTint) this.addPart(cell, part);
   }
 
-  // Only a car's brake glows, for cars whose other parts keep their own draws (a car a feature keeps
-  // beside the fleet): the glows still join the fleet's one instanced draw.
-  addBrakes(car) {
+  // Only the glows of a vehicle's brakes and headlamps, for one whose other parts keep their own draws (a
+  // bus, a car a feature keeps beside the fleet): the glows still join the fleet's one instanced draw.
+  addGlows(car) {
     this.brakes.add(car);
+  }
+
+  // Give a car the body its distance asks for: one of the fleet's, or one that keeps its own draws.
+  thin(car) {
+    if (!this.camera || !this.farRange || !car.userData.farShapes) return;
+    const range = (this.range ??= { now: this.farRange() }).now; // (one for every car until the flush)
+    const limit = range?.[car.userData.farBody ? 0 : 1];
+    setFarBody(car, !!range && car.position.distanceToSquared(this.camera.position) > limit ** 2);
   }
 
   add(car) {
     this.brakes.add(car);
-    if (this.camera && this.farRange) {
-      const range = (this.range ??= { now: this.farRange() }).now; // (one for every car until the flush)
-      const limit = range?.[car.userData.farBody ? 0 : 1];
-      setFarBody(car, !!range && car.position.distanceToSquared(this.camera.position) > limit ** 2);
-    }
+    this.thin(car);
     if (this.multi) return this.multi.add(car);
     const { x, z } = car.position;
     const cell = `${Math.floor(x / BATCH_CELL)},${Math.floor(z / BATCH_CELL)}`;
@@ -158,27 +163,33 @@ export class TrafficCarBatches {
 
 // Every batched car's brake glows (two additive sprites at its rear lamps) drawn as one instanced
 // draw of camera-facing quads, the way the signal glows are: additive light adds up in any order,
-// so one draw for the fleet looks the same as a sprite per lamp. Each glow's colour carries its
+// so one draw for the fleet looks the same as a sprite per lamp. Each glow's strength carries its
 // sprite's opacity. The sprites stay the animation targets (syncCar sets their opacity and
 // visibility) and leave every camera's layers while the batch draws them.
+// Lit headlamps' glare (head-glare.js) shares the draw. A headlamp shines ahead, so its glare fades out as
+// the camera moves round behind the nose. (Seen in a mirror, a vehicle behind has the camera in front of it.)
 export const BRAKE_GLOW_ORDER = 5;
 const GLOW_OPACITY = 0.9; // signalGlowMaterial's own
 export class BrakeGlows {
-  constructor(scene) {
+  constructor(scene, camera = null) {
     this.scene = scene;
+    this.camera = camera;
     this.sprites = [];
     this.masks = new WeakMap();
     this.mesh = null;
-    this.color = new THREE.Color();
     this.matrix = new THREE.Matrix4();
     this.position = new THREE.Vector3();
     this.axis = new THREE.Vector3();
+    this.sight = new THREE.Vector3();
   }
 
   add(car) {
+    const { brake, glare } = car.userData;
+    for (const sprite of glare ?? []) if (sprite.material.opacity > 0.02) this.sprites.push(sprite);
+    if (!Array.isArray(brake) || !brake.length) return; // (a truck's brake lamps are a material: their glows are with its glare)
     // (marked, so a check can tell the cars whose glows the batch draws)
-    if (car.userData.brake?.length) car.userData.brakesBatched = true;
-    for (const sprite of car.userData.brake ?? []) {
+    car.userData.brakesBatched = true;
+    for (const sprite of brake) {
       const mask = this.masks.get(sprite);
       if (mask !== undefined) {
         sprite.layers.mask = mask;
@@ -199,7 +210,10 @@ export class BrakeGlows {
       "signalColor",
       new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage),
     );
-    geometry.setAttribute("signalStrength", new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1));
+    geometry.setAttribute(
+      "signalStrength",
+      new THREE.InstancedBufferAttribute(new Float32Array(capacity).fill(1), 1).setUsage(THREE.DynamicDrawUsage),
+    );
     const mesh = new THREE.InstancedMesh(geometry, this.mesh?.material ?? signalGlowMaterial(), capacity);
     mesh.name = "moving traffic brake glows";
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -221,7 +235,8 @@ export class BrakeGlows {
     if (!count && !this.mesh) return;
     const rebuilt = !this.mesh || count > this.mesh.instanceMatrix.count;
     const mesh = this.prepare(count);
-    const colors = mesh.geometry.getAttribute("signalColor");
+    const colors = mesh.geometry.getAttribute("signalColor"),
+      strengths = mesh.geometry.getAttribute("signalStrength");
     const matrices = mesh.instanceMatrix.array,
       tints = colors.array,
       f = Math.fround;
@@ -236,12 +251,22 @@ export class BrakeGlows {
       const e = this.matrix.makeScale(size, size, size).setPosition(this.position).elements;
       for (let k = 0; k < 16 && !moved; k++) moved = matrices[i * 16 + k] !== f(e[k]);
       mesh.setMatrixAt(i, this.matrix);
-      const { color, opacity } = sprite.material;
-      this.color.copy(color).multiplyScalar(opacity / GLOW_OPACITY);
+      const { color, opacity, userData } = sprite.material;
+      let strength = opacity / GLOW_OPACITY;
+      if (userData.beam) {
+        const { sight, axis, camera } = this;
+        if (camera) sight.copy(camera.position).sub(this.position).normalize();
+        const ahead = camera ? sight.dot(axis.normalize()) : 1;
+        strength *= -Math.max(0, Math.min(1, ahead * 3)); // (negative: it only dims in fog)
+      }
       const c = i * 3;
-      if (!tinted)
-        tinted = tints[c] !== f(this.color.r) || tints[c + 1] !== f(this.color.g) || tints[c + 2] !== f(this.color.b);
-      colors.setXYZ(i, this.color.r, this.color.g, this.color.b);
+      tinted ||=
+        strengths.getX(i) !== f(strength) ||
+        tints[c] !== f(color.r) ||
+        tints[c + 1] !== f(color.g) ||
+        tints[c + 2] !== f(color.b);
+      strengths.setX(i, strength);
+      colors.setXYZ(i, color.r, color.g, color.b);
       this.masks.set(sprite, sprite.layers.mask);
       sprite.layers.mask = 0;
     }
@@ -253,9 +278,11 @@ export class BrakeGlows {
       mesh.instanceMatrix.needsUpdate = true;
     }
     if (count && tinted) {
-      colors.clearUpdateRanges();
-      colors.addUpdateRange(0, count * 3);
-      colors.needsUpdate = true;
+      for (const attribute of [colors, strengths]) {
+        attribute.clearUpdateRanges();
+        attribute.addUpdateRange(0, count * attribute.itemSize);
+        attribute.needsUpdate = true;
+      }
     }
     this.sprites.length = 0;
   }
@@ -399,7 +426,7 @@ class MultiDrawTraffic {
   // Rear lamps batch by colour and glow colour; the glow strength is per instance.
   addTail(part, tail) {
     this.restore(part); // (its own layers, before a new batch copies them)
-    const key = `tail:${tail.color.getHex()}:${tail.emissive.getHex()}:${part.castShadow}`;
+    const key = `tail:${tail.color.getHex()}:${tail.emissive.getHex()}:${!!tail.userData.lampSignature}:${part.castShadow}`;
     if (!this.entries.has(key)) {
       const entry = this.entry(key, lampGlowMaterial(tail), part);
       entry.owned = true;
@@ -608,9 +635,13 @@ export function setColorIfChanged(batch, index, rgba) {
 export function lampGlowMaterial(tail) {
   const material = tail.clone();
   material.emissiveIntensity = 1;
+  // (a car's lamps mark which parts only the brakes light: car-finish.js)
+  const signature = !!tail.userData.lampSignature;
+  const pars = `varying float vLampGlow;\n${signature ? LAMP_VARYING.pars : ""}`;
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vLampGlow;")
+      .replace("#include <common>", `#include <common>\n${pars}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\n${signature ? LAMP_VARYING.main : ""}`)
       .replace(
         "#include <color_vertex>",
         `#include <color_vertex>
@@ -621,12 +652,12 @@ export function lampGlowMaterial(tail) {
         #endif`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vLampGlow;")
+      .replace("#include <common>", `#include <common>\n${pars}`)
       .replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vLampGlow;",
+        `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vLampGlow;\n${signature ? LAMP_SIGNATURE : ""}`,
       );
   };
-  material.customProgramCacheKey = () => "batched-lamp-glow";
+  material.customProgramCacheKey = () => (signature ? "batched-lamp-signature" : "batched-lamp-glow");
   return material;
 }

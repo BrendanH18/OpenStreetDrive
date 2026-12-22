@@ -45,7 +45,8 @@ adds a coaching tip and a `sun_glare` replay marker and trace event.
 
 **Rendering.** `render/sun-glare.js` (only where the world has glare on) draws a flare and halo
 on the sky's sun, lens ghosts and a warm veil, scaled by how directly the camera looks into a low
-sun in clear weather and kept up by the car's glare severity. The HUD says **SUN GLARE ·
+sun in clear weather and kept up by the car's glare severity. The veil is thin (7% at most), so the
+road stays readable through it. The HUD says **SUN GLARE ·
 SLOWING** or the sight distance.
 
 **Into the sun** uses Calgary's 17 Avenue SW westbound (`e267` → `e136`), 18:15 MDT on

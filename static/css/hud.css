@@ -1,11 +1,11 @@
 /* The driving HUD's second layer (the "second thousand" batch, area 04): cluster, guidance, notices,
-   insights, settings, garage, minimap, loading and responsive rules added on top of app.css. Colours
+   insights, minimap, loading and responsive rules added on top of app.css. Colours
    come from app.css's token layer; scripts/test_k2_hud-ui_styles.mjs keeps colour literals out of the
    rules and checks every var() resolves. */
 
 :root {
   /* Sign art and instruments: the speed-limit sign's white, ink and school-zone yellow, the
-     indicator lamps and the minimap's palette (render/minimap.js reads the --map-* tokens). */
+     indicator lamps and the minimap's palette (render/street-map.js reads the --map-* tokens). */
   --sign-white: #f4f5f2;
   --sign-ink: #111;
   --sign-ink-soft: #3b3f44;
@@ -20,8 +20,11 @@
   --map-land: #171d26;
   --map-building: #1c222c;
   --map-park: #253b31;
+  --map-park-text: #8fb8a0;
   --map-water: #213b51;
+  --map-water-text: #86b1d3;
   --map-shore: #325979;
+  --map-casing: #0f141b;
   --map-minor: #3a4250;
   --map-major: #586275;
   --map-rail: #b29479;
@@ -36,39 +39,205 @@
   --map-chip: rgba(11, 14, 19, 0.78);
 }
 
-/* Instrument cluster: a well-over speed turns red, a new limit pulses, and the set speed shows. */
-.speed.well-over { color: var(--bad); }
-.cluster.well-over .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 16px 5px var(--bad-line); }
-.cluster.well-over #speed-warning { color: var(--bad); }
-.limit-was { font-size: 7px; font-weight: 700; letter-spacing: 0.02em; color: var(--sign-ink-soft); line-height: 1.2; }
+/* Guidance: the one large thing on the left. The turn, how far, and the street; the rest is quiet. */
+.hud .hud-top-left { display: flex; flex: 0 0 auto; flex-direction: column; gap: 8px; padding: 0; background: none; border: 0; border-radius: 0; box-shadow: none; pointer-events: none; }
+.hud-top-left > * { pointer-events: auto; }
+.hud-card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-panel); }
+.world-heading:empty { display: none; }
+.guide { position: relative; padding: 14px 16px 11px; overflow: hidden; }
+.nav-card { display: flex; align-items: flex-start; gap: 14px; min-height: 70px; }
+.nav-arrow { flex: 0 0 46px; height: 46px; display: grid; place-items: center; color: var(--text); }
+.nav-arrow .drive-icon { width: 100%; height: 100%; stroke-width: 2.3; }
+.nav-card.imminent .nav-arrow { color: var(--accent); }
+.nav-card.arrived .nav-arrow { color: var(--good); }
+.nav-card.off-route .nav-arrow { color: var(--warn); }
+.nav-card:is(.free, .paused) .nav-arrow { padding: 10px; border-radius: 50%; color: var(--text-soft); background: var(--fill); }
+.nav-text { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.nav-text strong { font-size: 34px; line-height: 1; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+.nav-card:is(.idle, .arrived) .nav-text strong { font-size: 22px; line-height: 1.15; letter-spacing: -.02em; }
+#nav { font-size: 15px; line-height: 1.3; font-weight: 550; color: var(--text); }
+.nav-card:is(.free, .paused) #nav { display: none; }
+.nav-then { font-size: var(--type-small); color: var(--muted); }
+.nav-text .nav-pick { align-self: flex-start; margin-top: 4px; }
+/* (a bar along the card's foot fills over the last 300 m before a turn) */
+.nav-approach { position: absolute; inset: auto 0 0; height: 3px; background: var(--fill); }
+.nav-approach b { display: block; height: 100%; transform: scaleX(var(--approach, 0)); transform-origin: left; background: var(--accent); }
+.street-line { display: flex; align-items: baseline; gap: 10px; margin-top: 10px; font-size: var(--type-small); color: var(--text-soft); }
+.street-line #street { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.street-heading, .nav-remaining { flex: none; font-size: inherit; color: var(--muted); font-variant-numeric: tabular-nums; }
+.nav-card.idle ~ .street-line .nav-remaining, .nav-card:not(.idle) ~ .street-line .street-heading { display: none; }
+
+/* A challenge's lesson: the one thing to do, then why. */
+.hud .challenge-banner { margin: 0; padding: 12px 16px; font-size: var(--type-small); line-height: 1.5; color: var(--text-soft); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-panel); }
+.hud .challenge-banner strong { font-size: var(--type-small); font-weight: 600; color: var(--muted); }
+.hud details.challenge-banner { padding-block: 0; }
+.hud details.challenge-banner[open] { padding-bottom: 14px; }
+.hud .challenge-banner summary { display: flex; align-items: center; gap: 10px; padding-block: 12px; font-size: 16px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; color: var(--text); list-style: none; }
+.hud .challenge-banner summary::-webkit-details-marker { display: none; }
+.hud .challenge-banner summary::before { content: ""; flex: none; width: 4px; height: 20px; border-radius: var(--radius-pill); background: var(--accent); }
+.hud .challenge-banner summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 3px 0 auto; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.hud .challenge-banner[open] summary::after { margin-top: 4px; transform: rotate(-135deg); }
+.hud .challenge-banner .examiner-instruction { font-size: 16px; font-weight: 600; line-height: 1.35; }
+
+/* Who is driving: one switch with both drivers on it, the one at the wheel filled in. */
+.drive-controls { padding: 8px; }
+.driver-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 100%; min-height: 44px; padding: 3px; font: inherit; font-size: 14px; font-weight: 650; color: var(--muted); background: var(--fill); border: 0; border-radius: 11px; cursor: pointer; }
+.driver-switch::before { content: ""; position: absolute; inset: 3px 50% 3px 3px; border-radius: 8px; background: var(--fill-selected); transition: transform var(--quick); }
+.driver-switch[aria-checked="true"]::before { transform: translateX(100%); background: var(--accent); }
+.driver-side { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.driver-switch:hover .driver-side, .driver-switch[aria-checked="false"] [data-side="you"] { color: var(--text); }
+.driver-switch[aria-checked="true"] [data-side="autopilot"], .driver-switch[aria-checked="true"]:hover [data-side="autopilot"] { color: var(--accent-ink); }
+.pilot-row { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 6px; padding-left: 8px; }
+.pilot-row .segmented { flex: 1; background: none; }
+.pilot-row .segmented > [data-brain] { flex: 1 1 auto; }
+.segmented .menu-toggle { padding-inline: 5px; }
+.segmented .menu-toggle[aria-expanded="true"] { color: var(--accent); }
+.hud[data-driver="autopilot"] .pilot-row [aria-checked="true"] { color: var(--accent); background: var(--accent-soft); }
+:root[data-hud-theme="light"] .hud[data-driver="autopilot"] .pilot-row [aria-checked="true"] { color: var(--accent-hover); }
+
+/* Tools: a row of icons, named by their tooltips. The rarely used ones fold away behind More. */
+.toolbar { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.toolbar .tool { display: grid; place-items: center; height: 34px; padding: 0; color: var(--text-soft); background: none; border-color: transparent; }
+.toolbar .tool:hover { color: var(--text); background: var(--fill-strong); }
+.toolbar .tool:is([aria-expanded="true"], #pause-world[aria-pressed="true"]) { color: var(--accent); background: var(--accent-soft); }
+#drive-sound[aria-pressed="true"] { color: var(--text); }
+.tool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[data-map-view="overview"] #map-view-toggle .tool-label { position: static; width: auto; height: auto; clip-path: none; }
+.orbit-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.orbit-actions .chip-button { min-width: 34px; min-height: 32px; }
+.camera-help { margin: 6px 4px 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.trip-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.trip-more > * { grid-column: 1 / -1; }
+.trip-more .world-conditions, .trip-arrival { margin: 0 8px 4px; font-size: var(--type-small); color: var(--text-soft); font-variant-numeric: tabular-nums; }
+/* (the HUD's tools and the drive lab's fill one grid) */
+.trip-more > :is(.trip-tools, .lab-actions) { display: contents; }
+.trip-more .chip-button { min-height: 32px; padding-inline: 8px; text-align: left; background: none; }
+.trip-more .chip-button:hover { background: var(--fill); }
+.trip-more .chip-button[aria-pressed="true"] { background: var(--accent-soft); }
+
+/* Insights: a line under the map that says how the drive is going, and a wider drawer when it is open. */
+.insights { display: flex; flex: 0 1 auto; flex-direction: column; width: var(--hud-map); min-height: 0; padding: 2px 4px 2px 12px; }
+.insights-head { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.insights-title { display: none; font-size: 15px; font-weight: 650; }
+.insights-summary { flex: 1; min-width: 0; font-size: var(--type-small); color: var(--text-soft); font-variant-numeric: tabular-nums; }
+.insights-head .chip-button { color: var(--text); }
+.insights[data-open="true"] { width: var(--hud-drawer); padding: 8px 14px 14px; }
+.insights[data-open="true"] .insights-title { display: block; }
+.insights[data-open="true"] .insights-head { margin-right: -6px; }
+.insights-body { display: flex; flex-direction: column; min-height: 0; }
+.insights-head, .insights-tabs { flex: none; }
+/* (a long tab scrolls under its tabs, and on a narrower window the drawer ends above the instruments) */
+.hud-right > .insights[data-open="true"] { flex-shrink: 1; min-height: 220px; }
+@media (max-width: 1500px) { #hud[data-insights="open"] .hud-right { bottom: 122px; } }
+/* (room for a focus ring inside the part that scrolls) */
+.insights-panel { margin: 0 -6px -6px; padding: 14px 6px 6px; }
+
+/* The instruments: the limit, the speed inside its dial, and who is driving. Every part keeps its
+   size, so a new figure or a warning moves nothing. */
+.dock-bottom { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.dock-bottom > * { grid-column: 1 / -1; justify-self: center; }
+.dock-bottom > .cluster { grid-column: 2; }
+.cluster { position: relative; display: flex; align-items: center; gap: 6px; padding: 7px 14px 6px; border-radius: 22px; }
+.indicator { flex: none; display: grid; color: var(--lamp-off); }
+.indicator svg { width: 20px; height: 20px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.indicator.active { color: var(--lamp-on); }
+.cluster-limit { position: relative; display: grid; justify-items: center; width: 104px; }
+.limit-was { position: absolute; top: 50%; right: calc(50% + 34px); width: min-content; transform: translateY(-50%); font-size: 11px; font-weight: 600; line-height: 1.2; text-align: right; color: var(--muted); }
+.limit-sign { width: 52px; padding: 5px 0 4px; display: flex; flex-direction: column; align-items: center; border-radius: 6px; background: var(--sign-white); color: var(--sign-ink); border: 2px solid var(--sign-ink); box-shadow: 0 0 0 1.5px var(--sign-white); }
+.limit-sign small { font-size: 7px; font-weight: 700; letter-spacing: 0.04em; }
+.limit-sign b { font-size: 26px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.limit-sign.none { opacity: 0.35; }
+.limit-sign.zone { background: var(--sign-zone); box-shadow: 0 0 0 1.5px var(--sign-zone); }
 .limit-sign.limit-changed { animation: limit-pulse 0.5s ease-out 3; }
 @keyframes limit-pulse { 50% { transform: scale(1.12); } }
-#brake-status { color: var(--warn); font-weight: 700; text-transform: uppercase; }
-#pedestrian-status { color: var(--text); letter-spacing: 0; font-weight: 600; }
-/* Reserve a text column whether or not either warning is showing. */
-.cluster-mode { width: 9.6em; overflow-wrap: break-word; }
-.cluster #speed { min-width: 2ch; text-align: end; }
-.set-speed { color: var(--accent); letter-spacing: 0.08em; font-variant-numeric: tabular-nums; }
-.gear { align-self: center; margin-right: 2px; padding: 1px 5px; border-radius: 4px; font-size: 12px; font-weight: 700; letter-spacing: 0; color: var(--accent-ink); background: var(--warn); }
+.speed { position: relative; width: 112px; height: 80px; font-size: 42px; font-weight: 650; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.speed > :is(#speed, small) { position: absolute; left: 50%; transform: translateX(-50%); }
+.speed > #speed { top: 28px; min-width: 2ch; text-align: center; }
+.speed small { bottom: 0; font-size: 11px; font-weight: 550; letter-spacing: 0; color: var(--muted); }
+.speed.speeding { color: var(--warn); }
+.speed.well-over { color: var(--bad); }
+.gear { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0; color: var(--accent-ink); background: var(--warn); }
+/* The dial is one arc drawn five times: the track, the speed, the part over the limit, the pilot's set
+   speed and the limit. Hud.updateDial sets each share of its 100 units. */
+.dial { --speed: 0; --over: 0; --limit: 0; --set: 0; position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-width: 6; }
+.dial-track { stroke: var(--fill-strong); }
+.dial-speed { stroke: var(--text); stroke-dasharray: calc(var(--speed) * 1px) 200px; }
+.dial-over { stroke: currentColor; stroke-dasharray: 0 calc(var(--speed) * 1px) calc(var(--over) * 1px) 200px; }
+.dial-limit { stroke: var(--text); stroke-width: 11; stroke-dasharray: 0 calc(var(--limit) * 1px - 0.5px) 1px 200px; }
+.dial-set { stroke: var(--accent); stroke-width: 11; stroke-dasharray: 0 calc(var(--set) * 1px - 1px) 2px 200px; }
+.no-limit .dial-limit, .no-set .dial-set { display: none; }
+.cluster.speeding .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 0 5px var(--warn-line); }
+.cluster.well-over .limit-sign { box-shadow: 0 0 0 1.5px var(--sign-white), 0 0 0 5px var(--bad-line); }
+/* (who is driving stays in the middle, with a warning over it and the set speed under it; as wide as
+   "12 km/h over the limit") */
+.cluster-mode { display: grid; gap: 2px; width: 126px; font-size: var(--type-small); font-weight: 600; }
+.cluster-line:last-child { order: -1; }
+.cluster-mode > * { display: flex; gap: 8px; height: 1.5em; line-height: 1.5; white-space: nowrap; overflow: hidden; }
+.cluster-line > * { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* (main.js and the tests read these words in capitals; people read them in sentence case) */
+#drive-mode, .set-speed { display: block; text-transform: lowercase; text-overflow: ellipsis; }
+:is(#drive-mode, .set-speed)::first-letter { text-transform: uppercase; }
+#drive-mode { font-size: 13px; color: var(--mode-text); }
+#drive-mode.auto { color: var(--accent); }
+#drive-mode.paused { color: var(--warn); }
+.set-speed { color: var(--text-soft); font-variant-numeric: tabular-nums; }
+#brake-status { color: var(--warn); }
+#pedestrian-status { color: var(--text); }
+#speed-warning { color: var(--warn); }
+.cluster.well-over #speed-warning { color: var(--bad); }
+/* Route progress: a hairline along the lower edge. */
+.route-progress { position: absolute; inset: auto 24px 3px; height: 2px; border-radius: var(--radius-pill); background: var(--fill-strong); overflow: hidden; }
+.route-progress i { display: block; height: 100%; width: var(--progress, 0%); background: var(--accent); border-radius: inherit; }
 
-/* Guidance: "now" emphasis and the bar that fills over the last 300 m before a turn. */
-.nav-card { position: relative; overflow: hidden; }
-.nav-card.imminent { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.nav-card.imminent #nav { font-weight: 600; }
-.nav-approach { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent-tint); }
-.nav-approach b { display: block; height: 100%; width: calc(var(--approach, 0) * 100%); background: var(--accent); transition: width 0.25s linear; }
+/* Recording and rewind: one button beside the instruments. Its timeline opens above them, so the
+   instruments stay put. */
+#hud[data-replay="deck"] .replay-deck { grid-column: 3; justify-self: start; width: auto; padding: 0; border-radius: var(--radius-pill); }
+#hud[data-replay="deck"] .replay-heading .muted { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#hud[data-replay="deck"] .replay-heading button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px 0 14px; font-size: var(--type-body); font-weight: 600; color: var(--text); background: none; border: 0; border-radius: inherit; }
+#hud[data-replay="deck"] .replay-heading button:hover { background: var(--fill-strong); }
+#hud[data-replay="deck"] .replay-heading button::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+#hud[data-replay="controls"] .replay-deck { order: -1; width: min(720px, 100%); padding: 10px 14px 12px; background: var(--panel-solid); }
+#hud[data-replay="controls"] :is(.badge, .pause-veil) { order: -2; }
+.replay-heading { font-size: var(--type-small); font-variant-numeric: tabular-nums; }
+.replay-heading .label { display: none; }
+#hud[data-replay="controls"] .replay-heading button { min-height: 32px; font-weight: 600; color: var(--text); }
+
+/* From the driver's seat the car's own cluster shows the speed, the limit, the gear and the indicators
+   (clusterInCar, ui/hud-layout.js). The panel keeps who is driving, the set speed and the warnings, and stands
+   to the right with Rewind, off the steering wheel. Screen readers still find the figures, and the sign comes
+   back for what the car's does not say: a school or playground zone, and the limit it has just changed from. */
+#hud[data-seat="on"] .dock-bottom { grid-template-columns: minmax(0, 1fr) auto auto; margin-right: 0; }
+#hud[data-seat="on"] .dock-bottom > .cluster { grid-column: 2; justify-self: end; }
+#hud[data-seat="on"] .dock-bottom > .replay-deck { grid-column: 3; justify-self: end; }
+#hud[data-seat="on"] .cluster :is(#speed-readout, .cluster-limit:not(:has(.zone, .limit-changed))) {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%);
+}
+#hud[data-seat="on"] .cluster .indicator { display: none; }
+#hud[data-seat="on"][data-insights="open"] .hud-right { bottom: 122px; }
 
 /* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
 .badge { pointer-events: auto; cursor: pointer; }
 .badge-repeat { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-soft); }
 
-/* Keep all six tabs visible, including the counts on Incidents and Log. */
-.insights-tabs { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 1px; padding: 2px; border: 1px solid var(--border); border-radius: 9px; background: var(--fill); }
-.insights-tabs [role="tab"] { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; min-width: 0; min-height: 28px; padding: 3px 0; border: 0; border-radius: 7px; font-size: 12px; }
-.insights-tabs [aria-selected="true"] { background: var(--fill-selected); }
-.tab-count { display: inline-block; min-width: 15px; margin-left: 4px; padding: 0 4px; border-radius: var(--radius-pill); font-size: 10px; line-height: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent-ink); background: var(--accent); }
+@media (forced-colors: active) {
+  .driver-switch, .segmented, .button, .icon-button, .hud-card { border: 1px solid ButtonBorder; }
+  .driver-switch::before, .driver-switch[aria-checked="true"]::before { forced-color-adjust: none; background: Highlight; }
+  .driver-switch[aria-checked="false"] [data-side="you"], .driver-switch[aria-checked="true"] [data-side="autopilot"] { forced-color-adjust: none; color: HighlightText; }
+  :is(.segmented, .tab-strip) :is([aria-checked="true"], [aria-selected="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .dial-track { stroke: GrayText; stroke-width: 2; }
+  .dial-speed, .dial-limit { stroke: CanvasText; }
+  .dial-over, .dial-set { stroke: Highlight; }
+  .indicator { opacity: 0.35; }
+  .indicator.active { color: Highlight; opacity: 1; }
+  #hud .replay-heading button::before { background: CanvasText; }
+}
+
+/* Keep all six tabs on one line, including the counts on Incidents and Log. */
+.insights-tabs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 0; }
+.insights-tabs [role="tab"] { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 34px; padding: 4px 3px; font-size: var(--type-small); }
+.tab-count { display: inline-block; min-width: 15px; margin-left: 3px; padding: 0 4px; border-radius: var(--radius-pill); font-size: 10px; line-height: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent-ink); background: var(--accent); }
 .tab-count.bad { background: var(--warn); }
-.notice-log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.notice-log-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .notice-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .notice-entry { display: grid; grid-template-columns: 3.6em 1fr auto; gap: 6px; align-items: baseline; padding: 3px 6px; border-radius: var(--radius-sm); font-size: 11px; line-height: 1.4; color: var(--text-soft); background: var(--fill-faint); border-left: 2px solid var(--accent-line); }
 .notice-entry time { font-family: var(--mono); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -79,37 +248,19 @@
 .notice-entry.stop { border-left-color: var(--good); }
 
 /* Pilot tab: how long ago the pilot decided. */
-.decision-age { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.decision-age { margin-left: auto; font-size: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
 .decision-age.stale { color: var(--warn); }
-
-/* Settings > Features: groups with counts, a filter, and marks on switches waiting to be applied. */
-.feature-filter { width: 100%; margin: 4px 0 2px; font: inherit; font-size: 12px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
-.feature-filter:focus-visible { border-color: var(--accent-line); }
-.feature-switches-list { display: flex; flex-direction: column; gap: 12px; }
-.feature-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
-.feature-group-title { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; color: var(--text); padding-bottom: 5px; border-bottom: 1px solid var(--border); }
-.feature-group-count { color: var(--muted); font-weight: 400; }
-.feature-switches-list .check.changed { color: var(--text); }
-/* (a switch waiting to be applied keeps a dot beside its name) */
-.feature-switches-list .check.changed { box-shadow: inset 2px 0 0 var(--warn); padding-left: 8px; }
-.feature-no-match { font-size: 11.5px; }
-[data-settings-tab][data-pending="true"]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 5px; vertical-align: middle; border-radius: 50%; background: var(--warn); }
-@media (max-width: 760px) { .feature-group { grid-template-columns: minmax(0, 1fr); } }
-
-/* Garage previews, the Settings subtitle and the drive link. */
-.vehicle-spec.previewing { color: var(--text-soft); }
-.settings-subtitle { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.settings-share { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
-.settings-share a.chip-button { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; text-decoration: none; }
 
 /* Display: HUD size (Large only on wide screens, where the columns have room), solid panels. */
 :root[data-hud-scale="compact"] { --hud-zoom: 0.88; }
 @media (min-width: 1200px) { :root[data-hud-scale="large"] { --hud-zoom: 1.15; } }
 .hud-column, .dock-bottom { zoom: var(--hud-zoom, 1); }
-/* (the sheet and the inspector stand clear of the zoomed columns) */
+/* (in a short window the timeline and the instruments leave the road ahead in view) */
+@media (min-width: 1101px) and (max-height: 640px) { .dock-bottom { zoom: calc(var(--hud-zoom, 1) * 0.85); } }
+/* (Settings and the inspector stand clear of the zoomed columns, and of an open drawer) */
+#hud[data-insights="open"], #hud[data-insights="open"] ~ .drawer { --hud-side: var(--hud-drawer); }
 @media (min-width: 1081px) {
-  .settings-sheet { left: calc(300px * var(--hud-zoom, 1) + 2 * var(--gap)); width: min(560px, calc(100vw - (300px + 238px) * var(--hud-zoom, 1) - 4 * var(--gap))); }
-  .drawer { right: calc(238px * var(--hud-zoom, 1) + var(--gap) * 2); }
+  .drawer { right: calc(var(--hud-side, var(--hud-map)) * var(--hud-zoom, 1) + var(--gap) * 2); }
 }
 :root[data-hud-surface="solid"] { --panel: var(--panel-solid); }
 :root[data-hud-surface="solid"] .badge { backdrop-filter: none; background: var(--panel-solid); }
@@ -126,6 +277,13 @@
   --panel: rgba(250, 251, 253, 0.93);
   --panel-solid: #f7f9fc;
   --surface-sunken: #e9eef5;
+  /* (the result slip is paper in either theme, a shade warmer here to stand off the light dialog) */
+  --slip: #f1ecdd;
+  --slip-ink: #1b2430;
+  --slip-soft: #4c5561;
+  --slip-line: rgba(27, 36, 48, 0.2);
+  --slip-pass: #0d6231;
+  --slip-fail: #a81d28;
   --fill-faint: rgba(16, 32, 56, 0.03);
   --fill: rgba(16, 32, 56, 0.06);
   --fill-strong: rgba(16, 32, 56, 0.1);
@@ -139,6 +297,7 @@
   --faint: #5f6b7e;
   --accent: #0a6fa8;
   --accent-ink: #ffffff;
+  --accent-hover: #085a89;
   --accent-tint: rgba(10, 111, 168, 0.06);
   --accent-soft: rgba(10, 111, 168, 0.12);
   --accent-strong: rgba(10, 111, 168, 0.18);
@@ -175,8 +334,11 @@
   --map-land: #eef1f5;
   --map-building: #d9dee6;
   --map-park: #cfe4d3;
+  --map-park-text: #2f6b45;
   --map-water: #bcd6ea;
+  --map-water-text: #24597f;
   --map-shore: #8db5d6;
+  --map-casing: #ffffff;
   --map-minor: #c3cad5;
   --map-major: #9aa6b8;
   --map-rail: #9b7b5f;
@@ -190,27 +352,78 @@
   --map-text: #1f2a38;
   --map-chip: rgba(255, 255, 255, 0.85);
 }
-:root[data-hud-theme="light"] .badge { background: var(--panel); }
-:root[data-hud-theme="light"] .switch[aria-checked="true"] i::after { background: var(--knob); }
+:root[data-hud-theme="light"] .driver-switch[aria-checked="true"]::before { box-shadow: none; }
 
-/* Minimap: north-up and hide buttons, the full map's key and street readout. */
+/* Map card: the neighbourhood's name over the driving map, whose buttons show when the pointer or the
+   focus comes to it, and always where there is no pointer. */
 :root { --map-halo: rgba(11, 14, 19, 0.85); }
 :root[data-hud-theme="light"] { --map-halo: rgba(255, 255, 255, 0.9); }
-.map-north[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-line); }
-.minimap-footer .chip-button { min-height: 28px; padding-inline: 7px; }
-.minimap-footer .note { display: block; padding: 1px; font-size: 10.5px; color: var(--text-soft); overflow-wrap: anywhere; }
-[data-map-view="follow"] :is(#map-view-toggle, #map-collapse) { flex-grow: 1; }
-[data-map-view="follow"] #clear-route:not([hidden]) + .note { flex: 1 1 auto; text-align: right; }
-#map-credit { color: inherit; text-underline-offset: 2px; }
+.hud-top-right { position: relative; width: var(--hud-map); padding: 0; overflow: hidden; }
+.map-head { display: flex; align-items: center; gap: 2px; min-height: 34px; padding: 0 4px 0 10px; }
+.map-place { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin-right: auto; padding: 0; font: inherit; font-size: var(--type-small); font-weight: 600; text-align: left; color: var(--text); background: none; border: 0; cursor: pointer; }
+.map-place .drive-icon { width: 15px; height: 15px; color: var(--muted); }
+.map-place:hover { text-decoration: underline; text-underline-offset: 3px; }
+.current-city { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-hint { display: none; }
+.map-tool { opacity: 0; transition: opacity var(--quick); }
+.hud-top-right:is(:hover, :focus-within, [data-map-hidden="true"], [data-map-view="overview"]) .map-tool { opacity: 1; }
+@media (hover: none), (pointer: coarse), (prefers-contrast: more), (forced-colors: active) { .map-tool { opacity: 1; } }
+body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
+.map-zoom { position: absolute; right: 6px; bottom: 22px; display: grid; gap: 2px; padding: 2px; border-radius: var(--radius-md); background: var(--map-chip); }
+.map-zoom .icon-button { min-width: 26px; min-height: 26px; color: var(--map-text); }
+.map-zoom .icon-button:disabled { opacity: 0.4; background: none; }
+.map-zoom .drive-icon { width: 15px; height: 15px; }
+.map-zoom .map-north[aria-pressed="true"] { color: var(--accent); }
+#map-collapse[aria-expanded="true"] [data-icon="down"], #map-collapse[aria-expanded="false"] [data-icon="up"],
+#map-view-toggle[aria-expanded="false"] [data-icon="close"], #map-view-toggle[aria-expanded="true"] [data-icon="expand"],
+#insights-close[aria-expanded="true"] [data-icon="down"], #insights-close[aria-expanded="false"] [data-icon="close"],
+#pause-world[aria-pressed="true"] [data-icon="paused"], #pause-world[aria-pressed="false"] [data-icon="play"],
+#drive-sound[aria-pressed="true"] [data-icon="sound-off"], #drive-sound[aria-pressed="false"] [data-icon="sound"] { display: none; }
+.minimap-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.minimap-footer .note { margin: 0 0 0 auto; font-size: 10px; line-height: 1.4; color: var(--text-soft); overflow-wrap: anywhere; }
+#map-credit { color: inherit; text-decoration: none; }
+#map-credit:is(:hover, :focus-visible) { text-decoration: underline; }
 #map-note { display: block; }
+/* (the credit lies on the map's corner, across from the scale) */
+[data-map-view="follow"] .minimap-footer { position: absolute; inset: auto 0 0; align-items: flex-end; pointer-events: none; }
+[data-map-view="follow"] .minimap-footer > * { pointer-events: auto; }
+[data-map-view="follow"] .minimap-footer .note { padding: 1px 6px; border-top-left-radius: var(--radius-sm); color: var(--map-text); background: var(--map-chip); }
+[data-map-view="follow"] #clear-route { position: absolute; left: 6px; bottom: 28px; min-height: 26px; padding: 2px 9px; color: var(--map-text); background: var(--map-chip); }
 [data-map-view="follow"] #map-credit:not([hidden]) + #map-note,
-[data-map-view="overview"] :is(.map-zoom, #map-north-up),
-[data-map-hidden="true"] :is(.map-zoom, #map-north-up) { display: none; }
-[data-map-hidden="true"] .minimap-picker { display: none; }
-.map-hover { display: block; padding: 4px 2px 0; font-size: 11px; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-legend { display: none; list-style: none; margin: 6px 0 0; padding: 0; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); }
-[data-map-view="overview"] .map-legend { display: flex; }
-[data-map-view="follow"] .map-hover { display: none; }
+[data-map-view="follow"] :is(.map-places, #clear-route[hidden]),
+[data-map-view="overview"] :is(.map-zoom, #map-collapse),
+[data-map-hidden="true"] :is(.minimap-picker, #clear-route) { display: none; }
+[data-map-view="follow"][data-map-hidden="true"] .minimap-footer { position: static; padding: 0 4px 6px; }
+[data-map-view="follow"][data-map-hidden="true"] .minimap-footer .note { margin: 0; background: none; color: var(--muted); }
+.hud-top-right #route-status { padding: 0 10px 8px; }
+/* The full map: the neighbourhood's own shape, one line under it, then the saved places. The instruments, Rewind
+   and Finish stay in reach under it: the Insights card stands beside the instruments, and the open drawer beside
+   the map. (Viewport units grow with a column's zoom, so they are divided by it.) */
+#hud { --zoomed: var(--hud-zoom, 1); --dock-room: 104px; --map-beside: 0px; }
+body.ui-scaled #hud { --zoomed: var(--ui-scale, 1); }
+.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: calc(100dvh / var(--zoomed) - 2 * var(--gap) - var(--dock-room)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
+[data-map-view="overview"] #minimap { width: min(640px, max(440px, 40vw), calc(100vw / var(--zoomed) - 2 * var(--gap) - 30px - var(--map-beside)), calc((100dvh / var(--zoomed) - 2 * var(--gap) - 190px - var(--dock-room)) * var(--overview-ratio, 1))); height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md); }
+#hud[data-map="overview"][data-insights="closed"] .hud-right { justify-content: flex-end; }
+#hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: calc(var(--hud-map) + 2 * var(--gap)); }
+@media (min-width: 1101px) {
+  #hud[data-map="overview"][data-insights="open"] { --map-beside: calc(var(--hud-trip) + var(--hud-drawer) + 2 * var(--gap)); }
+  #hud[data-map="overview"][data-insights="open"] .hud-top-right { right: calc(var(--hud-drawer) + 2 * var(--gap)); }
+}
+/* (no room beside the instruments: the card stands over them) */
+@media (max-width: 1120px) {
+  #hud { --dock-room: 150px; }
+  #hud[data-map="overview"][data-insights="closed"] .hud-right { bottom: calc(var(--gap) + 104px); }
+  #hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: var(--gap); }
+}
+[data-map-view="overview"] .map-head { gap: 14px; min-height: 56px; padding: 0; }
+[data-map-view="overview"] .map-place { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+[data-map-view="overview"] .map-hint { display: block; margin-right: auto; font-size: var(--type-body); color: var(--text-soft); }
+[data-map-view="overview"] #map-view-toggle { display: flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 12px 0 10px; font-size: var(--type-body); font-weight: 600; color: var(--text); background: var(--fill); }
+[data-map-view="overview"] #map-view-toggle .drive-icon { width: 15px; height: 15px; }
+[data-map-view="overview"] .minimap-footer { margin-top: 10px; }
+[data-map-view="overview"] .map-readout { flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; min-height: 34px; }
+.map-hover { font-size: var(--type-small); color: var(--text); }
+.map-legend { display: flex; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--muted); }
 .map-legend li { display: inline-flex; align-items: center; gap: 5px; }
 .map-legend i { width: 8px; height: 8px; border-radius: 2px; }
 .map-legend .key-ego { background: var(--accent); clip-path: polygon(0 0, 100% 50%, 0 100%); border-radius: 0; }
@@ -220,30 +433,19 @@
 .map-legend .key-bike { background: var(--map-bike); border-radius: 50%; width: 6px; height: 6px; }
 .map-legend .key-destination { border: 2px solid var(--good); border-radius: 50%; }
 
-/* Loading: a step meter, a slow-start note, and after a failure a hint and Copy details. */
-.loading-meter { width: min(180px, 100%); height: 3px; margin: 14px auto 0; border-radius: var(--radius-pill); background: var(--fill-strong); overflow: hidden; }
-.loading-meter i { display: block; height: 100%; width: calc(var(--loading, 0) * 100%); background: var(--accent); transition: width 0.3s ease-out; }
-.overlay p.loading-step { margin-top: 8px; font: 11px/1.5 var(--mono); color: var(--muted); }
-.overlay p.loading-slow, .overlay p.loading-hint { max-width: 40ch; margin: 12px auto 0; font-family: var(--sans); font-size: 12px; line-height: 1.5; color: var(--text-soft); }
+/* Loading: the step, a slow-start note, and after a failure a hint and Copy details. */
+.overlay p.loading-step { min-height: 1.5em; font-size: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.overlay p.loading-slow, .overlay p.loading-hint { max-width: 44ch; margin-top: 12px; font-size: var(--type-body); }
 .loading-hint span { display: block; }
 .loading-hint .chip-button { margin-top: 10px; }
 
-/* Help and onboarding: getting started on top of the grouped shortcuts, a dot on ? until it is
-   opened once, and the guidance card's Pick on the map. */
-.keys-start { margin: 12px 0 4px; padding: 10px 12px 10px 30px; border-radius: var(--radius-md); background: var(--accent-tint); border: 1px solid var(--accent-soft); font-size: 12px; line-height: 1.55; color: var(--text-soft); }
-.keys-start li + li { margin-top: 4px; }
-.keys-start strong { color: var(--text); font-weight: 600; }
-.keys-help .keys-section-heading { margin-top: 14px; }
+/* Help and onboarding: getting started on top of the grouped shortcuts, and a dot on the help button
+   until it is opened once. */
 .keys-help .keys-section-heading + dl { margin-top: 8px; }
 .keys-toggle.fresh { position: relative; }
-.keys-toggle.fresh::after { content: ""; position: absolute; top: 1px; right: 1px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.nav-text .nav-pick { align-self: flex-start; margin-top: 3px; min-height: 32px; padding: 6px 12px; background: var(--accent); border: 0; border-radius: var(--radius-sm); color: var(--accent-ink); font-weight: 650; font-size: 13px; }
-.nav-text .nav-pick:hover { background: var(--text); }
+.keys-toggle.fresh::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .decision-options .chip-button { align-self: flex-start; margin-top: 6px; }
-
-/* Trip card: the direction of travel beside the street; the log's actions. */
-.street-heading { flex-shrink: 0; margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.notice-log-actions { display: inline-flex; gap: 4px; }
+.notice-log-actions { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 
 /* Responsive layout. Notched phones: the HUD keeps clear of the display cut-outs and the home bar
    (viewport-fit=cover; every inset is 0 on other screens). */
@@ -257,28 +459,10 @@
   :root[data-hud-scale="standard"] { --hud-zoom: 1.1; }
   :root[data-hud-scale="large"] { --hud-zoom: 1.25; }
 }
-/* Landscape phones: the trip card folds to guidance and controls, the map and cluster shrink. */
+/* Landscape phones: guidance loses its street line and the instruments shrink. */
 @media (max-height: 500px) and (max-width: 950px) {
-  .hud-top-left { padding: 10px; }
   .hud-top-left .street-line, .camera-help { display: none; }
-  .nav-card { padding: 7px 9px; gap: 9px; }
-  .nav-arrow { flex-basis: 30px; height: 30px; font-size: 19px; }
-  .nav-text strong { font-size: 15px; }
-  .pilot-row, .toolbar { margin-top: 7px; }
-  #minimap { width: 120px; height: 120px; }
-  .hud-right { width: 150px; }
-  .cluster { padding: 4px 10px; }
-  .speed { font-size: 26px; min-width: 60px; }
 }
-/* Tab strips that scroll sideways fade at the edge, so hidden tabs read as more to come. */
-.settings-tabs { mask-image: linear-gradient(to right, black calc(100% - 18px), transparent); }
-@media (min-width: 761px) { .settings-tabs { mask-image: none; } }
-/* Phones: the insights bottom sheet carries a grabber bar, as sheets do. */
-@media (max-width: 760px) {
-  #hud[data-insights="open"] .insights { padding-top: 14px; box-shadow: var(--shadow-dialog); }
-  #hud[data-insights="open"] .insights::before { content: ""; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--radius-pill); background: var(--border-strong); }
-}
-.trip-arrival { margin: 0 2px; font-size: 11px; color: var(--text-soft); font-variant-numeric: tabular-nums; }
 /* Only present with ?stats=1. Keep timing controls off the road itself. */
 #hud[data-settings="open"] ~ .frame-stats { display: none; }
 .drive-timing { grid-column: 1 / -1; display: grid; gap: 8px; min-width: 0; border-top: 1px solid var(--border); padding-top: 12px; color: var(--text-soft); font-size: 12px; line-height: 1.45; }
@@ -306,117 +490,114 @@
   .drive-timing input[type="text"], .timing-actions select { font-size: 16px; }
   .timing-actions :is(button, select) { min-height: 44px; }
 }
-.nav-text .nav-then { font-size: 12px; color: var(--accent); font-weight: 600; }
-.feature-switches > p.muted[role="status"] { margin: 6px 0 2px; font-size: 11.5px; }
 /* Leave the centre of the street clear. The map, drive tools, lesson and replay
    each open independently, without changing the driver's saved desktop layout. */
 #compact-map, #compact-menu, #compact-credit, #compact-finish { display: none; }
 /* During review the pedals can't drive the car. Give their space to playback. */
 body.touch-driving #hud[data-replay="controls"] { bottom: 0; --touch-h: 0px; }
 body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: none; }
-@media (max-width: 760px), (max-width: 1100px) and (max-height: 800px),
-       (max-width: 1100px) and (pointer: coarse) {
+@media (max-width: 760px), (max-width: 1100px) and (max-height: 800px), (pointer: coarse) {
   .hud { --gap: 10px; }
   .hud-left { width: auto; max-width: 400px; right: calc(var(--gap) + env(safe-area-inset-right, 0px)); }
-  .hud-top-left { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; padding: 7px; gap: 6px; align-items: center; }
-  .hud-top-left > * { grid-column: 1 / -1; min-width: 0; }
-  .hud-top-left .nav-card { grid-column: 1; grid-row: 1; padding: 5px; gap: 8px; min-height: 44px; }
-  .nav-arrow { flex-basis: 30px; height: 30px; font-size: 20px; }
-  .nav-text strong, .nav-card.idle .nav-text strong, .nav-card.arrived .nav-text strong { font-size: 15px; }
-  #nav, .nav-card:is(.free, .paused) #nav { display: block; font-size: 11.5px; line-height: 1.15; color: var(--text-soft); }
+  .hud .hud-top-left {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; padding: 5px; gap: 4px; align-items: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-panel); pointer-events: auto;
+  }
+  /* (one card here: the desktop's cards lend it their contents) */
+  .hud-card { display: contents; }
+  .hud-top-left > *, .hud-card > * { grid-column: 1 / -1; min-width: 0; }
+  .hud-top-left .nav-card { position: relative; display: flex; align-items: center; overflow: hidden; border-radius: var(--radius-md); grid-column: 1; grid-row: 1; padding: 2px 2px 2px 5px; gap: 9px; min-height: 48px; }
+  .nav-card .nav-arrow { flex: 0 0 34px; width: 34px; height: 34px; }
+  .nav-card:is(.free, .paused) .nav-arrow { padding: 7px; }
+  .nav-text { gap: 2px; }
+  .nav-text strong { font-size: 21px; letter-spacing: -.02em; }
+  .nav-card:is(.idle, .arrived) .nav-text strong { font-size: 15px; letter-spacing: 0; }
+  #nav, .nav-card:is(.free, .paused) #nav { display: block; font-size: 12px; line-height: 1.2; color: var(--text-soft); }
   #hud[data-tools="closed"] .nav-card { container: guidance / inline-size; display: grid; grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; }
-  #hud[data-tools="closed"] .nav-arrow { width: 30px; }
-  #hud[data-tools="closed"] #nav { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* The space left after Map, Menu and (in replay) View depends on both
+  #hud[data-tools="closed"] #nav { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  /* The space left after Map, Pause (in replay, View) and Menu depends on both
      screen orientation and the driver's text size. Keep the cue readable. */
-  @container guidance (max-width: 188px) {
+  @container guidance (max-width: 158px) {
     #nav-street { display: none; }
     #hud[data-tools="closed"] #nav { white-space: normal; overflow-wrap: normal; }
   }
-  @container guidance (max-width: 118px) {
+  @container guidance (max-width: 134px) {
     .nav-card .nav-text { display: contents; }
     #hud[data-tools="closed"] .nav-arrow { width: 24px; height: 24px; }
     #nav { grid-column: 1 / -1; }
+    #hud[data-tools="closed"] #nav { -webkit-line-clamp: 3; }
   }
-  #hud[data-tools="closed"] :is(#nav-remaining, #nav-then), #nav-pick, #nav-resume { display: none; }
+  #hud[data-tools="closed"] :is(#nav-then), #nav-pick, #nav-resume { display: none; }
   #compact-map, #compact-menu, #hud[data-tools="closed"] #pause-world {
-    display: block; grid-row: 1; grid-column: 2; min-width: 44px; min-height: 44px;
-    padding: 4px; border-radius: var(--radius-md); color: var(--text); font-size: 12px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+    grid-row: 1; grid-column: 2; box-sizing: border-box; min-width: 46px; min-height: 48px; height: auto;
+    padding: 2px; border-radius: var(--radius-md); color: var(--text); font-size: 11px; line-height: 1.2; background: var(--fill);
   }
-  #compact-menu { grid-column: 3; }
+  :is(#compact-map, #compact-menu) .drive-icon, #hud[data-tools="closed"] #pause-world .drive-icon { width: 20px; height: 20px; }
+  #compact-menu { grid-column: 4; }
   #compact-menu[aria-expanded="true"], #compact-map[aria-expanded="true"] { color: var(--accent); border-color: var(--accent-line); }
-  #hud[data-tools="open"] #compact-finish { display: block; min-height: 44px; }
-  #hud[data-tools="closed"] #pause-world { grid-column: 4; }
-  body:not(.touch-actions-hidden) #hud[data-touch="on"][data-tools="closed"] #pause-world { display: none; }
-  body:not(.touch-actions-hidden) #hud[data-touch="on"] .nav-card { grid-column: 1 / 3; }
-  body:not(.touch-actions-hidden) #hud[data-touch="on"] #compact-map { grid-column: 3; }
-  body:not(.touch-actions-hidden) #hud[data-touch="on"] #compact-menu { grid-column: 4; }
-  #hud[data-tools="closed"] :is(.world-heading, .pilot-row, .toolbar, .street-line, .camera-help, .orbit-actions),
-  #hud[data-tools="closed"] .orbit-toolbar > :not(#pause-world),
+  #hud[data-tools="closed"] #pause-world { grid-column: 3; }
+  #hud[data-tools="closed"] :is(.world-heading, .orbit-toolbar, .pilot-row, .street-line, .camera-help, .orbit-actions),
+  #hud[data-tools="closed"] .toolbar > :not(#pause-world),
   #hud[data-tools="closed"]:not([data-focus="true"]) .trip-more { display: none; }
-  #hud[data-tools="closed"] .orbit-toolbar { display: contents; }
-  #hud[data-tools="open"] .hud-left { z-index: var(--z-drawer); }
+  #hud[data-tools="closed"] .toolbar { display: contents; }
   .hud-top-left :is(.world-heading, .pilot-row, .toolbar, .orbit-toolbar, .street-line, .trip-more, .challenge-banner) { margin: 0; }
-  .hud-top-left :is(.orbit-toolbar, .segmented) { flex-wrap: wrap; }
-  #hud[data-tools="open"] :is(.world-heading, .orbit-toolbar, .segmented, .trip-more, .orbit-actions) button { min-height: 40px; }
-  #hud[data-tools="open"] :is(.segmented .menu-toggle, .keys-toggle) { min-width: 38px; }
+  .hud-top-left .pilot-row { padding: 0; }
+  .hud-top-left .pilot-row > .label { display: none; }
+  .hud-top-left .segmented { flex-wrap: wrap; }
   .hud-top-left .segmented button { padding-inline: 6px; }
-  .hud-top-left .llm-menu { min-width: 0; width: 100%; }
+  .hud-top-left .toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0; border: 0; }
+  .hud-top-left .toolbar .tool { display: flex; flex-direction: column; justify-content: center; height: auto; min-height: 58px; gap: 5px; padding: 6px 2px; font-size: 12px; line-height: 1.2; background: var(--fill); }
+  .hud-top-left .toolbar .drive-icon { width: 22px; height: 22px; }
+  .hud-top-left .tool-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; }
+  .hud-top-left .llm-menu { min-width: 0; width: 100%; max-width: none; }
   .hud-top-left .challenge-banner { grid-row: 2; }
   .challenge-banner summary { min-height: 40px; align-content: center; }
   .road-test-banner { padding: 6px 10px; }
   #hud[data-tools="closed"] .road-test-banner > :not(.examiner-instruction, .examiner-distance) { display: none; }
   #hud .hud-right { display: contents; }
   .hud-top-right[data-map-view="follow"], .insights[data-open="false"] { display: none; }
-  /* Position within #hud so the panel cannot extend under the touch controls.
-     Put Follow car first so even a short, enlarged map has a visible exit. */
-  .hud-top-right[data-map-view="overview"] {
-    position: absolute; display: flex; flex-direction: column; width: 498px;
-    max-width: calc(100% - 2 * var(--gap)); max-height: calc(100% - 2 * var(--gap));
-  }
+  /* The full map, the menu and Insights are sheets here (touch.css).
+     The way back comes first, so even a short, enlarged map has a visible exit. */
+  .hud .hud-top-right[data-map-view="overview"] { display: flex; flex-direction: column; }
   [data-map-view="overview"] > * { flex-shrink: 0; }
-  [data-map-view="overview"] .minimap-footer {
-    order: -1; position: sticky; top: 0; z-index: 1; margin: 0 0 6px; background: var(--panel-solid);
-  }
-  [data-map-view="overview"] .minimap-footer .chip-button { min-height: 44px; }
-  .hud-top-right[data-map-view="overview"] #minimap { width: 100%; }
-  .hud-top-right[data-map-view="overview"] .note { display: block; }
-  #hud[data-insights="open"] .insights {
-    position: absolute; z-index: var(--z-drawer); inset: auto var(--gap) var(--gap);
-    max-height: calc(100% - 2 * var(--gap)); background: var(--panel-solid); overflow: auto;
-  }
   .dock-bottom {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px;
+    grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px;
     max-width: 400px; margin-inline: auto;
   }
-  .dock-bottom > * { grid-column: 1 / -1; }
+  .dock-bottom > *, .dock-bottom > .cluster { grid-column: 1 / -1; }
   .dock-bottom #compact-credit {
     display: block; order: 1; justify-self: center; color: var(--text-soft); font-size: 10px;
     padding: 3px 8px; border-radius: var(--radius-sm); background: var(--panel);
   }
-  .dock-bottom .cluster { justify-self: center; max-width: 100%; gap: 8px; padding: 6px 10px; border-radius: var(--radius); }
-  .cluster .cluster-mode { min-width: 0; }
-  .cluster .speed { min-width: 0; font-size: 28px; }
+  .dock-bottom .cluster { display: flex; justify-self: center; max-width: 100%; gap: 8px; padding: 6px 10px; border-radius: var(--radius); }
+  .cluster .indicator svg { width: 14px; height: 14px; }
+  .cluster .dial { display: none; }
+  .cluster .speed { display: flex; align-items: baseline; gap: 5px; width: auto; height: auto; font-size: 28px; }
+  .cluster .speed > :is(#speed, small, .gear) { position: static; transform: none; }
+  .cluster .gear { align-self: center; }
+  .cluster-limit { display: block; width: auto; }
+  .limit-sign { width: 40px; padding: 4px 0 3px; }
+  .limit-sign small { font-size: 6px; }
+  .limit-sign b { font-size: 18px; }
+  /* (the limit it was takes the sign's top line while it shows, large enough to read; the sign keeps its size) */
+  .limit-sign.limit-changed { padding-block: 3px; }
+  .limit-sign.limit-changed small { visibility: hidden; height: 8px; }
+  .cluster-limit .limit-was { inset: 3px 0 auto; z-index: 1; width: auto; transform: none; text-align: center; font-size: max(8px, calc(10px / var(--hud-text, 1))); font-weight: 700; letter-spacing: -.04em; line-height: 1; white-space: nowrap; color: var(--sign-ink-soft); }
+  .cluster .cluster-mode { display: flex; flex-direction: column; gap: 3px; width: 9.6em; min-width: 0; font-size: 10.5px; }
+  .cluster .cluster-line { display: contents; }
+  .cluster .cluster-line > * { white-space: normal; overflow: visible; }
   #hud[data-replay="deck"] .cluster { grid-column: 1; justify-self: start; }
-  #hud[data-replay="deck"] .replay-deck { grid-column: 2; width: auto; align-self: center; padding: 0; }
-  #hud[data-replay="deck"] .replay-heading span, .replay-heading .label { display: none; }
-  #hud[data-replay="deck"] .replay-heading button { flex-shrink: 0; padding-inline: 10px; min-height: 44px; border-radius: var(--radius); }
+  #hud[data-replay="deck"] .replay-deck { grid-column: 2; align-self: center; margin: 0; }
+  #hud[data-replay="deck"] .replay-heading button { flex-shrink: 0; padding-inline: 10px; min-height: 44px; }
   #hud[data-replay="controls"] .replay-deck { max-height: min(26dvh, 200px); overflow: auto; padding: 6px 10px; }
-  #hud[data-replay="controls"] .replay-heading button { min-height: 36px; color: var(--accent); }
-  .replay-slider-wrap { margin: 5px 0; }
-  .replay-buttons :is(button, select) { min-height: 36px; min-width: 44px; font-size: 12px; color: var(--text); }
+  #hud[data-replay="controls"] .replay-heading button { color: var(--accent); }
   /* The replay deck owns Play and Pause. Leave the camera one tap away. */
-  #hud[data-replay="controls"][data-tools="closed"] #pause-world,
-  #hud[data-replay="controls"][data-tools="closed"] #drive-tools > :not(#camera-view) { display: none; }
-  #hud[data-replay="controls"][data-tools="closed"] #drive-tools { display: contents; }
-  #hud[data-replay="controls"][data-tools="closed"] #camera-view {
-    grid-column: 4; grid-row: 1; min-width: 44px; min-height: 44px; padding: 4px; justify-content: center;
+  #hud[data-replay="controls"][data-tools="closed"] #pause-world { display: none; }
+  #hud[data-replay="controls"][data-tools="closed"] .toolbar > #camera-view {
+    display: flex; grid-column: 3; grid-row: 1; gap: 1px; min-width: 46px; min-height: 48px; padding: 2px; font-size: 11px; color: var(--text); background: var(--fill);
   }
-  #hud[data-replay="controls"][data-tools="closed"] #camera-view span { display: none; }
-  body #hud[data-replay="controls"][data-tools="closed"] .nav-card { grid-column: 1; }
-  body #hud[data-replay="controls"][data-tools="closed"] #compact-map { grid-column: 2; }
-  body #hud[data-replay="controls"][data-tools="closed"] #compact-menu { grid-column: 3; }
-  .replay-buttons select { min-width: 0; max-width: 100%; }
+  #hud[data-replay="controls"][data-tools="closed"] #camera-view .drive-icon { width: 20px; height: 20px; }
   .hud-left .badge { flex-shrink: 0; align-self: center; pointer-events: auto; }
   #hud .badge { position: static; transform: none; max-width: 100%; justify-self: center; animation-name: toast-fade; }
 }
@@ -429,31 +610,24 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   body.ui-scaled .hud-top-left { padding: 4px; gap: 4px; }
   body.ui-scaled .hud-top-left .nav-card { padding: 3px; gap: 4px; min-height: 38px; }
   body.ui-scaled .nav-arrow { flex-basis: 24px; height: 24px; }
+  /* (the menu keeps Pause where the words need the room) */
   body.ui-scaled :is(#compact-map, #compact-menu) { min-height: 38px; min-width: 38px; padding: 2px; }
+  body.ui-scaled #hud[data-tools="closed"] #pause-world { display: none; }
   body.ui-scaled .challenge-banner { padding-inline: 4px; }
   body.ui-scaled .challenge-banner summary { min-height: 32px; padding-block: 4px; }
   body.ui-scaled #hud .badge { padding: 4px 6px; gap: 5px; border-radius: var(--radius-md); line-height: 1.15; letter-spacing: .02em; }
   body.ui-scaled .dock-bottom .cluster { padding: 4px 6px; gap: 5px; }
-  body.ui-scaled .cluster .speed { flex: none; flex-direction: column; gap: 1px; align-items: center; }
+  body.ui-scaled .cluster .indicator:not(.active) { display: none; }
+  body.ui-scaled .limit-sign { width: 36px; padding: 3px 0 2px; }
+  body.ui-scaled .cluster .speed { flex: none; font-size: 24px; flex-direction: column; gap: 1px; align-items: center; }
   body.ui-scaled .cluster-mode { gap: 1px; line-height: 1.12; letter-spacing: .02em; }
+  body.ui-scaled #drive-mode { font-size: 11px; }
   body.ui-scaled .route-progress { bottom: 2px; }
 }
 /* A short landscape screen has more room beside guidance than above the pedals. */
 @media (min-width: 541px) and (max-width: 1100px) and (max-height: 500px),
        (min-width: 761px) and (max-width: 1100px) and (max-height: 800px) {
   .hud-left { right: 56%; max-width: none; }
-  #hud[data-tools="open"] .hud-left { right: var(--gap); max-width: 400px; }
-  /* On its side, the phone can fit the whole map beside the map controls. */
-  .hud-top-right[data-map-view="overview"] {
-    width: 52%; display: grid; gap: 8px;
-    grid-template-columns: minmax(0, min(58%, calc((100dvh - var(--touch-h, 0px)) / var(--ui-scale, 1) - 40px))) minmax(0, 1fr);
-    grid-auto-rows: max-content;
-  }
-  .hud-top-right[data-map-view="overview"] > * { grid-column: 2; min-width: 0; }
-  .hud-top-right[data-map-view="overview"] .minimap-picker {
-    grid-column: 1; grid-row: 1 / span 4; align-self: start; position: sticky; top: 0;
-  }
-  .hud-top-right[data-map-view="overview"] .minimap-footer { position: static; }
   .dock-bottom { top: calc(var(--gap) + env(safe-area-inset-top, 0px)); left: 48%; bottom: auto; margin-right: 0; }
   .cluster .indicator:not(.active) { display: none; }
   /* This dock grows down from the top edge. Keep notifications below the
@@ -466,6 +640,11 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
     position: fixed; left: calc(var(--gap) + env(safe-area-inset-left, 0px));
     right: calc(var(--gap) + env(safe-area-inset-right, 0px));
     bottom: calc(var(--gap) + env(safe-area-inset-bottom, 0px)); margin-inline: auto;
-    width: auto; max-width: 680px; max-height: max(126px, 30dvh);
+    width: auto; max-width: 680px; max-height: max(148px, 30dvh);
   }
+}
+/* On a taller one, from the driver's seat, the instruments leave the top corner, where the car's mirror hangs, for the bottom one. */
+@media (min-width: 761px) and (max-width: 1100px) and (min-height: 501px) and (max-height: 800px) {
+  #hud[data-seat="on"] .dock-bottom { top: auto; bottom: var(--gap); }
+  #hud[data-seat="on"] .dock-bottom :is(.badge, .pause-veil) { order: -2; } /* (it grows up from there) */
 }

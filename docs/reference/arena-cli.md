@@ -74,7 +74,16 @@ None of these changes a drive or its saved result.
 
 ## Saved evaluations on the arena page
 
-The history panel of `/arena` can:
+`/arena` is three steps (drivers, drives, run) and the result under them. The result opens with a
+verdict and one mark per drive for each driver, in the same order, which fill in while the evaluation
+runs; then the drives that tell the drivers apart, each outcome opening its run details; then a card
+per driver and the table. Options most runs leave alone are folded: track, clock and notifications
+under **Options**, the further filters, columns and exports under **More filters, columns and
+exports**, and the rest of the saved-run tools under **Manage saved evaluations**. An address that
+sets a folded filter opens its fold.
+
+**Saved evaluations** lists each run with its drivers' passes, and buttons to show it or compare with
+it. Its tools can:
 
 - name a saved run, and remove the name;
 - delete every saved run after a second press;
@@ -118,7 +127,8 @@ The published replay player (`static/js/ui/published-replay.js`, readings in
 - Go to time, which accepts `83.5`, `1:23` or `40%`;
 - Skip stops, which passes over the time the car stands still (not in a paired review);
 - Loop around here, which replays the six seconds around the cursor;
-- Describe this moment, which puts the frame into words;
+- Describe this moment, which puts the frame into words (this and the tools around it are under
+  **More tools and keys**);
 - Copy decision, Download path CSV and Download events CSV;
 - a speed unit (km/h or mph) and a playback speed remembered in the browser;
 - in a paired review, how much earlier one car reached the point the other is at.
