@@ -330,9 +330,9 @@ let lightLevel = 0;
 // The daytime running lights dim to position lamps once the headlamps are on. `weather` is also
 // remembered for the driven car's fog lamps and exhaust.
 let lightWeather = null;
-// Keep the red channels below the point where filmic tone mapping turns
-// them amber. Night exposure needs less input light for the same colour.
-const stopIntensity = (lightsOn) => 1.7 - 0.56 * lightsOn;
+// How hard the brakes light the lamps: enough to tell from the tail lamps by day (scripts/graphics_drive.py
+// shows them; the tone curve keeps them red). Night exposure needs less light for the same colour.
+const stopIntensity = (lightsOn) => 3.2 - 1.5 * lightsOn;
 
 // How strongly the headlamps burn (0 by day in the dry): what syncCarLights returns.
 export function headlampLevel(night, poorWeather = false) {
@@ -425,7 +425,9 @@ export function syncCar(mesh, vehicle, dt = 0, t = 0, lightsOn = 0, replay = fal
   } else u.stop.visible = brake > 0.1;
   if (u.egoEffects) syncRearGlow(u.egoEffects, brake, vehicle.v < -0.2, lightsOn);
   for (const sprite of u.brake) {
-    sprite.material.opacity = u.headlights ? brake * 0.26 + lightsOn * 0.08 : brake * 0.5 + lightsOn * 0.25;
+    sprite.material.opacity = u.headlights
+      ? brake * 0.26 + lightsOn * 0.08
+      : brake * (0.8 - 0.25 * lightsOn) + lightsOn * 0.25;
     sprite.visible = sprite.material.opacity > 0.02;
   }
 }
