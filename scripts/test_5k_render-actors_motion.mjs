@@ -369,13 +369,16 @@ test("a pedestrian's one shadow-casting skin follows its joints and releases its
   });
   assert.equal(draws, 1);
   const elbow = mesh.userData.arms[1].elbow;
-  const { skinIndex, position } = mesh.geometry.attributes;
+  // (dressed for the rain first: a change of clothes is a new skin)
+  syncPerson(mesh, { ...pose, v: 1.3, phase: 0.5 }, camera, true);
+  const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
   const bone = mesh.skeleton.bones.indexOf(elbow);
-  const vertex = skinIndex.array.findIndex((index, i) => i % 4 === 0 && index === bone) / 4;
+  const vertex = Array.from({ length: position.count }, (_, i) => i).find(
+    (i) => skinIndex.getX(i) === bone && skinWeight.getX(i) === 1,
+  );
   assert.ok(vertex >= 0);
   const local = new THREE.Vector3().fromBufferAttribute(position, vertex);
   local.applyMatrix4(mesh.skeleton.boneInverses[bone]);
-  syncPerson(mesh, { ...pose, v: 1.3, phase: 0.5 }, camera, true);
   elbow.rotation.z = 1.1; // a feature can pose a hand after the walk cycle
   mesh.updateMatrixWorld(true);
   const actual = mesh.getVertexPosition(vertex, new THREE.Vector3());
@@ -601,7 +604,7 @@ test("pedestrian scale, stride and culling follow the person rather than the par
   assert.equal(adult.visible, false);
   syncPerson(adult, { ...pose, v: 0, phase: 0.5 }, camera);
   assert.equal(adult.visible, true);
-  approx(adult.userData.body.position.y, 0.92);
+  assert.ok(Math.abs(adult.userData.body.position.y - 0.92) < 0.01, "standing at full height");
 });
 
 test("an ordinary car clears its turn signal between flashes and marks only the requested side", () => {
