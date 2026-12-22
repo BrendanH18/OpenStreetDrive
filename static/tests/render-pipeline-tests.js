@@ -9,7 +9,7 @@ import { lighting } from "../js/render/atmosphere.js";
 import { profileDrawCalls } from "./render-profile.js";
 import { AO_FADE_M } from "../js/render/post.js";
 import { SceneBatch } from "../js/render/scene-batch.js";
-import { FrameScene, posed } from "../js/render/frame-scene.js";
+import { FrameScene, posed, unseen } from "../js/render/frame-scene.js";
 
 const drainErrors = (gl) => {
   for (let i = 0; i < 10 && gl.getError() !== gl.NO_ERROR; i++) {
@@ -315,12 +315,13 @@ export function runRenderPipelineTests(check, app = window.__jev) {
 
     // Moving road users: bicycles' rigid parts, brake glows and the driven car's wipers draw through
     // the fleet's batches (each source mesh leaves every camera's layers). A bike's blinking rear lamp
-    // and its transparent lamp pool keep their own draws.
+    // and its transparent lamp pool keep their own draws. One no camera could show is in no batch, and is
+    // passed over whole (`unseen`).
     if (hasMultiDraw) {
       let bikeParts = 0,
         unbatched = 0;
       view.scene.traverse((o) => {
-        if (!o.userData?.bike) return;
+        if (!o.userData?.bike || unseen.has(o)) return;
         o.traverse((part) => {
           if (!part.isMesh || part.isSkinnedMesh || part === o.userData.blob) return;
           if (part === o.userData.rear || part.material.transparent) return;
@@ -341,7 +342,7 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       if (!o.isSprite) return;
       let car = o.parent;
       while (car && !car.userData?.brake?.includes(o)) car = car.parent;
-      if (!car?.userData.brakesBatched) return;
+      if (!car?.userData.brakesBatched || unseen.has(car)) return;
       let shown = o.visible;
       for (let p = o.parent; shown && p; p = p.parent) shown = p.visible;
       if (shown) shownSprites.push(o);
@@ -351,6 +352,10 @@ export function runRenderPipelineTests(check, app = window.__jev) {
       shownSprites.every((sprite) => sprite.layers.mask === 0),
       { lit: shownSprites.length },
     );
+    let passedOver = 0;
+    const drawn = drawsIn(view, () => true);
+    for (const root of unseen) root.traverse((o) => (passedOver += drawn.some(([object]) => object === o)));
+    check("a road user no camera could show draws nothing", passedOver === 0, { unseen: unseen.size, passedOver });
     if (hasMultiDraw) {
       const paints = [];
       view.scene.traverse((o) => o.isBatchedMesh && o.material.userData?.batchTinted === "car-paint" && paints.push(o));

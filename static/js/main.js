@@ -40,7 +40,7 @@ import { buildStreetFurniture, streetFurniture } from "./render/furniture.js";
 import { buildBridges } from "./render/bridges.js";
 import { batchStaticMeshes, mergeInstancedChunks } from "./render/batching.js";
 import { FrameStats, StartupStats } from "./render/frame-stats.js";
-import { AdaptiveResolution } from "./render/adaptive-resolution.js";
+import { AdaptiveResolution, followsDevice, GOAL_FPS } from "./render/adaptive-resolution.js";
 import { boxNotice } from "./sim/junction-box.js";
 import { ZONE_NAMES, mapClock } from "./sim/speed-zones.js";
 import { frontTo, looked, stoppedAt } from "./sim/crosswalk.js";
@@ -88,7 +88,7 @@ import { stepWorld } from "./sim/step.js";
 import { setupScenario } from "./bench/runner.js";
 import { DriveMetrics, decidedByCounts } from "./bench/metrics.js";
 import { challengeScoreInputs } from "./lab/score-inputs.js";
-import { laterGroup } from "./render/precompile.js";
+import { laterGroup, ProgramPrimer } from "./render/precompile.js";
 import { WeatherView } from "./render/weather.js";
 import { HeadlightBeams, syncBeamCones } from "./render/night-lights.js";
 import { setWeather } from "./sim/weather.js";
@@ -123,6 +123,8 @@ import { ExaminerPrompt } from "./ui/road-test.js";
 import { DriveRecorder } from "./lab/recorder.js";
 import { reportIncidentTarget } from "./lab/playback.js";
 import { DriveLab } from "./ui/lab.js";
+import { TitleView } from "./ui/title-view.js";
+import { cityUrl } from "./ui/lab-title.js";
 import { PerceptionView } from "./render/perception.js";
 import { setupChallenge } from "./lab/evaluation.js";
 import { buildBirds } from "./render/birds.js";
@@ -202,10 +204,11 @@ export async function boot() {
     });
   const menu = challenge || watch || showcase || params.has("drive") || params.has("explore") ? null : driveLab();
   if (menu) {
-    menu.home();
+    menu.start();
     await shown();
   }
   const pack = await packRequest;
+  menu?.setMap(pack);
   menu?.setProgress(0.1);
   if (!Array.isArray(pack?.edges) || !pack.edges.length) throw new Error("The map contains no drivable streets.");
   // (it arrives beside the map, so a check's startup is timed like any other)
@@ -247,8 +250,20 @@ export async function boot() {
   }
   // `?stats=1`: live frame rate, draw calls and triangles (render/frame-stats.js)
   const frameStats = startup ? new FrameStats(view.renderer, { view }) : null;
-  // `?adaptive=1`: the pixel ratio steps down while frames run long (render/adaptive-resolution.js)
-  const adaptive = params.get("adaptive") === "1" ? new AdaptiveResolution(view) : null;
+  // The pixel ratio steps down while frames run long (render/adaptive-resolution.js)
+  const adaptive = new AdaptiveResolution(view, {
+    goalMs: 1000 / GOAL_FPS[coarsePointer?.matches ? "mobile" : "desktop"],
+  });
+  const adaptiveSetting = preference("adaptive-resolution", true);
+  adaptive.setEnabled(
+    followsDevice({
+      link: params.get("adaptive"),
+      setting: adaptiveSetting.read(),
+      timed: !!frameStats,
+      recorded: !!showcase,
+      scripted: navigator.webdriver === true,
+    }),
+  );
   startup?.endPhase("graphics");
   loadingText.textContent = "Building the neighbourhood…";
   const graphicsNotice = h(
@@ -288,6 +303,7 @@ export async function boot() {
       frontage: cityStyle?.frontage,
       trims: cityStyle?.trims,
       doors: cityStyle?.doors,
+      look: cityStyle?.look,
     }),
   );
   await pause();
@@ -300,7 +316,9 @@ export async function boot() {
   const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
   await pause();
   const { entrances } = yards.userData;
-  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances, lawnLater: true }));
+  const roads = await inSlices(
+    roadSteps(map, { city: status.map.id, stopText: cityStyle?.stopText, entrances, lawnLater: true }),
+  );
   // (the lawns' field bakes in a worker while the rest of the street is built)
   const lawnField = lawnFieldLater(roads.lawnPlan);
   roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)
@@ -316,6 +334,7 @@ export async function boot() {
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
   view.addScenery(buildings.userData.roofSnow);
+  view.addScenery(buildings.userData.nearTrim);
   await pause();
   // (bare trees or leafy ones first: the other season's are made if the weather changes)
   const winter = (challenge?.weather ?? replay?.weather ?? params.get("weather")) === "snow";
@@ -513,6 +532,7 @@ export async function boot() {
   // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
   // air are made on first use, so they are made here too. The frame sets both again before it draws.
   // Every precompile covers what the drive may show later too.
+  actors.makeBatches(egoMesh);
   view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
   const precompileLit = (lightsOn) => {
     lightHeadlamps(egoMesh, lightsOn);
@@ -531,6 +551,7 @@ export async function boot() {
   startup?.endPhase("simulation");
   await breathe();
   const precompiled = await precompileNextFrame();
+  const primer = new ProgramPrimer(view.renderer); // (what the first frame does not draw with is primed after it)
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
     world.weather = setWeather(name).name;
@@ -1010,6 +1031,17 @@ export async function boot() {
     motionPreference.write(motionOverride);
     applyMotion();
   });
+  const adaptiveControl = $("#adaptive-resolution");
+  adaptiveControl.checked = adaptive.enabled;
+  adaptiveControl.addEventListener("change", () => {
+    adaptive.setEnabled(adaptiveControl.checked);
+    const saved = adaptiveSetting.write(adaptiveControl.checked);
+    // (the choice replaces the link's, on a reload too)
+    const next = new URL(location.href);
+    if (saved) next.searchParams.delete("adaptive");
+    else next.searchParams.set("adaptive", adaptiveControl.checked ? "1" : "0");
+    if (next.href !== location.href) history.replaceState(history.state, "", next);
+  });
   for (const id of ["wipers", "letter-shortcuts", "left-handed-touch"]) {
     const control = $(`#${id}`);
     const setting = preference(id, control.checked);
@@ -1467,24 +1499,17 @@ export async function boot() {
       if (!installed && !routeStatus.hidden)
         hud.badge(`Could not start the suggested drive. ${routeStatus.textContent}`, "safety", 2500);
     },
-    onMap: (id) => {
-      if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("map changed")));
-      autopilot.setEnabled(false);
-      const next = new URL(location.href);
-      next.searchParams.delete("bbox");
-      next.searchParams.delete("replay");
-      next.searchParams.delete("showcase");
-      next.searchParams.delete("challenge");
-      next.searchParams.delete("drive");
-      next.searchParams.set("map", id);
-      next.searchParams.set("explore", "1");
-      next.searchParams.set("weather", world.weather);
-      next.searchParams.set("time", formatClock(hour));
-      next.searchParams.set("clock", String(clock.rate));
-      next.searchParams.set("quality", view.quality);
-      return navigateAfterFinish(next);
-    },
+    onMap: (id) => changeCity(id, { explore: "1" }),
   });
+  // Leaves for another neighbourhood in the same conditions, keeping the drive so far.
+  function changeCity(id, also = {}) {
+    if (drive && !drive.finished && drive.distance > 1) saveDrive(withDecidedBy(drive.finish("map changed")));
+    autopilot.setEnabled(false);
+    const next = new URL(cityUrl(id));
+    const conditions = { weather: world.weather, time: formatClock(hour), clock: clock.rate, quality: view.quality };
+    for (const [key, value] of Object.entries({ ...conditions, ...also })) next.searchParams.set(key, String(value));
+    return navigateAfterFinish(next);
+  }
 
   const routeStatus = $("#route-status");
   const mapCanvas = $("#minimap");
@@ -1621,8 +1646,22 @@ export async function boot() {
     driveReport.update(drive);
   }
   lab = menu ?? driveLab();
+  // The title screen's own framing of the street (ui/title-view.js).
+  const titleView = new TitleView(view, {
+    hide: (on) => {
+      overlays.setVisible(!on);
+      if (on) perceptionShown = perception.group.visible;
+      perception.group.visible = on ? false : perceptionShown;
+    },
+    clear: () => lab.clearAbove(),
+  });
   lab.mount({
-    onExplore: () => explorer.open(),
+    onExplore: () => {
+      explorer.open();
+      return explorer.dialog;
+    },
+    onCity: (id) => changeCity(id),
+    onView: (name) => titleView.set(name),
     agentNote: agentNote(),
     onConnectModel: () => setup.open(),
     onPause: (on) => {
@@ -1829,7 +1868,7 @@ export async function boot() {
     seed: Number(runningWorld.seed),
     traffic: trafficCount,
     driver: autopilot.enabled ? autopilot.brainName : "manual",
-    adaptive: !!adaptive,
+    adaptive: adaptive.enabled,
   });
   if (frameStats) {
     const { driveTiming } = await import("./ui/drive-timing.js");
@@ -1910,6 +1949,8 @@ export async function boot() {
   // (a menu closed while the street was being built stays closed)
   lab.streetReady();
 
+  // (the junctions with a signal to light: most have none)
+  const signalled = [...map.intersections.values()].filter(({ id }) => roads.signals.has?.(id));
   let last = performance.now();
   let acc = 0;
   const announcedFeatures = new Map();
@@ -1929,10 +1970,16 @@ export async function boot() {
       stillStreet = null;
       return false;
     }
+    // (the title screen drifts slowly past it: ui/title-view.js)
+    const due = titleView.due();
+    if (due !== null) {
+      stillStreet = null;
+      return !due;
+    }
     view.adaptExposure(10); // (or the light would still be changing when the menu closes)
     const { innerWidth, innerHeight, devicePixelRatio } = window;
     const street = [innerWidth, innerHeight, devicePixelRatio, world.t, clock.hour, drive?.finished, egoMesh.id];
-    street.push(view.quality, view.mode, weatherView.name, graphicsLost, autopilot.brainName);
+    street.push(view.quality, view.mode, titleView.active, weatherView.name, graphicsLost, autopilot.brainName);
     const key = street.join();
     stillFrames = key === stillStreet ? stillFrames + 1 : 0;
     stillStreet = key;
@@ -1962,7 +2009,8 @@ export async function boot() {
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
-    const dt = Math.max(0, Math.min(0.25, (now - last) / 1000));
+    const sinceLast = now - last;
+    const dt = Math.max(0, Math.min(0.25, sinceLast / 1000));
     last = now;
     // A held progress lock can delay the report. Keep its final frame still and preserve
     // world.paused so closing the report restores the original pause state.
@@ -2098,7 +2146,7 @@ export async function boot() {
       : Number.isFinite(previousEgo.x)
         ? interpolatePose(world.ego, previousEgo, alpha)
         : world.ego;
-    for (const inter of map.intersections.values()) {
+    for (const inter of signalled) {
       // (with an advance green, each approach shows its own lights; a feature may put them out)
       const dark = featureSignalLamp(world, inter.id) === "dark";
       roads.signals.set(
@@ -2143,6 +2191,7 @@ export async function boot() {
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
     featureViews.updateSignals();
     roads.streetLights.setOutage?.(!!world.streetLightsOut);
+    titleView.update(world.ego.spec);
     view.updateCamera(renderEgo, dt);
     // (lamps are chosen from where the camera is this frame, not where it was the last)
     if (roads.streetLights.lights) roads.streetLights.lights.update(view.camera, dt);
@@ -2212,6 +2261,10 @@ export async function boot() {
     weatherView.update(dt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
+      // (before the street is drawn: a new size clears the canvas)
+      adaptive.hold(photo.active || lab.reviewing);
+      if (!first && !manual) adaptive.update(sinceLast);
+      if (!first) primer.update();
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
@@ -2227,7 +2280,6 @@ export async function boot() {
         weatherView.name,
         clock.hour,
       );
-      adaptive?.update(dt * 1000);
     }
     cockpit.update(
       view.mode,

@@ -128,6 +128,15 @@ before drawing a new one, and take colours, sizes, radii and timing from the tok
 `data-drive-icon` draws an icon from `static/js/ui/drive-icons.js`; two names are the two states of one
 button. Use sentence case, keep colour for meaning, and move only opacity and transform, for `--quick`.
 
+### Menu screens
+
+Drive Lab is one full-window dialog. `static/js/ui/lab.js` keeps the way through its screens and mirrors it in the
+browser's history, so Escape, the back button and a reload agree. The screens are `lab-title.js`, `lab-library.js` and
+`lab-detail.js`. `drive-card.js` draws a drive's card, and `challenge-art.js` draws its picture as SVG from the
+challenge's hazard, weather and time. A new challenge needs a scene there: `scripts/test_challenge_art.mjs` names the
+missing one. A new city needs a stop in `PLACES` (`static/js/lab/practice.js`), which `scripts/test_title_screen.mjs`
+compares with the map catalogue. Behind the title, `title-view.js` borrows the 360° camera and gives it back on closing.
+
 ## Controls and driving feel
 
 The simulator accepts **keyboard**, **on-screen touch controls** (`static/js/ui/touch.js`) and

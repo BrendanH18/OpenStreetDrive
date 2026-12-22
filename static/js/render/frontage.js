@@ -8,7 +8,7 @@ import { facadeLayout } from "./textures.js";
 const STONE = new THREE.Color(0xd4c5ac);
 const REVEAL = new THREE.Color(0x756258);
 const CASING = new THREE.Color(0xe1dace);
-const PANE = new THREE.Color(0x8198ac);
+const PANE = new THREE.Color(0x66727c);
 const LATCH = new THREE.Color(0xdcb770);
 const PAINT = [0x413832, 0x325760, 0x8b443b, 0x395446, 0x404c67].map((c) => new THREE.Color(c));
 
@@ -50,7 +50,7 @@ function panel(builder, P, x, half, z0, z1, d, color) {
   if (color === PANE) {
     const { pos, col } = builder;
     for (let i = first; i < pos.length; i += 3) {
-      if (pos[i + 1] === z0) for (let j = 0; j < 3; j++) col[i + j] *= 0.12;
+      if (pos[i + 1] === z0) for (let j = 0; j < 3; j++) col[i + j] *= 0.2;
     }
   }
 }
@@ -72,6 +72,37 @@ export function pairedEntrance(builder, walls, footprints, key, eave, pathFrom) 
       const path = pathFrom({ x: thresholdX, y: thresholdY, ux: w.nx, uy: w.ny });
       if (!path) continue;
       drawPair(builder, w, P, key);
+      return { ...path, entrance: { wall: w, at: s } };
+    }
+  }
+  return null;
+}
+
+// One door on the wall of a house too near the sidewalk for a step: panelled, with a light over it, between two
+// flat pilasters and under a lintel. Its place and its path as pairedEntrance's.
+export function streetDoor(builder, walls, footprints, key, eave, pathFrom) {
+  if (eave < 2.72) return null;
+  for (const w of walls) {
+    if (w.streetDistance > 16) break;
+    const places = [...bays(w, 1, footprints)].sort((a, b) => Math.abs(a.s - w.l / 2) - Math.abs(b.s - w.l / 2));
+    for (const { s, point: P } of places.slice(0, 2)) {
+      const [x, y] = P(0, 0, 0);
+      const path = pathFrom({ x, y, ux: w.nx, uy: w.ny });
+      if (!path) continue;
+      const paint = PAINT[Math.floor(hash01(key, 181) * PAINT.length)];
+      const box = (c, half, d, z0, z1, colour) => {
+        const [bx, by] = P(c, 0, d / 2);
+        builder.box(bx, by, w.tx, w.ty, half, d / 2, z0, z1, colour, { bottom: true });
+      };
+      box(0, 0.72, 0.1, 0, 0.14, STONE);
+      for (const sign of [-1, 1]) box(sign * 0.62, 0.1, 0.06, 0.14, 2.5, CASING);
+      box(0, 0.8, 0.13, 2.5, 2.66, CASING);
+      panel(builder, P, 0, 0.52, 0.14, 2.14, 0.025, paint);
+      panel(builder, P, 0, 0.52, 2.2, 2.46, 0.03, PANE);
+      panel(builder, P, 0, 0.36, 1.12, 1.98, 0.035, PANE);
+      for (const side of [-1, 1])
+        panel(builder, P, side * 0.21, 0.16, 0.34, 0.94, 0.035, paint.clone().multiplyScalar(0.72));
+      panel(builder, P, 0.42, 0.03, 0.98, 1.1, 0.05, LATCH);
       return { ...path, entrance: { wall: w, at: s } };
     }
   }

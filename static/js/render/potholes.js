@@ -1,6 +1,6 @@
 import { animationTime, onMotionReset } from "./actor-motion.js";
 // Spring potholes (sim/potholes.js), drawn as broken asphalt: a ragged rim of cracked, crumbled surface
-// round a dark hole. In rain or snow the hole holds water, a puddle that mirrors the sky like the wet
+// round a dark hole with rubble on its floor, one wall catching the light. In rain or snow the hole holds water, a puddle that mirrors the sky like the wet
 // road round it, so it is much harder to tell from it. And the cars driving over them: a tyre dropping
 // into one jolts the body (render only; the sim's car stays on the road).
 //
@@ -10,7 +10,8 @@ import { animationTime, onMotionReset } from "./actor-motion.js";
 import * as THREE from "three";
 import { rng } from "../common.js";
 import { LAYER, groundLayer } from "./scene.js";
-import { asphaltTexture } from "./textures.js";
+import { paintBlend } from "./road-marks.js";
+import { ASPHALT_TILE, asphaltTexture, macroTexture } from "./textures.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
 import { NearGround } from "./far-detail.js";
@@ -34,13 +35,15 @@ function outline(seed, rough) {
   });
 }
 
-// A fan of triangles round the pothole's centre, `scale` times its size, ragged by `radii`.
-function fan(h, radii, scale, P, U, I) {
+// A fan of triangles round the pothole's centre, `scale` times its size, ragged by `radii`. aPit points out
+// from the centre in world x and z, 0 long there and 1 at the edge.
+function fan(h, radii, scale, { P, U, D, I }) {
   const base = P.length / 3,
     c = Math.cos(h.heading),
     s = Math.sin(h.heading);
   P.push(h.x, 0, -h.y);
-  U.push(h.x / 4, h.y / 4);
+  U.push(h.x / ASPHALT_TILE, h.y / ASPHALT_TILE);
+  D.push(0, 0);
   for (let i = 0; i < POINTS; i++) {
     const t = (i / POINTS) * Math.PI * 2,
       u = Math.cos(t) * h.a * scale * radii[i],
@@ -49,9 +52,56 @@ function fan(h, radii, scale, P, U, I) {
     const x = h.x + c * u + s * v,
       y = h.y + s * u - c * v;
     P.push(x, 0, -y);
-    U.push(x / 4, y / 4);
+    U.push(x / ASPHALT_TILE, y / ASPHALT_TILE);
+    const reach = Math.hypot(x - h.x, y - h.y) || 1;
+    D.push((x - h.x) / reach, (h.y - y) / reach);
   }
   for (let i = 0; i < POINTS; i++) I.push(base, base + 1 + ((i + 1) % POINTS), base + 1 + i);
+}
+
+// Broken asphalt close up. In the `hole`: loose stones on a dark floor, and a wall leaning in all round it,
+// so the side facing the sun is lit and the other in shade. In the rim: cracks running out from the hole
+// between crumbling pieces, the outermost of them lost in the road.
+function broken(material, hole) {
+  const macro = macroTexture();
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader, renderer) => {
+    prev.call(material, shader, renderer);
+    shader.uniforms.pitNoise = { value: macro };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute vec2 aPit;\nvarying vec2 vPit;\nvarying vec2 vPitXZ;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPit = aPit;\nvPitXZ = position.xz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform sampler2D pitNoise;\nvarying vec2 vPit;\nvarying vec2 vPitXZ;",
+      )
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        float pitOut = length( vPit );
+        vec3 pitN = texture2D( pitNoise, vPitXZ * 0.83 ).rgb;
+        float pitStone = texture2D( pitNoise, vPitXZ * 3.1 ).b;
+        ${
+          hole
+            ? `float pitWall = smoothstep( 0.66, 0.84, pitOut + ( pitN.b - 0.5 ) * 0.3 );
+        diffuseColor.rgb *= mix( 0.8 + 1.1 * smoothstep( 0.54, 0.68, pitStone ), 0.85, pitWall );`
+            : `float pitTurn = atan( vPit.y, vPit.x ) * 1.75 + ( pitN.g - 0.5 ) * 2.6 + pitOut * ( pitN.r - 0.5 ) * 3.0;
+        float pitCrack = 1.0 - smoothstep( 0.03, 0.1, abs( fract( pitTurn ) - 0.5 ) );
+        diffuseColor.rgb *= ( 1.35 + 0.9 * smoothstep( 0.42, 0.66, pitStone ) ) * ( 1.0 - 0.6 * pitCrack );
+        diffuseColor.a *= 1.0 - smoothstep( 0.9, 1.0, pitOut + ( pitStone - 0.5 ) * 0.2 + ( pitN.b - 0.5 ) * 0.24 );`
+        }`,
+      );
+    if (hole)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        normal = normalize( normal - 0.85 * pitWall * ( viewMatrix * vec4( vPit.x, 0.0, vPit.y, 0.0 ) ).xyz );`,
+      );
+  };
+  material.customProgramCacheKey = () => `pothole-${hole ? "hole" : "rim"}-${prevKey}`;
+  return material;
 }
 
 // The potholes of `world`, in its weather: one mesh for the rims and one for the holes.
@@ -59,17 +109,18 @@ export function buildPotholes(world) {
   const group = new THREE.Group();
   group.name = "potholes";
   const wet = world.weather === "rain" || world.weather === "snow";
-  const rim = { P: [], U: [], I: [] },
-    hole = { P: [], U: [], I: [] };
+  const rim = { P: [], U: [], D: [], I: [] },
+    hole = { P: [], U: [], D: [], I: [] };
   for (const h of world.potholes?.list || []) {
-    fan(h, outline(h.shape * 7 + 1, 0.5), RIM, rim.P, rim.U, rim.I);
-    fan(h, outline(h.shape, 0.35), 1, hole.P, hole.U, hole.I);
+    fan(h, outline(h.shape * 7 + 1, 0.5), RIM, rim);
+    fan(h, outline(h.shape, 0.35), 1, hole);
   }
-  const mesh = ({ P, U, I }, material, order) => {
+  const mesh = ({ P, U, D, I }, material, order) => {
     if (!I.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
     g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
+    g.setAttribute("aPit", new THREE.Float32BufferAttribute(D, 2));
     g.setIndex(I);
     g.computeVertexNormals();
     const drawn = groundLayer(new THREE.Mesh(g, material), order);
@@ -81,14 +132,18 @@ export function buildPotholes(world) {
   mesh(
     rim,
     wetReflective(
-      snowable(
-        new THREE.MeshStandardMaterial({
-          map: asphaltTexture(),
-          color: wet ? 0x8a8984 : 0x9d9a93,
-          roughness: 1,
-          side: THREE.DoubleSide,
-        }),
-        "asphalt",
+      broken(
+        snowable(
+          new THREE.MeshStandardMaterial({
+            map: asphaltTexture(),
+            color: wet ? 0x8a8984 : 0x9d9a93,
+            roughness: 1,
+            side: THREE.DoubleSide,
+            ...paintBlend,
+          }),
+          "asphalt",
+        ),
+        false,
       ),
       0.8,
     ),
@@ -108,12 +163,15 @@ export function buildPotholes(world) {
           }),
           1.6,
         )
-      : new THREE.MeshStandardMaterial({
-          map: asphaltTexture(),
-          color: 0x2c2a27,
-          roughness: 1,
-          side: THREE.DoubleSide,
-        }),
+      : broken(
+          new THREE.MeshStandardMaterial({
+            map: asphaltTexture(),
+            color: 0x2c2a27,
+            roughness: 1,
+            side: THREE.DoubleSide,
+          }),
+          true,
+        ),
     LAYER.patch + 0.5,
   );
   return group;

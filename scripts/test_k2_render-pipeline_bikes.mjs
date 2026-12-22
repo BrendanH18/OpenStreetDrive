@@ -252,6 +252,29 @@ const shown = (batch) => {
   const frame = byName(scene, "moving traffic frame");
   assert.ok(frame, "bicycle frames batch through the adapter");
   assert.equal(shown(frame), 2, "the fleet's bicycle and the one kept beside the fleet");
+
+  // The fleet's and the driven car's batches are made before anything is placed, for the precompile to
+  // find, and the first frame then adds none of its own.
+  const early = new THREE.Scene();
+  const car = { id: "npc_1", x: 30, y: -2, psi: 0, v: 5, ax: 0, steer: 0, spec: CAR, color: 0x8a1c1c };
+  const drivers = mountActorViews(
+    { scene: early, camera, addScenery: (group) => early.add(group) },
+    { ...world, contraflow: { riders: [] }, highBeams: false, potholes: { enabled: false } },
+    { vehicles: [car, ...fleet.vehicles] },
+  );
+  const ego = createCarMesh(0x2f7cff, "ego");
+  early.add(ego);
+  assert.equal(batchesIn(early).length, 0);
+  drivers.makeBatches(ego);
+  const made = batchesIn(early).map((batch) => batch.uuid);
+  assert.ok(made.length > 5, `${made.length} batches made ahead`);
+  drivers.updateEgo(ego, { x: 0, y: 0, psi: 0, v: 3, ax: 0, spec: CAR }, 0.1, 0);
+  drivers.updateVehicles(0.1, 0, 1, null, 0);
+  assert.equal(
+    batchesIn(early).every((batch) => made.includes(batch.uuid)),
+    true,
+    "the first frame makes no batch, so no program, of its own",
+  );
   setMultiDraw(false);
 }
 

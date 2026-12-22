@@ -1,15 +1,19 @@
 // Oriented bounding boxes (separating axis theorem) and corridor queries along a route.
 
+import { lengthOver } from "../map/polyline-index.js";
+
 function projectedRadius(x, y, c, s, length, width) {
   return Math.abs((c * x + s * y) * length) + Math.abs((-s * x + c * y) * width);
 }
 
 export function obbOverlap(a, b, margin = 0) {
-  const quick = Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]);
-  if (quick > a.halfLength + b.halfLength + margin + 0.01) return false;
+  const dx = a.center[0] - b.center[0],
+    dy = a.center[1] - b.center[1],
+    near = a.halfLength + b.halfLength + margin + 0.01;
+  if ((near > 0 ? lengthOver(dx, dy, near) : Math.hypot(dx, dy) - near) > 0) return false;
   const ah = a.heading,
     bh = b.heading;
-  if (!Number.isFinite(quick) || !Number.isFinite(ah) || !Number.isFinite(bh))
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(ah) || !Number.isFinite(bh))
     throw new RangeError("Invalid collision box pose");
   const al = a.halfLength + margin / 2,
     aw = a.halfWidth + margin / 2,
@@ -76,6 +80,9 @@ export function boxGap(a, b) {
   return Math.min(...boxCorners(a).map((p) => pointBoxDist(p, b)), ...boxCorners(b).map((p) => pointBoxDist(p, a)));
 }
 
+let CORNERS = new Float64Array(64); // (obbPolygonOverlap's, for as long as it runs)
+const CLEAR_M = 1e-9; // more than its sums can be out by
+
 // Exact footprint overlap with a simple polygon, including concave buildings. Testing only
 // bounding boxes or vertices misses wall crossings and fills in concave recesses.
 export function obbPolygonOverlap(box, pts, margin = 0) {
@@ -83,29 +90,46 @@ export function obbPolygonOverlap(box, pts, margin = 0) {
     s = Math.sin(box.heading);
   const hl = box.halfLength + margin / 2,
     hw = box.halfWidth + margin / 2;
-  const local = pts.map(([x, y]) => {
-    const dx = x - box.center[0],
-      dy = y - box.center[1];
-    return [dx * c + dy * s, -dx * s + dy * c];
-  });
-  if (local.some(([x, y]) => Math.abs(x) <= hl && Math.abs(y) <= hw)) return true;
+  // (the polygon as the box sees it, x and y in turn)
+  const count = pts.length,
+    size = 2 * count,
+    local = size <= CORNERS.length ? CORNERS : (CORNERS = new Float64Array(2 * size));
+  let ahead = Infinity,
+    behind = -Infinity,
+    left = Infinity,
+    right = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const dx = pts[i][0] - box.center[0],
+      dy = pts[i][1] - box.center[1],
+      x = dx * c + dy * s,
+      y = -dx * s + dy * c;
+    if (Math.abs(x) <= hl && Math.abs(y) <= hw) return true;
+    local[2 * i] = x;
+    local[2 * i + 1] = y;
+    ahead = Math.min(ahead, x);
+    behind = Math.max(behind, x);
+    left = Math.min(left, y);
+    right = Math.max(right, y);
+  }
+  // (all of it beyond one side of the box: most of what stands along a street)
+  if (ahead > hl + CLEAR_M || behind < -hl - CLEAR_M || left > hw + CLEAR_M || right < -hw - CLEAR_M) return false;
   // Clip each wall segment against the vehicle rectangle (Liang–Barsky).
-  for (let i = 0; i < local.length; i++) {
-    const a = local[i],
-      b = local[(i + 1) % local.length];
+  for (let i = 0; i < size; i += 2) {
+    const next = i + 2 < size ? i + 2 : 0;
     let lo = 0,
       hi = 1;
     for (let axis = 0; axis < 2; axis++) {
       const half = axis === 0 ? hl : hw,
-        d = b[axis] - a[axis];
+        a = local[i + axis],
+        d = local[next + axis] - a;
       if (Math.abs(d) < 1e-12) {
-        if (Math.abs(a[axis]) > half) {
+        if (Math.abs(a) > half) {
           hi = -1;
           break;
         }
       } else {
-        const t0 = (-half - a[axis]) / d,
-          t1 = (half - a[axis]) / d;
+        const t0 = (-half - a) / d,
+          t1 = (half - a) / d;
         lo = Math.max(lo, Math.min(t0, t1));
         hi = Math.min(hi, Math.max(t0, t1));
       }
@@ -114,10 +138,12 @@ export function obbPolygonOverlap(box, pts, margin = 0) {
   }
   // If no wall crosses the rectangle, the vehicle may be wholly inside the building.
   let inside = false;
-  for (let i = 0, j = local.length - 1; i < local.length; j = i++) {
-    const a = local[i],
-      b = local[j];
-    if (a[1] > 0 !== b[1] > 0 && 0 < ((b[0] - a[0]) * -a[1]) / (b[1] - a[1]) + a[0]) inside = !inside;
+  for (let i = 0, j = size - 2; i < size; j = i, i += 2) {
+    const ax = local[i],
+      ay = local[i + 1],
+      bx = local[j],
+      by = local[j + 1];
+    if (ay > 0 !== by > 0 && 0 < ((bx - ax) * -ay) / (by - ay) + ax) inside = !inside;
   }
   return inside;
 }
@@ -128,17 +154,19 @@ export function corridorQuery(route, s0, s1, halfWidth, vehicles, hint = null, c
   const out = [];
   const projectionHint = hint ?? route.hint ?? 0;
   for (const v of vehicles) {
-    const p = route.project(v.x, v.y, projectionHint);
-    if (!p || p.s < s0 || p.s > s1) continue;
+    const p = route.seek?.(v.x, v.y, projectionHint) ?? route.project(v.x, v.y, projectionHint);
+    if (!p) continue;
+    const { s, lateral: across } = p;
+    if (s < s0 || s > s1) continue;
     // `frame(s)` re-measures a lateral from where the route was at the query's start, when the
     // route has moved to another lane in between
-    const lateral = frame ? p.lateral + frame(p.s) : p.lateral;
+    const lateral = frame ? across + frame(s) : across;
     if (
-      p.distance > halfWidth + Math.abs(center) + Math.abs(lateral - p.lateral) + 3 ||
-      Math.abs(lateral - center) > halfWidth
+      Math.abs(lateral - center) > halfWidth ||
+      p.distance > halfWidth + Math.abs(center) + Math.abs(lateral - across) + 3
     )
       continue;
-    out.push({ vehicle: v, s: p.s, lateral });
+    out.push({ vehicle: v, s, lateral });
   }
   return out.sort((a, b) => a.s - b.s);
 }

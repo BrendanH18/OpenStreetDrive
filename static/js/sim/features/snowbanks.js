@@ -42,6 +42,25 @@ function snowbankClauses({ narrowing: n, corner: k }) {
   return out;
 }
 
+// A driver moving over between snowbanks (`sb`: snowbankYield, or null once past them and moving back): the move, as
+// the hook trafficLane gives it.
+function keepOver(n, sb, dt, { offset, pursuit }) {
+  const sbBase = offset,
+    sbAt = (s) => (sb ? Math.min(0, sb.keep - sbBase) * sb.at(s) : 0),
+    to = sbAt(pursuit());
+  n.sbShift = (n.sbShift || 0) + Math.max(-SB_SHIFT_MPS * dt, Math.min(SB_SHIFT_MPS * dt, to - (n.sbShift || 0)));
+  return {
+    result: sb,
+    shift: n.sbShift,
+    now: n.sbShift || 0,
+    hold: sb?.hold,
+    // (another move, round a pothole say, may already keep left of the corridor, leaving this one at
+    // zero: the line it keeps to includes that move too)
+    lineAt: sb ? (at) => sbAt(at) - (n.sbShift || 0) : null,
+    kept: sb ? (lat) => Math.abs(lat - sbBase - (n.sbShift || 0)) : null,
+  };
+}
+
 export default {
   checkpointShare(world, shared) {
     if (!world.snowbanks?.enabled) return;
@@ -339,26 +358,9 @@ export default {
   // way, the line it will keep to where that is (`lineAt`, `kept`).
   trafficLane: {
     at: "late",
-    run(world, n, front, _busy, dt, { offset, pursuit }) {
+    run(world, n, front, _busy, dt, ask) {
       const sb = world.snowbanks?.narrowings.length && !n.transit?.tram ? snowbankYield(world, n, front) : null;
-      const sbBase = offset,
-        sbAt = (s) => (sb ? Math.min(0, sb.keep - sbBase) * sb.at(s) : 0);
-      let shift;
-      if (sb || n.sbShift) {
-        const to = sbAt(pursuit());
-        n.sbShift = (n.sbShift || 0) + Math.max(-SB_SHIFT_MPS * dt, Math.min(SB_SHIFT_MPS * dt, to - (n.sbShift || 0)));
-        shift = n.sbShift;
-      }
-      return {
-        result: sb,
-        shift,
-        now: n.sbShift || 0,
-        hold: sb?.hold,
-        // (another move, round a pothole say, may already keep left of the corridor, leaving this one at
-        // zero: the line it keeps to includes that move too)
-        lineAt: sb ? (at) => sbAt(at) - (n.sbShift || 0) : null,
-        kept: sb ? (lat) => Math.abs(lat - sbBase - (n.sbShift || 0)) : null,
-      };
+      return sb || n.sbShift ? keepOver(n, sb, dt, ask) : null;
     },
   },
   // A parked car waits to pull out while traffic in the stretch has the way.

@@ -29,7 +29,8 @@ export function usesSceneFog(material) {
 }
 
 function shouldCull(object, { position, forward, distance, minAngle, layers, fogLimited }) {
-  if (!object.isMesh || !object.frustumCulled) return false;
+  // (a batch of moving things is culled one by one: its own sphere is out of date)
+  if (!object.isMesh || !object.frustumCulled || object.wholeCull === false) return false;
   if (layers && !object.layers.test(layers)) return false;
   const s = worldBounds(object);
   if (!s) return false;

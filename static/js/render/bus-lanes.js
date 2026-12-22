@@ -1,19 +1,10 @@
 import * as THREE from "three";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { GeoBuilder } from "./geo.js";
-import { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, paintMaterial, streetAge } from "./roads.js";
+import { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, roadFrame, streetAge } from "./road-surface.js";
+import { paintBlend, paintMaterial } from "./road-marks.js";
 import { GUTTER } from "../map/streets.js";
 import { groundLayer, LAYER } from "./scene.js";
-
-// Blend the paint with the asphalt in ground order. Use source-over
-// alpha as well so lettering and the red lane stay opaque in photos.
-const paintBlend = {
-  blending: THREE.CustomBlending,
-  blendSrc: THREE.SrcAlphaFactor,
-  blendDst: THREE.OneMinusSrcAlphaFactor,
-  blendSrcAlpha: THREE.OneFactor,
-  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-};
 
 // Fixed ground ordering: surface over asphalt, paint with other road markings.
 export function buildBusLanes(map) {
@@ -30,12 +21,16 @@ export function buildBusLanes(map) {
     // wheel paths and gutter distances, so that the same snow settles
     // on both layers and the tint never fills in a worn track.
     const age = streetAge(road);
-    const attrs = (lat) => {
+    // (and its place in the street, so the road's cracks, patches and stains show through the colour)
+    const frame = roadFrame(road, null),
+      stretch = road.cum?.at(-1) > 0 && lane.length > 0 ? road.cum.at(-1) / lane.length : 1;
+    const attrs = (lat, s) => {
       const across = (lane.offset ?? 0) + lat;
       return {
         aLane: [0.5 + lat / road.lane_width, 0, 1],
         aCurb: road.asphalt ? [across - road.asphalt[0] + GUTTER, road.asphalt[1] - across + GUTTER] : [99, 99],
         aAge: age,
+        aRoad: frame(s * stretch),
       };
     };
     if (lane.length > 8)
@@ -81,7 +76,7 @@ export function buildBusLanes(map) {
   // alpha cut reduced the stencil to dots along Main Street. Blend here
   // with the other ground layers, before cars and transparent effects.
   texture.anisotropy = 4;
-  const material = paintMaterial(0xfff5e6, { alphaMap: texture, ...paintBlend });
+  const material = paintMaterial(0xfff5e6, { alphaMap: texture });
   const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
   const mesh = new THREE.InstancedMesh(geometry, material, stencils.length);
   const transform = new THREE.Object3D();

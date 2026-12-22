@@ -217,7 +217,7 @@
 //   trafficBypass(world, n, front, all, defaultDriver) first bypass or wait for an obstruction: { shift,
 //                                       lineAt(s), ignore, waitGap, limit } at the pursuit point ("end")
 //   trafficActors(world)               road users outside the fleet, also considered by traffic
-//   trafficLane(world, n, front, busy, dt, { offset, moves, pursuit })  { result, shift, aim, now, easing }:
+//   trafficLane(world, n, front, busy, dt, { offset, moves, pursuit })  { result, shift, aim, now, easing } or null:
 //                                       a move inside the lane ("beforeLaneMoves", "laneMoves", or "late" for a line it keeps
 //                                       to), handed where the vehicle keeps in its lane so far (`offset`) and
 //                                       what the earlier hooks at that slot returned (`moves`): `shift` is
@@ -825,10 +825,13 @@ function fillHooks(out, name, slot) {
   for (const record of FEATURES)
     for (const hook of hookEntries(record[name]))
       if (slotOf(hook) === slot) {
-        const bound = (typeof hook === "function" ? hook : hook.run).bind(record);
+        const run = typeof hook === "function" ? hook : hook.run;
+        // (a hook has no `this`: traffic makes thousands of these calls a step, and one bound to its record takes
+        // longer to call. Only a function two records share is made one of its own for the second)
+        const own = (run.feature ?? record.key) === record.key ? run : run.bind(null);
         // (named, so a failure in it can say whose it was: sim/step.js, hookOwners)
-        Object.defineProperty(bound, "feature", { value: record.key });
-        out.push(bound);
+        Object.defineProperty(own, "feature", { value: record.key });
+        out.push(own);
       }
   Object.freeze(out);
 }
@@ -879,6 +882,12 @@ export function firstHookResult(list, a, b, c, d, e, f, g, h) {
   return null;
 }
 
+// Whether any feature's hook says so.
+export function anyHook(list, a, b, c, d, e, f, g, h) {
+  for (let i = 0; i < list.length; i++) if (list[i](a, b, c, d, e, f, g, h)) return true;
+  return false;
+}
+
 const ROUTE_OPTIONS = hooks("routeOptions");
 export function featureRouteOptions(world, rerouting = false) {
   const result = {};
@@ -908,7 +917,7 @@ export const redTurnAllowed = (intersection) => intersection?.right_on_red?.go |
 
 const TRAFFIC_PATH_POLICY = hooks("trafficPathPolicy");
 export function applyTrafficPathPolicy(world, path, transit = null) {
-  for (const apply of TRAFFIC_PATH_POLICY) apply(world, path, transit);
+  for (let i = 0; i < TRAFFIC_PATH_POLICY.length; i++) TRAFFIC_PATH_POLICY[i](world, path, transit);
 }
 const PRIMARY_DETOURS = hooks("detour", "beforeMerge");
 export const primaryDetour = (snap) => firstHookResult(PRIMARY_DETOURS, snap);
@@ -1008,7 +1017,36 @@ export const FEATURE_INITIAL_COUNTERS = Object.freeze(
 // The obstacle descriptor of the feature `o` belongs to, or null.
 // (What an object is does not change while it exists, as far as `long`, `heavy` and the other fields traffic
 // reads go: sim/npc.js asks once a step, sim/parked-beside.js once for as long as a car stays parked.)
-const OBSTACLES = FEATURES.filter((f) => f.obstacle).map((f) => f.obstacle);
+// (Every record's in one shape, whichever fields it gives: traffic reads them many times a step.)
+class Obstacle {
+  constructor(given) {
+    this.given = given;
+    this.test = given.test;
+    this.traffic = given.traffic;
+    this.fixed = given.fixed;
+    this.likePedestrian = given.likePedestrian;
+    this.long = given.long;
+    this.fixedCruise = given.fixedCruise;
+    this.noCyclistPass = given.noCyclistPass;
+    this.heavy = given.heavy;
+    this.onTrack = given.onTrack;
+    this.noseFirst = given.noseFirst;
+    this.ownLane = given.ownLane;
+    this.predict = given.predict;
+    this.visible = given.visible;
+    this.oncoming = given.oncoming;
+    this.parkedClearance = given.parkedClearance;
+    this.noParking = given.noParking;
+    this.pathPolicy = given.pathPolicy;
+    this.laneShift = given.laneShift;
+    this.standing = given.standing;
+  }
+  // (read when asked: it can name a constant of a module still loading)
+  get label() {
+    return this.given.label;
+  }
+}
+const OBSTACLES = FEATURES.filter((f) => f.obstacle).map((f) => Object.freeze(new Obstacle(f.obstacle)));
 const OBSTACLE_TESTS = OBSTACLES.map((d) => d.test);
 export function featureObstacle(o) {
   for (let i = 0; i < OBSTACLE_TESTS.length; i++) if (OBSTACLE_TESTS[i](o)) return OBSTACLES[i];
@@ -1110,12 +1148,27 @@ const FEATURES_BY_POSITION = new Map(
   [undefined, "early", "afterSpawn"].map((position) => [position, FEATURES.filter((f) => f.buildAt === position)]),
 );
 
+// Every property the features keep on a World, with no value yet: it is given them all as it is made, before any has
+// one. A World has some 150 properties. V8 turns an object that gets more than a few dozen of them by a computed name
+// (`world[key] = …`) into a hash table, where every read is a search; defined like this, they leave it compact, and
+// everything that reads the World is faster for it (scripts/test_sim_speed.mjs).
+// So do those they come to note while driving (NOTES): a World that gained one later would change its hidden class
+// then, and V8 would compile everything that reads it again, in the middle of a drive.
+const NOTES = ["busTurnIn", "busYields", "evYield", "flaggerYields", "streetLightsOut", "trainYields"];
+const WORLD_FIELDS = Object.fromEntries(
+  FEATURES.flatMap((f) => (f.build ? [f.property ?? f.key, f.seen, f.calls] : []))
+    .concat(NOTES)
+    .filter(Boolean)
+    .map((name) => [name, { value: undefined, writable: true, enumerable: true, configurable: true }]),
+);
+
 export function buildFeatures(world, options, seed, map, position) {
   const records = FEATURES_BY_POSITION.get(position);
   if (!records)
     throw new Error(
       `Feature registry: unknown build position "${String(position)}"; positions: "early", "afterSpawn" or none.`,
     );
+  if (position === "early") Object.defineProperties(world, WORLD_FIELDS);
   for (const f of records) {
     const value = Object.hasOwn(options, f.key) ? options[f.key] : undefined;
     const enabled = value ?? (f.defaultCount === undefined ? false : 0);

@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import { setFacadeRelief, setMaxAnisotropy } from "./textures.js";
 import { naturalLawn, setLawnDetail } from "./lawn.js";
+import { setRoadDetail } from "./road-surface.js";
 import { PostFX, QUALITY } from "./post.js";
 import { atmosphereFor, lighting, updateNightMaterials } from "./atmosphere.js";
 import { GroundReflection, MIRROR_SKIP_LAYER } from "./reflection.js";
@@ -652,6 +653,7 @@ export class SceneView {
     setNightQuality(this.quality); // (how many street lamps light the facades)
     const q = QUALITY[this.quality];
     setLawnDetail(this.quality);
+    setRoadDetail(this.quality);
     setFacadeRelief(this.quality); // (Low draws the facades without their traced relief)
     const dpr = window.devicePixelRatio;
     const pixelRatio = Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, q.pixelRatio) : 1;
@@ -1218,9 +1220,11 @@ export class SceneView {
     }
     this.sky.material.uniforms.cloudTime.value = lighting.time.value;
     this.camera.updateMatrixWorld();
+    this.actorsInReach?.(); // (feature-views.js: the camera may have moved since the actors were placed)
     // Select detail once from the viewing camera. A mirrored camera must not change the meshes
     // between the reflection, shadow and main passes within the same frame.
-    const projection = projectionScale(this.camera, this.drawingBufferSize?.y);
+    // (a resolution lowered for a slow device keeps the preset's detail: adaptive-resolution.js)
+    const projection = projectionScale(this.camera, this.drawingBufferSize?.y / (this.resolutionScale ?? 1));
     this.projection = projection;
     this.stillFrame = photoMode;
     setFarShadows(this.cascades, !!this.farTable?.farShadows && !photoMode);

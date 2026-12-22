@@ -31,8 +31,13 @@ function boxAt(pose, spec) {
 // The cells a box [least x, least y, greatest x, greatest y] reaches into, as the box's own four numbers are
 // ordered, or null for one too far out to have any.
 function cellsOf(bounds) {
-  const cells = bounds.map((n) => Math.floor(n / CELL));
-  return cells.every(Number.isSafeInteger) ? cells : null;
+  const x0 = Math.floor(bounds[0] / CELL),
+    y0 = Math.floor(bounds[1] / CELL),
+    x1 = Math.floor(bounds[2] / CELL),
+    y1 = Math.floor(bounds[3] / CELL);
+  return Number.isSafeInteger(x0) && Number.isSafeInteger(y0) && Number.isSafeInteger(x1) && Number.isSafeInteger(y1)
+    ? [x0, y0, x1, y1]
+    : null;
 }
 
 function circleSeparation(box, circle, margin = 0) {
@@ -129,6 +134,19 @@ function rotatingCircleHit(from, to, spec, circle, margin, travelBound) {
   return fraction;
 }
 
+// (one shape for all of them, a trunk's fields and a wall's: undefined where it has none)
+const SHAPE = {
+  id: undefined,
+  kind: undefined,
+  pts: undefined,
+  x: undefined,
+  y: undefined,
+  radius: undefined,
+  heading: undefined,
+  end: undefined,
+  bounds: undefined,
+};
+
 export class StaticObstacles {
   constructor(map) {
     // the obstacles by the cells they reach into: column, then row
@@ -143,20 +161,17 @@ export class StaticObstacles {
         return sum + p[0] * q[1] - q[0] * p[1];
       }, 0);
       if (Math.abs(area) < 1e-6) continue;
-      const obstacle = { id: `building:${building.id ?? i}`, kind: "building", pts, bounds };
-      this.add(obstacle);
+      this.add({ ...SHAPE, id: `building:${building.id ?? i}`, kind: "building", pts, bounds });
     }
     const scenery = sceneryFor(map);
     for (const circle of scenery.circles) {
       const r = circle.radius;
-      const obstacle = { ...circle, bounds: [circle.x - r, circle.y - r, circle.x + r, circle.y + r] };
-      this.add(obstacle);
+      this.add({ ...SHAPE, ...circle, bounds: [circle.x - r, circle.y - r, circle.x + r, circle.y + r] });
     }
     for (const polygon of scenery.polygons) {
       const bounds = polygonBounds(polygon.pts);
       if (!bounds) continue;
-      const obstacle = { ...polygon, bounds };
-      this.add(obstacle);
+      this.add({ ...SHAPE, ...polygon, bounds });
     }
   }
 

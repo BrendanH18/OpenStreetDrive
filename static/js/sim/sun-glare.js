@@ -78,17 +78,20 @@ export function sunLocation(map, clock) {
 }
 
 // The sun over a world: { elevation_deg, azimuth_deg (compass) }, or null without a clock or origin.
+// (kept while the time and the place stay the same: every driver asks each step)
 const sunMemo = new WeakMap();
 export function sunOf(world) {
-  const clock = world.clock,
-    loc = sunLocation(world.map, clock);
-  if (!loc) return null;
-  const key = `${clock.hour}|${loc.day}|${loc.utcOffset}`,
+  const { clock } = world,
+    origin = world.map?.pack?.origin;
+  if (!origin || !clock) return null;
+  const { hour, day, utc_offset } = clock,
     memo = sunMemo.get(world);
-  if (memo?.key === key) return memo.sun;
-  const a = Number.isFinite(loc.day) ? solarAngles(clock.hour, loc) : sunAngles(clock.hour, loc);
+  if (memo && memo.hour === hour && memo.day === day && memo.utc_offset === utc_offset && memo.origin === origin)
+    return memo.sun;
+  const loc = sunLocation(world.map, clock);
+  const a = Number.isFinite(loc.day) ? solarAngles(hour, loc) : sunAngles(hour, loc);
   const sun = { elevation_deg: a.elevation / RAD, azimuth_deg: azimuthOf(a) / RAD };
-  sunMemo.set(world, { key, sun });
+  sunMemo.set(world, { hour, day, utc_offset, origin, sun });
   return sun;
 }
 
@@ -133,13 +136,29 @@ export function glareFor(world, car = world.ego) {
 // The driven car's glare, memoised on what it depends on (visibility asks for it per object seen).
 const egoMemo = new WeakMap();
 export function egoGlare(world) {
-  const ego = world.ego,
-    c = world.clock;
-  const key = `${ego.psi}|${c?.hour}|${c?.day}|${c?.utc_offset}|${weather.name}|${world.visibility.night}|${world.sunGlare.enabled}`;
-  const memo = egoMemo.get(world);
-  if (memo?.key === key) return memo.glare;
+  const { ego, clock, visibility, sunGlare } = world;
+  let memo = egoMemo.get(world);
+  if (
+    memo &&
+    memo.psi === ego.psi &&
+    memo.hour === clock?.hour &&
+    memo.day === clock?.day &&
+    memo.utc_offset === clock?.utc_offset &&
+    memo.weather === weather.name &&
+    memo.night === visibility.night &&
+    memo.enabled === sunGlare.enabled
+  )
+    return memo.glare;
   const glare = glareFor(world, ego);
-  egoMemo.set(world, { key, glare });
+  if (!memo) egoMemo.set(world, (memo = {}));
+  memo.psi = ego.psi;
+  memo.hour = clock?.hour;
+  memo.day = clock?.day;
+  memo.utc_offset = clock?.utc_offset;
+  memo.weather = weather.name;
+  memo.night = visibility.night;
+  memo.enabled = sunGlare.enabled;
+  memo.glare = glare;
   return glare;
 }
 

@@ -147,6 +147,7 @@ test("the settings sheet keeps every control the app wires up", () => {
     "weather",
     "time",
     "quality",
+    "adaptive-resolution",
     "clock-rate",
     "traffic-density",
     "world-seed",
