@@ -769,7 +769,7 @@ Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times
   behind (`compileRest`): hidden objects and samples of later actors. Mark an object each frame shows or hides for
   itself just before it draws, as the lit signals' glow does, with `userData.drawsSoon`, and its programs compile before
   the first frame. A change of weather, time or quality goes the same way: what shows first, then the rest.
-- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights, and holds 10 MB on Kitsilano. The
+- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights, and holds 11 MB on Kitsilano. The
   first change from dry to snow stops the page for 151 ms (it was 266 ms). Most of what is left is the snow's own
   shaders, which still compile as it comes.
 
@@ -794,11 +794,54 @@ Times are from the click:
 
 The controls work no sooner. They used to work behind an empty canvas, and the street can now be seen when they do.
 The compiler shares the processor with the page here: on a sandbox with busy neighbours, the controls on High came
-1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. The page holds about 220 MB more
-JavaScript memory than `ab83993d` when the shaders are ready, and a first visit downloads 0.3 MB more.
+1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. A first visit downloads 0.3 MB more.
 
 Behind the title screen (High, a first visit, five visits a side), the title's longest frozen frame went from 5.0 s to
 0.7 s and every shader was ready in 7.9 s rather than 9.8 s. The street's controls were ready about 0.4 s later.
+
+### What the page keeps
+
+A phone's browser may close a page that holds too much. [`scripts/page_memory.py`](../scripts/page_memory.py) opens a
+street on several versions, collects the garbage, and says what is still held at the first picture and after a drive
+with the later yards, home lights and roof snow done. `dd141991` had the faster start, the closer house detail and the
+new art, but let nothing go. Medians of two visits a side to Kitsilano in dry weather, driving a minute, in MB:
+
+| | `ab83993d` | `dd141991` | Now |
+| --- | ---: | ---: | ---: |
+| Low, held at the first picture | 418 | 624 | 257 |
+| Low, held after a minute's drive | 395 | 663 | 300 |
+| Low, peak heap while opening, garbage included | 692 | 976 | 854 |
+| Low, peak of the page's process | 966 | 1,245 | 1,114 |
+| High, held at the first picture | 419 | 616 | 351 |
+| High, held after a minute's drive | 395 | 662 | 396 |
+| High, peak heap while opening, garbage included | 650 | 890 | 751 |
+| High, peak of the page's process | 913 | 1,160 | 1,054 |
+
+What is held repeats within 10 MB. The peaks depend on when the browser collects its garbage, and vary by up to 150 MB
+between visits. They are still 100 to 160 MB over `ab83993d`. The page holds less than that version at the first
+picture, so the rest is garbage not collected yet and, in the process, the workers that plan the yards and paint the
+ground, which end once they have answered. A phone was not measured.
+
+- **The houses' builders are emptied** (`release()` in [`geo.js`](../static/js/render/geo.js)), about 230 MB. The fronts
+  drawn only up close ([`near-trim.js`](../static/js/render/near-trim.js)) keep the functions that draw them, and those
+  keep every builder of their block. The builders also hand their numbers over instead of copying them (`own`), so the
+  street isn't in memory three times while it is built.
+- **Shapes that never change go once the graphics card has them**
+  ([`sent-arrays.js`](../static/js/render/sent-arrays.js)), about 125 MB on Low. A lost graphics device already meant
+  reloading the page, so nothing needs them back. On High the page keeps the ones Low would make its cheaper shapes
+  from, about 95 MB, until Low is chosen.
+- **The roofs' snow is still made ahead** on a dry drive. It holds 11 MB, and leaving it until it snows would add
+  about 80 ms to the first snowfall's freeze.
+
+**Agent rules.**
+
+- Nothing may read or change a shape after `batchStaticMeshes` has it, or after a `BatchLOD` made with `fixed: true`
+  has drawn it: its arrays are empty. Leave `fixed` out for a batch that takes more shapes later.
+- Use `attributeBytes` for an attribute's size, not `array.byteLength`.
+- Call `release()` on a builder once its geometry is made if any function that outlives the building can reach it.
+- `scripts/test_sent_arrays.mjs` checks what the houses and parked cars keep. To see who holds the rest, save heap
+  snapshots with `page_memory.py --snapshots` and read them with [`scripts/heap_owners.mjs`](../scripts/heap_owners.mjs),
+  which can also compare two.
 
 ### The loading page
 

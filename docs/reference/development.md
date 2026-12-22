@@ -67,6 +67,8 @@ lists the programs for any case, `--changes` adds what a later camera, weather, 
 change links, and `--timing 3` times startup three times per case.
 `scripts/startup_times.py` times a whole opening, from the click, on two or more commits in turns
 ([what it says](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)).
+`scripts/page_memory.py` measures the memory the page holds then and after a drive
+([what it keeps](../render-performance.md#what-the-page-keeps)).
 On every pull request, CI runs the default browser suites. Use [Boat checks](#boat-checks) for
 targeted checks and the opt-in matrices.
 

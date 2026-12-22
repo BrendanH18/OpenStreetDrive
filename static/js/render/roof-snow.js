@@ -127,7 +127,7 @@ export class RoofSnow extends THREE.Object3D {
       const { cx, cy } = load.r ?? load.slab ?? { cx: load.edge[0][0], cy: load.edge[0][1] };
       const id = `${Math.floor(cx / CELL_M)},${Math.floor(cy / CELL_M)}`;
       // (the same colours and no texture as the houses' trim, whose program it shares)
-      if (!builders.has(id)) builders.set(id, new IndexedGeoBuilder({ colors: true, uvs: false }));
+      if (!builders.has(id)) builders.set(id, new IndexedGeoBuilder({ colors: true, uvs: false, floats: true }));
       const deep = 0.12 + 0.07 * hash01(load.key, 260);
       if (load.r) lips(builders.get(id), load, deep);
       else if (load.edge) edgeLip(builders.get(id), load, 0.8 * deep);

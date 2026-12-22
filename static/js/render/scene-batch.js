@@ -15,6 +15,7 @@
 import * as THREE from "three";
 import { openLists } from "./batch-lists.js";
 import { usesSceneFog } from "./pass-culling.js";
+import { letGoOnceSent } from "./sent-arrays.js";
 
 const THREE_INDEX = /float getIndirectIndex\( const in int i \) \{[^}]*\}/;
 export const RUN_INDEX = `uniform int batchingIdStart;
@@ -253,6 +254,13 @@ export class SceneBatch extends THREE.BatchedMesh {
     for (const attribute of Object.values(this.geometry.attributes)) attribute.clearUpdateRanges();
     this.geometry.index?.clearUpdateRanges();
     return ids;
+  }
+
+  // Nothing joins this batch again, so the page need not keep its shapes once they are drawn.
+  letGo() {
+    // (Three works out a shape's bounds from its corners the first time an instance draws it)
+    for (let shape = 0; shape < this._geometryInfo.length; shape++) this.getBoundingSphereAt(shape, sphere);
+    letGoOnceSent(this.geometry);
   }
 
   addCorners(shape, corners) {

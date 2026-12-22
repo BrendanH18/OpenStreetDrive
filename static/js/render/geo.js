@@ -31,8 +31,15 @@ class Numbers {
   get view() {
     return this.buffer.subarray(0, this.length);
   }
-  attribute(size) {
-    return new THREE.Float32BufferAttribute(this.view, size);
+  // `own`: the numbers themselves rather than a copy, for a builder that is done with them.
+  attribute(size, own = false) {
+    return own && this.buffer instanceof Float32Array
+      ? new THREE.BufferAttribute(this.view, size)
+      : new THREE.Float32BufferAttribute(this.view, size);
+  }
+  release() {
+    this.length = 0;
+    this.buffer = new this.buffer.constructor(0);
   }
 }
 
@@ -405,16 +412,26 @@ export class GeoBuilder {
   }
 
   // `smallNormals`: in bytes, a third of the memory of floats, near enough for light on trim and roofs.
-  toGeometry({ smallNormals = false } = {}) {
+  // `own`: the geometry takes the builder's own `floats`, spare room and all, and nothing may be drawn after. For a
+  // geometry that is soon copied into a batch, so the street is not in memory three times over while it is built.
+  toGeometry({ smallNormals = false, own = false } = {}) {
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", this.positions.attribute(3));
-    geo.setAttribute("normal", smallNormals ? inBytes(this.normals) : this.normals.attribute(3));
-    if (this.coordinates) geo.setAttribute("uv", this.coordinates.attribute(2));
-    if (this.colors) geo.setAttribute("color", this.colors.attribute(3));
-    for (const a of this.extras) geo.setAttribute(a.name, a.numbers.attribute(a.size));
+    geo.setAttribute("position", this.positions.attribute(3, own));
+    geo.setAttribute("normal", smallNormals ? inBytes(this.normals) : this.normals.attribute(3, own));
+    if (this.coordinates) geo.setAttribute("uv", this.coordinates.attribute(2, own));
+    if (this.colors) geo.setAttribute("color", this.colors.attribute(3, own));
+    for (const a of this.extras) geo.setAttribute(a.name, a.numbers.attribute(a.size, own));
     geo.boundingSphere = sphereOf(geo.attributes.position.array);
     if (this.near.length) geo.userData.near = this.near;
     return geo;
+  }
+
+  // Let the numbers go once their geometry is made, for a builder that something still holds: a house's drawing
+  // functions hold the builders of its whole block (near-trim.js), about 230 MB of them on Kitsilano.
+  release() {
+    for (const numbers of [this.positions, this.normals, this.coordinates, this.colors]) numbers?.release();
+    for (const { numbers } of this.extras) numbers.release();
+    this.near = [];
   }
 }
 
@@ -532,6 +549,11 @@ export class IndexedGeoBuilder extends GeoBuilder {
     const geometry = super.toGeometry(options);
     if (this.indices.length > this.vertexCount) geometry.setIndex(this.indices);
     return geometry;
+  }
+
+  release() {
+    super.release();
+    this.indices = [];
   }
 }
 
