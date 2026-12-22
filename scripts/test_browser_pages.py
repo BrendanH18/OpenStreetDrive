@@ -419,9 +419,9 @@ DEBRIEF_REPLAY = """async () => {
   const oldButton = app.driveReport.dialog.querySelector('.incident-replay');
   app.recorder.branch(0); oldButton.click();
   const revalidated = app.driveReport.dialog.open && !app.lab.playing
-    && app.driveReport.dialog.textContent.includes('Replay unavailable');
+    && app.driveReport.dialog.textContent.includes('no longer in the replay');
   app.driveReport.showHistory(); app.driveReport.dialog.querySelector('.history-entry').click();
-  const history = app.driveReport.dialog.textContent.includes('Replay unavailable')
+  const history = app.driveReport.dialog.textContent.includes('no longer in the replay')
     && !app.driveReport.dialog.querySelector('.incident-replay');
   app.driveReport.showHistory();
   const deleteDrive = app.driveReport.dialog.querySelector('.history-delete');
@@ -430,7 +430,7 @@ DEBRIEF_REPLAY = """async () => {
   const keptNewDrive = readHistory()[0]?.title === 'Drive saved while history was open'
     && app.driveReport.dialog.querySelector('.history-entry').textContent.includes('Drive saved while history was open');
   app.recorder.reset(); app.driveReport.show(report);
-  const replaced = app.driveReport.dialog.textContent.includes('Replay unavailable')
+  const replaced = app.driveReport.dialog.textContent.includes('no longer in the replay')
     && !app.driveReport.dialog.querySelector('.incident-replay');
   return [{ name: 'Real report opens paused replay before incident', ok: replay,
     detail: JSON.stringify({ focused, eventTime, chosen }) },

@@ -115,7 +115,7 @@ without enough information show **Completion unavailable**.
 Expand **What happened** and select **Rewind before event** to open paused replay up to three
 seconds before that event. If the event is near the oldest retained checkpoint, replay begins
 there. An event outside the rolling recording, a drive from another session, or an earlier replay
-branch keeps its event text but shows **Replay unavailable**. Saved reports do not store recordings.
+branch keeps its event text but says **This moment is no longer in the replay**. Saved reports do not store recordings.
 
 ## Finding and comparing drives
 
