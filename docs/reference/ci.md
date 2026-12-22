@@ -73,17 +73,19 @@ timing checks each get their runner to themselves and print their measurements i
 the browser matrix for omitted or repeated groups. A failed case fails its gate, and the other
 matrix jobs keep running so one run shows all the failures.
 
-Three things lengthen the wait without any check getting slower:
+Four things lengthen the wait without any check getting slower:
 
 - **Uneven Node shards.** `scripts/ci_test_times.json` holds CPU seconds. `test_drive_lab.mjs` starts
   four threads and slows the checks beside it, so shards balanced by elapsed time finished two
-  minutes apart. Each `node-checks-*` artifact records every check's CPU time as `cpu_s`. When one
-  shard finishes well after the others, or a job summary lists checks over twice their time, pass
-  the three files of a passing run to
+  minutes apart. Each `node-checks-*` artifact records every check's CPU time as `cpu_s`. When the
+  same shard keeps finishing well after the others, pass the three files of a passing run to
   `node scripts/ci_shard.mjs --shards 3 --from-run A,B,C --timings` and update the table.
-- **Too many jobs.** With 32 to 34 jobs in a run, some waited up to two minutes for a runner. The
-  26 jobs of earlier runs all started at once. A browser leg can list several short scripts, one to
-  a line, to share a runner.
+- **A busy account.** GitHub ran at most 40 jobs at once across all of the owner's repositories. A
+  run here starts 28. When another repository's CI overlapped it, jobs queued for up to three and a
+  half minutes. Rerun a timing measurement that overlapped one. To need fewer runners, a browser leg
+  can list several short scripts, one to a line.
+- **A slow runner.** Some hosted runners take about 1.6 times as long as others over a whole Node
+  shard. Refresh the timing table only when the same shard is slowest in several runs.
 - **Downloads in every leg.** One slow mirror holds up the whole run, and each browser leg is another
   chance to meet it. The legs take Chromium from the Actions cache and install no Ubuntu packages.
 
