@@ -1051,6 +1051,11 @@ COVERED = """() => {
 }"""
 
 
+# (a sheet slides in, and what it covers is known once it rests)
+SHEET_AT_REST = """() => Promise.allSettled(document.querySelector('#hud').getAnimations({ subtree: true })
+  .filter(animation => animation.animationName === 'sheet-in').map(animation => animation.finished))"""
+
+
 def check_limit_change(page):
     """The limit it was is large enough to read, and moves neither the new one nor the panel."""
     for width, height, text in ((1440, 900, 100), (844, 390, 100), (390, 844, 100), (390, 844, 150)):
@@ -1092,6 +1097,7 @@ def check_covered_controls(page):
         page.evaluate(FRAMES, 2)
         for panel, close in (("#settings-toggle", "#settings-close"), ("#map-view-toggle", "#map-view-toggle")):
             page.evaluate("id => document.querySelector(id).click()", panel)
+            page.evaluate(SHEET_AT_REST)
             page.evaluate(FRAMES, 3)
             assert not page.evaluate(COVERED), (width, height, panel, page.evaluate(COVERED))
             if panel == "#map-view-toggle" and height > 500:

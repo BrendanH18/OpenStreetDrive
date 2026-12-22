@@ -203,6 +203,7 @@ def visit(playwright, url, case, options, profile_dir=None, profile=False, trace
             page.wait_for_function(f"window.__startup?.marks.{options.until}", polling=50, timeout=TIMEOUT_MS)
             if options.until != "ready":
                 page.wait_for_function(SHOWN, polling=20, timeout=TIMEOUT_MS)
+            page.wait_for_timeout(options.watch * 1000)
             result = None
             if profile:
                 result = cdp.send("Profiler.stop")["profile"]
@@ -385,6 +386,9 @@ def main():
         "--dwell", type=float, default=2, help="seconds each of a warm case's earlier visits stays open"
     )
     parser.add_argument("--until", choices=("ready", "linked", "submitted", "picture"), default="submitted")
+    parser.add_argument(
+        "--watch", type=float, default=0, help="seconds to go on watching, for 'frozen after' over the same time each"
+    )
     parser.add_argument("--settle", action="store_true", help="also wait until nothing more is built (much slower)")
     parser.add_argument("--profile", action="store_true", help="a CPU profile of one visit, from separate modules")
     parser.add_argument("--trace", action="store_true", help="a browser trace of one visit")

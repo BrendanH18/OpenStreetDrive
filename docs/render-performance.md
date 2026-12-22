@@ -803,6 +803,13 @@ Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times
   behind (`compileRest`): hidden objects and samples of later actors. Mark an object each frame shows or hides for
   itself just before it draws, as the lit signals' glow does, with `userData.drawsSoon`, and its programs compile before
   the first frame. A change of weather, time or quality goes the same way: what shows first, then the rest.
+- **Three asks its questions before anything is drawn.** The first time Three draws with a program it reads its log and
+  looks up its uniforms, and the answer waits for everything the GPU process was sent before. In the middle of the first
+  frame that was all of the frame's drawing so far. `ProgramPrimer.all` asks in 8 ms slices once the programs
+  have linked, and only then is the first frame drawn. What compiles later is asked about after the picture is up.
+  No other frame is sent until then, since each would only queue behind the first.
+  A drive that opens with its route compiles the ribbon, ring and pin before that too. A tab opened in the background,
+  whose timers are slowed, asks what is left when it is looked at.
 - **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights, and holds 11 MB on Kitsilano. The
   first change from dry to snow stops the page for 151 ms (it was 266 ms). Most of what is left is the snow's own
   shaders, which still compile as it comes.
@@ -828,10 +835,15 @@ Times are from the click:
 
 The controls work no sooner. They used to work behind an empty canvas, and the street can now be seen when they do.
 The compiler shares the processor with the page here: on a sandbox with busy neighbours, the controls on High came
-1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. A first visit downloads 0.3 MB more.
+1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. With 4 cores they come
+[about 1.6 s later](validation/game-overhaul-2026-12-21/README.md#opening-a-street). A first visit downloads 0.3 MB more.
 
 Behind the title screen (High, a first visit, five visits a side), the title's longest frozen frame went from 5.0 s to
 0.7 s and every shader was ready in 7.9 s rather than 9.8 s. The street's controls were ready about 0.4 s later.
+
+Both were measured before the page asked Three's questions ahead of the first frame. With that, the longest freeze is
+[0.3 to 0.6 s](validation/game-overhaul-2026-12-21/README.md#opening-a-street) in all of these but Low's return visit,
+which was not measured again.
 
 ### What the page keeps
 
@@ -951,8 +963,9 @@ Ten-minute drives with Rules (`scripts/frame_spikes.py`), before and after, foun
   the programs were compiled, so theirs were linked in that frame, and about 80 more programs were used for the first
   time in it: Three then reads a program's log and looks up its uniforms, and each question waits for the GPU process.
   `makeBatches` now makes the batches before the precompile, and `ProgramPrimer`
-  ([`precompile.js`](../static/js/render/precompile.js)) asks about linked programs ahead, for 2 ms of each frame.
-  Without `KHR_parallel_shader_compile`, which the headless browser lacks, a fence says when they have linked.
+  ([`precompile.js`](../static/js/render/precompile.js)) asks about linked programs ahead: all of them before the first
+  picture, then for 2 ms of each frame. Without `KHR_parallel_shader_compile`, which the headless browser lacks, a fence
+  put after each frame says when they have linked and that frame is drawn.
   The frame the lamps come on in fell from 555 ms, with four programs linked in it, to no longer than its neighbours.
 - **The rewind recorder's checkpoint**, every half second. It compares the drive's state with the last checkpoint to
   share what has not changed. The comparison now takes 15 to 26% less time. The rest is reading memory, and skipping

@@ -13,8 +13,8 @@ const { Reach } = await import("../static/js/render/reach.js");
 const { ProgramPrimer } = await import("../static/js/render/precompile.js");
 
 let checks = 0;
-const test = (name, fn) => {
-  fn();
+const test = async (name, fn) => {
+  await fn();
   checks++;
   console.log(`✓ ${name}`);
 };
@@ -74,7 +74,7 @@ const renderer = {
 };
 const frames = new FrameScene();
 
-test("each batch draws what it would have listed for itself, from one texture sent before the pass", () => {
+await test("each batch draws what it would have listed for itself, from one texture sent before the pass", () => {
   let drew = 0;
   for (let turn = 0; turn < 24; turn++) {
     look(between(-80, 80), between(-80, 80), turn * 0.6);
@@ -109,7 +109,7 @@ test("each batch draws what it would have listed for itself, from one texture se
   assert.ok(frames.lists.ring.length <= 6, "a few textures in turn");
 });
 
-test("the first lists go without a question to the GPU process, which would wait for every program", () => {
+await test("the first lists go without a question to the GPU process, which would wait for every program", () => {
   const three = readFileSync(new URL("../static/vendor/three/build/three.module.js", import.meta.url), "utf8");
   const body = three.slice(three.indexOf("function updateTexture("), three.indexOf("function uploadTexture("));
   const asked = [...body.matchAll(/state\.getParameter\( _gl\.(\w+) \)/g)].map(([, name]) => name);
@@ -128,7 +128,7 @@ test("the first lists go without a question to the GPU process, which would wait
   assert.deepEqual([...told.values()], [0, 0, 0]);
 });
 
-test("a batch that changes between frames is listed as it then is", () => {
+await test("a batch that changes between frames is listed as it then is", () => {
   const [batch] = batches;
   look(0, 0, 0);
   const pass = () => {
@@ -149,7 +149,7 @@ test("a batch that changes between frames is listed as it then is", () => {
   assert.equal(pass().join(), first.join());
 });
 
-test("an actor no camera can show is passed over, and placed when one can", () => {
+await test("an actor no camera can show is passed over, and placed when one can", () => {
   const actor = new THREE.Group(),
     part = new THREE.Mesh(box, new THREE.MeshBasicMaterial());
   actor.add(part);
@@ -170,7 +170,7 @@ test("an actor no camera can show is passed over, and placed when one can", () =
   scene.remove(actor);
 });
 
-test("nothing a camera, the wet road or a shadow map could show is out of reach", () => {
+await test("nothing a camera, the wet road or a shadow map could show is out of reach", () => {
   const up = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
   const right = new THREE.Vector3(1, 0, 0).cross(up).normalize();
   const basis = { right, up: right.clone().cross(up).normalize() };
@@ -220,7 +220,7 @@ test("nothing a camera, the wet road or a shadow map could show is out of reach"
   assert.equal(new Reach({}).sees(1e6, 1e6, 1), true, "without a camera of its own a view sees everything");
 });
 
-test("programs are read a few a frame once linked, each once, and none that is still linking", () => {
+await test("programs are read a few a frame once linked, each once, and none that is still linking", () => {
   const read = [];
   let ready = false;
   const program = (id, isReady = () => true) => ({ isReady, getUniforms: () => read.push(id) });
@@ -243,7 +243,7 @@ test("programs are read a few a frame once linked, each once, and none that is s
   assert.deepEqual(read, ["a", "c", "b", "d", "e"], "or one that takes a released one's place");
 });
 
-test("a browser that cannot say whether a program has linked is asked once a fence behind them has passed", () => {
+await test("a browser that cannot say whether a program has linked is asked once nothing it was sent is left", async () => {
   const read = [];
   const program = (id) => ({ isReady: () => true, getUniforms: () => read.push(id) });
   const programs = [program("a"), program("b")];
@@ -257,22 +257,53 @@ test("a browser that cannot say whether a program has linked is asked once a fen
     flush() {},
   };
   const primer = new ProgramPrimer({ info: { programs }, extensions: { has: () => false }, getContext: () => gl });
-  for (let i = 0; i < 3; i++) primer.update(50);
+  // (a frame asks, then draws)
+  const frame = () => {
+    primer.update(50);
+    primer.sent();
+  };
+  const ahead = primer.all({ limitMs: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual([read.length, fences], [0, 1], "one fence, and no question before it has passed");
   passed = true;
-  primer.update(50);
-  assert.deepEqual([read.join(), fences], ["a,b", 0]);
+  assert.equal(await ahead, true);
+  assert.deepEqual([read.join(), fences], ["a,b", 0], "all of them before anything is drawn");
+  assert.equal(
+    await new ProgramPrimer({ ...primer.renderer, info: { programs: [program("x")] } }).all({ limitMs: 0 }),
+    false,
+  );
   passed = false;
+  const byHand = new ProgramPrimer({ ...primer.renderer, info: { programs: [program("x")] } });
+  assert.equal(await byHand.all({ drawn: () => true }), false, "and it does not wait for a frame drawn by hand");
   programs.push(program("c"));
-  primer.update(50);
-  primer.update(50);
+  frame();
+  frame();
   assert.deepEqual([read.join(), fences], ["a,b", 1], "a new program waits for a fence of its own");
   passed = true;
-  primer.update(50);
+  frame();
+  assert.deepEqual([read.join(), fences], ["a,b", 1], "and not while a later frame may still be drawn");
+  frame();
   assert.deepEqual([read.join(), fences], ["a,b,c", 0]);
+  passed = false;
+  programs.push(program("d"));
+  frame();
+  frame();
+  passed = true;
+  primer.asked -= 60_000;
+  frame();
+  assert.deepEqual(read.join(), "a,b,c,d", "unless a frame is always still being drawn");
+  passed = false;
+  programs.push(program("e"));
+  frame();
+  frame();
+  passed = true;
+  primer.asked -= 60_000;
+  primer.fence.at -= 1000;
+  frame();
+  assert.deepEqual(read.join(), "a,b,c,d", "and never while the drawing is a second behind");
 });
 
-test("the vendored renderer still has the patches this relies on (vendor/three/README.md)", () => {
+await test("the vendored renderer still has the patches this relies on (vendor/three/README.md)", () => {
   const at = new URL("../static/vendor/three/", import.meta.url);
   const three = readFileSync(new URL("build/three.module.js", at), "utf8");
   const notes = readFileSync(new URL("README.md", at), "utf8");

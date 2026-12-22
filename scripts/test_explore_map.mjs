@@ -15,7 +15,9 @@ const { intersections } = await import("../static/js/ui/explorer-route-plan.js")
 const { NEIGHBOURHOOD_NOTES } = await import("../static/js/ui/neighbourhoods.js");
 const { matchPlaces } = await import("../static/js/ui/place-field.js");
 const { distanceText, routeDifficulty, routeFacts, routeMinutes } = await import("../static/js/ui/route-brief.js");
-const { plannedTrip, startAt, startSpot, tripText } = await import("../static/js/ui/trip-link.js");
+const { keepRoute, keptRoute, plannedTrip, startAt, startSpot, tripText } = await import(
+  "../static/js/ui/trip-link.js"
+);
 const { World } = await import("../static/js/sim/world.js");
 
 let passed = 0;
@@ -158,6 +160,26 @@ test("a trip survives its address, and a broken one is no trip", () => {
   assert.deepEqual(trip.to, [300, -80]);
   for (const broken of ["", "1,2,3", "1,2,3,4,x", "1,2,3,4,", "1,2,3,4,1e9", "1,2,3,4,Infinity"])
     assert.equal(plannedTrip(new URLSearchParams({ trip: broken })), null, broken);
+});
+
+test("the route picked for a trip goes along with it, and with no other trip", () => {
+  const items = new Map();
+  const storage = { getItem: (key) => items.get(key) ?? null, setItem: (key, value) => items.set(key, value) };
+  assert.equal(keptRoute("1,2,3,4,5", "15:30", storage), null);
+  keepRoute("1,2,3,4,5", { edges: ["e3", "e9"] }, storage);
+  assert.equal(keptRoute("1,2,3,4,6", "15:30", storage), null);
+  assert.equal(keptRoute("1,2,3,4,5", "15:30", storage).edges.join(), "e3,e9");
+  // again after a reload, but not at another hour
+  assert.equal(keptRoute("1,2,3,4,5", "15:30", storage).edges.join(), "e3,e9");
+  assert.equal(keptRoute("1,2,3,4,5", "08:00", storage), null);
+  const full = {
+    getItem: () => "{",
+    setItem: () => {
+      throw new Error("full");
+    },
+  };
+  keepRoute("1,2,3,4,5", { edges: [] }, full);
+  assert.equal(keptRoute("1,2,3,4,5", "15:30", full), null);
 });
 
 test("a route's difficulty follows what it asks, and says why", () => {

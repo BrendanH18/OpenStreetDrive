@@ -108,7 +108,7 @@ import { DriveScore, readHistory, saveDrive, SPEED_GRACE_MPS } from "./sim/drive
 import { DriveReport } from "./ui/drive-report.js";
 import { Explorer } from "./ui/explorer.js";
 import { ExplorerRoutePlan } from "./ui/explorer-route-plan.js";
-import { plannedTrip, startAt } from "./ui/trip-link.js";
+import { keptRoute, plannedTrip, startAt } from "./ui/trip-link.js";
 import { buildStreetSigns } from "./render/signs.js";
 import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
@@ -632,7 +632,8 @@ export async function boot() {
   await breathe();
   const precompiled = await precompileNextFrame({ linked: (share) => progress("controls", share) });
   progress("shaders");
-  const primer = new ProgramPrimer(view.renderer); // (what the first frame does not draw with is primed after it)
+  const primer = new ProgramPrimer(view.renderer);
+  let pictured = null; // whether the first picture is up: null before it is begun, false while it is being drawn
   startup?.endPhase("shaders");
   hud.onWeatherChange((name) => {
     world.weather = setWeather(name).name;
@@ -2138,7 +2139,13 @@ export async function boot() {
   for (const element of behind) element.inert = true;
   hud.show();
   if (params.has("explore")) explorer.open();
-  if (trip) routeRequests.choose(trip.to);
+  if (trip) {
+    // (a route picked for another hour, or on a map built since, is asked for again)
+    const kept = keptRoute(params.get("trip"), [params.get("time"), map.edges.size, map.laneList.length].join());
+    routeRequests
+      .choose(trip.to, { route: kept, check: false })
+      .then((chosen) => chosen || !kept || routeRequests.choose(trip.to, { check: false }));
+  }
   let uncover = null;
   const picture = new Promise((resolve) => {
     uncover = resolve;
@@ -2241,7 +2248,8 @@ export async function boot() {
     }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
-    if (!first && !manual && nothingToDraw()) {
+    // (behind the first picture another would only queue, until the page had to wait for room)
+    if (!first && !manual && pictured !== null && ((covered && !pictured) || nothingToDraw())) {
       input.stepped();
       input.poll();
       last = now;
@@ -2535,7 +2543,7 @@ export async function boot() {
       adaptive.hold(photo.active || lab.reviewing);
       if (!first && !manual) adaptive.update(sinceLast);
       // (what no frame has needed yet compiles between frames, each program once the last is done)
-      if (!first && primer.update()) view.compileMore();
+      if (!first && (pictured || manual) && primer.update()) view.compileMore();
       // (and the driver's seat is made ready, a part to a frame, so the first look from it is a frame like any other)
       if (view.frameId > SEAT_AFTER_FRAMES) driverSeat.prepare();
       frameStats?.begin(steps, world.t);
@@ -2548,6 +2556,7 @@ export async function boot() {
         if (first) timing.startupUnavailable();
         throw error;
       }
+      primer.sent();
       frameStats?.end(
         now,
         manual || world.paused || lab.reviewing || photo.active || finishing.has(drive) ? null : world.t,
@@ -2660,9 +2669,10 @@ export async function boot() {
   // frames by hand through window.__jev.advance(seconds), which finishes the back yards and the home
   // lights first.
   let manual = false;
+  let byHand = false; // (whether they ever have)
   const ready = startup?.endPhase("controls");
   window.__jev.advance = (seconds, fps = 30) => {
-    manual = true;
+    manual = byHand = true;
     showStreet({ fade: false });
     if (seconds * fps > 1) testStart?.begin(); // (one frame only draws the street it waits on)
     try {
@@ -2675,16 +2685,32 @@ export async function boot() {
       manual = false;
     }
   };
-  requestAnimationFrame((now) => {
+  const drawFirst = (now) => {
     try {
       frame(now);
     } finally {
       lawnField.showing(); // (the street is drawn: a field that comes from now on fades in)
-      view.drawn().then(shown).then(showStreet);
+      pictured = false;
+      const drawn = view.drawn(30_000); // (a processor may take 20 s over it)
+      drawn.then(() => {
+        pictured = true;
+      });
+      drawn.then(shown).then(showStreet);
     }
-  });
-  // (after the first frame is up, between frames)
-  shown()
+  };
+  // (a drive that opens with its route shows it in the first frame)
+  if (world.route) view.compile(overlays.root);
+  const ask = () =>
+    primer
+      .all({ drawn: () => byHand || graphicsLost })
+      .catch((error) => console.error("The shaders could not be made ready ahead.", error));
+  const asked = ask();
+  // (asked for at once: a script that steps the page by hand takes this first request away, and then no frame is
+  // the page's own. What a tab in the background had no time to ask is asked once it is looked at.)
+  requestAnimationFrame(() => asked.then(ask).then(() => requestAnimationFrame(drawFirst)));
+  asked
+    .then(() => shown())
+    // (after the first frame is up, between frames)
     .then(() => yardsAhead.part("back"))
     .then(() => inSlices(backYards(), { sliceMs: 4 }))
     .catch((error) => console.error("The back yards could not be drawn.", error))

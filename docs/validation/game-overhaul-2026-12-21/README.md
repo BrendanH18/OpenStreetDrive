@@ -5,8 +5,8 @@ says what was measured, how, and what was not. Unless a line says otherwise, pic
 with software rendering on Boat, so compare the ratios and not the milliseconds.
 
 **Summary.** Drives, scores, recordings and published results are the same. A frame takes the page 5 to 17% less
-work, frames over 100 ms are about half as common, and the longest freeze while a street's shaders compile is about half what it
-was, or less. People at an unlit curb stand out about twice as much at night in clear air, and the ground at dusk is no longer black.
+work, frames over 100 ms are about half as common, and the longest freeze while a street's shaders compile is about an eighth of
+what it was. People at an unlit curb stand out about twice as much at night in clear air, and the ground at dusk is no longer black.
 
 **Not measured:** a real graphics card, a phone, Safari and Firefox. Nobody has listened to the new sound on speakers or
 headphones yet.
@@ -154,23 +154,32 @@ takes 2.40 ms instead of 3.64. [Measurements](../sim-speed-2026-12-21/README.md)
 
 ### Opening a street
 
-`scripts/startup_times.py --until linked` on the finished branch, Kitsilano, dry, medians of six alternating visits a side. Each
-row had a 16-core sandbox to itself, which compiles shaders on its processor. Each cell is `ab83993d` → now.
+`scripts/startup_times.py --until linked` on the finished branch, Kitsilano, dry, medians of five alternating visits a side, on
+16-core sandboxes that compile shaders on the processor. Each cell is `ab83993d` → now.
 
 | From the click | Controls work | Every shader ready | Longest freeze until then |
 |---|---|---|---|
-| High, first visit | 3.3 → 3.4 s | 7.4 → 5.6 s | 4.1 → 2.2 s |
-| High, return visit | 6.2 → 5.6 s | 12.1 → 7.6 s | 5.7 → 1.2 s |
-| Low, first visit | 3.3 → 3.8 s | 7.6 → 6.0 s | 4.4 → 2.1 s |
-| High, title screen | 3.4 → 3.8 s | 6.1 → 4.7 s | 2.8 → 0.9 s |
+| High, first visit | 2.9 → 3.0 s | 5.7 → 4.8 s | 2.8 → 0.4 s |
+| High, return visit | 4.7 → 4.3 s | 9.3 → 7.2 s | 4.5 → 0.5 s |
+| Low, first visit | 4.7 → 5.0 s | 10.2 → 8.2 s | 5.5 → 0.6 s |
+| High, title screen | 2.9 → 3.1 s | 5.5 → 4.4 s | 2.5 → 0.3 s |
 
-Compare the columns and not the rows: the return visit ran on a different, slower machine. The controls do not work sooner. On
-Low and behind the title screen they work about 0.5 s later in paired visits, because the shader compiler shares the processor
-with the page.
+Compare the columns and not the rows: Low and the return visit ran on a different, slower machine. The controls do not work
+sooner on a first visit. On Low and behind the title screen they work 0.2 to 0.5 s later in paired visits, because the shader
+compiler shares the processor with the page.
 
-The first picture is a different matter when the processor has to draw it. It comes 1.1 s sooner (17.3 → 16.2 s, medians of
-three), but the page waits for the drawing, so its longest freeze grows from 4.5 to 9.4 s behind the loading page. A graphics
-card draws that picture far faster. How much of this a slow phone would show was not measured.
+The first picture comes much later here, because the processor draws it too. `--until picture --watch 20` follows the page to
+that picture and 20 s past it. Medians of three visits a side, first visits, on machines with 4 cores (as CI has) and 16:
+
+| From the click | Controls work | First picture | Longest freeze before its drawing is sent | Longest freeze after |
+|---|---|---|---|---|
+| High, 16 cores | 4.4 → 4.5 s | 27.3 → 19.0 s | 17.5 → 0.6 s | 0.1 → 0.1 s |
+| High, 4 cores | 3.8 → 5.7 s | 19.8 → 21.4 s | 6.8 → 0.5 s | 0.1 → 0.2 s |
+| Low, 4 cores | 4.9 → 6.4 s | 21.0 → 21.6 s | 7.2 → 0.6 s | 0.1 → 0.2 s |
+
+With 4 cores and no graphics card, the controls work about 1.6 s later in paired visits and the first picture comes 0.6 to
+1.6 s later. The visits to `ab83993d` on 16 cores vary a lot: three earlier ones had a median of 17.4 s to the picture and 4.5 s
+for the freeze. A graphics card draws that picture far faster. How much of this a slow phone would show was not measured.
 
 A first visit downloads 0.3 MB more. The first change from dry to snow takes 151 ms instead of 266.
 

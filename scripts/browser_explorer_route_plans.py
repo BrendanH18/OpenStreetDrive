@@ -136,14 +136,14 @@ def check_explorer_route_plans(page, url, demo=False):
     if not demo:
         assert installed["edges"] == routes[selected]["edges"]
         assert installed["endpoint"] == routes[selected]["polyline"][-1]
-    check_trip_from_a_corner(page)
+    check_trip_from_a_corner(page, demo)
     print(
         f"{'Static demo' if demo else 'Local app'}: {name}; route {selected + 1}; {summary}; both copy paths, the "
         "drive and a trip from another corner verified."
     )
 
 
-def check_trip_from_a_corner(page):
+def check_trip_from_a_corner(page, demo):
     """Plan with the arrow keys on the map and from a corner the car is not at: the street is built again there."""
     from playwright.sync_api import expect
 
@@ -158,23 +158,29 @@ def check_trip_from_a_corner(page):
     panel = page.get_by_role("region", name="Plan a route")
     expect(panel.get_by_role("combobox", name="To", exact=True)).to_have_value(end)
     origin = panel.get_by_role("combobox", name="From", exact=True)
-    origin.fill("spadina bloor")
-    expect(panel.get_by_role("option").first).to_contain_text("Spadina")
+    origin.fill("harbord bathurst")
+    expect(panel.get_by_role("option").first).to_contain_text("Harbord")
     origin.press("Enter")
     go = panel.get_by_role("button", name="Drive this route")
     expect(go).to_be_visible()
-    start, finish = page.evaluate("""() => {
-      const trip = __jev.explorer.routePlan.trip();
-      return [[trip.from.x, trip.from.y], trip.end];
+    # The last of the routes offered: the router's own first choice would hide a pick that got lost on the way.
+    # (the static demo's router has only the one)
+    start, finish, edges, offered = page.evaluate("""() => {
+      const plan = __jev.explorer.routePlan;
+      plan.choose(plan.plans.length - 1);
+      const trip = plan.trip();
+      return [[trip.from.x, trip.from.y], trip.end, trip.data.edges, plan.plans.length];
     }""")
+    assert demo or offered > 1, "only one route was offered"
     with page.expect_navigation(wait_until="domcontentloaded"):
         go.click()
     assert "trip=" in page.url, page.url
     page.wait_for_function("window.__jev?.world.route", timeout=120_000)
     page.evaluate("window.__jev.view.render = () => {}")
-    ego, reached = page.evaluate(
-        "[[__jev.world.ego.x, __jev.world.ego.y], __jev.world.route.endPoint()]",
+    ego, reached, driven = page.evaluate(
+        "[[__jev.world.ego.x, __jev.world.ego.y], __jev.world.route.endPoint(), __jev.world.route.edges]",
     )
+    assert driven == edges, (driven, edges)
     assert max(abs(a - b) for a, b in zip(ego, start)) < 25, (ego, start)
     assert max(abs(a - b) for a, b in zip(reached, finish)) < 25, (reached, finish)
 

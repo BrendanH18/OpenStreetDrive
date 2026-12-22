@@ -46,7 +46,10 @@ test("every shared component is styled in app.css and documented", () => {
 const buttons = [...html.matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attributes, body]) => ({
   id: attributes.match(/\bid="([^"]+)"/)?.[1],
   attributes,
-  text: body.replace(/<[^>]+>/g, "").trim(),
+  text: body
+    .split(/<[^>]+>/)
+    .join("")
+    .trim(),
 }));
 
 test("every tool on the toolbar and the map has an icon, a name and a tooltip", () => {

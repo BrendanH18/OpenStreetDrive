@@ -192,24 +192,53 @@ function compilePrepass(renderer, objects, scene, camera, post) {
 }
 
 // Three reads a program's log and looks up its uniforms the first time it draws with it, a few milliseconds
-// each. The programs for the other side of dusk are all first drawn with in one frame, and the browser stood
-// still for all of them. This does it ahead, for what has finished linking: `budgetMs` of each frame, until
-// none is left. Call it before a frame's draws: each question waits for what the GPU process was sent before.
+// each, and each question waits for all that the GPU process was sent before it. Asked in the middle of the first
+// frame, they waited for its draws; the programs for the other side of dusk are all first drawn with in one frame, and
+// the browser stood still for all of them. This asks ahead: `all` before anything is drawn, then `update` before each
+// frame's draws, for `budgetMs`, until none is left.
+//
+// With KHR_parallel_shader_compile each program can say whether it has linked (isReady). Without it a fence says so,
+// put after what a frame sent (`sent`): the programs up to it have linked once it has passed. If nothing was sent since,
+// nothing is left to wait for. Where a frame is always still being drawn, a question is asked every PATIENCE_MS all the
+// same, unless the drawing is over LAG_MS behind: with the processor drawing, one question can wait half a minute.
+const PATIENCE_MS = 3000;
+const LAG_MS = 100;
+
 export class ProgramPrimer {
   constructor(renderer) {
     this.renderer = renderer;
     this.done = new WeakSet();
     this.count = 0; // how many programs there were when all were done, and the newest of them
     this.newest = null;
-    this.fence = null; // passed once the programs up to `fenced` are linked
-    this.fenced = null;
+    this.fence = null; // { sync, after: the newest program then, frame, at: when }
+    this.frame = 0;
+    this.asked = 0; // when a question was last asked
+  }
+
+  // Whether every program there is has been asked.
+  get finished() {
+    const programs = this.renderer.info?.programs;
+    return !programs?.length || (programs.length === this.count && programs.at(-1) === this.newest);
+  }
+
+  // Asks every program, in slices, while nothing is drawn yet: `drawn` says when something is, and then the rest are
+  // left to `update`. Whether all have answered, within `limitMs`.
+  async all({ limitMs = 10_000, sliceMs = 8, drawn = () => false } = {}) {
+    const until = performance.now() + limitMs;
+    while (!this.finished) {
+      if (drawn() || performance.now() >= until) return false;
+      this.putFence();
+      this.update(sliceMs);
+      if (!this.finished) await new Promise((resolve) => setTimeout(resolve, 4));
+    }
+    return true;
   }
 
   // Whether the compiler can be sent more: false while it has not caught up, or there was no time to ask.
   update(budgetMs = 2) {
-    const programs = this.renderer.info?.programs;
-    if (!programs?.length || (programs.length === this.count && programs.at(-1) === this.newest)) return true;
-    if (!this.linked(programs.at(-1))) return false;
+    if (this.finished) return true;
+    const { programs } = this.renderer.info;
+    if (!this.caughtUp(programs.at(-1))) return false;
     const until = performance.now() + budgetMs;
     let waiting = false;
     for (const program of programs) {
@@ -218,7 +247,9 @@ export class ProgramPrimer {
         waiting = true;
         continue;
       }
-      if (performance.now() >= until) return false;
+      const now = performance.now();
+      if (now >= until) return false;
+      this.asked = now;
       program.getUniforms();
       this.done.add(program);
     }
@@ -228,23 +259,38 @@ export class ProgramPrimer {
     return true;
   }
 
-  // Whether asking about the programs up to `newest` would not wait for the compiler. With
-  // KHR_parallel_shader_compile each program can say so (isReady). Without it they link in the order
-  // they were sent, so a fence put after the newest has passed once they all have.
-  linked(newest) {
-    if (this.renderer.extensions.has("KHR_parallel_shader_compile") || this.fenced === newest) return true;
+  // Call after a frame's draws.
+  sent() {
+    this.frame++;
+    this.putFence();
+  }
+
+  putFence() {
+    if (this.fence || this.finished || this.tells) return;
     const gl = this.renderer.getContext();
-    if (this.fence?.after !== newest) {
-      if (this.fence) gl.deleteSync(this.fence.sync);
-      this.fence = { after: newest, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) };
-      gl.flush();
-      return false;
-    }
-    if (gl.clientWaitSync(this.fence.sync, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
-    gl.deleteSync(this.fence.sync);
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return; // (the graphics are lost)
+    gl.flush();
+    this.fence = { sync, after: this.renderer.info.programs.at(-1), frame: this.frame, at: performance.now() };
+  }
+
+  // Whether the programs can say for themselves that they have linked.
+  get tells() {
+    return this.renderer.extensions.has("KHR_parallel_shader_compile");
+  }
+
+  // Whether a question about the programs up to `newest` would be answered at once.
+  caughtUp(newest) {
+    if (this.tells) return true;
+    if (!this.fence) return false;
+    const gl = this.renderer.getContext(),
+      { sync, after, frame, at } = this.fence;
+    if (gl.clientWaitSync(sync, 0, 0) === gl.TIMEOUT_EXPIRED) return false;
+    gl.deleteSync(sync);
     this.fence = null;
-    this.fenced = newest;
-    return true;
+    if (after !== newest) return false;
+    const now = performance.now();
+    return frame === this.frame || (now - at < LAG_MS && now - this.asked > PATIENCE_MS);
   }
 }
 

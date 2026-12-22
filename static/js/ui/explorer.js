@@ -12,7 +12,7 @@ import { NEIGHBOURHOOD_NOTES } from "./neighbourhoods.js";
 import { plainText } from "./place-field.js";
 import { preference } from "./preferences.js";
 import { distanceText, routeDifficulty, routeFacts } from "./route-brief.js";
-import { startSpot, tripText } from "./trip-link.js";
+import { keepRoute, startSpot, tripText } from "./trip-link.js";
 
 const SORTS = [
   ["west", "West to east"],
@@ -557,7 +557,9 @@ export class Explorer {
       else this.close();
       return undefined;
     }
-    return this.leave(city.id, { drive: "manual", trip: tripText(from ?? this.startOf(this.city(city.id)), end) });
+    const trip = tripText(from ?? this.startOf(this.city(city.id)), end);
+    keepRoute(trip, data);
+    return this.leave(city.id, { drive: "manual", trip });
   }
 
   // Arrow keys go along the strip, showing each neighbourhood as it is reached; Tab still leaves it.

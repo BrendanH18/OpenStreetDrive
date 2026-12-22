@@ -69,8 +69,9 @@
   what they will do. Cyclists ride real bicycles. At night a person at an unlit curb stands out about twice as
   much in your low beams in clear air. Rain and snow have depth, with small splashes on the road.
 - [Opening a street](docs/validation/game-overhaul-2026-12-21/README.md#opening-a-street) locks the page up for
-  about half as long as it did, or less, while its shaders compile, and the title screen keeps moving while the street is built behind it. A drive opened by its link starts on
-  a page about the neighbourhood, whose streets light up as they are built, and which stays until the first picture is ready.
+  about half a second while its shaders compile, down from 3 to 5, and the title screen keeps moving while the street is built
+  behind it. A drive opened by its link starts on a page about the neighbourhood, whose streets light up as they are
+  built, and which stays until the first picture is ready.
 - [Smoother drives](docs/validation/game-overhaul-2026-12-21/README.md#speed): drawing a frame takes the page 5 to 17%
   less work, and long frames are about half as common. When a device can't keep up, the street is drawn with
   fewer pixels and sharpens again once it can. **Settings → Graphics** turns that off.

@@ -19,6 +19,31 @@ export function plannedTrip(params) {
   return { from: { x, y, heading: (degrees * Math.PI) / 180 }, to: [tx, ty] };
 }
 
+// The route picked for a trip goes beside its address, in this tab's storage: asked again once the street is
+// built, the router often has other alternatives. An address opened anywhere else takes the best route.
+// `under` is what the route holds for, as the street's page puts it: the first to read it says what that was.
+const ROUTE_KEY = "jev-fsd-trip-route-v1";
+
+export function keepRoute(trip, route, storage) {
+  try {
+    (storage ?? globalThis.sessionStorage)?.setItem(ROUTE_KEY, JSON.stringify({ trip, route }));
+  } catch {
+    // (no storage, or no room in it)
+  }
+}
+
+export function keptRoute(trip, under, storage) {
+  try {
+    const items = storage ?? globalThis.sessionStorage;
+    const kept = JSON.parse(items?.getItem(ROUTE_KEY) || "null");
+    if (kept?.trip !== trip || (kept.under ?? under) !== under) return null;
+    if (kept.under === undefined) items.setItem(ROUTE_KEY, JSON.stringify({ ...kept, under }));
+    return kept.route ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // Puts the car at the start of a trip, in the nearest lane going its way and clear of the junction ahead.
 // Called before any traffic is placed. False, and nothing moved, where the map has no such street.
 export function startAt(world, map, { from }) {
