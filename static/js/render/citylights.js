@@ -21,6 +21,8 @@ import { NEVER } from "./far-detail.js";
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const REAL_LIGHTS = 6;
+// How many real lights a map's street lamps take, for a compile before they are there (SceneView.compileAhead).
+export const lampLights = (map) => Math.min(REAL_LIGHTS, sceneryFor(map).lamps.length);
 export const LAMP_FADE_S = 0.6; // seconds for a lamp to fade fully in or out of the analytic set
 // Lamps wanted in the analytic set; the remaining slots hold lamps while they fade out.
 export const LAMP_WANTED = LAMP_SLOTS - 4;

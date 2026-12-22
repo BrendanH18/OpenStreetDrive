@@ -85,8 +85,8 @@ The driving HUD reads more at a glance and loses less (ROADMAP R3). The instrume
 81. Label the destination on the full map with the distance left along the route. Validated by: `shots/04-hud-ui/after-desktop-map.jpg`.
 82. Show the scale bar on the full map too, not only on the driving map. Validated by: `shots/04-hud-ui/after-desktop-map.jpg`.
 83. Name the city on the loading page while its streets load ("Loading streets and traffic controls for Vancouver · Kitsilano…"). Validated by: `scripts/test_k2_hud-ui_loading.mjs` (main.js still says each step).
-84. Add a step meter to the loading page that follows main.js's own loading messages, ending on its last step. Validated by: `scripts/test_k2_hud-ui_loading.mjs` and `scripts/test_browser_pages.py --group pages` ("The loading meter ends on its last step").
-85. Say which step is running under the meter ("Step 4 of 6"). Validated by: `scripts/test_k2_hud-ui_loading.mjs` (`loadingStep`) and `static/tests/k2-hud-ui-tests.js` ("the loading meter follows the startup message").
+84. Add a step meter to the loading page that follows main.js's own loading messages, ending on its last step. Validated by: `scripts/test_k2_hud-ui_loading.mjs` and `scripts/test_browser_pages.py --group pages` ("The loading page ends on its last step").
+85. Say which step is running under the meter ("Step 4 of 6"). Validated by: `scripts/test_k2_hud-ui_loading.mjs` (`loadingStep`) and `static/tests/k2-hud-ui-tests.js` ("the loading page says which step the startup message is").
 86. Explain after 15 s that startup is still working, naming the step still running ("Still starting 3D graphics (step 4 of 6)"). Validated by: `scripts/test_k2_hud-ui_loading.mjs` (`slowNote`, `followLoading`).
 87. Offer Try Low graphics after a graphics failure, keeping the rest of the drive's address. Validated by: `scripts/test_k2_hud-ui_loading.mjs` (`startupHint`).
 88. Tell a driver whose page lost the server what to check, and point an unknown challenge to the drive lab. Validated by: `scripts/test_k2_hud-ui_loading.mjs` and `scripts/test_browser_pages.py --group parking` ("An unknown challenge points to the drive lab").

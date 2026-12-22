@@ -157,6 +157,10 @@ def map_identity(bbox: tuple) -> dict:
             return {
                 "id": item["id"],
                 "label": "%s, %s" % (item["name"], item["city"]),
+                # (for the loading page, as the static demo's status has them)
+                "city": item["city"],
+                "province": item["province"],
+                "description": item["description"],
                 "utc_offset": item["utc_offset"],
             }
     return {"id": "custom", "label": "Custom neighbourhood"}

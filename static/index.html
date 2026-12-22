@@ -31,20 +31,28 @@
   <canvas id="view" tabindex="0" inert aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown" aria-label="Driving view" aria-describedby="camera-help" aria-description="Interactive view of the simulated street.">This browser cannot display the driving canvas.</canvas>
 
   <div id="loading" class="overlay">
+    <div id="loading-streets" class="lab-backdrop" aria-hidden="true"></div>
+    <div id="loading-meter" class="lab-progress" aria-hidden="true"></div>
     <div class="card">
-      <div class="loading-mark" aria-hidden="true"><img src="/favicon.svg" width="48" height="48" alt=""></div>
-      <h1>OpenStreetDrive</h1>
-      <p id="loading-text" role="status">Loading map…</p>
-      <div id="loading-meter" class="loading-meter" aria-hidden="true"><i></i></div>
-      <p id="loading-step" class="loading-step" aria-hidden="true"></p>
-      <p id="loading-slow" class="loading-slow" hidden>Still working. Large maps and software graphics can take a minute to start.</p>
-      <noscript><p class="noscript-note">The driving simulator runs in JavaScript. Turn JavaScript on for this site, then reload the page.</p></noscript>
-      <details id="loading-details" class="loading-details" hidden><summary>Technical details</summary><pre id="loading-details-text"></pre></details>
-      <p id="loading-hint" class="loading-hint" hidden><span id="loading-hint-text"></span> <a id="loading-hint-link" class="chip-button" hidden></a></p>
-      <div class="loading-actions">
-        <button id="retry-start" class="toggle" hidden aria-label="Retry loading the driving simulator">Retry loading</button>
-        <button id="copy-startup-details" class="chip-button" hidden>Copy details</button>
-        <a id="start-free-drive" class="chip-button" href="?drive=manual" hidden aria-description="Starts without a challenge or a stored replay.">Open free drive</a>
+      <header class="loading-brand"><img src="/favicon.svg" width="28" height="28" alt=""><h1>OpenStreetDrive</h1></header>
+      <div class="loading-place" role="status">
+        <p id="loading-name" class="loading-name"></p>
+        <p id="loading-where" class="loading-where"></p>
+        <p id="loading-about" class="loading-about"></p>
+      </div>
+      <div class="loading-now">
+        <div class="loading-mark" aria-hidden="true"></div>
+        <p id="loading-text" role="status">Loading map…</p>
+        <p id="loading-step" class="loading-step" aria-hidden="true"></p>
+        <p id="loading-slow" class="loading-slow" hidden>Still working. Large maps and software graphics can take a minute to start.</p>
+        <noscript><p class="noscript-note">The driving simulator runs in JavaScript. Turn JavaScript on for this site, then reload the page.</p></noscript>
+        <details id="loading-details" class="loading-details" hidden><summary>Technical details</summary><pre id="loading-details-text"></pre></details>
+        <p id="loading-hint" class="loading-hint" hidden><span id="loading-hint-text"></span> <a id="loading-hint-link" class="chip-button" hidden></a></p>
+        <div class="loading-actions">
+          <button id="retry-start" class="toggle" hidden aria-label="Retry loading the driving simulator">Retry loading</button>
+          <button id="copy-startup-details" class="chip-button" hidden>Copy details</button>
+          <a id="start-free-drive" class="chip-button" href="?drive=manual" hidden aria-description="Starts without a challenge or a stored replay.">Open free drive</a>
+        </div>
       </div>
     </div>
   </div>
@@ -427,7 +435,7 @@
           <div data-settings-slot="assists"></div>
           <h4 class="settings-section-heading">In the car</h4>
           <label class="setting check"><span class="label">Wipers</span><small id="wipers-help" class="setting-help">Sweep the windshield in the hood view when it rains or snows.</small><input id="wipers" type="checkbox" checked aria-describedby="wipers-help"></label>
-          <label class="setting check"><span class="label">Camera motion</span><small id="camera-motion-help" class="setting-help">Lets the view lean and shake with the car.</small><input id="camera-motion" type="checkbox" checked aria-describedby="camera-motion-help"></label>
+          <label class="setting check"><span class="label">Camera motion</span><small id="camera-motion-help" class="setting-help">Lets the view lean and shake with the car, and glide from one view to the next.</small><input id="camera-motion" type="checkbox" checked aria-describedby="camera-motion-help"></label>
           <h4 class="settings-section-heading">Away from the wheel</h4>
           <label class="setting check"><span class="label">Pause when the window loses focus</span><small id="focus-pause-help" class="setting-help">Pauses a drive by hand when you switch to another window or tab.</small><input id="focus-pause" type="checkbox" aria-describedby="focus-pause-help"></label>
           <label class="setting check"><span class="label">Keep the screen awake</span><small id="keep-awake-help" class="setting-help">Asks the device not to dim or lock the screen while the drive is open.</small><input id="keep-awake" type="checkbox" aria-describedby="keep-awake-help"></label>
@@ -570,7 +578,7 @@
       </dl>
       <div class="keys-section-heading"><h3 class="label a11y-heading">View and camera</h3></div>
       <dl>
-        <dt><kbd>C</kbd></dt><dd>Cycle camera (chase, 360°, hood, top, far, cinematic)</dd>
+        <dt><kbd>C</kbd></dt><dd>Cycle camera (chase, driver, hood, 360°, top, far, cinematic)</dd>
         <dt><kbd>O</kbd></dt><dd>Photo mode</dd>
         <dt><kbd>V</kbd></dt><dd>Toggle AI eyes</dd>
         <dt>Drag / pinch</dt><dd>Orbit around the car / zoom</dd>

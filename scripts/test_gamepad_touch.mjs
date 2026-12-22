@@ -184,6 +184,42 @@ assert.equal(pickPad(undefined), null);
   assert.equal(gp.pad, null);
 }
 
+// A replay holds the drive too: the pad moves through its controls, and the buttons that do not navigate
+// (its camera, play and take over) keep their actions; a dialog over it takes them all.
+{
+  let held = {},
+    acting = true;
+  const log = [];
+  const gp = new GamepadInput({
+    actions: Object.fromEntries(
+      ["camera", "pause", "autopilot", "horn", "signalLeft"].map((a) => [a, () => log.push(a)]),
+    ),
+    getPads: () => [pad({ buttons: held })],
+    blocked: () => true,
+    navigate: (action) => log.push(`to ${action}`),
+    acting: () => acting,
+  });
+  const press = (...buttons) => {
+    held = Object.fromEntries(buttons.map((b) => [b, button(1)]));
+    const { throttle } = gp.poll();
+    held = {};
+    gp.poll();
+    return throttle;
+  };
+  gp.poll();
+  gp.poll(); // (the first poll with the pad there, and the first one blocked)
+  assert.equal(press(BUTTON.RT, BUTTON.X), 0, "nothing drives in a replay");
+  press(BUTTON.MENU);
+  press(BUTTON.Y);
+  press(BUTTON.DOWN);
+  press(BUTTON.LB);
+  press(BUTTON.B);
+  assert.deepEqual(log, ["camera", "pause", "autopilot", "to next", "to previousTab", "to back"]);
+  acting = false;
+  press(BUTTON.X, BUTTON.MENU);
+  assert.equal(log.length, 6, "no action under a dialog");
+}
+
 // Touch: the ?touch= override and the slide-to-steer mapping.
 assert.equal(touchWanted("", false), false);
 assert.equal(touchWanted("", true), true);

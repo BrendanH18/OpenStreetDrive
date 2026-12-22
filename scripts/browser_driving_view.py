@@ -191,7 +191,9 @@ def check_menu_first(browser, url):
             polling=100,
             timeout=240_000,
         )
-        assert page.evaluate("!window.__jev.world.paused && document.querySelector('#loading').hidden")
+        assert page.evaluate("!window.__jev.world.paused")
+        # (the loading page stays over the street until its first picture is drawn: seconds in software)
+        page.wait_for_function("document.querySelector('#loading').hidden", polling=100, timeout=120_000)
         # Count frames instead of drawing them: software rendering would take most of a second each.
         page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
         page.evaluate("window.__jev.lab.home()")
@@ -295,16 +297,20 @@ def check_drive_picker(browser, url):
         lab.locator(".lab-back").tap()
 
         # Move directly between the two pausing dialogs and restore both possible starting states.
-        for paused in (False, True):
-            if paused:
-                page.evaluate("() => { window.__jev.world.paused = true; window.__jev.lab.home(); }")
+        for paused, way in ((False, "Escape"), (False, "back"), (True, "Escape"), (True, "back")):
+            page.evaluate("paused => { window.__jev.world.paused = paused; window.__jev.lab.home(); }", paused)
             lab.get_by_role("button", name="Explore cities").tap()
             page.wait_for_selector(".explorer-dialog[open]")
             assert page.evaluate("window.__jev.world.paused")
-            # Escape goes back to the title it was opened from, and the street is as it was after that.
-            page.keyboard.press("Escape")
+            # Escape and the browser's back button go back to the title it was opened from, with the street held
+            # behind it, and the street is as it was after that.
+            if way == "back":
+                page.go_back()
+            else:
+                page.keyboard.press("Escape")
             page.wait_for_selector(".explorer-dialog[open]", state="detached")
             page.wait_for_function("document.activeElement?.textContent === 'Explore cities'", polling=100)
+            assert page.evaluate("window.__jev.world.paused")
             lab.get_by_role("button", name="Back to street").tap()
             page.wait_for_function("paused => window.__jev.world.paused === paused", arg=paused, polling=100)
 
@@ -661,6 +667,37 @@ REPLAY_PERSON = """async () => {
 }"""
 
 
+# A gamepad moves through the replay's controls, and B returns to the drive (main.js navigationRoot).
+REPLAY_PAD = """() => {
+  const { advance, lab, view } = window.__jev;
+  const pad = { id: 'Test pad (STANDARD GAMEPAD)', index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+  const press = i => {
+    for (const pressed of [true, false]) { pad.buttons[i] = { value: Number(pressed), pressed }; advance(0.02); }
+  };
+  const [UP, LEFT, RIGHT, B] = [12, 14, 15, 1];
+  const draw = view.render;
+  view.render = () => {};
+  Object.defineProperty(navigator, 'getGamepads', { value: () => [pad], configurable: true });
+  try {
+    advance(0.02);
+    advance(0.02);
+    lab.play.focus();
+    press(UP);
+    const from = Number(lab.slider.value);
+    press(from ? LEFT : RIGHT);
+    const scrubbed = document.activeElement === lab.slider && Number(lab.slider.value) === (from ? from - 1 : 1);
+    press(B);
+    const returned = !lab.reviewing;
+    lab.rewind.click();
+    return { scrubbed, returned, again: lab.reviewing };
+  } finally {
+    delete navigator.getGamepads;
+    view.render = draw;
+  }
+}"""
+
+
 def check_drive_replay(browser, url, shots=None):
     page = browser.new_page(viewport={"width": 960, "height": 600}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
@@ -719,6 +756,8 @@ def check_drive_replay(browser, url, shots=None):
         assert paths_visible() == [False, False, True]
         assert page.locator("#slider").is_visible()
         assert page.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
+        pad = page.evaluate(REPLAY_PAD)
+        assert pad == {"scrubbed": True, "returned": True, "again": True}, pad
         # Holding Enter across the move from Rewind to Play must leave the
         # first frame paused. A fresh press can still start playback.
         page.get_by_role("button", name="Return to drive").press("Enter")

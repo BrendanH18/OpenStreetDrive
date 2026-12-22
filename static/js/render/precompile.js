@@ -16,6 +16,10 @@
 // Three picks a shared depth material's program only when the kind of object changes between draws,
 // so which variants a shadow pass links depends on its draw order. Every caster's variant is compiled
 // instead: a few small programs more than the first frame uses, none it lacks.
+//
+// While the street is built, compileObjects compiles each piece as it is finished, so the graphics card's compiler
+// works beside the page and not after it. What is hidden when a drive starts, or may join it later, comes after the
+// first frame, one program at a time (compileRest): the first picture does not wait for what it does not show.
 import * as THREE from "three";
 import { passMaterials, prepassRole } from "./post.js";
 
@@ -60,6 +64,39 @@ function standIn(object, material) {
   return proxy;
 }
 
+const drawable = (object) =>
+  !!object.material && (object.isMesh || object.isPoints || object.isLine || object.isSprite);
+
+// Everything drawable in `root`: what a frame would show of it now, and what is hidden or stands in something that is.
+// `userData.drawsSoon` marks what each frame shows or hides for itself just before it draws (a lit signal's glow, the
+// trim of the houses close by): it counts as shown.
+export function drawnIn(root) {
+  const shown = [],
+    hidden = [];
+  const walk = (object, seen) => {
+    const visible = seen && (object.visible || object.userData?.drawsSoon === true);
+    if (drawable(object)) (visible ? shown : hidden).push(object);
+    for (const child of object.children) walk(child, visible);
+  };
+  walk(root, true);
+  return { shown, hidden };
+}
+
+// Calls `compile` with nothing in the scene but the lights that are on and `coming`, lights it will have by the
+// first frame. Every lit program counts them, so Three looks for them at each compile, and a street is a lot to look
+// through. (The scene has to be the frame's own: Three keeps what it wires materials to by scene.)
+function withLightsOnly(scene, coming, compile) {
+  const { children } = scene;
+  const lights = [];
+  scene.traverseVisible((object) => object.isLight && lights.push(object));
+  scene.children = lights.concat(coming);
+  try {
+    return compile();
+  } finally {
+    scene.children = children;
+  }
+}
+
 function compileStandIns(renderer, standIns, camera, scene) {
   if (!standIns.length) return [];
   const group = new THREE.Group();
@@ -71,11 +108,11 @@ const casts = (object) => object.castShadow && !!object.material && (object.isMe
 
 // Every shadow caster drawn with the depth material its shadow pass will use. The stand-in depth
 // materials are kept (`cache`), so their programs stay in Three's cache until the next precompile.
-function compileShadows(renderer, scene, camera, cache) {
+function compileShadows(renderer, objects, scene, camera, cache) {
   const plain = [];
   const custom = new Map(); // a caster's own depth material -> look key -> { look, standIns }
-  scene.traverse((object) => {
-    if (!casts(object)) return;
+  for (const object of objects) {
+    if (!casts(object)) continue;
     const own = object.customDepthMaterial;
     const depths = [];
     for (const material of [object.material].flat()) {
@@ -98,7 +135,7 @@ function compileShadows(renderer, scene, camera, cache) {
       if (!depths.includes(depth)) depths.push(depth);
     }
     if (depths.length) plain.push(standIn(object, depths.length === 1 ? depths[0] : depths));
-  });
+  }
   const compiled = [...compileStandIns(renderer, plain, camera, scene)];
   // A customDepthMaterial takes the caster's look for each shadow draw. Lend it each look in turn,
   // then give back its own settings (Ultra's prepass draws with them on the first frame).
@@ -119,10 +156,10 @@ function compileShadows(renderer, scene, camera, cache) {
 
 // Ultra's depth prepass (PostFX.depthPrepass): opaque surfaces with the one override material,
 // cut-outs with their depth material, each as it stands and with each look a shadow pass lends it.
-function compilePrepass(renderer, scene, camera, post) {
+function compilePrepass(renderer, objects, scene, camera, post) {
   const depth = [];
   const cutouts = new Map();
-  scene.traverse((object) => {
+  for (const object of objects) {
     const role = prepassRole(object);
     if (role === "depth") depth.push(standIn(object, post.prepassMaterial));
     else if (role === "cutout") {
@@ -136,7 +173,7 @@ function compilePrepass(renderer, scene, camera, post) {
           entry.looks.set(lookKey(look), look);
         }
     }
-  });
+  }
   const compiled = [...compileStandIns(renderer, depth, camera, scene)];
   for (const [material, { standIns, looks }] of cutouts) {
     compiled.push(...compileStandIns(renderer, standIns, camera, scene));
@@ -168,10 +205,11 @@ export class ProgramPrimer {
     this.fenced = null;
   }
 
+  // Whether the compiler can be sent more: false while it has not caught up, or there was no time to ask.
   update(budgetMs = 2) {
     const programs = this.renderer.info?.programs;
-    if (!programs?.length || (programs.length === this.count && programs.at(-1) === this.newest)) return;
-    if (!this.linked(programs.at(-1))) return;
+    if (!programs?.length || (programs.length === this.count && programs.at(-1) === this.newest)) return true;
+    if (!this.linked(programs.at(-1))) return false;
     const until = performance.now() + budgetMs;
     let waiting = false;
     for (const program of programs) {
@@ -180,13 +218,14 @@ export class ProgramPrimer {
         waiting = true;
         continue;
       }
-      if (performance.now() >= until) return;
+      if (performance.now() >= until) return false;
       program.getUniforms();
       this.done.add(program);
     }
-    if (waiting) return;
+    if (waiting) return true;
     this.count = programs.length;
     this.newest = programs.at(-1);
+    return true;
   }
 
   // Whether asking about the programs up to `newest` would not wait for the compiler. With
@@ -221,9 +260,9 @@ function fullScreenQuad(material) {
 }
 
 // Meshes of what may join the scene in mid-drive (a feature view's `warm`, the route's overlays), for
-// a view's `later`. The group is hidden, so a compile counts none of its lights, and it is in the
-// scene only while compileFrame runs: nothing of it is drawn or sent to the GPU. Keep it for as long
-// as the drive lasts, because Three deletes a program with the last material that uses it.
+// a view's `later`. The group is hidden and never in the scene: nothing of it is drawn or sent to the GPU, and
+// a compile counts none of its lights. Keep it for as long as the drive lasts, because Three deletes a program with
+// the last material that uses it.
 export function laterGroup(samples) {
   const group = new THREE.Group();
   group.name = "Compiled for later";
@@ -232,47 +271,81 @@ export function laterGroup(samples) {
   return group;
 }
 
-// Compile every program the view's next frame draws with: the scene for its main target, the shadow
-// casters' depth materials, Ultra's prepass and the full-screen passes. `offscreen` is any small render
-// target: what matters to a program is only whether a pass draws into a target or onto the canvas.
-// `later` (laterGroup) is compiled with the scene.
-// Returns the materials compiled. Restores the render target, the scene's fog and environment, and
-// every material it lends a look to.
-export function compileFrame({ renderer, scene, camera, post, later }, { offscreen, depthMaterials = new Map() }) {
-  const target = renderer.getRenderTarget(),
-    face = renderer.getActiveCubeFace(),
-    mip = renderer.getActiveMipmapLevel();
+// Compile the programs `objects` are drawn with in every pass but the full-screen ones: the scene for its main target,
+// Ultra's prepass and the shadow casters' depth materials. `offscreen` is any small render target: what matters to a
+// program is only whether a pass draws into a target or onto the canvas. `coming` are lights the scene does not have
+// yet. Returns the materials compiled. Restores the render target, the scene, its fog and environment, and every
+// material it lends a look to.
+export function compileObjects(
+  { renderer, scene, camera, post },
+  { offscreen, depthMaterials = new Map(), coming = [] },
+  objects,
+) {
   const compiled = new Set();
   const add = (materials) => {
     for (const material of materials) compiled.add(material);
   };
-  if (later) scene.add(later);
+  if (!objects.length) return compiled;
+  const target = renderer.getRenderTarget(),
+    face = renderer.getActiveCubeFace(),
+    mip = renderer.getActiveMipmapLevel();
+  const { fog, environment } = scene;
   try {
-    // (the wet-road mirror draws the same materials into a target of its own, with post-processing)
-    renderer.setRenderTarget(post ? offscreen : null);
-    add(renderer.compile(scene, camera));
-    renderer.setRenderTarget(offscreen);
-    if (post?.ao) add(compilePrepass(renderer, scene, camera, post));
-    if (renderer.shadowMap.enabled) {
+    withLightsOnly(scene, coming, () => {
+      // (the wet-road mirror draws the same materials into a target of its own, with post-processing)
+      renderer.setRenderTarget(post ? offscreen : null);
+      const standIns = objects.map((object) => standIn(object, object.material));
+      add(compileStandIns(renderer, standIns, camera, scene));
+      renderer.setRenderTarget(offscreen);
+      if (post?.ao) add(compilePrepass(renderer, objects, scene, camera, post));
+      if (!renderer.shadowMap.enabled) return;
       // (shadow passes draw outside any scene: no fog, no environment)
-      const { fog, environment } = scene;
       scene.fog = null;
       scene.environment = null;
-      try {
-        add(compileShadows(renderer, scene, camera, depthMaterials));
-      } finally {
-        scene.fog = fog;
-        scene.environment = environment;
-      }
-    }
-    if (post)
-      for (const { material, screen } of passMaterials(post)) {
-        renderer.setRenderTarget(screen ? null : offscreen);
-        add(renderer.compile(fullScreenQuad(material), camera));
-      }
+      add(compileShadows(renderer, objects, scene, camera, depthMaterials));
+    });
   } finally {
-    later?.removeFromParent();
+    scene.fog = fog;
+    scene.environment = environment;
     renderer.setRenderTarget(target, face, mip);
   }
   return compiled;
+}
+
+// The full-screen passes, each for the target it draws into.
+export function compilePasses({ renderer, camera, post }, { offscreen }) {
+  const compiled = new Set();
+  if (!post) return compiled;
+  const target = renderer.getRenderTarget(),
+    face = renderer.getActiveCubeFace(),
+    mip = renderer.getActiveMipmapLevel();
+  try {
+    for (const { material, screen } of passMaterials(post)) {
+      renderer.setRenderTarget(screen ? null : offscreen);
+      for (const done of renderer.compile(fullScreenQuad(material), camera)) compiled.add(done);
+    }
+  } finally {
+    renderer.setRenderTarget(target, face, mip);
+  }
+  return compiled;
+}
+
+// Compile every program the view's next frame draws with: what the scene shows, and the full-screen passes.
+export function compileFrame(view, targets) {
+  const compiled = compileObjects(view, targets, drawnIn(view.scene).shown);
+  for (const material of compilePasses(view, targets)) compiled.add(material);
+  return compiled;
+}
+
+// Then the rest, an object at a time: what the scene has hidden now, and `later` (laterGroup).
+export function* compileRest(view, targets) {
+  const { scene, later } = view;
+  const { hidden } = drawnIn(scene);
+  for (const object of later ? hidden.concat(drawnIn(later).hidden) : hidden) {
+    let root = object;
+    while (root.parent) root = root.parent;
+    if (root !== scene && root !== later) continue; // (it has gone since)
+    compileObjects(view, targets, [object]);
+    yield;
+  }
 }

@@ -17,6 +17,11 @@ export function compareUrl(drive, demo) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Who failed it, and why the open track can have a driver fail what the list above says it passed.
+const lostText = (line) =>
+  line.includes("open track")
+    ? `${line}. That track only flags a choice that breaks a road rule; the list above is from the one that rules it out.`
+    : `${line}.`;
 
 // Your record in a line or two, or null before the first attempt.
 function yourRecord(drive, { records, testRecords }) {
@@ -185,7 +190,7 @@ export function driveDetail(drive, context) {
               ),
             ),
             // (on the track where a model drives without the guard, or on this one)
-            failures.has(drive.id) ? h("p", { class: "detail-lost" }, `${failures.get(drive.id)}.`) : null,
+            failures.has(drive.id) ? h("p", { class: "detail-lost" }, lostText(failures.get(drive.id))) : null,
           )
         : null,
     ),

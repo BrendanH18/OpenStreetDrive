@@ -13,6 +13,7 @@ import assert from "./safe_assert.mjs";
 const { treeAtlasLevels } = await import("../static/js/paint/tree-atlas.js");
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildBuildings } = await import("../static/js/render/buildings.js");
+const { RoofSnow } = await import("../static/js/render/roof-snow.js");
 const { BAND, SPECIES, VARIANTS, treeLevels } = await import("../static/js/render/tree-shapes.js");
 const { buildTrees, buildTreeGround, drawnTrees, speciesOf } = await import("../static/js/render/trees.js");
 const { WeatherView, snowable } = await import("../static/js/render/weather.js");
@@ -182,6 +183,7 @@ treeAtlasLevels()
 {
   const buildings = buildBuildings(map);
   const { roofSnow } = buildings.userData;
+  const { loads } = roofSnow;
   const houses = buildings.userData.shapes.filter((b) => b.pitched).length;
   const scene = new THREE.Scene().add(roofSnow, buildTreeGround(map));
   const view = { scene, quality: "high", camera, atmosphere: null };
@@ -214,6 +216,24 @@ treeAtlasLevels()
   assert.equal(roofSnow.visible, false);
   assert.equal(litter.visible, true);
   assert.equal(roofSnow.children.length, 1, "kept for the next snow");
+
+  // A drive makes it a roof at a time once it is open (main.js): the same snow, and a snowfall part-way finishes it.
+  const sliced = new RoofSnow(loads);
+  const steps = sliced.steps();
+  for (let i = 0; i < loads.length / 2; i++) steps.next();
+  assert.equal(sliced.children.length, 0, "nothing to draw half-way");
+  sliced.userData.onWeather("snow");
+  assert.equal(sliced.children.length, 1);
+  assert.equal(steps.next().done, true, "nothing is left for the slices to do");
+  assert.equal(sliced.children.length, 1, "and it is not made twice");
+  const q = sliced.batch.geometry.attributes.position;
+  let same = p.count === q.count;
+  for (let i = 0; same && i < p.array.length; i++) same = p.array[i] === q.array[i];
+  assert.ok(same, "the same shapes either way");
+  const { attributes, index } = sliced.batch.geometry;
+  const bytes = [...Object.values(attributes), index].reduce((sum, a) => sum + a.array.byteLength, 0);
+  assert.ok(bytes < 12e6, `the snow on the roofs takes ${(bytes / 1e6).toFixed(1)} MB`);
+  console.log(`snow on the roofs: ${(bytes / 1e6).toFixed(1)} MB`);
 }
 console.log("winter ok");
 process.exit(0);

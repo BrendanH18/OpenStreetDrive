@@ -136,13 +136,12 @@ export class AtlasMap {
     this.framed = points;
   }
 
-  // Moves there in one short step, or at once with reduced motion.
+  // Moves there in one short step, or at once with reduced motion (ui/a11y-settings.js).
   goTo(view) {
     this.framed = null;
     cancelAnimationFrame(this.gliding);
     const from = this.view;
-    const still =
-      document.body.classList.contains("reduced-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = document.body.classList.contains("reduce-motion");
     if (!from || still || document.hidden) {
       this.view = { ...view };
       this.repaint();

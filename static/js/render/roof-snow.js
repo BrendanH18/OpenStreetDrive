@@ -1,12 +1,14 @@
 // The snow that stands on the houses in winter: a thick lip along the eaves and rakes of the pitched roofs, and
 // a slab on each porch roof and chimney. (The weather shader whitens the flat of them: weather.js.) Its shapes are
-// made the first time it snows, from the list buildings.js keeps, and hidden in any other weather.
+// made from the list buildings.js keeps, in slices once the drive is open or when it first snows, whichever comes
+// first, and hidden in any other weather.
 import * as THREE from "three";
 import { BatchBuilder, multiDrawAvailable } from "./batching.js";
 import { NEVER, detailLimits } from "./far-detail.js";
 import { IndexedGeoBuilder, hash01 } from "./geo.js";
 import { facadeLit } from "./night-lights.js";
 import { snowable } from "./weather.js";
+import { atOnce } from "../slices.js";
 
 const CELL_M = 90;
 // Past this a lip is under a pixel deep. A lighter preset takes its `trim` distances.
@@ -111,9 +113,15 @@ export class RoofSnow extends THREE.Object3D {
     };
   }
 
-  // Make the snow, once.
+  // Make the snow, once: what is left of it now, or a roof at a time ahead of the weather (`steps`).
   settle() {
-    if (!this.loads) return;
+    atOnce(this.steps());
+  }
+  steps() {
+    this.settling ??= this.build();
+    return this.settling;
+  }
+  *build() {
     const builders = new Map();
     for (const load of this.loads) {
       const { cx, cy } = load.r ?? load.slab ?? { cx: load.edge[0][0], cy: load.edge[0][1] };
@@ -124,6 +132,7 @@ export class RoofSnow extends THREE.Object3D {
       if (load.r) lips(builders.get(id), load, deep);
       else if (load.edge) edgeLip(builders.get(id), load, 0.8 * deep);
       else slab(builders.get(id), load.slab, load.deep ?? deep);
+      yield;
     }
     this.loads = null;
     if (!builders.size) return;
@@ -143,6 +152,7 @@ export class RoofSnow extends THREE.Object3D {
         this.add(cell.mesh);
       }
       this.cells.push(cell);
+      yield;
     }
     if (batch) {
       this.batch = batch.build();

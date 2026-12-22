@@ -12,14 +12,15 @@ export function atOnce(steps) {
   }
 }
 
-// The same steps with a pause for the page after each slice.
+// The same steps with a pause for the page after each slice. `pause` is given what the last step yielded: a long
+// builder says there how far it has got.
 export async function inSlices(steps, { sliceMs = SLICE_MS, now = () => performance.now(), pause = breathe } = {}) {
   let until = now() + sliceMs;
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
     if (now() < until) continue;
-    await pause();
+    await pause(step.value);
     until = now() + sliceMs;
   }
 }
