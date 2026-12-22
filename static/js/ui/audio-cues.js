@@ -1,45 +1,23 @@
 // The arithmetic behind the drive's sounds (ui/drive-audio.js), kept pure so it can be checked
-// without a Web Audio device: a geared engine, wind, tyre squeal, cabin muffling, the siren's
-// Doppler shift, the parking sensor's beep rate and the gap it measures, stereo placement of the
-// indicator and the city's background hum. Display only: nothing here writes simulation state.
+// without a Web Audio device: the road's surface, wind, tyre squeal, the Doppler shift, the parking
+// sensor's beep rate and the gap it measures, and stereo placement of the indicator. The engine's is
+// in ui/audio-engine.js. Display only: nothing here writes simulation state.
 
-export const IDLE_RPM = 800;
-// The top speed (m/s) of each forward gear; the last gear has no top.
-export const GEAR_TOPS = Object.freeze([6, 11, 17, 24, Infinity]);
-const SHIFT_LOW_RPM = 1500;
-const SHIFT_HIGH_RPM = 3000;
+// The road by weather: rain and fog wet it (tyres hiss and throw spray), snow swallows their roar and
+// crunches under them.
+const SURFACES = Object.freeze({
+  dry: Object.freeze({ wet: 0, muffle: 1, crunch: 0 }),
+  rain: Object.freeze({ wet: 1, muffle: 1, crunch: 0 }),
+  fog: Object.freeze({ wet: 0.3, muffle: 1, crunch: 0 }),
+  snow: Object.freeze({ wet: 0, muffle: 0.55, crunch: 1 }),
+});
+export const surfaceMix = (weather) => (Object.hasOwn(SURFACES, weather) ? SURFACES[weather] : SURFACES.dry);
 
-// The engine for a speed (m/s) and throttle (0 to 1): its gear (1 to 5) and rpm. In each gear the
-// rpm rises from 1,500 to 3,000 (up to 4,000 under full throttle) and drops back on the upshift;
-// first gear starts from idle. Reversing uses first gear.
-export function engineState(speed, throttle = 0) {
-  const v = Number.isFinite(speed) ? Math.abs(speed) : 0;
-  const load = Number.isFinite(throttle) ? Math.max(0, Math.min(1, throttle)) : 0;
-  const top = SHIFT_HIGH_RPM + 1000 * load;
-  let low = 0;
-  for (let gear = 1; gear <= GEAR_TOPS.length; gear++) {
-    const high = GEAR_TOPS[gear - 1];
-    if (v < high || gear === GEAR_TOPS.length) {
-      const floor = gear === 1 ? IDLE_RPM : SHIFT_LOW_RPM;
-      // (the last gear keeps climbing at the fourth gear's rate)
-      const span = Number.isFinite(high) ? high - low : GEAR_TOPS[3] - GEAR_TOPS[2];
-      const rpm = Math.min(6000, floor + ((v - low) / span) * (top - floor));
-      return { gear, rpm };
-    }
-    low = high;
-  }
-  return { gear: 1, rpm: IDLE_RPM };
-}
-
-// The motor tone's frequency for an rpm (four cylinders' firing rate, an octave up so small
-// speakers carry it): about 53 Hz at idle and 200 Hz at 3,000 rpm.
-export const engineFrequency = (rpm) => (Number.isFinite(rpm) ? Math.max(30, rpm / 15) : IDLE_RPM / 15);
-
-// Wind noise: silent below 40 km/h, then rising with the square of speed.
+// Wind noise: silent below 36 km/h, then rising faster than the speed.
 export function windGain(speed) {
   const v = Number.isFinite(speed) ? Math.abs(speed) : 0;
-  if (v <= 11) return 0;
-  return Math.min(0.12, ((v - 11) / 25) ** 2 * 0.12);
+  if (v <= 10) return 0;
+  return Math.min(0.09, ((v - 10) / 20) ** 1.6 * 0.09);
 }
 
 // Tyre squeal from how much grip the car uses: the vehicle model's `slipping` (0 to 1, beyond the
@@ -51,14 +29,6 @@ export function tyreSqueal(ego) {
   const fromSlip = Math.max(0, slip - 0.1) * 0.25;
   const fromForces = Math.max(0, lateral - 4) * 0.02 + Math.max(0, braking - 7) * 0.03;
   return Math.min(0.16, Math.max(fromSlip, fromForces));
-}
-
-// Inside the car (the hood view) the road, tyres and wind are muffled and the engine is nearer;
-// the outside views hear the car open.
-export function cabinMix(inside) {
-  return inside
-    ? { road: 0.6, tyres: 0.7, wind: 0.45, engine: 1.15, cutoff: 0.7 }
-    : { road: 1, tyres: 1, wind: 1, engine: 1, cutoff: 1 };
 }
 
 // The pitch ratio for a source whose distance changes at `rate` m/s (positive: moving away), with
@@ -161,9 +131,3 @@ export function rearGap(ego, obstacles, range = SENSOR_RANGE_M + 0.5) {
 
 // Where in the stereo field an indicator ticks: its own side.
 export const indicatorPan = (side) => (side === "left" ? -0.6 : side === "right" ? 0.6 : 0);
-
-// The city's background hum for the vehicles within earshot.
-export function trafficHum(count) {
-  const n = Number.isFinite(count) ? Math.max(0, count) : 0;
-  return Math.min(0.05, 0.006 * Math.sqrt(n));
-}

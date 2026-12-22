@@ -11,7 +11,7 @@ document.querySelector = () => null;
 
 const { CaptionQueue, MAX_CAPTIONS, soundCaption } = await import("../static/js/ui/captions.js");
 const { Narrator, TURN_FAR_M, TURN_NEAR_M, turnInstruction } = await import("../static/js/ui/narrator.js");
-const { incidentFeedback, trafficNear } = await import("../static/js/ui/drive-assists.js");
+const { DriveAssists, incidentFeedback, trafficNear } = await import("../static/js/ui/drive-assists.js");
 const { setLocale } = await import("../static/js/ui/strings.js");
 setLocale("en-CA");
 
@@ -46,6 +46,57 @@ assert.equal(soundCaption("siren", 88, "leaving"), "Siren moving away, 90 m");
 assert.equal(soundCaption("siren", 40, ""), "Siren, 40 m");
 assert.equal(soundCaption("gong", 51), "Warning bell, 50 m");
 assert.equal(soundCaption("klaxon", 20), "Warning sound, 20 m", "a sound the catalog has no words for");
+assert.equal(soundCaption("bike", 8), "Bicycle bell, 10 m");
+assert.equal(soundCaption("doorOpen", 2), "Car door, 5 m", "close by, to the nearest 5 m");
+assert.equal(soundCaption("crossing", 44), "Crossing bell, 40 m");
+assert.equal(soundCaption("bump", 0), "Thump from the road");
+// What the drive's own tones say, and when they sound (drive-assists.js).
+const sounded = [],
+  worded = [];
+const assists = Object.assign(Object.create(DriveAssists.prototype), {
+  limit: null,
+  nextLimit: null,
+  limitSince: 0,
+  struck: null,
+  controls: { toneCues: () => true },
+  captions: { show: (_, text) => worded.push(text) },
+  audio: {
+    limit: (up) => sounded.push(up ? "up" : "down"),
+    notice: () => sounded.push("notice"),
+    incident: (delay) => sounded.push(delay ? "incident, after the crash" : "incident"),
+  },
+});
+for (const [limit, now] of [
+  [14, 0], // (the limit a drive starts on is not news)
+  [14, 5],
+  [8, 6], // a side street clipped on the way past
+  [14, 6.5],
+  [14, 8],
+  [8, 9], // a school zone, entered
+  [8, 10],
+  [8, 11],
+  [undefined, 12],
+  [14, 13],
+  [14, 14],
+])
+  assists.limitChange(limit, now);
+assert.deepEqual(sounded, ["down", "up"]);
+assert.deepEqual(worded, ["New limit chime, lower", "New limit chime, higher"]);
+sounded.length = 0;
+assists.notice("safety");
+assists.notice("stop");
+assists.notice("");
+assists.notice("alert");
+assists.struck = "collision";
+assists.notice("alert");
+assists.struck = "kerb_strike"; // (its knock is enough)
+assists.notice("alert");
+assert.deepEqual(sounded, ["notice", "incident", "incident, after the crash"]);
+assists.controls.toneCues = () => false;
+assists.notice("safety");
+assists.limitChange(20, 20);
+assists.limitChange(20, 22);
+assert.equal(sounded.length, 3, "and the setting turns both off");
 // Incident feedback carries its caption.
 assert.equal(incidentFeedback({ type: "collision", kind: "parked_car" }).caption, "collision");
 assert.equal(incidentFeedback({ type: "kerb_strike" }).caption, "kerb");

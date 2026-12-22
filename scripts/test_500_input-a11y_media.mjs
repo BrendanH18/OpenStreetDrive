@@ -9,9 +9,12 @@ globalThis.document = new EventTarget();
 document.hidden = false;
 document.querySelector = () => null;
 
-const { DriveAudio, SpeedingCue, duckGain, perceivedGain, reversing, surfaceMix } = await import(
+const { DriveAudio, MASTER_GAIN, SpeedingCue, perceivedGain, reversing } = await import(
   "../static/js/ui/drive-audio.js"
 );
+const { groupGain } = await import("../static/js/ui/audio-mix.js");
+const { surfaceMix } = await import("../static/js/ui/audio-cues.js");
+const { fakeAudio, fakeButton, reaches } = await import("./audio_test_helpers.mjs");
 const { FOV_RANGE, GUIDES, LOOK_PRESETS, LOOK_RANGES, clampFov, matchPreset } = await import(
   "../static/js/ui/photo-mode.js"
 );
@@ -27,10 +30,11 @@ assert.equal(perceivedGain(1), 1);
 assert.equal(perceivedGain(2), 1);
 assert.equal(perceivedGain(-1), 0);
 assert.equal(perceivedGain(NaN), 0);
-assert.equal(duckGain(0), 1);
-near(duckGain(0.1), 0.45);
-near(duckGain(5), 0.45);
-assert.equal(duckGain(undefined), 1);
+assert.equal(groupGain("car", 1, false, 0), 1);
+near(groupGain("car", 1, false, 1), 0.5);
+near(groupGain("car", 1, false, 5), 0.5);
+assert.equal(groupGain("car", 1, false, undefined), 1);
+assert.equal(groupGain("signals", 1, false, 1), 1, "a siren is itself a signal: it does not duck them");
 assert.equal(surfaceMix("rain").wet, 1);
 assert.equal(surfaceMix("snow").crunch, 1);
 assert.ok(surfaceMix("snow").muffle < 1);
@@ -52,140 +56,69 @@ assert.equal(new SpeedingCue().check(limit * 2, limit, false), false, "never und
 assert.equal(new SpeedingCue().check(3, 2), false, "at least 1 m/s over a low limit");
 assert.equal(new SpeedingCue().check(20, undefined), false, "no limit, no chime");
 
-// A fake Web Audio graph that records connections and parameter targets.
-const nodes = [];
-class Param {
-  constructor(value = 0) {
-    this.value = value;
-    this.targets = [];
-  }
-  setTargetAtTime(value) {
-    this.targets.push(value);
-    this.value = value;
-  }
-  setValueAtTime(value) {
-    this.value = value;
-  }
-  linearRampToValueAtTime(value) {
-    this.peak = value;
-  }
-  exponentialRampToValueAtTime() {}
-}
-class Node {
-  constructor(kind) {
-    this.kind = kind;
-    this.out = [];
-    nodes.push(this);
-  }
-  connect(node) {
-    this.out.push(node);
-    return node;
-  }
-  disconnect() {
-    this.out = [];
-  }
-}
-class FakeContext {
-  constructor() {
-    this.state = "suspended";
-    this.currentTime = 1;
-    this.sampleRate = 100;
-    this.destination = new Node("destination");
-    this.suspends = 0;
-  }
-  createGain() {
-    const n = new Node("gain");
-    n.gain = new Param(1);
-    return n;
-  }
-  createOscillator() {
-    const n = new Node("oscillator");
-    n.frequency = new Param(440);
-    n.start = () => {};
-    n.stop = () => {};
-    return n;
-  }
-  createBiquadFilter() {
-    const n = new Node("filter");
-    n.frequency = new Param(350);
-    n.Q = new Param(1);
-    return n;
-  }
-  createBuffer(_channels, length) {
-    const data = new Float32Array(length);
-    return { getChannelData: () => data };
-  }
-  createBufferSource() {
-    const n = new Node("source");
-    n.start = () => {};
-    n.stop = () => {};
-    return n;
-  }
-  createDynamicsCompressor() {
-    const n = new Node("compressor");
-    for (const p of ["threshold", "knee", "ratio", "attack", "release"]) n[p] = new Param(0);
-    return n;
-  }
-  async resume() {
-    if (!this.refuse) this.state = "running";
-  }
-  async suspend() {
-    this.suspends++;
-    this.state = "suspended";
-  }
-  async close() {
-    this.state = "closed";
-  }
-}
-globalThis.window.AudioContext = FakeContext;
-const soundButton = new EventTarget();
-soundButton.attrs = new Map();
-soundButton.setAttribute = (k, v) => soundButton.attrs.set(k, v);
+// Against a fake device: the groups, the levels, ducking and the sounds a drive sets off.
+const { Context, nodes, played } = fakeAudio();
+globalThis.window.AudioContext = Context;
+const soundButton = fakeButton();
 const audio = new DriveAudio(soundButton);
+assert.equal(nodes.length, 0, "nothing is made before sound is turned on");
 await audio.toggle();
 assert.equal(audio.enabled, true);
 const c = audio.context;
 const compressor = nodes.find((n) => n.kind === "compressor");
-assert.ok(audio.master.out.includes(compressor) && compressor.out.includes(c.destination), "master → limiter → output");
-assert.ok(audio.ambience.out.includes(audio.master) && audio.alerts.out.includes(audio.master), "two buses");
-assert.ok(audio.motor.level.out.includes(audio.ambience), "the motor is ambience");
-assert.ok(audio.sirenTone.level.out.includes(audio.alerts), "the siren is an alert");
-near(audio.activeGain, 0.4);
+assert.ok(audio.master.out.includes(compressor) && reaches(compressor, c.destination), "master → limiter → output");
+assert.ok(
+  nodes.every((n) => n === c.destination || !n.out.includes(c.destination) || reaches(compressor, n)),
+  "nothing gets round the limiter",
+);
+const { mix } = audio;
+for (const group of ["car", "street", "weather"]) assert.ok(reaches(mix[group], mix.world), `${group} is the world's`);
+assert.ok(mix.world.out.includes(audio.master) && mix.signals.out.includes(audio.master));
+assert.ok(!reaches(mix.signals, mix.world), "the signals are heard while the world is paused");
+assert.ok(reaches(audio.engine.level, mix.car), "the engine is the car's");
+assert.equal(reaches(audio.sirenTone.level, mix.signals), false, "a siren that is not there is unplugged");
+near(audio.activeGain, MASTER_GAIN);
 audio.setVolume(0.5);
-near(audio.activeGain, 0.1, 1e-9);
+near(audio.activeGain, MASTER_GAIN / 4, 1e-9);
 audio.setAlertVolume(0.5);
-near(audio.alerts.gain.value, 0.25);
+near(mix.signals.gain.value, 0.25);
 
 // Ducking under a near siren; snow crunch; reversing beeps once per period.
+const spec = { mass: 1600, power: 120000, maxAccel: 3.5, crr: 0.012, cdA: 0.7 };
 audio.siren(10, 0, false);
-audio.update({ v: 10 }, "dry", false, false);
-near(audio.ambience.gain.value, duckGain(audio.sirenLevel));
-assert.ok(audio.ambience.gain.value < 1);
+assert.ok(reaches(audio.sirenTone.level, mix.signals), "the siren is a signal");
+audio.update({ v: 10, spec }, "dry", false, false);
+near(mix.car.gain.value, groupGain("car", 1, false, audio.sirenLevel));
+assert.ok(mix.car.gain.value < 1);
 audio.siren(Infinity, 0, false);
-audio.update({ v: 10 }, "snow", false, false);
-assert.equal(audio.ambience.gain.value, 1);
-assert.ok(audio.crunch.level.gain.value > 0, "snow crunches under the tyres");
-const oscillators = () => nodes.filter((n) => n.kind === "oscillator").length;
-let before = oscillators();
-audio.update({ v: -1 }, "dry", false, false);
-assert.equal(oscillators(), before + 1, "reversing starts the beeper");
-audio.update({ v: -1 }, "dry", false, false);
-assert.equal(oscillators(), before + 1, "within one period it beeps once");
+audio.update({ v: 10, spec }, "snow", false, false);
+assert.ok(mix.car.gain.value > 0.9, "and it comes back");
+assert.equal(audio.road.crunch.source, null, "the crunch is made in idle time, and waited for");
+audio.bank.get("crunch");
+audio.update({ v: 10, spec }, "snow", false, false);
+assert.ok(audio.road.crunch.level.gain.value > 0, "snow crunches under the tyres");
+audio.update({ v: 0, spec }, "dry", false, false);
+let before = played();
+audio.update({ v: -1, spec }, "dry", false, false);
+assert.equal(played(), before + 1, "reversing starts the beeper");
+audio.update({ v: -1, spec }, "dry", false, false);
+assert.equal(played(), before + 1, "within one period it beeps once");
 c.currentTime = 2;
-audio.update({ v: -1 }, "dry", false, false);
-assert.equal(oscillators(), before + 2);
-audio.update({ v: 1 }, "dry", false, false);
-before = oscillators();
-audio.chime();
-assert.equal(oscillators(), before + 2, "a two-note chime");
-const sources = () => nodes.filter((n) => n.kind === "source").length;
-before = sources();
+audio.update({ v: -1, spec }, "dry", false, false);
+assert.equal(played(), before + 2);
+audio.update({ v: 1, spec }, "dry", false, false);
+before = played();
+assert.equal(audio.chime(), true);
+assert.equal(played(), before + 1, "the speeding chime");
+before = played();
 audio.impact(1);
-assert.equal(sources(), before + 1, "an impact plays a noise burst");
-const burst = nodes.filter((n) => n.kind === "gain").at(-2);
-near(burst.gain.peak, 0.35);
+assert.equal(played(), before + 1, "a collision crashes");
+const loudest = () => Math.max(...audio.shots.signals.channels.map((channel) => channel.level.gain.value));
+const crash = loudest();
+c.currentTime = 10;
+for (const channel of audio.shots.signals.channels) channel.level.gain.value = 0;
 audio.impact(0.35);
-near(nodes.filter((n) => n.kind === "gain").at(-2).gain.peak, 0.35 * 0.35, 1e-9);
+assert.ok(loudest() > 0 && loudest() < crash / 2, "a kerb strike is a smaller knock");
 
 // Muting suspends the device after the fade; unmuting resumes it.
 await audio.toggle();
@@ -274,10 +207,10 @@ assert.equal(
 assert.equal(statusReadout({}), "No driving status yet.");
 
 // Incident feedback: collisions shake harder than kerb strikes; other events give none.
-const crash = incidentFeedback({ type: "collision", kind: "parked_car" });
+const crashed = incidentFeedback({ type: "collision", kind: "parked_car" });
 const kerb = incidentFeedback({ type: "kerb_strike" });
-assert.equal(crash.say, "Collision with parked car.");
-assert.ok(crash.rumble[0] > kerb.rumble[0] && crash.buzz > kerb.buzz && crash.impact > kerb.impact);
+assert.equal(crashed.say, "Collision with parked car.");
+assert.ok(crashed.rumble[0] > kerb.rumble[0] && crashed.buzz > kerb.buzz && crashed.impact > kerb.impact);
 assert.equal(incidentFeedback({ type: "red_light" }), null);
 assert.equal(incidentFeedback(null), null);
 
