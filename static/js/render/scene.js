@@ -23,8 +23,9 @@ import { FrameScene } from "./frame-scene.js";
 import { compileFrame } from "./precompile.js";
 import { CinematicCamera } from "./cinematic-camera.js";
 import { ChaseCamera } from "./chase-camera.js";
+import { ViewBlend } from "./view-blend.js";
 import { ViewRigs } from "./view-rigs.js";
-import { clipPlanes, describeCamera, finitePose, fovForAspect, HOOD_FOV } from "./camera-lens.js";
+import { clipPlanes, describeCamera, DRIVER_FOV, finitePose, fovForAspect, HOOD_FOV } from "./camera-lens.js";
 import { groundFootprint, screenToGround, worldToScreen } from "./screen-space.js";
 import { inspectScene } from "./scene-inspection.js";
 import { sceneCensus } from "./scene-census.js";
@@ -201,7 +202,7 @@ export const LAYER = {
 };
 // The views the camera control steps through, in order, and the views only `setCamera` reaches
 // (scripts/render_looks.py --camera, the console): the rear window and the front wheel.
-export const CAMERA_MODES = Object.freeze(["chase", "orbit", "hood", "top", "far", "cinematic"]);
+export const CAMERA_MODES = Object.freeze(["chase", "driver", "hood", "orbit", "top", "far", "cinematic"]);
 export const EXTRA_CAMERA_MODES = Object.freeze(["rear", "wheel"]);
 // Three.js coordinates back to sim coordinates (the inverse of toThree), as [x, y, z].
 export const fromThree = (v) => [v.x, -v.z, v.y];
@@ -677,6 +678,7 @@ export class SceneView {
       this.post = null;
     }
     this.reflection.enabled = q.post;
+    this.mirrors?.reset(); // (they draw as the preset's main pass does)
     this.reflection.resolutionScale = q.reflectionScale;
     this.applyCoverage();
     this.farTable = farDetail(this.quality);
@@ -915,9 +917,12 @@ export class SceneView {
     return state;
   }
 
-  setCamera(mode) {
+  // With camera motion on, the picture glides to the new view (view-blend.js), in `seconds` when given.
+  // The cinematic view is cut to and from, as a film cuts, and so is any view while time stands still.
+  setCamera(mode, { seconds = null } = {}) {
+    const from = this.viewChange?.from ?? this.mode;
     this.mode = CAMERA_MODES.includes(mode) || EXTRA_CAMERA_MODES.includes(mode) ? mode : "chase";
-    this.snapCamera = true; // snap rather than swoop between very different views
+    this.viewChange = { from, seconds };
     this.cameraPitch = 0;
     this.cameraRoll = 0;
     if (this.mode === "cinematic") this.cinematic.reset();
@@ -931,6 +936,46 @@ export class SceneView {
     this.chase ??= new ChaseCamera();
     this.chase.seek(ego);
     this.snapCamera = true;
+  }
+
+  // Whether the camera has arrived in its view: false while it glides there from the last one.
+  get arrived() {
+    return !(this.blend?.active || this.viewChange);
+  }
+
+  // Whether the picture is seen from inside the car, behind its glass.
+  get inside() {
+    return this.mode === "hood" || this.mode === "driver";
+  }
+
+  // Whether a change of view asked for since the last frame glides from the picture on screen. It is cut
+  // to after a seek, with reduced motion, in or out of the cinematic view, and with nothing drawn yet.
+  glides(dt) {
+    const cinematic = this.viewChange.from === "cinematic" || this.mode === "cinematic";
+    return this.cameraMotion !== false && dt > 0 && !!this.viewedFrom && this.snapCamera === false && !cinematic;
+  }
+
+  // Whether this frame's camera is inside the cabin (driver-seat.js shows it from there): asked before
+  // updateCamera places it. A glide passes through the roof near the driver's end of its way.
+  sits(dt) {
+    const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    if (this.viewChange) return (this.glides(step) ? this.viewChange.from : this.mode) === "driver";
+    const { blend } = this;
+    if (!blend?.active || this.cameraMotion === false) return this.mode === "driver";
+    if (blend.to === "driver") return blend.after(step) > 0.94;
+    return blend.from === "driver" && blend.after(step) < 0.06;
+  }
+
+  changeView(ego, dt) {
+    const change = this.viewChange,
+      glide = this.glides(dt);
+    this.viewChange = null;
+    const blend = (this.blend ??= new ViewBlend());
+    if (glide) {
+      blend.start(this.camera, this.viewedAim, this.viewedFrom, change.from, this.mode, change.seconds);
+      if (this.mode === "chase") this.chase?.seek(ego);
+    } else blend.stop();
+    this.snapCamera = true; // (the new view's own rig starts settled, not from the last one's place)
   }
 
   updateCamera(ego, dt) {
@@ -953,7 +998,12 @@ export class SceneView {
       motion = this.cameraMotion !== false;
     // A car that was placed somewhere else (a replay seek, a restart) is cut to, not flown to: the
     // eased camera used to cross the map for a second to catch up.
-    if (rigs.jumped(ego)) this.snapCamera = true;
+    if (rigs.jumped(ego)) {
+      this.snapCamera = true;
+      this.blend?.stop();
+    }
+    if (this.viewChange) this.changeView(ego, dt);
+    else if (this.snapCamera !== false || !motion) this.blend?.stop();
     const place = (pose) => {
       target.set(pose.position[0], pose.position[2], -pose.position[1]);
       look.set(pose.look[0], pose.look[2], -pose.look[1]);
@@ -992,6 +1042,13 @@ export class SceneView {
       place(rigs.wheel(ego));
       fov = 64;
       lerp = 1;
+    } else if (this.mode === "driver" && this.vehicleSeat) {
+      // at the driver's eye, inside the cabin driver-seat.js draws
+      const pose = rigs.driver(ego, dt, this.vehicleSeat, motion);
+      place(pose);
+      up.set(pose.up[0], pose.up[2], -pose.up[1]);
+      fov = DRIVER_FOV;
+      lerp = 1;
     } else if (this.mode === "hood") {
       // at the base of the windshield, looking down the road over the hood (render/view-rigs.js)
       place(rigs.hood(ego, dt, this.vehicleCamera || { x: 2.05, y: 1.32 }, motion));
@@ -1016,7 +1073,7 @@ export class SceneView {
       lerp = 1;
     } else {
       this.chase ??= new ChaseCamera();
-      if (!motion) lerp = 1;
+      lerp = 1; // (its springs are all it needs: a second lag here let the car wander in the frame)
       // (`chaseDistance`: a closer or further chase camera, 1 when unset: chase-camera.js chaseScale)
       const pose = this.chase.pose(
         ego,
@@ -1064,14 +1121,18 @@ export class SceneView {
       );
     }
     this.camera.lookAt(look);
+    (this.viewedAim ??= new THREE.Vector3()).copy(look);
+    this.viewedFrom = { x: ego.x, y: ego.y, psi: ego.psi };
     // photo mode's field of view (ui/photo-mode.js) is taken as chosen; any other lens widens in a
     // portrait window so the view across stays wide enough to drive by (camera-lens.js)
     if (this.photoFov > 0) fov = this.photoFov;
     else fov = fovForAspect(fov, this.camera.aspect, this.mode);
     const clip = clipPlanes(this.mode, this.camPos.y - roof - 2);
-    if (this.camera.fov !== fov || this.camera.near !== clip.near || this.camera.far !== clip.far) {
+    let near = clip.near;
+    if (this.blend?.active) ({ fov, near } = this.blend.apply(this.camera, look, ego, dt, fov, near));
+    if (this.camera.fov !== fov || this.camera.near !== near || this.camera.far !== clip.far) {
       this.camera.fov = fov;
-      this.camera.near = clip.near;
+      this.camera.near = near;
       this.camera.far = clip.far;
       this.camera.updateProjectionMatrix();
     }
@@ -1250,6 +1311,8 @@ export class SceneView {
         this.frameScene.enter(this.scene);
         this.scene.matrixWorldAutoUpdate = false;
       }
+      // (what the driver's mirrors show, from the driver's seat only: rear-mirrors.js)
+      if (this.mirrors?.render()) frame?.end("mirrors");
       // Wet frames update shadows in the first scene pass (the reflection), then reuse those same
       // fresh maps in the main pass. Dry frames update them in the main pass as usual.
       if (this.reflection.render()) this.renderer.shadowMap.autoUpdate = false;
@@ -1311,6 +1374,22 @@ export class SceneView {
       };
       check();
     });
+  }
+
+  // Start compiling what `object` is drawn with by the main pass, before it is first shown.
+  compile(object) {
+    const { renderer } = this;
+    if (!renderer.compile) return;
+    this.compileTarget ??= new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    const target = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(this.post ? this.compileTarget : null);
+      renderer.compile(object, this.camera, this.scene);
+    } catch {
+      // (it compiles as it is first drawn instead)
+    } finally {
+      renderer.setRenderTarget(target);
+    }
   }
 
   addScenery(object) {

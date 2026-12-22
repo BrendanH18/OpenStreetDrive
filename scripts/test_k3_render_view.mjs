@@ -240,7 +240,7 @@ test("7: a car placed somewhere else is cut to, not flown to", () => {
   const { view, camera } = fakeView();
   view.updateCamera(car, 1 / 60);
   view.updateCamera({ ...car, x: 1 }, 1 / 60);
-  assert.ok(camera.position.x < -CHASE.back + 0.5, "driving, the camera eases after the car");
+  assert.ok(Math.abs(camera.position.x - 1 + CHASE.back) < 0.1, "driving, the camera keeps up with the car");
   view.updateCamera({ ...car, x: 800, y: -300 }, 1 / 60);
   assert.ok(close(camera.position.x, 800 - CHASE.back) && close(camera.position.z, 300), "a seek: it is there at once");
   // and in the far view
