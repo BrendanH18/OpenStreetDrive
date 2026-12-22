@@ -219,6 +219,8 @@ body.high-contrast .touch-controls :is(.touch-steer, button) { border-width: 2px
   body.touch-driving:not(.ui-scaled) #hud:not([data-replay="controls"]) .cluster-extra:not([hidden]) { position: absolute; left: 50%; bottom: calc(100% + 33px); translate: -50% 0; flex-direction: row; gap: 10px; padding: 3px 9px; white-space: nowrap; border-radius: var(--radius-pill); background: var(--panel); }
   body.touch-driving:not(.ui-scaled) #hud:not([data-replay="controls"]) .cluster:has(.cluster-extra:not([hidden])) { margin-top: 55px; }
 }
+/* (two fingers on what lies over the road never zoom the page; the sheets still let them) */
+body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hud .dock-bottom, body.touch-driving .first-hint { touch-action: pan-x pan-y; }
 /* The map's credit lies along the bottom edge, under the thumbs' controls. */
 @media (max-width: 760px), (max-width: 1100px) and (max-height: 800px), (pointer: coarse) {
   body.touch-driving #hud:not([data-replay="controls"]) #compact-credit {
