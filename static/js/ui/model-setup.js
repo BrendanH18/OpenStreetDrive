@@ -254,7 +254,6 @@ export class ModelSetup {
         {
           type: "button",
           role: "tab",
-          class: "llm-provider",
           "data-kind": k,
           "aria-selected": String(k === this.kind),
           disabled: k === "keys" ? !this.keys.length : !this.providers[k].length,
@@ -274,7 +273,7 @@ export class ModelSetup {
       ),
       h(
         "div",
-        { class: "model-tabs", role: "tablist", "aria-label": "Models and keys", onkeydown: move },
+        { class: "segmented model-tabs", role: "tablist", "aria-label": "Models and keys", onkeydown: move },
         [...Object.keys(KINDS), "keys"].map(tab),
       ),
     ];
@@ -1120,7 +1119,11 @@ export class ModelSetup {
         "One key per provider, saved in .env on this computer. It serves every model from that provider and never reaches the browser again.",
       ),
       h("section", { class: "llm-saved key-list", "aria-label": "API keys" }, ...this.keys.map(row)),
-      h("div", { class: "dialog-footer" }, (this.status = h("p", { class: "muted llm-status", role: "status" }))),
+      h(
+        "div",
+        { class: "dialog-footer llm-keys-status" },
+        (this.status = h("p", { class: "muted llm-status", role: "status" })),
+      ),
     ];
   }
 

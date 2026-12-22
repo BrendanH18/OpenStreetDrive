@@ -845,7 +845,7 @@ instead.
 
 When frames run longer than the device's goal (60 a second on a computer, 30 on a phone or tablet), the street is drawn
 with fewer pixels. This used to need `?adaptive=1`. It is now on by default, and
-**Settings → World → Lower the resolution when frames run slow** turns it off.
+**Settings → Graphics → Lower the resolution when frames run slow** turns it off.
 
 - **Steps.** 100, 85, 70 and 60% of the preset's pixel ratio. A step down needs 2 seconds of frames 1.25 times the goal
   or longer, and a step up 8 seconds of quick ones. The first 5 seconds decide nothing, and neither does one long frame.
@@ -1143,7 +1143,7 @@ One tap times a phone, tablet or computer and says whether it met its goal. It t
 1. Open the link on the device.
    - Phone or tablet: <https://brendanh18.github.io/OpenStreetDrive/?check=1>
    - Computer running the simulator: <http://localhost:8322/?check=1>
-   - In the app: **Settings → World → Check this device**
+   - In the app: **Settings → Graphics → Check this device**
 2. Plug it in, turn off Low Power Mode or battery saver, and put it down the way it will stay.
 3. Tap **Start**. If the browser will not keep the screen on, the page says so before it drives.
    Change the screen's own timeout, then start.
@@ -1189,7 +1189,7 @@ keeps the screen on only after a tap on the page that asks, so an iPhone would l
 
 ##### Drive timing
 
-Use this to time a drive of your own. With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
+Use this to time a drive of your own. With `?stats=1` in the address, open **Settings → Graphics → Drive timing**. On a
 phone, tap **Menu** first. Expand **Startup** to see what took time on this load.
 You can **Save JSON** or **Copy JSON** as soon as the app submits its first frame,
 before timing a drive. If graphics are lost before the first draw or the draw
@@ -1210,7 +1210,7 @@ for the next visit. With `?modules=1` it loads the 400-odd separate files, and o
 a slow link that is mostly [round trips](validation/steady-frames-2026-12-14/module-loading/README.md).
 
 You can hide the live frame statistics while warming up.
-For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
+For a hands-off drive, turn on **Settings → Driving → Keep the screen awake**.
 The device can refuse the request, especially on low battery. Locking the
 screen or switching apps interrupts the sample.
 

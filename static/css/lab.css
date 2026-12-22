@@ -1,5 +1,4 @@
 .lab-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.settings-grid .wide { grid-column: 1 / -1; }
 
 /* Drive Lab (ui/lab.js): one full-window dialog over the street. The title lets the street through; the
    library and a drive up close are plain surfaces. The screens share a gutter, and scroll inside. */

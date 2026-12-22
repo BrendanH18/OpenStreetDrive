@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="/css/lab.css">
   <link rel="stylesheet" href="/css/hud.css">
   <link rel="stylesheet" href="/css/hud-extras.css">
+  <link rel="stylesheet" href="/css/settings.css">
   <script type="importmap">
   {
     "imports": {
@@ -253,248 +254,291 @@
       </div>
     </div>
 
-    <section id="settings" class="settings-sheet panel" role="dialog" aria-modal="false" aria-labelledby="settings-title" hidden>
-      <header class="settings-sheet-head" data-settings-part="">
+    <section id="settings" class="settings-sheet panel" role="dialog" aria-modal="false" aria-labelledby="settings-title" data-settings-view="list" hidden>
+      <div class="settings-nav" data-settings-part="">
         <h2 id="settings-title" class="settings-title">Settings<small id="settings-subtitle" class="settings-subtitle"></small></h2>
         <span class="settings-search" data-search-skip=""><input id="settings-search" type="search" class="feature-filter" placeholder="Find a setting" aria-label="Find a setting" aria-controls="settings-search-results" autocomplete="off" spellcheck="false" data-local-keys=""><ul id="settings-search-results" class="settings-search-results" aria-label="Matching settings" hidden></ul></span>
-        <button id="settings-inspect" class="chip-button settings-inspect" data-inspect aria-controls="panel" aria-expanded="false">Inspect JSON</button>
-        <button id="settings-close" type="button" class="chip-button" aria-label="Close settings" aria-keyshortcuts="Escape">×</button>
-      </header>
-      <div class="settings-tabs" role="tablist" aria-label="Settings sections" data-settings-part="">
-        <button type="button" role="tab" id="settings-tab-world" data-settings-tab="world" aria-controls="settings-panel-world" aria-selected="true">World</button>
-        <button type="button" role="tab" id="settings-tab-garage" data-settings-tab="garage" aria-controls="settings-panel-garage" aria-selected="false" tabindex="-1">Garage</button>
-        <button type="button" role="tab" id="settings-tab-controls" data-settings-tab="controls" aria-controls="settings-panel-controls" aria-selected="false" tabindex="-1">Controls</button>
-        <button type="button" role="tab" id="settings-tab-agents" data-settings-tab="agents" aria-controls="settings-panel-agents" aria-selected="false" tabindex="-1">Agents</button>
-        <button type="button" role="tab" id="settings-tab-features" data-settings-tab="features" aria-controls="settings-panel-features" aria-selected="false" tabindex="-1">Features</button>
-      </div>
-      <div id="settings-panel-world" class="settings-grid settings-panel" role="tabpanel" aria-labelledby="settings-tab-world" data-settings-panel="world" data-settings-part="">
-        <h3 class="settings-section-heading">Environment</h3>
-        <label><span class="label">weather</span>
-          <select id="weather" aria-describedby="weather-help">
-            <option value="dry">Dry</option>
-            <option value="rain">Rain</option>
-            <option value="fog">Fog</option>
-            <option value="snow">Snow</option>
-          </select></label>
-        <label><span class="label">time</span>
-          <select id="time" aria-describedby="time-help">
-            <option value="dawn">Dawn</option>
-            <option value="morning">Morning</option>
-            <option value="noon">Noon</option>
-            <option value="afternoon">Afternoon</option>
-            <option value="golden">Golden hour</option>
-            <option value="dusk">Dusk</option>
-            <option value="night">Night</option>
-          </select></label>
-        <label><span class="label">graphics</span>
-          <select id="quality" aria-describedby="quality-help">
-            <option value="low">Low</option>
-            <option value="high">High</option>
-            <option value="ultra">Ultra</option>
-          </select></label>
-        <label><span class="label">daylight clock</span>
-          <select id="clock-rate" aria-describedby="clock-rate-help">
-            <option value="0">Fixed time</option>
-            <option value="1">Real time</option>
-            <option value="60">1 min / second</option>
-          </select></label>
-        <label><span class="label">traffic cars</span>
-          <select id="traffic-density" aria-describedby="traffic-density-help">
-            <option value="0">Quiet · 0</option>
-            <option value="16">Light · 16</option>
-            <option value="40">Typical · 40</option>
-            <option value="80">Busy · 80</option>
-          </select></label>
-        <div class="seed-setting"><label id="world-seed-label" class="label" for="world-seed">world seed</label>
-          <span class="seed-row"><input id="world-seed" type="number" min="1" max="2147483647" step="1" value="1" required aria-describedby="world-seed-help"><button id="randomize-seed" type="button" class="chip-button" title="Pick a random world seed" aria-describedby="randomize-seed-help">Random</button></span></div>
-        <div class="wide settings-share"><button id="copy-drive-link" type="button" class="chip-button" aria-describedby="copy-drive-link-help">Copy drive link</button><button id="share-drive-link" type="button" class="chip-button" aria-describedby="share-drive-link-help" hidden>Share</button><span id="copy-drive-link-status" class="muted" role="status"></span></div>
-        <h3 class="settings-section-heading">Performance</h3>
-        <div class="settings-checks">
-          <label class="check"><input id="adaptive-resolution" type="checkbox" checked aria-describedby="adaptive-resolution-help"> Lower the resolution when frames run slow</label>
+        <div class="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+          <span class="settings-tabs-heading" aria-hidden="true">Drive</span>
+          <button type="button" role="tab" id="settings-tab-world" data-settings-tab="world" data-drive-icon="sun" aria-controls="settings-panel-world" aria-selected="true">World</button>
+          <button type="button" role="tab" id="settings-tab-garage" data-settings-tab="garage" data-drive-icon="garage" aria-controls="settings-panel-garage" aria-selected="false" tabindex="-1">Garage</button>
+          <button type="button" role="tab" id="settings-tab-features" data-settings-tab="features" data-drive-icon="city" aria-controls="settings-panel-features" aria-selected="false" tabindex="-1">City life</button>
+          <button type="button" role="tab" id="settings-tab-graphics" data-settings-tab="graphics" data-drive-icon="picture" aria-controls="settings-panel-graphics" aria-selected="false" tabindex="-1">Graphics</button>
+          <span class="settings-tabs-heading" aria-hidden="true">Driving</span>
+          <button type="button" role="tab" id="settings-tab-driving" data-settings-tab="driving" data-drive-icon="wheel" aria-controls="settings-panel-driving" aria-selected="false" tabindex="-1">Driving</button>
+          <button type="button" role="tab" id="settings-tab-controls" data-settings-tab="controls" data-drive-icon="gamepad" aria-controls="settings-panel-controls" aria-selected="false" tabindex="-1">Controls</button>
+          <button type="button" role="tab" id="settings-tab-sound" data-settings-tab="sound" data-drive-icon="sound" aria-controls="settings-panel-sound" aria-selected="false" tabindex="-1">Sound</button>
+          <button type="button" role="tab" id="settings-tab-voice" data-settings-tab="voice" data-drive-icon="speech" aria-controls="settings-panel-voice" aria-selected="false" tabindex="-1">Voice</button>
+          <span class="settings-tabs-heading" aria-hidden="true">Screen</span>
+          <button type="button" role="tab" id="settings-tab-display" data-settings-tab="display" data-drive-icon="screen" aria-controls="settings-panel-display" aria-selected="false" tabindex="-1">Display</button>
+          <button type="button" role="tab" id="settings-tab-notices" data-settings-tab="notices" data-drive-icon="bell" aria-controls="settings-panel-notices" aria-selected="false" tabindex="-1">Notices</button>
+          <button type="button" role="tab" id="settings-tab-accessibility" data-settings-tab="accessibility" data-drive-icon="access" aria-controls="settings-panel-accessibility" aria-selected="false" tabindex="-1">Accessibility</button>
+          <span class="settings-tabs-heading" aria-hidden="true">More</span>
+          <button type="button" role="tab" id="settings-tab-agents" data-settings-tab="agents" data-drive-icon="autopilot" aria-controls="settings-panel-agents" aria-selected="false" tabindex="-1">Agents</button>
+          <button type="button" role="tab" id="settings-tab-backup" data-settings-tab="backup" data-drive-icon="save" aria-controls="settings-panel-backup" aria-selected="false" tabindex="-1">Backup and reset</button>
         </div>
-        <div class="wide settings-share"><a id="device-check-link" class="chip-button" href="?check=1">Check this device</a><span class="muted">Times the graphics on a set drive. About 13 minutes.</span></div>
       </div>
-      <div id="settings-panel-garage" class="settings-grid settings-panel" role="tabpanel" aria-labelledby="settings-tab-garage" data-settings-panel="garage" data-settings-part="" hidden>
-        <section class="vehicle-garage" aria-labelledby="garage-heading">
-          <div class="garage-heading"><h3 id="garage-heading">Your garage</h3><span id="garage-mode">Changes apply to the car you are driving</span></div>
-          <div id="vehicle-options" class="vehicle-options" role="group" aria-label="Vehicle" aria-describedby="vehicle-options-help">
-            <button type="button" class="vehicle-option" data-vehicle="compact" aria-pressed="false">
-              <svg class="vehicle-silhouette" viewBox="0 0 128 52" aria-hidden="true" focusable="false">
-                <ellipse class="vehicle-shadow" cx="65" cy="45" rx="57" ry="3"/>
-                <polygon class="vehicle-body" points="10,36 22,29 34,15 76,15 95,28 114,31 119,40 10,40"/>
-                <polygon class="vehicle-glass" points="37,18 73,18 85,27 31,27"/>
-                <path class="vehicle-trim" d="M58 18v11M12 35h7M111 34h7"/>
-                <circle class="vehicle-tire" cx="29" cy="40" r="8"/><circle class="vehicle-tire" cx="101" cy="40" r="8"/>
-                <circle class="vehicle-rim" cx="29" cy="40" r="4"/><circle class="vehicle-rim" cx="101" cy="40" r="4"/>
-              </svg>
-              <strong>City hatch</strong><span>Easy to place. Made for city blocks.</span>
-            </button>
-            <button type="button" class="vehicle-option" data-vehicle="sedan" aria-pressed="true">
-              <svg class="vehicle-silhouette" viewBox="0 0 128 52" aria-hidden="true" focusable="false">
-                <ellipse class="vehicle-shadow" cx="65" cy="45" rx="57" ry="3"/>
-                <polygon class="vehicle-body" points="8,36 27,29 40,16 77,16 96,29 117,32 122,41 8,41"/>
-                <polygon class="vehicle-glass" points="43,19 74,19 86,28 33,28"/>
-                <path class="vehicle-trim" d="M58 18v11M12 35h7M111 34h7"/>
-                <circle class="vehicle-tire" cx="29" cy="40" r="8"/><circle class="vehicle-tire" cx="101" cy="40" r="8"/>
-                <circle class="vehicle-rim" cx="29" cy="40" r="4"/><circle class="vehicle-rim" cx="101" cy="40" r="4"/>
-              </svg>
-              <strong>Touring sedan</strong><span>Balanced comfort and control.</span>
-            </button>
-            <button type="button" class="vehicle-option" data-vehicle="sport" aria-pressed="false">
-              <svg class="vehicle-silhouette" viewBox="0 0 128 52" aria-hidden="true" focusable="false">
-                <ellipse class="vehicle-shadow" cx="65" cy="45" rx="57" ry="3"/>
-                <polygon class="vehicle-body" points="8,37 28,31 43,21 73,18 96,31 119,34 124,41 8,41"/>
-                <polygon class="vehicle-glass" points="45,23 73,21 86,30 34,30"/>
-                <path class="vehicle-trim" d="M58 18v11M12 35h7M111 34h7"/>
-                <circle class="vehicle-tire" cx="29" cy="40" r="8"/><circle class="vehicle-tire" cx="101" cy="40" r="8"/>
-                <circle class="vehicle-rim" cx="29" cy="40" r="4"/><circle class="vehicle-rim" cx="101" cy="40" r="4"/>
-              </svg>
-              <strong>Sport coupe</strong><span>Lower stance. Sharper response.</span>
-            </button>
-            <button type="button" class="vehicle-option" data-vehicle="wagon" aria-pressed="false">
-              <svg class="vehicle-silhouette" viewBox="0 0 128 52" aria-hidden="true" focusable="false">
-                <ellipse class="vehicle-shadow" cx="65" cy="45" rx="57" ry="3"/>
-                <polygon class="vehicle-body" points="9,36 14,17 27,14 78,14 96,28 117,31 122,41 9,41"/>
-                <polygon class="vehicle-glass" points="22,17 75,17 85,27 18,27"/>
-                <path class="vehicle-trim" d="M58 18v11M12 35h7M111 34h7"/>
-                <circle class="vehicle-tire" cx="29" cy="40" r="8"/><circle class="vehicle-tire" cx="101" cy="40" r="8"/>
-                <circle class="vehicle-rim" cx="29" cy="40" r="4"/><circle class="vehicle-rim" cx="101" cy="40" r="4"/>
-              </svg>
-              <strong>Estate wagon</strong><span>Longer wheelbase. Everyday utility.</span>
-            </button>
-            <button type="button" class="vehicle-option" data-vehicle="suv" aria-pressed="false">
-              <svg class="vehicle-silhouette" viewBox="0 0 128 52" aria-hidden="true" focusable="false">
-                <ellipse class="vehicle-shadow" cx="65" cy="45" rx="57" ry="3"/>
-                <polygon class="vehicle-body" points="9,36 14,14 27,11 77,11 96,26 116,29 121,41 9,41"/>
-                <polygon class="vehicle-glass" points="22,14 74,14 84,25 18,25"/>
-                <path class="vehicle-trim" d="M58 18v11M12 35h7M111 34h7"/>
-                <circle class="vehicle-tire" cx="29" cy="40" r="8"/><circle class="vehicle-tire" cx="101" cy="40" r="8"/>
-                <circle class="vehicle-rim" cx="29" cy="40" r="4"/><circle class="vehicle-rim" cx="101" cy="40" r="4"/>
-              </svg>
-              <strong>Trail SUV</strong><span>Higher ride. Room to explore.</span>
-            </button>
-            <button type="button" class="vehicle-option" data-vehicle="pickup" aria-pressed="false">
-              <svg class="vehicle-silhouette" viewBox="0 0 128 52" aria-hidden="true" focusable="false">
-                <ellipse class="vehicle-shadow" cx="65" cy="45" rx="57" ry="3"/>
-                <polygon class="vehicle-body" points="8,24 38,24 40,12 74,12 93,27 117,29 122,42 8,42"/>
-                <polygon class="vehicle-glass" points="44,15 71,15 82,25 43,25"/>
-                <path class="vehicle-trim" d="M58 18v11M12 35h7M111 34h7"/>
-                <circle class="vehicle-tire" cx="29" cy="40" r="8"/><circle class="vehicle-tire" cx="101" cy="40" r="8"/>
-                <circle class="vehicle-rim" cx="29" cy="40" r="4"/><circle class="vehicle-rim" cx="101" cy="40" r="4"/>
-              </svg>
-              <strong>Utility pickup</strong><span>Long body. Deliberate handling.</span>
-            </button>
+      <button id="settings-back" type="button" class="button quiet settings-back" data-drive-icon="back" data-settings-part="" aria-label="All settings">Settings</button>
+      <button id="settings-close" type="button" class="icon-button settings-close" data-drive-icon="close" data-settings-part="" aria-label="Close settings" aria-keyshortcuts="Escape" data-tip></button>
+      <div class="settings-main" data-settings-part="">
+        <div id="settings-panel-world" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-world" data-settings-panel="world">
+          <h3 class="settings-page-title" tabindex="-1">World</h3>
+          <div class="setting stacked">
+            <label class="label" for="time">Time of day</label>
+            <small id="time-help" class="setting-help">The street takes its light at once. Drag the sky for any time.</small>
+            <select id="time" aria-describedby="time-help">
+              <option value="dawn">Dawn</option>
+              <option value="morning">Morning</option>
+              <option value="noon">Noon</option>
+              <option value="afternoon">Afternoon</option>
+              <option value="golden">Golden hour</option>
+              <option value="dusk">Dusk</option>
+              <option value="night">Night</option>
+            </select>
           </div>
-          <div class="garage-paint">
-            <span class="label" id="paint-label">Paint</span>
-            <div id="paint-options" class="paint-options" role="group" aria-labelledby="paint-label" aria-describedby="paint-options-help">
-              <button type="button" class="paint-option" data-paint="1f5fd6" style="--paint: #1f5fd6" aria-label="Ocean blue paint" title="Ocean blue" aria-pressed="true"></button>
-              <button type="button" class="paint-option" data-paint="f2f4f5" style="--paint: #f2f4f5" aria-label="Pearl white paint" title="Pearl white" aria-pressed="false"></button>
-              <button type="button" class="paint-option" data-paint="292d34" style="--paint: #292d34" aria-label="Graphite paint" title="Graphite" aria-pressed="false"></button>
-              <button type="button" class="paint-option" data-paint="a32932" style="--paint: #a32932" aria-label="Canyon red paint" title="Canyon red" aria-pressed="false"></button>
-              <button type="button" class="paint-option" data-paint="315b4d" style="--paint: #315b4d" aria-label="Forest green paint" title="Forest green" aria-pressed="false"></button>
-              <button type="button" class="paint-option" data-paint="c4c8ce" style="--paint: #c4c8ce" aria-label="Silver paint" title="Silver" aria-pressed="false"></button>
+          <label class="setting">
+            <span class="label">Daylight clock</span>
+            <small id="clock-rate-help" class="setting-help">How fast the day passes while you drive.</small>
+            <select id="clock-rate" aria-describedby="clock-rate-help">
+              <option value="0">Fixed time</option>
+              <option value="1">Real time</option>
+              <option value="60">1 min / second</option>
+            </select>
+          </label>
+          <div class="setting stacked">
+            <label class="label" for="weather">Weather</label>
+            <small id="weather-help" class="setting-help">Changes the grip of the road and how far you can see, at once.</small>
+            <select id="weather" aria-describedby="weather-help">
+              <option value="dry">Dry</option>
+              <option value="rain">Rain</option>
+              <option value="fog">Fog</option>
+              <option value="snow">Snow</option>
+            </select>
+          </div>
+          <h4 class="settings-section-heading">For the next world <span class="settings-tag">Needs a new world</span></h4>
+          <label class="setting">
+            <span class="label">Traffic cars</span>
+            <small id="traffic-density-help" class="setting-help">People on foot and on bikes stay out whatever you choose.</small>
+            <select id="traffic-density" aria-describedby="traffic-density-help">
+              <option value="0">Quiet · 0</option>
+              <option value="16">Light · 16</option>
+              <option value="40">Typical · 40</option>
+              <option value="80">Busy · 80</option>
+            </select>
+          </label>
+          <div class="setting">
+            <label id="world-seed-label" class="label" for="world-seed">World seed</label>
+            <small id="world-seed-help" class="setting-help">The same number always brings back the same traffic, people and events. Any whole number from 1 to 2147483647.</small>
+            <span class="seed-row"><input id="world-seed" type="number" min="1" max="2147483647" step="1" value="1" required aria-describedby="world-seed-help"><button id="randomize-seed" type="button" class="button" aria-label="Random seed" aria-describedby="randomize-seed-help">Random</button></span>
+          </div>
+          <h4 class="settings-section-heading">Share</h4>
+          <div class="setting">
+            <span class="label">This drive as a link</span>
+            <small class="setting-help">Opens with the same city, car, paint, weather and time.</small>
+            <span class="settings-actions"><button id="copy-drive-link" type="button" class="button" aria-describedby="copy-drive-link-help">Copy drive link</button><button id="share-drive-link" type="button" class="button" aria-describedby="share-drive-link-help" hidden>Share</button></span>
+            <span id="copy-drive-link-status" class="setting-status" role="status"></span>
+          </div>
+        </div>
+        <div id="settings-panel-garage" class="settings-panel garage-panel" role="tabpanel" aria-labelledby="settings-tab-garage" data-settings-panel="garage" hidden>
+          <h3 class="settings-page-title" id="garage-heading" tabindex="-1">Garage</h3>
+          <div class="garage-name"><strong id="garage-name">Touring sedan</strong><span id="garage-feel"></span></div>
+          <div id="garage-stage" class="garage-stage">
+            <canvas id="garage-view" class="garage-view" role="slider" tabindex="0" aria-label="Turn the car" aria-valuemin="0" aria-valuemax="359" aria-valuenow="325" aria-valuetext="Showing its right side and front" aria-describedby="garage-view-help" data-local-keys="" hidden>This browser cannot draw the car in 3D.</canvas>
+            <div id="garage-picture" class="garage-picture" aria-hidden="true"></div>
+          </div>
+          <div id="garage-lamps" class="segmented garage-lamps" role="group" aria-label="Lamps" hidden>
+            <button type="button" data-lamp="head" aria-pressed="false">Headlights</button>
+            <button type="button" data-lamp="brake" aria-pressed="false">Brakes</button>
+            <button type="button" data-lamp="signal" aria-pressed="false">Signals</button>
+          </div>
+          <div class="garage-choose">
+            <div id="vehicle-options" class="vehicle-options" role="group" aria-label="Vehicle" aria-describedby="vehicle-options-help">
+              <button type="button" class="vehicle-option" data-vehicle="compact" aria-pressed="false"><span class="vehicle-picture" aria-hidden="true"></span><strong>City hatch</strong></button>
+              <button type="button" class="vehicle-option" data-vehicle="sedan" aria-pressed="true"><span class="vehicle-picture" aria-hidden="true"></span><strong>Touring sedan</strong></button>
+              <button type="button" class="vehicle-option" data-vehicle="sport" aria-pressed="false"><span class="vehicle-picture" aria-hidden="true"></span><strong>Sport coupe</strong></button>
+              <button type="button" class="vehicle-option" data-vehicle="wagon" aria-pressed="false"><span class="vehicle-picture" aria-hidden="true"></span><strong>Estate wagon</strong></button>
+              <button type="button" class="vehicle-option" data-vehicle="suv" aria-pressed="false"><span class="vehicle-picture" aria-hidden="true"></span><strong>Trail SUV</strong></button>
+              <button type="button" class="vehicle-option" data-vehicle="pickup" aria-pressed="false"><span class="vehicle-picture" aria-hidden="true"></span><strong>Utility pickup</strong></button>
             </div>
+            <div class="garage-row">
+              <div id="paint-options" class="paint-options" role="group" aria-label="Paint" aria-describedby="paint-options-help">
+                <button type="button" class="paint-option" data-paint="1f5fd6" style="--paint: #1f5fd6" aria-label="Ocean blue paint" data-tip aria-pressed="true"></button>
+                <button type="button" class="paint-option" data-paint="f2f4f5" style="--paint: #f2f4f5" aria-label="Pearl white paint" data-tip aria-pressed="false"></button>
+                <button type="button" class="paint-option" data-paint="292d34" style="--paint: #292d34" aria-label="Graphite paint" data-tip aria-pressed="false"></button>
+                <button type="button" class="paint-option" data-paint="a32932" style="--paint: #a32932" aria-label="Canyon red paint" data-tip aria-pressed="false"></button>
+                <button type="button" class="paint-option" data-paint="315b4d" style="--paint: #315b4d" aria-label="Forest green paint" data-tip aria-pressed="false"></button>
+                <button type="button" class="paint-option" data-paint="c4c8ce" style="--paint: #c4c8ce" aria-label="Silver paint" data-tip aria-pressed="false"></button>
+              </div>
+              <span id="garage-paint-name" class="garage-paint-name">Ocean blue</span>
+              <button id="garage-random" type="button" class="button quiet" aria-describedby="garage-random-help">Surprise me</button>
+              <button id="garage-apply" type="button" class="button primary" aria-describedby="garage-mode">Drive this car</button>
+            </div>
+            <p id="garage-mode" class="garage-mode" role="status"></p>
           </div>
-          <p id="vehicle-spec" class="vehicle-spec" role="status" aria-live="polite" aria-atomic="true">Touring sedan · Balanced comfort and control</p>
-          <div class="garage-tools"><button id="garage-random" type="button" class="chip-button" aria-describedby="garage-random-help">Surprise me</button></div>
-          <details id="vehicle-details" class="vehicle-details"><summary>Dimensions</summary><dl id="vehicle-details-rows" class="trip-rows"></dl></details>
-        </section>
-      </div>
-      <div id="settings-panel-controls" class="settings-grid settings-panel" role="tabpanel" aria-labelledby="settings-tab-controls" data-settings-panel="controls" data-settings-part="" hidden>
-        <h3 class="settings-section-heading">Sound and input</h3>
-        <label><span class="label">sound volume</span>
-          <span class="range-row"><input id="drive-volume" type="range" min="0" max="100" step="1" value="100" aria-label="Master sound volume" aria-describedby="drive-volume-help"><output id="drive-volume-value" for="drive-volume" class="muted">100%</output></span></label>
-        <label><span class="label">gamepad dead-zone</span>
-          <span class="range-row"><input id="gamepad-deadzone" type="range" min="0" max="50" step="1" value="15" aria-label="Gamepad stick dead-zone" aria-describedby="gamepad-deadzone-help"><output id="gamepad-deadzone-value" for="gamepad-deadzone" class="muted">15%</output></span></label>
-        <label><span class="label">touch controls</span>
-          <select id="touch-setting" aria-describedby="touch-setting-help"><option value="auto">Automatic</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
-        <div class="settings-checks">
-          <label class="check"><input id="letter-shortcuts" type="checkbox" checked aria-describedby="letter-shortcuts-help"> Letter and number shortcuts</label>
-          <label class="check"><input id="left-handed-touch" type="checkbox" aria-describedby="left-handed-touch-help"> Swap touch pedals and steering</label>
-          <label class="check"><input id="wipers" type="checkbox" checked aria-describedby="wipers-help"> Wipers</label>
-          <label class="check"><input id="camera-motion" type="checkbox" checked aria-describedby="camera-motion-help"> Camera motion</label>
+          <dl id="garage-figures" class="garage-figures" aria-label="How it compares with the other five"></dl>
+          <p class="garage-key">The thin marks are the other five cars.</p>
+          <p id="vehicle-spec" class="vehicle-spec" role="status" aria-live="polite" aria-atomic="true">Touring sedan</p>
+          <details id="vehicle-details" class="settings-fold vehicle-details"><summary>All dimensions</summary><dl id="vehicle-details-rows" class="trip-rows"></dl></details>
         </div>
-        <h3 class="settings-section-heading">Display</h3>
-        <label><span class="label">HUD theme</span>
-          <select id="hud-theme" aria-describedby="hud-theme-help"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match system</option><option value="daylight">Follow the world's daylight</option></select></label>
-        <label><span class="label">HUD size</span>
-          <select id="hud-scale" aria-describedby="hud-scale-help"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
-        <label><span class="label">panels</span>
-          <select id="hud-surface" aria-describedby="hud-surface-help"><option value="glass">See-through</option><option value="solid">Solid</option></select></label>
-        <label><span class="label">HUD opacity</span>
-          <span class="range-row"><input id="hud-opacity" type="range" min="40" max="100" step="5" value="100" aria-label="HUD opacity" aria-describedby="hud-opacity-help"><output id="hud-opacity-value" for="hud-opacity" class="muted">100%</output></span></label>
-        <label><span class="label">speed units</span>
-          <select id="speed-units" aria-describedby="speed-units-help"><option value="kmh">km/h and metres</option><option value="mph">mph, feet and miles</option></select></label>
-        <label><span class="label">clock</span>
-          <select id="clock-style" aria-describedby="clock-style-help"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
-        <div class="settings-checks">
-          <label class="check"><input id="show-inputs" type="checkbox" aria-describedby="show-inputs-help"> Steering and pedal bars</label>
-          <label class="check"><input id="show-clock" type="checkbox" aria-describedby="show-clock-help"> Clock on the instruments</label>
-          <label class="check"><input id="show-fps" type="checkbox" aria-describedby="show-fps-help"> Frame rate</label>
-          <label class="check"><input id="pause-veil-setting" type="checkbox" checked aria-describedby="pause-veil-help"> Paused card</label>
-          <label class="check"><input id="keep-awake" type="checkbox" aria-describedby="keep-awake-help"> Keep the screen awake</label>
-          <label class="check"><input id="focus-pause" type="checkbox" aria-describedby="focus-pause-help"> Pause when the window loses focus</label>
-          <label class="check"><input id="large-targets" type="checkbox" aria-describedby="large-targets-help"> Larger buttons</label>
-          <label class="check"><input id="strong-focus" type="checkbox" aria-describedby="strong-focus-help"> Stronger focus ring</label>
+        <div id="settings-panel-features" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-features" data-settings-panel="features" hidden>
+          <h3 class="settings-page-title" id="feature-switches-heading" tabindex="-1">City life</h3>
+          <section id="feature-switches" class="feature-switches" aria-labelledby="feature-switches-heading">
+            <p class="settings-lead">What can happen on your free drives. Changes wait for a new world.</p>
+            <div id="city-presets" class="city-presets" role="group" aria-label="Presets"></div>
+            <div class="feature-switches-tools">
+              <input id="feature-switches-filter" type="search" class="feature-filter" placeholder="Filter, such as bus or snow" aria-label="Filter city life switches" autocomplete="off" spellcheck="false">
+              <button id="feature-switches-all" type="button" class="button quiet" aria-label="All on, enable every free-drive feature">All on</button>
+              <button id="feature-switches-none" type="button" class="button quiet" aria-label="All off, disable every free-drive feature">All off</button>
+            </div>
+            <div id="feature-switches-list" class="feature-switches-list"></div>
+            <p id="feature-switches-no-match" class="feature-no-match" hidden>No switch matches that filter. <button id="feature-switches-filter-clear" type="button" class="button">Clear filter</button></p>
+          </section>
+          <p id="feature-switches-locked" class="settings-lead" hidden>Challenges and benchmark replays set their own city life.</p>
         </div>
-        <h3 class="settings-section-heading">Notices and captions</h3>
-        <label><span class="label">notices</span>
-          <select id="notice-level" aria-describedby="notice-level-help"><option value="all">All notices</option><option value="important">Important only</option></select></label>
-        <label><span class="label">notice time</span>
-          <select id="notice-time" aria-describedby="notice-time-help"><option value="standard">Standard</option><option value="longer">Longer</option><option value="hold">Until dismissed</option></select></label>
-        <label><span class="label">notice place</span>
-          <select id="notice-position" aria-describedby="notice-position-help"><option value="auto">Standard</option><option value="top">Top of the screen</option><option value="bottom">Above the instruments</option></select></label>
-        <label><span class="label">caption place</span>
-          <select id="caption-position" aria-describedby="caption-position-help"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
-        <label><span class="label">caption size</span>
-          <select id="caption-size" aria-describedby="caption-size-help"><option value="standard">Standard</option><option value="large">Large</option><option value="larger">Larger</option></select></label>
-        <h3 class="settings-section-heading">Voice and driving aids</h3>
-        <div class="seed-setting"><label class="label" for="voice-name">voice</label>
-          <span class="seed-row"><select id="voice-name" aria-describedby="voice-name-help"><option value="">Browser default</option></select><button id="voice-test" type="button" class="chip-button" aria-label="Test voice" aria-describedby="voice-guidance-help">Test</button></span></div>
-        <label><span class="label">voice speed</span>
-          <select id="voice-rate" aria-describedby="voice-rate-help"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
-        <label><span class="label">voice volume</span>
-          <span class="range-row"><input id="voice-volume" type="range" min="10" max="100" step="5" value="100" aria-label="Voice volume" aria-describedby="voice-volume-help"><output id="voice-volume-value" for="voice-volume" class="muted">100%</output></span></label>
-        <div class="settings-checks">
-          <label class="check"><input id="voice-guidance" type="checkbox" aria-describedby="voice-guidance-help"> Voice guidance</label>
-          <label class="check"><input id="voice-alerts" type="checkbox" aria-describedby="voice-alerts-help"> Voice reads alerts</label>
-          <label class="check"><input id="turn-chime" type="checkbox" aria-describedby="turn-chime-help"> Chime before a turn</label>
-          <label class="check"><input id="speed-limiter" type="checkbox" aria-describedby="speed-limiter-help"> Speed limiter</label>
-          <label class="check"><input id="speed-steer" type="checkbox" aria-describedby="speed-steer-help"> Gentler steering at speed</label>
+        <div id="settings-panel-graphics" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-graphics" data-settings-panel="graphics" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Graphics</h3>
+          <div class="setting stacked">
+            <label class="label" for="quality">Quality</label>
+            <small id="quality-help" class="setting-help">Changes at once. If driving feels jerky, go one lower.</small>
+            <select id="quality" aria-describedby="quality-help">
+              <option value="low">Low</option>
+              <option value="high">High</option>
+              <option value="ultra">Ultra</option>
+            </select>
+          </div>
+          <h4 class="settings-section-heading">Performance</h4>
+          <label class="setting check"><span class="label">Lower the resolution when frames run slow</span><small id="adaptive-resolution-help" class="setting-help">Draws the street with fewer pixels while this device falls behind. The controls and text stay sharp.</small><input id="adaptive-resolution" type="checkbox" checked aria-describedby="adaptive-resolution-help"></label>
+          <label class="setting check"><span class="label">Frame rate</span><small id="show-fps-help" class="setting-help">Shows how many frames a second the street draws, beside the speed.</small><input id="show-fps" type="checkbox" aria-describedby="show-fps-help"></label>
+          <div class="setting">
+            <span class="label">Check this device</span>
+            <small class="setting-help">Times the graphics on a set drive and suggests a quality. About 13 minutes.</small>
+            <span class="settings-actions"><a id="device-check-link" class="button" href="?check=1" aria-label="Check this device">Start check</a></span>
+          </div>
         </div>
-        <h3 class="settings-section-heading">Back up and reset</h3>
-        <div class="wide settings-backup" data-search-skip="">
-          <button id="prefs-export" type="button" class="chip-button" aria-describedby="prefs-backup-help">Export settings</button>
-          <button id="prefs-import" type="button" class="chip-button" aria-describedby="prefs-backup-help">Import settings</button>
-          <input id="prefs-import-file" type="file" accept="application/json,.json" hidden aria-label="Settings backup file">
-          <button id="prefs-reset" type="button" class="chip-button" aria-describedby="prefs-reset-help">Reset all settings</button>
-          <span id="prefs-backup-status" class="muted" role="status"></span>
+        <div id="settings-panel-driving" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-driving" data-settings-panel="driving" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Driving</h3>
+          <h4 class="settings-section-heading">Help while you drive</h4>
+          <label class="setting check"><span class="label">Speed limiter</span><small id="speed-limiter-help" class="setting-help">Eases the accelerator off at the posted limit while you drive by hand.</small><input id="speed-limiter" type="checkbox" aria-describedby="speed-limiter-help"></label>
+          <label class="setting check"><span class="label">Gentler steering at speed</span><small id="speed-steer-help" class="setting-help">Turns the wheel less for the same key or stick at higher speeds.</small><input id="speed-steer" type="checkbox" aria-describedby="speed-steer-help"></label>
+          <div data-settings-slot="assists"></div>
+          <h4 class="settings-section-heading">In the car</h4>
+          <label class="setting check"><span class="label">Wipers</span><small id="wipers-help" class="setting-help">Sweep the windshield in the hood view when it rains or snows.</small><input id="wipers" type="checkbox" checked aria-describedby="wipers-help"></label>
+          <label class="setting check"><span class="label">Camera motion</span><small id="camera-motion-help" class="setting-help">Lets the view lean and shake with the car.</small><input id="camera-motion" type="checkbox" checked aria-describedby="camera-motion-help"></label>
+          <h4 class="settings-section-heading">Away from the wheel</h4>
+          <label class="setting check"><span class="label">Pause when the window loses focus</span><small id="focus-pause-help" class="setting-help">Pauses a drive by hand when you switch to another window or tab.</small><input id="focus-pause" type="checkbox" aria-describedby="focus-pause-help"></label>
+          <label class="setting check"><span class="label">Keep the screen awake</span><small id="keep-awake-help" class="setting-help">Asks the device not to dim or lock the screen while the drive is open.</small><input id="keep-awake" type="checkbox" aria-describedby="keep-awake-help"></label>
         </div>
-        <div class="wide settings-reset">
-          <button id="reset-hud-layout" type="button" class="chip-button" aria-describedby="reset-hud-layout-help">Reset HUD layout</button>
-          <span id="reset-hud-layout-help" class="muted">Closes the insights drawer, folds the trip card and returns Settings, the inspector, the minimap and the display choices to their first views.</span>
+        <div id="settings-panel-controls" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-controls" data-settings-panel="controls" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Controls</h3>
+          <details class="settings-fold" open>
+            <summary>Keyboard</summary>
+            <label class="setting check"><span class="label">Letter and number shortcuts</span><small id="letter-shortcuts-help" class="setting-help">Off, only the arrow keys and Space drive, and no letter does anything.</small><input id="letter-shortcuts" type="checkbox" checked aria-describedby="letter-shortcuts-help"></label>
+            <div data-settings-slot="keyboard"></div>
+          </details>
+          <details class="settings-fold">
+            <summary>Gamepad</summary>
+            <label class="setting"><span class="label">Stick dead-zone</span><small id="gamepad-deadzone-help" class="setting-help">Raise it if the car steers while the stick is centred.</small><span class="range-row"><input id="gamepad-deadzone" class="slider" type="range" min="0" max="50" step="1" value="15" aria-label="Gamepad stick dead-zone" aria-describedby="gamepad-deadzone-help"><output id="gamepad-deadzone-value" for="gamepad-deadzone">15%</output></span></label>
+            <div data-settings-slot="gamepad"></div>
+          </details>
+          <details class="settings-fold">
+            <summary>Steering wheel</summary>
+            <div data-settings-slot="wheel"></div>
+          </details>
+          <details class="settings-fold">
+            <summary>Touch and tilt</summary>
+            <label class="setting"><span class="label">Touch controls</span><small id="touch-setting-help" class="setting-help">Automatic shows them on a touch screen.</small><select id="touch-setting" data-choices aria-describedby="touch-setting-help"><option value="auto">Automatic</option><option value="show">Show</option><option value="hide">Hide</option></select></label>
+            <label class="setting check"><span class="label">Swap touch pedals and steering</span><small id="left-handed-touch-help" class="setting-help">Puts the pedals on the left and the steering pad on the right.</small><input id="left-handed-touch" type="checkbox" aria-describedby="left-handed-touch-help"></label>
+            <div data-settings-slot="touch"></div>
+          </details>
+          <div data-settings-slot="monitor"></div>
         </div>
-      </div>
-      <div id="settings-panel-agents" class="settings-grid settings-panel" role="tabpanel" aria-labelledby="settings-tab-agents" data-settings-panel="agents" data-settings-part="" hidden></div>
-      <div id="settings-panel-features" class="settings-grid settings-panel" role="tabpanel" aria-labelledby="settings-tab-features" data-settings-panel="features" data-settings-part="" hidden>
-        <section id="feature-switches" class="feature-switches wide" aria-labelledby="feature-switches-heading">
-          <h3 id="feature-switches-heading" class="settings-section-heading">Free-drive feature switches</h3>
-        <input id="feature-switches-filter" type="search" class="feature-filter" placeholder="Filter switches, such as bus or snow" aria-label="Filter feature switches" autocomplete="off" spellcheck="false">
-        <div id="feature-switches-list" class="feature-switches-list"></div>
-        <p id="feature-switches-no-match" class="muted feature-no-match" hidden>No switch matches that filter. <button id="feature-switches-filter-clear" type="button" class="chip-button">Clear filter</button></p>
-        <div class="feature-switches-actions">
-          <button id="feature-switches-all" type="button" class="chip-button" aria-label="All on, enable every free-drive feature">All on</button>
-          <button id="feature-switches-none" type="button" class="chip-button" aria-label="All off, disable every free-drive feature">All off</button>
-          <button id="feature-switches-reset" type="button" class="chip-button" aria-label="Undo changes, returning the switches to this drive">Undo changes</button>
-          <button id="feature-switches-apply" type="button" class="toggle" aria-label="Apply switches for free drive">Apply switches</button>
+        <div id="settings-panel-sound" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-sound" data-settings-panel="sound" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Sound</h3>
+          <div id="sound-levels" class="setting-group" role="group" aria-label="Sound levels">
+            <label class="setting"><span class="label">Volume</span><small id="drive-volume-help" class="setting-help">Every sound of the drive. The Sound button (M) turns them all on or off.</small><span class="range-row"><input id="drive-volume" class="slider" type="range" min="0" max="100" step="1" value="100" aria-label="Master sound volume" aria-describedby="drive-volume-help"><output id="drive-volume-value" for="drive-volume">100%</output></span></label>
+            <div data-settings-slot="levels"></div>
+          </div>
+          <h4 class="settings-section-heading">Cues</h4>
+          <label class="setting check"><span class="label">Chime before a turn</span><small id="turn-chime-help" class="setting-help">Plays two soft notes as a turn comes within reach.</small><input id="turn-chime" type="checkbox" aria-describedby="turn-chime-help"></label>
+          <div data-settings-slot="cues"></div>
         </div>
-        </section>
-        <p id="feature-switches-locked" class="muted wide" hidden>Challenges and benchmark replays set their own features.</p>
+        <div id="settings-panel-voice" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-voice" data-settings-panel="voice" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Voice</h3>
+          <label class="setting check"><span class="label">Voice guidance</span><small id="voice-guidance-help" class="setting-help">Speaks each turn ahead of time and again as it comes up, even with sound off.</small><input id="voice-guidance" type="checkbox" aria-describedby="voice-guidance-help"></label>
+          <label class="setting check"><span class="label">Voice reads alerts</span><small id="voice-alerts-help" class="setting-help">Also says collisions and rules broken as they happen.</small><input id="voice-alerts" type="checkbox" aria-describedby="voice-alerts-help"></label>
+          <h4 class="settings-section-heading">How it sounds</h4>
+          <div class="setting"><label class="label" for="voice-name">Voice</label><small id="voice-name-help" class="setting-help">The voices this browser offers.</small><span class="seed-row"><select id="voice-name" aria-describedby="voice-name-help"><option value="">Browser default</option></select><button id="voice-test" type="button" class="button" aria-label="Test voice" aria-describedby="voice-guidance-help">Test</button></span></div>
+          <label class="setting"><span class="label">Voice speed</span><small id="voice-rate-help" class="setting-help">How fast the voice speaks.</small><select id="voice-rate" data-choices aria-describedby="voice-rate-help"><option value="slow">Slow</option><option value="normal">Normal</option><option value="fast">Fast</option></select></label>
+          <label class="setting"><span class="label">Voice volume</span><small id="voice-volume-help" class="setting-help">Apart from the drive's own sounds.</small><span class="range-row"><input id="voice-volume" class="slider" type="range" min="10" max="100" step="5" value="100" aria-label="Voice volume" aria-describedby="voice-volume-help"><output id="voice-volume-value" for="voice-volume">100%</output></span></label>
+        </div>
+        <div id="settings-panel-display" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-display" data-settings-panel="display" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Display</h3>
+          <h4 class="settings-section-heading">Panels</h4>
+          <label class="setting"><span class="label">HUD theme</span><small id="hud-theme-help" class="setting-help">Colours the panels. The street keeps its own light.</small><select id="hud-theme" aria-describedby="hud-theme-help"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Match system</option><option value="daylight">Follow the world's daylight</option></select></label>
+          <label class="setting"><span class="label">HUD size</span><small id="hud-scale-help" class="setting-help">Compact leaves more of the road in view. Large needs a screen at least 1200 pixels wide.</small><select id="hud-scale" data-choices aria-describedby="hud-scale-help"><option value="compact">Compact</option><option value="standard">Standard</option><option value="large">Large</option></select></label>
+          <label class="setting"><span class="label">Panels</span><small id="hud-surface-help" class="setting-help">Solid hides the road behind them, which reads better over bright streets.</small><select id="hud-surface" data-choices aria-describedby="hud-surface-help"><option value="glass">See-through</option><option value="solid">Solid</option></select></label>
+          <label class="setting"><span class="label">HUD opacity</span><small id="hud-opacity-help" class="setting-help">Fades the driving panels. Settings and dialogs stay solid.</small><span class="range-row"><input id="hud-opacity" class="slider" type="range" min="40" max="100" step="5" value="100" aria-label="HUD opacity" aria-describedby="hud-opacity-help"><output id="hud-opacity-value" for="hud-opacity">100%</output></span></label>
+          <h4 class="settings-section-heading">Instruments</h4>
+          <label class="setting"><span class="label">Speed units</span><small id="speed-units-help" class="setting-help">For the speed, the limit sign and guidance.</small><select id="speed-units" data-choices aria-describedby="speed-units-help"><option value="kmh">km/h and metres</option><option value="mph">mph, feet and miles</option></select></label>
+          <label class="setting"><span class="label">Clock</span><small id="clock-style-help" class="setting-help">How arrival times and the instrument clock read.</small><select id="clock-style" data-choices aria-describedby="clock-style-help"><option value="24">24-hour</option><option value="12">12-hour</option></select></label>
+          <label class="setting check"><span class="label">Clock on the instruments</span><small id="show-clock-help" class="setting-help">The world's time of day, beside the speed.</small><input id="show-clock" type="checkbox" aria-describedby="show-clock-help"></label>
+          <label class="setting check"><span class="label">Steering and pedal bars</span><small id="show-inputs-help" class="setting-help">The steering, brake and accelerator the car receives, beside the speed.</small><input id="show-inputs" type="checkbox" aria-describedby="show-inputs-help"></label>
+          <label class="setting check"><span class="label">Paused card</span><small id="pause-veil-help" class="setting-help">A card with Resume while a drive by hand is paused.</small><input id="pause-veil-setting" type="checkbox" checked aria-describedby="pause-veil-help"></label>
+        </div>
+        <div id="settings-panel-notices" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-notices" data-settings-panel="notices" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Notices</h3>
+          <h4 class="settings-section-heading">Notices on the street</h4>
+          <label class="setting"><span class="label">Notices</span><small id="notice-level-help" class="setting-help">Important only shows incidents, safety warnings and stops. Every notice still reaches the insights log.</small><select id="notice-level" data-choices aria-describedby="notice-level-help"><option value="all">All notices</option><option value="important">Important only</option></select></label>
+          <label class="setting"><span class="label">Notice time</span><small id="notice-time-help" class="setting-help">Longer is two and a half times as long.</small><select id="notice-time" data-choices aria-describedby="notice-time-help"><option value="standard">Standard</option><option value="longer">Longer</option><option value="hold">Until dismissed</option></select></label>
+          <label class="setting"><span class="label">Notice place</span><small id="notice-position-help" class="setting-help">Standard keeps clear of guidance and the instruments on every screen.</small><select id="notice-position" aria-describedby="notice-position-help"><option value="auto">Standard</option><option value="top">Top of the screen</option><option value="bottom">Above the instruments</option></select></label>
+          <h4 class="settings-section-heading">Sound captions</h4>
+          <div data-settings-slot="captions"></div>
+          <label class="setting"><span class="label">Caption place</span><small id="caption-position-help" class="setting-help">Where captions sit on the screen.</small><select id="caption-position" data-choices aria-describedby="caption-position-help"><option value="bottom">Bottom</option><option value="top">Top</option></select></label>
+          <label class="setting"><span class="label">Caption size</span><small id="caption-size-help" class="setting-help">How large captions are drawn.</small><select id="caption-size" data-choices aria-describedby="caption-size-help"><option value="standard">Standard</option><option value="large">Large</option><option value="larger">Larger</option></select></label>
+        </div>
+        <div id="settings-panel-accessibility" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-accessibility" data-settings-panel="accessibility" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Accessibility</h3>
+          <div data-settings-slot="accessibility"></div>
+          <h4 class="settings-section-heading">Pointer and focus</h4>
+          <label class="setting check"><span class="label">Larger buttons</span><small id="large-targets-help" class="setting-help">Makes every button at least 44 pixels, for touch and unsteady pointers.</small><input id="large-targets" type="checkbox" aria-describedby="large-targets-help"></label>
+          <label class="setting check"><span class="label">Stronger focus ring</span><small id="strong-focus-help" class="setting-help">A thicker ring around the control that has keyboard focus.</small><input id="strong-focus" type="checkbox" aria-describedby="strong-focus-help"></label>
+          <h4 class="settings-section-heading">On other pages</h4>
+          <p class="settings-actions settings-see-also"><button type="button" class="button quiet" data-settings-go="notices">Sound captions</button><button type="button" class="button quiet" data-settings-go="voice">Voice guidance</button><button type="button" class="button quiet" data-settings-go="driving">Sticky accelerator</button><button type="button" class="button quiet" data-settings-go="controls">Touch and keys</button></p>
+        </div>
+        <div id="settings-panel-agents" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-agents" data-settings-panel="agents" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Agents</h3>
+          <div class="setting settings-look-inside">
+            <span class="label">What the pilot sees</span>
+            <small class="setting-help">The state, questions and answers behind its last decision.</small>
+            <span class="settings-actions"><button id="settings-inspect" type="button" class="button settings-inspect" data-inspect aria-controls="panel" aria-expanded="false">Inspect JSON</button></span>
+          </div>
+        </div>
+        <div id="settings-panel-backup" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-backup" data-settings-panel="backup" hidden>
+          <h3 class="settings-page-title" tabindex="-1">Backup and reset</h3>
+          <div class="setting">
+            <span class="label">Your settings as a file</span>
+            <small id="prefs-backup-help" class="setting-help">Every display and control choice. Saved places, drives and model set-ups are not included.</small>
+            <span class="settings-actions"><button id="prefs-export" type="button" class="button" aria-describedby="prefs-backup-help">Export settings</button><button id="prefs-import" type="button" class="button" aria-describedby="prefs-backup-help">Import settings</button></span>
+            <input id="prefs-import-file" type="file" accept="application/json,.json" hidden aria-label="Settings backup file" data-search-skip="">
+            <span id="prefs-backup-status" class="setting-status" role="status"></span>
+          </div>
+          <div class="setting">
+            <span class="label">HUD layout</span>
+            <small id="reset-hud-layout-help" class="setting-help">Closes the insights drawer, folds the trip card and returns Settings, the inspector, the minimap and the display choices to their first views.</small>
+            <span class="settings-actions"><button id="reset-hud-layout" type="button" class="button" aria-describedby="reset-hud-layout-help">Reset HUD layout</button></span>
+          </div>
+          <div class="setting">
+            <span class="label">Everything</span>
+            <small id="prefs-reset-help" class="setting-help">Forgets every remembered display and control choice and reloads the page. Select twice to confirm.</small>
+            <span class="settings-actions"><button id="prefs-reset" type="button" class="button" aria-describedby="prefs-reset-help">Reset all settings</button></span>
+          </div>
+        </div>
       </div>
       <footer class="world-settings-footer" data-settings-part="">
-        <span id="world-settings-note">Start a new world to change traffic or the seed.</span>
-        <button id="restart-world" class="toggle" aria-describedby="restart-world-help">Start new world</button>
+        <span id="world-settings-note" role="status">Traffic, the seed and city life change with a new world.</span>
+        <button id="feature-switches-reset" type="button" class="button quiet" aria-label="Undo changes that wait for a new world">Undo changes</button>
+        <button id="feature-switches-apply" type="button" class="button" aria-describedby="restart-world-help">Start new world</button>
+        <button id="restart-world" type="button" class="button" aria-describedby="restart-world-help">Start new world</button>
       </footer>
     </section>
 
@@ -588,55 +632,13 @@
   </aside>
 
   <script type="module" src="/js/start.js"></script>
-  <span id="weather-help" hidden>Weather changes road grip and visibility.</span>
-  <span id="time-help" hidden>Selects a local time of day on the current map.</span>
-  <span id="quality-help" hidden>Changes rendering detail, including reflections and other effects.</span>
-  <span id="adaptive-resolution-help" hidden>Draws the street with fewer pixels while this device falls behind. The controls and text stay sharp.</span>
-  <span id="clock-rate-help" hidden>Controls how quickly local time of day advances as the world runs.</span>
-  <span id="traffic-density-help" hidden>Counts traffic cars in the next world. Pedestrians and cyclists remain active.</span>
-  <span id="world-seed-help" hidden>Use a whole number from 1 to 2147483647. The seed takes effect when you start a new world.</span>
   <span id="randomize-seed-help" hidden>Fills in a random seed for the next world.</span>
-  <span id="drive-volume-help" hidden>Adjusts all drive sounds. Use Sound in the toolbar to mute or unmute.</span>
-  <span id="gamepad-deadzone-help" hidden>Increase this if the car steers while the controller stick is centred.</span>
-  <span id="letter-shortcuts-help" hidden>Turning this off keeps the arrow keys and Space available for driving.</span>
-  <span id="left-handed-touch-help" hidden>Moves the pedals to the left and the steering pad to the right.</span>
-  <span id="touch-setting-help" hidden>Automatic follows the primary pointer type. Show and Hide override it.</span>
-  <span id="wipers-help" hidden>Shows the windshield wipers in hood view when needed.</span>
-  <span id="camera-motion-help" hidden>Controls camera movement effects such as vehicle shake.</span>
-  <span id="hud-scale-help" hidden>Large applies on screens at least 1200 pixels wide; Compact leaves more of the road in view.</span>
-  <span id="hud-surface-help" hidden>Solid panels hide the road behind them, for readability over bright scenes.</span>
-  <span id="hud-theme-help" hidden>Colours the HUD panels; the 3D street keeps its own lighting.</span>
   <span id="copy-drive-link-help" hidden>Copies a link that opens this drive with the same city, car, paint, weather and time.</span>
-  <span id="notice-level-help" hidden>Important only shows incidents, safety warnings and stops; every notice still reaches the insights log.</span>
-  <span id="notice-time-help" hidden>Longer keeps each notice two and a half times as long; Until dismissed keeps it until you select it or another replaces it.</span>
-  <span id="notice-position-help" hidden>Standard keeps notices near guidance on short phones and above the instruments on taller phones. Choose Top of the screen or Above the instruments to override it.</span>
-  <span id="speed-units-help" hidden>Changes the speed, the limit sign and guidance distances. The simulation stays metric.</span>
-  <span id="clock-style-help" hidden>How arrival times and the instrument clock read.</span>
-  <span id="hud-opacity-help" hidden>Fades the driving panels so more of the road shows through. Settings and dialogs stay solid.</span>
-  <span id="show-inputs-help" hidden>Shows the steering, brake and accelerator the car receives beside the speed.</span>
-  <span id="show-clock-help" hidden>Shows the world's time of day beside the speed.</span>
-  <span id="show-fps-help" hidden>Shows how many frames a second the driving view draws.</span>
-  <span id="pause-veil-help" hidden>Shows a card with Resume while a drive by hand is paused.</span>
-  <span id="keep-awake-help" hidden>Asks the device not to dim or lock the screen while the drive is open.</span>
-  <span id="focus-pause-help" hidden>Pauses a drive by hand when you switch to another window or tab.</span>
-  <span id="large-targets-help" hidden>Makes HUD buttons at least 44 pixels tall and wide, for touch and for unsteady pointers.</span>
-  <span id="strong-focus-help" hidden>Draws a thicker ring around the control that has keyboard focus.</span>
-  <span id="voice-guidance-help" hidden>The browser speaks each turn ahead of time and again as it comes up. Works with sound off.</span>
-  <span id="voice-volume-help" hidden>How loud the voice is, apart from the drive's own sounds.</span>
-  <span id="voice-alerts-help" hidden>The voice also says collisions and rules broken as they happen.</span>
-  <span id="caption-size-help" hidden>How large sound captions are drawn.</span>
   <span id="share-drive-link-help" hidden>Opens the system's share sheet with a link to this drive.</span>
-  <span id="voice-rate-help" hidden>How fast the voice speaks.</span>
-  <span id="voice-name-help" hidden>Chooses among the voices this browser offers.</span>
-  <span id="turn-chime-help" hidden>Plays two soft notes as a turn comes within reach, with sound on.</span>
-  <span id="speed-limiter-help" hidden>Eases the accelerator off at the posted limit while you drive by hand.</span>
-  <span id="speed-steer-help" hidden>Turns the wheel less for the same key or stick at higher speeds.</span>
-  <span id="caption-position-help" hidden>Where sound captions sit on the screen.</span>
-  <span id="prefs-backup-help" hidden>Saves every remembered display and control choice to a file, or reads one back. Saved places, drives and model set-ups are not included.</span>
-  <span id="prefs-reset-help" hidden>Forgets every remembered display and control choice and reloads the page. Select twice to confirm.</span>
-  <span id="garage-random-help" hidden>Picks a random vehicle and paint.</span>
-  <span id="restart-world-help" hidden>Applies the selected traffic and world seed, keeping the current car.</span>
-  <span id="vehicle-options-help" hidden>Free drives swap the car straight away, once it has stopped.</span>
+  <span id="garage-random-help" hidden>Shows a random vehicle and paint.</span>
+  <span id="garage-view-help" hidden>Drag, or use the arrow keys, to turn the car. Home faces it forward again.</span>
+  <span id="restart-world-help" hidden>Applies the selected traffic, world seed and city life, keeping the current car.</span>
+  <span id="vehicle-options-help" hidden>Shows the car here. Drive this car takes it onto the street, once you have stopped.</span>
   <span id="paint-options-help" hidden>The new paint appears on your car straight away.</span>
   <span id="pin-decision-help" hidden>Stops the inspector following new decisions while the drive continues.</span>
   <span id="copy-json-help" hidden>Copies the data shown on the current inspector tab.</span>

@@ -52,6 +52,12 @@ export function adjust(el, delta) {
     fire(el, "change");
     return true;
   }
+  // (a slider the page draws itself, such as the garage's turntable, answers its arrow keys)
+  if (el.tagName !== "INPUT" && el.getAttribute?.("role") === "slider") {
+    const key = delta > 0 ? "ArrowRight" : "ArrowLeft";
+    el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    return true;
+  }
   if (el.tagName === "INPUT" && ["range", "number"].includes(el.type)) {
     const before = el.value;
     try {
