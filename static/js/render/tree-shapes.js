@@ -357,10 +357,29 @@ function crown(name, variant, level) {
     });
     m.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
   });
-  // Deep shade inside the larger clumps, cut by the leaves' own gaps so some sky still shows through.
-  const cores = level < 2 ? clumps.filter((c) => c.r > 0.3) : tall ? [] : [{ at: [0, 0.12, 0], r: 0.62, h: 0.56 }];
-  for (const c of cores) {
-    const k = level < 2 ? 0.66 : 1;
+  // Deep shade inside the larger clumps, cut by the leaves' own gaps so some sky still shows through. From afar
+  // too few cards are left to hide a solid's straight edges, so crossed pictures of leaves fill the middle.
+  if (level >= 2 && !tall) {
+    const c = { at: [0, 0.1, 0], r: 0.84, h: 0.76 };
+    for (let k = 0; k < 4; k++) {
+      const turn = 0.4 + (k * Math.PI) / 3;
+      const across = k < 3 ? [Math.cos(turn), 0, Math.sin(turn)] : [1, 0, 0],
+        up = k < 3 ? [0, 1, 0] : [0, 0, 1];
+      const first = m.position.length / 3;
+      for (const [a, b] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        const p = c.at.map((v, i) => v + a * across[i] * c.r + b * up[i] * (i === 1 ? c.h : c.r));
+        m.vertex(p, leafNormal(p, c, tall), ...at(picture, (a + 1) / 2, (b + 1) / 2), shadeOf(p, c, tall) * 0.82);
+      }
+      m.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    }
+  }
+  for (const c of level < 2 ? clumps.filter((c) => c.r > 0.3) : []) {
+    const k = 0.66;
     const points = [
       [1, 0, 0],
       [0, 0, 1],
