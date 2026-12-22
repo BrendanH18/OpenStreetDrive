@@ -80,7 +80,20 @@ function lips(b, { r, hip, top, zE, eave, gutter }, deep) {
     }
 }
 
-// `loads`: [{ key, r, hip, top, zE, eave, gutter } for a roof, { key, slab } for a flat top].
+// The lip along the edge from p to q of a small roof (a porch's), `out` the way it faces.
+function edgeLip(b, { edge: [p, q], out }, deep) {
+  const line = [
+    [-0.4, 0.09 + 0.2 * deep],
+    [-0.08, deep],
+    [0.03, 0.5 * deep],
+    [0.035, -0.03],
+  ].map(([d, up]) => [p, q].map(([x, y, z]) => [x + out[0] * d, y + out[1] * d, z + up]));
+  for (let i = 0; i < 3; i++)
+    b.quad(line[i][0], line[i][1], line[i + 1][1], line[i + 1][0], null, WHITE, [out[0], out[1], 0.8]);
+}
+
+// `loads`: [{ key, r, hip, top, zE, eave, gutter } for a roof, { key, slab } for a flat top, { key, edge, out } for
+// the edge of a small one].
 export class RoofSnow extends THREE.Object3D {
   constructor(loads) {
     super();
@@ -103,12 +116,13 @@ export class RoofSnow extends THREE.Object3D {
     if (!this.loads) return;
     const builders = new Map();
     for (const load of this.loads) {
-      const { cx, cy } = load.r ?? load.slab;
+      const { cx, cy } = load.r ?? load.slab ?? { cx: load.edge[0][0], cy: load.edge[0][1] };
       const id = `${Math.floor(cx / CELL_M)},${Math.floor(cy / CELL_M)}`;
       // (the same colours and no texture as the houses' trim, whose program it shares)
       if (!builders.has(id)) builders.set(id, new IndexedGeoBuilder({ colors: true, uvs: false }));
       const deep = 0.12 + 0.07 * hash01(load.key, 260);
       if (load.r) lips(builders.get(id), load, deep);
+      else if (load.edge) edgeLip(builders.get(id), load, 0.8 * deep);
       else slab(builders.get(id), load.slab, load.deep ?? deep);
     }
     this.loads = null;

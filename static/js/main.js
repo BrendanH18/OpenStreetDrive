@@ -291,6 +291,7 @@ export async function boot() {
       frontage: cityStyle?.frontage,
       trims: cityStyle?.trims,
       doors: cityStyle?.doors,
+      look: cityStyle?.look,
     }),
   );
   await pause();
@@ -321,6 +322,7 @@ export async function boot() {
   await pause();
   view.addScenery(batchStaticMeshes(buildings));
   view.addScenery(buildings.userData.roofSnow);
+  view.addScenery(buildings.userData.nearTrim);
   await pause();
   // (bare trees or leafy ones first: the other season's are made if the weather changes)
   const winter = (challenge?.weather ?? replay?.weather ?? params.get("weather")) === "snow";

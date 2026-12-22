@@ -38,7 +38,9 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 for (const id of ids) {
   const map = loadMap(MAPS[id]);
   const style = CITY_STYLES[id];
-  const buildings = atOnce(buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage }));
+  const buildings = atOnce(
+    buildingSteps(map, { houseColors: style?.houses, frontage: style?.frontage, look: style?.look }),
+  );
   for (const multiDraw of [true, false]) {
     setMultiDraw(multiDraw);
     const what = `${id} ${multiDraw ? "with" : "without"} multi-draw`;
