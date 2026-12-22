@@ -149,6 +149,20 @@ def settings(tab):
     )
 
 
+# The garage's turntable loads its own script, then adds one thing a frame: the car, then the six small pictures.
+GARAGE = """async () => {
+  const app = window.__jev, view = app.view, canvas = document.querySelector('#garage-view');
+  document.querySelector('#settings-toggle').click();
+  document.querySelector('[data-settings-tab=garage]')?.click();
+  for (let i = 0; canvas && i < 12; i++) {
+    await new Promise(done => setTimeout(done, 200));
+    view.render = view.__render;
+    app.advance(0.04, 25);
+    view.render = () => {};
+  }
+}"""
+
+
 # name: (size, path, drive first, JavaScript, touch)
 SCREENS = {
     "menu-home": (DESKTOP, "/?seed=1&quality=low", False, "", False),
@@ -157,7 +171,7 @@ SCREENS = {
     "menu-keys": (DESKTOP, f"{STREET}&quality=low", False, click("#keys-toggle"), False),
     "menu-photo": (DESKTOP, f"{STREET}&quality=high", False, click("#photo-mode"), False),
     "settings-world": (DESKTOP, f"{STREET}&quality=low", False, settings("world"), False),
-    "settings-garage": (DESKTOP, f"{STREET}&quality=low", False, settings("garage"), False),
+    "settings-garage": (DESKTOP, f"{STREET}&quality=low", False, GARAGE, False),
     "settings-controls": (DESKTOP, f"{STREET}&quality=low", False, settings("controls"), False),
     "settings-agents": (DESKTOP, f"{STREET}&quality=low", False, settings("agents"), False),
     "settings-features": (DESKTOP, f"{STREET}&quality=low", False, settings("features"), False),

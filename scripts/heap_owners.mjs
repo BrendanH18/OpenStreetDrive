@@ -1,19 +1,36 @@
 // Who holds the page's memory, from heap snapshots (scripts/page_memory.py --snapshots saves them).
 //
-//   node --max-old-space-size=24000 scripts/heap_owners.mjs AFTER.heapsnapshot [BEFORE.heapsnapshot] [--least 2] [--depth 12]
+//   node --max-old-space-size=24000 scripts/heap_owners.mjs AFTER.heapsnapshot [BEFORE.heapsnapshot] [--least 2] [--depth 14]
 //
 // It prints, in MB: what each kind of object takes by itself; the array buffers by the names on the shortest way to
 // them from the page's roots; and the tree of what would be freed with each object (its retained size), leaving out what
 // holds under --least MB. With a second snapshot the first two lists show the change from it.
 import fs from "node:fs";
 
+const USAGE = `Usage: node --max-old-space-size=24000 scripts/heap_owners.mjs AFTER.heapsnapshot [BEFORE.heapsnapshot]
+  --least MB   leave out what holds less (default 2)
+  --depth N    how deep the tree goes (default 14)`;
 const files = [];
 const options = { least: 2, depth: 14 };
-for (let i = 2; i < process.argv.length; i++) {
-  const word = process.argv[i];
-  if (word.startsWith("--")) options[word.slice(2)] = Number(process.argv[++i]);
-  else files.push(word);
+const argv = process.argv.slice(2);
+if (argv.includes("--help") || argv.includes("-h")) {
+  console.log(USAGE);
+  process.exit(0);
 }
+const refuse = (why) => {
+  console.error(`heap_owners: ${why}\n${USAGE}`);
+  process.exit(2);
+};
+for (let i = 0; i < argv.length; i++) {
+  const name = argv[i].slice(2);
+  if (!argv[i].startsWith("--")) files.push(argv[i]);
+  else if (!Object.hasOwn(options, name)) refuse(`unknown option ${argv[i]}`);
+  else {
+    options[name] = Number(argv[++i]);
+    if (!(options[name] >= 0)) refuse(`--${name} needs a number`);
+  }
+}
+if (files.length < 1 || files.length > 2) refuse("one or two heap snapshots, please");
 
 // A snapshot is too long for one string, so its two lists of numbers are read from the bytes.
 function read(path) {
