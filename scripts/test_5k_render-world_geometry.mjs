@@ -26,7 +26,8 @@ const { buildScrambleMarkings } = await import("../static/js/render/scrambles.js
 const { LAYER } = await import("../static/js/render/scene.js");
 const { buildStreetSigns } = await import("../static/js/render/signs.js");
 const { inVancouver, buildSurroundings } = await import("../static/js/render/surroundings.js");
-const { cutoutTexture } = await import("../static/js/render/textures.js");
+const { cutoutLevels } = await import("../static/js/paint/cutout.js");
+const { levelsTexture } = await import("../static/js/render/textures.js");
 const { buildTrees } = await import("../static/js/render/trees.js");
 const { lighting } = await import("../static/js/render/atmosphere.js");
 
@@ -280,13 +281,13 @@ assert.equal(far.getWorldPosition(new THREE.Vector3()).x, 44);
 assert.equal(lod.levels[1].distance > 100, true);
 
 const image = { width: 3, height: 1, data: new Uint8Array([0, 0, 0, 0, 0, 0, 0, 0, 255, 30, 10, 255]) };
-const texture = cutoutTexture(image, 0.5);
+const texture = levelsTexture(cutoutLevels(image, 0.5));
 assert.equal(texture.mipmaps.length, 2);
 assert.equal(texture.mipmaps.at(-1).data[0], 255, "odd-width cutouts include the last column");
 assert.equal(texture.mipmaps[0].data[0], 255, "transparent texels inherit edge color");
-const vertical = cutoutTexture({ ...image, width: 1, height: 3 }, 0.5);
+const vertical = levelsTexture(cutoutLevels({ ...image, width: 1, height: 3 }, 0.5));
 assert.equal(vertical.mipmaps.at(-1).data[0], 255, "odd-height cutouts include the last row");
-const solid = cutoutTexture({ width: 1, height: 1, data: new Uint8Array([70, 80, 90, 255]) }, 0.5);
+const solid = levelsTexture(cutoutLevels({ width: 1, height: 1, data: new Uint8Array([70, 80, 90, 255]) }, 0.5));
 assert.equal(solid.mipmaps[0].data.join(","), "70,80,90,255");
 
 const empty = { edges: new Map(), intersections: new Map() };

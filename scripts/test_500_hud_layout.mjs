@@ -2,6 +2,7 @@
 // minimap's zoom and HiDPI helpers (render/minimap.js), without a browser.
 // node --experimental-default-type=module scripts/test_500_hud_layout.mjs
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { CHALLENGES, COMPOUND_DRIVES } from "../static/js/lab/challenges.js";
 import { CHALLENGE_CUES } from "../static/js/ui/challenge-cues.js";
 import {
@@ -11,6 +12,7 @@ import {
   bindCompactHud,
   bindLayout,
   bindNoticePosition,
+  clusterInCar,
   createStore,
   insightsSummary,
   layoutAttributes,
@@ -19,6 +21,7 @@ import {
   tabAfter,
   watchReplayDeck,
 } from "../static/js/ui/hud-layout.js";
+import { coveredControls } from "../static/js/ui/covered.js";
 import { FOLLOW_SPANS_M, minimapPixelRatio, scaleBar } from "../static/js/render/minimap.js";
 import { noticeHoldMs } from "../static/js/ui/readouts.js";
 import { api } from "../static/js/common.js";
@@ -75,6 +78,7 @@ await test("layout attributes name every docked region and reject unknown replay
     "data-insights",
     "data-map",
     "data-replay",
+    "data-seat",
     "data-settings",
     "data-tools",
     "data-touch",
@@ -87,6 +91,42 @@ await test("layout attributes name every docked region and reject unknown replay
   assert.equal(open["data-replay"], "controls");
   assert.equal(open["data-touch"], "on");
   assert.equal(layoutAttributes({ replay: "sideways" })["data-replay"], "none");
+});
+
+await test("the panel leaves its figures to the car's own cluster only where that is enough", () => {
+  assert.equal(HUD_DEFAULTS.seat, false);
+  assert.equal(clusterInCar({}), false);
+  const seated = { seated: true, replay: "deck" };
+  assert.equal(clusterInCar(seated), true);
+  assert.equal(clusterInCar({ ...seated, replay: "none", compact: true }), true);
+  assert.equal(clusterInCar({ ...seated, replay: "controls" }), false); // (they cover the car's cluster)
+  assert.equal(clusterInCar({ ...seated, contrast: true }), false);
+  assert.equal(clusterInCar({ ...seated, resized: true }), true);
+  assert.equal(clusterInCar({ ...seated, resized: true, compact: true }), false);
+  assert.equal(layoutAttributes({ seat: true })["data-seat"], "on");
+});
+
+await test("only the controls whose middle an open panel hides are covered", () => {
+  const box = (left, top, width, height, inside = []) => {
+    const el = {
+      getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }),
+      contains: (other) => other === el || inside.includes(other),
+    };
+    return el;
+  };
+  const close = box(110, 10, 20, 20);
+  const sheet = box(100, 0, 100, 100, [close]);
+  const under = box(90, 20, 60, 20), // (its middle is under the sheet)
+    beside = box(60, 20, 60, 20),
+    away = box(0, 0, 40, 20),
+    hidden = box(120, 20, 0, 0);
+  const page = box(0, 0, 400, 400);
+  const at = (x, y) => (x > 110 && x < 130 && y > 10 && y < 30 ? close : x > 100 && x < 200 && y < 100 ? sheet : page);
+  const covered = coveredControls([under, beside, away, hidden, close], [sheet], at);
+  assert.equal(covered.length, 1);
+  assert.equal(covered[0] === under, true);
+  // (nor one that stands in front of the panel)
+  assert.equal(coveredControls([under], [sheet], () => under).length, 0);
 });
 
 await test("bindLayout writes only attributes that changed", () => {
@@ -102,7 +142,7 @@ await test("bindLayout writes only attributes that changed", () => {
   const store = createStore(HUD_DEFAULTS);
   bindLayout(root, store);
   const initial = writes;
-  assert.equal(initial, 7);
+  assert.equal(initial, 8);
   store.set({ mapOverview: true });
   assert.equal(writes, initial + 1);
   assert.equal(attrs.get("data-map"), "overview");
@@ -156,6 +196,10 @@ await test("compact controls toggle, restore focus and leave the saved desktop l
   find("#compact-map").click();
   assert.equal(store.get().mapOverview, false);
   assert.equal(focus, "compact-map");
+  store.set({ tools: false });
+  find("#compact-map").click();
+  find("#compact-menu").click(); // (it would open behind the map)
+  assert.deepEqual([store.get().mapOverview, store.get().tools, focus], [false, true, "compact-menu"]);
   compact.matches = false;
   compact.dispatchEvent(new Event("change"));
   find("#skip-drive-settings").click();
@@ -240,7 +284,14 @@ await test("tab keys wrap with arrows and jump with Home and End", () => {
   assert.equal(tabAfter(tabs, "a", "End"), "c");
   assert.equal(tabAfter(tabs, "a", "Enter"), null);
   assert.equal(tabAfter(tabs, "z", "ArrowRight"), null);
-  assert.deepEqual([...SETTINGS_TABS], ["world", "garage", "controls", "agents", "features"]);
+  // (the order of the list in the page)
+  const html = readFileSync(new URL("../static/index.html", import.meta.url), "utf8");
+  assert.deepEqual(
+    [...SETTINGS_TABS],
+    [...html.matchAll(/data-settings-tab="([a-z]+)"/g)].map((match) => match[1]),
+  );
+  for (const tab of ["world", "garage", "features", "graphics", "sound", "accessibility", "agents", "backup"])
+    assert.ok(SETTINGS_TABS.includes(tab), tab);
   assert.deepEqual([...INSIGHTS_TABS], ["pilot", "incidents", "coach", "eyes", "log", "trip"]);
 });
 
@@ -333,6 +384,32 @@ await test("route lookups ask for the routing timeout and report it", async () =
   assert.equal(await routes.choose([1, 2]), false);
   assert.equal(asked, ROUTE_TIMEOUT_MS);
   assert.equal(shown, "Routing failed. The simulator took too long to answer. Try again.");
+});
+
+await test("a route goes to whoever installs it with who drives it", async () => {
+  const installed = [];
+  const routes = new RouteRequest({
+    request: async () => ({}),
+    payload: () => ({}),
+    install: (...given) => installed.push(given),
+    show: () => {},
+  });
+  const route = {
+    polyline: [
+      [0, 0],
+      [3, 4],
+    ],
+    edges: ["a"],
+  };
+  await routes.choose([1, 2], { route, title: "Shoreline", check: false, manual: true });
+  await routes.choose([1, 2], { route, title: "Shoreline", check: false });
+  assert.deepEqual(
+    installed.map(([, , title, how]) => [title, how.manual === true]),
+    [
+      ["Shoreline", true],
+      ["Shoreline", false],
+    ],
+  );
 });
 
 console.log(`${passed} HUD layout checks passed`);

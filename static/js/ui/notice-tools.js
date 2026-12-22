@@ -5,7 +5,7 @@
 
 import { formatStamp } from "./notices.js";
 
-// Settings > Controls > notice time. "hold" keeps a notice until it is dismissed or replaced.
+// Settings > Notices > notice time. "hold" keeps a notice until it is dismissed or replaced.
 export const NOTICE_TIMES = Object.freeze(["standard", "longer", "hold"]);
 // (long enough that a setTimeout for it never fires in a drive, short enough for every browser)
 export const HOLD_FOREVER_MS = 2 ** 30;
@@ -23,12 +23,16 @@ export function isShouting(text) {
   return letters.length >= 4 && letters.every((ch) => ch === ch.toUpperCase());
 }
 
-const KEEP = new Set(["KM/H", "MPH", "HUD", "LLM", "JEV", "AI"]);
-// The same notice in sentence case, which a screen reader says as words rather than letter by
-// letter; units and short names keep their capitals, and text that is not in capitals is unchanged.
+const KEEP = new Set(["HUD", "LLM", "JEV", "AI"]);
+// The same notice in sentence case, which is easier to read and which a screen reader says as words
+// rather than letter by letter; short names keep their capitals, and other text is unchanged.
 export function sentenceCase(text) {
   const message = String(text ?? "");
-  if (!isShouting(message)) return message;
+  // (a device's own name after the news keeps its spelling: "WHEEL CONNECTED · G29 Racing Wheel")
+  if (!isShouting(message))
+    return message.includes(" · ") && isShouting(message.split(" · ")[0])
+      ? message.split(" · ").map(sentenceCase).join(" · ")
+      : message;
   const lowered = message
     .split(/(\s+)/)
     .map((word) => (KEEP.has(word.replace(/[^\p{L}/]/gu, "")) ? word : word.toLowerCase()))

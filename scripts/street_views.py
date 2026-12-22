@@ -48,6 +48,10 @@ SHOOT = """async ([pose, camera]) => {
   view.setCamera(camera);
   view.chase?.reset();
   view.snapCamera = true;
+  // (the plainer versions of a large vehicle, which a drive builds one a frame: render/coachwork.js)
+  const details = [];
+  view.scene.traverse((o) => o.name === 'Vehicle detail' && details.push(o));
+  for (const detail of details) detail.prepare?.(true);
   advance(0);
   view.adaptExposure(10);
   for (const light of view.shadowLights()) light.userData.stale = true;
@@ -67,7 +71,8 @@ SHOOT = """async ([pose, camera]) => {
     gl: gl.getError(),
   };
 }"""
-CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; }"
+# (at once: the interface fades between states, and a photo would catch it half gone)
+CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; transition: none !important; }"
 
 
 def parse_pose(text):

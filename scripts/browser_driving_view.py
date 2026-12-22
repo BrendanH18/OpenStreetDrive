@@ -19,6 +19,12 @@ MANUAL_FRAMES = """{
   };
 }"""
 
+# Waits until the page has had `n` more frames: a busy machine takes as long as it needs.
+FRAMES = """n => new Promise(done => {
+  const next = () => (n-- > 0 ? requestAnimationFrame(next) : done());
+  next();
+})"""
+
 BUS_APPROACH = """() => {
   const { view, advance } = window.__jev;
   const draw = view.render;
@@ -65,8 +71,11 @@ BUS_VIEW = """() => {
   const point = project(bus.x, bus.y, 1.5);
   const hit = document.elementFromPoint(...point);
   const missing = [];
-  for (const selector of ['.challenge-banner summary', '#speed', '#limit', '#drive-mode', '#nav-distance', '#compact-credit',
-    '#compact-map', '#compact-menu', '#badge', '.replay-heading button', '.touch-button', '.touch-steer', '.touch-pedal']) {
+  // (an upright phone says who is driving on the Auto button alone)
+  const shown = selector => document.querySelector(selector).getClientRects().length;
+  const driver = shown('#drive-mode') ? '#drive-mode' : '.touch-quick [data-action="autopilot"][aria-pressed="true"]';
+  for (const selector of ['.challenge-banner summary', '#speed', '#limit', driver, '#nav-distance', '#compact-credit',
+    '#compact-map', '#compact-menu', '#badge', '.touch-signals button', '.touch-quick button', '.touch-steer', '.touch-pedal']) {
     const elements = document.querySelectorAll(selector);
     if (!elements.length) missing.push(selector);
     for (const el of elements) {
@@ -96,7 +105,8 @@ INSTRUMENT_LAYOUT = """() => {
       brake.hidden = !braking;
       person.hidden = !crossing;
       target.hidden = braking;
-      const rects = [speed,driver,brake,person].map(field => {
+      // (the driver's name is on the Auto button of an upright phone, and hidden here)
+      const rects = [speed,driver,brake,person].filter(field => getComputedStyle(field).display !== 'none' || field.hidden).map(field => {
         const r = field.getBoundingClientRect();
         return [r.x, r.y, r.width, r.height].map(Math.round);
       });
@@ -116,7 +126,8 @@ NOTICE_LAYOUT = """() => {
   const hidden = popups.map(el => el.hidden);
   const rects = state => {
     popups.forEach((el, i) => { el.hidden = state !== i; });
-    return ['#speed', '.replay-heading button'].map(selector => {
+    const rewind = document.querySelector('.replay-heading button').getClientRects().length ? '.replay-heading button' : '.touch-more';
+    return ['#speed', rewind].map(selector => {
       const r = document.querySelector(selector).getBoundingClientRect();
       return [r.left, r.top, r.width, r.height];
     });
@@ -147,8 +158,44 @@ def check_compact_turn(page):
     page.evaluate("() => window.__jev.hud.updateNav(null, false, false)")
 
 
+def check_way_left_open(page):
+    """A page kept while another street opened (the browser's Back) can choose a street again."""
+    left = page.evaluate("""async () => {
+      const { lab, explorer } = window.__jev;
+      const back = () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      const current = () => [...document.querySelectorAll('.title-cities [aria-current], .title-cities [aria-busy]')]
+        .map((a) => `${a.dataset.city} ${a.getAttribute('aria-current')} ${a.getAttribute('aria-busy')}`).join(', ');
+      const seen = {}, onCity = lab.onCity, onMap = explorer.onMap;
+      lab.onCity = () => {}; explorer.onMap = async () => {};
+      lab.home();
+      seen.here = current();
+      for (const id of ['toronto', 'montreal']) document.querySelector(`.title-cities [data-city="${id}"]`).click();
+      seen.leaving = current();
+      back();
+      seen.returned = current();
+      lab.dialog.close();
+      explorer.open();
+      while (explorer.mapsLoading) await new Promise((r) => setTimeout(r, 20));
+      const going = () => [explorer.mapsView.getAttribute('aria-busy'), explorer.driveHere.disabled,
+        explorer.mapsView.querySelectorAll('[aria-disabled]').length > 0, explorer.mapStatus.textContent].join();
+      seen.open = going();
+      await explorer.leave('toronto', { drive: 'manual' });
+      seen.gone = going();
+      back();
+      seen.stayed = going();
+      explorer.close();
+      lab.onCity = onCity; explorer.onMap = onMap;
+      return seen;
+    }""")
+    assert left["leaving"] == "montreal true true", left
+    assert left["here"] == left["returned"] == "kitsilano true null", left
+    assert left["gone"].startswith("true,true,true,Opening ") and left["open"].startswith("false,false,false"), left
+    assert left["stayed"].startswith("false,false,false") and "Opening" not in left["stayed"], left
+
+
 def check_menu_first(browser, url):
-    """Drive Lab takes a choice while the street is still being built, and a street behind a menu isn't redrawn."""
+    """Drive Lab takes a choice while the street is still being built. The street drifts past behind its title
+    and holds still behind its library."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     errors, held = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -156,11 +203,19 @@ def check_menu_first(browser, url):
     try:
         page.goto(url.rstrip("/") + "/?quality=low", wait_until="domcontentloaded")
         lab = page.locator(".lab-dialog")
-        scenic = lab.get_by_role("button", name="Take a scenic drive")
-        watch = lab.get_by_role("button", name="Watch the AI drive")
-        scenic.click()
+        lab.get_by_role("button", name="Drive A local route").wait_for()
+        scenic, watch = lab.locator('[data-way="drive"]'), lab.locator('[data-way="watch"]')
+        page.wait_for_function("document.activeElement?.dataset.way === 'drive'")  # the first press drives
+        page.keyboard.press("Enter")
         assert scenic.get_attribute("aria-busy") == "true" and "when the street is ready" in scenic.inner_text()
         height = scenic.bounding_box()["height"]
+        # The library opens meanwhile, and the title takes the choice again.
+        lab.get_by_role("button", name="Take a challenge").click()
+        assert lab.locator(".challenge-grid [data-challenge]").count() == 60
+        page.keyboard.press("Escape")
+        page.wait_for_function("document.activeElement?.dataset.way === 'challenges'")
+        assert scenic.get_attribute("aria-busy") is None
+        scenic.click()
         # The last choice wins, and the first card reads as it did.
         watch.click()
         assert watch.get_attribute("aria-busy") == "true" and scenic.get_attribute("aria-busy") is None
@@ -171,28 +226,182 @@ def check_menu_first(browser, url):
             page.wait_for_timeout(50)
         for route in held:
             route.continue_()
+        page.unroute("**/api/map*")
         page.wait_for_function(
             "!!window.__jev?.autopilot?.enabled && !document.querySelector('dialog[open]')",
             polling=100,
             timeout=240_000,
         )
-        assert page.evaluate("!window.__jev.world.paused && document.querySelector('#loading').hidden")
+        assert page.evaluate("!window.__jev.world.paused")
+        # (the loading page stays over the street until its first picture is drawn: seconds in software)
+        page.wait_for_function("document.querySelector('#loading').hidden", polling=100, timeout=120_000)
         # Count frames instead of drawing them: software rendering would take most of a second each.
         page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
         page.evaluate("window.__jev.lab.home()")
         page.wait_for_function("window.__draws > 0", polling=50)
-        page.wait_for_timeout(400)
+        page.evaluate(FRAMES, 4)  # (what a paused street still has to settle)
+        drifting = page.evaluate("window.__draws")
+        page.wait_for_function("n => window.__draws > n + 2", arg=drifting, polling=50)
+        lab.get_by_role("button", name="Take a challenge").click()
+        page.evaluate(FRAMES, 4)
         still = page.evaluate("window.__draws")
-        page.wait_for_timeout(400)
-        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the menu"
+        page.evaluate(FRAMES, 12)
+        assert page.evaluate("window.__draws") == still, "the street was redrawn behind the library"
         page.set_viewport_size({"width": 1200, "height": 800})
         page.wait_for_function("n => window.__draws > n", arg=still, polling=50)
         lab.get_by_role("button", name="Back to street").click()
         moving = page.evaluate("window.__draws")
         page.wait_for_function("n => window.__draws > n + 3", arg=moving, polling=50)
+        # With reduced motion the title's street stands still too.
+        page.evaluate("() => { window.__jev.view.cameraMotion = false; window.__jev.lab.home(); }")
+        page.evaluate(FRAMES, 4)
+        still = page.evaluate("window.__draws")
+        page.evaluate(FRAMES, 12)
+        assert page.evaluate("window.__draws") == still, "the title drifted with reduced motion"
+        check_way_left_open(page)
+        # The person's own drive starts by hand: the driving model never takes the wheel on the way there.
+        page.evaluate("""() => { const { hud } = window.__jev, badge = hud.badge.bind(hud);
+          window.__badges = []; hud.badge = (text, ...rest) => { window.__badges.push(text); badge(text, ...rest); }; }""")
+        page.evaluate("window.__jev.lab.home()")
+        scenic.click()
+        page.wait_for_function("!document.querySelector('dialog[open]') && !window.__jev.world.paused", polling=100)
+        started = page.evaluate("""() => ({ badges: window.__badges, on: window.__jev.autopilot.enabled,
+          driver: window.__jev.drive.driver, route: !!window.__jev.world.route })""")
+        assert started["route"] and not started["on"] and started["driver"] == "manual", started
+        assert not [text for text in started["badges"] if text.startswith("AUTOPILOT")], started
         assert not errors, errors
     finally:
         page.close()
+
+
+def check_loading_page(browser, url):
+    """Nothing behind the loading page answers a key or takes the focus until the street is on screen."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    # The graphics card never says the first picture is done, and frames come slowly, until told otherwise.
+    page.add_init_script("""{
+      const wait = WebGL2RenderingContext.prototype.clientWaitSync, next = requestAnimationFrame.bind(window);
+      window.__drawn = false;
+      WebGL2RenderingContext.prototype.clientWaitSync = function (...args) {
+        return window.__drawn ? wait.apply(this, args) : this.TIMEOUT_EXPIRED; };
+      window.requestAnimationFrame = draw => window.__drawn ? next(draw) : setTimeout(() => next(draw), 200);
+    }""")
+    behind = """() => { const { world, view, layout, lab } = window.__jev, q = s => document.querySelector(s);
+      return { up: !q('#loading').hidden, paused: world.paused, camera: view.mode, insights: layout.get().insights,
+        settings: !q('#settings').hidden, waiting: !!q('.road-test-start'), menu: lab.dialog.open,
+        within: !!document.activeElement.closest('#hud, #view, .road-test-start') }; }"""
+    try:
+        page.goto(url.rstrip("/") + "/?challenge=road-test-kitsilano&quality=low", wait_until="domcontentloaded")
+        page.wait_for_function("!!window.__jev?.advance", polling=50, timeout=120_000)
+        page.evaluate("window.__jev.view.render = () => {}")
+        before = page.evaluate(behind)
+        assert before["up"] and before["waiting"] and before["paused"] and not before["within"], before
+        page.keyboard.down("w")
+        for key in ("g", "c", "t", "p", "Tab"):
+            page.keyboard.press(key)
+        assert page.evaluate(behind) == before
+        page.evaluate("window.__drawn = true")
+        page.wait_for_function("document.querySelector('#loading').hidden", polling=50)
+        page.evaluate(FRAMES, 2)
+        seen = page.evaluate(behind)
+        assert seen["waiting"] and seen["paused"], seen  # (W was held from before the card could be read)
+        assert page.evaluate("document.activeElement.closest('.road-test-start') !== null")
+        page.keyboard.up("w")
+        page.keyboard.press("Enter")
+        page.wait_for_function("!window.__jev.world.paused", polling=50)
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def check_stuck_page(browser, url):
+    """A page whose first script never arrives says so by itself, also with reduced motion; one that starts does not."""
+    stuck = "document.querySelector('[data-page-stuck]')"
+    for motion in ("no-preference", "reduce"):
+        page = browser.new_page(viewport={"width": 390, "height": 844}, reduced_motion=motion)
+        page.route(
+            "**/*", lambda route: route.abort() if route.request.resource_type == "script" else route.continue_()
+        )
+        try:
+            for path in ("/", "/arena"):
+                page.goto(url.rstrip("/") + path, wait_until="domcontentloaded")
+                assert page.evaluate(f"getComputedStyle({stuck}).visibility") == "hidden", path
+                page.evaluate(f"{stuck}.getAnimations()[0].finish()")
+                assert page.evaluate(f"getComputedStyle({stuck}).visibility") == "visible", path
+                assert page.get_by_role("link", name="reload the page").is_visible(), path
+        finally:
+            page.close()
+    page = browser.new_page()
+    try:
+        page.goto(url.rstrip("/") + "/arena")
+        page.wait_for_function(f"!{stuck}", timeout=30_000)
+    finally:
+        page.close()
+
+
+def check_practice_glance(page, lab):
+    """The figures stand open where Practice would be bare below them, and stay as someone leaves them."""
+    page.evaluate("window.__jev.lab.challenges()")
+    lab.get_by_role("tab", name="Practice").click()
+    figures = lab.locator(".practice-summary")
+    assert figures.get_attribute("open") is None  # (a phone has no room)
+    lab.get_by_role("tab", name="Challenges").click()
+    page.set_viewport_size({"width": 1440, "height": 1000})
+    lab.get_by_role("tab", name="Practice").click()
+    page.wait_for_function("document.querySelector('.practice-summary').open", polling=100)
+    figures.locator("> summary").click()
+    lab.get_by_role("tab", name="Challenges").click()
+    lab.get_by_role("tab", name="Practice").click()
+    page.wait_for_timeout(200)
+    assert figures.get_attribute("open") is None
+    lab.get_by_role("tab", name="Challenges").click()
+    lab.locator(".lab-back").click()
+
+
+def check_way_forward(page, lab):
+    """The browser's forward button returns to Explore after its back button has left it, and only then."""
+    explore, title = page.locator(".explorer-dialog"), lab.get_by_role("button", name="Explore cities")
+    title.click()
+    explore.wait_for()
+    for _ in range(2):
+        page.go_back()
+        title.wait_for()
+        page.wait_for_function("!document.querySelector('.explorer-dialog').open", polling=50)
+        page.go_forward()
+        explore.wait_for()
+        assert page.evaluate("window.__jev.world.paused")
+    page.keyboard.press("Escape")
+    title.wait_for()
+    page.go_back()  # (that entry is the street now)
+    moving = "!document.querySelector('dialog[open]') && !window.__jev.world.paused"
+    page.wait_for_function(moving, polling=50)
+    # Back and on again before Explore has said it closed: the street is not left paused.
+    page.evaluate("window.__jev.explorer.open()")
+    page.evaluate("window.__jev.lab.follow([{ view: 'title' }]); window.__jev.lab.follow([])")
+    page.wait_for_function(moving, polling=50)
+    page.evaluate("window.__jev.lab.home()")
+
+
+def check_explore_fits(page, lab):
+    """On a laptop every suggested drive shows, and no neighbourhood's name is cut."""
+    lab.get_by_role("button", name="Explore cities").click()
+    for width, height in ((1280, 720), (1024, 768), (1440, 900)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_function(
+            "() => { const e = window.__jev.explorer; return !e.loading && !e.mapsLoading && e.drives.length === 3; }",
+            polling=100,
+        )
+        lost = page.evaluate("""() => {
+          const foot = document.querySelector('.atlas-words').getBoundingClientRect().bottom + 1;
+          const cards = [...document.querySelectorAll('.mission-card')];
+          const names = [...document.querySelectorAll('.city-card :is(strong, span)')];
+          return [cards.filter(card => card.getBoundingClientRect().bottom > foot).length,
+            ...names.filter(name => name.scrollWidth > name.clientWidth).map(name => name.textContent)];
+        }""")
+        assert lost == [0], (width, height, lost)
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 390, "height": 844})
 
 
 def check_drive_picker(browser, url):
@@ -210,8 +419,9 @@ def check_drive_picker(browser, url):
         lab = page.locator(".lab-dialog")
         for width, height in ((390, 844), (320, 568), (1440, 900)):
             page.set_viewport_size({"width": width, "height": height})
-            buttons = lab.locator(".welcome-card, .lab-crossing a, .lab-place button")
-            assert buttons.count() == 6
+            buttons = lab.locator(".title-way, .title-crossing a, .title-place button, .title-view .lab-close")
+            assert buttons.count() == 7
+            assert lab.locator('.title-cities [aria-current="true"]').inner_text().startswith("Vancouver")
             assert buttons.evaluate_all("""buttons => buttons.every(button => {
               const box = button.getBoundingClientRect(), dialog = button.closest('dialog').getBoundingClientRect();
               return box.left >= dialog.left && box.right <= dialog.right && box.bottom <= dialog.bottom &&
@@ -220,12 +430,12 @@ def check_drive_picker(browser, url):
             })"""), (width, height)
 
         page.set_viewport_size({"width": 390, "height": 844})
-        photo = lab.locator(".lab-crossing img")
-        lab.get_by_role("link", name="Rain at night").focus()
-        assert photo.get_attribute("src").endswith("west-8th-rain.jpg") and "umbrella" in photo.get_attribute("alt")
-        lab.get_by_role("link", name="Afternoon").focus()
-        assert photo.get_attribute("src").endswith("west-8th.jpg") and "coat" in photo.get_attribute("alt")
-        lab.get_by_role("button", name="Can you beat the AI?").tap()
+        for name, conditions in (("Afternoon", "weather=dry"), ("Rain at night", "weather=rain")):
+            href = lab.get_by_role("link", name=f"{name} on West 8th").get_attribute("href")
+            assert "showcase=crossing" in href and conditions in href, href
+        cities = lab.get_by_role("navigation", name="Choose a city").get_by_role("link")
+        assert cities.count() == 12 and "map=toronto" in cities.filter(has_text="Toronto").get_attribute("href")
+        lab.get_by_role("button", name="Take a challenge").tap()
         search = lab.get_by_role("searchbox")
         assert search.bounding_box()["y"] < 460
         search.fill("door zone")
@@ -244,24 +454,50 @@ def check_drive_picker(browser, url):
         page.keyboard.press("/")
         assert search.evaluate("el => el === document.activeElement") and search.input_value() == "door zone"
         assert "drive=rules" in card.get_attribute("href")
+        # One drive up close and back, by touch, keys and the browser's own back button.
+        for back in ("tap", "Escape", "history"):
+            card.tap()
+            detail = lab.locator('.drive-detail[data-drive="door-zone"]')
+            assert detail.get_by_role("heading", name="The door zone").is_visible()
+            assert "drive=manual" in detail.get_by_role("link", name="Start").get_attribute("href")
+            assert "drive=rules" in detail.get_by_role("link", name="Watch an AI").get_attribute("href")
+            assert "challenges-query=door-zone" in detail.get_by_role("link", name="Compare").get_attribute("href")
+            if back == "tap":
+                lab.get_by_role("button", name="Back to the library").tap()
+            elif back == "Escape":
+                page.keyboard.press("Escape")
+            else:
+                page.go_back()
+            page.wait_for_function("document.activeElement?.dataset.challenge === 'door-zone'")
         lab.get_by_role("tab", name="Road tests").tap()
         lab.get_by_role("button", name="Back to Drive Lab").tap()
-        lab.get_by_role("button", name="Can you beat the AI?").tap()
+        lab.get_by_role("button", name="Take a challenge").tap()
         assert lab.get_by_role("tab", name="Road tests").get_attribute("aria-selected") == "true"
         lab.get_by_role("tab", name="Challenges").tap()
         assert lab.get_by_role("button", name="Filters · 1").get_attribute("aria-expanded") == "false"
         assert search.input_value() == "door zone" and card.is_visible()
         lab.locator(".lab-back").tap()
 
+        check_practice_glance(page, lab)
+        check_way_forward(page, lab)
+        check_explore_fits(page, lab)
+
         # Move directly between the two pausing dialogs and restore both possible starting states.
-        for paused in (False, True):
-            if paused:
-                page.evaluate("() => { window.__jev.world.paused = true; window.__jev.lab.home(); }")
+        for paused, way in ((False, "Escape"), (False, "back"), (True, "Escape"), (True, "back")):
+            page.evaluate("paused => { window.__jev.world.paused = paused; window.__jev.lab.home(); }", paused)
             lab.get_by_role("button", name="Explore cities").tap()
             page.wait_for_selector(".explorer-dialog[open]")
             assert page.evaluate("window.__jev.world.paused")
-            page.keyboard.press("Escape")
+            # Escape and the browser's back button go back to the title it was opened from, with the street held
+            # behind it, and the street is as it was after that.
+            if way == "back":
+                page.go_back()
+            else:
+                page.keyboard.press("Escape")
             page.wait_for_selector(".explorer-dialog[open]", state="detached")
+            page.wait_for_function("document.activeElement?.textContent === 'Explore cities'", polling=100)
+            assert page.evaluate("window.__jev.world.paused")
+            lab.get_by_role("button", name="Back to street").tap()
             page.wait_for_function("paused => window.__jev.world.paused === paused", arg=paused, polling=100)
 
         page.evaluate("""() => {
@@ -282,18 +518,31 @@ def check_drive_picker(browser, url):
         page.set_viewport_size({"width": 320, "height": 568})
         page.locator("#settings-toggle").tap()
         # Keyboard focus alone can reach the inspector even when Settings covers it.
+        page.locator("#settings-tab-agents").tap()
         page.locator("#settings-inspect").tap()
         page.locator("#inspector-questions").tap()
         assert page.locator("#inspector-questions").get_attribute("aria-selected") == "true"
         page.locator("#panel-close").tap()
         assert page.locator("#panel").is_hidden() and page.locator("#settings-inspect:focus").is_visible()
-        for tab in ("world", "garage", "agents", "features", "controls"):
+        page.locator("#settings-back").tap()
+        tabs = page.locator("[data-settings-tab]").evaluate_all("tabs => tabs.map(tab => tab.dataset.settingsTab)")
+        assert len(tabs) == 13, tabs
+        for tab in tabs:
             page.locator(f"#settings-tab-{tab}").tap()
-            assert page.locator(f"#settings-panel-{tab}").is_visible()
-        page.locator(".a11y-settings summary").tap()
-        size = page.locator('.a11y-settings [id$="-text"]')
+            assert page.locator(f"#settings-panel-{tab}").is_visible(), tab
+            assert not page.locator("#settings-tab-world").is_visible(), tab
+            page.locator("#settings-back").tap()
+        page.locator("#settings-tab-accessibility").tap()
+        size = page.locator('[id^="a11y-"][id$="-text"]')
         size.select_option("150")
-        page.locator('.a11y-settings [id$="-spacing"]').check()
+        page.locator('[id^="a11y-"][id$="-spacing"]').check()
+
+        def settings_page(name):
+            # (the list and its pages take turns wherever the sheet is narrow)
+            if page.locator("#settings-back").is_visible():
+                page.locator("#settings-back").tap()
+            page.locator(f"#settings-tab-{name}").tap()
+
         for width, height in ((320, 568), (568, 320), (1081, 768)):
             page.set_viewport_size({"width": width, "height": height})
             assert page.locator("#settings").evaluate("""sheet => {
@@ -302,26 +551,37 @@ def check_drive_picker(browser, url):
                 sheet.scrollWidth <= sheet.clientWidth + 1;
             }"""), (width, height)
             page.locator("#settings-close").tap(trial=True)
-            page.locator("#settings-tab-world").tap()
+            settings_page("world")
             page.locator("#restart-world").tap(trial=True)
-            page.locator("#settings-tab-controls").tap()
+            settings_page("controls")
         page.locator("#settings-close").tap()
         assert page.locator("#settings").is_hidden()
         if page.locator("#compact-menu").get_attribute("aria-expanded") == "true":
-            page.locator("#compact-menu").tap()
+            page.locator("#menu-close").tap()
         for width, height in ((568, 320), (320, 568), (390, 844)):
             page.set_viewport_size({"width": width, "height": height})
             check_compact_turn(page)
         size.select_option("100", force=True)
-        page.locator('.a11y-settings [id$="-spacing"]').evaluate("el => el.click()")
+        page.locator('[id^="a11y-"][id$="-spacing"]').evaluate("el => el.click()")
         # Closing focus mode hides its own button on a compact street, even
         # when the desktop More preference is open.
         page.evaluate("window.__jev.hud.toggleTripMore(true, false)")
         page.evaluate("window.__jev.extras.setFocusMode(true, false)")
         page.locator("#focus-mode").press("Enter")
         assert page.locator("#compact-menu:focus").is_visible()
+        assert not errors, errors
+    finally:
+        page.close()
+    # The desktop's own layout is for a mouse: a finger keeps the sheets at any width.
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(MANUAL_FRAMES)
+    try:
+        page.goto(url.rstrip("/") + "/?drive=manual&quality=low", wait_until="domcontentloaded")
+        page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
+        page.evaluate("window.__jev.view.render = () => {}")
+        page.evaluate("window.__jev.advance(0)")
         page.evaluate("window.__jev.hud.toggleTripMore(false, false)")
-        page.set_viewport_size({"width": 1440, "height": 900})
         page.locator("#settings-toggle").focus()
         page.evaluate("window.__jev.extras.setFocusMode(true, false)")
         assert page.locator("#focus-mode:focus").is_visible()
@@ -355,7 +615,7 @@ def check_drive_timing(browser, url):
     def settings():
         page.locator("#compact-menu").tap()
         page.locator("#settings-toggle").tap()
-        page.locator("#settings-tab-world").tap()
+        page.locator("#settings-tab-graphics").tap()
         timing.scroll_into_view_if_needed()
         assert timing.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
 
@@ -604,6 +864,296 @@ REPLAY_PERSON = """async () => {
 }"""
 
 
+# A gamepad moves through the replay's controls, and B returns to the drive (main.js navigationRoot).
+REPLAY_PAD = """() => {
+  const { advance, lab, view } = window.__jev;
+  const pad = { id: 'Test pad (STANDARD GAMEPAD)', index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+  const press = i => {
+    for (const pressed of [true, false]) { pad.buttons[i] = { value: Number(pressed), pressed }; advance(0.02); }
+  };
+  const [UP, LEFT, RIGHT, B] = [12, 14, 15, 1];
+  const draw = view.render;
+  view.render = () => {};
+  Object.defineProperty(navigator, 'getGamepads', { value: () => [pad], configurable: true });
+  try {
+    advance(0.02);
+    advance(0.02);
+    lab.play.focus();
+    press(UP);
+    const from = Number(lab.slider.value);
+    press(from ? LEFT : RIGHT);
+    const scrubbed = document.activeElement === lab.slider && Number(lab.slider.value) === (from ? from - 1 : 1);
+    press(B);
+    const returned = !lab.reviewing;
+    lab.rewind.click();
+    return { scrubbed, returned, again: lab.reviewing };
+  } finally {
+    delete navigator.getGamepads;
+    view.render = draw;
+  }
+}"""
+
+
+# What the HUD covers of the car's own wheel, mirrors and cluster, from where their triangles land on screen.
+SEAT_VIEW = """() => {
+  const { view, egoMesh } = window.__jev;
+  view.resize();
+  view.camera.updateMatrixWorld();
+  const canvas = document.querySelector('#view').getBoundingClientRect();
+  const boxOf = name => {
+    const part = egoMesh.getObjectByName(name), at = part.geometry.attributes.position;
+    part.updateWorldMatrix(true, false);
+    const xs = [], ys = [], p = view.camera.position.clone();
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(part.matrixWorld).project(view.camera);
+      xs.push(canvas.left + (1 + p.x) * canvas.width / 2);
+      ys.push(canvas.top + (1 - p.y) * canvas.height / 2);
+    }
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+  };
+  // (by touch the map's credit is one line along the bottom edge, under the thumbs' controls)
+  const touch = document.querySelector('#hud').dataset.touch === 'on';
+  const panels = [...document.querySelectorAll(touch ? '#hud .panel' : '#hud .panel, #compact-credit')]
+    .filter(e => e.checkVisibility() && getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)');
+  const over = name => {
+    const box = boxOf(name);
+    return panels.filter(e => {
+      const r = e.getBoundingClientRect();
+      return r.right > box.left && r.left < box.right && r.top < box.bottom && r.bottom > box.top;
+    }).map(e => e.id || e.className);
+  };
+  const size = id => Math.round(document.querySelector(id).getBoundingClientRect().width);
+  return { seat: document.querySelector('#hud').dataset.seat, wheel: over('steering-wheel'),
+    mirrors: [...over('centre-mirror'), ...over('left-mirror')], cluster: over('instruments'),
+    speed: size('#speed-readout'), limit: size('.cluster-limit'), mode: size('#drive-mode') };
+}"""
+
+
+# A drive with somewhere to go, 1.5 s along it: it is recorded, and can be finished.
+START_DRIVE = """async () => {
+  const { view, advance, map, world, setDestination } = window.__jev, { ego } = world;
+  view.render = () => {};
+  const far = p => Math.abs(Math.hypot(p.x - ego.x, p.y - ego.y) - 420);
+  for (const p of [...map.intersections.values()].sort((a, b) => far(a) - far(b)).slice(0, 6)) {
+    await setDestination([p.x, p.y]);
+    if (world.route) break;
+  }
+  for (let i = 0; i < 15; i++) advance(0.1, 10);
+}"""
+OPEN_REPLAY = """() => {
+  const { lab, recorder } = window.__jev;
+  lab.update(recorder, performance.now());
+  lab.openReplay(0);
+}"""
+
+
+def check_hud_views(browser, url):
+    """What the HUD shows and covers in one drive, without drawing the street."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
+    try:
+        page.add_init_script(MANUAL_FRAMES)
+        page.goto(url.rstrip("/") + "/?drive=manual&seed=1&quality=low", wait_until="domcontentloaded")
+        page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
+        page.evaluate(START_DRIVE)
+        check_driver_seat(page)
+        check_limit_change(page)
+        check_covered_controls(page)
+        check_settings_key(page)
+        check_escape_from_replay(page)
+    finally:
+        page.close()
+
+
+def check_driver_seat(page):
+    """The car's own cluster takes over the panel's figures, and the wheel and the mirrors stay clear."""
+    page.evaluate("() => { window.__jev.view.setCamera('driver'); window.__jev.view.snapCamera = true; }")
+
+    def seen():
+        page.evaluate("window.__jev.advance(0.1, 10)")
+        return page.evaluate(SEAT_VIEW)
+
+    for width, height, touch in ((1440, 900, False), (1024, 768, False), (844, 390, True)):
+        page.set_viewport_size({"width": width, "height": height})
+        setting = page.locator("#touch-setting")
+        setting.select_option("show" if touch else "hide", force=True)
+        view = seen()
+        assert view["seat"] == "on" and view["mode"] > 80, (width, view)
+        assert not view["wheel"] and not view["mirrors"], (width, view)
+        assert view["speed"] <= 1 and view["limit"] <= 1, (width, view)
+        # A screen reader still finds both figures.
+        for group, figure in (("#speed-readout", "#speed"), ("#limit-sign", "#limit")):
+            assert page.locator(figure).text_content() in page.locator(group).aria_snapshot(), (width, group)
+    # Upright, what the pilot says stands in the strip between the thumbs' buttons.
+    page.set_viewport_size({"width": 390, "height": 844})
+    seen()  # (the lens widens for a portrait window a frame later)
+    view = seen()
+    assert view["seat"] == "on" and not view["wheel"] and not view["mirrors"], view
+    words = page.locator(".cluster-mode").bounding_box()
+    strip = page.locator('.touch-controls [data-action="signalLeft"]').bounding_box()
+    assert words["y"] + words["height"] <= strip["y"] + strip["height"] + 1, (words, strip)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.locator("#touch-setting").select_option("hide", force=True)
+    # The sign returns for what the car's own does not say.
+    zone = page.evaluate("""() => {
+      const sign = document.querySelector('#limit-sign');
+      sign.classList.add('zone');
+      const { width } = sign.getBoundingClientRect();
+      sign.classList.remove('zone');
+      return width;
+    }""")
+    assert zone > 40, zone
+    # More contrast keeps the panel whole, and so do the replay's controls, which cover the car's cluster.
+    page.emulate_media(contrast="more")
+    whole = seen()
+    assert whole["seat"] == "off" and whole["speed"] > 80 and whole["limit"] > 40, whole
+    page.emulate_media(contrast="no-preference")
+    assert seen()["seat"] == "on"
+    page.evaluate(OPEN_REPLAY)
+    replay = seen()
+    assert replay["seat"] == "off" and replay["speed"] > 80, replay
+    page.evaluate("window.__jev.lab.live()")
+    # The warning is never cut, in this view or any other.
+    for camera in ("driver", "chase"):
+        page.evaluate("camera => window.__jev.view.setCamera(camera)", camera)
+        for _ in range(6):  # (the glide between them)
+            page.evaluate("window.__jev.advance(0.1, 10)")
+        assert seen()["seat"] == ("on" if camera == "driver" else "off")
+        fits = page.evaluate("""() => {
+          const warning = document.querySelector('#speed-warning'), was = [warning.hidden, warning.textContent];
+          warning.hidden = false;
+          warning.textContent = '12 km/h over the limit';
+          const fits = warning.clientWidth > 80 && warning.scrollWidth <= warning.clientWidth;
+          [warning.hidden, warning.textContent] = was;
+          return fits;
+        }""")
+        assert fits, camera
+    # Photo mode sits there too, and hands back the view it was opened from.
+    page.evaluate("window.__jev.photo.enter()")
+    page.locator('[data-photo-camera="driver"]').click()
+    for _ in range(6):
+        page.evaluate("window.__jev.advance(0.1, 10)")
+    seat = "() => [window.__jev.view.mode, window.__jev.egoMesh.getObjectByName('steering-wheel').visible]"
+    assert page.evaluate(seat) == ["driver", True]
+    page.evaluate("window.__jev.photo.exit()")
+    assert page.evaluate("window.__jev.view.mode") == "chase"
+
+
+# The controls Tab still reaches though an open panel lies over their middle.
+COVERED = """() => {
+  const panels = ['#settings', '[data-map-view="overview"]', '#insights'].map(p => document.querySelector(p)).filter(Boolean);
+  return [...document.querySelectorAll('#hud :is(button, a[href], input, select, canvas), .touch-controls *')].filter(control => {
+    const r = control.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (!r.width || !control.checkVisibility() || control.closest('[inert]')) return false;
+    const over = document.elementFromPoint(x, y);
+    return over && !control.contains(over) && panels.some(panel => panel.contains(over) && !panel.contains(control));
+  }).map(control => control.id || control.className);
+}"""
+
+
+# (a sheet slides in, and what it covers is known once it rests)
+SHEET_AT_REST = """() => Promise.allSettled(document.querySelector('#hud').getAnimations({ subtree: true })
+  .filter(animation => animation.animationName === 'sheet-in').map(animation => animation.finished))"""
+
+
+def check_limit_change(page):
+    """The limit it was is large enough to read, and moves neither the new one nor the panel."""
+    for width, height, text in ((1440, 900, 100), (844, 390, 100), (390, 844, 100), (390, 844, 150)):
+        page.set_viewport_size({"width": width, "height": height})
+        found = page.evaluate(
+            """text => {
+          const q = s => document.querySelector(s), sign = q('#limit-sign'), was = q('#limit-was');
+          const kept = [document.body.className, document.body.style.getPropertyValue('--ui-scale')];
+          document.body.classList.toggle('ui-scaled', text > 100);
+          document.body.style.setProperty('--ui-scale', text / 100);
+          const box = e => e.getBoundingClientRect(), before = box(sign).height;
+          sign.classList.add('limit-changed'); was.hidden = false; was.textContent = 'was 100';
+          const words = document.createRange(); words.selectNodeContents(was);
+          const number = document.createRange(); number.selectNodeContents(q('#limit'));
+          const zoom = box(was).height / was.offsetHeight, w = words.getBoundingClientRect(), s = box(sign);
+          const found = { size: parseFloat(getComputedStyle(was).fontSize) * zoom, grown: box(sign).height - before,
+            inside: w.left >= s.left && w.right <= s.right, clear: box(was).bottom <= number.getBoundingClientRect().top + 4 };
+          sign.classList.remove('limit-changed'); was.hidden = true;
+          document.body.className = kept[0]; document.body.style.setProperty('--ui-scale', kept[1]);
+          return found;
+        }""",
+            text,
+        )
+        assert found["size"] >= 9.9 and abs(found["grown"]) <= 2, (width, text, found)
+        assert width > 1100 or (found["inside"] and found["clear"]), (width, text, found)
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+
+def check_covered_controls(page):
+    """What Settings, the full map or Insights lies over can't take the focus; Rewind and Finish stay in reach."""
+    in_reach = """id => {
+      const button = [...document.querySelectorAll(id)].find(b => b.checkVisibility());
+      if (!button || button.closest('[inert]')) return false;
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }"""
+    for width, height in ((1440, 900), (1280, 720), (1024, 768), (900, 1000), (844, 390)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate(FRAMES, 2)
+        for panel, close in (("#settings-toggle", "#settings-close"), ("#map-view-toggle", "#map-view-toggle")):
+            page.evaluate("id => document.querySelector(id).click()", panel)
+            page.evaluate(SHEET_AT_REST)
+            page.evaluate(FRAMES, 3)
+            assert not page.evaluate(COVERED), (width, height, panel, page.evaluate(COVERED))
+            if panel == "#map-view-toggle" and height > 500:
+                assert page.evaluate(in_reach, ".replay-heading button"), (width, height)
+                if width != 1024:
+                    assert page.evaluate(in_reach, "#insights-finish"), (width, height)
+                else:  # (in the Menu there, which puts the map away; and the map the Menu)
+                    page.locator("#compact-menu").click()
+                    page.evaluate(FRAMES, 3)
+                    assert page.evaluate(in_reach, "#compact-finish"), (width, height)
+                    page.locator("#compact-map").click()
+                    page.evaluate(FRAMES, 3)
+                    hud = page.locator("#hud")
+                    assert hud.get_attribute("data-tools") == "closed" and hud.get_attribute("data-map") == "overview"
+                    page.evaluate("window.__jev.insights.open('pilot')")
+                    page.evaluate(FRAMES, 3)
+                    assert hud.get_attribute("data-insights") == "open" and hud.get_attribute("data-map") == "follow"
+                    page.evaluate("window.__jev.insights.close()")
+                    continue
+            page.evaluate("id => document.querySelector(id).click()", close)
+            page.evaluate(FRAMES, 3)
+        assert not page.locator("#hud :is(button, a)[inert]").count(), (width, height)
+    # Closing the map with the keyboard returns to the button it covered.
+    toggle = page.locator("#compact-map")
+    toggle.press("Enter")
+    page.evaluate(FRAMES, 3)
+    assert page.locator("#minimap:focus").count() == 1
+    page.keyboard.press("Escape")
+    assert page.locator("#compact-map:focus").is_visible()
+    page.set_viewport_size({"width": 1440, "height": 900})
+
+
+def check_settings_key(page):
+    """G opens Settings with the focus in it, and the focus goes back as it closes."""
+    page.locator("#view").focus()
+    page.keyboard.press("g")
+    assert page.locator('#settings [role="tab"]:focus').get_attribute("aria-selected") == "true"
+    page.keyboard.press("g")
+    assert not page.locator("#settings").is_visible() and page.locator("#view:focus").count() == 1
+    page.keyboard.press("g")
+    page.keyboard.press("Escape")
+    assert not page.locator("#settings").is_visible() and page.locator("#view:focus").count() == 1
+
+
+def check_escape_from_replay(page):
+    """Escape closes what lies over a replay first, then returns to the drive."""
+    page.evaluate(OPEN_REPLAY)
+    page.locator(".replay-controls button").first.focus()
+    page.keyboard.press("g")
+    page.keyboard.press("Escape")
+    assert not page.locator("#settings").is_visible() and page.evaluate("window.__jev.lab.reviewing")
+    page.keyboard.press("Escape")
+    assert not page.evaluate("window.__jev.lab.reviewing || window.__jev.world.paused")
+    assert page.get_by_role("button", name="Rewind", exact=True).evaluate("el => el === document.activeElement")
+
+
 def check_drive_replay(browser, url, shots=None):
     page = browser.new_page(viewport={"width": 960, "height": 600}, bypass_csp=True)
     page.add_init_script(MANUAL_FRAMES)
@@ -627,6 +1177,7 @@ def check_drive_replay(browser, url, shots=None):
             if camera == "hood":
                 for _ in range(2):
                     page.locator("#camera-view").click()
+                page.evaluate("() => { window.__jev.view.snapCamera = true; }")  # (time stands still here)
             for width, height in ((1280, 600), (1024, 768), (960, 600), (390, 844)):
                 page.set_viewport_size({"width": width, "height": height})
                 page.evaluate("() => { window.__jev.view.resize(); window.__jev.advance(0); }")
@@ -661,6 +1212,8 @@ def check_drive_replay(browser, url, shots=None):
         assert paths_visible() == [False, False, True]
         assert page.locator("#slider").is_visible()
         assert page.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
+        pad = page.evaluate(REPLAY_PAD)
+        assert pad == {"scrubbed": True, "returned": True, "again": True}, pad
         # Holding Enter across the move from Rewind to Play must leave the
         # first frame paused. A fresh press can still start playback.
         page.get_by_role("button", name="Return to drive").press("Enter")
@@ -742,7 +1295,7 @@ def check_bus_view(browser, url, shots=None):
             page.set_viewport_size({"width": width, "height": height})
             page.evaluate("size => window.__jev.touch.setSize(size)", controls)
             if size == 150:
-                page.locator('.a11y-settings select[id$="-text"]').select_option(str(size), force=True)
+                page.locator('select[id^="a11y-"][id$="-text"]').select_option(str(size), force=True)
                 page.locator("#left-handed-touch").evaluate("el => { if (!el.checked) el.click() }")
             # Deliver this rotation's media-query events before sampling
             # the notice. Geometry alone can reflect the previous dock.
@@ -762,7 +1315,7 @@ def check_bus_view(browser, url, shots=None):
             assert page.evaluate("""() => {
               const bounds = id => document.getElementById(id).getBoundingClientRect();
               return bounds('speed-readout').left >= bounds('limit-sign').right &&
-                bounds('speed-readout').right <= bounds('drive-mode').left &&
+                (!bounds('drive-mode').width || bounds('speed-readout').right <= bounds('drive-mode').left) &&
                 bounds('badge').bottom <= innerHeight;
             }"""), (width, height, size)
             assert not result["blocked"] and not result["missing"] and result["hit"] == "view", result
@@ -784,13 +1337,12 @@ def check_bus_view(browser, url, shots=None):
                     assert toggle.get_attribute("aria-label") == "Close map"
                     assert page.evaluate("""() => {
                       const box = id => document.getElementById(id).getBoundingClientRect();
-                      const button = box("compact-map");
-                      const target = document.elementFromPoint(button.x + button.width/2, button.y + button.height/2);
-                      const m = box("minimap"), bottom = box("touch-controls").top;
-                      return target.id === "compact-map" && box("map-view-toggle").bottom <= bottom &&
-                        m.width > 100 && m.bottom <= bottom && document.elementFromPoint(m.x+m.width/2, m.y+m.height/2).id === "minimap";
-                    }""")
-                    toggle.tap(timeout=5000)
+                      const close = box("map-view-toggle"), m = box("minimap");
+                      const at = r => document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+                      return document.getElementById("map-view-toggle").contains(at(close)) && m.width > 100 &&
+                        m.top >= 0 && m.right <= innerWidth && m.top + m.height / 2 < innerHeight && at(m).id === "minimap";
+                    }"""), (width, height, size, focus)
+                    page.locator("#map-view-toggle").tap(timeout=5000)
                     assert not page.locator("#minimap").is_visible()
                 page.evaluate("window.__jev.extras.setFocusMode(false, false)")
         assert page.evaluate("document.body.classList.contains('left-handed-touch')")
@@ -809,7 +1361,7 @@ def check_bus_view(browser, url, shots=None):
         page.locator("#compact-menu").click()
         assert page.locator("#settings-toggle").is_visible()
         assert page.locator("#compact-finish").is_visible()
-        page.locator("#compact-menu").click()
+        page.locator("#menu-close").tap(timeout=5000)
         page.locator("#compact-map").click()
         assert page.locator("#minimap:focus").is_visible()
         page.locator("#map-view-toggle").tap(timeout=5000)
@@ -818,7 +1370,8 @@ def check_bus_view(browser, url, shots=None):
         page.keyboard.press("Escape")
         assert page.locator("#compact-map:focus").is_visible() and not page.locator("#minimap").is_visible()
         # A thumb can drift across the canvas as the deck moves between taps.
-        rect = page.locator(".replay-heading button").bounding_box()
+        page.locator(".touch-more").tap()
+        rect = page.locator('.touch-tray [data-action="rewind"]').bounding_box()
         x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
         page.touchscreen.tap(x, y)
         page.wait_for_timeout(260)
@@ -827,6 +1380,8 @@ def check_bus_view(browser, url, shots=None):
         assert page.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
         assert page.locator("#camera-view").is_visible()
         assert not page.locator("#touch-controls").is_visible()
+        # Return to drive opens under the thumb, where the second tap of a double tap is ignored (380 ms).
+        page.wait_for_timeout(400)
         page.get_by_role("button", name="Return to drive").click()
         assert not page.locator("#slider").is_visible()
         assert page.locator("#touch-controls").is_visible()

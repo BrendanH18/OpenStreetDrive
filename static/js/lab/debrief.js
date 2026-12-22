@@ -143,7 +143,7 @@ export function attemptContext(record, report) {
 
 // The debrief as text, to paste into a note or message. `model` is `debriefModel`'s.
 export function debriefText(challenge, model) {
-  const verdict = !model.available ? "Completion unavailable" : model.clean ? "Clean arrival" : "Not completed cleanly";
+  const verdict = !model.available ? "Completion unavailable" : model.clean ? "Clean arrival" : "Not clean yet";
   return [
     `${challenge.title}: ${verdict}`,
     ...model.failures.map(

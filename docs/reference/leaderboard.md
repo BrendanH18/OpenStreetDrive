@@ -4,6 +4,27 @@ The leaderboard (`/results` in the local app, `results.html` in the [browser dem
 shows the committed results in `data/results.json`. This page lists what its address, search box and
 exports accept. [How results are published](../agents.md#publish-a-verified-submission).
 
+## Who drives best
+
+The page opens with the standing (`static/js/lab/results-standing.js`, drawn by
+`static/js/ui/results-standing.js`): every driver that ran the chosen suite, best first by drives
+passed, then by fewest rule-breaking choices. **Open track** and **Guarded track** switch between the
+two published tracks.
+
+- Each mark is one drive, in the same order for every driver, so a drive that catches several of them
+  reads as a column. Short is a pass, taller a pass with choices the safety filter flagged, full
+  height a fail. Point at a mark, or focus the chart and use the arrow keys, to read it; click it or
+  press Enter to go to that drive's row.
+- Repeats are shown apart, never pooled: a driver's runs of its newest date are its repeats of one
+  measurement. The numbers give the range over them, and the mean where the note says "a run".
+- The sentence under the heading says when a gap between pass counts is small enough to be chance
+  (the 95% intervals of the best and the worst run overlap). A driver without a run on the track
+  shown is named, not left out.
+
+**The drives that caught them out** lists every drive some driver failed, who got through, the gallery
+replay of the failure where there is one, and a link to drive it yourself. The tables follow under
+**Every result**.
+
 ## Address parameters
 
 Every view is in the address, so a copied link opens the same view.

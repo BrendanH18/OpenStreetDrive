@@ -90,9 +90,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # scripts/test_browser_pages.py took 16-20 min as one job; its groups take about 5 min each.
+          # scripts/test_browser_pages.py would pass the time limit as one job, so each group has its own.
           - title: simulation, HUD, explorer and renderer
             script: scripts/test_browser_pages.py --group pages
+          - title: Drive Lab, driving view, controls and startup recovery
+            script: scripts/test_browser_pages.py --group ui
           - title: practice finishes
             script: scripts/test_browser_pages.py --group practice
           - title: parking finishes, debrief replay and error recovery
@@ -105,7 +107,8 @@ jobs:
             script: scripts/test_500_input-a11y_browser.py
           - title: benchmark page additions
             script: scripts/test_k2_bench_results_browser.py
-          # (the first two frames link no shader program the startup precompile left out: about 2 min)
+          # (the first two frames and the driver's seat link no shader program the startup precompile left out, and the
+          # mirrors stay within their triangle budget)
           - title: shader precompile
             script: scripts/test_shader_precompile_browser.py
           # (builds and serves the static demo itself: Phase 8's exit, with no key and no server API)

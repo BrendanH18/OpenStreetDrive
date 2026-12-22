@@ -166,7 +166,7 @@ async function runChecks(check) {
   check("the set speed reads in mph", $("set-speed").textContent === "SET 30", $("set-speed").textContent);
   const nav = { next_turn: "left", turn_in_m: 150, remaining_m: 3218.7, turn_street: "Yew Street" };
   update({ nav, hasRoute: true, clockHour: 15.5, routeLength: 4000 });
-  const navText = root.querySelector(".nav-card").textContent;
+  const navText = root.querySelector("#guide").textContent;
   check("guidance distances read in feet and miles", /500 ft/.test(navText) && /2\.0 mi/.test(navText), navText);
   check("the unit choice is remembered", JSON.parse(storage.getItem("jev-fsd-ui-speed-units")) === "mph");
   change($("clock-style"), "12");
@@ -206,16 +206,15 @@ async function runChecks(check) {
   hud.badge("RAN A RED LIGHT", "alert");
   const badge = hud.el.badge;
   check(
-    "a notice in capitals is read to screen readers in sentence case",
-    badge.querySelector("[aria-hidden='true']")?.textContent === "RAN A RED LIGHT" &&
-      badge.querySelector(".sr-only")?.textContent === "Ran a red light",
+    "a notice in capitals reads in sentence case, on screen and to screen readers",
+    badge.textContent === "Ran a red light" && !badge.querySelector("[aria-hidden], .sr-only"),
     badge.innerHTML,
   );
   hud.badge("Weather: rain");
   hud.badge("Lane ends");
   check(
     "the notice counts those waiting behind it",
-    badge.dataset.waiting === "+2" && badge.textContent === "RAN A RED LIGHTRan a red light",
+    badge.dataset.waiting === "+2" && badge.textContent === "Ran a red light",
     badge.textContent,
   );
   hud.expireBadge(true);
@@ -446,7 +445,7 @@ async function runChecks(check) {
   found[0]?.click();
   check(
     "choosing a result opens its tab and marks the setting",
-    !root.querySelector('[data-settings-panel="controls"]').hidden &&
+    !root.querySelector('[data-settings-panel="display"]').hidden &&
       $("speed-units").closest("label").classList.contains("setting-found") &&
       $("settings-search-results").hidden,
   );
@@ -864,9 +863,9 @@ async function runChecks(check) {
   try {
     photo.enter();
     check(
-      "photo mode offers PNG, JPEG and WebP, a border, a stamp corner and a caption",
+      "photo mode offers PNG, JPEG and WebP, three borders, a stamp corner and a caption",
       photo.formatSelect.options.length === 3 &&
-        photo.frameSelect.options.length === 3 &&
+        photo.frameSelect.options.length === 4 &&
         photo.cornerSelect.options.length === 4 &&
         photo.captionInput.maxLength === 60,
     );

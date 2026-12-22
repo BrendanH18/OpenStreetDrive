@@ -16,6 +16,7 @@ import { pxoPedestrian } from "./pxo.js";
 // (sim/crossing-guard.js).
 
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { polylineIndex } from "../map/polyline-index.js";
 import { sidewalkOffset } from "../map/streets.js";
 import { pedPhase } from "./signals.js";
 import { alternateSignal, hooks } from "./features/index.js";
@@ -38,7 +39,51 @@ const ROUND_ACROSS_S = 10;
 const ROUND_CLEAR_M = 0.55;
 const ROUND_GRAZE_M = 0.1; // (a way passing no further into its body than this only grazes it)
 
+// (Every field the simulation notes on many of them has a place from the start, as a traffic vehicle's do, and for
+// the same reason: sim/traffic-vehicle.js. Each driver looks at everyone on foot, every step.)
 export class Pedestrian {
+  id;
+  x;
+  y;
+  psi;
+  v;
+  speed;
+  path;
+  crossing;
+  waiting;
+  phase;
+  look;
+  then;
+  pause;
+  held;
+  home;
+  gone;
+  occupiedWait;
+  roundWait;
+  acrossWait;
+  // who they are, and what brings them out
+  child;
+  school;
+  streetcar;
+  boarding;
+  guard;
+  dart;
+  stepOut;
+  worker;
+  crew;
+  truck;
+  ballChase;
+  backHeld;
+  at;
+  // a crossing guard, and a child waiting for one or a passenger for a streetcar
+  crossingGuard;
+  paddle;
+  side;
+  stagger;
+  wait;
+  to;
+  across;
+
   constructor(props) {
     Object.assign(this, props);
     this.spec = PED;
@@ -87,6 +132,8 @@ function crossingPoint(p) {
 }
 
 export class Crowd {
+  standing; // the vehicle standing in the way of whoever `threat` was asked about
+
   constructor(world, { count = PEDESTRIANS, seed = 1 } = {}) {
     this.world = world;
     this.map = world.map;
@@ -755,23 +802,47 @@ export class Crowd {
   }
 }
 
+// Someone on a crosswalk, and how far from where the crosswalk starts, along either axis, all of it is.
+class Crosser {
+  constructor(ped) {
+    const { from, to } = ped.crossing;
+    this.ped = ped;
+    this.x = from[0];
+    this.y = from[1];
+    this.span = Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]);
+  }
+}
+// Those of `people` who are on a crosswalk, for crosswalkConflict.
+export function crossersOf(people) {
+  const out = [];
+  for (let i = 0; i < people.length; i++) {
+    const ped = people[i],
+      c = ped.crossing;
+    if (c && Number.isFinite(ped.x) && Number.isFinite(ped.y) && crossingPoint(c.from) && crossingPoint(c.to))
+      out.push(new Crosser(ped));
+  }
+  return out;
+}
+
 // Where a driver on a path (polyline with cumulative lengths) must yield to a pedestrian: the arc
 // length of the first crosswalk between sFrom and sTo that a pedestrian is on and has not yet
-// cleared of the path. Returns { s, ped } or null.
-export function crosswalkConflict(pts, cum, sFrom, sTo, crowd, laneHalf = 1.8) {
+// cleared of the path. Returns { s, ped } or null. (`crossers`: crossersOf the crowd, when it is known already.)
+export function crosswalkConflict(pts, cum, sFrom, sTo, crowd, laneHalf = 1.8, crossers = null) {
   if (!crowd) return null;
-  let best = null,
-    start = null;
-  for (const ped of crowd.list) {
-    const c = ped.crossing;
-    if (!c || !Number.isFinite(ped.x) || !Number.isFinite(ped.y)) continue;
+  const people = crossers ?? crossersOf(crowd.list);
+  if (!people.length) return null;
+  const start =
+    pts.length > 1 && cum.length === pts.length && !Number.isNaN(sFrom)
+      ? polylineIndex(pts, cum).pointAt(sFrom)
+      : pointAt(pts, cum, sFrom);
+  let best = null;
+  for (let i = 0; i < people.length; i++) {
+    const { ped, x, y, span } = people[i];
     // (a crossing further from where the stretch starts than the stretch and the crossing are long does not
     // meet it)
-    start ??= pointAt(pts, cum, sFrom);
-    if (start && crossingPoint(c.from) && crossingPoint(c.to)) {
-      const far = sTo - sFrom + 1 + Math.abs(c.to[0] - c.from[0]) + Math.abs(c.to[1] - c.from[1]);
-      if (Math.abs(c.from[0] - start[0]) > far || Math.abs(c.from[1] - start[1]) > far) continue;
-    }
+    if (start && (Math.abs(x - start[0]) > sTo - sFrom + 1 + span || Math.abs(y - start[1]) > sTo - sFrom + 1 + span))
+      continue;
+    const c = ped.crossing;
     const hit = segmentCrossing(pts, cum, sFrom, sTo, c.from, c.to);
     if (!hit || (best && hit.s >= best.s)) continue;
     // how far the pedestrian still is from the path's crossing point, along the crosswalk

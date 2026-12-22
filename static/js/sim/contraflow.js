@@ -17,8 +17,10 @@
 // With the option off nothing here is built, stepped or drawn from a random stream: no riders, and
 // `world.obstaclesNear` and traffic see nothing new.
 
-import { Vehicle, BIKE, comfort } from "./vehicle.js";
+import { BIKE, comfort } from "./vehicle.js";
+import { ContraflowRider } from "./traffic-vehicle.js";
 import { cumulative, pointAt, headingAt, headingOf, joinLanes } from "../map/mapdata.js";
+import { polylineIndex, shorter } from "../map/polyline-index.js";
 import { signalRule } from "./signals.js";
 import { rng } from "../common.js";
 import { crosswalkConflict } from "./pedestrians.js";
@@ -361,7 +363,7 @@ export class ContraflowRiders {
     if (!path) return null;
     const s = Math.max(0, Math.min(path.segs[0].sEnd - 2, at * (path.segs[0].sEnd / Math.max(1, e.length))));
     const p = path.pointAt(s),
-      n = new Vehicle(p[0], p[1], path.headingAt(s), v, BIKE);
+      n = new ContraflowRider(p[0], p[1], path.headingAt(s), v, BIKE);
     path.s = s;
     Object.assign(n, {
       id: `contra_bike_${++this.made}`,
@@ -799,39 +801,47 @@ export function riderConflict(
   };
   let hit = null,
     meetShift = 0;
-  const { pts, cum } = line;
+  const { cum } = line,
+    index = polylineIndex(line.pts, cum),
+    { x, y, headings } = index,
+    lengths = index.lengths();
   for (let c = Math.max(path.s, bf - 1); c <= Math.min(path.length, bf + RIDER_LOOK_M); c += SAMPLE_M) {
     if (c > stopAt + 0.5) break;
     const [qx, qy] = path.pointAt(c),
       hq = path.headingAt(c);
     // (nearest point on the line between lo and hi)
-    let bestD = Infinity,
+    let bestX = Infinity,
+      bestY = Infinity,
       r = null,
       lateral = 0,
       hl = 0;
-    for (let i = 0; i < pts.length - 1; i++) {
-      if (cum[i + 1] < lo || cum[i] > hi) continue;
-      const [ax, ay] = pts[i],
-        dx = pts[i + 1][0] - ax,
-        dy = pts[i + 1][1] - ay,
-        len = Math.hypot(dx, dy);
+    for (let i = 0; i < index.segments; i++) {
+      if (cum[i + 1] < lo) continue;
+      if (cum[i] > hi) break;
+      const len = lengths[i];
       if (len < 1e-9) continue;
+      const ax = x[i],
+        ay = y[i],
+        dx = x[i + 1] - ax,
+        dy = y[i + 1] - ay;
       const t = Math.max(
         (lo - cum[i]) / len,
         0,
         Math.min(1, (hi - cum[i]) / len, ((qx - ax) * dx + (qy - ay) * dy) / (len * len)),
       );
-      const px = ax + dx * t,
-        py = ay + dy * t,
-        d = Math.hypot(qx - px, qy - py);
-      if (d < bestD) {
-        bestD = d;
+      const ex = qx - (ax + dx * t),
+        ey = qy - (ay + dy * t);
+      if (shorter(ex, ey, bestX, bestY)) {
+        bestX = ex;
+        bestY = ey;
         r = cum[i] + t * len;
-        lateral = ((qx - px) * dy - (qy - py) * dx) / len;
-        hl = Math.atan2(dy, dx);
+        lateral = (ex * dy - ey * dx) / len;
+        hl = headings[i];
       }
     }
-    if (r === null || bestD > meetReach + 4) continue;
+    if (r === null) continue;
+    const bestD = Math.hypot(bestX, bestY);
+    if (bestD > meetReach + 4) continue;
     const rel = Math.abs(wrap(hq - hl));
     // (going the same way along it: following, not a conflict)
     if (rel < ALONG_RAD) continue;

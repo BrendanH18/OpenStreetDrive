@@ -1,10 +1,12 @@
-"""The first frames link no shader program that the startup precompile left out.
+"""The first frames link no shader program that the startup precompile left out, nor does the first look
+from the driver's seat, whose mirrors keep to a budget.
 
 Each case loads `/?drive=manual&stats=1` in a fresh page with the frame loop held, records the
 programs Three holds once startup has finished, draws the first two frames by hand and lists every
 program they linked: the pass it belongs to, the material and object that asked for it, and how its
 parameters differ from the programs that material already had. With no options it runs CHECKS and
-fails on any program EXCUSED does not explain. `--cases` lists the misses for other cases instead,
+fails on any program EXCUSED does not explain. Then it takes the driver's seat, as the camera button does:
+no frame on the way draws more than one mirror, and no mirror's pass more than MIRROR_BUDGET. `--cases` lists the misses for other cases instead,
 `--changes` also what a camera, weather, time and quality change links in the frame after it, and
 `--timing N` measures startup N times per case with the frame loop free.
 """
@@ -21,13 +23,15 @@ TIMEOUT_MS = 300_000
 
 # The cases CI checks: the canvas, the HDR target with its reflection and the Ultra prepass, the
 # driven car's headlamps (which add two spot lights, one with a shadow, to every lit program), snow
-# with its flakes and black ice, night, and the traffic drawn without WEBGL_multi_draw.
+# with its flakes and black ice, night, and the traffic drawn without WEBGL_multi_draw. Last, a
+# challenge, which opens with its route on the road.
 CHECKS = (
-    ("low", "rain", None, True),
-    ("high", "rain", None, True),
-    ("ultra", "dry", None, True),
-    ("high", "snow", None, True),
-    ("high", "dry", "night", False),
+    ("low", "rain", None, True, None),
+    ("high", "rain", None, True, None),
+    ("ultra", "dry", None, True, None),
+    ("high", "snow", None, True, None),
+    ("high", "dry", "night", False, None),
+    ("low", "dry", None, True, "school-bus"),
 )
 
 # Programs the first frames may link, each with why. The first frame builds the traffic's multi-draw
@@ -41,6 +45,16 @@ EXCUSED = (
         lambda item: item["object_kind"] == "batched" and item["object"].startswith("moving traffic "),
     ),
 )
+
+# The most triangles one of the driver's mirrors may draw (render/rear-mirrors.js), by day and in the dry, and
+# with the lamps lit or in rain or snow. Low draws about half as much of the street, but the same cars.
+MIRROR_BUDGET = {"low": (250_000, 275_000), "high": (350_000, 500_000), "ultra": (350_000, 500_000)}
+# Where they look: from the start of the drive, down a residential street and a main street of the default map.
+MIRROR_VIEWS = {
+    "start": None,
+    "West 13th Avenue": [-515.369, -500.817, 3.121],
+    "West Broadway": [-1186.483, -85.001, 3.1156],
+}
 
 # Patch SceneView.precompile before boot reaches it: what the scene held and how many programs
 # existed when it ran. Module instances are shared by URL, so the app uses the patched prototype.
@@ -217,6 +231,59 @@ NEXT_DRAW = """([script, seconds]) => {
     linked: window.__probe.found.slice(found) };
 }"""
 
+# The first glide into the driver's seat, a frame at a time, then each of MIRROR_VIEWS from there. What is
+# drawn is counted as Three asks for it, and the browser is spared drawing it.
+TAKE_SEAT = """async (views) => {
+  const app = window.__jev, view = app.view, r = view.renderer, gl = r.getContext(), { render } = r.info;
+  const spare = (owner) => {
+    for (const name in owner)
+      if (/^(draw(Arrays|Elements|Range)|multiDraw)/.test(name))
+        Object.defineProperty(owner, name, { value: () => {}, configurable: true });
+  };
+  spare(gl);
+  const multi = gl.getExtension('WEBGL_multi_draw');
+  if (multi) spare(multi);
+  while (view.compileMore(Infinity));
+  for (let i = 0; i < 80; i++) {
+    app.advance(1 / 60);
+    await new Promise((done) => setTimeout(done));
+  }
+  const ahead = !!view.mirrors;
+  window.__probe.sync();
+  const linked = window.__probe.found.length;
+  r.info.autoReset = false;
+  let passes = [];
+  const watch = (mirrors) => {
+    const draw = mirrors.draw;
+    mirrors.draw = function (mirror) {
+      const before = render.triangles, calls = render.calls;
+      draw.call(this, mirror);
+      passes.push({ mirror: mirror.name, triangles: render.triangles - before, draws: render.calls - calls });
+    };
+  };
+  if (ahead) watch(view.mirrors);
+  view.setCamera('driver');
+  let most = 0, frames = 0;
+  while (frames < 200 && !(view.mirrors?.shown && frames > 20)) {
+    passes.length = 0;
+    app.advance(1 / 60);
+    most = Math.max(most, passes.length);
+    frames++;
+  }
+  if (!ahead) watch(view.mirrors);
+  const seen = {};
+  for (const [name, pose] of Object.entries(views)) {
+    if (pose) Object.assign(app.world.ego, { x: pose[0], y: pose[1], psi: pose[2], v: 0 });
+    view.snapCamera = true;
+    app.advance(0); // (the detail and the traffic for the new place)
+    passes = [];
+    for (const mirror of [view.mirrors.centre, view.mirrors.left]) mirror.stale = true;
+    for (let i = 0; passes.length < 2 && i < 8; i++) app.advance(0);
+    seen[name] = passes.slice();
+  }
+  return { ahead, frames, most, seen, linked: window.__probe.found.slice(linked) };
+}"""
+
 
 def hide_multi_draw(page):
     page.add_init_script("""{
@@ -239,13 +306,14 @@ def select(name, value):
 
 
 def camera(mode):
-    return f"() => {{ window.__jev.view.setCamera({json.dumps(mode)}); }}"
+    return f"() => {{ const {{ view }} = window.__jev; view.setCamera({json.dumps(mode)}); view.snapCamera = true; }}"
 
 
 def change_steps(quality, weather):
     other_weather = "dry" if weather != "dry" else "rain"
     other_quality = {"low": "high", "high": "ultra", "ultra": "low"}[quality]
     return [
+        ("camera driver", camera("driver")),
         ("camera hood", camera("hood")),
         ("camera chase", camera("chase")),
         (f"weather {other_weather}", select("weather", other_weather)),
@@ -255,23 +323,29 @@ def change_steps(quality, weather):
     ]
 
 
-def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, manual=True):
+def open_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, challenge=None, manual=True):
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    # (a program that does not compile is still counted, and its meshes are missing from the picture)
+    page.on("console", lambda said: errors.append(said.text[:2000]) if "THREE.WebGLProgram" in said.text else None)
     page.add_init_script("window.requestAnimationFrame = () => 0;" if manual else FIRST_FRAME_COMPLETE)
     if not multi_draw:
         hide_multi_draw(page)
     query = f"drive=manual&stats=1&seed=1&quality={quality}&weather={weather}"
     if time_of_day:
         query += f"&time={time_of_day}"
+    if challenge:
+        query += f"&challenge={challenge}"
     page.goto(f"{url.rstrip('/')}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
     return page, errors
 
 
-def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, changes=False):
+def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=None, challenge=None, changes=False):
     started = time.monotonic()
-    page, errors = open_case(browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day)
+    page, errors = open_case(
+        browser, url, quality, weather, multi_draw=multi_draw, time_of_day=time_of_day, challenge=challenge
+    )
     try:
         page.evaluate(HOOK_PRECOMPILE)
         page.wait_for_function("!!window.__jev?.advance", polling=250, timeout=TIMEOUT_MS)
@@ -283,6 +357,7 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
             "weather": weather,
             "time": time_of_day,
             "multi_draw": multi_draw,
+            "challenge": challenge,
             **armed,
             "after_first_draw": first["programs"],
             "missed": first["found"],
@@ -295,6 +370,8 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
             record["changes"] = []
             for label, script in change_steps(quality, weather):
                 record["changes"].append({"change": label, **page.evaluate(NEXT_DRAW, [script, 0.02])})
+        elif not challenge:
+            record["seat"] = page.evaluate(TAKE_SEAT, MIRROR_VIEWS)
         record["programs_at_end"] = page.evaluate("window.__jev.view.renderer.info.programs.length")
         record["page_errors"] = errors[:10]
         return record
@@ -303,22 +380,23 @@ def run_case(browser, url, quality, weather, *, multi_draw=True, time_of_day=Non
 
 
 # The submit of a frame can return before the GPU process has compiled its programs and drawn it, so
-# the first frame (the first callback main.js queues after publishing advance) is followed by a read
-# of one pixel, which waits for it.
+# the first draw after main.js has published advance is followed by a read of one pixel, which waits for it.
 FIRST_FRAME_COMPLETE = """{
   const raf = window.requestAnimationFrame;
   window.requestAnimationFrame = (callback) => {
     if (!window.__jev?.advance || window.__firstFrame) return raf.call(window, callback);
     window.__firstFrame = {};
-    return raf.call(window, (now) => {
-      callback(now);
-      const gl = window.__jev.view.renderer.getContext();
+    const { view } = window.__jev, { render } = view, gl = view.renderer.getContext();
+    view.render = (...args) => {
+      view.render = render;
+      render.apply(view, args);
       const bound = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, bound);
       window.__firstFrame.complete_ms = Math.round(performance.now());
-    });
+    };
+    return raf.call(window, callback);
   };
 }"""
 
@@ -418,7 +496,8 @@ def launch(p, chromium=None):
 
 def describe(record):
     time_of_day = f":{record['time']}" if record["time"] else ""
-    return f"{record['quality']}:{record['weather']}{time_of_day} multi_draw={record['multi_draw']}"
+    challenge = f" {record['challenge']}" if record["challenge"] else ""
+    return f"{record['quality']}:{record['weather']}{time_of_day}{challenge} multi_draw={record['multi_draw']}"
 
 
 def report(record):
@@ -431,6 +510,12 @@ def report(record):
     print_groups(record["missed"])
     print(f"  second frame: {len(record['second_frame'])} linked")
     print_groups(record["second_frame"], indent="      ")
+    if seat := record.get("seat"):
+        print(f"  driver's seat: {len(seat['linked'])} linked, at most {seat['most']} mirror a frame on the way in")
+        print_groups(seat["linked"], indent="      ")
+        for place, passes in seat["seen"].items():
+            drawn = ", ".join(f"{p['mirror']} {p['triangles']:,} triangles in {p['draws']} draws" for p in passes)
+            print(f"      {place}: {drawn}")
     for step in record.get("changes", []):
         print(
             f"  after {step['change']}: programs {step['programs_before']} -> {step['programs_after_change']} "
@@ -439,6 +524,32 @@ def report(record):
         print_groups(step["linked"], indent="      ")
     if record["page_errors"]:
         print("  page errors:", record["page_errors"])
+
+
+def seat_failures(record, seat):
+    out = []
+    if not seat["ahead"]:
+        out.append("the driver's seat was not made ready before it was asked for")
+    unexplained = [item for item in seat["linked"] if not excuse(item)]
+    if unexplained:
+        out.append(f"the way into the driver's seat linked {len(unexplained)} program(s):")
+        out += [
+            f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
+            for (pass_, why), materials in sorted(summarise(unexplained).items())
+        ]
+    if seat["most"] > 1:
+        out.append(f"a frame on the way into the driver's seat drew {seat['most']} mirrors")
+    if not record["multi_draw"]:
+        return out  # (a browser without it draws each kind of tree and car on the whole map or not at all)
+    dry_day, otherwise = MIRROR_BUDGET[record["quality"]]
+    budget = dry_day if record["weather"] == "dry" and not record["time"] else otherwise
+    out += [
+        f"the {drawn['mirror']} mirror draws {drawn['triangles']:,} triangles at {place}, over its {budget:,}"
+        for place, passes in seat["seen"].items()
+        for drawn in passes
+        if drawn["triangles"] > budget
+    ]
+    return out
 
 
 # What a checked case got wrong: a program the first two frames linked that EXCUSED does not explain,
@@ -455,6 +566,8 @@ def failures(record):
                 f"    {pass_} | {why} | {', '.join(sorted(set(materials)))[:400]}"
                 for (pass_, why), materials in sorted(summarise(unexplained).items())
             ]
+    if seat := record.get("seat"):
+        out += seat_failures(record, seat)
     if record["page_errors"]:
         out.append(f"page errors: {record['page_errors']}")
     if record["gl_error"]:
@@ -474,16 +587,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     checking = args.cases is None
     if checking:
-        cases = [(quality, weather, time_of_day, multi_draw) for quality, weather, time_of_day, multi_draw in CHECKS]
+        cases = list(CHECKS)
     else:
         cases = []
         for case in args.cases:
             quality, weather, *rest = case.split(":")
-            cases.append((quality, weather, rest[0] if rest else None, not args.no_multi_draw))
+            cases.append((quality, weather, rest[0] if rest else None, not args.no_multi_draw, None))
     records, problems = [], []
     with sync_playwright() as p:
         browser = launch(p, args.chromium)
-        for quality, weather, time_of_day, multi_draw in cases:
+        for quality, weather, time_of_day, multi_draw, challenge in cases:
             if args.timing and not checking:
                 for run in range(args.timing):
                     # (a fresh browser each run: no program or HTTP cache carried between runs)
@@ -510,6 +623,7 @@ def main(argv=None):
                 weather,
                 multi_draw=multi_draw,
                 time_of_day=time_of_day,
+                challenge=challenge,
                 changes=args.changes and not checking,
             )
             records.append(record)

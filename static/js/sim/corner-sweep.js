@@ -27,11 +27,13 @@
 // of anything in its way (sim/emergency-traffic.js). Stood down, it drives as traffic and is held as
 // the others are.
 
-import { headingAt, projectPoint } from "../map/mapdata.js";
+import { headingAt } from "../map/mapdata.js";
+import { lengthOver, polylineIndex } from "../map/polyline-index.js";
 import { obbOverlap } from "./collision.js";
 import { purePursuit } from "./controller.js";
 import { controlAt } from "./features/index.js";
 import { pathLine } from "./traffic-geometry.js";
+import { wayOf } from "./path-way.js";
 import { CAR, comfort } from "./vehicle.js";
 import { wrap } from "./world.js";
 
@@ -58,17 +60,23 @@ export function sweptBody(n, cur, bodies, speed = 2.5, end = cur.sEnd + n.spec.l
     nose = n.spec.length - n.spec.rearOverhang;
   end = Math.min(path.length, end);
   const car = n.clone(),
+    boxes = bodies.map((o) => o.obb()),
+    index = polylineIndex(path.pts, path.cum),
     dt = 0.1;
+  let at = index.own;
   for (let i = 0, steps = Math.max(600, Math.ceil((end - path.s) / (speed * dt)) + 50); i < steps; i++) {
-    const p = projectPoint(path.pts, path.cum, [car.x, car.y], null);
-    if (p.s >= end) return null;
-    if (p.s + nose > cur.sEnd) {
-      const hit = bodies.find((o) => obbOverlap(car.obb(), o.obb(), 0.1));
-      if (hit) return hit;
+    index.find(car.x, car.y, 0, index.segments, at);
+    const { s } = index;
+    ({ at } = index);
+    if (s >= end) return null;
+    if (s + nose > cur.sEnd) {
+      const own = car.obb(),
+        hit = boxes.findIndex((box) => obbOverlap(own, box, 0.1));
+      if (hit >= 0) return bodies[hit];
     }
     car.v = speed;
     car.a = 0;
-    car.step(dt, { steer: purePursuit(car, path, p.s, 0), accel: 0 });
+    car.step(dt, { steer: purePursuit(car, path, s, 0), accel: 0 });
   }
   return null;
 }
@@ -97,8 +105,9 @@ function atOtherLines(world, n, cur, reach, atLine = false) {
   const map = world.map,
     junction = cur.control ? junctionOf(map, cur) : `node:${cur.to}`,
     out = [];
-  for (const o of [world.ego, ...world.npcs]) {
-    if (!o || o === n || o.v < -0.1 || Math.hypot(o.x - n.x, o.y - n.y) > reach) continue;
+  for (let i = -1; i < world.npcs.length; i++) {
+    const o = i < 0 ? world.ego : world.npcs[i];
+    if (!o || o === n || o.v < -0.1 || lengthOver(o.x - n.x, o.y - n.y, reach) > 0) continue;
     const at = map.nearestLane(o.x, o.y, o.psi, 3),
       oe = at?.lane.edgeRef;
     if (!oe?.control || oe.id === cur.id) continue;
@@ -123,8 +132,9 @@ function standingOffWay(world, n, reach) {
   const map = world.map,
     own = new Set(n.path.edges.map((pe) => pe.id)),
     out = [];
-  for (const o of [world.ego, ...world.npcs]) {
-    if (!o || o === n || Math.abs(o.v) >= CORNER_STILL_MPS || Math.hypot(o.x - n.x, o.y - n.y) > reach) continue;
+  for (let i = -1; i < world.npcs.length; i++) {
+    const o = i < 0 ? world.ego : world.npcs[i];
+    if (!o || o === n || Math.abs(o.v) >= CORNER_STILL_MPS || lengthOver(o.x - n.x, o.y - n.y, reach) > 0) continue;
     const at = map.nearestLane(o.x, o.y, o.psi, 3);
     if (at && own.has(at.lane.edge)) continue;
     const body = o.obb();
@@ -151,14 +161,15 @@ export function cornerWait(world, n, front) {
   // (its next turn, looked for over the streets ahead whose ends are within reach)
   let i = path.edges.findIndex((pe) => pe.sEnd > front);
   if (i < 0) return noWait(world, n);
+  const way = wayOf(path);
   for (; i + 1 < path.edges.length && path.edges[i].sEnd - front <= CORNER_LOOK_M + 30; i++) {
-    const turn = map.classifyTurn(map.turnAngle(path.edges[i].id, path.edges[i + 1].id));
+    const turn = way.turn(map, i);
     if (turn === "left" || turn === "right") break;
   }
   const cur = path.edges[i],
     next = path.edges[i + 1];
   if (!cur || !next) return noWait(world, n);
-  const turn = map.classifyTurn(map.turnAngle(cur.id, next.id));
+  const turn = way.turn(map, i);
   if (turn !== "left" && turn !== "right") return noWait(world, n);
   const e = map.edges.get(cur.id),
     control = cur.control ? controlAt(world, cur.control, cur.id) : null;

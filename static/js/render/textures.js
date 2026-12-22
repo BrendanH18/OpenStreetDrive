@@ -5,14 +5,12 @@
 import * as THREE from "three";
 import { clamp255, hash, normalMapData, paintPixels, tileNoise } from "../paint/noise.js";
 import { FACADE_STYLES, facadeDetailAtlas, grassPixels, lawnBladeData } from "../paint/pictures.js";
-import { LEAF_CUTOFF, cutoutLevels } from "../paint/cutout.js";
 import {
   asphaltPixels,
   asphaltSurfaceData,
   barkPixels,
   concretePixels,
   concreteSurfaceData,
-  coniferLevels,
   crackSealMask,
   curbPixels,
   curbSurfaceData,
@@ -20,20 +18,23 @@ import {
   flatRoofSurfaceData,
   hedgePixels,
   mulchPixels,
+  seamPixels,
+  seamSurfaceData,
   shinglePixels,
   shingleSurfaceData,
   waterNormalData,
 } from "../paint/surfaces.js";
+import { treeAtlasLevels } from "../paint/tree-atlas.js";
 import { painted, paintedLater } from "./paint-ahead.js";
 export { normalMapData } from "../paint/noise.js";
 export { COURSES, DETAIL_TILE, FACADE_STYLES, LAWN_TILE, facadeDetailData, lawnBladeData } from "../paint/pictures.js";
 export { LEAF_CUTOFF } from "../paint/cutout.js";
 export {
-  CONIFER_FRINGE,
+  ASPHALT_TILE,
   CRACK_TILE,
   CURB_TILE,
   WATER_TILE,
-  coniferNeedleData,
+  WEAR_TILE,
   crackSealMask,
   packedSurfaceData,
   waterRippleHeight,
@@ -155,8 +156,8 @@ export const concreteTexture = () =>
   once("concrete", () => {
     const c = putPixels(256, painted("concrete", concretePixels));
     const ctx = c.getContext("2d");
-    ctx.fillStyle = "rgba(60,60,60,0.55)";
-    ctx.fillRect(0, 0, 3, 256);
+    ctx.fillStyle = "rgba(70,66,60,0.42)";
+    ctx.fillRect(0, 0, 2, 256);
     return toTexture(c);
   });
 
@@ -201,14 +202,17 @@ export const concreteSurface = () =>
 export const curbSurface = () => once("curbSurface", () => surfaceMaps(128, painted("curbSurface", curbSurfaceData)));
 export const shingleSurface = () =>
   once("shingleSurface", () => surfaceMaps(512, painted("shingleSurface", shingleSurfaceData)));
+export const seamedMetal = () =>
+  once("seamedMetal", () => ({ map: toTexture(putPixels(128, seamPixels())), ...surfaceMaps(128, seamSurfaceData()) }));
 export const flatRoofSurface = () =>
   once("flatRoofSurface", () => surfaceMaps(256, painted("flatRoofSurface", flatRoofSurfaceData)));
 
 // ---- Facades (ROADMAP R1.5) ----
-// One facade tile is 12 m x 12 m: 4 bays x 4 floors of 3 m. Each kind of building has three styles,
-// laid side by side in one atlas so a whole chunk of buildings stays one draw: the building's style
-// picks its column per vertex. Houses: lap siding, cedar shakes or stucco. Apartment and shop
-// blocks: painted render, brick with stone lintels, or a glass curtain wall.
+// One facade tile is 12 m x 12 m: 4 bays x 4 floors of 3 m. The styles of a kind of building are laid
+// side by side in one atlas so a whole chunk of buildings stays one draw: the building's style picks its
+// column per vertex. Houses: lap siding, cedar shakes, stucco, brick or stone, of which an atlas holds the
+// ones its city builds in (facadeTextures). Apartment and shop blocks: painted render, brick with stone
+// lintels, or a glass curtain wall.
 export const FACADE_TILE = 12;
 const FACADE_PX = 512;
 
@@ -221,8 +225,14 @@ export function facadeRepeat(kind) {
 }
 
 // The windows of one facade tile, in meters from its bottom-left corner. Ground-floor shop fronts
-// (`store`) run the width of the bay.
+// (`store`) run the width of the bay. Worked out once a style: not to be changed.
+const layouts = new Map();
 export function facadeLayout(kind, style) {
+  const id = `${kind}:${style}`;
+  if (!layouts.has(id)) layouts.set(id, layFacade(kind, style));
+  return layouts.get(id);
+}
+function layFacade(kind, style) {
   const styles = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
   const si = Math.max(0, styles.indexOf(style));
   const name = styles[si];
@@ -231,7 +241,7 @@ export function facadeLayout(kind, style) {
   for (let floor = 0; floor < 4; floor++)
     for (let bay = 0; bay < 4; bay++) {
       const r = hash(bay, floor, (house ? 41 : 43) + si * 7);
-      if (house && r < (name === "stucco" ? 0.1 : 0.18)) continue; // blank wall
+      if (house && r < (name === "stucco" || isMasonry(name) ? 0.1 : 0.18)) continue; // blank wall
       const store = !house && floor === 0;
       let w = 1.8,
         h = 1.6,
@@ -240,6 +250,7 @@ export function facadeLayout(kind, style) {
       else if (name === "siding") [w, h, sill] = [r > 0.8 ? 1.9 : 1.1, 1.35, 0.95];
       else if (name === "shakes") [w, h, sill] = [r > 0.75 ? 1.6 : 0.95, 1.4, 0.9];
       else if (name === "stucco") [w, h, sill] = [r > 0.6 ? 2.2 : 1.5, 1.25, 1.0];
+      else if (house && isMasonry(name)) [w, h, sill] = [r > 0.82 ? 1.7 : 1.05, name === "brick" ? 1.68 : 1.55, 0.85];
       else if (name === "brick") [w, h, sill] = [1.2, 1.8, 0.8];
       else if (name === "curtain") [w, h, sill] = [2.84, 2.1, 0.6];
       windows.push({
@@ -272,7 +283,11 @@ const FACADE_LOOKS = {
   render: { wall: "#efece6", trim: "#6b6e72", mullion: "#50545a", sill: null, grid: false },
   brick: { wall: "#efe9e4", trim: "#2f3236", mullion: "#2f3236", sill: "#d8d2c4", grid: false },
   curtain: { wall: "#c9d2d8", trim: "#5d666d", mullion: "#4b545b", sill: null, grid: false },
+  // (a brick or stone house has painted window frames and stone sills and lintels)
+  brickHouse: { wall: "#efe9e4", trim: "#f6f3ec", mullion: "#f6f3ec", sill: "#cfc8b8", grid: false },
+  stone: { wall: "#efeae2", trim: "#f6f3ec", mullion: "#f6f3ec", sill: "#d6d0c2", grid: true },
 };
+export const isMasonry = (style) => style === "brick" || style === "stone";
 
 // The painted frame round each window's glass (its casing), and on a wood house (siding and shakes)
 // the head board over the casing: the trim the facade shader recolours per house and, near the
@@ -287,7 +302,8 @@ export const headBoard = (style) => (style === "siding" || style === "shakes" ? 
 function facadeTile(kind, style, c, ox) {
   const size = FACADE_PX,
     m = size / FACADE_TILE;
-  const look = FACADE_LOOKS[style];
+  const look = FACADE_LOOKS[kind === "house" && style === "brick" ? "brickHouse" : style];
+  const lintel = isMasonry(style);
   const Y = (h) => size - h * m; // canvas y of a height (v = 0 is the ground)
   // mask channels: red where the building's tint applies (wall), green on glass, blue on shop glass,
   // alpha on painted trim (casings, sills and head boards, which a house can repaint)
@@ -355,7 +371,7 @@ function facadeTile(kind, style, c, ox) {
       fillRect(trimmed, size, m, hx, hy, hw, head, 1);
     }
     if (look.sill && !store) {
-      // a sill under the window, and over it a stone lintel on brick
+      // a sill under the window, and over it a stone lintel on brick and stone
       c.fillStyle = look.sill;
       c.fillRect(x0 - trim * 1.6, y0 + ph + trim, pw + trim * 3.2, trim * 1.4);
       fillRect(
@@ -368,8 +384,17 @@ function facadeTile(kind, style, c, ox) {
         (trim * 1.4) / m,
         0.04,
       );
-      fillRect(trimmed, size, m, x - (trim * 1.6) / m, y - (trim * 2.4) / m, w + (trim * 3.2) / m, (trim * 1.4) / m, 1);
-      if (style === "brick") {
+      fillRect(
+        trimmed,
+        size,
+        m,
+        x - (trim * 1.6) / m,
+        y - (trim * 2.4) / m,
+        w + (trim * 3.2) / m,
+        (trim * 1.4) / m,
+        lintel ? 0 : 1,
+      );
+      if (lintel) {
         c.fillRect(x0 - trim * 2, y0 - trim * 3, pw + trim * 4, trim * 2);
         fillRect(relief, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0.025);
         fillRect(tint, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0);
@@ -418,10 +443,14 @@ function facadeTile(kind, style, c, ox) {
   return { tint, glass, shop, trimmed, relief };
 }
 
-// The atlas for one kind: { map, mask, normalMap, detailMap, columns, styles }.
-export function facadeTextures(kind) {
-  return once(`facade:${kind}`, () => {
-    const styles = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
+// The atlas for one kind: { map, mask, normalMap, detailMap, columns, columnOf, styles }. `used`: the styles
+// its city builds in, which are all the atlas holds (each is 4 MB); `columnOf` gives every style of the kind its
+// column, the first for one left out (whose plain wall another's stands in for: its finish is in detailMap,
+// which holds them all).
+export function facadeTextures(kind, used = null) {
+  const all = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
+  const styles = used ? all.filter((style) => used.includes(style)) : all;
+  return once(`facade:${kind}:${styles.join("+")}`, () => {
     const n = styles.length,
       size = FACADE_PX;
     const atlas = canvas(size * n);
@@ -453,7 +482,8 @@ export function facadeTextures(kind) {
     // A block samples within the tile (facadeRepeat), so filtering at its top must not reach the
     // foundation band at its foot.
     if (facadeRepeat(kind).from > 0) for (const t of Object.values(textures)) t.wrapT = THREE.ClampToEdgeWrapping;
-    return { ...textures, detailMap: facadeDetailTexture(kind), columns: n, styles };
+    const columnOf = all.map((style) => Math.max(0, styles.indexOf(style)));
+    return { ...textures, detailMap: facadeDetailTexture(kind), columns: n, columnOf, styles };
   });
 }
 
@@ -471,63 +501,8 @@ function facadeDetailTexture(kind) {
   });
 }
 
-// A cluster of leaves on a transparent card: pale, so the per-tree tint sets the hue, with lighter
-// tops, darker undersides, and a midrib on each leaf.
-export const leafTexture = () =>
-  once("leaf", () => {
-    const size = 256,
-      c = canvas(size),
-      ctx = c.getContext("2d", { willReadFrequently: true });
-    let seed = 11;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    for (let i = 0; i < 70; i++) {
-      const a = rnd() * Math.PI * 2,
-        d = rnd() ** 0.6 * size * 0.4;
-      const x = size / 2 + Math.cos(a) * d,
-        y = size / 2 + Math.sin(a) * d;
-      const len = size * (0.07 + rnd() * 0.05),
-        w = len * (0.42 + rnd() * 0.15);
-      const rot = rnd() * Math.PI * 2;
-      const shade = 150 + rnd() * 105;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(rot);
-      ctx.beginPath();
-      ctx.moveTo(-len, 0);
-      ctx.quadraticCurveTo(0, -w * 1.2, len, 0);
-      ctx.quadraticCurveTo(0, w * 1.2, -len, 0);
-      ctx.fillStyle = `rgb(${(shade * 0.86) | 0},${shade | 0},${(shade * 0.72) | 0})`;
-      ctx.fill();
-      ctx.strokeStyle = `rgba(40,50,30,${0.25 + rnd() * 0.2})`;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(-len * 0.9, 0);
-      ctx.lineTo(len * 0.9, 0);
-      ctx.stroke();
-      ctx.restore();
-    }
-    // a few twigs holding the cluster together, short enough not to read as straight scratches
-    // across the crown where cards overlap
-    ctx.strokeStyle = "rgba(70,55,40,0.9)";
-    ctx.lineWidth = 2.5;
-    for (let i = 0; i < 4; i++) {
-      const a = rnd() * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(size / 2, size / 2);
-      ctx.lineTo(size / 2 + Math.cos(a) * size * 0.16, size / 2 + Math.sin(a) * size * 0.16);
-      ctx.stroke();
-    }
-    return cutoutTexture(ctx.getImageData(0, 0, size, size), LEAF_CUTOFF);
-  });
-
-// An alpha-tested texture with its own mip chain (paint/cutout.js cutoutLevels), from `image`'s pixels.
-export function cutoutTexture(image, cutoff) {
-  return levelsTexture(cutoutLevels(image, cutoff));
-}
-// The texture of a mip chain made by hand: [{ data, width, height }] from the full size down.
+// The texture of a mip chain made by hand (paint/cutout.js cutoutLevels): [{ data, width, height }] from the full
+// size down.
 export function levelsTexture(levels) {
   const t = new THREE.DataTexture(levels[0].data, levels[0].width, levels[0].height);
   t.mipmaps = levels;
@@ -540,13 +515,8 @@ export function levelsTexture(levels) {
   return t;
 }
 
-// A conifer tier's needles (paint/surfaces.js coniferNeedleData), wrapped around the tier.
-export const coniferTexture = () =>
-  once("conifer", () => {
-    const t = levelsTexture(painted("conifer", coniferLevels));
-    t.wrapS = THREE.RepeatWrapping;
-    return t;
-  });
+// The trees' leaves, twigs and boughs (paint/tree-atlas.js).
+export const treeTexture = () => once("treeAtlas", () => levelsTexture(painted("treeAtlas", treeAtlasLevels)));
 
 // Bark: furrows running up the trunk (paint/surfaces.js).
 export const barkTexture = () => once("bark", () => toTexture(putPixels(256, painted("bark", barkPixels))));
@@ -812,47 +782,90 @@ export const yieldSignTexture = () =>
     return toTexture(c, { repeat: false });
   });
 
-// Cast-iron street furniture set in the road: a storm-drain grate on the left half (bars across the
-// flow, in a frame) and a manhole lid on the right half (concentric rings and a cross-hatch).
+// Street ironwork, one texture for the map: a storm drain's grate on the left half, a manhole lid on the
+// right. Each is set in what holds it (the grate in its cast frame, the lid in its ring and a collar of
+// newer asphalt), and the picture is clear round about, so the road shows up to the collar's ragged edge.
+// The lid is LID_SHARE of the way from its middle to the edge of the half.
+export const LID_SHARE = 0.74;
 export const utilityCoverTexture = () =>
   once("utility", () => {
-    const c = canvas(256),
+    const c = canvas(512),
       ctx = c.getContext("2d");
-    c.height = 128;
-    ctx.fillStyle = "#3a3c3e";
-    ctx.fillRect(0, 0, 256, 128);
-    // grate: frame, then dark slots between iron bars
-    ctx.fillStyle = "#55595c";
-    ctx.fillRect(4, 6, 120, 116);
-    ctx.fillStyle = "#0d0e0f";
-    for (let x = 14; x < 116; x += 11) ctx.fillRect(x, 16, 6, 96);
-    ctx.fillStyle = "#4a4e51";
-    ctx.fillRect(8, 62, 112, 4);
-    // lid
-    ctx.fillStyle = "#4c5053";
+    c.height = 256;
+    ctx.clearRect(0, 0, 512, 256);
+    // grate: its frame, the dark drop, and bars across the way the wheels run
+    ctx.fillStyle = "#4b4c4b";
     ctx.beginPath();
-    ctx.arc(192, 64, 58, 0, Math.PI * 2);
+    ctx.roundRect?.(4, 8, 248, 240, 6);
     ctx.fill();
-    ctx.strokeStyle = "#2b2d2f";
-    ctx.lineWidth = 3;
-    for (const r of [56, 44, 30]) {
-      ctx.beginPath();
-      ctx.arc(192, 64, r, 0, Math.PI * 2);
-      ctx.stroke();
+    ctx.fillStyle = "#66686a";
+    ctx.fillRect(12, 17, 232, 222);
+    ctx.fillStyle = "#0b0c0d";
+    ctx.fillRect(24, 30, 208, 196);
+    for (let x = 24; x < 232; x += 19) {
+      const worn = 92 + 26 * hash(x, 1, 71);
+      ctx.fillStyle = `rgb(${worn}, ${worn + 1}, ${worn + 1})`;
+      ctx.fillRect(x, 30, 9, 196);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.13)";
+      ctx.fillRect(x, 30, 2, 196);
     }
-    ctx.lineWidth = 2;
-    for (let k = -40; k <= 40; k += 10) {
+    ctx.fillStyle = "#5a5c5e";
+    ctx.fillRect(24, 120, 208, 12);
+    // (leaves and silt caught along the low side)
+    for (let k = 0; k < 46; k++) {
+      ctx.fillStyle = ["#6a5a3a", "#54452c", "#7a6a48"][k % 3];
+      ctx.globalAlpha = 0.75;
       ctx.beginPath();
-      ctx.moveTo(192 + k, 30);
-      ctx.lineTo(192 + k, 98);
-      ctx.moveTo(158, 64 + k);
-      ctx.lineTo(226, 64 + k);
-      ctx.stroke();
+      ctx.arc(18 + 220 * hash(k, 1, 72), 246 - 46 * hash(k, 2, 72) ** 2, 2.2 + 2 * hash(k, 3, 72), 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = "#5c6064";
+    ctx.globalAlpha = 1;
+    // lid: the collar of asphalt laid round it, the ring it sits in, and the lid's own cast pattern
+    const cx = 384,
+      cy = 128,
+      R = 126,
+      lid = R * LID_SHARE;
+    ctx.fillStyle = "#3f3f3e";
     ctx.beginPath();
-    ctx.arc(192, 64, 10, 0, Math.PI * 2);
+    for (let k = 0; k <= 72; k++) {
+      const a = (k / 72) * Math.PI * 2,
+        q = R * (0.93 + 0.055 * hash(k % 72, 1, 73));
+      ctx.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q);
+    }
+    ctx.closePath();
     ctx.fill();
+    const circle = (radius, width, style) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    ctx.fillStyle = "#5d5f60";
+    ctx.beginPath();
+    ctx.arc(cx, cy, lid + 5, 0, Math.PI * 2);
+    ctx.fill();
+    circle(lid - 1, 3.5, "#1b1c1c");
+    ctx.fillStyle = "#454748";
+    ctx.beginPath();
+    ctx.arc(cx, cy, lid - 3, 0, Math.PI * 2);
+    ctx.fill();
+    // (raised studs, polished by the traffic, between the rings)
+    for (let y = -9; y <= 9; y++)
+      for (let x = -9; x <= 9; x++) {
+        const px = cx + x * 10.4 + (y % 2 ? 5.2 : 0),
+          py = cy + y * 9;
+        const d = Math.hypot(px - cx, py - cy);
+        if (d > lid - 20 || d < 17) continue;
+        const v = 104 + 34 * hash(x + 20, y + 20, 74);
+        ctx.fillStyle = `rgb(${v}, ${v + 1}, ${v + 2})`;
+        ctx.fillRect(px - 3.2, py - 2.4, 6.4, 4.8);
+      }
+    circle(lid - 14, 3, "#6d6f71");
+    circle(lid - 9, 2, "#2b2d2e");
+    circle(13, 3, "#6d6f71");
+    ctx.fillStyle = "#141515";
+    for (const side of [-1, 1]) ctx.fillRect(cx + side * (lid - 24) - 5, cy - 3, 10, 6); // the pick holes
     return toTexture(c, { repeat: false });
   });
 
@@ -886,21 +899,6 @@ export const rearSpillTexture = () =>
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, size, size);
     }
-    return toTexture(c, { repeat: false });
-  });
-
-// A snowflake: a solid disc with a soft rim.
-export const flakeTexture = () =>
-  once("flake", () => {
-    const size = 32,
-      c = canvas(size),
-      ctx = c.getContext("2d");
-    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-    g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.45, "rgba(255,255,255,0.95)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
     return toTexture(c, { repeat: false });
   });
 
@@ -946,23 +944,33 @@ export const lampPoolTexture = () =>
     return toTexture(c, { repeat: false, srgb: false });
   });
 
+// The destination's pin, in the colours of the route that leads to it (overlays.js): a slim drop with a
+// light eye and a dark rim that holds it apart from the sky.
 export const destinationPinTexture = () =>
   once("destinationPin", () => {
     const c = canvas(128),
       ctx = c.getContext("2d");
-    ctx.beginPath();
-    ctx.arc(64, 43, 36, (5 * Math.PI) / 6, Math.PI / 6);
-    ctx.lineTo(64, 124);
-    ctx.closePath();
-    ctx.fillStyle = "#57d27f";
-    ctx.fill();
-    ctx.lineWidth = 5;
+    const drop = () => {
+      ctx.beginPath();
+      ctx.arc(64, 44, 34, (5 * Math.PI) / 6, Math.PI / 6);
+      // (the sides hollow slightly on their way to the point)
+      for (let k = 1; k <= 8; k++) ctx.lineTo(64 + 29.4 * (1 - k / 8) ** 1.12, 61 + (63 * k) / 8);
+      for (let k = 7; k >= 0; k--) ctx.lineTo(64 - 29.4 * (1 - k / 8) ** 1.12, 61 + (63 * k) / 8);
+      ctx.closePath();
+    };
+    drop();
+    ctx.lineWidth = 7;
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "#173e32";
+    ctx.strokeStyle = "rgba(8, 24, 38, 0.9)";
     ctx.stroke();
+    const fill = ctx.createLinearGradient(0, 8, 0, 124);
+    fill.addColorStop(0, "#74d0ff");
+    fill.addColorStop(1, "#2ea6e6");
+    ctx.fillStyle = fill;
+    ctx.fill();
     ctx.beginPath();
-    ctx.arc(64, 43, 13, 0, Math.PI * 2);
-    ctx.fillStyle = "#ecfff2";
+    ctx.arc(64, 44, 13, 0, Math.PI * 2);
+    ctx.fillStyle = "#f2faff";
     ctx.fill();
     return toTexture(c, { repeat: false });
   });
@@ -998,24 +1006,36 @@ export const waterSurface = () => once("waterSurface", () => dataTexture(painted
 // lit from above and shadowed below. The whole plate is one texture (u along the crossing).
 export const tactileTexture = () =>
   once("tactile", () => {
-    const w = 256,
-      h = 64;
+    const w = 512,
+      h = 128;
     const c = canvas(w);
     c.height = h;
     const ctx = c.getContext("2d");
-    ctx.fillStyle = "#c99b1c";
+    ctx.fillStyle = "#c2951f";
     ctx.fillRect(0, 0, w, h);
-    for (let y = 8; y < h; y += 16)
-      for (let x = 8 + ((y / 16) % 2) * 0; x < w; x += 16) {
-        ctx.fillStyle = "#7d5f12";
-        ctx.beginPath();
-        ctx.arc(x + 1, y + 1.5, 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#e9bd3a";
-        ctx.beginPath();
-        ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-        ctx.fill();
+    // (a plate is cast in four sections)
+    ctx.fillStyle = "rgba(60, 44, 10, 0.55)";
+    for (let x = 0; x < w; x += 128) ctx.fillRect(x, 0, 2, h);
+    ctx.fillRect(0, 0, w, 2);
+    ctx.fillRect(0, h - 2, w, 2);
+    for (let y = 11; y < h; y += 21)
+      for (let x = 11; x < w; x += 21.33) {
+        // a truncated dome: its shadow, its lit flank and its flat, worn top
+        const dome = (dx, dy, r, style) => {
+          ctx.fillStyle = style;
+          ctx.beginPath();
+          ctx.arc(x + dx, y + dy, r, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        dome(1.6, 2.2, 7, "rgba(70, 50, 10, 0.6)");
+        dome(0, 0, 6.2, "#dcae32");
+        dome(0.3, 0.4, 3.6, hash(x | 0, y, 77) < 0.25 ? "#b08a2c" : "#c99d2a");
       }
+    // grit in the hollows
+    for (let k = 0; k < 240; k++) {
+      ctx.fillStyle = "rgba(52, 44, 30, 0.22)";
+      ctx.fillRect(hash(k, 1, 78) * w, hash(k, 2, 78) * h, 1 + 5 * hash(k, 3, 78), 1 + 2 * hash(k, 4, 78));
+    }
     return toTexture(c, { repeat: false });
   });
 

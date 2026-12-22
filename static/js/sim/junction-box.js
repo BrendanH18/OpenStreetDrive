@@ -11,7 +11,8 @@
 // with their sirens on do not. Junctions without a signal, and roundabouts, are left out.
 
 import { pathLine } from "./traffic-geometry.js";
-import { polylineIndex } from "../map/polyline-index.js";
+import { lengthOver, polylineIndex } from "../map/polyline-index.js";
+import { wayOf } from "./path-way.js";
 import { QUEUE_MPS, ROOM_M as SPARE_M } from "./rail.js";
 import { isEmergency } from "./emergency.js";
 
@@ -49,7 +50,9 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
   const need = far + spec.length + ROOM_M;
   let best = null,
     index = null;
-  for (const o of vehicles) {
+  for (let i = 0; i < vehicles.length; i++) {
+    const o = vehicles[i];
+    if (centre && (Math.abs(o.x - centre[0]) > NEAR_M || Math.abs(o.y - centre[1]) > NEAR_M)) continue;
     if (
       o === self ||
       o.kind === "pedestrian" ||
@@ -61,14 +64,14 @@ export function boxBlocker(pts, cum, line, far, spec, vehicles, self = null, cen
       Math.abs(o.v) >= QUEUE_MPS
     )
       continue;
-    if (centre && (Math.abs(o.x - centre[0]) > NEAR_M || Math.abs(o.y - centre[1]) > NEAR_M)) continue;
     const os = o.spec || o;
     const rearX = o.x - Math.cos(o.psi) * (os.rearOverhang || 0),
       rearY = o.y - Math.sin(o.psi) * (os.rearOverhang || 0);
     index ??= polylineIndex(pts, cum);
     index.find(rearX, rearY);
-    const { at, s, distance } = index;
-    if (at < 0 || !(s >= line + PAST_LINE_M) || s > need || distance > STAY_M + (os.width || 1.9) / 2) continue;
+    const { at, s } = index;
+    if (at < 0 || !(s >= line + PAST_LINE_M) || s > need) continue;
+    if (lengthOver(index.ex, index.ey, STAY_M + (os.width || 1.9) / 2) > 0) continue;
     if (Math.abs(wrap(o.psi - index.headings[at])) > SAME_WAY) continue;
     if ((!best || s < best.s) && (!sees || sees(o))) best = { vehicle: o, s };
   }
@@ -83,11 +86,12 @@ export const waitsAt = (toLine, toNear, v) => toLine > -ENTERED_M || (Math.abs(v
 // it and going at `v`, at whose lines it could still wait: [{ edge, control, line, far, centre }],
 // nearest first, the lines within LOOK_M.
 export function signalBoxesAhead(map, path, front, v) {
-  const out = [];
-  for (const e of path.edges) {
-    if (e.sEnd < front - 30) continue;
-    const c = e.control;
-    if (c?.type !== "signal") continue;
+  const out = [],
+    controls = wayOf(path).controls();
+  for (let i = 0; i < controls.length; i++) {
+    const e = path.edges[controls[i]],
+      c = e.control;
+    if (e.sEnd < front - 30 || c.type !== "signal") continue;
     const line = pathLine(e, map.edges.get(e.id).length, c.s_line);
     if (line - front > LOOK_M) break;
     if (!waitsAt(line - front, boxStart(map, e.id, e.sEnd) - front, v)) continue;

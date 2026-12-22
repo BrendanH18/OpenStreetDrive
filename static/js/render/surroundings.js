@@ -9,9 +9,10 @@ import { glowsAtNight, lighting } from "./atmosphere.js";
 import { BatchBuilder, joinable, multiDrawAvailable, shareSites } from "./batching.js";
 import { MeshSwap } from "./far-detail.js";
 import { hash01 } from "./geo.js";
-import { streetFringe } from "./street-fronts.js";
-import { harbourGround } from "./harbour.js";
-import { seaBodies, waterBodies, waterFinder, waterMask, waterMaterial } from "./water.js";
+import { frames, inVancouver, isWater, outskirtsOf } from "./outskirts.js";
+import { waterMaterial } from "./water.js";
+
+export { inVancouver, isWater, outskirtsOf };
 
 const CITY_RADIUS = 2600;
 // The building and its roof stay in the same cell. Split distant sprawl
@@ -19,51 +20,11 @@ const CITY_RADIUS = 2600;
 export const CHUNK = 1200;
 const TREE_DETAIL_M = 140;
 const SEA_SHALLOWS_M = 60;
-const smooth = (a, b, x) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
-// Distance haze shared by everything out here: color follows the fog, strength the weather.
-export const haze = { color: { value: new THREE.Color(0xc9dbea) }, k: { value: 0.00022 } };
+// Distance haze shared by everything out here: color follows the fog, strength the weather. `snow` is 1 in
+// winter: snow on roofs and treetops, and bare broadleaf crowns, as on the streets in front (trees.js).
+export const haze = { color: { value: new THREE.Color(0xc9dbea) }, k: { value: 0.00022 }, snow: { value: 0 } };
 
-const KITS = { lat: 49.265, lon: -123.16 };
-const M_PER_DEG_LAT = 110574,
-  M_PER_DEG_LON = 111320;
-
-// A frame converter from a map's own coordinates to the Kitsilano frame and back.
-function frames(origin) {
-  const o = Number.isFinite(origin?.lat) && Number.isFinite(origin?.lon) ? origin : KITS;
-  const kxMap = M_PER_DEG_LON * Math.cos((o.lat * Math.PI) / 180),
-    kxK = M_PER_DEG_LON * Math.cos((KITS.lat * Math.PI) / 180);
-  return {
-    toK: (x, y) => [(o.lon + x / kxMap - KITS.lon) * kxK, (o.lat + y / M_PER_DEG_LAT - KITS.lat) * M_PER_DEG_LAT],
-    fromK: (x, y) => [(KITS.lon + x / kxK - o.lon) * kxMap, (KITS.lat + y / M_PER_DEG_LAT - o.lat) * M_PER_DEG_LAT],
-  };
-}
-
-// Is the map in Vancouver (within 12 km of Kitsilano)?
-export function inVancouver(origin) {
-  if (!Number.isFinite(origin?.lat) || !Number.isFinite(origin?.lon)) return false;
-  const [x, y] = frames(origin).fromK(0, 0);
-  return Math.hypot(x, y) < 12000;
-}
-
-// Land or water? The south shore of English Bay runs along Kitsilano out to Kits Point, False
-// Creek cuts east from there, downtown sits between it and Burrard Inlet, Stanley Park caps the
-// peninsula, and the North Shore rises across the inlet.
-export function isWater(x, y) {
-  if (y > 5250 + 150 * Math.sin(x / 900)) return false; // the North Shore
-  if (((x - 1450) / 1400) ** 2 + ((y - 4050) / 900) ** 2 < 1) return false; // Stanley Park
-  const kits = 1000 + 55 * Math.sin(x / 380) + 320 * smooth(300, 1150, x);
-  if (x < 1250) return y > kits;
-  if (x < 1600) return y > 1340; // off Vanier Park
-  if (x < 4150) {
-    if (y > 960 + 40 * Math.sin(x / 300) && y < 1290 + 30 * Math.sin(x / 350)) return true; // False Creek
-    return y > 2750 + 120 * Math.sin(x / 700); // Burrard Inlet
-  }
-  return y > 2900;
-}
 const isDowntown = (x, y) => x > 1600 && x < 4150 && y > 1330 && y < 2700 && !isWater(x, y);
 const isPark = (x, y) => ((x - 1450) / 1400) ** 2 + ((y - 4050) / 900) ** 2 < 0.92;
 
@@ -79,15 +40,24 @@ const FACADES = {
 
 // Standard materials with a world-space facade pattern and the distance haze. `facade: true` reads
 // the window pattern from each instance (FACADES), so houses, apartment blocks and towers share one
-// material and one draw per chunk.
-function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}) {
+// material and one draw per chunk. `leafy`: crowns that lose their leaves in winter.
+function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0, leafy = false } = {}) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness, metalness, fog: false });
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.hazeColor = haze.color;
     shader.uniforms.hazeK = haze.k;
+    shader.uniforms.hazeSnow = haze.snow;
     shader.uniforms.uNight = lighting.night;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vHazeDist;\nvarying vec3 vWP;\nvarying vec3 vWN;")
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying float vHazeDist;
+        varying vec3 vWP;
+        varying vec3 vWN;
+        // (a roof is wider than it is high: its slope's normal divides by the scale)
+        vec3 scaledNormal( mat3 m, vec3 n ) { return m * ( n / vec3( dot( m[ 0 ], m[ 0 ] ), dot( m[ 1 ], m[ 1 ] ), dot( m[ 2 ], m[ 2 ] ) ) ); }`,
+      )
       .replace(
         "#include <project_vertex>",
         `#include <project_vertex>
@@ -96,14 +66,19 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
         vec3 wn = objectNormal;
         #ifdef USE_INSTANCING
           wp = instanceMatrix * wp;
-          wn = mat3( instanceMatrix ) * wn;
+          wn = scaledNormal( mat3( instanceMatrix ), wn );
         #endif
         #ifdef USE_BATCHING
           wp = batchingMatrix * wp;
-          wn = mat3( batchingMatrix ) * wn;
+          wn = scaledNormal( mat3( batchingMatrix ), wn );
         #endif
         vWP = ( modelMatrix * wp ).xyz;
-        vWN = normalize( mat3( modelMatrix ) * wn );${facade ? "\n        vFacadeA = facadeA;\n        vFacadeB = facadeB;\n        vFacadeC = facadeC;" : ""}`,
+        vWN = normalize( mat3( modelMatrix ) * wn );${leafy ? "\n        vCrownY = position.y;" : ""}${facade ? "\n        vFacadeA = facadeA;\n        vFacadeB = facadeB;\n        vFacadeC = facadeC;" : ""}`,
+      );
+    if (leafy)
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <common>",
+        "#include <common>\nvarying float vCrownY;",
       );
     if (facade)
       shader.vertexShader = shader.vertexShader.replace(
@@ -112,7 +87,7 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
       );
     let frag = shader.fragmentShader.replace(
       "#include <common>",
-      "#include <common>\nuniform vec3 hazeColor;\nuniform float hazeK;\nuniform float uNight;\nvarying float vHazeDist;\nvarying vec3 vWP;\nvarying vec3 vWN;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+      "#include <common>\nuniform vec3 hazeColor;\nuniform float hazeK;\nuniform float hazeSnow;\nuniform float uNight;\nvarying float vHazeDist;\nvarying vec3 vWP;\nvarying vec3 vWN;\nfloat h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
     );
     if (facade) {
       // windows on the walls: floor height and bay width in meters; glass is darker and shinier,
@@ -139,10 +114,34 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
           "#include <emissivemap_fragment>",
           `#include <emissivemap_fragment>
           float lit = step( vFacadeC.x, h21( cell + floor( vWP.xz / 40.0 ) * 17.0 ) );
-          vec3 tone = mix( vec3( 1.0, 0.72, 0.42 ), vec3( 0.75, 0.85, 1.0 ), step( 0.6, h21( cell * 1.7 ) ) );
+          // (each room its own lamp and brightness, brighter toward the ceiling, some with a blind part way down)
+          float room = h21( cell * 1.7 ), lamp = h21( cell * 2.9 + 5.0 );
+          float up = clamp( ( f.y - vFacadeB.z ) / ( vFacadeB.w - vFacadeB.z ), 0.0, 1.0 );
+          vec3 tone = mix( vec3( 1.0, 0.55, 0.25 ), vec3( 1.0, 0.84, 0.6 ), lamp );
+          tone = mix( tone, vec3( 0.72, 0.84, 1.0 ), step( 0.78, room ) );
+          tone *= ( 0.35 + 0.95 * lamp ) * ( 0.7 + 0.5 * up );
+          tone *= 1.0 - 0.6 * step( 1.0 - 0.7 * fract( room * 7.0 ), up ) * step( fract( lamp * 11.0 ), 0.45 );
           totalEmissiveRadiance += tone * glass * lit * uNight * vFacadeC.y;`,
         );
     }
+    // (the twigs of a bare crown, frosted, average to a warm grey from this far away; its underside is in its own
+    // shade, and what rootedCrown draws down to the ground is bark)
+    if (leafy) frag = frag.replace("#include <common>", "#include <common>\nvarying float vCrownY;");
+    // (blown snow greys an upright side, or a dark gable end stands out black between two white slopes)
+    frag = frag.replace(
+      "#include <alphamap_fragment>",
+      `#include <alphamap_fragment>
+      ${
+        leafy
+          ? `diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.28, 0.27 ), hazeSnow );
+      diffuseColor.rgb *= mix( 0.55, 1.0, smoothstep( -0.8, 0.2, vCrownY ) );
+      diffuseColor.rgb = mix( vec3( 0.075, 0.055, 0.04 ), diffuseColor.rgb, smoothstep( -0.84, -0.7, vCrownY ) );`
+          : facade
+            ? ""
+            : "diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.6, 0.62, 0.65 ), hazeSnow * 0.7 * ( 1.0 - smoothstep( 0.02, 0.1, abs( vWN.y ) ) ) );"
+      }
+      diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.93, 0.95, 0.98 ), hazeSnow * ${leafy ? "0.5" : "0.92"} * smoothstep( 0.35, 0.85, vWN.y ) );`,
+    );
     frag = frag.replace(
       "#include <tonemapping_fragment>",
       `
@@ -151,7 +150,7 @@ function sceneryMaterial({ facade = null, roughness = 0.85, metalness = 0 } = {}
     );
     shader.fragmentShader = frag;
   };
-  mat.customProgramCacheKey = () => `scenery-${facade ? "facades" : "plain"}`;
+  mat.customProgramCacheKey = () => `scenery-${facade ? "facades" : leafy ? "leafy" : "plain"}`;
   return mat;
 }
 
@@ -275,11 +274,32 @@ function openWater(geometry, squares) {
   return overVertices(geometry, corners);
 }
 
-// A crown far past the map: a six-sided outline from any side, open where it meets the houses below.
+// How far under a crown's middle the ground is, in the crown's own radii.
+const CROWN_FOOT = 4.5 / 3.4;
+
+// A crown on a trunk of the crown's own triangles: the points at its foot (below `foot`) draw in to a stem, and the
+// lowest go into the ground. It is still culled by the crown, which is in view whenever the trunk is.
+function rootedCrown(crown, foot) {
+  crown.computeBoundingBox();
+  crown.computeBoundingSphere();
+  crown.userData.culledBy = crown.boundingSphere;
+  const at = crown.getAttribute("position");
+  let low = Infinity;
+  for (let i = 0; i < at.count; i++) low = Math.min(low, at.getY(i));
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    if (y > foot) continue;
+    const stem = 0.1 / Math.max(0.1, Math.hypot(x, z));
+    at.setXYZ(i, x * stem, y > low + 0.01 ? -0.8 : -1.7 * CROWN_FOOT, z * stem);
+  }
+  return crown;
+}
+
+// A crown far past the map: a six-sided outline from any side, drawn in to its trunk at the ground.
 function plainCrown() {
   const rings = [
-    [-0.62, 0.8],
-    [0.42, 0.92],
+    [-CROWN_FOOT, 0.2],
+    [0.2, 0.95],
   ];
   const position = [],
     index = [];
@@ -299,7 +319,8 @@ function plainCrown() {
   crown.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(18), 2));
   crown.setIndex(index);
   crown.computeBoundingBox();
-  crown.computeBoundingSphere();
+  crown.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1); // (the crown alone, as in rootedCrown)
+  crown.userData.culledBy = crown.boundingSphere;
   return crown;
 }
 
@@ -444,27 +465,6 @@ export function anchoredShips(fromK) {
   return { ships, boxes, lights };
 }
 
-// The rendered land and the gap around streets continuing outside the building
-// extract are shared with the generator for houses on those streets.
-const outskirts = new WeakMap();
-export function outskirtsOf(map) {
-  if (!outskirts.has(map)) {
-    const vancouver = inVancouver(map.pack?.origin);
-    const { toK } = frames(map.pack?.origin);
-    const mapped = waterFinder(waterBodies(map));
-    // (outside Vancouver, the sea from the coast layer and the quays and wharves along it: harbour.js)
-    const sea = vancouver ? () => false : waterMask(seaBodies(map), 4);
-    const harbour = harbourGround(map);
-    const inK = (x, y) => {
-      const at = toK(x, y);
-      return isWater(at[0], at[1]);
-    };
-    const water = (x, y) => (vancouver && inK(x, y)) || mapped(x, y) || sea(x, y) || harbour(x, y);
-    outskirts.set(map, { ...streetFringe(map), water });
-  }
-  return outskirts.get(map);
-}
-
 export function buildSurroundings(map) {
   const group = new THREE.Group();
   group.name = "Surroundings";
@@ -536,6 +536,14 @@ export function buildSurroundings(map) {
     wgeo.setAttribute("aShore", new THREE.BufferAttribute(shore, 1));
     const sea = new THREE.Mesh(wgeo, waterMaterial({ deep: 0x1b3440, shallow: 0x3f6a66, chop: 1.3, whitecaps: true }));
     sea.name = "Sea";
+    // Whether any of it lies within `reach` metres of a place in the scene, to a square (rear-mirrors.js).
+    sea.userData.within = ({ x, z }, reach) => {
+      const [column, row] = [(x + R) / cell, (2000 - z) / cell].map(Math.floor);
+      const span = Math.ceil(reach / cell);
+      for (let i = column - span; i <= column + span; i++)
+        for (let j = row - span; j <= row + span; j++) if (squares.has(`${i},${j}`)) return true;
+      return false;
+    };
     groundLayer(sea, LAYER.water);
     group.add(sea);
     swap.swap(sea, (geometry) => openWater(geometry, squares));
@@ -681,13 +689,14 @@ export function buildSurroundings(map) {
     const s = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0, 1)]);
     return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5); // ridge north-south, gables to the street
   })();
-  const blob = new THREE.IcosahedronGeometry(1, 1);
+  const blob = rootedCrown(new THREE.IcosahedronGeometry(1, 1), -0.79);
   // Keep the same crown height and smooth lighting at one quarter the faces.
   const distant = new THREE.IcosahedronGeometry(1, 0);
   distant.setAttribute("normal", distant.getAttribute("position").clone());
   distant.computeBoundingBox();
   const radius = 1 / distant.boundingBox.max.y;
   distant.scale(radius, radius, radius);
+  rootedCrown(distant, -0.9);
   const cone = new THREE.ConeGeometry(1, 1, 7).translate(0, 0, 0);
   // Houses, apartment blocks and downtown towers: one facade material, the pattern per instance.
   const buildings = [
@@ -708,7 +717,7 @@ export function buildSurroundings(map) {
   let crown;
   scatter(
     group,
-    sceneryMaterial({ roughness: 0.9 }),
+    sceneryMaterial({ roughness: 0.9, leafy: true }),
     [
       { shape: blob, items: trees, name: "Surrounding trees" },
       { shape: distant, items: remoteTrees, name: "Distant trees", far: () => (crown ??= plainCrown()) },
@@ -759,5 +768,6 @@ export function buildSurroundings(map) {
 export function tintSurroundings(a) {
   haze.color.value.copy(a.fogColor);
   const weatherHaze = a.weather === "fog" ? 0.004 : a.weather === "rain" ? 0.0011 : a.weather === "snow" ? 0.0012 : 0;
+  haze.snow.value = a.weather === "snow" ? 1 : 0;
   haze.k.value = weatherHaze || 0.00022 + 0.0002 * (1 - a.day);
 }

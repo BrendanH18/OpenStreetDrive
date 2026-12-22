@@ -191,7 +191,7 @@ Reported as "weird artifacting, particularly for clouds and trees". Causes and f
 - **Distant trees thinning, sparkling and darkening.** The leaf texture's mip chain averaged alpha
   below the cutoff (for a leaf-like test texture, the share of texels passing it fell from 0.20 at
   full size to 0.06 at 8×8 and to zero below) and averaged black from transparent texels into the
-  leaf colour. `cutoutTexture` builds the chain by hand: alpha-weighted colour pushed into
+  leaf colour. `cutoutLevels` (`paint/cutout.js`) builds the chain by hand: alpha-weighted colour pushed into
   transparent texels, and each level's alpha rescaled to approximate full-size coverage. The real
   leaf texture holds 0.34–0.36 from 256² down to 16²; smaller levels have too few texels to match it
   (0.39 at 8², 0.31 at 4², 0.25 at 2², none at 1²), which only matters for cards about two pixels wide. Distant crowns use fewer, larger cards set slightly deeper,
@@ -373,6 +373,20 @@ compared across 72 poses, including walking, falling, cycling and carrying a gua
 Chromium also rendered all twelve combinations of Low, High and Ultra with dry weather, rain,
 fog and snow without WebGL errors.
 
+On 2026-12-21 the same one mesh took on faces, hair, hands and clothes: about 3,500 triangles near by
+and 900 further off ([people and cyclists](reference/graphics.md#people-and-cyclists)). Boat Chromium
+drew the same frame of Kitsilano, seed 1, with and without the change (`render_profile.py`, four frames).
+No case took a draw more, and falling snow and the powder behind cars still share one draw:
+
+| Case | Draw calls before → after | Triangles before → after |
+|---|---:|---:|
+| High, dry, at the start | 222 → 222 | 2,190,330 → 2,206,274 (+0.7%) |
+| Low, dry, at the start | 205 → 205 | 1,110,947 → 1,126,891 (+1.4%) |
+| High, rain, at the start | 330 → 330 | 2,976,231 → 2,994,239 (+0.6%) |
+| High, snow, at the start | 251 → 251 | 2,526,287 → 2,554,231 (+1.1%) |
+| High, dry, 12 m behind `ped_1` | 177 → 177 | 1,175,950 → 1,203,514 (+2.3%) |
+| High, rain, 12 m behind `ped_1` | 273 → 273 | 1,781,517 → 1,815,762 (+1.9%) |
+
 ## Multi-draw batches and the wet-road mirror (2026-11-28)
 
 Where the browser offers `WEBGL_multi_draw`, static scenery and traffic draw through `BatchedMesh`
@@ -382,8 +396,8 @@ own. `SceneView` records the extension before the scenery is built; without it
 the instanced chunks above stay. What changed:
 
 - **Detail per object.** `BatchLOD` selects the [current bands](#projected-detail-and-shadow-casters)
-  for each tree and parked car. A parked car's four wheels are one instance in a multi-draw
-  wheel batch, with the steering angle baked in. A pull-out hides the car at every level.
+  for each tree and parked car. A parked car's four wheels are two instances in a multi-draw
+  wheel batch: a rear pair every car shares, and a front pair with the steering angle baked in. A pull-out hides the car at every level.
 - **Trees and parked cars** share one batch per material and cell, whatever the variant or body
   style. **Road layers and building walls** fold every chunk mesh of a material into one batch
   (`batchStaticMeshes`); each chunk stays its own culled instance.
@@ -437,8 +451,9 @@ over ten-minute drives found these causes in the renderer, now removed:
 
 - **Later actors compile before the drive.** A hidden group holds one sample of each material a
   later actor can bring (a feature view's [`warm`](feature-interface.md), the route's overlays). It
-  is in the scene only while a precompile runs, so it is never drawn and covers a change of weather,
-  time or quality too ([`laterGroup`](../static/js/render/precompile.js)).
+  is never in the scene, so it is never drawn, and it covers a change of weather, time or quality too
+  ([`laterGroup`](../static/js/render/precompile.js)). It compiles [after the first
+  picture](#from-the-click-to-the-first-picture-2026-12-21).
 - **Dusk compiles before it comes.** With a running clock the headlamps go on at dusk, which changes
   the light count in every lit material's program. Each precompile now covers both sides of it.
 - **Traffic batches grow in place.** A batch used to be rebuilt, and all its geometry sent again,
@@ -469,7 +484,7 @@ frame was a few hundred calls and over 9,000 of those draws.
   for each shape in view, not one for each instance. Two small patches carry it: one to Three's
   batching shader chunk, made at load, and one to the [vendored renderer](../static/vendor/three/README.md).
   Transparent batches keep their instance order, so an entry there covers a run of neighbours that
-  share a shape.
+  share a shape. The batches' lists have since moved into [one texture](#cheaper-steadier-frames-2026-12-21).
 - **Parts in the same place are culled together.** A parked car is an instance in ten batches, and a
   tree's core and crown share a pose. Batches whose instances have the same poses share a `BatchSite`,
   which tests each pose once for a camera, 64 m ground cells first. A site's sphere covers all its
@@ -537,7 +552,9 @@ Two rules follow for new render code:
 - **One script.** The page's modules arrive as [one script](reference/development.md#joined-modules)
   that the browser keeps, instead of 400-odd requests on every visit.
 - **The menu comes first.** A plain visit opens Drive Lab as soon as the app's code runs, over the
-  street being built behind it. A line across the top of the menu shows how far the street has got.
+  street being built behind it. Until the street is there, the map's own streets light up behind the title
+  ([`ui/title-backdrop.js`](../static/js/ui/title-backdrop.js)) and a line across the top shows how far it has got.
+  The [loading page](#from-the-click-to-the-first-picture-2026-12-21) of a drive opened by its link shows the same.
   Pick a drive early and the card says **Starts when the street is ready…**. A challenge opens
   without waiting.
 - **The street is built in slices.** A builder that takes long is a generator that yields between
@@ -548,7 +565,9 @@ Two rules follow for new render code:
   generated textures hash the same as before.
 - **Nothing is drawn behind a menu.** While a dialog is open over a paused world, the app skips
   frames until something in view changes, such as the window's size, the weather, the hour or the
-  camera.
+  camera. The title screen is the exception: its camera drifts at about 30 frames a second
+  ([`ui/title-view.js`](../static/js/ui/title-view.js)). It holds still with reduced motion, after 90 seconds, and on a
+  device that takes over 70 ms a frame.
 
 When you add a builder that takes more than a few milliseconds, write it as a generator and run it
 with `inSlices`. `scripts/test_slices.mjs` checks the helpers, and **Drive Lab before the street** in
@@ -573,6 +592,8 @@ cheaper ones.
   at each distance keep the hysteresis.
 - **Static chunks leave out their thin parts.** A builder marks them as it emits them (`thin` and `fine` in
   [`geo.js`](../static/js/render/geo.js)), and a far chunk draws the rest with another index over the same vertices.
+- **The houses' fine trim ends sooner.** Railings, brackets, stair treads and shop doors are [built as the car comes
+  near](reference/graphics.md#surfaces-and-buildings) (`near-trim.js`), within 88 m, or 48 m on Low.
 - **Yards end sooner.** Past their distances the [fences, plants, painted ground and lot cars](reference/graphics.md#yards-and-parking-lots)
   are left out instead of swapped, because their farthest shapes are already a few triangles.
 - **The backdrop changes shape inside its batches.** With multi-draw it is one batch per material, and
@@ -587,6 +608,40 @@ To make new scenery lighter on Low, give its `BatchLOD` a `kind` and its parts a
 through `batchStaticMeshes`, and add it with `SceneView.addScenery`. A part made only of thin pieces would vanish whole, so pass
 `box` the side a viewer sees as `face`. `scripts/test_far_detail.mjs` checks the table, the 40 m floor and that switching
 presets in a drive gives what a fresh load gives. `scripts/test_far_detail_draws.mjs` compares each cheaper shape with its own.
+
+## Large vehicles, and Low's budget (2026-12-22)
+
+The detailed buses, trucks and emergency vehicles, the new house fronts and the people of 2026-12-21 had put Low 10%
+over what it drew before them, and eight large vehicles cost 210,000 triangles, up from 19,000. Now:
+
+| Triangles | Before the overhaul | With it | Now |
+| --- | ---: | ---: | ---: |
+| Low, median of the 24 recorded views (dry, 14:00) | 874,572 | 963,893 | 813,278 |
+| Low, most of any view | 1,426,197 | 1,594,599 | 1,255,146 |
+| Low, view furthest over what it drew before | | +26.8% | +3.2% |
+| Eight mixed large vehicles in a Toronto street, High or Low | 18,796 | 210,000 | 29,750 |
+
+- **A large vehicle has two plainer versions**, on every preset, because no preset may change anything within 40 m.
+  `model()` in [`coachwork.js`](../static/js/render/coachwork.js) builds a vehicle three times. In the plainer ones, rounds
+  have fewer sides, bevels are square and parts under a pixel wide are left out, by how far a corner may stray
+  (`STRAY_M`). `VehicleDetail` swaps the shapes in place at 10 m and 25 m (`LARGE_DETAIL_M`), where a pixel is as wide as
+  that, so there are no more draws. Give a part a setting of its own with `detail(near, plainer, plainest)`. The plainer
+  versions are built one a frame, once the first vehicle of a kind has been drawn whole, so it holds up no more than before.
+- **Its shadow is one draw.** The closest shadow map gets the plainest body and wheels, and the wider ones a few long
+  boxes round them. Add a vehicle with `VehicleDetail` and `SceneView.addScenery`, as `feature-views.js` does. Without
+  them it is drawn whole at any distance, so a script that measures one has to do the same, and call `prepare(true)`.
+- **Low opens a map with its houses' walls and all trim in 60 m chunks** instead of 180 m ones, so each camera takes fewer
+  it cannot see. They are nearly nine triangles in ten; with the rest in small chunks too a street opened 0.2 s later.
+  High keeps its chunks, because their order decides a few pixels where two surfaces meet. After a change from High to Low
+  the large chunks stay until the next map.
+- **On Low the houses' fine trim casts a shadow in the closest map alone**, and parked police cars take the fleet's
+  far body.
+- **Parked cars share their rear wheels**, whatever the angle of the front ones. That takes 8 MB off the graphics
+  memory.
+
+`scripts/test_large_vehicle_detail.mjs` fails if the eight cost over 30,000 triangles or a version adds a draw, changes the
+outline from any side or loses a part. **Low's budget** in `scripts/test_browser_pages.py` draws two recorded streets and
+fails 5% over what they came to before the overhaul.
 
 ## Natural lawns (2026-12-21)
 
@@ -640,10 +695,10 @@ and the pictures.
   that yields every 64 porches and 16 buildings ([`home-lights.js`](../static/js/render/home-lights.js)).
   `main.js` runs it in 4 ms slices once the first frame is on screen, after the back yards, rather than in
   the scenery phase, where it cost 30 to 120 ms; `window.__jev.advance` finishes it first, as it does the
-  back yards, so a headless picture at night has the lights.
-- **Three more programs.** The start compiles them with the rest: a porch quad and a wall strip in the
-  porch light's and the window spill's own materials are among the samples it compiles for later
-  (`homeLightSamples`, in `laterGroup`), and the first two night frames link nothing new.
+  back yards, so a headless picture at night has the lights. A drive that opens after dark builds them first.
+- **Three more programs.** A porch quad and a wall strip in the porch light's and the window spill's own
+  materials are among the samples compiled for later (`homeLightSamples`, in `laterGroup`), and the first
+  two night frames link nothing new.
 
 The buffers stay in memory by day, about 1.2 MB at the Kitsilano start. `scripts/test_home_lights.mjs`
 checks the porch quads, the street-facing walls, the hiding by day and on Low, and that each strip
@@ -658,9 +713,10 @@ The [side and back yards](reference/graphics.md#yards-and-parking-lots) add a th
 street still opens sooner than it did without them. The [results](validation/back-yards-2026-12-21/README.md) have the
 timings, the costs and the pictures.
 
-- **The side and back yards wait for the first frame.** `yardSteps` plans and draws the front yards while the street
-  loads. The steps in its `userData.later` plan the rest (`laterSteps` in `yard-plan.js`) and add them in 4 ms slices
-  once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
+- **The side and back yards wait for the first frame**, unless the
+  [yard worker](#from-the-click-to-the-first-picture-2026-12-21) has planned them by then. `yardSteps` draws the front
+  yards while the street loads. The steps in its `userData.later` plan the rest where no worker has (`laterSteps` in
+  `yard-plan.js`) and add them in 4 ms slices once the first frame is on screen. Their shapes are in the yards' batch from the start (`LATER_KINDS`), so they add
   no draw call. Their ground is one more batch.
 - **No step of theirs is long.** The last look over the back fences yields every 512 pieces (`SWEEP_STEP`), the ground
   of a wide square without multi-draw every 4,096 quads (`GROUND_STEP`), and choosing the street each house faces
@@ -672,11 +728,12 @@ timings, the costs and the pictures.
   the map request and hands the pixels to `yardSteps`. The paint worker now paints them, and their mip chain
   ([pictures painted ahead](#pictures-painted-ahead-2026-12-21)).
 - **The street furniture is placed once**, for the yards, which keep clear of it, and for `buildStreetFurniture`.
-- **The roads are built after the yards**, so `roadSteps` can drop the curb at each lot's entrance (`entrances`).
+- **The roads are built after the lots are planned**, so `roadSteps` can drop the curb at each one's entrance
+  (`entrances`).
 - **The planner looks less.** The squares a driver looks across have a grid of their own, one cell to a 2 m square,
   and a parking lot's ground is tried at every fourth cell before every cell. The plans of all 12 maps are the same.
 
-A builder that needs the yards' plan, as the curb cuts do, comes after `yardSteps`. Anything the side and back yards
+A builder that needs the yards' plan, as the curb cuts do, waits for its part of it (`yardsAhead.part`). Anything the side and back yards
 place must be in `LATER_KINDS`: `scripts/test_yards.mjs` fails on a shape the batch was not built with, and the yard
 plan checks on a kind outside it on any of the 12 maps. `scripts/test_back_yard_slices.mjs` fails a step over 8 ms,
 or a planner a forced collection does not free, on Kitsilano and Ottawa with and without multi-draw.
@@ -726,6 +783,315 @@ timings.
 - Don't send the worker anything during startup: the message would wait for the graphics setup.
 - A texture the page makes before the scenery (in the scene's constructor) must take its pixels with `paintedLater`.
 
+## From the click to the first picture (2026-12-21)
+
+Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times.py), which says when the controls work
+(`ready`), when every shader made so far has compiled (`linked`) and how long the page stopped answering (`frozen`).
+
+- **A worker plans the yards.** Planning the gardens and parking lots took about a second of the page's thread.
+  [`yard-worker.js`](../static/js/render/yard-worker.js) runs the same `YardPlanner` on the map the page sends it and
+  answers in three parts: the lots' entrances for the roads, the front yards, then the side and back yards
+  ([`yards-ahead.js`](../static/js/render/yards-ahead.js)). While it works, the page builds what needs none of them.
+  The plan comes back as numbers in transferred arrays ([`yard-pack.js`](../static/js/render/yard-pack.js)).
+  `scripts/test_yards_ahead.mjs` checks that it matches the page's own, and that a worker that fails, never answers
+  or can't start leaves the page to plan its own. The worker reads only modules without Three.js
+  (`scripts/import_graph.mjs --check`).
+- **Shaders compile while the street is built.** The page used to ask for every program at the end, then wait for all of
+  them. `SceneView.compileAhead` now asks for a piece's programs when the piece is finished, for the lights the street
+  will have (`lights` in `main.js`).
+- **What the first picture doesn't show compiles after it**, one program at a time and never while the compiler is
+  behind (`compileRest`): hidden objects and samples of later actors. Mark an object each frame shows or hides for
+  itself just before it draws, as the lit signals' glow does, with `userData.drawsSoon`, and its programs compile before
+  the first frame. A change of weather, time or quality goes the same way: what shows first, then the rest.
+- **Three asks its questions before anything is drawn.** The first time Three draws with a program it reads its log and
+  looks up its uniforms, and the answer waits for everything the GPU process was sent before. In the middle of the first
+  frame that was all of the frame's drawing so far. `ProgramPrimer.all` asks in 8 ms slices once the programs
+  have linked, and only then is the first frame drawn. What compiles later is asked about after the picture is up.
+  No other frame is sent until then, since each would only queue behind the first.
+  A drive that opens with its route compiles the ribbon, ring and pin before that too. A tab opened in the background,
+  whose timers are slowed, asks what is left when it is looked at.
+- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights, and holds 11 MB on Kitsilano. The
+  first change from dry to snow stops the page for 151 ms (it was 266 ms). Most of what is left is the snow's own
+  shaders, which still compile as it comes.
+
+Medians of seven visits a side to Kitsilano in dry weather, the versions taking turns on one 16-core Boat sandbox. It
+runs headless Chromium, which compiles and draws with the CPU, so shaders take far longer than on a graphics card.
+Times are from the click:
+
+| | `ab83993d` | Now |
+| --- | ---: | ---: |
+| High, first visit: the controls work | 4.9 s | 4.9 s |
+| High, first visit: every shader ready | 9.5 s | 6.6 s |
+| High, first visit: longest freeze | 4.7 s | 1.8 s |
+| High, return visit: the controls work | 4.3 s | 4.3 s |
+| High, return visit: every shader ready | 8.3 s | 5.3 s |
+| High, return visit: longest freeze | 4.1 s | 0.7 s |
+| Low, first visit: the controls work | 5.2 s | 5.2 s |
+| Low, first visit: every shader ready | 10.1 s | 7.6 s |
+| Low, first visit: longest freeze | 5.3 s | 2.3 s |
+| Low, return visit: the controls work | 5.5 s | 5.4 s |
+| Low, return visit: every shader ready | 10.0 s | 6.0 s |
+| Low, return visit: longest freeze | 4.7 s | 0.7 s |
+
+The controls work no sooner. They used to work behind an empty canvas, and the street can now be seen when they do.
+The compiler shares the processor with the page here: on a sandbox with busy neighbours, the controls on High came
+1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. With 4 cores they come
+[about 1.6 s later](validation/game-overhaul-2026-12-21/README.md#opening-a-street). A first visit downloads 0.3 MB more.
+
+Behind the title screen (High, a first visit, five visits a side), the title's longest frozen frame went from 5.0 s to
+0.7 s and every shader was ready in 7.9 s rather than 9.8 s. The street's controls were ready about 0.4 s later.
+
+Both were measured before the page asked Three's questions ahead of the first frame. With that, the longest freeze is
+[0.3 to 0.6 s](validation/game-overhaul-2026-12-21/README.md#opening-a-street) in all of these but Low's return visit,
+which was not measured again.
+
+### What the page keeps
+
+A phone's browser may close a page that holds too much. [`scripts/page_memory.py`](../scripts/page_memory.py) opens a
+street on several versions, collects the garbage, and says what is still held at the first picture and after a drive
+with the later yards, home lights and roof snow done. `dd141991` had the faster start, the closer house detail and the
+new art, but let nothing go. Medians of two visits a side to Kitsilano in dry weather, driving a minute, in MB:
+
+| | `ab83993d` | `dd141991` | Now |
+| --- | ---: | ---: | ---: |
+| Low, held at the first picture | 418 | 624 | 257 |
+| Low, held after a minute's drive | 395 | 663 | 300 |
+| Low, peak heap while opening, garbage included | 692 | 976 | 854 |
+| Low, peak of the page's process | 966 | 1,245 | 1,114 |
+| High, held at the first picture | 419 | 616 | 351 |
+| High, held after a minute's drive | 395 | 662 | 396 |
+| High, peak heap while opening, garbage included | 650 | 890 | 751 |
+| High, peak of the page's process | 913 | 1,160 | 1,054 |
+
+What is held repeats within 10 MB. The peaks depend on when the browser collects its garbage, and vary by up to 150 MB
+between visits. They are still 100 to 160 MB over `ab83993d`. The page holds less than that version at the first
+picture, so the rest is garbage not collected yet and, in the process, the workers that plan the yards and paint the
+ground, which end once they have answered. A phone was not measured.
+
+- **The houses' builders are emptied** (`release()` in [`geo.js`](../static/js/render/geo.js)), about 230 MB. The fronts
+  drawn only up close ([`near-trim.js`](../static/js/render/near-trim.js)) keep the functions that draw them, and those
+  keep every builder of their block. The builders also hand their numbers over instead of copying them (`own`), so the
+  street isn't in memory three times while it is built.
+- **Shapes that never change go once the graphics card has them**
+  ([`sent-arrays.js`](../static/js/render/sent-arrays.js)), about 125 MB on Low. A lost graphics device already meant
+  reloading the page, so nothing needs them back. On High the page keeps the ones Low would make its cheaper shapes
+  from, about 95 MB, until Low is chosen.
+- **The roofs' snow is still made ahead** on a dry drive. It holds 11 MB, and leaving it until it snows would add
+  about 80 ms to the first snowfall's freeze.
+
+**Agent rules.**
+
+- Nothing may read or change a shape after `batchStaticMeshes` has it, or after a `BatchLOD` made with `fixed: true`
+  has drawn it: its arrays are empty. Leave `fixed` out for a batch that takes more shapes later.
+- Use `attributeBytes` for an attribute's size, not `array.byteLength`.
+- Call `release()` on a builder once its geometry is made if any function that outlives the building can reach it.
+- `scripts/test_sent_arrays.mjs` checks what the houses and parked cars keep. To see who holds the rest, save heap
+  snapshots with `page_memory.py --snapshots` and read them with [`scripts/heap_owners.mjs`](../scripts/heap_owners.mjs),
+  which can also compare two.
+
+### The loading page
+
+A drive opened by its link shows the neighbourhood's name, its city and a line about it (the map's own description)
+over its streets, which light up as the street is built. The line across the top is the share of the measured time
+each finished piece stands for (`STREET_DONE` in [`ui/loading.js`](../static/js/ui/loading.js)), so it moves at a
+steady rate and never goes back. When a change moves the pieces' times, `startup_times.py` prints them (`line`) and how
+far the line strays from the clock (`line off`).
+
+The page stays until the first picture is on screen, back yards and home lights included where they are ready, then
+fades off it in 0.2 s; it goes at once with reduced motion. Until then the simulation's clock is stopped and input
+is dropped, so a drive starts at the same moment whatever the graphics card took. Nothing behind the page takes the
+focus or answers a shortcut (only `L` and `X`, which open over it). `__jev.advance` uncovers the street at once.
+
+## Cheaper, steadier frames (2026-12-21)
+
+A minute of driving was profiled on Kitsilano, Ottawa and Toronto, on Low and High, in dry weather and rain. Then the
+largest costs were removed in order. The pictures are the same.
+
+### Where a frame's time went
+
+On `ab83993d`, a dry High frame on Kitsilano spent about 60% of its script time in `SceneView.render`, 20% in the
+simulation, and the rest on placing the actors, the minimap (2%), the rewind recorder (2%), style and layout (1.5%)
+and the instruments (1%). Rain adds the wet road's mirror to the render. Three things stood out:
+
+- Each batch sent its own list of instances just before it was drawn: about 125 small texture uploads a frame, most of
+  them in the middle of a pass. A tile-based GPU has to put a pass aside to take one.
+- Every wheel, lamp and crank of about 59 vehicles was placed each frame, though a camera or a shadow map could show
+  only 16 to 23 of them.
+- Batches and plain meshes shared one shadow material, and Three looked its program up again 36 times a frame.
+
+### What changed
+
+- **One list for all batches.** [`FrameLists`](../static/js/render/batch-lists.js) culls every batch for a camera at
+  once, writes the lists into one texture and sends it before the camera's first draw. A batch with nothing in view is
+  passed over before its material is set up.
+- **Only the traffic some view can show is placed.** [`Reach`](../static/js/render/reach.js) tests each vehicle against
+  the camera, the wet road's mirror of it, the three sun shadows and the headlamps' own shadows. If a frame is then
+  drawn from another place (a still, a profiler's camera), the traffic is placed again first.
+- **Shadow maps keep no colour.** Three gives a shadow map a colour texture nothing reads. It now takes one byte a
+  texel, is never written, and is discarded after the pass. That is 36 to 39 MiB less GPU memory on High and 6 to
+  12 MiB less on Low.
+  Each kind of caster has a shadow material of its own ([the patches](../static/vendor/three/README.md)).
+- **The instruments ask less.** The minimap checks its interval before it reads the page's layout, and the replay
+  controls and vehicle option are written only when they change.
+
+Before and after, on `ab83993d` and on this change (600 frames a side, three cases at a time):
+
+| Street | Script a frame, median | Garbage a frame | WebGL calls a frame | Draw calls (draws the driver may issue) |
+|---|---:|---:|---:|---:|
+| Kitsilano, High, dry | 30.1 → 23.5 ms (0.83×) | 1,600 → 1,308 KiB | 3,801 → 2,935 | 223 (948), as before |
+| Kitsilano, High, rain | 37.5 → 27.1 ms (0.74×) | 2,019 → 1,573 KiB | 7,147 → 5,659 | 387 (1,419), as before |
+| Kitsilano, Low, dry | 31.3 → 24.5 ms (0.79×) | 1,805 → 1,496 KiB | 3,621 → 2,758 | 207 (807), as before |
+| Kitsilano, Low, rain | 34.5 → 26.2 ms (0.77×) | 2,023 → 1,628 KiB | 4,522 → 3,466 | 236 (907), as before |
+| Ottawa, High, dry | 30.5 → 22.7 ms (0.72×) | 1,360 → 1,050 KiB | 4,206 → 3,422 | 288 (1,127), as before |
+| Ottawa, High, rain | 30.1 → 24.3 ms (0.83×) | 1,627 → 1,243 KiB | 7,276 → 5,879 | 407 (1,431), as before |
+| Ottawa, Low, dry | 37.5 → 29.8 ms (0.79×) | 1,562 → 1,253 KiB | 4,018 → 3,240 | 271 (942), as before |
+| Ottawa, Low, rain | 38.2 → 28.0 ms (0.76×) | 1,621 → 1,282 KiB | 4,645 → 3,691 | 272 (975), as before |
+| Toronto, High, dry | 38.1 → 30.4 ms (0.82×) | 1,675 → 1,395 KiB | 3,930 → 3,158 | 371 (1,124), as before |
+| Toronto, High, rain | 53.6 → 44.4 ms (0.80×) | 2,044 → 1,710 KiB | 7,897 → 6,562 | 513 (1,431), as before |
+| Toronto, Low, dry | 41.3 → 31.3 ms (0.79×) | 1,767 → 1,488 KiB | 3,741 → 2,960 | 354 (952), as before |
+| Toronto, Low, rain | 42.5 → 33.8 ms (0.81×) | 1,955 → 1,571 KiB | 5,067 → 4,116 | 346 (946), as before |
+
+The script time of a frame fell to 0.79 times what it was (the median of the 12; 0.72 to 0.83), and its p95 to 0.83 times.
+Triangles are the same to 0.02%. The collections themselves cost about what they did, 0.13 ms a frame, because Chrome
+collects a little less often.
+
+### Long frames
+
+Ten-minute drives with Rules (`scripts/frame_spikes.py`), before and after, found these causes:
+
+- **Dusk.** One frame of about half a second when the headlamps came on. The traffic's batches did not exist yet when
+  the programs were compiled, so theirs were linked in that frame, and about 80 more programs were used for the first
+  time in it: Three then reads a program's log and looks up its uniforms, and each question waits for the GPU process.
+  `makeBatches` now makes the batches before the precompile, and `ProgramPrimer`
+  ([`precompile.js`](../static/js/render/precompile.js)) asks about linked programs ahead: all of them before the first
+  picture, then for 2 ms of each frame. Without `KHR_parallel_shader_compile`, which the headless browser lacks, a fence
+  put after each frame says when they have linked and that frame is drawn.
+  The frame the lamps come on in fell from 555 ms, with four programs linked in it, to no longer than its neighbours.
+- **The rewind recorder's checkpoint**, every half second. It compares the drive's state with the last checkpoint to
+  share what has not changed. The comparison now takes 15 to 26% less time. The rest is reading memory, and skipping
+  any of it would make a rewind inexact.
+- **The `?stats=1` readout** added up the scene's GPU memory every 2 seconds, about 20 ms each time. It now does so every
+  10 seconds. It never did during a timed drive.
+
+The same ten minutes on both commits (7,176 frames a side, Kitsilano on High, without the first 24 frames):
+
+| Drive | Whole frame, median | p99 | Frames over 100 ms | Longest render call |
+|---|---:|---:|---:|---:|
+| Dry | 53.3 → 45.5 ms | 113 → 93 ms | 199 → 47 | 48 → 52 ms |
+| Rain | 61.4 → 54.9 ms | 118 → 98 ms | 284 → 57 | 83 → 60 ms |
+| Into dusk | 54.0 → 47.7 ms | 109 → 93 ms | 163 → 38 | 519 → 121 ms |
+
+These frames are drawn by SwiftShader on a host with six drives at once, so the times are far above a real computer's.
+Two frames a drive are still over 200 ms. Five of those six wait for the software renderer in the first 15 seconds and
+are long on both commits. The sixth, in rain, stalled in the simulation and was ordinary in another run.
+
+What remains is ordinary scene work: a road closure's barriers took 45 ms on this host as they appeared.
+
+### Opening a street
+
+The first frame draws what it did: 275 calls on Kitsilano on High, 303 on Toronto. Its own script work is about 170 ms
+shorter on Toronto (14 pairs of openings on Boat, draws skipped). The rest of it is a wait of about 5 seconds for
+SwiftShader to compile the same programs, and that varies more than this from one opening to the next. The whole
+opening takes 10 to 12 seconds there. Over 48 pairs its median came 0.07 to 0.19 seconds later on this change. Compiled
+side by side, the programs took 4.82 and 4.89 seconds, within the noise, but a delay of that size cannot be ruled out.
+
+The first lists used to make that frame about 0.3 seconds later on Kitsilano. Three asks the browser for three unpack
+settings before it first sends part of a texture, and the answer waits for every program. `FrameLists` tells it
+instead.
+
+### Resolution that follows the device
+
+When frames run longer than the device's goal (60 a second on a computer, 30 on a phone or tablet), the street is drawn
+with fewer pixels. This used to need `?adaptive=1`. It is now on by default, and
+**Settings → Graphics → Lower the resolution when frames run slow** turns it off.
+
+- **Steps.** 100, 85, 70 and 60% of the preset's pixel ratio. A step down needs 2 seconds of frames 1.25 times the goal
+  or longer, and a step up 8 seconds of quick ones. The first 5 seconds decide nothing, and neither does one long frame.
+- **It gives up when pixels are not the problem.** If two steps do not shorten the frames, the full resolution comes back
+  and the next try waits a minute, then two, up to 16. The page's thread may be busy, or the browser may be holding the
+  frame rate down.
+- **It does not flip back and forth.** A step up that has to be undone within 10 seconds doubles the wait before the next.
+- **Only the pixels change.** Level of detail, shadows and effects stay as the preset has them, and the page draws the
+  instruments at full resolution.
+- **It holds still when a picture has to be comparable:** in photo mode, a replay, `?stats=1`, the device check, a
+  showcase drive and a browser driven by a script. `?adaptive=1` and `?adaptive=0` in a link win over the setting.
+
+### How it was measured
+
+`scripts/frame_costs.py` opens both commits in headless Chromium on Boat, drives them from the same seed and gives them
+turns of 30 frames, so a slow moment on the host slows both. Draws are skipped, so a time is the page thread's script
+and uploads. Compare the ratios, not the milliseconds. `scripts/same_pixels.py` reads the canvas back at the same
+moments of the same drive and compares every byte. All 60 moments compared were identical, at least four on each of the
+12 maps. So were the 54 pictures from `scripts/street_views.py`: both views of every map on High by day and on Low in
+rain at 19:30, and of three maps without multi-draw. `scripts/render_compare.sh` gave three more identical pictures,
+with the same draws.
+
+The resolution was tried in the real page and frame loop with a stand-in graphics chip (draws skipped, and a wait that
+grows with the pixels). At 300 ms a frame it stepped down to 60% in 12 seconds and stayed there for the 20 it was
+watched. With a page thread that was slow whatever the pixels, it tried two steps and gave them back after 5 seconds.
+
+**Not measured:** a real GPU, a phone, Safari, frame rates and power. With SwiftShader drawing every pixel on the CPU, a
+frame took as long as before (0.98 to 1.0 times), so what the shadow maps and the single upload save a GPU is reasoned,
+not shown. The [device check](#device-check) can show both.
+
+**Tried and dropped.** Drawing the sky after everything solid saved nothing that SwiftShader could show, and changed two
+pixels at a leaf's edge by up to 11 levels of 255. Sorting draws by program saved 1% of the WebGL calls and no time, and
+changed a few pixels. Moving the recorder's checkpoints between decisions would have moved the moments a rewind can reach.
+
+**Agent rules.**
+
+- A vehicle a feature draws beyond 40 m from its own place (9 m for a car, 4 m for a bicycle) must raise its reach in
+  `feature-views.js`, or it vanishes while its place is out of view.
+- A new kind of traffic batch must be made in `makeBatches`, or its program links in the middle of a drive.
+- `scripts/test_batch_lists.mjs` checks the lists, the reach, the primer and the patches to Three. After a change to any
+  of them, run `scripts/same_pixels.py` against the commit before it.
+
+## The driver's mirrors (2026-12-22)
+
+A mirror's picture is 512 × 134 or 264 × 160 pixels, yet a pass for one drew more triangles than the street ahead:
+whole-map meshes such as the signals, signs, mulch and porch railings, and every house and tree to the horizon. Each
+pass now has a budget, and `scripts/test_shader_precompile_browser.py` fails when one of three views goes over it:
+
+| Preset | Dry day | Night, rain or snow |
+|---|---:|---:|
+| High, Ultra | 350,000 | 500,000 |
+| Low | 250,000 | 275,000 |
+
+What brought it down ([`render/rear-mirrors.js`](../static/js/render/rear-mirrors.js)):
+
+- **A reach of 240 m.** Every instance of a batch past it is left out, not only whole meshes. The mirror's haze is at
+  least 0.0036, so half of a thing's own colour is left where the picture ends. The ground and the sky go on to the horizon.
+- **What a mirror has no pixels for.** `UNSEEN_PAST` lists it by name: mulch rings and fallen leaves, garden walks,
+  potholes, puddles, chimney smoke, and the fine woodwork of house fronts past 45 m. The sea is one mesh, so it is drawn
+  only when some of it is within reach.
+- **Low's far shapes** for trees, houses and street furniture at any distance. Vehicles and the ground keep their own,
+  and so does whatever has no shape for the far end, such as a curb's face.
+- **Signals, sign posts and sign faces in squares of 160 m**, in one draw as before. Every view now leaves out the squares
+  it does not see, which also takes 20,000 to 40,000 triangles off the main view.
+
+Triangles (and draws) for one pass of the centre mirror and of the left one, Kitsilano, seed 1:
+
+| Case | View | Before | After |
+|---|---|---:|---:|
+| High, day | Start | 1.19M (89), 1.10M (90) | 0.28M (87), 0.31M (85) |
+| | West 13th Avenue | 1.17M (86), 0.91M (80) | 0.25M (58), 0.27M (64) |
+| | West Broadway | 2.70M (63), 1.97M (65) | 0.11M (47), 0.12M (49) |
+| High, night | Start | 1.23M (95), 1.13M (96) | 0.32M (94), 0.35M (92) |
+| High, snow | Start | 1.37M (98), 1.25M (99) | 0.32M (97), 0.34M (95) |
+| Low, day | Start | 0.57M (89), 0.54M (90) | 0.21M (85), 0.23M (83) |
+| Low, night | Start | 0.60M (94), 0.57M (95) | 0.23M (91), 0.25M (89) |
+| Low, snow | Start | 0.62M (98), 0.58M (99) | 0.22M (95), 0.24M (93) |
+
+The page's own time for a pass went from 1.3 to 2.0 ms to 0.9 to 1.3 ms on a Boat machine. No pass redraws a shadow map.
+Three views on each of the 12 maps stay within High's budget. A browser without `WEBGL_multi_draw` can't leave out single
+instances, so the budget doesn't hold there: at night on High a pass still draws 0.6 to 1.5M triangles.
+
+**The first switch to the driver's seat** used to build the cabin in the frame that began the glide, and to draw both
+mirrors for the first time in the frame that ended it. `DriverSeat.prepare` now makes the cabin from the 60th frame on, a
+part to a frame, and the mirrors take turns while the camera glides. In software rendering, the first frame of the glide
+no longer spends 30 to 95 ms on the cabin, and the frame of arrival takes 1.2 times as long as an ordinary one instead
+of 2.2 times. The street opens as soon as it did.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
@@ -746,8 +1112,9 @@ furniture. What changed:
   matched frame). The batch keeps the paint's own shader hooks, so snow and the analytic night
   lights reach it through the same uniforms, and it takes the paint's finish each frame.
 - **Brake glows.** Every braking car's two glow sprites became one instanced draw of camera-facing
-  quads for the fleet (additive light adds up in any order), each glow's opacity in its colour. A
-  car a feature keeps beside the fleet draws its own body but its glows join that draw.
+  quads for the fleet (additive light adds up in any order), each glow's opacity in its strength. A
+  car a feature keeps beside the fleet draws its own body but its glows join that draw. So does the glare
+  of every vehicle's headlamps, trucks and buses included.
 - **Uploads.** Batched parts write their instance matrix and colour only when they change, so a
   fleet waiting at a light uploads no matrix or colour texture that frame.
 - **Road furniture.** Turn-restriction signs and their hours plates (one mesh, material and canvas
@@ -768,7 +1135,7 @@ furniture. What changed:
 - **GPU memory.** The last street-name atlas page keeps only the rows its labels use, and the turn
   sign atlas is exactly as tall as its shelves.
 - **Shaders** compile before the first frame (in parallel where the browser offers
-  `KHR_parallel_shader_compile`, at once while the loading screen is up otherwise), once the drive's
+  `KHR_parallel_shader_compile`), each piece of the street's as soon as the piece is built and the rest once the drive's
   weather and light are set, for every pass the frame draws: the scene for the canvas or for the
   render target High and Ultra draw it into, each shadow caster's depth material, Ultra's prepass and
   the full-screen passes ([`render/precompile.js`](../static/js/render/precompile.js)). They compile
@@ -879,6 +1246,8 @@ wet-road mirror and Ultra's prepass. A prop built from twenty boxes costs twenty
   headlamps): a mesh made in the frame itself links its programs there, one by one, and a light that
   comes on relinks every lit material. `scripts/test_shader_precompile_browser.py` fails on any
   program the first two frames link that its `EXCUSED` list does not explain.
+- Leave small clutter out of [the driver's mirrors](#the-drivers-mirrors-2026-12-22) by its name in `UNSEEN_PAST`, and
+  split a mesh that spans the map into squares. The same check fails when a mirror's pass goes over its budget.
 
 ## Reproduce and test
 
@@ -952,13 +1321,13 @@ copy(stats.toCSV()); // the windows as CSV, for a spreadsheet
 stats.setVisible(false); // keep collecting without the overlay
 ```
 
-With `?adaptive=1`, `window.__jev.view.adaptive.snapshot()` gives the dynamic resolution's scale, its waits and its latest changes. A step up that has to be undone within ten seconds doubles the wait before the next try, so the resolution does not flip back and forth.
+`window.__jev.view.adaptive.snapshot()` gives the scale of the [resolution that follows the device](#resolution-that-follows-the-device), its waits and its latest changes. The readout holds the resolution still; add `?adaptive=1` to watch both.
 
 ### Timing a visible drive
 
 Use [Kitsilano on High](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=high)
 or [Low](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=low)
-on the device under test. Leave the viewport fixed, with adaptive resolution off.
+on the device under test. Leave the viewport fixed. `?stats=1` keeps the resolution fixed too.
 Record the device, browser version, power mode, viewport, route, traffic, camera,
 light and weather alongside each result. Use a fresh browser cache for a cold
 start. Keep that startup result separate from the warm and sustained drives.
@@ -981,7 +1350,7 @@ One tap times a phone, tablet or computer and says whether it met its goal. It t
 1. Open the link on the device.
    - Phone or tablet: <https://brendanh18.github.io/OpenStreetDrive/?check=1>
    - Computer running the simulator: <http://localhost:8322/?check=1>
-   - In the app: **Settings → World → Check this device**
+   - In the app: **Settings → Graphics → Check this device**
 2. Plug it in, turn off Low Power Mode or battery saver, and put it down the way it will stay.
 3. Tap **Start**. If the browser will not keep the screen on, the page says so before it drives.
    Change the screen's own timeout, then start.
@@ -1027,7 +1396,7 @@ keeps the screen on only after a tap on the page that asks, so an iPhone would l
 
 ##### Drive timing
 
-Use this to time a drive of your own. With `?stats=1` in the address, open **Settings → World → Drive timing**. On a
+Use this to time a drive of your own. With `?stats=1` in the address, open **Settings → Graphics → Drive timing**. On a
 phone, tap **Menu** first. Expand **Startup** to see what took time on this load.
 You can **Save JSON** or **Copy JSON** as soon as the app submits its first frame,
 before timing a drive. If graphics are lost before the first draw or the draw
@@ -1048,7 +1417,7 @@ for the next visit. With `?modules=1` it loads the 400-odd separate files, and o
 a slow link that is mostly [round trips](validation/steady-frames-2026-12-14/module-loading/README.md).
 
 You can hide the live frame statistics while warming up.
-For a hands-off drive, turn on **Settings → Controls → Keep the screen awake**.
+For a hands-off drive, turn on **Settings → Driving → Keep the screen awake**.
 The device can refuse the request, especially on low battery. Locking the
 screen or switching apps interrupts the sample.
 

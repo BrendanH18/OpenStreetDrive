@@ -1,5 +1,6 @@
 // How the gardens, fences and parking lots are drawn (render/yards.js, yard-kit.js):
-// - every shape fits the size the planner keeps clear for it, and gets plainer with distance;
+// - every shape fits the size the planner keeps clear for it, with its winter snow on top, and gets plainer with
+//   distance;
 // - a map's yards are one batch of ground and one of pieces, the same on every build. The batch of pieces
 //   holds the groups near the car and no others, through a drive, a jump and changes to Low and back;
 // - Low draws them less far out (render/far-detail.js), and the same ones near the car; a photo ignores it;
@@ -36,6 +37,7 @@ const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { buildingSteps } = await import("../static/js/render/buildings.js");
 const { parkedCarSteps } = await import("../static/js/render/cars.js");
 const { FAR_DETAIL, KEEP_M, farDetail } = await import("../static/js/render/far-detail.js");
+const { streetFurniture } = await import("../static/js/render/furniture.js");
 const { MIRROR_SKIP_LAYER } = await import("../static/js/render/reflection.js");
 const { buildSurroundings, outskirtsOf } = await import("../static/js/render/surroundings.js");
 const { inWater, waterBodies, waterFinder } = await import("../static/js/render/water.js");
@@ -46,7 +48,13 @@ const { LotCars, YARD_GROUND, walksOf, yardGroundMaterial, yardSteps } = await i
 const { LAYER } = await import("../static/js/render/scene.js");
 const { atOnce } = await import("../static/js/slices.js");
 
+const matrix = new THREE.Matrix4(),
+  p = new THREE.Vector3();
+
 // --- the shapes ---
+// (snow lies on top of a piece in winter, a hand deep at most: vertices marked SNOW in yard-kit.js)
+const SNOW = 2,
+  CAP_M = 0.15;
 assert.deepEqual([...KIT_KINDS].sort(), Object.keys(PIECES).sort());
 for (const id of Object.keys(YARD_STYLES)) {
   const kit = new YardKit(yardStyle(id));
@@ -61,14 +69,20 @@ for (const id of Object.keys(YARD_STYLES)) {
       assert.ok(triangles[0] >= triangles[1] && triangles[1] >= triangles[2], `${kind} gets plainer: ${triangles}`);
       assert.ok(triangles[2] <= 16, `${kind} is a sketch far away: ${triangles}`);
       for (const geometry of levels.filter(Boolean)) {
-        geometry.computeBoundingBox();
-        const { min, max } = geometry.boundingBox;
-        assert.ok(
-          max.y <= top + 0.02 && min.y >= -0.2,
-          `${kind} ${v}: ${min.y.toFixed(2)} to ${max.y.toFixed(2)} m high`,
-        );
-        assert.ok(Math.max(-min.x, max.x) <= hl + 0.1, `${kind} ${v}: ${max.x.toFixed(2)} m long`);
-        assert.ok(Math.max(-min.z, max.z) <= hw + 0.1, `${kind} ${v}: ${max.z.toFixed(2)} m wide`);
+        const { position, soft } = geometry.attributes;
+        for (const cap of [false, true]) {
+          const box = new THREE.Box3();
+          for (let i = 0; i < position.count; i++)
+            if ((soft.getX(i) === SNOW) === cap) box.expandByPoint(p.fromBufferAttribute(position, i));
+          if (box.isEmpty()) continue;
+          const { min, max } = box;
+          assert.ok(
+            max.y <= top + (cap ? CAP_M : 0.02) && min.y >= -0.2,
+            `${kind} ${v}: ${min.y.toFixed(2)} to ${max.y.toFixed(2)} m high`,
+          );
+          assert.ok(Math.max(-min.x, max.x) <= hl + 0.1, `${kind} ${v}: ${max.x.toFixed(2)} m long`);
+          assert.ok(Math.max(-min.z, max.z) <= hw + 0.1, `${kind} ${v}: ${max.z.toFixed(2)} m wide`);
+        }
       }
     }
   }
@@ -82,10 +96,9 @@ const planOf = (map, id, buildings = atOnce(buildingSteps(map, {}))) =>
       doors: buildings.userData.doors,
       keep: walksOf(buildings),
       water: outskirtsOf(map).water,
+      furniture: streetFurniture(map),
     }),
   );
-const matrix = new THREE.Matrix4(),
-  p = new THREE.Vector3();
 function checkWater(id, bodies, reach) {
   const wet = waterFinder(bodies);
   let same = 0;
@@ -444,7 +457,9 @@ assert.ok(visible() >= busy.cars.length && visible() <= close, "they come back")
     }
     return [...found];
   };
-  const groups = lod.objects.map(({ list }) => [...new Set(list.flatMap(({ x, y }) => under(x, y)))]);
+  const standing = ({ pieces: { place }, from, count }) =>
+    Array.from({ length: count }, (_, k) => [place[(from + k) * 5], place[(from + k) * 5 + 1]]);
+  const groups = lod.objects.map((group) => [...new Set(standing(group).flatMap(([x, y]) => under(x, y)))]);
   assert.ok(
     groups.flat().some((i) => i >= CHUNKS),
     "the back yards' things stand on their own ground",
@@ -548,7 +563,7 @@ atOnce(plain.userData.later());
 assert.equal(named(plain, "Back yard ground").length, 0, "no more draws of ground");
 assert.equal(plain.userData.counts.pieces, plan.pieces.length);
 assert.equal(
-  squares.cells.reduce((n, { list }) => n + list.length, 0),
+  squares.cells.reduce((n, { parts }) => n + parts.reduce((m, { from, to }) => m + to - from, 0), 0),
   plan.pieces.length,
   "every piece is in a square",
 );
@@ -593,9 +608,13 @@ const order = [/float yardTrack/, /#ifdef SNOW_TRACK\s/, /snowCover \* SNOW_TRAC
   shader.fragmentShader.search(text),
 );
 assert.ok(order[0] > 0 && order[1] > order[0] && order[2] > order[1], "snow lies on the surface, thinner on paving");
-for (const { vertexShader } of [plants, shadows]) assert.match(vertexShader, /transformed\.y \*= .* uSnow.* \* soft;/);
-assert.match(plants.fragmentShader, /diffuseColor\.rgb \*= vColor\.rgb/);
-assert.ok(!plants.fragmentShader.includes("#include <color_fragment>"), "the tint is applied once");
+for (const { vertexShader } of [plants, shadows])
+  assert.match(vertexShader, /transformed\.y \*= .* uSnow.*soft > 1\.5 \? 0\.0 : max\( soft, 0\.0 \)/);
+// (white snow over the piece's own tint, not tinted by it)
+const tint = plants.fragmentShader.split("#include <color_fragment>");
+assert.equal(tint.length, 2, "the tint is applied once");
+assert.ok(!plants.fragmentShader.includes("vColor.rgb"));
+assert.ok(!tint[0].includes("snowColor, ") && tint[1].includes("mix(diffuseColor.rgb, snowColor"));
 for (const name of ["faceDirection", "nonPerturbedNormal"])
   assert.ok(THREE.ShaderChunk.normal_fragment_begin.includes(name), `Three still has ${name}`);
 

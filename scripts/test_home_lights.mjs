@@ -176,7 +176,7 @@ test("a porch with no roof lights its wall no higher than the wall's top", () =>
 });
 
 test("a door drawn on its wall takes its porch lamp's light and gives none of its own", () => {
-  const house = group.children.find((m) => m.material?.customProgramCacheKey?.() === "facade-atlas-v3-house");
+  const house = group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith("-house"));
   assert.ok(!/doorLit|vec3\( 1\.0, 0\.72, 0\.42 \)/.test(patched(house.material).fragmentShader));
   const shapeOf = new Map();
   for (const s of shapes) for (const b of s.boxes ?? []) shapeOf.set(b, s);
@@ -273,7 +273,7 @@ const tableRows = (shader, name) =>
 
 test("the window spill lays out and lights its rooms with the facade shader's own code", () => {
   const facades = ["house", "block"].map((kind) =>
-    patched(group.children.find((m) => m.material?.customProgramCacheKey?.() === `facade-atlas-v3-${kind}`).material),
+    patched(group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith(`-${kind}`)).material),
   );
   const spill = H.buildWindowSpill([[0, 0, 10, 0, 0, 0.3, 0, 0, B.DOOR_NONE]]).material;
   const shader = spill.fragmentShader;
@@ -425,7 +425,7 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
   const walls = new Map([...facadeWallsOf(group, "house"), ...facadeWallsOf(group, "block")]);
   const mesh = H.buildWindowSpill(strips);
   const material = (kind) =>
-    group.children.find((m) => m.material?.customProgramCacheKey?.() === `facade-atlas-v3-${kind}`).material;
+    group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith(`-${kind}`)).material;
   const facade = { house: facadeSources(material("house"), true), block: facadeSources(material("block"), false) };
   // the walls under a gable end (buildings.js gableWall), whose gable lays its bays as on them
   const gables = new Set();
@@ -646,10 +646,10 @@ test("home lights draw only after dark: no draw, shadow or mirror by day", () =>
   assert.equal(home.visible, false);
 });
 
-test("the home lights are built after the first frame, and their programs are compiled at the start", () => {
-  // main.js: not in the scenery phase but in slices once the first frame is up, after the back yards;
-  // window.__jev.advance finishes them first, so a headless picture at night has them; the start's
-  // precompile (laterGroup) holds a sample of each
+test("the home lights are built after the first frame by day and before it after dark, from programs compiled at the start", () => {
+  // main.js: not in the scenery phase but in slices, before the first frame if they would show in it and otherwise
+  // once it is up, after the back yards; window.__jev.advance finishes them first, so a headless picture at night has
+  // them; the start's precompile (laterGroup) holds a sample of each
   const main = readFileSync(new URL("../static/js/main.js", import.meta.url), "utf8").replace(/\s+/g, "");
   const scenery = main.slice(main.indexOf("asyncfunctionboot("), main.indexOf('endPhase("scenery")'));
   assert.equal(scenery.length > 1000 && !scenery.includes("homeLightSteps"), true);
@@ -658,10 +658,16 @@ test("the home lights are built after the first frame, and their programs are co
     main,
     /consthomeLights=\(function\*\(\)\{view\.scene\.add\(yield\*homeLightSteps\(buildings,map\)\);?\}\)\(\);/,
   );
-  assert.match(main, /window\.__jev\.advance=[\s\S]*?atOnce\(backYards\);atOnce\(homeLights\);[\s\S]*?frame\(/);
+  assert.match(main, /window\.__jev\.advance=[\s\S]*?atOnce\(backYards\(\)\);atOnce\(homeLights\);[\s\S]*?frame\(/);
+  const dark = main.indexOf("if(lighting.night.value>0)awaitinSlices(homeLights);");
+  assert.equal(
+    dark > 0 && dark < main.indexOf("awaitprecompileNextFrame("),
+    true,
+    "after dark the first frame has them",
+  );
   assert.match(
     main,
-    /shown\(\)\.then\(\(\)=>inSlices\(backYards,\{sliceMs:4\}\)\)[^;]*\.then\(\(\)=>inSlices\(homeLights,\{sliceMs:4\}\)\)/,
+    /shown\(\)[^;]*\.then\(\(\)=>inSlices\(backYards\(\),\{sliceMs:4\}\)\)[^;]*\.then\(\(\)=>inSlices\(homeLights,\{sliceMs:4\}\)\)/,
   );
   // each sample is the real mesh's program: its shaders, cache key and switches, with its attributes
   const home = H.buildHomeLights(group, map);

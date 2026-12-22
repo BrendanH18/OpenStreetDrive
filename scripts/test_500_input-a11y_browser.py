@@ -39,10 +39,11 @@ CHECKS = """async () => {
   // Settings: rebind Accelerate to Z, drive with it, see the help follow, refuse a shortcut, reset.
   $('settings-toggle').click();
   $('settings-tab-controls')?.click();
-  const section = document.querySelector('.controls-settings');
-  check('The section sits on the Controls tab', section.closest('[data-settings-panel]')?.dataset.settingsPanel === 'controls');
-  check('Settings has a Controls and sound section', section && section.querySelector('summary').textContent === 'Controls and sound');
-  section.open = true;
+  const section = $('settings-panel-controls');
+  const ctl = suffix => $('settings').querySelector(`[id^="controls-"][id$="-${suffix}"]`);
+  check('The driving keys are on the Controls page', !section.hidden && !!section.querySelector('[data-binding]'));
+  check('The volumes and cues are on the Sound page', ['alerts', 'ambience', 'street', 'weather', 'chime', 'tones', 'sensor']
+    .every(suffix => $('settings-panel-sound').contains(ctl(suffix))));
   const slot = section.querySelector('[data-binding="throttle:0"]');
   check('Each driving key is a labelled button', slot.getAttribute('aria-label') === 'Accelerate, first key: W. Activate to change.');
   slot.focus(); slot.click();
@@ -70,13 +71,14 @@ CHECKS = """async () => {
   [...section.querySelectorAll('button')].find(b => b.textContent === 'Reset driving keys').click();
   check('Reset restores the defaults and clears the saved keys', slot.textContent === 'W'
     && localStorage.getItem('jev-fsd-ui-driving-keys') === null && $('keyboard-drive-keys').textContent === 'WASD / ↑←↓→');
-  const response = section.querySelector('select[id$="-response"]');
+  const response = ctl('response');
   response.value = 'fine'; response.dispatchEvent(new Event('change'));
   check('Gamepad steering response is saved', localStorage.getItem('jev-gamepad-steer-response') === 'fine');
   response.value = 'linear'; response.dispatchEvent(new Event('change'));
-  const alerts = section.querySelector('input[type="range"][id$="-alerts"]');
-  alerts.value = '40'; alerts.dispatchEvent(new Event('input'));
-  check('Alert volume applies at once', Math.abs(app.audio.alertVolume - 0.4) < 1e-9 && alerts.getAttribute('aria-valuetext') === '40 percent');
+  const alerts = ctl('alerts');
+  alerts.value = '40'; alerts.dispatchEvent(new Event('input', { bubbles: true }));
+  check('A change brings its page forward', !$('settings-panel-sound').hidden && $('settings-tab-sound').getAttribute('aria-selected') === 'true');
+  check('Alert volume applies at once', Math.abs(app.audio.levels.signals - 0.4) < 1e-9 && alerts.getAttribute('aria-valuetext') === '40 percent');
   alerts.value = '100'; alerts.dispatchEvent(new Event('input'));
   $('settings-toggle').click();
 
@@ -218,7 +220,7 @@ CHECKS = """async () => {
     check('Home on the steering pad is full left lock', touch.wheel.getAttribute('aria-valuenow') === '-100');
     keyup(touch.wheel, 'Home');
     check('Releasing Home centres the steering', touch.wheel.getAttribute('aria-valuenow') === '0');
-    const range = document.querySelector('.controls-settings select[id$="-range"]');
+    const range = document.querySelector('select[id^="controls-"][id$="-range"]');
     range.value = 'quick'; range.dispatchEvent(new Event('change'));
     check('The touch slide setting applies at once', touch.range === 60);
     range.value = 'standard'; range.dispatchEvent(new Event('change'));
@@ -227,6 +229,17 @@ CHECKS = """async () => {
     const pointer = (el, type, where) => el.dispatchEvent(new PointerEvent(type, { pointerId: 31, pointerType: 'touch', button: 0, bubbles: true, ...where }));
     pointer(brakePedal, 'pointerdown', at(brakePedal));
     check('A finger on the brake pedal brakes', touch.state.brake === 1 && touch.state.throttle === 0);
+    const over = brakePedal.getBoundingClientRect(), slid = (y) => ({ clientX: over.left + over.width / 2, clientY: y });
+    pointer(brakePedal, 'pointermove', slid(over.top - 6));
+    check('A finger just off the top of the brake still brakes gently', !touch.state.hardBrake && touch.state.brake === 1);
+    pointer(brakePedal, 'pointermove', slid(over.top - 30));
+    check('Sliding up off the brake brakes hard', touch.state.hardBrake && brakePedal.classList.contains('hard'));
+    pointer(brakePedal, 'pointermove', at(brakePedal));
+    check('Sliding back eases off', !touch.state.hardBrake && touch.state.brake === 1);
+    pointer(brakePedal, 'pointermove', slid(over.top - 30));
+    pointer(brakePedal, 'pointerup', slid(over.top - 30));
+    check('Lifting the finger ends a hard brake', !touch.state.hardBrake && touch.state.brake === 0);
+    pointer(brakePedal, 'pointerdown', at(brakePedal));
     pointer(brakePedal, 'pointermove', at(goPedal));
     check('Sliding the finger onto the accelerator moves it there', touch.state.brake === 0 && touch.state.throttle === 1
       && goPedal.getAttribute('aria-pressed') === 'true');
@@ -279,15 +292,16 @@ K2_CHECKS = """async () => {
   app.world.paused = true;
   const view = $('view');
 
-  // Settings > Controls holds the new sections.
+  // Where Settings keeps them: each kind of choice on its own page.
   $('settings-toggle').click();
   $('settings-tab-controls').click();
-  const panel = document.querySelector('[data-settings-panel="controls"]');
-  const a11y = panel.querySelector('.a11y-settings'), monitor = panel.querySelector('.input-monitor');
-  check('Controls has Test controls and Accessibility sections', a11y && monitor
-    && a11y.querySelector('summary').textContent === 'Accessibility' && monitor.querySelector('summary').textContent === 'Test controls');
-  a11y.open = true;
-  const pick = (suffix) => a11y.querySelector(`[id$="-${suffix}"]`);
+  const panel = $('settings-panel-controls'), monitor = panel.querySelector('.input-monitor');
+  const pick = (suffix) => $('settings').querySelector(`[id^="a11y-"][id$="-${suffix}"]`);
+  const pageOf = (suffix) => pick(suffix)?.closest('[data-settings-panel]')?.dataset.settingsPanel;
+  check('Controls has Test controls', monitor?.querySelector('summary').textContent === 'Test controls');
+  check('Accessibility, Notices and Driving hold their choices',
+    ['text', 'spacing', 'contrast', 'palette', 'motion', 'guidance', 'mono'].every((s) => pageOf(s) === 'accessibility')
+      && pageOf('captions') === 'notices' && pageOf('sticky') === 'driving' && pageOf('ramp') === 'driving');
   change(pick('text'), 130);
   const zoom = getComputedStyle(document.querySelector('.hud-column')).zoom;
   check('Text size scales the HUD panels', document.body.classList.contains('ui-scaled') && zoom === '1.3'
@@ -318,12 +332,18 @@ K2_CHECKS = """async () => {
   check('Smooth keyboard steering reaches the input', app.input.steerRamp === 0.25);
   change(pick('ramp'), 'off');
   // Sound options.
-  const controls = panel.querySelector('.controls-settings');
-  controls.open = true;
-  const ctl = (suffix) => controls.querySelector(`[id$="-${suffix}"]`);
+  const controls = $('settings');
+  const ctl = (suffix) => controls.querySelector(`[id^="controls-"][id$="-${suffix}"]`);
   change(ctl('ambience'), 40);
-  check('The engine and road volume applies at once', Math.abs(app.audio.ambienceVolume - 0.4) < 1e-9);
+  check('The engine and road volume applies at once', Math.abs(app.audio.levels.car - 0.4) < 1e-9);
   change(ctl('ambience'), 100);
+  change(ctl('street'), 30);
+  change(ctl('weather'), 0);
+  check('The street and the weather have volumes of their own',
+    Math.abs(app.audio.levels.street - 0.3) < 1e-9 && app.audio.levels.weather === 0 && app.audio.levels.car === 1
+      && ctl('street').getAttribute('aria-valuetext') === '30 percent');
+  change(ctl('street'), 100);
+  change(ctl('weather'), 100);
   // Start sound with the first key: the next key press asks for sound (M and the Sound button excepted).
   const toggle = app.audio.toggle;
   let asked = 0;
@@ -347,7 +367,7 @@ K2_CHECKS = """async () => {
   change(preset, 'standard');
   const slot = controls.querySelector('[data-binding="throttle:0"]');
   slot.focus(); slot.click(); key(slot, 'a');
-  const status = controls.querySelector('.binding-status');
+  const status = panel.querySelector('.binding-status');
   check('A key another control has offers a swap', status.textContent.includes('again to swap') && slot.textContent === 'Press a key…', status.textContent);
   key(slot, 'a');
   check('Pressing it again swaps the keys', app.input.bindings.throttle[0] === 'a' && app.input.bindings.left[0] === 'w'
@@ -359,7 +379,8 @@ K2_CHECKS = """async () => {
   change(xSelect, 'horn');
   check('A remapped button swaps with the one that had the action', bSelect.value === 'camera'
     && JSON.parse(localStorage.getItem('jev-fsd-ui-gamepad-buttons'))[2] === 'horn');
-  // Gamepad LB / RB switch the Settings tabs.
+  // Gamepad LB / RB switch the Settings pages.
+  $('settings-tab-controls').click();
   const pad = { id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', index: 0, mapping: 'standard', connected: true,
     axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
   const press = (i, on) => { pad.buttons[i] = { value: on ? 1 : 0, pressed: on }; };
@@ -368,7 +389,7 @@ K2_CHECKS = """async () => {
   app.advance(0.05);
   app.advance(0.05);
   press(5, true); app.advance(0.04); press(5, false); app.advance(0.04);
-  check('RB moves to the next Settings tab', $('settings-tab-agents').getAttribute('aria-selected') === 'true');
+  check('RB moves to the next Settings page', $('settings-tab-sound').getAttribute('aria-selected') === 'true');
   press(4, true); app.advance(0.04); press(4, false); app.advance(0.04);
   check('LB moves back', $('settings-tab-controls').getAttribute('aria-selected') === 'true');
   $('settings-toggle').click();
@@ -390,7 +411,7 @@ K2_CHECKS = """async () => {
   app.advance(0.05);
   pads = [wheel];
   app.advance(0.05);
-  check('A wheel is announced as a wheel', $('badge').textContent.includes('STEERING WHEEL CONNECTED'), $('badge').textContent);
+  check('A wheel is announced as a wheel', $('badge').textContent.includes('Steering wheel connected'), $('badge').textContent);
   check('The gamepad source leaves the wheel alone', app.assists.gamepad.pad === null);
   wheel.axes[0] = 0.2;
   app.advance(0.05);
@@ -467,8 +488,8 @@ K2_CHECKS = """async () => {
   check('Touch opacity applies', touch.el.style.getPropertyValue('--touch-opacity') === '0.6');
   change(ctl('opacity'), 100);
   change(ctl('actions'), false);
-  check('The action buttons can be hidden', getComputedStyle(touch.buttons[0]).display === 'none'
-    && getComputedStyle(touch.pedalEls.hardBrake).display !== 'none');
+  check('The action buttons can be hidden', touch.buttons.every(button => !button.checkVisibility())
+    && touch.pedalEls.hardBrake.checkVisibility());
   change(ctl('actions'), true);
   change(ctl('analog'), true);
   const go = touch.pedalEls.throttle, r = go.getBoundingClientRect();
@@ -587,7 +608,7 @@ def shots(browser, url, out, errors):
     page.evaluate("window.__jev.advance(0.5)")
     page.evaluate("""() => { document.getElementById('settings-toggle').click();
       document.getElementById('settings-tab-controls')?.click();
-      const s = document.querySelector('.controls-settings'); if (s) { s.open = true; s.scrollIntoView(); } }""")
+    }""")
     clip(page, "#settings", str(out / "settings.png"))
     page.evaluate("document.getElementById('settings-toggle').click(); document.getElementById('keys-toggle').click()")
     clip(page, "#keys-help", str(out / "keys-help.png"))
@@ -633,9 +654,10 @@ def k2_shots(browser, url, out, errors):
     page.evaluate("window.__jev.advance(0.5)")
     page.evaluate("""() => { document.getElementById('settings-toggle').click();
       document.getElementById('settings-tab-controls')?.click();
-      const a = document.querySelector('.a11y-settings'); a.open = true;
       const m = document.querySelector('.input-monitor'); m.open = true;
       window.__jev.assists.monitor.update(true); m.scrollIntoView(); }""")
+    clip(page, "#settings", str(out / "test-controls.png"))
+    page.evaluate("document.getElementById('settings-tab-accessibility').click()")
     clip(page, "#settings", str(out / "a11y-settings.png"))
     page.evaluate("document.getElementById('settings-toggle').click()")
     page.evaluate("""() => { const a = window.__jev.assists; a.captions.setEnabled(true);
@@ -701,6 +723,7 @@ def check_case(browser, url, case, *, matrix):
             )
             ready = "window.__testFrameRendered === true" if matrix else "!!window.__jev?.advance"
             page.wait_for_function(ready, timeout=TIMEOUT_MS)
+            page.evaluate("window.__jev.advance(0)")  # (no shortcut answers until the loading page has gone)
             if checks == CHECKS:
                 page.emulate_media(reduced_motion="reduce")
             if not pseudo:

@@ -229,26 +229,32 @@ function closureLimit(lz, front) {
 // or null.
 function closureAhead(world, path, front) {
   const lc = world.laneClosures;
-  for (const e of path.edges) {
+  for (let i = 0; i < path.edges.length; i++) {
+    const e = path.edges[i];
     if (e.sEnd < path.s) continue;
     if (e.sStart - front > LC_AHEAD_M + 40) break;
-    const z = lc.on(e.id);
-    if (!z) continue;
-    const k = (e.sEnd - e.sStart) / Math.max(1, world.map.edges.get(e.id).length),
-      at = (s) => e.sStart + s * k;
-    if (front > at(z.to) + 2 || at(z.m) - front > LC_AHEAD_M) continue;
-    const side = e.lane === z.closed ? "closed" : "open",
-      d = side === "closed" ? closureDetour(z) : null;
-    return {
-      zone: z,
-      side,
-      m: at(z.m),
-      to: at(z.to),
-      at,
-      detour: d ? { from: at(d.from), full: at(d.full), back: at(d.back), to: at(d.to), shift: d.shift } : null,
-    };
+    const z = lc.on(e.id),
+      ahead = z && closureOnStreet(world, z, e, front);
+    if (ahead) return ahead;
   }
   return null;
+}
+
+// The same for the closure `z` on street `e` of its path: null once past it, or still far from it.
+function closureOnStreet(world, z, e, front) {
+  const k = (e.sEnd - e.sStart) / Math.max(1, world.map.edges.get(e.id).length),
+    at = (s) => e.sStart + s * k;
+  if (front > at(z.to) + 2 || at(z.m) - front > LC_AHEAD_M) return null;
+  const side = e.lane === z.closed ? "closed" : "open",
+    d = side === "closed" ? closureDetour(z) : null;
+  return {
+    zone: z,
+    side,
+    m: at(z.m),
+    to: at(z.to),
+    at,
+    detour: d ? { from: at(d.from), full: at(d.full), back: at(d.back), to: at(d.to), shift: d.shift } : null,
+  };
 }
 
 // Where a driver at a lane closure waits, or keeps behind, or null: { gap, v (of what it keeps behind) }.

@@ -1,9 +1,8 @@
 // The pictures of the ground, roofs, hedges, trees and water, worked out from numbers alone: the colour maps the
 // textures put on a canvas, the surfaces' normal and occlusion/roughness maps (ROADMAP R1.1), the road's crack
-// sealing, the water's ripples and the conifers' needles. The page's textures (render/textures.js) and its paint
+// sealing and the water's ripples. The page's textures (render/textures.js) and its paint
 // worker (render/paint-worker.js) both paint them from here, to the byte alike. Like noise.js this needs no
 // Three.js, no canvas, no document and no random numbers.
-import { cutoutLevels, LEAF_CUTOFF } from "./cutout.js";
 import {
   clamp255,
   fbm,
@@ -19,17 +18,20 @@ import {
 // ---- Colour maps: each a square of RGBA bytes (paintPixels), which the page puts on a canvas as it is ----
 
 export function asphaltPixels() {
-  const noise = tileNoise(512, 8, 4, 1);
+  const blotch = tileNoise(512, 40, 3, 1),
+    drift = tileNoise(512, 9, 2, 5);
   return paintPixels(512, (x, y) => {
-    const n = noise(x, y);
     const grain = hash(x, y, 9);
-    let v = 86 + (n - 0.5) * 24 + (grain - 0.5) * 18;
-    if (grain > 0.985)
-      v += 40; // light aggregate
-    else if (grain < 0.01) v -= 18; // dark pits
-    return [clamp255(v), clamp255(v + 1), clamp255(v + 4)];
+    let v = 86 + (blotch(x, y) - 0.5) * 22 + (drift(x, y) - 0.5) * 8 + (grain - 0.5) * 20;
+    if (grain > PALE_STONE)
+      v += 10 + 14 * hash(x, y, 10); // light aggregate
+    else if (grain < DARK_PIT) v -= 16; // dark pits
+    return [clamp255(v + 1), clamp255(v), clamp255(v - 1)];
   });
 }
+// The share of the grains that are pale stones, and that are pits, for the picture and its surface.
+const PALE_STONE = 0.965,
+  DARK_PIT = 0.02;
 
 // Shaded leaf clusters and small highlights where the clipped twigs catch
 // light. Both noise scales wrap around the hedge without a visible join.
@@ -69,11 +71,13 @@ export function concretePixels() {
   });
 }
 
-// Curb concrete over a CURB_TILE (3 m) length, with a darker control joint at u = 0.
+// Curb concrete over a CURB_TILE (3 m) length: cloudy, with the pits weather opens in it. (Its control
+// joints are finer than a pixel here, so the curb's shader draws them: render/road-surface.js.)
 export function curbPixels() {
   return paintPixels(128, (x, y) => {
-    const v = (196 + (fbm(x, y, 128, 4, 3, 17) - 0.5) * 24) * (x < 2 ? 0.62 : 1);
-    return [v, v, v - 3];
+    const pit = hash(x, y, 18) < 0.03 ? 16 : 0;
+    const v = 194 + (fbm(x, y, 128, 6, 4, 17) - 0.5) * 40 + (hash(x, y, 27) - 0.5) * 10 - pit;
+    return [v, v - 1, v - 6];
   });
 }
 
@@ -107,20 +111,19 @@ export function flatRoofPixels() {
   });
 }
 
-// Bark: furrows running up the trunk.
+// Bark: long ridges that wander up the trunk, stringy with fibres, and dark furrows between them that open and
+// close. Pale, so each species' colour sets its own (render/tree-shapes.js).
 export function barkPixels() {
-  const furrows = tileNoise(
-    256,
-    6,
-    4,
-    71,
-    (x) => x * 3,
-    (y) => y * 0.4,
-  );
+  const wander = tileValues(256, 5, 3, 71),
+    ripple = tileValues(256, 24, 9, 72),
+    fibre = tileValues(256, 64, 9, 73),
+    open = tileValues(256, 16, 6, 74),
+    stain = tileValues(256, 5, 3, 76);
   return paintPixels(256, (x, y) => {
-    const furrow = furrows(x, y);
-    const v = 110 + (furrow - 0.5) * 140 + (hash(x, y, 72) - 0.5) * 25;
-    return [clamp255(v), clamp255(v * 0.92), clamp255(v * 0.84)];
+    const ridge = Math.abs(Math.sin(Math.PI * ((x / 256) * 19 + 1.5 * wander(x, y) + 0.62 * ripple(x, y))));
+    const furrow = (1 - smoothstep(0.05, 0.3 + 0.5 * open(x, y), ridge)) * (0.45 + 0.55 * open(x, y));
+    const v = (190 - 104 * furrow + 40 * fibre(x, y)) * (0.86 + 0.24 * stain(x, y)) + (hash(x, y, 75) - 0.5) * 18;
+    return [clamp255(v), clamp255(v * 0.97), clamp255(v * 0.93)];
   });
 }
 
@@ -156,34 +159,38 @@ function surfaceData(size, meters, height, detail) {
   };
 }
 
-// Asphalt (512 px over the 7 m tile the colour map uses): the coarse aggregate stands proud of the
-// binder, light stones polished smooth on top, dark pits rough and shadowed. Pixels match the
-// colour map's grain, so the stones that catch the light are the pale ones.
-const ASPHALT_PX = 512,
-  ASPHALT_TILE = 7;
+// Asphalt (512 px over the ASPHALT_TILE the colour map uses, 8 mm a pixel): the coarse aggregate stands
+// proud of the binder, light stones polished smooth on top, dark pits rough and shadowed. Pixels match
+// the colour map's grain, so the stones that catch the light are the pale ones.
+export const ASPHALT_TILE = 4;
+const ASPHALT_PX = 512;
 export function asphaltSurfaceData() {
-  const stones = tileNoise(ASPHALT_PX, 96, 2, 101);
+  const stones = tileNoise(ASPHALT_PX, 128, 2, 101);
   return surfaceData(
     ASPHALT_PX,
     ASPHALT_TILE,
     (x, y) => {
       const g = hash(x, y, 9);
-      let h = (stones(x, y) - 0.5) * 0.004 + (g - 0.5) * 0.0018;
-      if (g > 0.985) h += 0.003;
-      else if (g < 0.01) h -= 0.0035;
+      let h = (stones(x, y) - 0.5) * 0.003 + (g - 0.5) * 0.0012;
+      if (g > PALE_STONE) h += 0.0012;
+      else if (g < DARK_PIT) h -= 0.002;
       return h;
     },
     (x, y) => {
       const g = hash(x, y, 9);
-      const ao = g < 0.01 ? 0.55 : 0.92 + 0.08 * stones(x, y);
-      return [ao, g > 0.985 ? 0.72 : g < 0.01 ? 1 : 0.94 + 0.06 * g];
+      const ao = g < DARK_PIT ? 0.6 : 0.92 + 0.08 * stones(x, y);
+      return [ao, g > PALE_STONE ? 0.72 : g < DARK_PIT ? 1 : 0.94 + 0.06 * g];
     },
   );
 }
 
-// Crack sealing over a 48 m tile, sampled by the road shader at world scale: thin meandering bands
-// of shiny black sealant, one or two per lane width, periodic so the tile repeats seamlessly.
+// What time does to a road, three pictures in one texture. Red, over a CRACK_TILE (48 m) tile the road
+// shader samples at world scale: crack sealing, thin meandering bands of shiny black sealant, one or two
+// per lane width. Green and blue, over a finer WEAR_TILE (12 m) tile: open hairline cracks, most of them
+// running with the street, with a few patches crazed like a dry pond; and drips of oil, large and small.
+// All are periodic, so the tiles repeat seamlessly.
 export const CRACK_TILE = 48;
+export const WEAR_TILE = 12;
 const CRACKS = [
   { across: false, at: 0.17, a: 22, k: 1, p: 0.7, a2: 7, k2: 5, p2: 2.1 },
   { across: false, at: 0.64, a: 15, k: 2, p: 4.1, a2: 5, k2: 7, p2: 0.3 },
@@ -209,10 +216,114 @@ export function crackSealMask(size = 1024) {
         d = Math.min(d, size - d);
         const m = Math.round((1 - smoothstep(0.6 * s, 1.6 * s, d)) * open * 255);
         const i = ((size - 1 - (c.across ? t : q)) * size + (c.across ? q : t)) * 4;
-        if (m > out[i]) out[i] = out[i + 1] = out[i + 2] = m;
+        if (m > out[i]) out[i] = m;
       }
     }
+  hairlines(out, size);
+  crazing(out, size);
+  drips(out, size);
   return out;
+}
+
+// Raise one channel of a wrapping picture to `value` (0 to 1) over the pixels about (x, y), softly to `r`.
+function dab(out, size, channel, x, y, r, value) {
+  for (let py = Math.floor(y - r); py <= Math.ceil(y + r); py++)
+    for (let px = Math.floor(x - r); px <= Math.ceil(x + r); px++) {
+      const d = Math.hypot(px - x, py - y);
+      if (d >= r) continue;
+      const i = ((((py % size) + size) % size) * size + (((px % size) + size) % size)) * 4 + channel;
+      const v = Math.round(255 * value * (1 - smoothstep(0.35 * r, r, d)));
+      if (v > out[i]) out[i] = v;
+    }
+}
+
+// Open cracks: each wanders off along the street (u) or across it, thins to nothing at its ends, and
+// throws off a short branch now and then.
+function hairlines(out, size) {
+  const s = size / 1024;
+  const walk = (seed, x, y, heading, length, value) => {
+    let turn = 0;
+    for (let t = 0; t < length; t++) {
+      turn += (hash(seed, t >> 3, 231) - 0.5) * 0.09 - turn * 0.05;
+      const a = heading + turn + (hash(seed, t >> 2, 232) - 0.5) * 1.1;
+      x += Math.cos(a);
+      y += Math.sin(a);
+      const ends = smoothstep(0, 0.15, t / length) * (1 - smoothstep(0.7, 1, t / length));
+      dab(out, size, 1, x, y, 1.6 * s + 0.4, value * ends * (0.6 + 0.4 * hash(seed, t >> 4, 233)));
+      if (length > 160 * s && hash(seed, t, 234) < 0.006)
+        walk(
+          seed * 31 + t,
+          x,
+          y,
+          heading + (hash(seed, t, 235) < 0.5 ? -0.9 : 0.9),
+          (30 + 60 * hash(seed, t, 236)) * s,
+          value * 0.8,
+        );
+    }
+  };
+  for (let k = 0; k < 11; k++) {
+    const along = k < 7;
+    walk(
+      k + 1,
+      hash(k, 1, 237) * size,
+      hash(k, 2, 237) * size,
+      (along ? 0 : Math.PI / 2) + (hash(k, 3, 237) - 0.5) * 0.3,
+      (along ? 260 + 420 * hash(k, 4, 237) : 160 + 200 * hash(k, 4, 237)) * s,
+      0.55 + 0.45 * hash(k, 5, 237),
+    );
+  }
+}
+
+// Where the base has failed under the wheels: a patch of small cells, each crack running round a cell.
+function crazing(out, size) {
+  const s = size / 1024;
+  for (let k = 0; k < 5; k++) {
+    const cx = hash(k, 1, 241) * size,
+      cy = hash(k, 2, 241) * size,
+      rx = (60 + 70 * hash(k, 3, 241)) * s,
+      ry = (24 + 22 * hash(k, 4, 241)) * s,
+      cell = 11 * s;
+    for (let y = Math.floor(-ry); y <= ry; y++)
+      for (let x = Math.floor(-rx); x <= rx; x++) {
+        const edge =
+          Math.hypot(x / rx, y / ry) + 0.35 * (valueNoise(x / (18 * s) + 40, y / (18 * s) + 40, 97, 242 + k) - 0.5);
+        if (edge >= 1) continue;
+        const gx = x / cell + 50,
+          gy = y / cell + 50;
+        let near = 9,
+          next = 9;
+        for (let j = -1; j <= 1; j++)
+          for (let i = -1; i <= 1; i++) {
+            const c = Math.floor(gx) + i,
+              r = Math.floor(gy) + j;
+            const d = Math.hypot(c + hash(c, r, 243 + k) - gx, r + hash(c, r, 253 + k) - gy);
+            if (d < near) {
+              next = near;
+              near = d;
+            } else if (d < next) next = d;
+          }
+        const line = (1 - smoothstep(0.03, 0.16, next - near)) * (1 - smoothstep(0.55, 1, edge)) * 0.8;
+        const i =
+          ((((Math.floor(cy + y) % size) + size) % size) * size + (((Math.floor(cx + x) % size) + size) % size)) * 4;
+        out[i + 1] = Math.max(out[i + 1], Math.round(line * 255));
+      }
+  }
+}
+
+function drips(out, size) {
+  const s = size / 1024;
+  for (let k = 0; k < 260; k++) {
+    const big = hash(k, 3, 261) ** 4;
+    dab(
+      out,
+      size,
+      2,
+      hash(k, 1, 261) * size,
+      hash(k, 2, 261) * size,
+      (2 + 14 * big) * s + 0.5,
+      (0.35 + 0.65 * hash(k, 4, 261)) * (1 - 0.35 * big),
+    );
+  }
 }
 
 // Sidewalk concrete (256 px over one 1.5 m slab, u along the walk): a recessed tooled joint at
@@ -223,23 +334,23 @@ export function concreteSurfaceData() {
     256,
     1.5,
     (x, y) => {
-      const joint = x < 3 ? -0.006 : x === 3 || x === 255 ? -0.0025 : 0;
+      const joint = x < 2 ? -0.006 : x === 2 || x === 255 ? -0.0025 : 0;
       const broom = (bristles(x, y) - 0.5) * 0.0007;
       return joint + broom + (hash(x, y, 4) - 0.5) * 0.0004;
     },
-    (x, y) => [x < 3 ? 0.6 : x === 3 || x === 255 ? 0.85 : 1, x < 3 ? 1 : 0.9 + 0.1 * hash(x, y, 4)],
+    (x, y) => [x < 2 ? 0.6 : x === 2 || x === 255 ? 0.85 : 1, x < 2 ? 1 : 0.9 + 0.1 * hash(x, y, 4)],
   );
 }
 
-// Curbs: one tile is 3 m of curb with a control joint at u = 0 and pitted, weathered concrete.
+// Curbs: one tile is 3 m of curb in pitted, weathered concrete.
 export const CURB_TILE = 3;
 export function curbSurfaceData() {
   const pits = tileNoise(128, 16, 3, 17);
   return surfaceData(
     128,
     CURB_TILE,
-    (x, y) => (x < 2 ? -0.008 : 0) + (pits(x, y) - 0.5) * 0.003 + (hash(x, y, 18) < 0.03 ? -0.002 : 0),
-    (x, y) => [x < 2 ? 0.55 : hash(x, y, 18) < 0.03 ? 0.8 : 1, 0.9 + 0.1 * hash(x, y, 19)],
+    (x, y) => (pits(x, y) - 0.5) * 0.003 + (hash(x, y, 18) < 0.03 ? -0.002 : 0),
+    (x, y) => [hash(x, y, 18) < 0.03 ? 0.8 : 1, 0.9 + 0.1 * hash(x, y, 19)],
   );
 }
 
@@ -270,6 +381,38 @@ export function shingleSurfaceData() {
     (x, y) => {
       const s = shingleAt(x, y);
       return [s.gap || s.inRow < 0.08 ? 0.55 : 0.8 + 0.2 * s.inRow, 0.9 + 0.1 * hash(x, y, 8)];
+    },
+  );
+}
+
+// A steep metal roof (128 px over 1.2 m, SEAM_TILE): three pans of painted sheet between upright seams, each a
+// little dished, with a faint crimp across.
+export const SEAM_TILE = 1.2;
+const seamAt = (x) => {
+  const pan = (x * 3) / 128;
+  return { pan: Math.floor(pan) % 3, at: pan % 1 };
+};
+const seamRise = (at) => 1 - smoothstep(0.03, 0.055, Math.min(at, 1 - at));
+export function seamPixels() {
+  const stain = tileNoise(128, 4, 3, 31);
+  return paintPixels(128, (x, y) => {
+    const { pan, at } = seamAt(x);
+    const v = 214 + (hash(pan, 0, 6) - 0.5) * 16 + (stain(x, y) - 0.5) * 34 - (at > 0.055 && at < 0.12 ? 62 : 0);
+    return [clamp255(v), clamp255(v), clamp255(v)];
+  });
+}
+export function seamSurfaceData() {
+  const dent = tileNoise(128, 3, 2, 33);
+  return surfaceData(
+    128,
+    SEAM_TILE,
+    (x, y) => {
+      const { at } = seamAt(x);
+      return 0.022 * seamRise(at) + 0.004 * (2 * at - 1) ** 2 + 0.003 * dent(x, y);
+    },
+    (x, y) => {
+      const { at } = seamAt(x);
+      return [at > 0.055 && at < 0.12 ? 0.6 : 1, 0.82 + 0.18 * dent(x, y)];
     },
   );
 }
@@ -314,63 +457,3 @@ export function waterRippleHeight(size = 256) {
 }
 // The ripples' normal map, size × size.
 export const waterNormalData = (size = 256) => normalMapData(waterRippleHeight(size), size, size, size / WATER_TILE);
-
-// ---- Conifers ----
-
-// A conifer tier's needles, wrapped around the tier (u, repeating) from its rim (v = 0) to the trunk
-// (v = 1). The outer CONIFER_FRINGE of v is a fringe of hanging, pointed sprays cut out by the alpha
-// test, so a tier's rim reads as soft, rounded needle tufts rather than a polygon edge. Each spray is a little
-// lighter along its axis and the gaps between them darker. Pale, so the tree's tint sets the hue.
-export const CONIFER_FRINGE = 0.14;
-export function coniferNeedleData(size = 256) {
-  let seed = 23;
-  const rnd = () => {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  };
-  const band = CONIFER_FRINGE * size;
-  const sprays = Array.from({ length: 12 }, () => ({
-    x: rnd() * size,
-    w: size * (0.045 + rnd() * 0.035),
-    reach: 0.75 + rnd() * 0.4, // (over 1: the tip runs to the rim)
-  }));
-  const data = new Uint8ClampedArray(size * size * 4);
-  const streaks = tileNoise(
-    size,
-    8,
-    3,
-    61,
-    (x) => x * 4,
-    (y) => y * 0.35,
-  );
-  for (let x = 0; x < size; x++) {
-    // how far down the fringe this column hangs (1 at a spray's tip), and how close it is to an axis
-    let hang = 0,
-      axis = 0;
-    for (const s of sprays) {
-      const dx = Math.abs(((x - s.x + size * 1.5) % size) - size / 2);
-      const k = Math.max(0, 1 - dx / s.w);
-      hang = Math.max(hang, s.reach * Math.sqrt(1 - (1 - k) ** 2)); // a rounded tuft
-      axis = Math.max(axis, k);
-    }
-    // single needles poke out of the spray edges
-    if (hash(x, 0, 64) > 0.72) hang = Math.min(1, hang + 0.18 * hash(x, 1, 65));
-    const edge = band * (1 - hang);
-    for (let y = 0; y < size; y++) {
-      const i = (y * size + x) * 4;
-      const streak = streaks(x, y);
-      const grain = hash(x, y, 62);
-      const inFringe = y < band ? 1 - y / band : 0;
-      const v =
-        (178 + (streak - 0.5) * 70 + (grain - 0.5) * 44) * (1 - 0.22 * inFringe * (1 - axis)) + 22 * axis * inFringe;
-      data[i] = v * 0.88;
-      data[i + 1] = v;
-      data[i + 2] = v * 0.8;
-      // a soft step a pixel wide, so the coverage mips have an edge to keep
-      data[i + 3] = Math.max(0, Math.min(1, y - edge + 0.5)) * 255;
-    }
-  }
-  return { width: size, height: size, data };
-}
-// The needles' alpha-tested mip chain (cutout.js).
-export const coniferLevels = () => cutoutLevels(coniferNeedleData(), LEAF_CUTOFF);

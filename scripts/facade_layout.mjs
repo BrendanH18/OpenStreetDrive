@@ -25,8 +25,10 @@ export function decodeDoor(raw) {
 // plane: a house wall's run's, as its aWall carries it, null on a block, whose shader works it out).
 export function facadeWallsOf(group, kind = "house") {
   const walls = new Map();
+  // the parts of a wall in two materials that stand on its lower one: their tops, by their ends and foot
+  const upper = new Map();
   for (const mesh of group.children) {
-    if (mesh.material?.customProgramCacheKey?.() !== `facade-atlas-v3-${kind}`) continue;
+    if (mesh.material?.customProgramCacheKey?.().endsWith(`-${kind}`) !== true) continue;
     const g = mesh.geometry;
     const pos = g.getAttribute("position"),
       wall = g.getAttribute("aWall"),
@@ -37,9 +39,10 @@ export function facadeWallsOf(group, kind = "house") {
     const index = g.index ? g.index.array : Array.from({ length: pos.count }, (_, k) => k);
     for (let t = 0; t < index.length; t += 3) {
       const tri = [index[t], index[t + 1], index[t + 2]];
-      const ground = tri.filter((k) => pos.getY(k) === 0);
+      const foot = Math.min(...tri.map((k) => pos.getY(k)));
+      const ground = tri.filter((k) => pos.getY(k) === foot);
       if (ground.length !== 2) continue;
-      const h = pos.getY(tri.find((k) => pos.getY(k) !== 0));
+      const h = pos.getY(tri.find((k) => pos.getY(k) !== foot));
       // (a house wall runs the way aWall's distance from its start grows; a block's the way its u does)
       const [a, c] = ground.sort((m, n) => (kind === "house" ? wall.getX(m) - wall.getX(n) : uv.getX(m) - uv.getX(n)));
       // (Three's x, y, z are the map's x, z, -y)
@@ -47,6 +50,10 @@ export function facadeWallsOf(group, kind = "house") {
         q = [pos.getX(c), -pos.getZ(c)];
       const l = Math.hypot(q[0] - p[0], q[1] - p[1]);
       if (!(l > 0.01)) continue;
+      if (foot !== 0) {
+        upper.set(`${keyOf(...p)}>${keyOf(...q)}@${foot}`, h);
+        continue;
+      }
       walls.set(`${keyOf(...p)}>${keyOf(...q)}`, {
         kind,
         p,
@@ -68,6 +75,7 @@ export function facadeWallsOf(group, kind = "house") {
       });
     }
   }
+  for (const [key, w] of walls) w.h = upper.get(`${key}@${w.h}`) ?? w.h;
   return walls;
 }
 

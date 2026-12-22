@@ -18,6 +18,8 @@ fails the Lint job when it is out of date.
 | `scripts/arena_node.mjs` | Run the drive lab's challenges and road tests under Node against a running local server, with any driver, as the arena does (lab/evaluation.js evaluateChallenge), and record or replay a model run. |
 | `scripts/arena_reports.mjs` | Selection, report and summary helpers for scripts/arena_node.mjs: everything here is a pure function of drive definitions or finished results, so it is checked without a server (scripts/test_k3_arena-replay_cli.mjs). |
 | `scripts/arena_tape.mjs` | Arena replay can use historical partial recordings. |
+| `scripts/audio_render.py` | Render the sound of whole drives, and of each sound alone, without an audio device, and measure them. |
+| `scripts/audio_test_helpers.mjs` | A stand-in for the browser's Web Audio, for the sound checks: it records every node and what is connected to what, and a parameter's value is wherever it was last sent. |
 | `scripts/audit_building_clearance.py` | Find mapped buildings whose footprint reaches onto a street's asphalt, in every bundled map pack. |
 | `scripts/audit_jev_tokens.mjs` | Summarise provider-reported tokens from saved model tapes without replaying the drives. |
 | `scripts/audit_map_evidence.py` | Review turn connectivity and co-located driving features in prepared map bundles. |
@@ -43,6 +45,7 @@ fails the Lint job when it is out of date.
 | `scripts/build_results.py` | Build data/results.json and the README's results table from the committed records (ROADMAP 2.7). |
 | `scripts/building_clearance_node.mjs` | The bundled maps' buildings as MapData keeps them: after the load-time clearance rule (static/js/map/building-clearance.js). |
 | `scripts/bundled_modules.mjs` | Runs a Node script against the joined modules the pages load (jev/bundle.py) instead of the files in static/, so a check of the simulation is also a check that joining changed nothing. |
+| `scripts/camera_film.py` | Film the cameras through a drive: a contact sheet of frames, and where the car sat in the picture all along. |
 | `scripts/canonical_suite.mjs` | The frozen input definition used by the Node writers and the publication builder. |
 | `scripts/changelog.mjs` | Reads CHANGELOG.md and helps keep it current (ROADMAP 5.7: each pull request adds its line, and a release is cut each month). |
 | `scripts/check_driver.mjs` | Compare a trusted local driver with the built-in drivers and published model results. |
@@ -75,9 +78,11 @@ fails the Lint job when it is out of date.
 | `scripts/driver_submission.mjs` | Packs, verifies and publishes an outside driver's submission: a recording with its report. |
 | `scripts/facade_layout.mjs` | The windows of a wall's ground storey as the facade shader lays them (render/buildings.js FACADE_ROOMS: facadeWallU, facadeCut), worked out here from what the wall carries: its distances along its run to the run's… |
 | `scripts/fetch_map.py` | Build a prepared street map and its layers from OpenStreetMap data. |
+| `scripts/frame_costs.py` | What a steady drive's frames cost the page thread and ask of the GPU, on one or more servers. |
 | `scripts/frame_spikes.py` | Rank the causes of frame spikes from per-frame work counters (static/js/render/frame-work.js). |
 | `scripts/graphics_drive.py` | Record the playable Kitsilano references from chase and hood cameras at matching sim times. |
 | `scripts/hard_city_report.mjs` | Consolidate the fixed slice's soak artifacts without running or replaying any drives. |
+| `scripts/heap_owners.mjs` | Who holds the page's memory, from heap snapshots (scripts/page_memory.py --snapshots saves them). |
 | `scripts/heldout_report.mjs` | A driver's held-out result beside its tuned one, in aggregate (ROADMAP 7.6 and 4.4), offline: it reads two saved bench_node.mjs --json reports per driver and drives nothing. |
 | `scripts/heldout_study.mjs` | Plan the two held-out model runs and read their saved evidence without driving or replaying a route. |
 | `scripts/hud_shots.py` | Screenshots of the driving HUD at desktop, tablet and phone widths, downscaled for the docs. |
@@ -91,6 +96,7 @@ fails the Lint job when it is out of date.
 | `scripts/k3_arena_replay_fake_idb.mjs` | A small fake IndexedDB for Node checks of lab/history.js: asynchronous requests, transactions that commit once idle and roll back on abort. |
 | `scripts/k3_leaderboard_demo_browser.py` | Playwright checks for the leaderboard additions of the third-thousand batch (area 03) against a running local app: ranks, the driver card, column hiding, row links, search marks, the breakdown and head-to-head panels,… |
 | `scripts/k3_you-vs-models_dom.mjs` | A minimal DOM for the third-thousand you-vs-models checks (scripts/test_k3_you-vs-models_*.mjs): enough for common.js h() to build a tree a check can search, and a clipboard and a download to read back. |
+| `scripts/light_sheet.py` | Photograph one street at a list of hours in every weather, on one sheet, and measure its light. |
 | `scripts/local_recording.mjs` | Local decision tapes use the same request matching and timeout handling as model tapes. |
 | `scripts/map_evolution.py` | Frozen inputs and driving impact for the prepared map comparison. |
 | `scripts/measure_module_loading.py` | Measure how the app page and its modules load over a slow link, in headless Chromium. |
@@ -101,7 +107,10 @@ fails the Lint job when it is out of date.
 | `scripts/models.py` | Set up and check the models that can drive, from a terminal. |
 | `scripts/node_checks.mjs` | Run Node checks locally, in Boat and in the CI shards. |
 | `scripts/open_track_flags.py` | Compare open-track prediction flags on the published Jev and Claude Haiku drives. |
+| `scripts/page_memory.py` | How much memory the page holds once a street is open and after a drive, on one or more commits side by side. |
 | `scripts/parity_js.mjs` | The JavaScript side of the rules that exist in both Python and JavaScript (ROADMAP 3.8): reads tests/fixtures/parity_cases.json and prints what the browser code makes of each case as JSON. tests/test_parity.py runs… |
+| `scripts/people_shots.py` | Photograph people and cyclists at set distances in the real scene, or measure how well they stand out. |
+| `scripts/phone_layout.py` | Measure and photograph every screen on phones and tablets, turning the device between photos. |
 | `scripts/practice_baselines.mjs` | Look up historical built-in driver references for authored practice drives. |
 | `scripts/practice_catalog.mjs` | Offline companion to the Drive Lab's browser library. |
 | `scripts/practice_goals_browser.py` | Exercise the practice goal editor in the running Drive Lab. |
@@ -137,20 +146,24 @@ fails the Lint job when it is out of date.
 | `scripts/run_table.mjs` | Print a saved run's per-route table offline, with the /bench page's columns (static/js/bench/columns.js): the route, its verdict and tags, the display scores and every measurement the page shows. |
 | `scripts/run_trend.mjs` | How a driver's results moved from run to run, offline, from saved reports in the order they were made. |
 | `scripts/safe_assert.mjs` | node:assert/strict for Node checks, made safe for the simulation's object graphs. |
+| `scripts/same_pixels.py` | Whether this tree draws the same pictures as another commit, pixel for pixel, along a drive. |
 | `scripts/scenario_readiness.mjs` | Capture authored setup evidence without starting the simulator or a model. |
 | `scripts/score_report.mjs` | Offline score attribution, distribution and study sample-size planner (bench/score-display.js and bench/stats.js): where a saved run lost points, which driving habit cost the most, what moved scores between two runs… |
+| `scripts/screen_shots.py` | Photograph every screen of the app in parallel, optionally beside an earlier commit. |
 | `scripts/script_index.mjs` | Builds the index of the tools in scripts/ (docs/reference/scripts.md): one row per script with what its opening comment or docstring says it does. |
 | `scripts/separation_report.mjs` | How far apart the drivers are on a set built to separate them (ROADMAP Phase 9): saved arena or benchmark reports, or model recordings, of several drivers, each driven one or more times, restricted to the members of a… |
 | `scripts/shot.swift` | Offscreen screenshot of a URL with WKWebView (WebGL renders through Metal). |
 | `scripts/soak.mjs` | Weekly interaction probe. |
 | `scripts/soak_history.mjs` | Compare raw City interaction soak shards without rerunning any routes. |
 | `scripts/soak_summary.py` | Summarise the weekly city soak (.github/workflows/soak.yml) from its downloaded artifacts. |
+| `scripts/startup_times.py` | Time how the app opens, from the click to the street, on one or more commits side by side. |
 | `scripts/street_views.py` | Photograph and measure the two recorded views of each neighbourhood, from one or more servers. |
 | `scripts/submission_bundle.mjs` | Submission files contain recorded data only. |
 | `scripts/submission_tools.mjs` | Offline helpers around a submission bundle (scripts/driver_submission.mjs): what it will add to the repository, how two bundles differ, a summary to paste into a pull request, a readiness checklist, a scan for things… |
 | `scripts/suite_artifact_matrix.mjs` | Reviews one saved run report or recording against the suite definition it declares, and lists what disagrees. |
 | `scripts/suite_evolution.mjs` | Review numbered suite declarations and saved provenance without rebuilding or driving routes. |
 | `scripts/triage.mjs` | The weekly triage (ROADMAP "Every week"): turns the Thursday city soak's summary and the Monday benchmark matrix's reports into a list of items to act on. |
+| `scripts/vehicle_shots.py` | Photograph vehicle models from several angles in the real scene, as one contact sheet per light. |
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |
 | `scripts/viewer_check_tally.mjs` | Tabulates viewer-check answers (files downloaded from /viewer-check) against the recorded key: pairs matched and the version preferred per moment, keyword cues per clip, unclear fields and brake-light times. |
 | `scripts/workflow_tools.mjs` | Reads the GitHub Actions workflows without running them: a small YAML reader for the subset the workflows and dependabot.yml use, the jobs' matrix legs, schedules and pinned actions, and the reports built from them. |

@@ -24,23 +24,12 @@
 
 .a11y-heading { margin: 0; font-weight: inherit; }
 
-.settings > .seed-setting { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .settings :is(input, select, button, summary):focus { scroll-margin-block-end: 76px; }
 
 /* Use a dark inner ring on the road view so focus is readable on sky, snow and asphalt. */
 #view:focus-visible { box-shadow: inset 0 0 0 6px var(--bg); }
 .hud .llm-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .arena .import-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.touch-button:focus-visible, .touch-pedal:focus-visible, .touch-steer:focus-visible { outline-offset: -4px; }
-.touch-controls.autopilot :is(.touch-steer, .touch-pedal) { opacity: 1; }
-.touch-button[aria-pressed="true"] { box-shadow: inset 0 -3px var(--accent); }
-.touch-pedal.active { box-shadow: inset 0 -3px currentColor; }
-
-@media (max-width: 340px) {
-  .touch-pedals { gap: 6px; }
-  .touch-pedal { width: 54px; }
-}
 
 @media (prefers-contrast: more) {
   :root {
@@ -51,75 +40,37 @@
   }
 }
 @media (forced-colors: active) {
-  .touch-steer-knob, .touch-steer-track { border: 1px solid ButtonText; }
-  .touch-pedal.active, .touch-button[aria-pressed="true"] { border: 3px solid Highlight; }
   .paint-option[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   #minimap-cursor { forced-color-adjust: none; }
 }
 
-/* Controls and sound settings (ui/controls-settings.js): driving keys and input options. */
-.controls-settings { border-top: 1px solid var(--border); padding-top: 14px; }
-.controls-settings summary { cursor: pointer; font-size: 13px; font-weight: 600; }
-.controls-settings > :not(summary) { margin-top: 10px; }
-.controls-settings > .settings-section-heading { margin-top: 18px; font-size: 12.5px; color: var(--text-soft); }
+/* Settings > Controls (ui/key-bindings.js): each action with the keys that do it. */
 .binding-rows { display: grid; gap: 4px; }
-.binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px 76px; gap: 6px; align-items: center; }
-.binding-action { min-width: 0; font-size: 12.5px; }
-.binding-key { min-height: 28px; font-variant-numeric: tabular-nums; text-align: center; }
+.binding-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; gap: 6px; align-items: center; }
+.binding-action { min-width: 0; font-size: 13px; }
+.binding-key { min-height: 34px; padding-inline: 6px; font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: center; }
 .binding-key.empty { color: var(--muted); border-style: dashed; }
 .binding-key[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.binding-footer { display: flex; justify-content: flex-end; }
+@media (max-width: 540px) {
+  body.ui-scaled .binding-row { grid-template-columns: 1fr 1fr; padding-block: 4px; }
+  body.ui-scaled .binding-action { grid-column: 1 / -1; }
+}
+.binding-footer { display: flex; justify-content: flex-end; margin-top: 12px; }
 .binding-status { min-height: 1.3em; margin: 0; font-size: 12px; }
 .binding-status:empty { display: none; }
-.controls-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 20px; align-items: end; }
-.controls-grid > label:not(.check) { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.controls-grid > .wide { grid-column: 1 / -1; }
-.controls-grid .range-row { display: flex; gap: 8px; align-items: center; }
-.controls-grid input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
-@media (max-width: 520px) { .controls-grid { grid-template-columns: 1fr; } }
 
-/* Photo mode: look presets and composition guides (only the canvas is captured, never these). */
-.photo-presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.photo-presets [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.photo-keys { font-size: 10.5px; color: var(--muted); }
-.photo-grid.photo-guide-phi {
-  background:
-    linear-gradient(90deg, transparent calc(38.2% - 1px), #fff7 0 38.2%, transparent 0 calc(61.8% - 1px), #fff7 0 61.8%, transparent 0),
-    linear-gradient(transparent calc(38.2% - 1px), #fff7 0 38.2%, transparent 0 calc(61.8% - 1px), #fff7 0 61.8%, transparent 0);
-}
-.photo-grid.photo-guide-centre {
-  background:
-    linear-gradient(90deg, transparent calc(50% - 0.5px), #fff7 0 calc(50% + 0.5px), transparent 0) center / 48px 48px no-repeat,
-    linear-gradient(transparent calc(50% - 0.5px), #fff7 0 calc(50% + 0.5px), transparent 0) center / 48px 48px no-repeat;
-}
-/* A crop guide shades what the crop would cut: a centred box of the crop's aspect ratio. */
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait) { background: none; display: grid; place-items: center; }
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait)[hidden] { display: none; }
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait)::before {
-  content: ""; block-size: 100%; max-inline-size: 100%; aspect-ratio: 1; outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax #0007;
-}
-.photo-grid.photo-guide-portrait::before { aspect-ratio: 4 / 5; }
 
-/* Touch: on-screen controls at least 44 px tall on a touch screen (WCAG 2.5.5). The touch buttons
-   grow only where they sit in one row: on phones their two rows would push the pedals off screen. */
+/* Touch: at least 44 px tall on a touch screen (WCAG 2.5.5). The driving controls are in touch.css. */
 @media (pointer: coarse) {
-  .city-card, .mission-card, .binding-key { min-height: 44px; }
+  .binding-key { min-height: 44px; }
 }
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 461px) {
-  .touch-button { min-height: 44px; }
-}
-
-/* Increased contrast: solid touch controls with a strong border, readable over any scene. */
 @media (prefers-contrast: more) {
-  .touch-steer, .touch-pedal, .touch-button { background: var(--panel-solid); border: 2px solid var(--text); }
-  .touch-caption, .touch-steer-knob { color: var(--text); }
   .binding-key.empty { color: var(--text); }
 }
 
-/* Forced colours: selected cards, pressed presets and the key being rebound keep a system mark. */
+/* Forced colours: pressed presets and the key being rebound keep a system mark. */
 @media (forced-colors: active) {
-  .city-card.selected, .city-card[aria-current] { outline: 3px solid Highlight; outline-offset: -3px; }
-  .photo-presets [aria-pressed="true"], .photo-cameras [aria-pressed="true"], .binding-key[aria-pressed="true"] { border: 2px solid Highlight; }
+  .photo-panel [aria-pressed="true"], .binding-key[aria-pressed="true"] { border: 2px solid Highlight; }
   .photo-grid { forced-color-adjust: none; }
 }
 
@@ -140,16 +91,29 @@
 }
 body.photo-mode .sound-captions { display: none; }
 
-/* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. */
-body.ui-scaled :is(.hud-column, .keys-help, .settings-sheet, .drawer, .photo-panel, .sound-captions, .badge, .cluster) { zoom: var(--ui-scale, 1); }
+/* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. What
+   lies over the road stops at half as large again, so there is still a road to see. */
+body.ui-scaled { --hud-text: min(var(--ui-scale, 1), 1.5); }
+body.ui-scaled :is(.keys-help, .settings-sheet, .drawer, .photo-panel, .report-dialog > *) { zoom: var(--ui-scale, 1); }
+/* (the report's bands reach its edges, whose padding does not grow) */
+body.ui-scaled .report-dialog { --own-side: calc(var(--side) / var(--ui-scale, 1)); }
+body.ui-scaled .report-dialog > * { --side: var(--own-side); }
+body.ui-scaled :is(.hud-column, .sound-captions, .badge, .cluster) { zoom: var(--hud-text); }
+/* (its largest words are large already) */
+body.ui-scaled .report-dialog .challenge-verdict { font-size: calc(40px / var(--hud-text)); }
+body.ui-scaled .report-number strong { font-size: calc(64px / var(--hud-text)); }
+@media (max-width: 860px) {
+  body.ui-scaled .report-top { flex-wrap: wrap; }
+  body.ui-scaled .report-moment { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Enlarging the sheet also enlarges the desktop offset beside the trip card.
    Centre it and keep the bottom inside the physical viewport. */
 body.ui-scaled .settings-sheet {
   left: var(--gap); right: var(--gap); width: auto; margin-inline: auto;
-  max-height: calc(100dvh / var(--ui-scale, 1) - 2 * var(--gap));
+  height: min(740px, calc(100dvh / var(--ui-scale, 1) - 2 * var(--gap)));
 }
-@media (min-width: 761px) { body.ui-scaled .settings-sheet { max-width: 560px; } }
+@media (max-width: 760px) { body.ui-scaled .settings-sheet { inset: 8px; height: auto; } }
 
 /* Notices docked under guidance inherit the column's scale. */
 body.ui-scaled .hud-column .badge { zoom: 1; }
@@ -157,7 +121,7 @@ body.ui-scaled .hud-column .badge { zoom: 1; }
 /* Wider text spacing (WCAG 1.4.12). */
 body.text-spacing :is(.hud, .keys-help, .settings-sheet, .drawer, .photo-panel, dialog) { letter-spacing: 0.12em; word-spacing: 0.16em; line-height: 1.5; }
 
-/* High contrast without the system preference: the same tokens, solid touch controls, thick focus. */
+/* High contrast without the system preference: the same tokens, and a thick focus. */
 body.high-contrast {
   --panel: var(--panel-solid);
   --muted: #c9d1df;
@@ -169,8 +133,7 @@ body.high-contrast {
   --border: rgba(255, 255, 255, 0.28);
   --accent-line: rgba(76, 194, 255, 0.8);
 }
-body.high-contrast :is(.touch-steer, .touch-pedal, .touch-button) { background: var(--panel-solid); border: 2px solid var(--text); }
-body.high-contrast :is(.touch-caption, .touch-steer-knob, .binding-key.empty) { color: var(--text); }
+body.high-contrast .binding-key.empty { color: var(--text); }
 body.high-contrast :is(button, a, input, select, summary, [tabindex]):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 body.high-contrast .badge { background: var(--panel-solid); }
 
@@ -197,41 +160,6 @@ body.cvd-palette .badge.stop::before { border-radius: 2px; }
 body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { animation: none !important; transition: none !important; }
 body.reduce-motion .flash { background: radial-gradient(circle, transparent 55%, rgba(255, 60, 60, 0.18)); }
 
-/* Touch controls: size, opacity and the optional actions row (ui/touch.js). */
-.touch-controls > * { opacity: var(--touch-opacity, 1); }
-.touch-actions-hidden .touch-button:not([aria-label="Hold hard brake"]) { display: none; }
-@media (min-width: 761px) {
-  body.touch-driving.touch-large { --touch-h: 176px; }
-  body.touch-driving.touch-compact { --touch-h: 116px; }
-}
-body.touch-large .touch-steer { height: 132px; }
-body.touch-large .touch-pedal { width: 92px; height: 116px; }
-body.touch-large .touch-throttle { height: 140px; }
-body.touch-compact .touch-steer { height: 82px; }
-body.touch-compact .touch-pedal { width: 60px; height: 74px; }
-body.touch-compact .touch-throttle { height: 88px; }
-/* Reserve both button rows on phones. A wrapped hard brake must never push
-   steering and pedals below the viewport, including with the pedals on the left. */
-@media (max-width: 760px) {
-  body.touch-driving {
-    --pedal-row: 100px; --actions-h: 36px;
-    --touch-h: calc(var(--pedal-row) + var(--actions-h) + 30px + env(safe-area-inset-bottom, 0px));
-  }
-  body.touch-driving.touch-large { --pedal-row: 140px; }
-  body.touch-driving.touch-compact { --pedal-row: 88px; }
-  .touch-button { height: 36px; padding: 0 4px; }
-}
-@media (max-width: 760px) and (max-height: 460px) { body.touch-driving { --pedal-row: 80px; } }
-@media (max-width: 540px) {
-  body.touch-driving { --actions-h: 78px; }
-  .touch-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .touch-button { line-height: 1.1; }
-  body.touch-actions-hidden { --actions-h: 36px; }
-  .touch-actions-hidden .touch-button { grid-column: 1 / -1; }
-}
-/* Analog pedals show how far they are pressed. */
-.touch-pedal { background-image: linear-gradient(to top, var(--fill-strong) calc(var(--pedal, 0) * 100%), transparent 0); }
-
 /* Gamepad buttons, wheel and test-controls rows (ui/controls-settings.js, ui/input-monitor.js). */
 .pad-button-rows { display: grid; gap: 4px; }
 .pad-button-row { grid-template-columns: minmax(0, 0.6fr) minmax(0, 1.4fr); }
@@ -248,15 +176,16 @@ body.touch-compact .touch-throttle { height: 88px; }
   .monitor-fill { background: Highlight; forced-color-adjust: none; }
   .sound-caption { border: 1px solid CanvasText; }
 }
-
-/* Photo mode: time jumps, saving options and the session's photos. */
-.photo-times, .photo-options { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.photo-options .check { font-size: 11px; }
-.photo-gallery { display: flex; gap: 6px; overflow-x: auto; }
-.photo-thumb { flex: 0 0 auto; display: block; border-radius: var(--radius-sm); outline-offset: 2px; }
-.photo-thumb img { display: block; width: 64px; height: 40px; object-fit: cover; border-radius: var(--radius-sm); }
-.photo-grid.photo-guide-cinema { background: none; display: grid; place-items: center; }
-.photo-grid.photo-guide-cinema[hidden] { display: none; }
-.photo-grid.photo-guide-cinema::before {
-  content: ""; inline-size: 100%; max-block-size: 100%; aspect-ratio: 2.39; outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax #0009;
+/* The photo dock grows less than the rest on a small screen, or there is no photo left to see. */
+@media (max-width: 1180px) {
+  body.ui-scaled .photo-panel { zoom: var(--hud-text); }
+  body.ui-scaled .photo-top { grid-template-columns: 1fr auto; }
+  body.ui-scaled .photo-panel .tab-strip { grid-row: 2; grid-column: 1 / -1; }
+  body.ui-scaled .photo-hide { grid-column: 2; }
 }
+@media (max-width: 620px) {
+  body.ui-scaled .photo-body { grid-template-columns: minmax(0, 1fr); }
+  body.ui-scaled .photo-panel .segmented { max-width: 100%; flex-wrap: wrap; }
+  body.ui-scaled .photo-panel .segmented button { flex: 1 1 auto; padding-inline: 6px; }
+}
+@media (min-width: 600px) and (max-height: 540px) { body.ui-scaled .photo-panel { zoom: min(var(--ui-scale, 1), 1.25); } }

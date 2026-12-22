@@ -15,7 +15,7 @@ reduce the work spent drawing distant vehicles, shadows and reflections.
 The [11 December 2026 audit](docs/graphics-audit.md) led to the first
 [playable Kitsilano block](docs/reference/graphics.md#drive-the-reference-block).
 Press `L` and choose **Afternoon** or **Rain at night** to watch West 8th.
-Switch between chase and hood view or rewind to the first brake lights.
+Switch between the chase, driver's seat and hood views or rewind to the first brake lights.
 The compact controls leave the road clear on a phone. Live guidance shows the route
 and the reason for braking. Rewind to compare the alternatives the driver considered.
 Photo mode holds the selected moment and restores playback when it closes.
@@ -24,6 +24,11 @@ The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
 shows the first drive, route guidance and the library on desktop and phone.
 Open **Drive Lab** from the trip card, or **Menu → Drive Lab** on a phone.
 The library keeps the selected tab and filters when you return from a drive.
+The [game-wide overhaul](docs/validation/game-overhaul-2026-12-21/README.md) of 21 December rebuilt the menus, driving
+display, settings, Explore, photo mode, sound, cars, people, trees, houses, roads and light, with the same drives. Next are
+the checks only a person or a real device can make: listen to the sound, time High and Low on a graphics card and a
+phone, and open it in Safari and Firefox. The controls on Low and on a cold title screen come 0.2 to 0.5 s later than before (about
+1.6 s with 4 cores and no graphics card), and the scenery build is still the largest part of opening a street.
 The [project introduction](README.md) now pairs the afternoon and wet-night
 views at the same crossing and links to both drives.
 

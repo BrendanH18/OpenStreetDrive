@@ -47,19 +47,29 @@ def choose(page, select, name):
 
 def check_bench(page, url):
     page.goto(url + "/bench")
+    # With nothing run yet the page says so, and one press opens the newest saved run.
+    expect(page.locator("#bench-empty")).to_be_visible(timeout=TIMEOUT_MS)
+    expect(page.locator("#bench-shown")).to_be_hidden()
+    page.locator("#bench-newest").click()
+    expect(page.locator("#status")).to_contain_text("Viewing saved run", timeout=TIMEOUT_MS)
+    expect(page.locator("#bench-empty")).to_be_hidden()
+    expect(page.locator("#bench-verdict")).to_contain_text("passed")
     choose(page, "#saved-run", SHOWN)
     expect(page.locator("#status")).to_contain_text(f"Viewing saved run {SHOWN}", timeout=TIMEOUT_MS)
     expect(page.locator("#bench-conditions")).to_contain_text("cautious · city · dry · seed 1 · 12 routes")
     expect(page.locator("#bench-heldout")).to_be_hidden()
     expect(page.locator("#bench-count")).to_have_text("Showing 12 of 12 routes")
-    # The saved run names can be much wider than a phone. Keep scrolling
-    # local to the table, with room to read the columns after the route ID.
+    # A phone gets a card for every route: its figures under their names, nothing to scroll sideways,
+    # and the sorting heads as a strip of buttons.
     original = page.viewport_size
     page.set_viewport_size({"width": 320, "height": 568})
     assert page.evaluate("""() => document.body.scrollWidth <= innerWidth
         && document.scrollingElement.scrollHeight > innerHeight
-        && getComputedStyle(document.querySelector('#results th:nth-child(2)')).left === 'auto'
-        && document.querySelector('#results').scrollWidth > innerWidth""")
+        && document.querySelector('#results').scrollWidth <= innerWidth
+        && getComputedStyle(document.querySelector('#results tbody tr')).display === 'grid'
+        && [...document.querySelectorAll('#results tbody td')].filter(td => td.checkVisibility() && td.cellIndex > 2)
+          .every(td => td.dataset.label && td.getBoundingClientRect().right <= innerWidth)
+        && document.querySelector('#results thead button').getBoundingClientRect().height >= 40""")
     page.set_viewport_size(original)
     # Score distribution sparkbar, habits and Wilson confidence interval tooltip on the pass-rate card.
     expect(page.locator("#bench-score-dist")).to_be_visible()
@@ -255,7 +265,11 @@ def check_bench_tools(page, url):
     page.locator("#brain").select_option("rules")
     page.locator("#features").select_option("bare")
     page.locator("#count").fill("1")
+    # (the settings few runs change are folded away, and the fold says which are set)
+    expect(page.locator("#bench-save")).to_be_hidden()
+    page.locator("#bench-more > summary").click()
     page.locator("#bench-save").uncheck()
+    expect(page.locator("#bench-more-now")).to_have_text("the run is not saved")
     page.locator("#run").click()
     page.wait_for_function("document.title.startsWith('1/1 ')", timeout=TIMEOUT_MS)
     leaving = "!dispatchEvent(new Event('beforeunload', { cancelable: true }))"

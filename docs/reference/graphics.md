@@ -5,8 +5,8 @@ all twelve combinations of quality and weather, and proposes the next round of w
 
 ## Drive the reference block
 
-Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** under the West 8th
-crossing. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
+Open Drive Lab with `L` and choose **Afternoon** or **Rain at night** beside **The crossing on
+West 8th**. You can also [go straight to the crossing](http://localhost:8322/?showcase=crossing&quality=high) or
 [repeat it in rain at night](http://localhost:8322/?showcase=crossing&quality=high&weather=rain&time=night).
 Use **View** or `C` twice to go from chase through orbit to the hood. A pedestrian steps out
 from behind a parked vehicle. **Pedestrian ahead** reports what the driver senses and
@@ -45,6 +45,20 @@ silver rim near the sun. Coverage follows the weather: scattered fair-weather cu
 a continuous low deck in rain or snow; fog hides it. At dusk the clouds take the sun's colour, and
 at night they reflect the city's glow. Wet roads and car paint reflect the same clouds through the
 environment map.
+
+The light where no sun, lamp or headlight reaches is a table by sun elevation (`FILL` in
+`static/js/render/atmosphere.js`): the skylight on what faces up, the light that comes back off the
+ground, and the exposure an eye adapts to. It falls off smoothly through dusk and stops at the glow of a
+lit city, so shade keeps its shape and a cool colour at every hour. A low sun is a warm key light over those
+cool shadows, the blue hour follows it, and moonlight shows only once the twilight has gone. Cloud evens the
+skylight out, and snow throws it back up. Street lamps come up to full strength as the last daylight goes
+(`lighting.lamps`). `scripts/test_light.mjs` checks that asphalt in the shade is never black and that an
+evening only gets darker, every quarter hour in each weather from Victoria to Halifax.
+
+`scripts/light_sheet.py` photographs a street at a list of hours in every weather on one sheet and measures
+the ground half of each photo: the brightness 5%, 50% and 95% of it stay below, and how much is black (under
+10 of 255) or blown out. `--maps all` covers the 12 maps, `--base COMMIT` adds an earlier commit beside this
+one, and `--check` fails a street with more than 5% black or 6% white. Run it after changing any light.
 
 ## Sky and aerial perspective
 
@@ -112,7 +126,8 @@ materials (`static/js/render/night-lights.js`), through each material's own BRDF
 shows real highlights instead of being washed out by flat additive decals. A lamp throws its light
 down and out over the street; a dipped beam spreads wide below the horizon and a high beam reaches
 further, and the road takes a beam at no less than half its head-on strength so the lit road ahead
-reads as it does from a driver's seat. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
+reads as it does from a driver's seat. Grain in the asphalt or snow that is turned slightly away from so low
+a beam only darkens; it does not go black beside grain lit in full. Lamps fade into and out of this set as the camera moves (`citylights.js`); further lamps
 keep a cheap pool of light on the ground that fades in only where the per-pixel light fades out.
 
 Building walls, their trim and porches, hedges, tree trunks and everything in the yards (fences, sheds, play sets)
@@ -174,25 +189,56 @@ draws half the drops and flakes; Ultra draws more. Rain darkens and glosses roof
 foliage as well as paving. Snow lies in drifts and bare patches on fixed surfaces (most thinly on
 plowed roads) and throws a cool, bright light back up.
 
+Drops and flakes fall in three volumes round the camera ([`weather-particles.js`](../../static/js/render/weather-particles.js)),
+so there are large, quick ones close by and faint ones as far as the houses, and each streaks the way it moves past the
+eye. Rain leaves spreading rings and small splashes on the ground nearby and mist behind wheels. In snow, some flakes blow
+low over the road in bands and powder swirls behind moving vehicles, drawn with the falling flakes. Falling rain, its marks on the
+ground and the mist are a draw each, and snow is one. From the driver's seat nothing falls nearer than the windshield.
+
 `scripts/render_looks.py` screenshots the driving view at a list of times and weathers (for
 example `--looks night:rain,golden:dry`) against any running server, for before-and-after
 comparisons.
 
 ## Grading, cameras and detail
 
-On High and Ultra, a grade pass after tone mapping sets contrast, saturation, a time-of-day tint
-(warm at golden hour, cool at night) and a soft vignette. It also adds a ±½-step dither that removes
+One display transform turns the scene's light into screen colour on every preset (`static/js/render/tone.js`):
+in the display pass on High and Ultra, and in each material on Low. It starts in a straight line at black, so
+a dark street keeps its shape, rolls off softly toward white, and holds a strong red or blue to its hue. It
+fills in Three's `CustomToneMapping`; if a Three upgrade changes that chunk, the game falls back to Three's
+film curve with a console warning. `static/tests/render-light-tests.js` compares the shader with its
+JavaScript twin.
+
+On High and Ultra, a light grade follows it: contrast (an S-curve that never clips to black), saturation, a
+faint time-of-day tint (warm at golden hour, cool at night) and a slight vignette. Ultra's ambient occlusion
+is half as strong at night, because the pass darkens lamplight as well as skylight, and it fades with the fog.
+The grade also adds a ±½-step dither that removes
 8-bit banding in smooth sky gradients.
 
-The **chase** camera trails the car along a heading that follows the car's with a short lag, so a
-turn swings the view round behind the car instead of dragging it sideways. It pulls back, rises and
-widens its lens slightly with speed, and aims a little way into the curve the car is driving
-(`static/js/render/chase-camera.js`). A wall, trunk or post between the car and the camera
+The **chase** camera holds the car low in the frame with the road above its roof, and trails it along a
+heading that follows the car's with a short lag, so a turn swings the view round behind the car instead of
+dragging it sideways. Its aim moves into the curve as the wheel goes over. With speed the lens widens while
+the eye moves in and down, so the car keeps its size and the street rushes past. Braking eases the eye back.
+Every one of those moves is a critically damped spring, so none of them overshoots
+(`static/js/render/chase-camera.js`). In an upright window the aim drops, which lifts the car and the road
+clear of the panels and touch controls. A wall, trunk or post between the car and the camera
 pulls the eye in. It eases back once clear and can dip under foliage. Turning camera motion
 off removes speed and turn effects and applies clearance immediately. A replay seek clears
 the previous obstruction while retaining framing for the recorded speed. The hood view
 keeps its own physical line of sight, including parked vehicles. The 360° camera glides
-to the distance a wheel or pinch asks for.
+to the distance a wheel or pinch asks for, and comes in ahead of a wall.
+
+A change of view is a glide of 0.45 s, measured from the moving car (`view-blend.js`): round the car between
+two outside views, over the roof into or out of the car. The cinematic view is cut to and from. With camera
+motion off, or while time stands still, every view is cut to. `view.arrived` is false during a glide.
+
+The **driver** view sits in the driver's seat (`driver-seat.js`). The cabin is built from the car's own body,
+a part to a frame once the street has settled: dashboard, pillars, a wheel that turns 14 times as far as the front wheels,
+a cluster with the speed, limit, gear and indicators, and a clock. It is on a layer only the main camera
+draws. The centre and left mirrors show the road behind (`rear-mirrors.js`), each through a small camera of its own
+that reaches 240 m, where a thicker haze hides the end. They leave out small clutter such as fallen leaves and
+puddles. They take turns: on High and Ultra one of them is drawn every second frame, which adds 50 to 100 draw calls
+and [at most half a million triangles](../render-performance.md#the-drivers-mirrors-2026-12-22) to that frame, and
+on Low every third frame. Traffic only a mirror can see is kept (`reach.js`). No other view draws them.
 
 The **hood** view is framed by the inside of the car (`static/js/ui/cockpit.js`). The eye sits on
 the car's centre line, so the frame is symmetric and has no steering wheel or instrument hood. Each
@@ -214,24 +260,39 @@ sheets: what lies beyond the glass (the cowl and the beads), one small sheet for
 inside of the car. A CSS transform turns each blade's sheet about its pivot. While the wipers sweep
 in rain or snow, those two sheets get compositing layers of their own, so the compositor turns them
 and nothing is painted again. Photo mode hides the frame, as before, so the photo matches the view
-on screen. There is no rear-view mirror: it would cover signals overhead, and a mirror showing the
-real scene would need another render pass.
+on screen. This view has no mirrors: one overhead would cover the signals. The driver's seat has them.
 [Before and after](../validation/driver-seat-2026-12-21/README.md).
 
 The **cinematic** camera cuts automatically between six shots: a roadside camera the car sweeps
 past, a low bumper chase, a slow helicopter orbit, a tracking shot from ahead, a wheel-height
-side profile and a low hero shot from ahead on a long lens. The chase shots follow a reversing car
-from its front, and the low shots keep their height to the vehicle's. **Photo mode** (`O`) pauses the world and hides the HUD. If you open it during replay, it holds the
+side profile and a low hero shot from ahead on a long lens. A shot that loses sight of the car behind a wall
+or a post for a third of a second is cut. The chase shots follow a reversing car
+from its front, and the low shots keep their height to the vehicle's.
+
+### Photo mode
+
+**Photo mode** (`O`) pauses the world and leaves only the picture and its controls. The picture steps back to
+make room, so the controls sit beside it and never over it, and a crop, border or stamp shows as it will be
+saved. If you open it during replay, it holds the
 exact pose between checkpoints. Closing it restores the previous weather and playback state.
-You can frame the car with
-the free, cinematic, chase or hood camera. Sliders set exposure (±2 EV), contrast, saturation,
-vignette, field of view (20° to 100°, or the camera's own) and time of day; **Natural**, **Vivid**,
-**Moody**, **Muted** and **Faded** set the four grades at once. **Guides** overlays the rule of
-thirds, the golden ratio, a centre cross, or a square or 4:5 crop. With the view focused, Space
-saves, `H` hides the panel, `G` changes the guide, the arrows orbit and `+` / `−` zoom; a gamepad
-moves through the panel and `B` leaves. **Save photo** downloads the rendered frame as a PNG at the
-canvas resolution and names the file; **Copy** puts it on the clipboard where the browser allows
-images there. The controls and guides are never included. Leaving photo mode restores the previous
+The controls are in seven tabs. **Camera** frames the car with
+the free, cinematic, chase, driver or hood camera. **Lens** has focal lengths from 24 to 135 mm (or any field of view
+from 10° to 100°, or the camera's own), exposure (±2 EV), an f-number and the focus: tap the picture to focus
+there, or keep it on the car. **Light** sets the time of day and the weather, and **Look** the contrast,
+saturation and vignette; **Natural**, **Vivid**,
+**Moody**, **Muted** and **Faded** set the four grades at once. **Frame** has the guides (the rule of
+thirds, the golden ratio, a centre cross, or a square, 4:5 or 2.39:1 crop), a white or black border, or a print with
+the place, the time and the lens written on its foot. With the view focused, Space
+saves, `H` hides the controls, `G` changes the guide, the arrows orbit and `+` / `−` zoom; a gamepad
+moves through the controls and `B` leaves. **Save photo** downloads the rendered frame at the
+canvas resolution, as a PNG unless **Save** says JPEG or WebP, and names the file; **Copy** puts it on the clipboard where the browser allows
+images there. The controls and guides are never included.
+
+An open lens (`static/js/render/photo-lens.js`) blurs as a camera does. It draws the frame from many points on the glass, each
+turned to hold the plane in focus still, and averages them, so it works at every graphics quality. The live picture
+adds one view a frame up to 48 and then rests; a saved one takes 96. At **All sharp** none of it runs.
+`scripts/test_photo_lens.mjs` checks the lens and the framing.
+ Leaving photo mode restores the previous
 camera, field of view, look and pause state, and shows the car again if **Show the car** hid it.
 A 2× photo uses twice the drawing-buffer width and height unless either would exceed
 8,192 px. Save, Copy and Share capture the pixels before returning the live view to its
@@ -245,17 +306,16 @@ hour and `R` to reset the look, a strip of the session's last six photos, **Shar
 browser shares files, and a shutter sound. It remembers the last look and the saving options
 (`static/js/ui/photo-mode.js`).
 
-Car bodies are lofted (`static/js/render/car-loft.js`): each of the six styles is a run of rounded
-cross-sections along its side profile, as tall as the profile and as wide as a plan view with rounded
-nose and tail corners, with a crowned hood and flanks that lean in toward the roof. The greenhouse is
-lofted the same way, so the windshield and rear glass curve across the car, and the painted roof is
-a skin a few millimetres over its top. Sedans and coupes have a trunk lid recessed between the rear
-fenders. Every body has door shut lines, dark wheel-arch liners, a rear diffuser (four strakes on the
-coupe), a lower front intake, a high-mounted stop lamp, side repeaters on the mirrors and exhaust
-tips. Trim, pillars and lamps are placed on the lofted surface. Merged car parts are indexed and keep
-named vertex ranges (`geometry.userData.parts`). The driver's hood has pressed creases. Each
-tire has a contact shadow. The Wipers setting controls the exterior and cockpit blades
-together in rain and snow.
+Each car style is a [design](../../static/js/render/car-designs.js): curves along the body for its shoulder,
+character line, sill and roof, with its own lamps, grille, wheels and paint finish. `car-loft.js` turns the
+design into one smooth skin at each level of detail, with open wheel arches, and a greenhouse with pillars
+round the glass. `car-body.js` adds the shut lines, handles, mirrors, trim and cabin, and `car-wheels.js` the
+tires, rims and brake discs. Body, glass and parts each use one material
+([`car-finish.js`](../../static/js/render/car-finish.js)) with no textures: vertex numbers say how glossy or
+metallic a part is and how much sky it sees. Paint has a clear coat, flake on the metallic colours, road dirt
+near the sills, and a wet film or snow by the weather. Merged parts keep named vertex ranges
+(`geometry.userData.parts`). The Wipers setting controls the exterior and cockpit blades together in rain and
+snow. `createGarageCar(modelId, paint)` in `cars.js` builds one model with no scene or drive round it.
 
 [Rear bodywork](../../static/js/render/car-fascia.js) gives each style a different set
 of lamp outlines, a shaped bumper and an inset for the plate. The driver gets a fictional
@@ -264,17 +324,41 @@ under the position lights. The brake lamps follow signed longitudinal accelerati
 including when backing up. In a live drive the lamps stay lit across the display
 frames between physics ticks and fade out on release. Replay shows the recorded state
 immediately at each checkpoint.
+In fog a far signal or a car's tail lamp shows as a disc in its own hue round a pale core (`signalGlowMaterial`
+in `signal-lamps.js`), so red and green can be told apart as far off as the lamps can be seen. Draw a lamp's own glow with
+`glowSprite` from the same file, which fog tints the same way. Pale fog would still drown them for a
+driver who sees little red or green, so a lamp deep in fog covers part of it with its own deep colour: a red signal,
+tail or brake lamp is a solid disc, darker than the fog by day and lighter after dark, and by day an amber or green
+one wears a rim round its bright core. The lenses of a truck's or bus's lamps are matt (`brakeLamp` in
+`coachwork.js`), because a gloss throws the headlamps behind it back and washes out the red.
 
-The garage models have a full cabin behind the glass. The seat height and backrest
+A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
+seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
+On an ambulance or a fire truck each lamp has a glare of its own, which flashes with it. The brake lamps of trucks and
+buses glow as a car's do while lamps are lit. All of it shares the cars' brake glows' one draw.
+
+The garage models have a full cabin behind tinted glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and
 three o'clock and the driver's heels stay on the floor. The coupe has a lower seat
-under its sloping roof. Parked and moving street cars have opaque windows and skip
-the interior geometry.
+under its sloping roof. Parked and moving street cars draw their seats, wheel and dashboard in the glass's
+shader, which costs no triangles.
 
-The nearest parked vehicles use the same rear panels as traffic. When their wheels
-get smaller on screen, flat spokes keep the gaps in each rim visible. The simpler
-body retains the lamp lenses, dark pockets, bumper, mirror mounts and window frames.
-The distant silhouette keeps the dark shapes at the grille and tail. About a third
+A street car's body, paint, wheels and roof rack come from a hash of its ID, so they stay the same when it
+parks or a replay seeks. Colours follow what Canadians drive: mostly white, black, grey and silver, some blue
+and red. The simulation never sees them.
+
+Buses, the streetcar, trucks, vans and emergency vehicles are built from
+[`coachwork.js`](../../static/js/render/coachwork.js). A `Coach` joins a stack of outlines into one skin, and
+windows, lamps, stripes and lettering are laid on it by their place on the front, side or rear. They share one
+paint material with the colour in the vertices, so each has a handful of draws. The bus, school bus and
+streetcar show their seats, poles and riders behind the glass, lit at night. `scripts/vehicle_shots.py`
+photographs any car or commercial vehicle from several angles, by day, at night and in rain or snow. Past 10 m
+and 25 m each takes a [plainer version](../render-performance.md#large-vehicles-and-lows-budget-2026-12-22) with the
+same outline, lamps and lettering.
+
+The nearest parked vehicles use the same bodies as traffic. When their wheels
+get smaller on screen, plain wheels take over. The simpler body keeps the outline, the
+window band, the lamps and the wheel arches, and the distant one the dark shapes at the grille and tail. About a third
 of parked cars rest with
 their front wheels turned toward the kerb. A car leaving a bay gets a new traffic
 ID. If it has no explicit body style, the renderer matches the original vehicle at
@@ -286,14 +370,47 @@ While signalling, the driver straightens the parked wheels
 as the remaining gap wait drops from one second to half a second. Actual wheel
 steer and forward motion take precedence. This leaves the recording unchanged.
 
-Pedestrians wear seeded toques or caps, children have proportionally larger heads, people standing
-still shift their weight, runners lean in with bent elbows, and a person knocked down lies on the
-road surface. During a steady stride the planted shoe moves back as far as the body
-moves forward. The toe slopes down from the cuff and the sole stays flat during
-the planted part of the step. The lower limbs have rounded ends that cover the
-join at a bent knee or elbow. Two small contact shadows fade as the feet lift. On a tight turn or as a
-person changes pace the stance can still slide slightly.
+### People and cyclists
 
+A person is built from their look, a seeded id. `personTraits` ([`person-look.js`](../../static/js/render/person-look.js))
+gives the body: height, build, age, skin, hair, a beard, glasses, a headscarf or turban, how long their steps are
+and how they stand and wait. `outfitFor` dresses it for the weather: raincoats, hoods and rubber boots in rain;
+a jacket or a coat in fog; parkas, toques, scarves, gloves and boots in snow. `personGeometry`
+([`person-shape.js`](../../static/js/render/person-shape.js)) makes both into one skinned mesh over 15 bones, so
+a person is one draw and one shadow draw. When the weather changes, people dress for it on a seek or past 45 m, so
+nobody changes clothes in view.
+
+- **The look says nothing about what a person will do.** Clothes and poses come from the look or from what is
+  already happening (walking up to a crossing, waiting at the curb). Never read the simulation's plans for them. The one
+  exception withholds something: a child who runs out without looking (`dart`) doesn't glance either way first.
+- **One index, three runs.** The near figure (about 3,500 triangles), the open umbrella and a plain figure (about
+  900) for beyond 30 m, or further through a long lens. `geometry.userData.ranges` has the offsets and one draw range
+  picks what to show. `ranges.vertices` is how many vertices the near figure has.
+- **One material.** The alpha of the vertex colour says what a surface is made of (`KIND`):
+  [`person-material.js`](../../static/js/render/person-material.js) gives skin, denim, wool, quilting, rainwear, hair and
+  reflective tape their own shine, folds and pattern in one program. Folds fade out by 18 m.
+- **Lay strips on `surfaceOf(rings)`.** Fronts, straps and tape take their rows from it, so the cloth under them never
+  cuts through.
+
+Walking, the heel lands first, the foot rolls flat and the heel lifts over bent toes, and whatever part of a shoe is on
+the ground stays where it landed ([`walk-cycle.js`](../../static/js/render/walk-cycle.js)). The hips dip as the weight
+passes from foot to foot and the shoulders turn against them. People look left, then right, as they step into the road,
+and wait with their hands in their pockets, clasped, crossed or at their sides. Children bounce more, twist on the spot
+and hold their straps; older people take shorter steps. On a tight turn or as a person changes pace the stance can still
+slide slightly. Two small contact shadows fade as the feet lift.
+
+**At night** the driven car's dipped beams light people and riders out to about 60 m (`personBeam` in the material), since a
+real beam is brightest just under its cut-off: legs and coat well, the face only dimly. `setPersonWeather` makes it stronger in
+rain, fog and snow. The simulation counts on a driver seeing a person 45 m ahead on dipped beams, 40 m in snow and 28 m in
+fog. `scripts/people_shots.py --measure` stands people at those distances (or at `--sight`) where no lamp reaches and prints how
+far their pixels are from the street behind them, in lightness and in lightness and colour together. Run it, and again with
+`--root` on an older checkout, after changing people, clothes, headlights or fog.
+
+**By day in rain and fog** a person shows as a dark figure against a paler street, so damp cloth is darker (`personDamp`),
+more so far down the road than close by, and past 40 m it mirrors less of the pale sky. Hi-vis vests, yellow raincoats and other vivid clothes keep their colour.
+
+Every bicycle shares one copy of each part ([`bicycle-shape.js`](../../static/js/render/bicycle-shape.js)): a tubed frame,
+laced spokes, a fork that turns with the bars, a chainring and a saddle on its post. The rider is a person with fists.
 A cyclist's palms follow the steering angle, except when the rider signals. Shoes
 follow separate level pedals. At a stop the left shoe steps clear of the pedal,
 the knee bends to suit the rider's height and the sole rests flat on the street.
@@ -311,8 +428,8 @@ Emergency vehicles, snow plows and collection trucks wash the road with the colo
 beacons, most visibly at night. Buses and streetcars light their cabins after dark, and the
 reflective bands on cones, barrels and police officers' vests shine at night.
 
-Candidate paths fade toward their ends, the chosen path carries direction chevrons, and the route
-behind the car dims. The destination pin grows with distance so it stays readable. In the
+The [route line and the driver's paths](#the-route-and-the-drivers-paths) are light over the road, not
+paint on it. The destination pin grows with distance so it stays readable. In the
 perception view the visibility footprint follows the car every frame and eases between its
 quarter-second samples, has an outlined edge, and hidden road users are outlined with dashes as
 well as in red.
@@ -332,7 +449,7 @@ when it sees only the gaps between buildings.
 path, but Low's cheaper shapes stay beyond 40 m at any scale. Pass `1` to restore the defaults. After the next frame, `__jev.view.lodReport()`
 lists the controller count (`chunks`) and logical instances per level (`levels`). The
 four slots hold full detail, flat spokes, simplified shells and silhouettes. A tree
-uses only the first and last slots. Each object counts once before camera culling.
+uses the first, the second and the last. Each object counts once before camera culling.
 Cars that have pulled out count nowhere in this report.
 
 Where the browser offers `WEBGL_multi_draw` (Chromium does), trees, parked cars, moving traffic,
@@ -352,6 +469,22 @@ are a mesh each, turn-restriction signs draw from atlas pages, and a road closur
 material. Ultra's depth prepass leaves out what lies deeper than the occlusion's 160 m fade and
 props smaller than half a prepass texel. See [rendering performance](../render-performance.md#bicycles-road-furniture-and-pass-culling-2026-11-29).
 
+### The route and the driver's paths
+
+The route, the candidate paths and the destination ring (`overlays.js`) share one shader family and the
+interface's own colours. Each is a flat ribbon whose texture coordinates are metres along and across it; the
+shader draws a soft line inside, with a darker border that holds it apart from pale concrete and snow. The line
+never gets thinner than about a pixel: far off it dims instead of breaking up.
+
+- The route starts just past the car's bumper, fades out by 130 m (farther from a high camera) and gives way
+  to chevrons 4.6 m apart from 15 m before a turn to 8 m past it. It turns amber when the car has left it.
+- The chosen path is pale blue with small chevrons, an eligible one green, a flagged one amber and dotted, a
+  rejected one red and dashed, so they differ by more than colour.
+- It dims to half after dark (`guideLevel`), takes a deeper blue on snow, and has a wider line and a solid
+  border with the high-contrast setting or the system's own (`highContrast`).
+- Nothing here writes depth and everything tests it, so cars, people and buildings cover the line. A new kind
+  of path is new uniforms for `PATH_BODY`, not another program.
+
 ## Surfaces and buildings
 
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
@@ -360,19 +493,43 @@ sit on (no image assets). The pictures that need neither a map nor a canvas (the
 walls' fine finish, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
 map downloads ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)); keep those
 modules free of Three.js, the document and random numbers, and give a picture the page waits for to
-`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate, with pale stones polished smooth.
-Sidewalk slabs have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks)
-from slab to slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their membrane laps. The
-asphalt shader also knows where each fragment lies across the street: every lane has two
-darker, smoother wheel paths, which shine first in the rain. Thin bands of black crack sealant
-run over a 48 m pattern, and grime gathers along the gutters. Lane paint wears through in
-patches. Lane lines turn solid for the last 30 m before a signal's stop line. Storm-drain
-grates sit in the gutters before the corners, manhole lids in the lanes, and some streets have a
-darker patched utility cut.
+`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a
+tile; [what the years have done to the street](#road-surface-and-markings) is drawn over it. Sidewalk slabs
+have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks) from slab to
+slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their
+membrane laps. Lane lines turn solid for the last 30 m before a signal's stop line. Storm-drain grates sit
+in the gutters before the corners and manhole lids in the lanes.
 
-Each building wears one of three facade styles for its kind: houses in lap siding, cedar shakes
-or stucco; apartment and shop blocks in painted render, brick with stone lintels, or a glass
-curtain wall. The styles share one texture atlas per kind, so they add no draw calls. A block
+Each city builds its houses in a look of its own (`render/house-looks.js`, chosen by `look` in `city-identity.js`):
+craftsman houses and Vancouver specials in Vancouver, painted heritage houses in Victoria, brick bay-and-gables in
+Toronto, brick and greystone plexes with outside stairs in Montréal, stone houses under steep metal roofs in Québec
+City, clapboard in Halifax, and bungalows under low hipped roofs on the prairies. A look is a table of shares: the
+walls, the roof's shape, pitch and cover, the porch's roof and posts, dormers, bays, chimneys, and the language of
+the shop signs. Everything a house gets comes from its key, so it is the same house in every drive. The looks are
+stylised cues, not surveyed houses. A map with no look keeps the plain one.
+
+`render/house-fronts.js` draws what stands at the front: a porch (a shed, hipped or gabled roof with a beam under it,
+posts, railings and steps), a stoop with a hood over the door where the map has no porch and the yard has room
+(`stoopBoxes`), a special's balcony, a plex's stair and balconies, a bay over the porch, dormers and chimneys. Rules
+to keep when adding to it:
+
+- **Stay off the street.** Anything past the walls must be off the road and the sidewalk (`offStreet`) below 2.1 m, and take
+  its ground in the shape's `boxes`, which the yard plan keeps clear. `scripts/test_house_looks.mjs` checks every corner.
+  Collision, sight and shade never see any of it.
+- **Fine parts go in the near trim** (`near-trim.js`). Balusters, brackets, treads, shop doors and glazing bars are built
+  square by square as the car comes near, a few houses a frame, and dropped behind it. The parts seen from down the block
+  stay in the merged meshes.
+- **Give a new roof or ledge its snow** (`kit.snow`, drawn by `roof-snow.js`).
+- **Three kinds of wall a city at most.** The house atlas holds only the styles its city uses, 4 MB each.
+
+A house may stand on a brick or stone ground floor, or wear shingles over boards, with a belt board between
+(`wallBand`). Walls weather unevenly: broad patches of tone, streaks below the eaves and the shade under them
+(`facadeWeather`); Low keeps the shade alone.
+
+Each building wears one of its kind's facade styles: houses in lap siding, cedar shakes, stucco, brick or stone;
+apartment and shop blocks in painted render, brick with stone lintels, or a glass curtain wall. Blocks of one style
+differ in their cladding: panels between the windows, piers, a darker base and a set-back top floor on a tall one, and
+mixed panes on a curtain wall (`BLOCK_CLADDING`). The styles share one texture atlas per kind, so they add no draw calls. A block
 shows the tile's shop fronts on its ground storey only; every storey above repeats the tile's upper
 floors ([tower shop windows](../validation/street-follow-ups-2026-12-14/tower-shopfronts/README.md)). A fine
 1.2 m detail map adds the boards, shakes, brick coursing and mortar in the normals and colour,
@@ -420,7 +577,14 @@ Behind each window the shader traces a ray into a room one bay wide and one stor
 (interior mapping), so windows show walls, floor, ceiling and sometimes drawn curtains with
 parallax at no geometry cost. After dark, rooms light up one by one as night deepens. The pattern
 is seeded in world space by each wall and bay, so neighbours never share it. A few windows flicker with a
-television, and shop windows stay lit.
+television, and shop windows stay lit. Some rooms have blinds, part drawn, and pictures or furniture. Behind a shop's glass there
+are shelves of goods, ceiling lamps and a display on a stand; the ground floor of a block with no shop on that wall is an
+entrance hall or an office instead (`NO_SHOPS`). Each shop keeps its own brightness, and about one in nine is
+already shut for the evening.
+
+A shop on a block has a painted front (`shopFront` in `storefronts.js`): pilasters, a fascia with its name and a cornice,
+lamps on some, an emblem hung out over the door, a glazed door, and an awning on two in three. The names are invented, in
+English or French with the city.
 
 The [commercial street views](../validation/storefronts-2026-12-13/README.md) show how
 shops fit the local street. Kitsilano has low shop rows beyond the surveyed buildings.
@@ -428,7 +592,8 @@ In Toronto, several windows can share a canopy and a projecting sign. In Calgary
 market stalls keep open sites visible from the road. The names and window displays
 are fictional. These details affect the view only.
 
-Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks. Blocks
+Flat roofs sit inside a parapet and carry a stair penthouse, air handlers and vent stacks; a building over 24 m has a
+louvred plant storey set back from its edges instead, where its outline leaves room. Blocks
 have a cornice, or a slim coping on a curtain wall. Elsewhere, street-facing shops get
 an awning over each ground-floor window. Pitched roofs have a ridge cap and, at their gable ends,
 rake boards under the overhang. Soffits and fascias finish their eaves, with a gutter in white,
@@ -468,7 +633,7 @@ Time accepts presets or a clock value such as `?time=17:45`.
 
 To see whether a device meets its frame-rate goal, open
 [the device check](../render-performance.md#device-check) (`?check=1`) and tap **Start**.
-For a performance report on a drive of your own, add `?stats=1` and open **Settings → World → Drive timing**.
+For a performance report on a drive of your own, add `?stats=1` and open **Settings → Graphics → Drive timing**.
 Expand [Startup](../validation/startup-2026-12-13/README.md) to compare loading the streets,
 building the scene and submitting the first frame. Save the report before leaving the page.
 
@@ -476,6 +641,38 @@ Measured GPU work fell in the recorded rendering comparisons, but the high prese
 fewer pixels and effects than the earlier version. Those measurements do not establish a
 frame-rate guarantee or an equal-quality speedup. See [rendering measurements, tradeoffs and
 profiling instructions](../render-performance.md).
+
+### Street trees
+
+`static/js/render/tree-shapes.js` holds one entry per species in `SPECIES`: maple, elm, ash, cherry, birch, spruce
+and pine. Each has its own silhouette (clumps of leaves on limbs), leaf picture, bark and share of turned leaves.
+`speciesOf` picks one by a hash of the tree's key, so a tree is the same on every load. The simulation reads only the
+mapped position and trunk, and nothing here changes them.
+
+- **Leaves** are cards in tiers, lit by where they hang in the crown and brighter with the sun behind them. The pictures come from
+  `paint/tree-atlas.js`, painted in the startup worker. The wind sways them in the vertex shader, and the shadow with them.
+- **Distance.** A tree has three levels, with switches at 46–52 m and 180–200 m. Before a switch the vertex shader
+  shrinks the cards the next level leaves out and grows the ones it keeps to their next size, so nothing pops.
+  `scripts/test_winter_scenery.mjs` checks that each level ends as the next one begins.
+- **Winter.** `treeLevels(…, winter)` gives the same tree with bare twigs and snow along them. Conifers keep their needles
+  under snow. Without multi-draw, each species has one shape instead of two, a 180 m chunk changes level together, and far
+  broadleaf trees share one shape.
+
+### Winter
+
+Snow weather changes shapes as well as colours:
+
+- **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint. A material's
+  `SNOW_CLING` says how much clings to its sides, as the tufts among a clipped hedge's leaves do.
+- **An object's `userData.onWeather(name)`** runs before the materials change. The trees swap leaves for bare twigs there and the
+  roofs grow their snow (`roof-snow.js`: lips along the eaves and rakes, slabs on porch roofs and chimneys). Each season's
+  shapes are made the first time it comes (the roofs' snow in slices once the drive is open), then kept. `userData.snowOnly` and `userData.noSnow` only show and hide.
+- **Yard pieces carry both seasons in one shape.** The `soft` attribute says which vertices are summer's flowers (`SUMMER`),
+  a cap of snow (`SNOW`) or a dry stem that shows above it (`STEMS`); 0 to 1 is how far the snow presses a plant down.
+
+A change of weather must look like a fresh load in that weather, both ways: `scripts/test_winter_scenery.mjs`
+compares the two, with and without multi-draw. The banks at the curb stay after a drive's snow stops, because the
+simulation keeps them.
 
 ## Parks, water, street furniture and the street's wear
 
@@ -564,9 +761,12 @@ a plain mix. Compare [each neighbourhood before and after](../validation/livelie
 map pack. The yards, fences and lots are invented to fit the space left over. A yard is as wide
 as the house behind it, its fence turns the corner at the side of the lot, and its gate is where the
 porch path meets the sidewalk. A lot needs open ground beside a shop or a larger building. It gets
-an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars.
+an entrance that opens onto the sidewalk, painted stalls, wheel stops, a hedge or a rail and some parked cars, on worn asphalt with sealed cracks like the older streets'.
 Where the map has no driveway at that entrance, the curb drops to a letdown with an apron across the
 grass, as at a driveway (`roads.js` takes the plan's `entrances`).
+
+**Beds.** Most street trees stand in plain grass (`VERGE_SHARE` in `yard-plan.js`: two in five of the beds a city's style asks for
+are laid). A house has a group or two of shrubs and flowers at its foundation, in a few colours, with lawn between them.
 
 **Side and back yards.** Beside and behind each house, the lot lines get a board fence, chain-link
 or a cedar hedge, with a gate or a lower fence a little behind the front of the house. The back of
@@ -624,7 +824,8 @@ where everything else is measured from its middle, so nothing stands on bare law
 they give back behind it, so a map's 40,000 to 90,000 pieces take less than 1 MiB and a change of setting
 only moves the edge. The distant city is now batched too, which saves more draws than
 the yards add. Without the extension, squares of 60 m are merged as the car comes near and dropped
-behind it, and the lots have no cars. The front yards are planned in slices while the street loads, and the
+behind it, and the lots have no cars. The yards are planned in a worker while the street loads, in slices on the page
+without one ([the yard worker](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)), and the
 pictures their shapes share (`atlasSteps`, in `paint/yard-atlas.js`) are painted in a worker while the map pack downloads
 ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)). The side and back yards
 follow in 4 ms slices once the first frame is shown, with their ground as one more batch (two more squares'
@@ -673,16 +874,33 @@ carriageways' raised curbs. On divided roads, it tries the other lanes before it
 the changes on every map.
 Bridges and overpasses from the bridges layer (`bridges.js`) get concrete parapets
 with steel railings along the outer edges of their sidewalks (left out where a road passes under the
-deck, since the world is flat) and steel expansion joints across both ends of the deck.
+deck, since the world is flat) and expansion joints across both ends of the deck: worn steel plates with a rubber seal between, too dull to mirror the sky.
 
-The road shader knows more about the street. The 0.3 m gutter along each curb is a concrete pan
-with a crisp seam to the asphalt, a dark and glossy oil-drip stripe runs down the middle of each
-lane, and each street has its own surface age (`streetAge` in `roads.js`; arterials are resurfaced
-more often): new asphalt is dark and even, old asphalt pale and grey with more stone showing. In
-rain, water stands along the curbs; in snow, traffic wears tyre tracks through the snow in each lane
-and slush banks up in the gutters (a surface sets `SNOW_TRACK`, which `snowable` in `weather.js`
-applies to its drifts). Sidewalk slabs differ a little in tint, carry scattered stains, hold puddles
-in rain and show a trodden line down the middle in snow. Signal and mid-block
+### Road surface and markings
+
+`road-surface.js` holds the asphalt, curb and sidewalk materials. The geometry gives each point its place in the
+street (`ROAD_ATTRIBUTES`: lanes, distance to the curbs, age, metres along the street, where the traffic stops,
+and the street's own seed), and the shader works the rest out from that: polished wheel paths, seams between
+passes of the paver, sealed and open cracks, patches and service trenches with tarred edges, oil and rubber
+where cars wait, grit along the gutters, and the 0.3 m concrete pan with its joints. Every street draws its own,
+so nothing repeats, and none of it needs geometry or a texture of its own. Main streets are newer (`streetAge`),
+and `CITY_ROADS` says how each city wears: more cracks and patches in Montréal and Winnipeg, sand along the
+curbs on the Prairies, whole and damp streets on the coast. In rain, water stands along the curbs and in the
+ruts; in snow, traffic wears ragged tracks down to wet asphalt with slush beside them, the plough scrapes thin
+streaks between them, and snow banks up in the gutters (a surface sets `SNOW_TRACK`, which `snowable` in
+`weather.js` applies to its drifts, and `PUDDLE_BIAS`, which `wetReflective` in `reflection.js` adds to its
+puddles). Sidewalks are poured in slabs about as wide as they are long, two or three abreast on a broad walk,
+each a shade of its own; some are cracked, poured again or filled with asphalt. They hold puddles in rain and
+show a trodden line down the middle in snow.
+
+`road-marks.js` paints the markings. A marking's quad is a little larger than its paint and carries `aMark`, the
+metres from the marking's middle, so the shader draws the edge: gritty and chipped up close, and far off the share
+of each pixel it covers, which keeps thin lines steady. Lane lines are repainted at different times (`paintAge`),
+some beside the ghost of the old line; stop lines and crossings stay fresh except in the wheel paths. At signals
+with two lanes or more, arrows say where each lane goes (`laneTurns` in `roads.js`), as the traffic and the router
+drive it. Bus lanes, contraflow lanes, scrambles and pedestrian crossovers use the same paint.
+
+Signal and mid-block
 crossings have tactile plates and flush curb ramps at both ends. In snow a band
 of exposed asphalt follows each crossing from one gutter to the other. It draws
 above junction fills and coloured asphalt, below the paint. The shader adds
@@ -693,6 +911,20 @@ follow the same pair of lines. The front tracks separate on a turn or slide
 according to the motion of the two axles. A replay seek clears the trail.
 Driveway letdowns follow the same curb profile. Rails have polished heads over rusty
 sides on stone ballast and weathered ties.
+
+**Agent rules.**
+
+- Nothing here is anything the simulation looks at. Keep stains and patches paler and flatter than potholes,
+  puddles and black ice, which have their own meshes, the size the simulation gives them.
+- Draw anything thinner than a pixel with `band`, which returns the share of the pixel it covers.
+- Low leaves out the open cracks, trenches, oil spots, broken slabs and paint grit (`setRoadDetail`), so its
+  road costs what it did before them: put new detail inside `#ifdef ROAD_DETAIL`.
+- Round `vRoad.w` before hashing it (`roadKey`): a hash of an interpolated number is noise.
+- An arrow must agree with the rules: `laneTurns` leaves out approaches with any turn restriction, junctions
+  that go on past a short link and bus lanes. `scripts/test_road_looks.mjs` checks them.
+- A map new to `jev/maps.py` needs a line in `CITY_ROADS`.
+
+### Entrances, roofs and leaves
 
 [Street entrances](../validation/graphics-2026-12-12/README.md#doors-windows-and-planting)
 fit the window bays of the mapped buildings. Montréal has paired doors where
@@ -715,7 +947,8 @@ the small hours, coming back on from 05:00, and shop windows dim to a night ligh
 07:00 (`lateness` in `atmosphere.js`). Some lower flat roofs have skylights, some lit after dark; some
 mid-rise roofs fly a maple leaf flag (`flags.js`); and while it snows, smoke rises from the chimneys of
 houses with a fire lit (`chimney-smoke.js`). Bulk carriers wait at anchor in English Bay beyond the
-Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). About a fifth of the broadleaf trees have begun to turn for autumn and
+Vancouver maps, with their deck lights on after dark (`anchoredShips` in `surroundings.js`). The trees past the map stand on trunks
+made of the crown's own triangles (`rootedCrown`), and out there each lit room has a lamp, a brightness and sometimes a blind of its own. About a fifth of the broadleaf trees have begun to turn for autumn and
 drop leaves beneath them. Leaves glow when the sun is behind them, and rain soaks the trunks dark.
 
 `scripts/render_looks.py` takes `--map`, `--at X,Y,HEADING` (to frame a park, a bridge or a river)
@@ -724,7 +957,7 @@ an error.
 
 ## Camera options
 
-The camera control steps through six views (chase, 360°, hood, top, far, cinematic); `view.toggleCamera(-1)` steps back. Two more views are reached by name: `view.setCamera("rear")` looks back from the top of the rear window, and `view.setCamera("wheel")` sits low beside the front wheel on the driver's side. `scripts/render_looks.py --camera rear` shoots them.
+The camera control steps through seven views (chase, driver, hood, 360°, top, far, cinematic); `view.toggleCamera(-1)` steps back. Two more views are reached by name: `view.setCamera("rear")` looks back from the top of the rear window, and `view.setCamera("wheel")` sits low beside the front wheel on the driver's side. `scripts/render_looks.py --camera rear` shoots them.
 
 Rules every view follows (`static/js/render/camera-lens.js`):
 
@@ -733,6 +966,8 @@ Rules every view follows (`static/js/render/camera-lens.js`):
 - **A car with no finite pose** keeps the last good view, and a car placed somewhere else (a replay seek, a restart) is cut to instead of flown to.
 
 `?quality=` starts the page in a graphics preset (`low`, `high`, `ultra`), whatever the capitals: `?quality=Ultra` works too.
+
+**Settings → Graphics → Lower the resolution when frames run slow** draws the street with fewer pixels while a device misses its frame rate. It is on unless you turn it off, and `?adaptive=0` turns it off for one link ([how it decides](../render-performance.md#resolution-that-follows-the-device)).
 
 Options, set on the view (`window.__jev.view` in the console):
 

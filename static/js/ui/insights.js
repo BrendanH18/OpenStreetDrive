@@ -87,7 +87,7 @@ export class Insights {
     for (const button of [this.headButton, this.toolbarButton].filter(Boolean))
       button.setAttribute("aria-expanded", String(open));
     if (this.headButton) {
-      this.headButton.textContent = open ? "Hide" : "Show";
+      (this.headButton.querySelector("span") ?? this.headButton).textContent = open ? "Hide" : "Show";
       this.headButton.setAttribute("aria-label", open ? "Hide insights" : "Show insights");
     }
     for (const tab of this.tabs) {

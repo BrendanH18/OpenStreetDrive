@@ -37,12 +37,12 @@ puts the repository root on `sys.path` and exports it as `ROOT`. Node checks are
 builds an `Autopilot` or loads `bench/runner.js` ends with `process.exit(0)` after its checks.
 
 Start the local server before running `uv run --with playwright python scripts/test_browser_pages.py`. It runs the `/tests`
-page, the renderer assertions, a check that the pilot controls fit the HUD panel, the [viewer check](graphics.md#viewer-check) on desktop and phone, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
+page, the renderer assertions, a check that the pilot controls fit the HUD panel, the [viewer check](graphics.md#viewer-check) on desktop and phone, and the practice finish, debrief replay and error recovery cases in headless Chromium (`--group pages`, `ui`, `practice` or `parking` runs one part, as CI does), and `scripts/test_arena_browser.py` runs the
 arena workflow. Install the browser once with
 `uv run --with playwright python -m playwright install chromium`, or pass `--chromium /path/to/chromium`
 to use an existing browser. Use `--url http://localhost:PORT` for a different application port.
 The Arena check takes the full page URL including `/arena`. The main browser check's `--group ui`
-runs just driving controls and startup recovery. Its `--group demo` needs no server: it builds the
+runs Drive Lab, the driving view, its controls and startup recovery. Its `--group demo` needs no server: it builds the
 static demo with `scripts/build_demo.py`, serves it under `/OpenStreetDrive/` as GitHub Pages does and
 checks [Phase 8's exit](../../ROADMAP.md#phase-8-you-against-the-models) there (a challenge picked in
 Drive Lab and driven by hand, its report beside Rules, Jev and Claude Haiku, and every gallery replay
@@ -62,9 +62,14 @@ Render cost is measured with `scripts/render_compare.sh` and
 `scripts/render_profile.py` ([rendering performance](../render-performance.md#measuring)); run both
 on Boat. `scripts/test_shader_precompile_browser.py`, which CI runs, fails when the first two frames
 of a drive link a shader program the startup precompile left out
-([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)). `--cases high:rain`
+([what it covers](../validation/steady-frames-2026-12-14/shader-precompile/README.md)), when the driver's seat wasn't
+made ready ahead of time, or when a mirror goes over [its triangle budget](../render-performance.md#the-drivers-mirrors-2026-12-22). `--cases high:rain`
 lists the programs for any case, `--changes` adds what a later camera, weather, time or quality
 change links, and `--timing 3` times startup three times per case.
+`scripts/startup_times.py` times a whole opening, from the click, on two or more commits in turns
+([what it says](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21)).
+`scripts/page_memory.py` measures the memory the page holds then and after a drive
+([what it keeps](../render-performance.md#what-the-page-keeps)).
 On every pull request, CI runs the default browser suites. Use [Boat checks](#boat-checks) for
 targeted checks and the opt-in matrices.
 
@@ -372,8 +377,9 @@ modules cannot be joined.
   copy. The worker then takes the joined script from the browser's cache, and everything it imports
   comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
   requested one by one. The [drive workers](benchmarks.md#drive-workers), the lawn worker
-  ([lawns](graphics.md#lawns-and-sidewalks)) and the paint worker
-  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) start this way.
+  ([lawns](graphics.md#lawns-and-sidewalks)), the paint worker
+  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) and the
+  [yard worker](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21) start this way.
 - **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
   for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's
   reply for the joined script therefore says `Vary: Accept-Encoding` alone. When it also varied by

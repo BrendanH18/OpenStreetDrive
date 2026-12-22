@@ -222,7 +222,7 @@ await waited;
 assert.ok(used?.[0] === 1 && later?.[0] === 1 && here === 2, "paintsDone fills what came to wait during it");
 
 // The textures: the lawn's blades come after the scene has made their texture; the house walls' finish has come
-// before the buildings make theirs; the blocks' has not, so they paint their own; the grass, the needles' mip
+// before the buildings make theirs; the blocks' has not, so they paint their own; the grass, the trees' mip
 // chain, the asphalt's surface maps and the yards' atlas take the worker's.
 worker = standIn();
 assert.ok(A.paintAhead({ start: () => worker }));
@@ -240,8 +240,8 @@ assert.ok(same(block, fromWorker["facadeDetail:block"]), "the same to the byte")
 const grass = new Uint8ClampedArray(512 * 512 * 4).fill(3);
 worker.reply("grass", grass);
 assert.ok(same(T.grassTexture().image.pixels, grass), "the grass takes the worker's pixels");
-worker.reply("conifer", fromWorker.conifer);
-assert.ok(T.coniferTexture().mipmaps === fromWorker.conifer, "the needles take the worker's mip chain");
+worker.reply("treeAtlas", fromWorker.treeAtlas);
+assert.ok(T.treeTexture().mipmaps === fromWorker.treeAtlas, "the trees take the worker's mip chain");
 worker.reply("asphaltSurface", fromWorker.asphaltSurface);
 const asphalt = T.asphaltSurface();
 assert.ok(asphalt.normalMap.image.data === fromWorker.asphaltSurface.normal, "the asphalt takes its normals");
@@ -257,7 +257,7 @@ const H = await import("../static/js/render/textures.js?without-worker");
 assert.ok(same(H.lawnBladeTexture().image.data, fromWorker.lawnBlades), "blades");
 assert.ok(same(H.facadeTextures("house").detailMap.image.data, fromWorker["facadeDetail:house"]), "house finish");
 assert.ok(same(H.grassTexture().image.pixels, fromWorker.grass), "grass");
-assert.ok(same(H.coniferTexture().mipmaps, fromWorker.conifer), "needles");
+assert.ok(same(H.treeTexture().mipmaps, fromWorker.treeAtlas), "the trees' atlas");
 assert.ok(same(H.asphaltSurface().normalMap.image.data, fromWorker.asphaltSurface.normal), "asphalt");
 assert.ok(same(atOnce(yardMaterialSteps()).material.map.mipmaps, fromWorker.yardAtlas), "the yards' atlas");
 

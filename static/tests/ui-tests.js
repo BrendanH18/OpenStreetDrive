@@ -257,7 +257,8 @@ export async function runUiTests() {
   busSwitch.dispatchEvent(new Event("change", { bubbles: true }));
   check(
     "Changing feature switches enables apply and marks a pending restart",
-    !hud.el.featureSwitchesApply.disabled && hud.featureCount.textContent.includes("apply to restart"),
+    !hud.el.featureSwitchesApply.disabled &&
+      hud.featureCount.textContent.includes("1 changed, waiting for a new world"),
   );
   check("Enable all is disabled when every switch is enabled", hud.el.featureSwitchesAll.disabled);
   busSwitch.checked = false;
@@ -1172,7 +1173,7 @@ function checkHudRegions(root, hud, check) {
   const tab = (name) => $(`settings-tab-${name}`);
   hud.selectSettingsTab("world", false);
   check(
-    "Settings open on the World tab with one visible panel",
+    "Settings open on the World page with one visible panel",
     tab("world").getAttribute("aria-selected") === "true" &&
       hud.el.settingsPanels
         .filter((panel) => !panel.hidden)
@@ -1187,7 +1188,7 @@ function checkHudRegions(root, hud, check) {
       $("settings-panel-world").hidden,
   );
   tab("garage").dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
-  check("End selects the last settings tab", tab("features").getAttribute("aria-selected") === "true");
+  check("End selects the last settings tab", tab("backup").getAttribute("aria-selected") === "true");
   const touchSetting = $("touch-setting");
   touchSetting.dispatchEvent(new Event("change", { bubbles: true }));
   check(
@@ -1301,7 +1302,7 @@ function checkHudRegions(root, hud, check) {
   );
   check(
     "The speeding warning says how far over the limit",
-    hud.el.speedWarning.textContent === "Slow down · 22 over" && hud.el.routeProgress.hidden,
+    hud.el.speedWarning.textContent === "22 over the limit" && hud.el.routeProgress.hidden,
   );
   hud.badge("Collision", "alert");
   const assertive = hud.el.badge.getAttribute("aria-live") === "assertive";

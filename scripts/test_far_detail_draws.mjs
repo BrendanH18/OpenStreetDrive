@@ -49,6 +49,7 @@ const holds = (batch, far, own, what, slack = 1e-4) => {
   chunks.setFarDetail(low);
   for (const { parts } of chunks.objects)
     for (const { batch, ids, farId } of parts) {
+      assert.equal(batch.plainOf[ids[0]], farId < 0 ? ids[0] : farId, "a mirror draws it, or the shape it has");
       if (farId < 0) continue;
       const own = new Set(trianglesOf(cornersOf(batch, ids[0])).map(String)),
         far = trianglesOf(cornersOf(batch, farId)).map(String);
@@ -61,6 +62,24 @@ const holds = (batch, far, own, what, slack = 1e-4) => {
       if (batch._geometryInfo[farId].vertexStart > 0) later++;
     }
   assert.ok(later > 0, "chunks past the first in a batch count from their own vertices");
+}
+
+// (a mirror's plainer shapes, `plainOf`, leave out no chunk for want of a far one)
+{
+  const group = new THREE.Group();
+  const stone = new THREE.MeshBasicMaterial();
+  for (let i = 0; i < 2; i++) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(4, 0.15, 0.1).translate(i * 90, 0, 0), stone);
+    curb.geometry.clearGroups();
+    curb.geometry.userData.near = true;
+    curb.matrixAutoUpdate = false;
+    group.add(curb);
+  }
+  const [lod] = lodsOf(batchStaticMeshes(group));
+  lod.setFarDetail(low);
+  const [{ batch }] = lod.objects[0].parts;
+  assert.equal([...batch.farOf].join(), "-1,-1", "two curbs have nothing for the far end");
+  assert.equal([...batch.plainOf].join(), "0,1", "and a mirror draws them as they are");
 }
 
 // 2. The far sun shadow draws every caster's cheapest shape wherever it stands, and only on a camera marked so.
@@ -288,6 +307,33 @@ setMultiDraw(false);
   });
   assert.ok(own > 1000, `${own} triangles of railing`);
   assert.ok(far > own * 0.1 && far < own * 0.4, `${far} of ${own} triangles of railing stay`);
+}
+
+// 7b. Low opens a map with its houses' walls and trim in small chunks, so a camera takes fewer it cannot see: the same
+// houses, and without multi-draw, where a chunk is a draw, the same chunks as High's.
+{
+  const { buildBuildings } = await import("../static/js/render/buildings.js");
+  const measure = (options) => {
+    const size = new THREE.Vector3(),
+      widths = [];
+    let corners = 0;
+    buildBuildings(map, options).traverse(({ geometry }) => {
+      if (!geometry?.getAttribute("position")) return;
+      corners += (geometry.getIndex() ?? geometry.getAttribute("position")).count;
+      geometry.computeBoundingBox();
+      geometry.boundingBox.getSize(size);
+      widths.push(Math.max(size.x, size.z));
+    });
+    widths.sort((a, b) => a - b);
+    return { corners, chunks: widths.length, middle: widths[widths.length >> 1] };
+  };
+  setMultiDraw(true);
+  const own = measure({}),
+    small = measure({ smallChunks: true });
+  assert.equal(small.corners, own.corners, "the same houses");
+  assert.ok(small.middle < 90 && own.middle > 120, `chunks ${small.middle} m wide for ${own.middle} m`);
+  setMultiDraw(false);
+  assert.equal(measure({ smallChunks: true }).chunks, measure({}).chunks, "without multi-draw");
 }
 
 // 8. A chunk with nothing left to draw in the distance is hidden there, with no batch to hide it in.

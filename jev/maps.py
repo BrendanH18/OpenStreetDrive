@@ -10,15 +10,21 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Optional
 
+from . import geometry as g
 from .config import PRESET_BBOXES
 from .osm.cache import _finite_float, _unique_object
+from .osm.coast import coast_path, load_coast
 from .osm.fetch import cache_key
 from .osm.pack import PACK_VERSION, pack_path
+from .osm.parks import load_parks, parks_path
 
 _META_CACHE: dict = {}  # str(path) -> (file stamp, metadata or None)
 _META_LOCK = threading.Lock()
 MAX_META_ENTRIES = 64
 MAX_PREVIEW_PACK_BYTES = 16 * 1024 * 1024
+OUTLINE_MIN_M2 = 1500  # a park or pond smaller than this does not show on a map this size
+OUTLINE_EPS_M = 5.0
+OUTLINE_REACH = 0.6  # how far past the streets the sea is kept, as a share of the map's size
 
 MAP_CATALOG = (
     {
@@ -151,6 +157,10 @@ def map_identity(bbox: tuple) -> dict:
             return {
                 "id": item["id"],
                 "label": "%s, %s" % (item["name"], item["city"]),
+                # (for the loading page, as the static demo's status has them)
+                "city": item["city"],
+                "province": item["province"],
+                "description": item["description"],
                 "utc_offset": item["utc_offset"],
             }
     return {"id": "custom", "label": "Custom neighbourhood"}
@@ -250,6 +260,70 @@ def _preview_metadata(pack: dict) -> dict:
     }
 
 
+def _clip_ring(ring: list, box: tuple) -> list:
+    """The part of a closed ring inside a [west, south, east, north] box (Sutherland-Hodgman)."""
+    for axis, limit, keep_above in ((0, box[0], True), (1, box[1], True), (0, box[2], False), (1, box[3], False)):
+        out = []
+        for i, point in enumerate(ring):
+            previous = ring[i - 1]
+            inside = point[axis] >= limit if keep_above else point[axis] <= limit
+            was_inside = previous[axis] >= limit if keep_above else previous[axis] <= limit
+            if inside != was_inside:
+                t = (limit - previous[axis]) / (point[axis] - previous[axis])
+                out.append([previous[k] + (point[k] - previous[k]) * t for k in (0, 1)])
+            if inside:
+                out.append(point)
+        ring = out
+        if len(ring) < 3:
+            return []
+    return ring
+
+
+def _ring_area(ring: list) -> float:
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))) / 2
+
+
+def _stamp(path: Path) -> Optional[tuple]:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+
+
+def _map_outline(maps_dir: Path, bbox: tuple, extent: list) -> dict:
+    """The water and the larger parks of a prepared map as plain rings, for a picture of it a few hundred
+    pixels wide: {"water": [ring], "parks": [ring]}. A map without those layers has empty lists."""
+    key = f"outline:{coast_path(maps_dir, bbox)}"
+    stamp = (_stamp(parks_path(maps_dir, bbox)), _stamp(coast_path(maps_dir, bbox)))
+    with _META_LOCK:
+        cached = _META_CACHE.pop(key, None)
+        if cached is not None and cached[0] == stamp:
+            _META_CACHE[key] = cached
+            return cached[1]
+    x0, y0, x1, y1 = extent
+    out = (x1 - x0) * OUTLINE_REACH, (y1 - y0) * OUTLINE_REACH
+    box = (x0 - out[0], y0 - out[1], x1 + out[0], y1 + out[1])
+    outline = {"water": [], "parks": []}
+    areas = (load_parks(bbox, maps_dir) or {}).get("areas", [])
+    rings = [
+        ("water" if a["kind"] == "water" else "parks", r) for a in areas if a.get("closed") for r in a["rings"][:1]
+    ]
+    rings += [("water", sea["outer"]) for sea in (load_coast(bbox, maps_dir) or {}).get("sea", [])]
+    for kind, ring in rings:
+        ring = _clip_ring(ring, box)
+        if len(ring) < 3 or _ring_area(ring) < OUTLINE_MIN_M2:
+            continue
+        line = g.douglas_peucker([*ring, ring[0]], OUTLINE_EPS_M)[:-1]
+        if len(line) >= 3:
+            outline[kind].append([[round(x), round(y)] for x, y in line])
+    with _META_LOCK:
+        _META_CACHE[key] = (stamp, outline)
+        if len(_META_CACHE) > MAX_META_ENTRIES:
+            del _META_CACHE[next(iter(_META_CACHE))]
+    return outline
+
+
 # Every layer that can sit beside a pack, in server.py's map_layers() order, with its file versions.
 LAYER_FILES = (
     ("transit", ("1",)),
@@ -307,6 +381,7 @@ def catalog(maps_dir: Path) -> list:
                 "stats": dict(meta["stats"]) if meta else {},
                 "extent": deepcopy(meta["extent"]) if meta else None,
                 "preview": deepcopy(meta["preview"]) if meta else [],
+                **(deepcopy(_map_outline(maps_dir, bbox, meta["extent"])) if meta else {"water": [], "parks": []}),
                 "layers": layers_on_disk(maps_dir, bbox) if meta else [],
                 # (what choosing the map downloads before layers, so the picker can show it)
                 "pack_bytes": _file_size(pack_path(maps_dir, bbox)) if meta else None,

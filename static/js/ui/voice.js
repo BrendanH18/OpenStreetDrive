@@ -106,6 +106,8 @@ export class Voice {
     this.volume = 1;
     this.speaking = false;
     this.onSpeaking = null;
+    this.line = null; // (the line being spoken, whose end is the one that counts)
+    this.hush = null;
   }
 
   get available() {
@@ -135,24 +137,32 @@ export class Voice {
     line.volume = this.volume;
     const voice = this.voiceName ? this.voices().find((v) => v.name === this.voiceName) : null;
     if (voice) line.voice = voice;
-    const mark = (on) => {
-      if (this.speaking === on) return;
-      this.speaking = on;
-      this.onSpeaking?.(on);
+    line.onstart = () => {
+      this.line = line;
+      this.mark(true);
+      // (some browsers never say a line has ended, and the drive must not stay ducked: a slow reading of it
+      // and a little over is long enough)
+      this.hush = setTimeout(() => this.mark(false), 3000 + (message.length * 130) / this.rate);
     };
-    line.onstart = () => mark(true);
-    line.onend = () => mark(false);
-    line.onerror = () => mark(false);
+    line.onend = line.onerror = () => {
+      if (this.line === line) this.mark(false);
+    };
     if (this.synth.pending) this.synth.cancel();
     this.synth.speak(line);
     return true;
   }
 
+  // Tell the drive's sound when the voice starts and stops, so it can duck.
+  mark(on) {
+    clearTimeout(this.hush);
+    if (this.speaking === on) return;
+    this.speaking = on;
+    this.onSpeaking?.(on);
+  }
+
   stop() {
     this.synth?.cancel?.();
-    if (this.speaking) {
-      this.speaking = false;
-      this.onSpeaking?.(false);
-    }
+    this.line = null;
+    this.mark(false);
   }
 }

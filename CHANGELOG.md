@@ -2,6 +2,81 @@
 
 ## Unreleased
 
+- **A game-wide overhaul.** Every screen, street and sound was rebuilt, with the same drives, scores and published
+  results. [How it was measured](docs/validation/game-overhaul-2026-12-21/README.md).
+- [A title screen](docs/validation/game-overhaul-2026-12-21/README.md#menus-and-progress) over the live street, with three
+  ways in: drive, take a challenge or watch an AI drive. Returning players see what to continue or practise next. Every
+  bundled city sits on a line from west to east, one press away in the same weather and time of day. Escape, a gamepad's B
+  and the browser's back button go back one screen at a time.
+- Each challenge has its own picture, drawn from its own data, and its own page: what it teaches, the time to beat, who
+  passed, and **Start**, **Watch an AI** and **Compare**. The library groups challenges by skill.
+- The drive report opens with one verdict and one number, a picture from above of the moment that mattered most with
+  **Watch it again**, and one button for what to do next. The rest folds away.
+- Your licence: clean drives fill seven skills, and road tests move you from learner to novice to full. Progress you already
+  have counts, and nothing expires. Each challenge earns up to three stars from its best clean score.
+- Road tests start when you're ready, show the examiner's directions as subtitles and end with a stamped result slip.
+- You against the AI drivers starts with the biggest difference in a sentence. Where a published replay exists, it draws your
+  speed beside Jev's along the route.
+- [The driving display](docs/validation/game-overhaul-2026-12-21/README.md#the-driving-display) puts the next turn first. One
+  switch says who is driving, you or the autopilot. Nine quiet icons replace the wall of buttons, each with a tooltip and its
+  shortcut, and a speed dial shows your speed, the limit and the set speed on one arc. Insights says in plain words what the
+  pilot is doing and why.
+- [A driver's-seat view](docs/validation/game-overhaul-2026-12-21/README.md#cameras) in all six cars: a wheel that turns with
+  the steering, a cluster with speed, limit, gear and indicators, and two working mirrors. The chase camera holds the car
+  lower and larger with the road above its roof, looks into a turn and widens with speed. Changing view is a short glide; with
+  camera motion off, it still cuts.
+- [Settings](docs/validation/game-overhaul-2026-12-21/README.md#settings-and-the-garage) is a wider sheet of 13 short pages
+  with a search that covers them all. Time of day is a sky you drag and weather is four pictures. City life sorts its 41
+  switches into groups, with six presets.
+- The garage shows your car in 3D on a turntable. Turn it, switch on its lamps, and compare its length, power and weight with
+  the other five. Looking at a car changes nothing until you press **Drive this car**.
+- [Explore](docs/validation/game-overhaul-2026-12-21/README.md#maps-photos-and-replays) fills the window with a
+  neighbourhood's real map and says what each of the 12 places is known for and what makes driving there hard. Plan a route by
+  clicking the map or typing a street, and see its length, its difficulty and the reasons before you set off.
+- Photo mode keeps its controls beside the picture. It has 24 to 135 mm lenses, background blur, tap to focus and a print
+  border signed with the place, time and lens.
+- The replay timeline draws your speed and who was driving, and marks incidents, hard braking, long stops and handovers.
+- New drivers get four short hints, one at a time: set off, brake, autopilot, rewind. Help draws the keyboard with what each
+  key does now, including your custom keys.
+- [The results page](docs/validation/game-overhaul-2026-12-21/README.md#results-arena-and-benchmark) opens with who drives
+  best and says when a gap is small enough to be chance. One press plays the drive a model failed. The arena is three steps
+  (choose drivers, choose drives, run), and the benchmark page opens with how many routes passed.
+- [Phones and tablets](docs/validation/game-overhaul-2026-12-21/README.md#phones-and-tablets): a steering pad to slide under the
+  left thumb, Brake and Go side by side under the right, and everything else in one row or behind one button. Slide up off
+  Brake to stop hard. Menus, the map
+  and the drive report open as sheets you drag down to close, and a drive by hand waits while one covers the pedals. Turned
+  sideways, every screen has its own layout. Tables become cards, and every button is at least 44 px high.
+- [Sound](docs/validation/game-overhaul-2026-12-21/README.md#sound): each garage car has its own engine, gears and horn.
+  Traffic, buses, bicycle bells and sirens come from where they are. Rain falls on the road, or on the roof from the driver's
+  seat, and snow muffles everything. Notices are one family of soft notes. Street sound and weather have their own sliders.
+- [Light](docs/validation/game-overhaul-2026-12-21/README.md#the-street): dusk is blue instead of black, night streets read at
+  a glance between the lamps, and driving into a low sun no longer hides the road behind an orange veil.
+- Trees look like maples, elms, ashes, cherries, birches, spruces and pines, with leaves of a believable size that sway and no
+  longer pop as you drive towards them. Snow brings a real winter: bare branches with snow along them, laden conifers, and
+  white roofs, hedges and fences. Changing the weather during a drive changes the season both ways.
+- The six garage cars are drawn anew, each with its own body, face, lamps, wheels and cabin, in paint that mirrors the sky and
+  the houses and picks up dirt, rain and salt. Traffic comes in eight modern shapes. Buses, trucks, plows, ambulances and
+  streetcars have rounded bodies, lettering, seats and riders.
+- Each city builds its own houses: craftsman houses in Vancouver, painted heritage houses in Victoria, bay-and-gables in
+  Toronto, plexes with outside stairs in Montréal, stone houses under steep metal roofs in Québec City. Porches are real
+  porches, shops have painted fronts with invented names in English or French, and towers have glazed lobbies.
+- Streets look driven on: wheel paths, seams, cracks, patches and worn paint, different on every street. Arrows before many
+  signals show where each lane goes. Rain leaves clear puddles, and traffic wears tracks through snow. The route is a thin
+  blue line that turns into chevrons at each corner.
+- Traffic signals and brake lamps keep their colour in fog, where red and green both looked white at 70 m. Brake lamps are
+  stronger at night on every setting, and oncoming headlamps glare on Low as well.
+- People have faces, hair, hands and different builds, dress for the weather, and walk with weight. Nothing they wear hints at
+  what they will do. Cyclists ride real bicycles. At night a person at an unlit curb stands out about twice as
+  much in your low beams in clear air. Rain and snow have depth, with small splashes on the road.
+- [Opening a street](docs/validation/game-overhaul-2026-12-21/README.md#opening-a-street) locks the page up for
+  about half a second while its shaders compile, down from 3 to 5, and the title screen keeps moving while the street is built
+  behind it. A drive opened by its link starts on a page about the neighbourhood, whose streets light up as they are
+  built, and which stays until the first picture is ready.
+- [Smoother drives](docs/validation/game-overhaul-2026-12-21/README.md#speed): drawing a frame takes the page 5 to 17%
+  less work, and long frames are about half as common. When a device can't keep up, the street is drawn with
+  fewer pixels and sharpens again once it can. **Settings → Graphics** turns that off.
+- City drives step up to 1.8 times faster, and every drive goes exactly as it did. On Low the page holds over a fifth less
+  memory.
 - [Streets open as quickly as before](docs/validation/graphics-overhaul-2026-12-21/README.md#opening-a-street) with all
   of the work below: pictures that need no map are painted in the background while the map downloads, the lawns' grass
   map is worked out in the background too, and the porch lamps and lit windows arrive just after the street appears.

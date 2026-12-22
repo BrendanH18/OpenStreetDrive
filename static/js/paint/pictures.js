@@ -12,7 +12,6 @@ import {
   barkPixels,
   concretePixels,
   concreteSurfaceData,
-  coniferLevels,
   crackSealMask,
   curbPixels,
   curbSurfaceData,
@@ -24,11 +23,12 @@ import {
   shingleSurfaceData,
   waterNormalData,
 } from "./surfaces.js";
+import { treeAtlasLevels } from "./tree-atlas.js";
 import { atlasSteps } from "./yard-atlas.js";
 
 // The facade styles of each kind of building, in the order of their columns in its atlases (render/textures.js).
 export const FACADE_STYLES = Object.freeze({
-  house: Object.freeze(["siding", "shakes", "stucco"]),
+  house: Object.freeze(["siding", "shakes", "stucco", "brick", "stone"]),
   block: Object.freeze(["render", "brick", "curtain"]),
 });
 
@@ -119,7 +119,7 @@ export function lawnBladeData(size = 512) {
 // RGBA = normal x, normal y, colour multiplier / 2, roughness. Lap siding boards thicken to a
 // shadowed lower edge, each course a shade apart; cedar shakes of random widths with thick butts and
 // open joints; stucco with a coarse dash over its trowelled grain; render; running-bond brick with
-// recessed mortar and odd darker bricks; smooth spandrel glass on a curtain wall. In sunlight the
+// recessed mortar and odd darker bricks; roughly coursed stone; smooth spandrel glass on a curtain wall. In sunlight the
 // facade shader adds the shadow each course's butt casts on the one below (COURSES).
 export const DETAIL_TILE = 1.2;
 // The courses of a finish whose butts stand proud of the course below: [course height, butt] in metres.
@@ -144,6 +144,21 @@ function shakeRow(row, size) {
   }
   return { row, shake, joint, grain: tileValues(size, 48, 3, 96 + row) };
 }
+// Roughly squared stone in five courses: which stone each pixel falls on, and how far it is from a joint (m).
+const STONE_COURSES = [0, 0.27, 0.47, 0.75, 0.97, DETAIL_TILE];
+// (each course: its foot and top, how far along it starts, and the length and shade of its four stones)
+const stoneRows = () =>
+  STONE_COURSES.slice(1).map((top, row) => {
+    const lengths = Array.from({ length: 4 }, (_, k) => 0.6 + 0.9 * hash(k, row, 111));
+    const total = lengths.reduce((a, b) => a + b);
+    return {
+      foot: STONE_COURSES[row],
+      top,
+      start: hash(row, 0, 112) * DETAIL_TILE,
+      lengths: lengths.map((l) => (l / total) * DETAIL_TILE),
+      tones: lengths.map((_, k) => hash(k, row, 113)),
+    };
+  });
 export function facadeDetailData(style, size = 256) {
   const m = size / DETAIL_TILE;
   const height = new Float32Array(size * size),
@@ -154,9 +169,11 @@ export function facadeDetailData(style, size = 256) {
     weather = style === "siding" && tileValues(size, 24, 6, 92),
     render = style === "stucco" ? tileNoise(size, 24, 4, 97) : tileNoise(size, 32, 3, 101),
     dash = style === "stucco" && tileNoise(size, 96, 2, 103);
+  const stones = style === "stone" ? stoneRows() : null;
   let shakes = null;
   for (let y = 0; y < size; y++) {
     const vm = ((size - 1 - y + 0.5) / size) * DETAIL_TILE; // meters up the tile
+    const stone = stones?.find((s) => vm < s.top);
     for (let x = 0; x < size; x++) {
       const um = ((x + 0.5) / size) * DETAIL_TILE,
         i = y * size + x;
@@ -213,6 +230,19 @@ export function facadeDetailData(style, size = 256) {
             : 1.35
           : (tone < 0.08 ? 0.6 : 0.74 + 0.42 * tone) * (0.93 + 0.14 * hash(x, y, 100));
         rough[i] = mortar ? 1 : 0.86;
+      } else if (style === "stone") {
+        const n = render(x, y);
+        // (its joints wander, and are pointed in pale mortar)
+        const bend = 0.012 * (n - 0.5);
+        let at = (um + bend - stone.start + 2 * DETAIL_TILE) % DETAIL_TILE,
+          k = 0;
+        while (k < 3 && at > stone.lengths[k]) at -= stone.lengths[k++];
+        const edge = Math.min(at, stone.lengths[k] - at, vm - stone.foot, stone.top - vm) + bend;
+        const mortar = edge < 0.009;
+        const tone = stone.tones[k];
+        height[i] = mortar ? -0.009 : 0.004 * smoothstep(0.009, 0.04, edge) + (n - 0.5) * 0.006;
+        shade[i] = mortar ? 1.18 : (0.72 + 0.44 * tone) * (0.86 + 0.24 * n) * (0.95 + 0.1 * hash(x, y, 114));
+        rough[i] = mortar ? 1 : 0.94;
       } else if (style === "curtain") {
         height[i] = 0;
         shade[i] = 1;
@@ -238,12 +268,15 @@ export function facadeDetailData(style, size = 256) {
 
 // The fine wall finish of every style of a kind, side by side in the order of FACADE_STYLES: the rows of one
 // texture `size` pixels high (render/textures.js facadeTextures takes it as its detailMap).
+// (Houses and blocks are both built of brick: the last brick painted is kept, so it is painted once.)
+let brick = null;
 export function facadeDetailAtlas(kind, size = 256) {
   const styles = FACADE_STYLES[kind] ?? FACADE_STYLES.block,
     n = styles.length;
   const data = new Uint8Array(size * n * size * 4);
   styles.forEach((style, col) => {
-    const tile = facadeDetailData(style, size);
+    const tile = style === "brick" && brick?.size === size ? brick.tile : facadeDetailData(style, size);
+    if (style === "brick") brick = { size, tile };
     for (let r = 0; r < size; r++)
       data.set(tile.subarray(r * size * 4, (r + 1) * size * 4), (r * size * n + col * size) * 4);
   });
@@ -271,7 +304,7 @@ export const PAINTERS = Object.freeze({
   cracks: () => crackSealMask(1024),
   concreteSurface: concreteSurfaceData,
   mulch: mulchPixels,
-  conifer: coniferLevels,
+  treeAtlas: treeAtlasLevels,
   bark: barkPixels,
   grass: grassPixels,
   water: waterNormalData,

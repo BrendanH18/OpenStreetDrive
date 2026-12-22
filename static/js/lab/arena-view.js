@@ -9,6 +9,9 @@ const normalize = (value) =>
     .replace(/[–—‑]/g, "-")
     .toLowerCase();
 
+// What a driver is, in a line.
+export const aboutDriver = ({ id, description }) =>
+  description || (id === "rules" ? "Code that scores every safe move. Free, and the same every time." : "");
 export const arenaOutcome = (r) => (r.stopped ? "stopped" : r.simulation_error ? "error" : r.pass ? "pass" : "fail");
 
 export function arenaDrives(challenges, roadTests, { subset, includeRoadTests, selected, compound = [] }) {

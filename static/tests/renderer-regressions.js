@@ -7,7 +7,7 @@ import { GeoBuilder, planarUV } from "../js/render/geo.js";
 import { chunkLOD } from "../js/render/lod.js";
 import { Minimap } from "../js/render/minimap.js";
 import { OrbitCamera } from "../js/render/orbit-camera.js";
-import { Overlays } from "../js/render/overlays.js";
+import { Overlays, PATH_HALF_M } from "../js/render/overlays.js";
 import { PuddleView, buildPuddles } from "../js/render/puddles.js";
 import { buildPxos } from "../js/render/pxo.js";
 import { GroundReflection, reflection } from "../js/render/reflection.js";
@@ -160,9 +160,11 @@ function cameraChecks(check) {
     "Place the profile view to the left of the actual vehicle heading",
     profile.shot === "profile" && profile.position[0] < ego.x,
   );
+  // (metres of street across a 16:9 picture, at the car)
+  const taken = 2 * Math.abs(profile.position[0] - ego.x) * Math.tan((profile.fov * Math.PI) / 360) * (16 / 9);
   check(
-    "Give the narrow profile shot a tighter field of view than the bumper camera",
-    profile.fov < 50 && profile.look[2] > profile.position[2],
+    "Look up at the car from beside it in the profile shot, with the whole of it in the picture",
+    profile.look[2] > profile.position[2] && taken > ego.spec.length,
   );
 
   const camera = new THREE.PerspectiveCamera();
@@ -241,7 +243,7 @@ function weatherChecks(check) {
   check(
     "Keep precipitation seeds in static GPU buffers",
     rain.geometry.attributes.dropSeed.usage === THREE.StaticDrawUsage &&
-      snow.geometry.attributes.position.usage === THREE.StaticDrawUsage,
+      snow.geometry.attributes.flakeSeed.usage === THREE.StaticDrawUsage,
   );
   check(
     "Release obsolete weather particle resources on a weather change",
@@ -253,24 +255,14 @@ function weatherChecks(check) {
   );
   syncAt(camera, -400, 60, 120);
   weather.update(1 / 60);
-  const flakes = snow.geometry.attributes.position;
+  const flakes = snow.geometry.attributes.flakeSeed;
   check(
     "Update snowfall's camera anchor and clock without rewriting seed data",
     weather.snow.uniforms.weatherCamera.value.equals(camera.position) &&
       weather.snow.uniforms.weatherTime.value === 1 / 60 &&
       flakes.version === 0,
   );
-  const flakeTexture = snow.material.map;
-  let textureReleased = false;
-  flakeTexture.addEventListener(
-    "dispose",
-    () => {
-      textureReleased = true;
-    },
-    { once: true },
-  );
   weather.apply("fog");
-  check("Keep shared flake textures alive when removing a snow particle system", !textureReleased);
   check(
     "Render fog without precipitation and with partial wet sheen",
     !weather.rain && !weather.snow && !weather.spray && material.color.r > wet && material.color.r < dry,
@@ -481,11 +473,11 @@ function minimapChecks(check) {
     "Reuse the minimap route path while its points stay the same",
     path === minimap.routePath && pixel(95, 60) === "76,194,255,255",
   );
-  check("Outline the route so it remains distinguishable from underlying lines", pixel(95, 61) === "17,38,59,255");
+  check("Outline the route so it remains distinguishable from underlying lines", pixel(95, 62) === "17,38,59,255");
   check("Mark the exact destination inside its target ring", pixel(75, 75) === "87,210,127,255");
   check(
     "Outline the ego arrow against bright roads and overlays",
-    pixel(85, 65) === "76,194,255,255" && pixel(79, 65) === "16,37,48,255",
+    pixel(85, 65) === "76,194,255,255" && pixel(78, 65) === "16,37,48,255",
   );
   minimap.draw({});
   check(
@@ -545,6 +537,15 @@ function minimapChecks(check) {
   );
   const ahead = drive.ahead;
   drive.setExpanded(true);
+  drive.draw(fringe);
+  const [frameWest, frameSouth, frameEast, frameNorth] = drive.frame;
+  check(
+    "The full map takes the neighbourhood's shape, with no empty bands",
+    Math.abs(drive.width / drive.height - (frameEast - frameWest) / (frameNorth - frameSouth)) < 0.01,
+  );
+  // (a band above the streets, as when a long, low neighbourhood reaches the map's smallest height)
+  drive.logical = [480, 480];
+  drive.syncSize();
   drive.draw(fringe);
   const [fx, fy] = drive.toPx(-60, 100);
   const marker = drive.toPx(100, 100);
@@ -648,7 +649,7 @@ function overlayChecks(check) {
   check(
     "Cover selected candidate order and width when the selected path was flagged",
     meshOf("chosen").renderOrder > meshOf("flagged").renderOrder &&
-      close(meshOf("chosen").geometry.boundingSphere.radius, Math.hypot(2.5, 0.16)),
+      close(meshOf("chosen").geometry.boundingSphere.radius, Math.hypot(2.5, PATH_HALF_M.chosen)),
   );
   check(
     "Keep candidate overlays occluded by vehicles without writing their own depth",

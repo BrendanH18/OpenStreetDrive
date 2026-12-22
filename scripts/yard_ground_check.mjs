@@ -6,6 +6,7 @@ import { THREE } from "./k2_render_world_env.mjs";
 
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { SURFACES } = await import("../static/js/render/yard-plan.js");
+const { groundChunks } = await import("../static/js/render/yard-pack.js");
 const { groundSteps } = await import("../static/js/render/yards.js");
 const { atOnce } = await import("../static/js/slices.js");
 
@@ -54,7 +55,7 @@ export function checkGround(id, sheets) {
   for (const multiDraw of [true, false]) {
     setMultiDraw(multiDraw);
     const root = new THREE.Group();
-    atOnce(groundSteps(root, sheets));
+    atOnce(groundSteps(root, atOnce(groundChunks(sheets, multiDraw))));
     const wrong = { stray: 0, missing: 0, down: 0, high: 0 };
     const met = new Set();
     let drawn = 0,

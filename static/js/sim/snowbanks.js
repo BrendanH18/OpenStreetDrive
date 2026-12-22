@@ -38,6 +38,7 @@ import { rng } from "../common.js";
 import { oppositeOf, onStreet } from "./double-parked.js";
 import { railIndex } from "./rail.js";
 import { segmentHitsBox } from "./crosswalk.js";
+import { wayOf } from "./path-way.js";
 import { GUTTER, CURB, streetOf, sidewalkOffset } from "../map/streets.js";
 
 export const EGO_ID = "ego";
@@ -517,6 +518,21 @@ export class Snowbanks {
     return this.lists.get(nw.id) || [];
   }
 
+  // The streets of a traffic driver's path with a narrowing, in order: [{ pe, nw, dir, first (of its streets on that
+  // narrowing) }]. Kept while the path stays as it is (sim/path-way.js).
+  along(path) {
+    const way = wayOf(path),
+      { byEdge } = this.geo;
+    if (way.narrowedOf === byEdge) return way.narrowed;
+    const out = [];
+    for (const pe of path.edges) {
+      const on = byEdge.get(pe.id);
+      if (on) out.push({ pe, nw: on.nw, dir: on.dir, first: !out.some((o) => o.nw === on.nw) });
+    }
+    way.narrowedOf = byEdge;
+    return (way.narrowed = out);
+  }
+
   // Who is coming to or in each narrowing: the driven car, near one; traffic, along its path.
   refresh() {
     const world = this.world,
@@ -533,13 +549,8 @@ export class Snowbanks {
         add(nw, this.claimFor(nw, ego));
     for (const n of world.npcs) {
       if (!narrowable(n) || !n.path?.edges?.length) continue;
-      let met = null;
-      for (const pe of n.path.edges) {
-        const on = this.geo.byEdge.get(pe.id);
-        if (!on || met?.has(on.nw)) continue;
-        (met ||= new Set()).add(on.nw);
-        add(on.nw, this.claimFor(on.nw, n));
-      }
+      const met = this.along(n.path);
+      for (let i = 0; i < met.length; i++) if (met[i].first) add(met[i].nw, this.claimFor(met[i].nw, n));
     }
   }
 
@@ -595,7 +606,7 @@ export class Snowbanks {
       }
     }
     for (const map of [this.since, this.go, this.stall])
-      for (const key of [...map.keys()]) if (!live.has(key)) map.delete(key);
+      for (const key of map.keys()) if (!live.has(key)) map.delete(key);
   }
 
   stalled(nw, c) {
@@ -739,12 +750,8 @@ export function snowbankYield(world, n, front) {
   const sb = world.snowbanks;
   if (!sb?.narrowings.length || !n.path?.edges?.length) return null;
   const map = world.map;
-  for (const pe of n.path.edges) {
-    const on = sb.on(pe.id);
-    if (!on) continue;
-    const nw = on.nw,
-      dir = on.dir,
-      { en, ex } = pathEnds(map, n.path, pe, nw, dir);
+  for (const { pe, nw, dir } of sb.along(n.path)) {
+    const { en, ex } = pathEnds(map, n.path, pe, nw, dir);
     if (front - (n.spec || CAR).length > ex) continue;
     if (en - front > LOOK_M) return null;
     const keep = keepRel(map, nw, dir, n.spec || CAR),

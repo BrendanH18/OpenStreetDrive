@@ -1,0 +1,64 @@
+/* A newcomer's hints (ui/first-drive.js), one at a time beside what each is about, and the help panel
+   (ui/help-view.js). */
+.first-hint {
+  position: fixed; z-index: calc(var(--z-help) - 1); box-sizing: border-box; width: max-content; max-width: min(330px, calc(100vw - 24px)); padding: 13px 16px 9px;
+  color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-panel);
+  pointer-events: auto; animation: first-hint 180ms ease-out;
+}
+.first-hint[hidden], .first-hint [hidden] { display: none; }
+.first-hint::after { content: ""; position: absolute; left: var(--arrow, 50%); width: 11px; height: 11px; margin-left: -6px; background: inherit; border: inherit; border-width: 0 1px 1px 0; rotate: 45deg; }
+.first-hint[data-side="above"]::after { bottom: -6px; }
+.first-hint[data-side="below"]::after { top: -6px; rotate: 225deg; }
+.first-hint-text { margin: 0; font-size: 15px; line-height: 1.5; }
+.first-hint-text b { font-weight: 650; }
+.first-hint-text kbd { margin-inline: 1px; font-size: 13px; }
+.first-hint-actions { display: flex; align-items: center; gap: 4px; margin: 6px -8px 0 0; }
+.first-hint-count { margin-right: auto; font-size: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.first-hint-skip { min-height: 32px; padding: 0 9px; font: inherit; font-size: var(--type-small); color: var(--text-soft); background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.first-hint-skip:hover { color: var(--text); background: var(--fill); }
+.first-hint.done { padding: 11px 16px; border-color: var(--good); }
+.first-hint.done .first-hint-text { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.first-hint.done .drive-icon { color: var(--good); }
+@keyframes first-hint { from { opacity: 0; transform: translateY(4px); } }
+.touch-controls .first-target { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) { .first-hint-skip { min-height: 44px; padding-inline: 12px; } }
+
+/* Help */
+.keys-help { width: min(860px, calc(100% - 2 * var(--gap))); padding: 20px 24px 24px; }
+.keys-help h2.label { font-size: 20px; font-weight: 650; }
+.keys-start { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 24px; margin: 14px 0 8px; padding: 0; list-style: none; font-size: var(--type-body); line-height: 1.5; color: var(--text-soft); }
+.keys-start li + li { margin-top: 0; }
+.keys-start strong { display: block; color: var(--text); font-weight: 650; }
+.keys-again { margin-bottom: 4px; }
+.cap-map { display: flex; align-items: flex-end; gap: 18px; margin: 14px 0 6px; }
+.cap-block { flex: 1; display: grid; gap: 5px; }
+.cap-row { display: flex; gap: 5px; }
+.cap-row:nth-child(2) { padding-left: 3%; }
+.cap-row:nth-child(3) { padding-left: 5.5%; padding-right: 4%; }
+.cap-row:nth-child(4) { padding-left: 9%; padding-right: 9%; }
+.cap-row:nth-child(5) { padding-inline: 24%; }
+.keycap { flex: 1 1 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; min-width: 0; height: 46px; padding: 6px; overflow: hidden; background: var(--fill); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.keycap b { font-size: 12.5px; font-weight: 650; line-height: 1; color: var(--text); }
+.keycap small { overflow: hidden; font-size: 10px; line-height: 1.15; white-space: nowrap; text-overflow: clip; color: var(--text-soft); }
+.keycap.spare { background: none; }
+.keycap.spare b { color: var(--faint); }
+.keycap.driving { background: var(--accent-soft); border-color: transparent; }
+.keycap.driving small { color: var(--text); }
+.cap-arrows { flex: 0 0 168px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.cap-arrows .keycap:first-child { grid-column: 2; }
+.cap-arrows .keycap:nth-child(2) { grid-column: 1; }
+.keys-groups { columns: 2; column-gap: 36px; }
+.keys-group { break-inside: avoid; padding-top: 16px; }
+.keys-help .keys-group .keys-section-heading { margin-top: 0; }
+@media (max-width: 760px) {
+  .keys-help { padding: 16px; }
+  .keys-start { grid-template-columns: 1fr; gap: 8px; }
+  .cap-map { display: none; }
+  .keys-groups { columns: 1; }
+}
+@media (pointer: coarse) { .cap-map { display: none; } }
+/* (a search is about the lists: what is not one steps aside) */
+.keys-help:has(.keys-filter:not(:placeholder-shown)) :is(.cap-map, .keys-start, .keys-again) { display: none; }
+@media (forced-colors: active) {
+  .keycap.driving { border: 2px solid Highlight; }
+}

@@ -9,13 +9,20 @@
 // indirect texture as [where each entry's run starts, ...][instance ids, run after run]. The
 // patched shader chunk below reads entry gl_DrawID's start and steps along the run by gl_InstanceID.
 // The instanced entries need the small patch to Three's renderer described in vendor/three/README.md.
+//
+// In a frame, the lists of every batch are made and sent together before each pass (batch-lists.js), and
+// a batch reads its own from `batchingIdStart` on. Drawn any other way it writes them to its own texture.
 import * as THREE from "three";
+import { openLists } from "./batch-lists.js";
 import { usesSceneFog } from "./pass-culling.js";
+import { letGoOnceSent } from "./sent-arrays.js";
 
 const THREE_INDEX = /float getIndirectIndex\( const in int i \) \{[^}]*\}/;
-export const RUN_INDEX = `float getIndirectIndex( const in int i ) {
+export const RUN_INDEX = `uniform int batchingIdStart;
+	float getIndirectIndex( const in int i ) {
 		int size = textureSize( batchingIdTexture, 0 ).x;
-		int at = int( texelFetch( batchingIdTexture, ivec2( i % size, i / size ), 0 ).r ) + gl_InstanceID;
+		int entry = batchingIdStart + i;
+		int at = int( texelFetch( batchingIdTexture, ivec2( entry % size, entry / size ), 0 ).r ) + gl_InstanceID;
 		return float( texelFetch( batchingIdTexture, ivec2( at % size, at / size ), 0 ).r );
 	}`;
 
@@ -37,10 +44,20 @@ const INDIRECT_WIDTH = 2048;
 export const SITE_MIN = 256;
 const SITE_CELL_M = 64;
 
+const NO_ENTRIES = new Int32Array(0);
+
 const clip = new THREE.Matrix4(),
   frustumOf = new THREE.Frustum(),
   sphere = new THREE.Sphere(),
+  whole = new Float64Array(4),
   planes = new Float64Array(24);
+
+// A pass can list its instances through a view of its own, `camera.instanceCamera`: one whose far plane is nearer.
+// It holds for what the scene's fog hides by then, or for everything when that view says so (`everyMaterial`).
+const cullingCamera = (camera, material) => {
+  const nearer = camera.instanceCamera;
+  return nearer && (nearer.everyMaterial || usesSceneFog(material)) ? nearer : camera;
+};
 
 function setPlanes(camera, matrixWorld) {
   clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(matrixWorld);
@@ -63,6 +80,14 @@ function inView(bounds, k) {
   for (let p = 0; p < 24; p += 4)
     if (planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] < outside) return false;
   return true;
+}
+
+// Entry `entry` of a list draws `instances` of `shape`, whose ids start at `start`.
+function setEntry(out, entry, shape, bytes, instances, start) {
+  out.starts[entry] = shape.start * bytes;
+  out.counts[entry] = shape.count;
+  out.instances[entry] = instances;
+  out.ids[out.at + entry] = start;
 }
 
 // Where a batch's unmoving instances stand, in ground cells. Batches whose instances have the same poses
@@ -208,6 +233,7 @@ export class SceneBatch extends THREE.BatchedMesh {
   constructor(maxInstances, maxVertices, maxIndices, material) {
     super(maxInstances, maxVertices, maxIndices, material);
     this.sortObjects = false;
+    this.wholeCull = true; // false while its own sphere cannot stand for its instances (frame-scene.js)
     this.site = null;
     // A preset's cheapest shape for each shape (or -1 to draw nothing), for a camera marked `farShapes`:
     // the far sun cascade on Low (far-detail.js). Null when no preset has asked for it.
@@ -235,6 +261,13 @@ export class SceneBatch extends THREE.BatchedMesh {
     for (const attribute of Object.values(this.geometry.attributes)) attribute.clearUpdateRanges();
     this.geometry.index?.clearUpdateRanges();
     return ids;
+  }
+
+  // Nothing joins this batch again, so the page need not keep its shapes once they are drawn.
+  letGo() {
+    // (Three works out a shape's bounds from its corners the first time an instance draws it)
+    for (let shape = 0; shape < this._geometryInfo.length; shape++) this.getBoundingSphereAt(shape, sphere);
+    letGoOnceSent(this.geometry);
   }
 
   addCorners(shape, corners) {
@@ -277,8 +310,15 @@ export class SceneBatch extends THREE.BatchedMesh {
     this.bounded = new Uint8Array(n);
     this.tally = new Int32Array(0);
     this.next = new Int32Array(0);
+    this.kept = 0; // how many instances the last cull kept
+    // Where a list is written: the entries, the ids from `at` on, and how many of each there are.
+    this.out = { starts: null, counts: null, instances: null, ids: null, at: 0, entries: 0, drawn: 0 };
     this._multiDrawInstances = new Int32Array(n); // how many instances each entry draws
     this.drawnInstances = 0;
+    this.batchingIdStart = 0; // where its list starts in the texture of ids (Three sends it with the texture)
+    this.views = new Map(); // camera -> its list for that camera (batch-lists.js)
+    this.own = null; // its own arrays and texture, while it draws from a frame's lists
+    this.sent = [0, 0]; // the versions of its poses and colours that FrameLists has sent
   }
 
   // Room for an entry and an id for every instance. (Three calls this from its constructor.)
@@ -294,11 +334,145 @@ export class SceneBatch extends THREE.BatchedMesh {
   // with a fog-limited frustum for the instance list only. Three still draws with the real camera, and
   // onBeforeShadow builds a separate list for the light.
   onBeforeRender(renderer, scene, camera, geometry, material, group) {
-    const frustum = camera.instanceCamera && usesSceneFog(material) ? camera.instanceCamera : camera;
+    if (this.lend(camera, material)) return;
+    const frustum = cullingCamera(camera, material);
     super.onBeforeRender(renderer, scene, frustum, geometry, material, group);
   }
 
+  onBeforeShadow(renderer, object, camera, shadowCamera, geometry, depthMaterial, group) {
+    if (this.lend(shadowCamera, depthMaterial)) return;
+    super.onBeforeShadow(renderer, object, camera, shadowCamera, geometry, depthMaterial, group);
+  }
+
+  onAfterRender() {
+    this.giveBack();
+  }
+
+  onAfterShadow() {
+    this.giveBack();
+  }
+
+  // The cheapest shapes, when `camera` draws them: `farShapes` is true, or gives the shapes for a batch.
+  farFor({ farShapes }) {
+    if (typeof farShapes === "function") return farShapes(this);
+    return farShapes ? this.farOf : null;
+  }
+
+  // Whether a camera sees any of it: known already when the frame has listed it for that camera.
+  intersectsFrustum(frustum) {
+    const lists = openLists();
+    if (lists) {
+      const camera = lists.cameraOf(frustum);
+      const view = lists.current(this.views.get(camera), camera);
+      if (view) return view.entries > 0;
+    }
+    // (a batch whose instances move is culled only one by one: its sphere is out of date)
+    return this.wholeCull === false || super.intersectsFrustum(frustum);
+  }
+
+  // Draw from the list a frame made for `camera`, until giveBack. False when it made none that fits.
+  lend(camera, material) {
+    const lists = openLists();
+    const view = lists?.current(this.views.get(camera), camera);
+    if (!view || view.ordered !== material.transparent || material.wireframe || this.sortObjects) return false;
+    this.own ??= {
+      starts: this._multiDrawStarts,
+      counts: this._multiDrawCounts,
+      instances: this._multiDrawInstances,
+      ids: this._indirectTexture,
+    };
+    this._multiDrawStarts = view.starts;
+    this._multiDrawCounts = view.counts;
+    this._multiDrawInstances = view.instances;
+    this._indirectTexture = lists.ring[view.slot];
+    this._multiDrawBytesPerElement = view.bytes;
+    this._multiDrawCount = view.entries;
+    this._mergedDrawCount = 0;
+    this.drawnInstances = view.drawn;
+    this.batchingIdStart = view.at;
+    return true;
+  }
+
+  giveBack() {
+    const { own } = this;
+    if (!own) return;
+    this._multiDrawStarts = own.starts;
+    this._multiDrawCounts = own.counts;
+    this._multiDrawInstances = own.instances;
+    this._indirectTexture = own.ids;
+    this.batchingIdStart = 0;
+    this.own = null;
+  }
+
+  // List what `camera` draws of it into the frame's ids, as pass `id`.
+  listFor(camera, id, lists, shadow) {
+    const { material } = this;
+    if (!RUNS_PATCHED || this.sortObjects || Array.isArray(material) || material.wireframe) return;
+    let view = this.views.get(camera);
+    if (!view) {
+      view = { id: 0, slot: 0, at: 0, entries: 0, drawn: 0, bytes: 0, ordered: false };
+      view.starts = view.counts = view.instances = NO_ENTRIES;
+      this.views.set(camera, view);
+    }
+    if (view.id === id) return;
+    view.id = id;
+    view.slot = lists.slot;
+    view.ordered = !shadow && material.transparent; // (a shadow map's own material never blends)
+    view.entries = view.drawn = 0;
+    const eye = shadow ? camera : cullingCamera(camera, material);
+    setPlanes(eye, this.matrixWorld);
+    if (this.frustumCulled && this.wholeCull !== false) {
+      if (this.boundingSphere === null) this.computeBoundingSphere();
+      const { center, radius } = this.boundingSphere;
+      whole[0] = center.x;
+      whole[1] = center.y;
+      whole[2] = center.z;
+      whole[3] = radius;
+      if (!inView(whole, 0)) return;
+    }
+    const seen = this.inPlanes(view.ordered);
+    if (!this.kept) return;
+    const room = view.ordered ? this.kept : Math.min(this.kept, this._geometryInfo.length);
+    if (view.starts.length < room) {
+      view.starts = new Int32Array(room);
+      view.counts = new Int32Array(room);
+      view.instances = new Int32Array(room);
+    }
+    const { index } = this.geometry;
+    const out = this.out;
+    out.starts = view.starts;
+    out.counts = view.counts;
+    out.instances = view.instances;
+    out.ids = lists.room(this.kept * 2);
+    out.at = lists.used;
+    view.at = lists.used;
+    view.bytes = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
+    if (view.ordered) this.runsInOrder(seen, this.kept, view.bytes);
+    else this.runsByShape(seen, this.kept, view.bytes, this.farFor(eye));
+    view.entries = out.entries;
+    view.drawn = out.drawn;
+    if (out.entries) lists.used += out.entries + out.drawn;
+    this.listed = true;
+  }
+
+  // Send the poses and colours that changed, for a batch some camera has in view.
+  sendChanges(renderer) {
+    if (!this.listed) return;
+    this.listed = false;
+    const poses = this._matricesTexture,
+      colors = this._colorsTexture;
+    if (poses.version !== this.sent[0]) {
+      this.sent[0] = poses.version;
+      renderer.initTexture?.(poses);
+    }
+    if (colors !== null && colors.version !== this.sent[1]) {
+      this.sent[1] = colors.version;
+      renderer.initTexture?.(colors);
+    }
+  }
+
   _updateDrawParameters(camera, geometry, material, drawFormat = "multiDraw") {
+    this.giveBack();
     if (!RUNS_PATCHED) {
       this._multiDrawInstances = null;
       super._updateDrawParameters(camera, geometry, material, drawFormat);
@@ -314,21 +488,42 @@ export class SceneBatch extends THREE.BatchedMesh {
     }
     const index = geometry.getIndex(),
       bytes = index === null ? 1 : index.array.BYTES_PER_ELEMENT;
-    let seen = this.seen,
-      n = 0;
-    if (this.perObjectFrustumCulled) {
-      setPlanes(camera, this.matrixWorld);
-      // (a transparent batch blends in instance order, which cells would change)
-      if (this.site && !material.transparent) {
-        n = this.site.cull();
-        seen = this.site.seen;
-      } else n = this.cull();
-    } else for (let i = 0; i < this._instanceInfo.length; i++) if (this.shapeOf[i] >= 0) seen[n++] = i;
-    if (material.transparent) this.runsInOrder(seen, n, bytes);
-    else this.runsByShape(seen, n, bytes, camera.farShapes ? this.farOf : null);
+    setPlanes(camera, this.matrixWorld);
+    const seen = this.inPlanes(material.transparent);
+    this.ownOut();
+    if (material.transparent) this.runsInOrder(seen, this.kept, bytes);
+    else this.runsByShape(seen, this.kept, bytes, this.farFor(camera));
+    this.finish();
     this._multiDrawBytesPerElement = bytes;
     this._mergedDrawCount = 0;
     this._visibilityChanged = false;
+  }
+
+  // The ids inside the current planes; `kept` says how many. (A transparent batch blends in instance
+  // order, which a site's cells would change.)
+  inPlanes(ordered) {
+    if (!this.perObjectFrustumCulled) {
+      let n = 0;
+      for (let i = 0; i < this._instanceInfo.length; i++) if (this.shapeOf[i] >= 0) this.seen[n++] = i;
+      this.kept = n;
+      return this.seen;
+    }
+    if (this.site && !ordered) {
+      this.kept = this.site.cull();
+      return this.site.seen;
+    }
+    this.kept = this.cull();
+    return this.seen;
+  }
+
+  // The runs below go to the batch's own arrays and texture.
+  ownOut() {
+    const { out } = this;
+    out.starts = this._multiDrawStarts;
+    out.counts = this._multiDrawCounts;
+    out.instances = this._multiDrawInstances;
+    out.ids = this._indirectTexture.image.data;
+    out.at = 0;
   }
 
   // Every shown instance in view, in order.
@@ -365,12 +560,13 @@ export class SceneBatch extends THREE.BatchedMesh {
       if (tally[shape]++ === 0) entries++;
       drawn++;
     }
-    const ids = this._indirectTexture.image.data;
+    const { out } = this,
+      { ids } = out;
     let entry = 0,
-      at = entries;
+      at = out.at + entries;
     for (let shape = 0; entry < entries; shape++) {
       if (tally[shape] === 0) continue;
-      this.setEntry(entry, shapes[shape], bytes, tally[shape], at);
+      setEntry(out, entry, shapes[shape], bytes, tally[shape], at);
       next[shape] = at;
       at += tally[shape];
       entry++;
@@ -380,24 +576,27 @@ export class SceneBatch extends THREE.BatchedMesh {
       if (farOf !== null && shape >= 0) shape = farOf[shape];
       if (shape >= 0) ids[next[shape]++] = seen[k];
     }
-    this.finish(entries, drawn);
+    out.entries = entries;
+    out.drawn = drawn;
   }
 
   // An entry for each stretch of neighbouring instances that draw the same shape.
   runsInOrder(seen, n, bytes) {
-    const { shapeOf } = this;
+    const { shapeOf, out } = this;
     const shapes = this._geometryInfo;
-    const ids = this._indirectTexture.image.data;
+    const { ids } = out;
     let entries = 0;
     for (let k = 0; k < n; k++) if (k === 0 || shapeOf[seen[k]] !== shapeOf[seen[k - 1]]) entries++;
+    const first = out.at + entries;
     let entry = -1;
     for (let k = 0; k < n; k++) {
       if (k === 0 || shapeOf[seen[k]] !== shapeOf[seen[k - 1]])
-        this.setEntry(++entry, shapes[shapeOf[seen[k]]], bytes, 0, entries + k);
-      this._multiDrawInstances[entry]++;
-      ids[entries + k] = seen[k];
+        setEntry(out, ++entry, shapes[shapeOf[seen[k]]], bytes, 0, first + k);
+      out.instances[entry]++;
+      ids[first + k] = seen[k];
     }
-    this.finish(entries, n);
+    out.entries = entries;
+    out.drawn = n;
   }
 
   // Three's own list (an entry per instance), in the layout the shader reads.
@@ -407,17 +606,13 @@ export class SceneBatch extends THREE.BatchedMesh {
     ids.copyWithin(n, 0, n);
     for (let i = 0; i < n; i++) ids[i] = n + i;
     this._multiDrawInstances.fill(1, 0, n);
-    this.finish(n, n);
+    this.out.entries = this.out.drawn = n;
+    this.finish();
   }
 
-  setEntry(entry, shape, bytes, instances, start) {
-    this._multiDrawStarts[entry] = shape.start * bytes;
-    this._multiDrawCounts[entry] = shape.count;
-    this._multiDrawInstances[entry] = instances;
-    this._indirectTexture.image.data[entry] = start;
-  }
-
-  finish(entries, drawn) {
+  // Take up a list written to the batch's own arrays and texture.
+  finish() {
+    const { entries, drawn } = this.out;
     this._multiDrawCount = entries;
     this.drawnInstances = drawn;
     if (!entries) return; // (nothing is drawn, so nothing is read)

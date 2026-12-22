@@ -102,7 +102,7 @@ class ParkedCarLOD extends BatchLOD {
     const { near, shell, distant, far, wheels, tire } = kit.style(style);
     const materials = kit.materials;
     const mats = cars.map((c) => new THREE.Matrix4().makeRotationY(c.psi).setPosition(c.x, 0, -c.y));
-    const colors = cars.map((c) => new THREE.Color(c.color));
+    const colors = cars.map((c) => new THREE.Color(kit.colorOf(c)));
     const front = Math.max(...kit.wheelOffsets.map(([x]) => x));
     const wheelMats = [];
     cars.forEach((car, i) => {
@@ -115,18 +115,18 @@ class ParkedCarLOD extends BatchLOD {
     });
     const body = (shape, levels) => {
       const slots = new Slots(cars.length, levels);
-      for (const part of ["paint", "glass", "trim", "chrome", "plate", "head", "tail"])
-        if (shape[part]) slots.part(shape[part], materials[part], mats, part === "paint" ? colors : null);
+      for (const part of ["paint", "glass", "trim"])
+        slots.part(shape[part], materials[part], mats, part === "paint" ? colors : null);
       return slots;
     };
-    const wheelMaterial = [materials.tire, materials.rim];
+    const [detailedWheel, plainWheel, disc] = wheels;
     this.full = body(near, [0, 1]);
     this.shell = body(shell, [2]);
     this.distant = body(distant, [3]);
     this.spokes = new Slots(cars.length, [0]);
-    this.spokes.part(wheels, wheelMaterial, wheelMats);
+    this.spokes.part(detailedWheel, materials.trim, wheelMats);
     this.plain = new Slots(cars.length, [1]);
-    this.plain.part(shell.wheels, wheelMaterial, wheelMats);
+    this.plain.part(plainWheel, materials.trim, wheelMats);
     const shade = new Slots(cars.length, [0, 1, 2]);
     const shadowPart = (slots, shape, name) => {
       const shadow = slots.part(shape.shadow, materials.trim, mats);
@@ -138,7 +138,7 @@ class ParkedCarLOD extends BatchLOD {
     shadowPart(shade, shell, "Parked car shadow");
     shadowPart(this.distant, distant, "Distant parked car shadow");
     this.discs = new Slots(cars.length, [2, 3]);
-    this.discs.part(distant.wheels, wheelMaterial, wheelMats);
+    this.discs.part(disc, materials.trim, wheelMats);
     this.sets = [this.full, this.shell, this.distant, this.spokes, this.plain, this.discs, shade];
     this.add(...this.sets);
     this.objects = cars.map((car, index) => ({ x: car.x, y: 0, z: -car.y, level: 0, hidden: false, index }));
@@ -146,7 +146,7 @@ class ParkedCarLOD extends BatchLOD {
     this.prepareFar = () => {
       const shapes = far();
       const slots = new Slots(cars.length, [FAR]);
-      for (const part of ["paint", "glass", "trim", "rim"])
+      for (const part of ["paint", "glass", "trim"])
         slots.part(shapes[part], materials[part], mats, part === "paint" ? colors : null);
       shadowPart(slots, shapes, "Far parked car shadow");
       this.sets.push(slots);

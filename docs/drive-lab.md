@@ -1,14 +1,18 @@
 # Drive Lab
 
-Open **Drive Lab** at the top of the trip card or press `L`. On a phone, tap **Menu** first.
-Choose **Take a scenic drive** to drive by hand, **Can you beat the AI?** to open the
-drive library, or **Watch the AI drive** to follow the free Rules driver. **Explore cities**
-opens the map catalogue. The street pauses while you browse and returns to its previous pause
-state when you leave.
+A plain visit opens on the title screen, over the street. To come back to it, open **Drive Lab** at the
+top of the trip card or press `L`. On a phone, tap **Menu** first. Choose **Drive** to drive by hand,
+**Take a challenge** to open the drive library, or **Watch an AI drive** to follow the free Rules driver.
+Once you have tried a challenge, **Continue** or **Practise next** comes first, with how many you have
+completed cleanly. The street pauses while you browse and returns to its previous pause state when you leave.
+
+The line along the bottom has every bundled city from west to east, with yours marked. Choose one to go
+there in the same weather and time of day. **Explore cities** opens the map catalogue with a preview of each;
+leaving it without choosing one brings you back here.
 
 For a short drive on West 8th Avenue, choose **Afternoon** or **Rain at night**.
-Point at either link or focus it with the keyboard to preview the conditions.
-Use **Back to street** to return to your current car and route.
+Use **Back to street** to return to your current car and route. Escape, a gamepad's **B** and the browser's
+back button go back one screen at a time.
 
 ## Sixty authored challenges
 
@@ -96,56 +100,69 @@ the actor to react to the car. Environment controls are locked during a challeng
 the destination, driver or vehicle makes a modified attempt; exported reports label it.
 
 **Finish & review** and arrival reports offer **Save score card**, **Copy challenge link**,
-**Try with Rules**, and **Review replay** for the currently recorded drive. A copied link
+**Watch Rules drive it** and **Review replay** for the currently recorded drive, under
+**Notes, comparing and sharing**. A copied link
 recreates conditions; it does not contain the original result or recording. Images include
 the drive status, so unfinished drives do not claim arrival. Reports and arena results remain
 local to the browser. Scores do not establish real-world driving ability.
 
-Challenge reports begin with a debrief: **Clean arrival** or the specific reasons the drive was
-**Not completed cleanly**, followed by the authored lesson. The verdict shares the challenge's
+Challenge reports begin with the verdict, **Clean arrival** or **Not clean yet**, your stars and the moment
+that decided it. **What happened** has the specific reasons and the authored lesson. The verdict shares the challenge's
 arrival, safety and parking rules with manual practice; a high coaching grade does not override
 a failure, and a clean AI or modified drive still earns no manual completion. Older reports
 without enough information show **Completion unavailable**.
 
-Expand **recorded events** and select **Rewind before event** to open paused replay up to three
+Expand **What happened** and select **Rewind before event** to open paused replay up to three
 seconds before that event. If the event is near the oldest retained checkpoint, replay begins
 there. An event outside the rolling recording, a drive from another session, or an earlier replay
-branch keeps its event text but shows **Replay unavailable**. Saved reports do not store recordings.
+branch keeps its event text but says **This moment is no longer in the replay**. Saved reports do not store recordings.
 
 ## Finding and comparing drives
 
 Open **More → Drive library** during a drive. Choose **Challenges**, **Road tests**,
 **Compound drives** or **Practice**. The driver you select stays the same as you move
-between tabs. Use the arrow keys, Home or End on the tabs. Press `/` outside a field to
-go straight to challenge search. **Sort** is beside the search box. **Filters** opens the rest,
-and its button counts the filters in use.
+between tabs. Use the arrow keys, Home or End on the tabs, and the arrow keys to move between cards.
+Press `/` outside a field to go straight to challenge search. **Filters** opens the city, weather, time and
+progress filters, and its button counts the ones in use. On a phone it also holds **Sort**.
+
+Challenges are grouped by the skill they teach. Choose a skill to see it alone, with how many of its
+challenges you have completed cleanly. Each card has a picture of the situation drawn from the challenge
+(you are the blue car, and the yellow ring is what to watch), its weather, time and city, your best result
+and the published drivers' results: a dot for a pass and a cross for a fail.
+
+Choose a card to see the drive up close: what happens, what it teaches, your record and any note you saved,
+the time to beat and who passed. **Start** drives it yourself, **Watch an AI** hands it to the driver you pick, and
+**Compare** opens the leaderboard at that challenge. The arrows on the picture, or the left and right arrow
+keys, go to the drives before and after it. Ctrl-click a card to start its drive in a new tab.
 
 On **Challenges**, search by title, street, place, authored conditions or the challenge ID from
 a drive link. Exclude a term with a leading minus, as in `snow -night`. The library remembers the
 tab, search, filters and sort for the rest of the browser tab's session, including after you
 start a drive.
 
-- **Filter the list.** The City, Province and Skill options show how many challenges each holds,
+- **Filter the list.** The City and Province options show how many challenges each holds,
   with your clean completions where you have any (“Ottawa (3/8)”). **Published models** keeps the
   challenges a published model failed, or only the ones you then beat. Remove a filter by clicking
   its chip, or choose **Clear filters**. If nothing matches, the library suggests filters to remove.
-- **Compare attempts.** Each card shows your attempts, best clean score when measured and any
-  note you saved. It flags records from an earlier version of the challenge. **Best clean score**
+- **Compare attempts.** A card shows your best clean score when measured, and says **Updated** when
+  your record is from an earlier version of the challenge. **Best clean score**
   sorts by the score at a clean manual arrival. **Recently tried** sorts by your last attempt.
-- **Compare drivers.** Each card shows how many published drivers passed and the quickest
-  passing time. The tooltip lists drivers that failed. **Hardest for published drivers** puts the
-  fewest passes first. Once `data/results.json` loads, a **Beat the AI** badge marks challenges
-  that a published model failed in the newest results. Its tooltip names the track. Rules and
-  other built-in agents do not count towards the badge.
-- **Pick a drive.** **Resume** opens your most recently attempted unfinished challenge.
+- **Compare drivers.** **Hardest for published drivers** puts the fewest passes first. Once
+  `data/results.json` loads, **Beat the AI** marks challenges that a published model failed in the
+  newest results. Its tooltip and the challenge's page name the model and the track. Rules and
+  other built-in agents do not count towards it.
+- **Pick a drive.** **Continue** opens your most recently attempted unfinished challenge, and
+  **Practise next** one you have not tried.
   **Surprise me** picks a random match, preferring challenges you have not tried.
   **Copy links** copies one link per matching challenge.
 
-On **Road tests**, each card shows your passes out of your recorded attempts and how many
-warm-up challenges you have completed cleanly on the same map.
+On **Road tests**, each card shows your passes out of your recorded attempts. A test's own page says how
+many warm-up challenges you have completed cleanly on the same map.
 
-The same-drive comparison opens with a one-line verdict: whether you passed, how many of the
-published drivers did, and which of them failed where you passed. Where the leaderboard's replay
+**You against the AI drivers**, in the report, opens with the biggest difference in one sentence. Under it every
+driver has a place on each measure, further right being better, and where a published replay of the same
+drive exists your speed is drawn beside Jev's along the route. The table and the one-line verdict follow: whether
+you passed, how many of the published drivers did, and which of them failed where you passed. Where the leaderboard's replay
 gallery holds a model drive of the challenge, the comparison links to it. On a road test the HUD
 shows how far ahead the examiner's next manoeuvre is (in 10 m steps; the spoken instruction is
 not repeated as it counts down), and the report's practice note gives your passes out of your
@@ -188,20 +205,24 @@ If a multi-day streak ended yesterday, the library prompts you to keep it going.
   you have driven.
 - **Practice goal** shows a progress meter and links to drives that advance your goal.
   Choose **Suggest a goal** for a target based on your progress.
+- **Your licence** has a ring for each of seven skills that fills as you complete challenges cleanly, the plate you
+  have earned, and the drive that fills it soonest. Road tests move it from learner to novice to full
+  ([how it counts](reference/drive-coach-and-hud.md#your-licence)).
 - **Your practice at a glance** shows totals, the next milestone, today's driving, a seven-day
   activity chart, longest streak, completed cities, coaching grades and road-test summaries.
   It breaks down progress by skill, weather and time of day. It highlights the challenges with
   the most unfinished attempts and completed drives due for a refresher. Compare your record
   against each published driver, find unbeaten challenges or follow catch-up links. Use
-  **Copy summary** or **Export you against them (CSV)** to share the comparison.
+  **Copy summary** or **Export you against them (CSV)** to share the comparison. It starts open when the window
+  has room for it below the rest of the page.
 - **Progress backup** lets you export or restore JSON. The restore preview compares clean
   completions, passed road tests and attempts before and after the change. It identifies other
   kinds of JSON such as exported history or a single report. **Export CSV** downloads each
   challenge and road test with its status, attempts, best and last try. If you reset progress,
   **Undo** is available for the current visit.
 
-In the challenge debrief, each failure includes a plain-language explanation, the first recorded
-event that marks it (with an inline rewind link when available) and a next-attempt tip; unfinished
+In the challenge debrief, under **What happened**, each failure includes a plain-language explanation, when it
+was first recorded and a next-attempt tip; the events below it have the rewind links. Unfinished
 drives show how far along the route they ended, clean arrivals note remaining rough spots (harsh
 brakes, speeding, close following or tight gaps), attempts show where they stand in your saved
 record, ineligible drives name the changed settings or other reasons they did not count, and
@@ -282,7 +303,7 @@ files or JSON that is not a practice backup exit with status 2 and a usage messa
 
 ### Arena additions
 
-The line under the arena's controls says what **Run evaluation** will do ("12 drives × 2 agents =
+The line above the arena's Run button says what **Run evaluation** will do ("12 drives × 2 agents =
 24 attempts") and how many of those attempts call a model and use your API budget. The arena also
 remembers the drive subset and the individually chosen drives. While it runs, the status line
 counts the passes so far; at the end it gives each agent's tally, and a run that ends in a
@@ -345,10 +366,12 @@ Playback follows each checkpoint's recorded timestamp, including the final parti
 Pausing holds the displayed position; pressing **Play replay** at the end starts again from
 the oldest retained checkpoint.
 
-**Rewind** opens the timeline. **Before incident** seeks three seconds before the preceding
-retained incident, as does clicking an incident's tick under the slider. **Oldest** and **Latest**
-jump to the ends of the recording, playback runs from 0.25× to 4×, and the status line gives the
-drive time and checkpoint shown. **Take over here** starts manual control from the selected state; **Try this
+**Rewind** opens the [timeline](reference/drive-coach-and-hud.md#replay-timeline): the speed over the drive, who was
+driving, and a mark for each incident, hard brake, long stop and change of driver. Drag along it to scrub, click a
+mark to start just before it, or step with **Previous moment** and **Next moment**. Playback runs from 0.25× to
+4×. **More ways through this drive** has **Before incident**, which seeks three seconds before the preceding
+retained incident, **Next incident**, and **Oldest** and **Latest** for the ends of the recording.
+**Take over here** starts manual control from the selected state; **Try this
 driver** restarts the pilot there. **Try manoeuvre** (unavailable where the checkpoint recorded no
 eligible manoeuvre) revalidates the selected candidate against
 the restored world, applies it briefly, then lets the existing driver continue. The shared

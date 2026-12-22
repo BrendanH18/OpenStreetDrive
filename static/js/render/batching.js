@@ -10,6 +10,7 @@ import * as THREE from "three";
 import { detailLimits, KEEP_M, NEVER } from "./far-detail.js";
 import { detailLevel } from "./lod.js";
 import { SceneBatch, shareSites } from "./scene-batch.js";
+import { letGoOnceSent } from "./sent-arrays.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 export { SceneBatch, shareSites };
@@ -49,7 +50,8 @@ export function splitGroups(geometry) {
 
 // Every geometry in a batch needs the same attributes and the same indexing. Keep the attributes
 // all of them share (with matching item sizes), and give unindexed shapes a trivial index when any
-// shape is indexed. The returned views share the source buffers.
+// shape is indexed. The returned views share the source buffers, and a sphere the source asks to be culled by
+// (userData.culledBy) in place of the one round all its corners.
 export function harmonize(geometries) {
   const common = Object.entries(geometries[0].attributes)
     .filter(([name, a]) =>
@@ -71,6 +73,7 @@ export function harmonize(geometries) {
       index = new THREE.BufferAttribute(array, 1);
     }
     if (index) view.setIndex(index);
+    view.boundingSphere = g.userData.culledBy ?? null;
     return view;
   });
 }
@@ -84,6 +87,7 @@ export function conform(target, geometry) {
     if (!other || other.itemSize !== a.itemSize || other.normalized !== a.normalized) return null;
     view.setAttribute(name, other);
   }
+  view.boundingSphere = geometry.userData.culledBy ?? null;
   let index = geometry.getIndex();
   if (!target.getIndex()) return index ? null : view;
   if (!index) {
@@ -97,8 +101,12 @@ export function conform(target, geometry) {
 }
 
 // The same for a shape made to join a batch later: an indexed one gives up its index to an unindexed batch.
-export const joinable = (target, geometry) =>
-  conform(target, geometry.getIndex() && !target.getIndex() ? geometry.toNonIndexed() : geometry);
+export const joinable = (target, geometry) => {
+  if (!geometry.getIndex() || target.getIndex()) return conform(target, geometry);
+  const flat = geometry.toNonIndexed();
+  flat.userData.culledBy = geometry.userData.culledBy;
+  return conform(target, flat);
+};
 
 // One opaque caster per street fixture. The colour passes need separate
 // materials, but a lamp or signal can be culled and drawn whole for depth.
@@ -112,9 +120,10 @@ export function shadowGeometry(parts) {
 
 // Collects the instances of one material, then builds a BatchedMesh sized exactly for them.
 export class BatchBuilder {
-  constructor(material, { name = "", castShadow = false, receiveShadow = true } = {}) {
+  // `measured`: its shapes come with their bounds, which the batch otherwise works out corner by corner.
+  constructor(material, { name = "", castShadow = false, receiveShadow = true, measured = false } = {}) {
     this.material = material;
-    this.options = { name, castShadow, receiveShadow };
+    this.options = { name, castShadow, receiveShadow, measured };
     this.shapes = new Map(); // source geometry -> slot
     this.instances = [];
   }
@@ -144,6 +153,9 @@ export class BatchBuilder {
     if (this.empty) return null;
     const sources = [...this.shapes.keys()];
     const views = harmonize(sources);
+    if (this.options.measured)
+      for (const [i, { boundingBox, boundingSphere }] of sources.entries())
+        Object.assign(views[i], { boundingBox, boundingSphere });
     let vertices = 0,
       indices = 0;
     for (const view of views) {
@@ -220,8 +232,12 @@ export class BatchCells {
 // A lighter graphics preset (far-detail.js) brings the last limit of a `kind` closer and draws `far` at
 // the last level instead of the part's own shape. Photo mode keeps the builder's limits and shapes.
 export class BatchLOD extends THREE.Object3D {
-  constructor(limits, { projected = false, kind = "" } = {}) {
+  //
+  // `fixed`: its batches take no shapes after a preset's cheapest, so the page lets its copy of them go once those are
+  // in. (The first preset that asks for them still finds the copy.)
+  constructor(limits, { projected = false, kind = "", fixed = false } = {}) {
     super();
+    this.fixed = fixed;
     this.projected = projected;
     this.kind = kind;
     this.isLOD = true; // SceneView updates it once a frame from the viewing camera (addScenery)
@@ -309,12 +325,21 @@ export class BatchLOD extends THREE.Object3D {
     for (const { parts } of this.objects)
       for (const { batch, ids, farId, far } of parts) {
         if (!far) continue;
+        batch.farKind = this.kind;
         const shapes = batch._geometryInfo.length;
         if (!(batch.farOf?.length >= shapes)) {
-          batch.farOf = Int32Array.from({ length: shapes }, (_, shape) => batch.farOf?.[shape] ?? shape);
+          for (const table of ["farOf", "plainOf"])
+            batch[table] = Int32Array.from({ length: shapes }, (_, shape) => batch[table]?.[shape] ?? shape);
         }
-        for (const id of ids) if (id >= 0) batch.farOf[id] = farId;
+        // (`plainOf`: the same, but a shape with none for the far end keeps its own)
+        for (const id of ids)
+          if (id >= 0) {
+            batch.farOf[id] = farId;
+            batch.plainOf[id] = farId < 0 ? id : farId;
+          }
       }
+    if (this.fixed)
+      for (const batch of new Set(this.objects.flatMap(({ parts }) => parts.map((p) => p.batch)))) batch.letGo();
   }
 
   // Hide an object at every level (a parked car pulling out), or bring it back.
@@ -407,6 +432,10 @@ class LoneMesh {
     });
   }
   boundAs() {}
+  letGo() {
+    if (!this.geometry.boundingBox) this.geometry.computeBoundingBox(); // (which the scene inspection measures)
+    letGoOnceSent(this.geometry, this.indices);
+  }
   getGeometryIdAt() {
     return this.shape;
   }
@@ -434,16 +463,24 @@ const IDENTITY = new THREE.Matrix4();
 // A chunk with parts too fine to see from afar (geometry.userData.near, see geo.js) or with a coarser index
 // of its own (userData.far, as BatchLOD.addObject takes it) also joins a BatchLOD of this `kind`, so a
 // lighter preset can thin it. Add the group with SceneView.addScenery to register that.
+//
+// Nothing may read or change what it is given after this: the page lets its copy go once it is drawn.
 export function batchStaticMeshes(group, kind = "trim") {
-  const chunks = new BatchLOD([NEVER], { kind });
+  const chunks = new BatchLOD([NEVER], { kind, fixed: true });
   const thin = (batch, id, geometry) => {
     const { near, far = near && farCorners(near) } = geometry.userData;
-    if (!far) return;
+    if (!far) return false;
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     const { center, radius } = geometry.boundingSphere;
     const part = { batch, id, levels: [geometry, geometry], far };
     chunks.addObject(center.x, center.z, [part], radius, center.y);
     delete part.levels; // (a batch releases its sources, so nothing may hold on to one)
+    return true;
+  };
+  const alone = (mesh) => {
+    const lone = new LoneMesh(mesh);
+    // (a kind of its own may change its attributes, as the signals' lamps do)
+    if (!thin(lone, 0, mesh.geometry) && mesh.constructor === THREE.Mesh) lone.letGo();
   };
   const register = () => {
     chunks.name = "Far chunks";
@@ -452,8 +489,7 @@ export function batchStaticMeshes(group, kind = "trim") {
     return group;
   };
   if (!multiDraw) {
-    for (const mesh of group.children)
-      if (mesh.isMesh && !mesh.isInstancedMesh) thin(new LoneMesh(mesh), 0, mesh.geometry);
+    for (const mesh of group.children) if (mesh.isMesh && !mesh.isInstancedMesh) alone(mesh);
     return register();
   }
   group.updateMatrixWorld(true);
@@ -475,9 +511,10 @@ export function batchStaticMeshes(group, kind = "trim") {
     if (!sets.has(key)) sets.set(key, []);
     sets.get(key).push(mesh);
   }
-  for (const meshes of sets.values()) {
+  for (const [key, meshes] of sets) {
+    sets.delete(key); // (so that its meshes can go as soon as they are in the batch, before the next is built)
     if (meshes.length < 2) {
-      thin(new LoneMesh(meshes[0]), 0, meshes[0].geometry);
+      alone(meshes[0]);
       continue;
     }
     const [first] = meshes;
@@ -485,15 +522,21 @@ export function batchStaticMeshes(group, kind = "trim") {
       name: first.name || `${group.name || "Static"} batch`,
       castShadow: first.castShadow,
       receiveShadow: first.receiveShadow,
+      measured: true,
     });
-    for (const mesh of meshes) builder.add(mesh.geometry, IDENTITY);
+    for (const { geometry } of meshes) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      builder.add(geometry, IDENTITY);
+    }
     const batch = builder.build();
     shareSites([batch]);
     batch.renderOrder = first.renderOrder;
     batch.layers.mask = first.layers.mask;
     batch.frustumCulled = first.frustumCulled;
     batch.userData.sources = meshes.length;
-    meshes.forEach((mesh, id) => thin(batch, id, mesh.geometry));
+    const thinned = meshes.map((mesh, id) => thin(batch, id, mesh.geometry));
+    if (!thinned.includes(true)) batch.letGo();
     // Static instances never change shape. Disposing a source does not free
     // its attribute arrays while the geometry is still a key in this map.
     batch.userData.geometryIds.clear();

@@ -6,10 +6,10 @@ the simulator page, a layout check that the pilot controls fit the HUD panel, an
 page on desktop and phone (scripts/browser_viewer_check.py). Requires
 Playwright and its Chromium browser (or --chromium /path/to/chromium).
 
---group runs one part, so CI can run them side by side (each takes about 5 minutes there):
-pages (the /tests page, renderer and HUD layout), practice (Pothole season finishes) and parking
-(Squeeze in finishes, debrief replay and simulation error recovery). Without it, all three run.
-Use --group ui to run just the driving app controls and startup recovery from the pages group.
+--group runs one part, so CI can run them side by side: pages (the /tests page, the explorer, viewer check
+and published replays, the renderer and the HUD layout), ui (Drive Lab, the driving view, its controls and
+startup recovery), practice (Pothole season finishes) and parking (Squeeze in finishes, debrief replay and
+simulation error recovery). Without it, all four run.
 --group render-matrix (never part of the default run) runs the renderer assertions in each of Low, High
 and Ultra in dry weather, rain, fog and snow (the R1-R3 exit test's twelve cases) and fails on any
 WebGL error. --group ui-matrix runs the live HUD and driving controls across the same cases.
@@ -30,16 +30,21 @@ from contextlib import contextmanager
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 from browser_driving_view import (
+    MANUAL_FRAMES,
     check_bus_view,
     check_device_check,
     check_drive_picker,
     check_drive_replay,
     check_drive_timing,
+    check_hud_views,
+    check_loading_page,
+    check_stuck_page,
     check_menu_first,
 )
 from browser_photos import check_photos
 from browser_explorer_route_plans import check_explorer_route_plans
 from browser_viewer_check import check_viewer_check
+from street_views import SHOOT, poses_for
 
 # Software WebGL (SwiftShader) is slow; the first simulator frame can take a while on CI runners.
 TIMEOUT_MS = 240_000
@@ -47,7 +52,7 @@ TIMEOUT_MS = 240_000
 # Rules | Decision ▾ | LLM ▾ and the autopilot switch stay inside the panel's content box, and the
 # pillar buttons share one line (the switch may wrap below them).
 PILOT_ROW_FITS = """() => {
-  const panel = document.querySelector('.hud-top-left'), style = getComputedStyle(panel), box = panel.getBoundingClientRect();
+  const panel = document.querySelector('.drive-controls'), style = getComputedStyle(panel), box = panel.getBoundingClientRect();
   const left = box.left + parseFloat(style.paddingLeft), right = box.right - parseFloat(style.paddingRight);
   const pillars = [...document.querySelectorAll('.pilot-row .segmented > button:not([hidden])')].map(b => b.getBoundingClientRect());
   const all = [...pillars, document.querySelector('#autopilot').getBoundingClientRect()];
@@ -134,7 +139,7 @@ K2_HUD_LIVE = """() => {
     { name: 'The full map names the street under its marker', ok: said.startsWith('Destination near ') || said === 'Destination off the street grid', detail: said },
     { name: 'Settings names the running world', ok: subtitle, detail: $('#settings-subtitle').textContent },
     { name: 'The tab title says when the drive is paused', ok: paused && resumed, detail: document.title },
-    { name: 'The loading meter ends on its last step', ok: $('#loading-step').textContent === 'Step 6 of 6', detail: $('#loading-step').textContent },
+    { name: 'The loading page ends on its last step', ok: $('#loading-step').textContent === 'Step 6 of 6', detail: $('#loading-step').textContent },
     { name: 'Notices reach the insights log', ok: logged },
     { name: 'Each Settings tab keeps its scroll position', ok: scrolled, detail: String(scrolledTo) },
     { name: 'Settings lists one switch per feature flag, without dead duplicates', ok: new Set(flags).size === flags.length && flags.length > 30 && !flags.includes('passcyclists') && !flags.includes('scrambles') },
@@ -150,13 +155,17 @@ LIVE_GARAGE = """() => {
   const painted = app.egoMesh !== first && !first.parent && app.egoMesh.parent === app.view.scene
     && new URL(location.href).searchParams.get('paint') === 'a32932';
   $('[data-vehicle="suv"]').click();
+  const looked = app.vehicle.id === 'sedan' && !$('#garage-apply').disabled && $('#garage-name').textContent === 'Trail SUV'
+    && $('#vehicle-spec').textContent.includes('than the Touring sedan');
+  $('#garage-apply').click();
   const swapped = app.vehicle.id === 'suv' && app.world.ego.spec !== spec && app.egoMesh.userData.modelId === 'suv'
     && new URL(location.href).searchParams.get('car') === 'suv';
   app.world.ego.v = 6;
   $('[data-vehicle="sedan"]').click();
+  $('#garage-apply').click();
   const refused = app.vehicle.id === 'suv' && $('#badge').textContent.includes('Stop the car');
   app.world.ego.v = 0;
-  $('[data-vehicle="sedan"]').click();
+  $('#garage-apply').click();
   $('[data-paint="1f5fd6"]').click();
   const restored = app.vehicle.id === 'sedan' && app.world.ego.spec.length === spec.length;
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true }));
@@ -194,7 +203,7 @@ LIVE_GARAGE = """() => {
   $('#reset-hud-layout').click();
   const reset = $('#trip-more').hidden && $('#insights-body').hidden && app.minimap.followSpan === span
     && $('#settings-tab-world').getAttribute('aria-selected') === 'true';
-  const output = getComputedStyle($('#drive-volume-value')).fontSize === '11.5px';
+  const output = getComputedStyle($('#drive-volume-value')).fontSize === '12px';
   const idle = $('#insights-finish').hidden;
   app.world.paused = false; // (the welcome dialog's close event, which resumes the world, comes later)
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'w', bubbles: true }));
@@ -213,11 +222,92 @@ LIVE_GARAGE = """() => {
     { name: 'The collapsed drawer offers Finish once a drive is under way', ok: finish },
     { name: 'The page title names the drive', ok: document.title.startsWith($('#current-city').textContent + ' · OpenStreetDrive') },
     { name: 'A paint choice repaints the car in the live scene and the URL', ok: painted },
-    { name: 'A vehicle choice swaps the body and its physics spec without a reload', ok: swapped },
+    { name: 'Choosing a vehicle shows it and compares it, and leaves the car in the street alone', ok: looked },
+    { name: 'Drive this car swaps the body and its physics spec without a reload', ok: swapped },
     { name: 'The vehicle does not swap while the car is moving', ok: refused },
     { name: 'The original car comes back the same way', ok: restored },
     { name: 'T opens the insights drawer on the pilot tab', ok: drawer && $('#insights-body').hidden },
   ];
+}"""
+
+# The garage's turntable: it draws with the street's own renderer while the page is open, answers keys, and
+# leaves nothing on the graphics card once the page closes.
+GARAGE_TURNTABLE = """async () => {
+  const app = window.__jev, $ = s => document.querySelector(s), view = app.view, { info } = view.renderer;
+  if (app.lab.dialog.open) app.lab.dialog.close();
+  const held = app.world.paused;
+  app.world.paused = true;
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  // (shapes the graphics card holds that aren't the street's: the garage may be the first to draw one of those)
+  const count = () => {
+    const street = new Set();
+    for (const root of [view.scene, view.later]) root?.traverse(o => { if (o.geometry?._listeners?.dispose?.length) street.add(o.geometry); });
+    return { geometries: info.memory.geometries, own: info.memory.geometries - street.size, textures: info.memory.textures, programs: info.programs.length };
+  };
+  const canvas = $('#garage-view');
+  const middle = () => {
+    // (how much of the picture is drawn on, and its average colour)
+    const { width, height } = canvas, data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let drawn = 0, sum = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 40) { drawn++; sum += data[i] + data[i + 1] + data[i + 2]; }
+    return { drawn: drawn / (width * height), light: sum / Math.max(1, drawn) };
+  };
+  // (the page's own frames would draw the whole street each time: this steps the turntable itself)
+  const render = view.render.bind(view);
+  let contexts = 0;
+  const { getContext } = HTMLCanvasElement.prototype;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    if (/webgl/.test(kind)) contexts++;
+    return getContext.call(this, kind, ...rest);
+  };
+  const open = async () => {
+    if (!$('#settings').checkVisibility()) $('#settings-toggle').click();
+    $('#settings-tab-garage').click();
+    const from = performance.now();
+    for (let i = 0; i < 300 && document.querySelectorAll('.vehicle-photo').length < 6; i++) { view.beforeFrame?.(0.06); await wait(10); }
+    return Math.round(performance.now() - from);
+  };
+  try {
+    render(0);
+    view.render = () => {};
+    const closed = view.beforeFrame === null;
+    // (the first visit prepares the shared environment maps, which the street keeps)
+    const first = await open();
+    $('#settings-tab-world').click();
+    render(0);
+    const before = count();
+    const ms = await open();
+    const during = count(), shown = !canvas.hidden && $('#garage-picture').hidden && !$('#garage-lamps').hidden;
+    const picture = middle(), facing = canvas.getAttribute('aria-valuetext');
+    const key = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
+    canvas.dispatchEvent(key);
+    for (let i = 0; i < 40; i++) view.beforeFrame(0.06);
+    const turned = key.defaultPrevented && canvas.getAttribute('aria-valuetext') !== facing;
+    $('[data-lamp="head"]').click();
+    for (let i = 0; i < 40; i++) view.beforeFrame(0.06);
+    const dimmed = middle();
+    const target = view.renderer.getRenderTarget() === null;
+    $('#settings-close').click();
+    const after = count();
+    const quiet = view.beforeFrame === null && canvas.width === 0 && !document.querySelector('.vehicle-photo')
+      && document.querySelectorAll('#vehicle-options svg').length === 6 && $('[data-lamp="head"]').getAttribute('aria-pressed') === 'false';
+    const detail = JSON.stringify({ first, ms, before, during, after, contexts, picture, dimmed });
+    return [
+      { name: 'The garage draws its car and all six pictures with the street renderer, in no context of its own',
+        ok: shown && contexts === 0 && picture.drawn > 0.12 && picture.light > 60 && target, detail },
+      { name: 'Keys turn the car and say which way it faces', ok: turned, detail: canvas.getAttribute('aria-valuetext') },
+      { name: 'Headlights change the picture', ok: Math.abs(dimmed.light - picture.light) > 2, detail },
+      { name: 'A closed garage costs no frame and gives back every shape and picture', ok: closed && quiet
+        && during.own > before.own && after.own === before.own && after.textures === before.textures
+        && after.programs <= before.programs, detail },
+    ];
+  } finally {
+    delete view.render;
+    HTMLCanvasElement.prototype.getContext = getContext;
+    if ($('#settings').checkVisibility()) $('#settings-close').click();
+    $('#settings-tab-world').click();
+    app.world.paused = held;
+  }
 }"""
 
 # Exercise the real finish hook, using fresh authored challenges rather than synthetic reports.
@@ -321,7 +411,7 @@ DEBRIEF_REPLAY = """async () => {
   const { readHistory, saveDrive } = await import('/js/sim/drive-score.js');
   const report = readHistory()[0], incident = report.incidents[0], frames = app.recorder.frames;
   const eventTime = frames[0].t - frames[0].state.drive.elapsed + incident.at_s;
-  app.driveReport.dialog.querySelector('details').open = true;
+  app.driveReport.dialog.querySelector('.report-happened').open = true;
   const button = app.driveReport.dialog.querySelector('.incident-replay');
   button.focus(); const focused = document.activeElement === button;
   button.click();
@@ -332,9 +422,9 @@ DEBRIEF_REPLAY = """async () => {
   const oldButton = app.driveReport.dialog.querySelector('.incident-replay');
   app.recorder.branch(0); oldButton.click();
   const revalidated = app.driveReport.dialog.open && !app.lab.playing
-    && app.driveReport.dialog.textContent.includes('Replay unavailable');
+    && app.driveReport.dialog.textContent.includes('no longer in the replay');
   app.driveReport.showHistory(); app.driveReport.dialog.querySelector('.history-entry').click();
-  const history = app.driveReport.dialog.textContent.includes('Replay unavailable')
+  const history = app.driveReport.dialog.textContent.includes('no longer in the replay')
     && !app.driveReport.dialog.querySelector('.incident-replay');
   app.driveReport.showHistory();
   const deleteDrive = app.driveReport.dialog.querySelector('.history-delete');
@@ -343,7 +433,7 @@ DEBRIEF_REPLAY = """async () => {
   const keptNewDrive = readHistory()[0]?.title === 'Drive saved while history was open'
     && app.driveReport.dialog.querySelector('.history-entry').textContent.includes('Drive saved while history was open');
   app.recorder.reset(); app.driveReport.show(report);
-  const replaced = app.driveReport.dialog.textContent.includes('Replay unavailable')
+  const replaced = app.driveReport.dialog.textContent.includes('no longer in the replay')
     && !app.driveReport.dialog.querySelector('.incident-replay');
   return [{ name: 'Real report opens paused replay before incident', ok: replay,
     detail: JSON.stringify({ focused, eventTime, chosen }) },
@@ -960,8 +1050,21 @@ def check_hud_viewports(page, report_check=report):
           if (!state.insights) insights.close();
           return [{ name: `All six Insights tabs and the count fit at ${innerWidth}px`, ok: fit }];
         }""")
-    results += page.evaluate("""() => [{ name: 'The scrolling Settings tabs fade at their edge on phones',
-      ok: getComputedStyle(document.querySelector('.settings-tabs')).maskImage.includes('gradient') }]""")
+    results += page.evaluate("""() => {
+      const $ = s => document.querySelector(s), seen = s => $(s).getClientRects().length > 0;
+      const page = document.activeElement;
+      if ($('#settings').hidden) $('#settings-toggle').click();
+      const list = seen('#settings-tab-sound') && seen('#settings-tab-backup') && !seen('#settings-panel-world') && !seen('#settings-back');
+      $('#settings-tab-sound').click();
+      const opened = seen('#drive-volume') && seen('#settings-back') && !seen('#settings-tab-sound');
+      $('#settings-back').click();
+      const back = seen('#settings-tab-sound') && document.activeElement === $('#settings-tab-sound') && !seen('#settings-panel-sound');
+      $('#settings-tab-world').click();
+      $('#settings-close').click();
+      page?.focus?.();
+      return [{ name: 'On a phone Settings is a list, a page opens over it and Back returns to its row', ok: list && opened && back,
+        detail: JSON.stringify({ list, opened, back }) }];
+    }""")
     page.set_viewport_size({"width": 1920, "height": 1080})
     results += page.evaluate("""() => [{ name: 'Big monitors grow the standard HUD a tenth',
       ok: Math.abs(parseFloat(getComputedStyle(document.querySelector('#hud-left')).zoom) - 1.1) < 0.01 }]""")
@@ -1020,6 +1123,12 @@ def check_snapshot_form(page):
     print("Inspector copy and pin use the displayed decision", flush=True)
 
 
+def open_comparison(page):
+    """Unfold the drive report's "You against the AI drivers" and return its table's section."""
+    page.locator(".report-versus > summary").click()
+    return page.locator(".drive-comparison")
+
+
 def check_incident_comparison(page):
     replay_requests = []
     page.on("request", lambda req: replay_requests.append(req.url) if "/replays/" in req.url else None)
@@ -1033,7 +1142,7 @@ def check_incident_comparison(page):
     }""")
     dialog = page.get_by_role("dialog", name="Drive report")
     print("Recorded events:", dialog.locator(".incident-replay").all_text_contents(), flush=True)
-    # (the debrief shows the event under its failure too; the list of recorded events is the one folded away)
+    # (the recorded events are folded away under "What happened")
     stop = dialog.locator("details .incident-replay").filter(has_text="Missed stop").first
     stop.wait_for(state="attached")
     stop.locator("xpath=ancestor::details").evaluate("d => d.open = true")
@@ -1052,6 +1161,7 @@ def check_incident_comparison(page):
     assert len(replay_requests) == 2 and all(url.endswith("/jev-flagger.json") for url in replay_requests)
     assert model.get_by_text("Open track · Pass", exact=False).is_visible()
     deck = page.get_by_role("region", name="Recorded drive replay")
+    assert deck.get_by_role("button", name="Play replay").evaluate("el => el === document.activeElement")
     # Step the replay clock through the event in one browser task so software WebGL
     # cannot skip to the end while Playwright is waiting to press Pause.
     incident_time = float(model.locator("strong").inner_text().split()[-2])
@@ -1151,7 +1261,8 @@ def check_library_progress(page):
       window.__jev.lab.challenges();
     }""")
     # Lab item: See the best clean coaching score on a completed challenge card.
-    assert "Best: 92/100" in page.locator('[data-challenge="door-zone"]').inner_text()
+    # (a group of cards has no visible text until the browser first draws it: content-visibility in lab.css)
+    page.locator('[data-challenge="door-zone"]').get_by_text("Clean 92").wait_for(timeout=TIMEOUT_MS)
     # Lab item: Sort challenges by best clean score with unscored attempts last.
     page.get_by_role("combobox", name="Sort challenges").select_option("score")
     cards = page.locator(".challenge-grid [data-challenge]")
@@ -1161,7 +1272,7 @@ def check_library_progress(page):
 
     # Lab item: See the pass count and attempt count together on each road-test card.
     page.get_by_role("tab", name="Road tests").click()
-    assert "2/3 attempts passed" in page.locator('[data-road-test="road-test-kitsilano"]').inner_text()
+    page.locator('[data-road-test="road-test-kitsilano"]').get_by_text("2 of 3 passed").wait_for(timeout=TIMEOUT_MS)
     page.get_by_role("tab", name="Compound drives").click()
     compound = page.get_by_role("region", name="Compound drives")
     rush_hour = compound.get_by_role("link", name="Rush hour on West 4th", exact=False)
@@ -1169,6 +1280,7 @@ def check_library_progress(page):
     assert "drive=manual" in rush_hour.get_attribute("href")
     page.get_by_role("combobox", name="Challenge driver").select_option("rules")
     rush_hour.click()
+    page.get_by_role("link", name="Watch an AI").click()
     page.wait_for_function("window.__jev?.world.challenge?.id === 'rush-hour'", timeout=TIMEOUT_MS)
     assert "drive=rules" in page.url
 
@@ -1245,31 +1357,29 @@ def check_public_demo(browser):
             allow_one_driving_frame(page)
             page.add_init_script(DEMO_DRIVER)
 
-            # Drive Lab's welcome, its challenge library and the challenge's card, as a visitor finds them.
+            # Drive Lab's title, its library, the challenge's card and its page, as a visitor finds them.
             page.goto(base, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
-            crossing = page.locator(".lab-crossing")
+            crossing = page.locator(".title-crossing")
             crossing.wait_for(state="visible", timeout=TIMEOUT_MS)
-            photo = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
-            crossing.locator("a").last.focus()
-            rain = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
             links = crossing.locator("a").evaluate_all("links => links.map(link => link.href)")
+            cities = page.locator(".title-cities a").evaluate_all("links => links.map(link => link.href)")
             results.append(
                 {
-                    "name": "The West 8th preview and both drives stay inside the demo",
-                    "ok": photo.startswith(base)
-                    and rain.startswith(base)
-                    and rain != photo
-                    and len(links) == 2
-                    and all(link.startswith(base + "?") and "showcase=crossing" in link for link in links),
-                    "detail": json.dumps({"preview": photo, "rain": rain, "drives": links}),
+                    "name": "The West 8th drives and every city stay inside the demo",
+                    "ok": len(links) == 2
+                    and all(link.startswith(base + "?") and "showcase=crossing" in link for link in links)
+                    and len(cities) == 12
+                    and all(city.startswith(base + "?") and "map=" in city for city in cities),
+                    "detail": json.dumps({"drives": links, "cities": cities}),
                 }
             )
-            page.get_by_role("button", name="Can you beat the AI?").click(timeout=TIMEOUT_MS)
+            page.get_by_role("button", name="Take a challenge").click(timeout=TIMEOUT_MS)
             card = page.locator(f'[data-challenge="{DEMO_CHALLENGE}"]')
             # (the card stays inside the project path: it once linked to the origin's root, a 404 on Pages)
             href = card.get_attribute("href", timeout=TIMEOUT_MS)
             assert href.startswith(base + "?") and "drive=manual" in href, href
             card.click()
+            page.get_by_role("link", name="Start", exact=True).click()
             page.wait_for_function(
                 f"window.__jev?.world.challenge?.id === '{DEMO_CHALLENGE}' && !!window.__testDriver",
                 timeout=TIMEOUT_MS,
@@ -1293,7 +1403,7 @@ def check_public_demo(browser):
                 }
             )
 
-            comparison = page.locator(".drive-comparison")
+            comparison = open_comparison(page)
             comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
             comparison.get_by_text("Published rows use the guarded track.", exact=False).wait_for(timeout=TIMEOUT_MS)
             drivers = comparison.locator("tbody th").all_text_contents()
@@ -1434,7 +1544,7 @@ def check_public_demo(browser):
     return report("public demo (Phase 8 exit)", results)
 
 
-GROUPS = ["pages", "practice", "parking"]
+GROUPS = ["pages", "ui", "practice", "parking"]
 MATRIX_QUALITIES = ("low", "high", "ultra")
 MATRIX_WEATHERS = ("dry", "rain", "fog", "snow")
 # The renderer tests on the live page, then whatever WebGL left in its error queue.
@@ -1584,14 +1694,15 @@ def check_driving_ui(page, report_check=report):
           const settings = $('settings-toggle');
           app.view.render = () => {};
           app.world.paused = true;
-          check('The road canvas becomes focusable only after startup', !$('view').inert);
+          app.advance(0); // (the loading page has gone: until then nothing behind it takes the focus)
+          check('The road canvas becomes focusable only after startup', $('loading').hidden && !$('view').inert);
           const cluster = $('speed-warning').closest('.cluster');
           cluster.classList.add('speeding'); $('speed-warning').hidden = false;
           check('Compact instruments keep the overspeed warning visible', $('speed-warning').getBoundingClientRect().height > 0);
           cluster.classList.remove('speeding'); $('speed-warning').hidden = true;
           settings.click();
-          $('weather').focus();
-          key($('weather'), 'Escape');
+          $('world-seed').focus();
+          key($('world-seed'), 'Escape');
           check('Escape closes Settings even within a field', $('settings').hidden && document.activeElement === settings);
           settings.click();
           const volume = $('drive-volume');
@@ -1625,6 +1736,7 @@ def check_driving_ui(page, report_check=report):
           check('Holding a shortcut does not cycle cameras repeatedly', app.view.mode === 'chase');
 
           const touchSetting = $('touch-setting');
+          touchSetting.closest('details').open = true;
           touchSetting.value = 'show'; change(touchSetting);
           check('Touch controls can be enabled without a touch screen', !app.touch.el.hidden && document.body.classList.contains('touch-driving'));
           $('left-handed-touch').checked = true; change($('left-handed-touch'));
@@ -1643,7 +1755,14 @@ def check_driving_ui(page, report_check=report):
             touchAction('signalLeft').getAttribute('aria-keyshortcuts') === 'Q'
             && touchAction('signalRight').getAttribute('aria-keyshortcuts') === 'E');
           app.advance(0.02);
-          check('The touch pause button reflects the live paused state', touchAction('pause').getAttribute('aria-pressed') === 'true');
+          check('Pause stands on the trip card, and reflects the live paused state',
+            !touchAction('pause') && $('pause-world').getAttribute('aria-pressed') === 'true');
+          const quick = [touchAction('signalLeft'), touchAction('signalRight'), touchAction('autopilot'), app.touch.more];
+          check('The buttons a driver needs show, and More holds the rest',
+            quick.every(button => button.getClientRects().length) && !touchAction('horn').getClientRects().length);
+          app.touch.more.click();
+          check('More opens its buttons and says so', app.touch.more.getAttribute('aria-expanded') === 'true'
+            && ['horn', 'camera', 'reset'].every(name => touchAction(name).getClientRects().length));
           touchAction('signalLeft').click(); app.advance(0.02);
           check('The left indicator reports its current state before manual driving resumes',
             touchAction('signalLeft').getAttribute('aria-pressed') === 'true');
@@ -1654,11 +1773,12 @@ def check_driving_ui(page, report_check=report):
           touchAction('signalRight').click(); app.advance(0.02);
           touchAction('horn').focus();
           touchSetting.value = 'hide'; change(touchSetting);
-          check('Hiding the touch controls restores focus to the setting', document.activeElement === touchSetting);
+          check('Hiding the touch controls restores focus to the setting', touchSetting.choices.el.contains(document.activeElement));
           check('Touch controls can be hidden without changing the driving mode', app.touch.el.hidden && !document.body.classList.contains('touch-driving'));
           check('The touch setting persists independently of the world URL', localStorage.getItem('jev-fsd-ui-touch') === '"hide"');
 
           const edit = $('settings-inspect');
+          app.hud.selectSettingsTab('agents');
           edit.focus(); edit.click();
           check('Opening the inspector puts focus on its selected tab', document.activeElement.id === 'inspector-state');
           key(document.activeElement, 'End');
@@ -1889,11 +2009,67 @@ def check_startup_preferences(page, url):
     return ok
 
 
+def check_select_arrow(page, report_check=report):
+    """A dropdown keeps its arrow while the pointer is over it."""
+    # (the 3D view stops drawing first: Playwright's hover waits for frames, and each street frame that
+    # software WebGL has queued holds up every later step, past its time limit after the renderer tests)
+    page.evaluate("""() => { window.__jev.view.render = () => {};
+      document.querySelector('#settings-toggle').click();
+      document.querySelector('#settings-tab-display').click(); }""")
+    arrow = "el => getComputedStyle(el).backgroundImage"
+    select = page.locator("#hud-theme")
+    resting = select.evaluate(arrow)
+    select.hover(timeout=TIMEOUT_MS)
+    over = select.evaluate(arrow)
+    page.evaluate("document.querySelector('#settings-close').click()")
+    return report_check(
+        "dropdowns",
+        [
+            {
+                "name": "A dropdown keeps its arrow under the pointer",
+                "ok": resting != "none" and over == resting,
+                "detail": f"{resting[:60]} | {over[:60]}",
+            }
+        ],
+    )
+
+
+# The triangles Low, which phones start on, may send for one dry frame of a recorded street with its traffic: 5% over
+# what they came to before the graphics overhaul (docs/render-performance.md, Large vehicles, and Low's budget).
+LOW_STREETS = {"kitsilano": 770_000, "montreal": 1_320_000}
+
+
+def check_low_streets(browser, url):
+    results = []
+    for name, budget in LOW_STREETS.items():
+        page = browser.new_page(viewport={"width": 1152, "height": 720}, bypass_csp=True)
+        try:
+            page.add_init_script(MANUAL_FRAMES)
+            query = f"map={name}&drive=manual&seed=1&quality=low&weather=dry&time=14:00"
+            page.goto(f"{url.rstrip('/')}/?{query}", wait_until="domcontentloaded", timeout=TIMEOUT_MS)
+            page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=TIMEOUT_MS)
+            [(_, pose)] = poses_for(name, ["street"], [])
+            shot = page.evaluate(SHOOT, [pose, "chase"])
+        finally:
+            page.close()
+        triangles = shot["frame"]["triangles"]
+        results.append(
+            {
+                "name": f"Low draws the recorded street of {name} within {budget:,} triangles",
+                "ok": shot["multi_draw"] and 0 < triangles <= budget,
+                "detail": f"{triangles:,} triangles, multi-draw {shot['multi_draw']}",
+            }
+        )
+    return report("Low's budget", results)
+
+
 def check_live_hud(page, report_check=report):
     ok = True
     ok &= report_check("HUD layout", page.evaluate(PILOT_ROW_FITS))
     ok &= report_check("HUD road share", page.evaluate(HUD_ROAD_SHARE))
     ok &= report_check("live garage", page.evaluate(LIVE_GARAGE))
+    ok &= report_check("garage turntable", page.evaluate(GARAGE_TURNTABLE))
+    ok &= check_select_arrow(page, report_check)
     check_snapshot_form(page)
     # (after the snapshot form, which stops the 3D view drawing: resized software-WebGL
     # frames would otherwise queue up behind its checks)
@@ -1903,7 +2079,7 @@ def check_live_hud(page, report_check=report):
     return ok
 
 
-def check_driving_controls(page, fixtures=True, report_check=report):
+def check_driving_controls(page, report_check=report):
     ok = True
     ok &= check_driving_ui(page, report_check)
     ok &= report_check(
@@ -1923,8 +2099,7 @@ def check_driving_controls(page, fixtures=True, report_check=report):
                 }
             ],
         )
-    if fixtures:
-        ok &= report_check("UI fixtures", page.evaluate("import('/tests/ui-tests.js').then(m => m.runUiTests())"))
+    ok &= report_check("UI fixtures", page.evaluate("import('/tests/ui-tests.js').then(m => m.runUiTests())"))
     page.set_viewport_size({"width": 320, "height": 360})
     page.emulate_media(contrast="more", forced_colors="active")
     ok &= report_check(
@@ -1934,8 +2109,10 @@ def check_driving_controls(page, fixtures=True, report_check=report):
           setting.value = 'show';
           setting.dispatchEvent(new Event('change'));
           const touch = app.touch;
-          const elementBounds = [touch.wheel, ...touch.buttons, ...Object.values(touch.pedalEls)]
-            .map(element => element.getBoundingClientRect());
+          touch.openTray(true);
+          const elementBounds = [touch.wheel, touch.more, ...touch.buttons.filter(button => button.dataset.action !== 'rewind'),
+            ...Object.values(touch.pedalEls)].map(element => element.getBoundingClientRect());
+          touch.openTray(false);
           const inside = elementBounds.every(rect => rect.width > 0 && rect.top >= 0
             && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight);
           const contrast = getComputedStyle(document.body).getPropertyValue('--muted').trim() === '#c9d1df';
@@ -1956,12 +2133,24 @@ def check_driving_controls(page, fixtures=True, report_check=report):
         page.evaluate("""() => {
           const app = window.__jev;
           app.photo.enter();
-          const panel = app.photo.panel;
-          const rect = panel.getBoundingClientRect();
-          const ok = rect.top >= 0 && rect.bottom <= innerHeight
-            && panel.scrollHeight > panel.clientHeight && getComputedStyle(panel).overflowY === 'auto';
+          const panel = app.photo.panel, rect = panel.getBoundingClientRect(), lost = [];
+          const inside = (r) => r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5;
+          const tabs = [...panel.querySelectorAll('[role="tab"]')];
+          for (const tab of tabs) {
+            tab.click();
+            for (const el of panel.querySelectorAll('button, input, select')) {
+              if (!el.getClientRects().length) continue;
+              el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              if (!inside(r) || !(el.contains(hit) || el.closest('label')?.contains(hit)))
+                lost.push(`${tab.textContent}: ${el.ariaLabel || el.textContent || el.className}`);
+            }
+          }
+          tabs[0].click();
+          const scrolls = getComputedStyle(panel).overflowY === 'auto';
           app.photo.exit();
-          return [{ name: 'Photo controls can scroll on short screens', ok }];
+          return [{ name: 'Every photo control can be reached on short screens',
+            ok: tabs.length > 1 && inside(rect) && scrolls && !lost.length, detail: lost.join(', ') }];
         }"""),
     )
     return ok
@@ -2081,17 +2270,21 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= report("renderer tests", results)
             ok &= check_live_hud(page)
             page.close()  # Release the renderer's software-WebGL workload before the finish fixtures.
+            ok &= check_low_streets(browser, url)
 
-        if "pages" in groups or "ui" in groups:
+        if "ui" in groups:
             # Each check closes its own page. Report either failure and still exercise
             # the remaining controls, including startup recovery.
             for label, fixture in [
                 ("Drive Lab before the street", check_menu_first),
+                ("The loading page", check_loading_page),
+                ("A page that never starts", check_stuck_page),
                 ("Drive Lab and keyboard navigation", check_drive_picker),
                 ("Drive timing and export", check_drive_timing),
                 ("device check", check_device_check),
                 ("school bus visibility", check_bus_view),
                 ("crossing replay", check_drive_replay),
+                ("the HUD's views and panels", check_hud_views),
                 ("photo export", check_photos),
             ]:
                 try:
@@ -2106,7 +2299,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             page.set_viewport_size({"width": 860, "height": 900})
             page.goto(url.rstrip("/") + "/?drive=manual&quality=low", wait_until="domcontentloaded")
             page.wait_for_function("!!window.__jev?.advance", timeout=TIMEOUT_MS)
-            ok &= check_driving_controls(page, fixtures="ui" in groups)
+            ok &= check_driving_controls(page)
             page.close()
             page = open_page(None)
             ok &= check_startup_recovery(page, url)
@@ -2124,6 +2317,7 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ok &= report("practice integration", page.evaluate(PRACTICE_FINISH, kind))
             comparison = page.locator(".drive-comparison")
             if kind in ("arrived", "early", "parked"):
+                open_comparison(page)
                 comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
                 assert comparison.locator("tbody th").all_text_contents() == ["You", "Rules", "Jev", "Claude Haiku 5.5"]
                 assert comparison.locator("tbody td").nth(0).inner_text() == ("Fail" if kind == "early" else "Pass")
@@ -2158,12 +2352,12 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
               return app.world.t > before && app.drive.metrics === null && app.simulationError === null;
             }""")
             page.evaluate("window.__jev.finishDrive('finished')")
-            assert page.locator(".drive-comparison tbody tr").first.locator("td").nth(2).inner_text() == "Unmeasured"
+            assert open_comparison(page).locator("tbody tr").first.locator("td").nth(2).inner_text() == "Unmeasured"
             page.close()
 
             page = open_page("/?challenge=road-test-kitsilano&drive=manual&quality=low", render=False)
             page.evaluate("window.__jev.finishDrive('finished')")
-            comparison = page.locator(".drive-comparison")
+            comparison = open_comparison(page)
             comparison.locator("tbody tr").nth(3).wait_for(timeout=TIMEOUT_MS)
             assert comparison.get_by_role("columnheader", name="Benchmark verdict").is_visible()
             assert "The examiner’s sheet determines road-test completion." in comparison.inner_text()
@@ -2184,6 +2378,10 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
               const { readHistory } = await import('/js/sim/drive-score.js');
               window.__jev.driveReport.show(readHistory()[0]);
             }""")
+            page.locator(".report-versus > summary").get_by_text("Their results could not be loaded.").wait_for(
+                timeout=TIMEOUT_MS
+            )
+            open_comparison(page)
             comparison.get_by_text("Published comparisons could not be loaded.", exact=True).wait_for(
                 timeout=TIMEOUT_MS
             )
@@ -2249,7 +2447,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--group", choices=(*GROUPS, "ui", "demo", "render-matrix", "ui-matrix"), help="one part")
+    parser.add_argument("--group", choices=(*GROUPS, "demo", "render-matrix", "ui-matrix"), help="one part")
     parser.add_argument("--record", help="with a matrix group: write each case's results here as JSON")
     parser.add_argument(
         "--case",

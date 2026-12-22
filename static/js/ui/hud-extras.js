@@ -51,6 +51,10 @@ const setHidden = (el, hidden) => {
   if (el && el.hidden !== hidden) el.hidden = hidden;
 };
 
+// How far in from the driving map's sides and bottom the pointer to a destination stays, so its label
+// clears the card's edge, the scale bar and the attribution.
+const POINTER_INSET = { side: 0.12, bottom: 0.17 };
+
 // The words for the U key: "1.2 km left, about 3 min, arriving 15:42." or what is missing.
 export function tripStatusLine(
   nav,
@@ -289,6 +293,7 @@ export class HudExtras {
     this.frameRate = new FrameRate();
     this.voice = voice;
     this.voiceCues = new VoiceCues();
+    this.examiner = false; // (a road test's examiner calls the turns: ui/road-test.js)
     this.assists = new ManualAssists(() => this.assistState);
     this.assistState = { limiter: false, speedSteer: false, speed: 0, limit: null };
     this.captions = captions;
@@ -647,7 +652,7 @@ export class HudExtras {
       const at =
         expanded || map.collapsed || !destination
           ? null
-          : edgePointer(ego, destination, { span: map.followSpan, northUp: map.northUp });
+          : edgePointer(ego, destination, { span: map.followSpan, northUp: map.northUp }, POINTER_INSET);
       setHidden(pointer, !at);
       if (at) {
         pointer.style.left = `${(at.u * 100).toFixed(1)}%`;
@@ -748,13 +753,7 @@ export class HudExtras {
                 ),
               ),
             )
-          : [
-              h(
-                "li",
-                { class: "muted" },
-                "No setting matches. Feature switches have their own filter on the Features tab.",
-              ),
-            ]),
+          : [h("li", { class: "muted" }, "No setting matches. Try another word, such as sound or snow.")]),
       );
       setHidden(list, false);
     });
@@ -1053,8 +1052,12 @@ export class HudExtras {
       pick(".vehicle-option")?.click();
     });
     if (rows) {
+      let pressed = null;
       const show = () => {
-        const id = this.root.querySelector('.vehicle-option[aria-pressed="true"]')?.dataset.vehicle;
+        // (asked every frame: look for the chosen vehicle again only when it is another)
+        if (pressed?.isConnected && pressed.getAttribute("aria-pressed") === "true") return;
+        pressed = this.root.querySelector('.vehicle-option[aria-pressed="true"]');
+        const id = pressed?.dataset.vehicle;
         if (!id || id === this.detailsFor) return;
         this.detailsFor = id;
         rows.replaceChildren(
@@ -1074,7 +1077,7 @@ export class HudExtras {
     actions.lastNotice = () => {
       if (!this.hud.repeatLast()) this.hud.badge("No notices yet on this drive", "", 1200);
     };
-    actions.settings = () => this.hud.toggleSettings();
+    actions.settings = () => this.hud.sheet.key();
     actions.tripStatus = () => this.speakTrip();
     actions.cruise = () => this.toggleCruise();
     actions.cruiseSlower = () => this.adjustCruise(-1);
@@ -1150,7 +1153,7 @@ export class HudExtras {
     // (the world keeps a destination as [x, y])
     const target = Array.isArray(destination) ? { x: destination[0], y: destination[1] } : destination;
     this.renderMap(ego, [target?.x, target?.y].every(Number.isFinite) ? target : null);
-    if (this.voice.enabled && !paused && !reviewing)
+    if (this.voice.enabled && !this.examiner && !paused && !reviewing)
       for (const line of this.voiceCues.frame(nav, { speed, units: this.units })) this.speak(line);
     // (collisions and rules broken, said as they are logged, when chosen)
     const newest = this.hud?.noticeLog.entries[0];
@@ -1171,7 +1174,9 @@ export class HudExtras {
       }
     }
     // (the paused card, while a drive by hand is held)
-    const veil = !!this.pauseVeil && paused && !reviewing && !autopilot && !this.root.querySelector?.("dialog[open]");
+    // (a dialog, or the card before a road test, says it already)
+    const covered = this.root.querySelector?.("dialog[open], .road-test-start");
+    const veil = !!this.pauseVeil && paused && !reviewing && !autopilot && !covered;
     setHidden(this.el.pauseVeil, !veil);
     if (veil)
       setText(
@@ -1224,7 +1229,8 @@ export class HudExtras {
     if (!layout?.insights) return;
     if (layout.insightsTab === "pilot") {
       const latencies = this.hud.latencies ?? [];
-      const points = sparkPoints(latencies);
+      // (Rules answers at once: a flat line at 0 ms says nothing)
+      const points = latencies.some((v) => v > 0) ? sparkPoints(latencies) : "";
       setHidden(this.el.latencyTrend, !points);
       if (points) {
         const line = this.el.latencySpark?.querySelector("polyline");

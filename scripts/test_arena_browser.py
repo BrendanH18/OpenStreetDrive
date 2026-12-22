@@ -12,6 +12,11 @@ from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
 
+# The arena folds away the options most runs leave alone. The checks reach them open.
+OPEN_FOLDS = """addEventListener('DOMContentLoaded', () => {
+  for (const fold of document.querySelectorAll('details.arena-fold')) fold.open = true;
+});"""
+
 
 def check(url, chromium=None, output=None):
     with sync_playwright() as p, tempfile.TemporaryDirectory() as directory:
@@ -27,18 +32,39 @@ def check(url, chromium=None, output=None):
         page.on("console", lambda said: undriven.append(said.text) if "No drive worker drove" in said.text else None)
         page.goto(url)
         expect(page.locator("#arena-status")).to_contain_text("Ready")
+        # The page opens on three choices and an empty state, with the rest folded.
+        expect(page.locator(".arena-setup h2")).to_have_text(["1Choose drivers", "2Choose drives", "3Run"])
+        assert page.locator("details[open]").count() == 0
+        expect(page.locator("#arena-empty")).to_be_visible()
+        expect(page.locator("#arena-outcome")).to_be_hidden()
+        page.add_init_script(OPEN_FOLDS)
+        page.reload()
+        expect(page.locator("#arena-status")).to_contain_text("Ready")
         # every challenge, once for each of the two drivers the arena starts with
         n = 2 * page.evaluate(
             """() => import(new URL("./challenges.js", document.querySelector('script[type="module"][src*="arena"]').src)).then((m) => m.CHALLENGES.length)"""
         )
         page.locator("#arena-run").click()
         expect(page.locator("#arena-import")).to_be_disabled()
+        # While it runs the setup makes way for the count, and each driver's strip has a mark for every drive.
+        expect(page.locator(".arena-steps")).to_be_hidden()
+        expect(page.locator("#arena-count")).to_have_text(re.compile(rf"\d+ of {n}$"))
+        expect(page.locator("#arena-standing .drive-strip[role=img]")).to_have_count(2)
+        expect(page.locator("#arena-standing .drive-strip[role=img]").first.locator("span")).to_have_count(n // 2)
         # Running both drivers on every challenge can take several minutes on a shared CI runner.
         expect(page.locator("#arena-status")).to_contain_text("Complete", timeout=480_000)
         expect(page.locator("#history-status")).to_contain_text("Saved on this browser. Up to 20 recent evaluations")
         assert page.evaluate("localStorage.getItem('jev-fsd-evaluations-v2')") is None, "saved runs belong in IndexedDB"
         expect(page.locator("#arena-results tr")).to_have_count(n)
         expect(page.locator("#arena-results .pass")).to_have_count(n)
+        # The verdict and the strips say the same, and the run joins the saved list.
+        expect(page.locator(".arena-steps")).to_be_visible()
+        expect(page.locator("#arena-verdict")).to_have_text(
+            f"Rules passed {n // 2} of {n // 2} and Cautious starter {n // 2} of {n // 2}. No drive tells them apart."
+        )
+        expect(page.locator("#arena-standing .drive-strip[role=img] .mark-pass")).to_have_count(n)
+        expect(page.locator("#arena-saved > li")).to_have_count(1)
+        expect(page.locator("#arena-saved > li")).to_contain_text("Rules")
         # The attempts are driven by workers, a few at once (bench/drive-pool.js). A worker has no import
         # map, so each starts from the joined script's copy of its module: the script the page already has.
         if page.evaluate("navigator.hardwareConcurrency") > 1:
@@ -207,6 +233,7 @@ def check(url, chromium=None, output=None):
         page.close()
         # history saved in localStorage before IndexedDB moves into IndexedDB, and the old key goes
         moved = browser.new_context()
+        moved.add_init_script(OPEN_FOLDS)
         moved.add_init_script(
             "if (location.origin === new URL(%s).origin && !sessionStorage.getItem('seeded')) {"
             " sessionStorage.setItem('seeded', '1');"
@@ -225,6 +252,7 @@ def check(url, chromium=None, output=None):
         expect(page.locator("#arena-results tr")).to_have_count(n)
         moved.close()
         blocked = browser.new_context()
+        blocked.add_init_script(OPEN_FOLDS)
         blocked.add_init_script(
             "for (const name of ['localStorage', 'indexedDB']) Object.defineProperty(window, name, { get() { throw new Error('Storage blocked'); } });"
         )

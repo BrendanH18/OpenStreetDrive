@@ -3,6 +3,7 @@
 // saved runs. Each returns DOM nodes from the data and callbacks it is given; lab/arena.js places
 // them. The readings themselves are in lab/arena-insights.js and lab/arena-history-tools.js.
 import { h } from "../common.js";
+import { driveStrip, readStrips, stripLegend } from "../ui/drive-strip.js";
 import { downloadCsv } from "../ui/export.js";
 import {
   attemptDiff,
@@ -13,7 +14,10 @@ import {
   failuresHelp,
   firstDivergence,
   outcomeCounts,
+  outcomeDifferences,
   resultMatrix,
+  runMarks,
+  savedRunSummary,
   simRate,
   sourceCounts,
   tallyText,
@@ -272,4 +276,240 @@ export function trendPanel(saved, { agentLabel, challengeLabel }) {
         )
       : h("p", {}, "No verdict changed between saved runs made under the same conditions."),
   ];
+}
+
+// The evaluation at a glance: a sentence, then every drive as one mark on each agent's line, filling in
+// while the evaluation runs. `measures(id)` gives an agent's numbers as [label, value, note] lists.
+export function arenaStanding(run, { running, agentLabel, challengeLabel, placeOf, measures, onOpen }) {
+  const { columns, agents } = runMarks(run, { running });
+  const marks = agents.flatMap((agent) => agent.marks);
+  const chart = h(
+    "div",
+    {
+      class: "standing-chart",
+      tabindex: 0,
+      role: "group",
+      "aria-label": "Every drive of every agent, one mark each. The arrow keys read them one at a time.",
+    },
+    h(
+      "ol",
+      { class: "standing-list" },
+      agents.map((agent) =>
+        h(
+          "li",
+          { class: "standing-driver" },
+          h(
+            "div",
+            { class: "standing-name" },
+            h("h3", {}, agentLabel(agent.id)),
+            h(
+              "small",
+              {},
+              agent.done < agent.planned ? `${agent.done} of ${agent.planned} drives done` : `${agent.planned} drives`,
+            ),
+          ),
+          h(
+            "div",
+            { class: "standing-strips" },
+            driveStrip(
+              agent.marks,
+              `${agentLabel(agent.id)}: ${agent.passed} of ${agent.done} finished drives passed${agent.done < agent.planned ? `, ${agent.planned - agent.done} to go` : ""}.`,
+            ),
+          ),
+          h(
+            "dl",
+            { class: "standing-measures" },
+            measures(agent).map(([label, value, note]) =>
+              h(
+                "div",
+                { class: "standing-measure" },
+                h("dt", {}, label),
+                h("dd", {}, h("span", { class: "measure-value" }, value), note ? h("small", {}, note) : null),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  const at = (row, column) => agents[row]?.marks[column] ?? null;
+  readStrips(chart, {
+    describe(row, column) {
+      const mark = at(row, column);
+      if (!mark) return null;
+      const { challenge } = columns[column];
+      const outcome = !mark.result
+        ? mark.state === "now"
+          ? "Driving now"
+          : "Not driven yet"
+        : mark.result.stopped
+          ? "Stopped"
+          : mark.result.pass
+            ? `Passed${mark.result.flagged_choices ? ` with ${mark.result.flagged_choices} flagged choice${mark.result.flagged_choices === 1 ? "" : "s"}` : ""}`
+            : `Failed: ${mark.result.simulation_error ?? cellText(mark.result)}`;
+      const time = Number.isFinite(mark.result?.time_s) ? ` · ${mark.result.time_s} s` : "";
+      return [`${challengeLabel(challenge)}, ${placeOf(challenge)}`, agentLabel(agents[row].id), `${outcome}${time}`];
+    },
+    open(row, column) {
+      const result = at(row, column)?.result;
+      if (result) onOpen(result, chart);
+    },
+  });
+  const has = (state) => marks.some((mark) => mark?.state === state);
+  return [
+    stripLegend(
+      [
+        ["pass", "Passed"],
+        has("flag") && ["flag", "Passed, with flagged choices"],
+        ["fail", "Failed"],
+        has("now") && ["now", "Driving now"],
+        has("wait") && ["wait", running ? "To come" : "Not finished"],
+      ].filter(Boolean),
+    ),
+    chart,
+  ];
+}
+
+const DIFFERENCES_SHOWN = 6;
+// The drives that tell the agents apart, before anything else: who passed, who failed and why. Each
+// outcome opens its run details.
+export function differencesPanel(results, { agentLabel, challengeLabel, placeOf, driveUrl, onOpen, onAll }) {
+  const { split, failed, drives } = outcomeDifferences(results);
+  const agents = new Set(results.filter((r) => !r.stopped).map((r) => r.brain)).size;
+  if (!drives) return [];
+  const shown = split.length ? split : failed;
+  if (!shown.length)
+    return [
+      h(
+        "p",
+        { class: "arena-agree" },
+        h("strong", {}, `${agents > 1 ? "Every driver" : "The driver"} passed every drive it finished. `),
+        agents < 2
+          ? "Choose a second driver to compare it with."
+          : results.some((r) => r.track === "open")
+            ? "More drives, or the longer road tests, may still tell them apart."
+            : "To separate them, choose the open track under Options, where a driver may pick a move that breaks a road rule.",
+      ),
+    ];
+  return [
+    h(
+      "h3",
+      { class: "arena-block" },
+      split.length ? "Where they differ" : agents > 1 ? "Failed by every driver" : "Failed drives",
+    ),
+    h(
+      "ul",
+      { class: "difference-list" },
+      shown.slice(0, DIFFERENCES_SHOWN).map((entry) =>
+        h(
+          "li",
+          {},
+          h(
+            "div",
+            { class: "difference-drive" },
+            h("strong", {}, challengeLabel(entry.challenge)),
+            h("small", {}, placeOf(entry.challenge), entry.track === "open" ? " · open track" : ""),
+          ),
+          h(
+            "div",
+            { class: "difference-outcomes" },
+            entry.results.map((r) =>
+              h(
+                "button",
+                {
+                  type: "button",
+                  class: `difference-outcome ${r.pass ? "pass" : "fail"}`,
+                  "aria-label": `${agentLabel(r.brain)}: ${cellText(r)}. Open run details`,
+                  onclick: (event) => onOpen(r, event.currentTarget),
+                },
+                h("span", { "aria-hidden": "true" }, r.pass ? "✓" : "✗"),
+                h("span", {}, agentLabel(r.brain), r.pass ? null : h("small", {}, cellText(r))),
+              ),
+            ),
+          ),
+          h(
+            "a",
+            { href: driveUrl(entry.challenge), "aria-label": `Drive it yourself: ${challengeLabel(entry.challenge)}` },
+            "Drive it",
+          ),
+        ),
+      ),
+    ),
+    shown.length > DIFFERENCES_SHOWN
+      ? h(
+          "button",
+          { type: "button", class: "toggle", onclick: () => onAll(split.length ? "split" : "fail") },
+          `Show all ${shown.length} in the table`,
+        )
+      : null,
+  ].filter(Boolean);
+}
+
+// The saved evaluations as a list, newest first as the store gives them. `state` holds the index shown
+// and the index compared with; the page's two pickers stay the source of both.
+export function savedList(saved, { shown, baseline, agentLabel, disabled, onShow, onCompare }) {
+  if (!saved.length)
+    return [h("li", { class: "arena-saved-empty" }, "Nothing saved yet. Every evaluation you run is kept here.")];
+  return saved.map((run, index) => {
+    const summary = savedRunSummary(run, agentLabel);
+    return h(
+      "li",
+      { class: index === shown ? "shown" : null },
+      h(
+        "div",
+        { class: "saved-name" },
+        h("strong", {}, summary.title),
+        h(
+          "small",
+          {},
+          [summary.made, `${summary.drives} drive${summary.drives === 1 ? "" : "s"}`, summary.track, summary.status]
+            .filter(Boolean)
+            .join(" · "),
+        ),
+      ),
+      h(
+        "ul",
+        { class: "saved-agents" },
+        summary.agents.map((agent) =>
+          h(
+            "li",
+            {},
+            agent.name,
+            " ",
+            h("b", { class: agent.passed === agent.done ? "pass" : "fail" }, `${agent.passed}/${agent.done}`),
+          ),
+        ),
+      ),
+      h(
+        "div",
+        { class: "saved-actions" },
+        h(
+          "button",
+          {
+            type: "button",
+            class: "toggle",
+            "data-saved": `show-${index}`,
+            "aria-pressed": String(index === shown),
+            "aria-label": `Show the evaluation: ${summary.title}`,
+            disabled,
+            onclick: () => onShow(index),
+          },
+          index === shown ? "Showing" : "Show",
+        ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "toggle",
+            "data-saved": `compare-${index}`,
+            "aria-pressed": String(index === baseline),
+            "aria-label": `Compare with the evaluation: ${summary.title}`,
+            disabled,
+            onclick: () => onCompare(index === baseline ? -1 : index),
+          },
+          index === baseline ? "Comparing" : "Compare",
+        ),
+      ),
+    );
+  });
 }

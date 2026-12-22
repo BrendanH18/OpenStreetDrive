@@ -6,7 +6,7 @@ The chosen driver starts the route. To take over, use `W A S D`; to return to au
 Manual input also starts a free-drive session when there is no active session.
 
 The live card shows your distance, elapsed simulation time, four category scores and a coaching
-message. Arrival opens a report automatically. **Finish & review** ends the current session;
+message. Arrival opens a report automatically ([what it shows](reference/drive-coach-and-hud.md#drive-coach-and-reports)). **Finish & review** ends the current session;
 **History** shows the last 20 reports saved in this browser. Starting another route saves a
 non-empty active session as **replaced**. Changing cities saves it as **map changed**.
 These statuses do not claim that the destination was reached. **Export JSON** saves the full
@@ -17,7 +17,7 @@ report, including the event timeline and scoring-model version.
 The trip card on the left holds the city picker, **Drive Lab**, keyboard help and route guidance.
 The driver buttons sit above **Autopilot** and **Pause**. **More** opens the world conditions,
 360° view, focus mode and drive library. On phones and small touch tablets, open **Menu**
-for these controls.
+for these controls; drag its top down to close it.
 The trip card gives distances and turn directions while driving manually as well as under
 an autopilot. The centre cluster shows speed in km/h, the mapped maximum and the driving mode.
 Speeding highlights the speed and limit using the same 5 km/h grace as scoring.
@@ -29,12 +29,13 @@ shown, keeping the executed candidate visible when it has a probability. Rules p
 are deterministic choices, not model confidence. A green label (`jev`, `decision:<name>` or
 `llm:<name>`) identifies a model response; an amber fallback label identifies a Rules substitute. Local resolution and failed
 model vectors do not invent probabilities or claim that only one option passed safety checks.
-Turning autopilot off clears the current decision's latency and token fields; cost and p50
+Turning autopilot off clears the current decision's latency and token fields; cost and the median
 remain cumulative/session statistics.
 
-**Settings** is a tabbed sheet: World (weather, time, quality, clock, traffic, seed), Garage, Controls
-(sound, gamepad, shortcuts, touch, wipers, camera motion), Agents and Features. The garage repaints or
-swaps the car in place without a reload. **?** or `/` toggles keyboard help; `Escape` closes help,
+**Settings** keeps each kind of choice on a short page of its own, listed at the side: World, Garage, City
+life and Graphics; Driving, Controls, Sound and Voice; Display, Notices and Accessibility; Agents and
+Backup. On a phone the list and the page take turns. **Find a setting** looks through all of them and goes
+to the one you pick. The garage repaints or swaps the car in place without a reload. **?** or `/` toggles keyboard help; `Escape` closes help,
 the JSON inspector, Settings and then the insights drawer. `1` selects the decision model, `2`
 Rules and `3` the LLM.
 The brain buttons also support arrow keys, Home and End, with one tab stop in the radio group.
@@ -49,12 +50,11 @@ when routing is in progress and explains when a destination is unreachable.
 Space and arrows retain their normal behaviour while a button is focused. Browser shortcuts
 with Ctrl, Cmd or Alt do not trigger driving actions.
 
-**Inspect JSON** is in the Settings header at every width. In the
+**Inspect JSON** is in **Settings → Agents** at every width. In the
 [compact layout](reference/drive-coach-and-hud.md#driving-hud), **Map** opens the destination
 picker and **Menu** shows the full guidance and drive controls. The compact card
-keeps the turn and distance visible when the street name won’t fit. **Insights** opens above
-the touch controls. The instruments sit above the pedals and move beside the trip card
-on short landscape screens. **Rewind** replaces the pedals with playback controls. HUD transitions respect
+keeps the turn and distance visible when the street name won’t fit. The instruments sit between the
+touch buttons and move beside the trip card on short landscape screens. **Rewind** replaces the pedals with playback controls. HUD transitions respect
 the system's reduced-motion preference.
 
 ### Gamepad and touch
@@ -85,7 +85,7 @@ only after its first button press.
 
 A pad without analog triggers accelerates with the left stick pushed up and brakes with it pulled
 down. Buttons act once on the press, never while held. The right stick turns the 360° camera.
-**Gamepad steering** in **Settings → Controls and sound** chooses **Linear** or **Fine centre**, a
+**Gamepad steering** in **Settings → Controls** chooses **Linear** or **Fine centre**, a
 curve that softens small stick movements and still reaches full lock at full travel. With several
 pads connected, pressing a button on another pad hands it the drive; a pad seen for the first time
 with a button already held does not. A pad whose layout the browser does not know is named with a
@@ -95,28 +95,31 @@ pedal in the last two seconds, a manual drive pauses instead of coasting on.
 While a dialog or photo mode holds the drive, the pad moves through its controls instead
 (`static/js/ui/focus-nav.js`): the D-pad or left stick moves focus up and down (repeating while
 held), left and right change a focused slider, list or number, `A` activates and `B` goes back (it
-closes the dialog as Escape would, or leaves photo mode). A direction already held as the dialog
-opens waits for a release. With **Vibration on collisions** on (the default), a collision or kerb
+closes the dialog as Escape would, or leaves photo mode). In a replay it moves through the replay's
+controls and `B` returns to the drive; `X`, `Y` and `Menu` still change the camera, take over and play
+or pause. A direction already held as the dialog opens waits for a release. With **Vibration on collisions** on (the default), a collision or kerb
 strike rumbles the pad (and vibrates a phone that shows the touch controls), harder for a collision.
 
 **Touch** (`static/js/ui/touch.js`). In Settings, choose **Automatic**, **Show** or **Hide**.
 Automatic shows the controls on coarse-pointer screens. A link can start with `?touch=1` for on
 or `?touch=0` for off. **Swap touch pedals and steering** reverses their placement. On the left, a steering pad: put a finger down anywhere
 on it and slide sideways, up to full lock at 90 px; it centres when the finger lifts. On the right,
-the brake and accelerator pedals, held while pressed (the brake reverses once stopped). Between them,
-**Auto**, ◀ / ▶ indicators, **View**, **Pause** and **Reset**. Each control follows its own finger,
+the brake and accelerator pedals, held while pressed (the brake reverses once stopped, and slides up
+off its top to brake hard). Over them, the
+◀ / ▶ indicators, **Auto** and **More**, which holds **View**, **Horn**, **Rewind**, **Reset** and
+**Hard brake**. Each control follows its own finger,
 so steering and a pedal work together. While the autopilot drives the steering pad and pedals dim;
-touching them takes over. The drive replay deck sits just above the controls and the HUD above both,
-so the speed, limit, minimap and trip card stay clear of the thumbs; photo mode hides the controls.
+touching them takes over. The speed, limit and trip card stay clear of the thumbs, and photo mode hides the
+controls. On a phone each press and each knock is felt where the browser can vibrate (not Safari on an iPhone).
 With the steering pad focused, hold Left or Right for half travel or add Shift for full travel;
 Home and End hold full left and full right lock. Hold Space or Enter on a focused pedal to use it.
-**Touch steering slide** in Settings sets full lock at 60, 90 or 130 px. Past full lock the slide's
+**Touch steering slide** in **Settings → Controls** sets full lock at 60, 90 or 130 px. Past full lock the slide's
 starting point follows the finger, so sliding back steers back at once. A finger slid from one
 pedal onto the other moves to it.
 
 ### Remapping the driving keys
 
-**Settings → Controls and sound → Driving keys** gives each driving control (accelerate, brake and
+**Settings → Controls → Driving keys** gives each driving control (accelerate, brake and
 reverse, steer left and right, brake hard) a first key and an optional second key
 (`static/js/ui/key-bindings.js`). Activate a key button and press the new key: Escape cancels, and
 Backspace or Delete clears a second key. A key that a one-key shortcut, Escape, Tab, Enter, `?` or
@@ -127,27 +130,47 @@ defaults) and appear in the keyboard help.
 
 ### Sound and spoken status
 
-Sound has two buses into a limiter: the engine, road, rain and tyre noise, and the alerts (horn,
-indicators, siren, gong, reversing beeper, speeding chime and impacts), which **Alert volume** sets
-apart from the master volume. Both sliders follow a squared, perceptual curve. A near siren ducks
-the engine noise. Snow muffles the road and adds a soft crunch; the car beeps while reversing; a
-collision thuds and a kerb strike knocks. **Speeding chime** plays once when you drive by hand more
-than 10% (and 1 m/s) over the limit, and again only after dropping back under it. The audio device
-is suspended while sound is off or the page is hidden; if the system stops it (a call, a Bluetooth
-switch), it is resumed, or the **Sound** button offers **Resume sound**. With sound off, the horn
-says how to turn sound on.
+Every sound is worked out in code (`static/js/ui/drive-audio.js` lists the files); nothing is
+downloaded, and nothing is made until **Sound** is turned on.
+
+- **The car.** Each garage model has its own engine: three, four or six cylinders in a row, a flat
+  four, a V6 and a V8. The simulation has no gearbox, so its gears and revs are worked out for the ear
+  from the speed and the force the car's motion needs. Tyres roar with speed, hiss on a wet road and
+  crunch on snow; wind rises from 36 km/h; tyres squeal from the vehicle model's slip; each axle thumps
+  over a hump, a pothole or rails.
+- **The street.** The loudest six vehicles within 95 m are heard from where they are, a little higher as
+  they come and lower as they go: cars, buses and trucks, streetcars and trains. Bicycle bells, car
+  doors, air brakes, geese, crossing bells and sirens each come from their place.
+- **The weather and the hour.** Rain on the road or the roof, wind in the trees, birds by day (most at
+  dawn; gulls only by the sea), crickets on warm nights, and a city hum that follows the city's size.
+  Snow muffles everything. The hood view shuts the street out and brings the rain on to the roof.
+- **Tones for the player.** A turn, a notice, a new limit, speeding, an alert, autopilot, arriving and
+  arriving without an incident are one soft instrument on one scale. Each keeps its distance from its
+  own last time, and a lesser one gives way to a greater.
+
+The car, the street, the weather and the alerts are four groups into one limiter. **Alert volume**,
+**Engine and road volume**, **Street volume** and **Weather and birds volume** set each apart from the
+master volume, all on a squared, perceptual curve. A near siren ducks the others and spoken guidance
+ducks everything. A pause silences the world but not the player's tones, so an arrival is heard under
+the report it opens. **Speeding chime** plays once when you drive by hand more than 10% (and 1 m/s)
+over the limit, and again only after dropping back under it; **Notice and limit tones** turns those two
+off. The audio device is suspended while sound is off, the drive is paused or the page is hidden; if the
+system stops it (a call, a Bluetooth switch), it is resumed, or the **Sound** button offers **Resume
+sound**. With sound off, the horn says how to turn sound on.
+
+`static/js/ui/audio-scene.js` reads what there is to hear from the world once a frame, and the captions
+use the same reading. It never writes to the world or draws from its random streams. After changing a
+sound, render it with `scripts/audio_render.py` on Boat and look at the picture.
 
 `K` reads the driving status to a screen reader: speed and limit, who is driving, the route
 guidance and the conditions. Collisions and kerb strikes are announced at once
 (`static/js/ui/announcer.js`).
 
-The engine runs through five gears with a load growl under throttle, wind rises from 40 km/h,
-tyres squeal from the vehicle model's slip, the hood view muffles the road, a siren shifts in pitch
-as it nears and passes, and the indicator clicks like a relay from its own side. While reversing,
-the **Parking sensor** beeps faster as the gap behind closes (`static/js/ui/audio-cues.js`).
-**Engine and road volume** sets the ambience apart from the alerts, **Mono sound** mixes every cue
-to both ears, and **Play test sound** helps set the levels. `K` also reads the street and heading;
-pressing it again within 3 s reads the drive's incidents.
+The indicator clicks like a relay from its own side, and settles to half as loud when it is left on.
+While reversing, the **Parking sensor** beeps faster as the gap behind closes
+(`static/js/ui/audio-cues.js`). **Mono sound** mixes every cue to both ears, and **Play test sound**
+helps set the levels. `K` also reads the street and heading; pressing it again within 3 s reads the
+drive's incidents.
 
 ### Wheels, tilt and testing the controls
 
@@ -163,13 +186,14 @@ exactly as 1.
 
 ### Accessibility options
 
-**Settings → Controls → Accessibility** (`static/js/ui/a11y-settings.js`) sets text size (100% to
-150%), high contrast, a colour-blind-safe palette (Okabe–Ito, with shaped notice markers),
-interface motion (system, reduced or full), wider text spacing, mono sound, **Sound captions**
-(`static/js/ui/captions.js`: each alert and signal sound named on screen, shown with sound off
-too), **Spoken guidance** for screen readers (`static/js/ui/narrator.js`: turns, limit changes, autopilot,
-pausing, indicators, arrival), smooth keyboard steering and a sticky accelerator. The words come
-from one catalog (`static/js/ui/strings.js`) with plurals and number formats for the page's
+**Settings → Accessibility** (`static/js/ui/a11y-settings.js`) sets text size (100% to 150%), wider
+text spacing, high contrast, a colour-blind-safe palette (Okabe–Ito, with shaped notice markers),
+interface motion (system, reduced or full), **Spoken guidance** for screen readers
+(`static/js/ui/narrator.js`: turns, limit changes, autopilot, pausing, indicators, arrival), mono
+sound, and larger buttons and stronger focus. It links to the pages with the rest: **Sound captions**
+are under **Notices** (`static/js/ui/captions.js`: each alert and signal sound named on screen, shown
+with sound off too), and smooth keyboard steering and a sticky accelerator under **Driving**. The words
+come from one catalog (`static/js/ui/strings.js`) with plurals and number formats for the page's
 language; `?pseudo=1` pseudo-localises it to show untranslated text and tight layouts.
 
 ## Model v1
@@ -204,11 +228,13 @@ create different demands, so use the seeded benchmark for controlled driver comp
 
 - `Q` / `E` toggle manual left/right indicators; they cancel after a completed turn or 12 s.
   Autopilot continues to indicate from its navigation plan. `H` plays a short horn when sound is on.
-- **View** / `C` switches chase, 360°, hood, overhead, high chase and cinematic cameras. The cinematic
+- **View** / `C` switches chase, driver's seat, hood, 360°, overhead, high chase and cinematic cameras. The
+  driver's seat has a wheel that turns with the steering, an instrument cluster and two working mirrors. The cinematic
   camera cuts between roadside, bumper, aerial, lead and side-profile shots. `O` opens photo mode. Hood view displays the
-  windshield frame, rain beads and wipers. **Settings → Wipers** disables the blades' automatic
-  sweep in rain; **Camera motion** disables the subtle acceleration and cornering response of the hood camera.
-- **Sound off/on** enables procedural motor, tire, road and rain sounds. Audio starts only after
+  windshield frame, rain beads and wipers. **Settings → Driving → Wipers** disables the blades' automatic
+  sweep in rain; **Camera motion** disables the subtle acceleration and cornering response of the hood camera
+  and driver's seat, and the glide from one view to the next.
+- **Sound off/on** enables the drive's sound ([above](#sound-and-spoken-status)). Audio starts only after
   enabling it and fades when the world is paused or the page hidden. No audio assets download.
 - Keyboard steering ramps at 0.8 rad/s and limits the angle at speed to a 3.2 m/s² cornering
   demand. Low-speed manoeuvres retain full lock; both direction keys together centre the wheel.

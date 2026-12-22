@@ -7,12 +7,13 @@
 import * as THREE from "three";
 import { mergeByMaterial } from "./batching.js";
 import { cumulative, headingAt, pointAt } from "../map/mapdata.js";
+import { GeoBuilder } from "./geo.js";
+import { MARK_ATTRIBUTES, WHITE, markLine, paintMaterial } from "./road-marks.js";
 import { groundLayer, LAYER } from "./scene.js";
 import { LANE_M, contraLine, contraflowOf, rideLateral } from "../sim/contraflow.js";
 
 const LANE_EVERY_M = 30;
 const SHARROW_EVERY_M = 35;
-const PAINT = "#ecebe4";
 
 function canvas(w, h, draw) {
   const c = document.createElement("canvas");
@@ -24,11 +25,14 @@ function canvas(w, h, draw) {
   return t;
 }
 
-// A bicycle seen from above, then an arrow (or, for a sharrow, two chevrons) pointing up the canvas.
+// A bicycle seen from above, then an arrow (or, for a sharrow, two chevrons) pointing up the canvas: how
+// much of each point is painted (an alpha map).
 function bikeAndArrow(sharrow) {
   return canvas(128, 512, (ctx) => {
-    ctx.strokeStyle = PAINT;
-    ctx.fillStyle = PAINT;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 128, 512);
+    ctx.strokeStyle = "#fff";
+    ctx.fillStyle = "#fff";
     ctx.lineWidth = 9;
     ctx.lineCap = "round";
     // the bicycle: two wheels and a frame
@@ -120,9 +124,10 @@ export function buildContraflow(map) {
   const group = new THREE.Group();
   group.name = "contraflow";
   if (!map.contraflow?.size) return group;
-  const lane = new THREE.MeshBasicMaterial({ map: bikeAndArrow(false), transparent: true });
-  const shar = new THREE.MeshBasicMaterial({ map: bikeAndArrow(true), transparent: true });
-  const line = new THREE.MeshBasicMaterial({ color: PAINT });
+  // (paint like the rest of the road's: lit, worn and wet with it, and blended in ground order)
+  const lane = paintMaterial(WHITE, { alphaMap: bikeAndArrow(false) });
+  const shar = paintMaterial(WHITE, { alphaMap: bikeAndArrow(true) });
+  const lines = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   const french = inQuebec(map);
   const signs = [false, true].map((left) => new THREE.MeshBasicMaterial({ map: signTexture(french, left) }));
   const pole = new THREE.MeshLambertMaterial({ color: 0x8a8d91 });
@@ -140,25 +145,7 @@ export function buildContraflow(map) {
         c.side === "right"
           ? rideLateral(e, "right") - (LANE_M - 0.6) - 0.3
           : rideLateral(e, "left") + (LANE_M - 0.6) + 0.3;
-      const edgeLine = e.pts.map((p, i) => {
-        const a = e.pts[Math.max(0, i - 1)],
-          b = e.pts[Math.min(e.pts.length - 1, i + 1)],
-          h = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        return [p[0] + Math.sin(h) * at, p[1] - Math.cos(h) * at];
-      });
-      const lc = cumulative(edgeLine),
-        total = lc[lc.length - 1];
-      // (in 2 m pieces, so it follows a bend; local +x along the street)
-      for (let s = 3; s < total - 3; s += 2) {
-        const piece = Math.min(2, total - 3 - s),
-          p = pointAt(edgeLine, lc, s + piece / 2),
-          h = headingAt(edgeLine, lc, s + piece / 2);
-        const m = new THREE.Mesh(plane(piece, 0.12), line);
-        m.rotation.y = h;
-        m.position.set(p[0], 0, -p[1]);
-        groundLayer(m, LAYER.marking);
-        group.add(m);
-      }
+      markLine(lines, e.pts, at, 0.06, { from: 3, to: cumulative(e.pts).at(-1) - 3, fresh: 0.92 });
     }
     // (symbols facing the cyclist: pointing the way it rides)
     const every = c.kind === "shared" ? SHARROW_EVERY_M : LANE_EVERY_M;
@@ -198,8 +185,10 @@ export function buildContraflow(map) {
       group.add(plate);
     }
   }
-  // (a lane line is a mesh every 2 m, and each symbol, post and plate one more: merged, the whole map's
-  // markings and signs draw as a mesh per material)
+  if (!lines.empty)
+    group.add(groundLayer(new THREE.Mesh(lines.toGeometry(), paintMaterial(WHITE, { shaped: true })), LAYER.marking));
+  // (each symbol, post and plate is a mesh: merged, the whole map's markings and signs draw as a mesh per
+  // material)
   return mergeByMaterial(group);
 }
 
