@@ -501,13 +501,14 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 .history-undo { margin-left: 6px; }
 .history-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 18px; }
 .history-foot p { margin: 0; }
+@media (max-width: 1180px) { .licence-large { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 860px) {
   .report-dialog { --side: 18px; width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
   .report-dialog :is(.button, .chip-button, .history-filters select, .history-filters input) { min-height: 44px; }
   .report-bar .icon-button, .history-delete { width: 44px; height: 44px; }
   .report-moment { grid-template-columns: minmax(0, 1fr); }
   .report-picture { margin-inline: calc(-1 * var(--side)); border-radius: 0; }
-  .licence, .licence-large { grid-template-columns: minmax(0, 1fr); }
+  .licence { grid-template-columns: minmax(0, 1fr); }
   .licence-large .licence-plate { width: 76px; height: 76px; }
   .licence-large .licence-words h2 { font-size: 32px; }
   .licence-large .licence-ring { --ring: 58px; }
