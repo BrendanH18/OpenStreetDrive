@@ -757,6 +757,7 @@ def check_hud_views(browser, url):
         page.wait_for_function("!!window.__jev?.advance", polling=100, timeout=240_000)
         page.evaluate(START_DRIVE)
         check_driver_seat(page)
+        check_covered_controls(page)
     finally:
         page.close()
 
@@ -816,6 +817,55 @@ def check_driver_seat(page):
           return fits;
         }""")
         assert fits, camera
+
+
+# The controls Tab still reaches though an open panel lies over their middle.
+COVERED = """() => {
+  const panels = ['#settings', '[data-map-view="overview"]', '#insights'].map(p => document.querySelector(p)).filter(Boolean);
+  return [...document.querySelectorAll('#hud :is(button, a[href], input, select, canvas), .touch-controls *')].filter(control => {
+    const r = control.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (!r.width || !control.checkVisibility() || control.closest('[inert]')) return false;
+    const over = document.elementFromPoint(x, y);
+    return over && !control.contains(over) && panels.some(panel => panel.contains(over) && !panel.contains(control));
+  }).map(control => control.id || control.className);
+}"""
+
+
+def check_covered_controls(page):
+    """What Settings, the full map or Insights lies over can't take the focus; Rewind and Finish stay in reach."""
+    in_reach = """id => {
+      const button = [...document.querySelectorAll(id)].find(b => b.checkVisibility());
+      if (!button || button.closest('[inert]')) return false;
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }"""
+    for width, height in ((1440, 900), (1280, 720), (1024, 768), (900, 1000), (844, 390)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.evaluate(FRAMES, 2)
+        for panel, close in (("#settings-toggle", "#settings-close"), ("#map-view-toggle", "#map-view-toggle")):
+            page.evaluate("id => document.querySelector(id).click()", panel)
+            page.evaluate(FRAMES, 3)
+            assert not page.evaluate(COVERED), (width, height, panel, page.evaluate(COVERED))
+            if panel == "#map-view-toggle" and height > 500:
+                assert page.evaluate(in_reach, ".replay-heading button"), (width, height)
+                if width != 1024:
+                    assert page.evaluate(in_reach, "#insights-finish"), (width, height)
+                else:  # (in the Menu there)
+                    page.locator("#compact-menu").click()
+                    page.evaluate(FRAMES, 3)
+                    assert page.evaluate(in_reach, "#compact-finish"), (width, height)
+                    page.locator("#compact-menu").click()
+            page.evaluate("id => document.querySelector(id).click()", close)
+            page.evaluate(FRAMES, 3)
+        assert not page.locator("#hud :is(button, a)[inert]").count(), (width, height)
+    # Closing the map with the keyboard returns to the button it covered.
+    toggle = page.locator("#compact-map")
+    toggle.press("Enter")
+    page.evaluate(FRAMES, 3)
+    assert page.locator("#minimap:focus").count() == 1
+    page.keyboard.press("Escape")
+    assert page.locator("#compact-map:focus").is_visible()
+    page.set_viewport_size({"width": 1440, "height": 900})
 
 
 def check_drive_replay(browser, url, shots=None):

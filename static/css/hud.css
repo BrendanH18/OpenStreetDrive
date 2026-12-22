@@ -396,9 +396,25 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 [data-map-view="follow"][data-map-hidden="true"] .minimap-footer { position: static; padding: 0 4px 6px; }
 [data-map-view="follow"][data-map-hidden="true"] .minimap-footer .note { margin: 0; background: none; color: var(--muted); }
 .hud-top-right #route-status { padding: 0 10px 8px; }
-/* The full map: the neighbourhood's own shape, one line under it, then the saved places. */
-.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: calc(100dvh - 2 * var(--gap)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
-[data-map-view="overview"] #minimap { width: min(640px, max(440px, 40vw), calc(100vw - 2 * var(--gap) - 30px), calc((100dvh - 2 * var(--gap) - 190px) * var(--overview-ratio, 1))); height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md); }
+/* The full map: the neighbourhood's own shape, one line under it, then the saved places. The instruments, Rewind
+   and Finish stay in reach under it: the Insights card stands beside the instruments, and the open drawer beside
+   the map. (Viewport units grow with a column's zoom, so they are divided by it.) */
+#hud { --zoomed: var(--hud-zoom, 1); --dock-room: 104px; --map-beside: 0px; }
+body.ui-scaled #hud { --zoomed: var(--ui-scale, 1); }
+.hud .hud-top-right[data-map-view="overview"] { position: fixed; top: var(--gap); right: var(--gap); width: min-content; max-height: calc(100dvh / var(--zoomed) - 2 * var(--gap) - var(--dock-room)); padding: 0 14px 12px; overflow-y: auto; background: var(--panel-solid); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); }
+[data-map-view="overview"] #minimap { width: min(640px, max(440px, 40vw), calc(100vw / var(--zoomed) - 2 * var(--gap) - 30px - var(--map-beside)), calc((100dvh / var(--zoomed) - 2 * var(--gap) - 190px - var(--dock-room)) * var(--overview-ratio, 1))); height: auto; aspect-ratio: var(--overview-ratio, 1); border-radius: var(--radius-md); }
+#hud[data-map="overview"][data-insights="closed"] .hud-right { justify-content: flex-end; }
+#hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: calc(var(--hud-map) + 2 * var(--gap)); }
+@media (min-width: 1101px) {
+  #hud[data-map="overview"][data-insights="open"] { --map-beside: calc(var(--hud-trip) + var(--hud-drawer) + 2 * var(--gap)); }
+  #hud[data-map="overview"][data-insights="open"] .hud-top-right { right: calc(var(--hud-drawer) + 2 * var(--gap)); }
+}
+/* (no room beside the instruments: the card stands over them) */
+@media (max-width: 1120px) {
+  #hud { --dock-room: 150px; }
+  #hud[data-map="overview"][data-insights="closed"] .hud-right { bottom: calc(var(--gap) + 104px); }
+  #hud[data-map="overview"][data-insights="closed"][data-seat="on"] .dock-bottom { right: var(--gap); }
+}
 [data-map-view="overview"] .map-head { gap: 14px; min-height: 56px; padding: 0; }
 [data-map-view="overview"] .map-place { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
 [data-map-view="overview"] .map-hint { display: block; margin-right: auto; font-size: var(--type-body); color: var(--text-soft); }
@@ -660,9 +676,10 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
     width: auto; max-width: 680px; max-height: max(148px, 30dvh);
   }
 }
-/* On a taller one, from the driver's seat, the instruments leave the top corner, where the car's mirror hangs, for
-   the bottom one. */
+/* On a taller one the full map opens under the instruments, so Rewind stays in reach (Finish is in the Menu), and
+   from the driver's seat the instruments leave the top corner, where the car's mirror hangs, for the bottom one. */
 @media (min-width: 761px) and (max-width: 1100px) and (min-height: 501px) and (max-height: 800px) {
   #hud[data-seat="on"] .dock-bottom { top: auto; bottom: var(--gap); }
   #hud[data-seat="on"] .dock-bottom :is(.badge, .pause-veil) { order: -2; } /* (it grows up from there) */
+  .hud .hud-top-right[data-map-view="overview"] { top: calc(2 * var(--gap) + 52px); max-height: calc(100% - 3 * var(--gap) - 52px); }
 }

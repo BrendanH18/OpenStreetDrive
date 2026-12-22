@@ -147,11 +147,13 @@ export class SettingsSheet {
   toggle(force = !this.open) {
     const { settings, settingsToggle } = this.el;
     if (force === this.open) return;
-    if (!force && settings.contains(document.activeElement)) settingsToggle.focus({ preventScroll: true });
+    const inside = settings.contains(document.activeElement);
     if (!force) this.keepScroll();
     settings.hidden = !force;
     settingsToggle.setAttribute("aria-expanded", String(force));
     this.layout.set({ settings: force });
+    // (once the layout has let go of what the sheet covered: ui/covered.js)
+    if (!force && inside) settingsToggle.focus({ preventScroll: true });
     if (force) {
       this.view = "list";
       this.measure();

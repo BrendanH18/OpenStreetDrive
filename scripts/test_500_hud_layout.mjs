@@ -21,6 +21,7 @@ import {
   tabAfter,
   watchReplayDeck,
 } from "../static/js/ui/hud-layout.js";
+import { coveredControls } from "../static/js/ui/covered.js";
 import { FOLLOW_SPANS_M, minimapPixelRatio, scaleBar } from "../static/js/render/minimap.js";
 import { noticeHoldMs } from "../static/js/ui/readouts.js";
 import { api } from "../static/js/common.js";
@@ -103,6 +104,29 @@ await test("the panel leaves its figures to the car's own cluster only where tha
   assert.equal(clusterInCar({ ...seated, resized: true }), true);
   assert.equal(clusterInCar({ ...seated, resized: true, compact: true }), false);
   assert.equal(layoutAttributes({ seat: true })["data-seat"], "on");
+});
+
+await test("only the controls whose middle an open panel hides are covered", () => {
+  const box = (left, top, width, height, inside = []) => {
+    const el = {
+      getBoundingClientRect: () => ({ left, top, width, height, right: left + width, bottom: top + height }),
+      contains: (other) => other === el || inside.includes(other),
+    };
+    return el;
+  };
+  const close = box(110, 10, 20, 20);
+  const sheet = box(100, 0, 100, 100, [close]);
+  const under = box(90, 20, 60, 20), // (its middle is under the sheet)
+    beside = box(60, 20, 60, 20),
+    away = box(0, 0, 40, 20),
+    hidden = box(120, 20, 0, 0);
+  const page = box(0, 0, 400, 400);
+  const at = (x, y) => (x > 110 && x < 130 && y > 10 && y < 30 ? close : x > 100 && x < 200 && y < 100 ? sheet : page);
+  const covered = coveredControls([under, beside, away, hidden, close], [sheet], at);
+  assert.equal(covered.length, 1);
+  assert.equal(covered[0] === under, true);
+  // (nor one that stands in front of the panel)
+  assert.equal(coveredControls([under], [sheet], () => under).length, 0);
 });
 
 await test("bindLayout writes only attributes that changed", () => {

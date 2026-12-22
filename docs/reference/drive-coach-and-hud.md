@@ -124,9 +124,12 @@ The trip card keeps the turn cue and distance. Tap the challenge action to read 
 full lesson. **Map** opens the destination picker. Tap **Map** again, **Follow car** or
 `Escape` to return without changing the route. **Menu** reveals the drive controls,
 **Finish & review** during a drive and the **Insights** sheet. It leaves the desktop **More**
-preference alone. **Rewind** replaces the pedals with playback controls and puts the
+preference alone. On a landscape window taller than 500 px the full map opens below the instruments, and on a
+desktop above them, so **Rewind** and **Finish** stay in reach. **Rewind** replaces the pedals with playback controls and puts the
 camera button beside the turn cue. On short landscape screens the
 instruments sit opposite the turn cue to keep the road between them clear.
+Controls that Settings, the full map or Insights lies over can't take the focus until it closes
+(`static/js/ui/covered.js`).
 Compact notices fade in place. On phones up to 540 × 720 the standard notice sits just below the trip card.
 Choose **Top of the screen** or **Above the instruments** to keep one placement
 as the phone turns.

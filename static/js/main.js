@@ -69,6 +69,7 @@ import {
   createStore,
   watchReplayDeck,
 } from "./ui/hud-layout.js";
+import { holdCovered } from "./ui/covered.js";
 import { HudExtras } from "./ui/hud-extras.js";
 import { Insights } from "./ui/insights.js";
 import { Input } from "./ui/input.js";
@@ -252,6 +253,7 @@ export async function boot() {
   const layout = createStore(HUD_DEFAULTS);
   const hud = new Hud(document, { layout, navigate: navigateAfterFinish });
   bindLayout(hud.el.root, layout);
+  holdCovered(hud.el.root, layout);
   $("#compact-credit").hidden = !!pack.synthetic;
   bindCompactHud(hud.el.root, layout);
   const insights = new Insights(document, layout);
