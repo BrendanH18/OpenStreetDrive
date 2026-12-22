@@ -396,8 +396,8 @@
   .llm-setup :is(.llm-provider, .model-tabs button, .toggle.primary, .llm-browse-row) { min-height: 44px; }
   .llm-setup :is(input, select) { font-size: 16px; }
   .settings-tabs [role="tab"] { min-height: 44px; }
-  .settings-sheet .segmented button { min-height: 40px; }
-  .garage-lamps { --lamps: 52px; }
+  .settings-sheet .segmented button { min-height: 44px; }
+  .garage-lamps { --lamps: 56px; }
   .settings-sheet .check { min-height: 44px; }
   .paint-option { width: 44px; height: 44px; padding: 6px; }
   .settings-sheet :is(select, input, .feature-filter) { font-size: 16px; }

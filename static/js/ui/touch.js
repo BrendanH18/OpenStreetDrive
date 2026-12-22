@@ -94,6 +94,18 @@ export const TOUCH_BUTTONS = Object.freeze([
   { action: "reset", place: "more", icon: "return", label: "Reset", name: "Reset to lane", key: "R", leaves: true },
 ]);
 
+// The controls in words, for the help panel (ui/help-view.js).
+export const TOUCH_HELP = Object.freeze([
+  ["Wheel", "Slide left or right to steer. Let go and it straightens"],
+  ["Go", "Hold to speed up"],
+  ["Brake", "Hold to slow down. Once stopped, it reverses"],
+  ["Arrows", "Left and right indicators"],
+  ["Auto", "Hand over to the autopilot, or take back the wheel"],
+  ["More", "Hard brake, view, horn, rewind and reset"],
+  ["The street", "Drag to look around the car, pinch to zoom, double-tap to recentre"],
+  ["A panel", "Drag its top down to close it"],
+]);
+
 let controlCount = 0;
 const pointerEnds = ["pointerup", "pointercancel", "lostpointercapture"];
 const modified = (event) => event.altKey || event.ctrlKey || event.metaKey || event.isComposing;

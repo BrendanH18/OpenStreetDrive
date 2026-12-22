@@ -87,8 +87,18 @@
 }
 body.photo-mode .sound-captions { display: none; }
 
-/* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. */
-body.ui-scaled :is(.hud-column, .keys-help, .settings-sheet, .drawer, .photo-panel, .sound-captions, .badge, .cluster) { zoom: var(--ui-scale, 1); }
+/* Text size (Accessibility): the panels, settings, help, captions and photo controls grow together. What
+   lies over the road stops at half as large again, so there is still a road to see. */
+body.ui-scaled { --hud-text: min(var(--ui-scale, 1), 1.5); }
+body.ui-scaled :is(.keys-help, .settings-sheet, .drawer, .photo-panel, .report-dialog > *) { zoom: var(--ui-scale, 1); }
+body.ui-scaled :is(.hud-column, .sound-captions, .badge, .cluster) { zoom: var(--hud-text); }
+/* (its largest words are large already) */
+body.ui-scaled .report-dialog .challenge-verdict { font-size: calc(40px / var(--hud-text)); }
+body.ui-scaled .report-number strong { font-size: calc(64px / var(--hud-text)); }
+@media (max-width: 860px) {
+  body.ui-scaled .report-top { flex-wrap: wrap; }
+  body.ui-scaled .report-moment { grid-template-columns: minmax(0, 1fr); }
+}
 
 /* Enlarging the sheet also enlarges the desktop offset beside the trip card.
    Centre it and keep the bottom inside the physical viewport. */

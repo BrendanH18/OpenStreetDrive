@@ -34,6 +34,7 @@ import {
   validateRunInputs,
 } from "./view-options.js";
 import { agentDefinitions, agentOptionLabel, agentAvailable } from "../brain/registry.js";
+import { stackTable } from "../ui/stacked-table.js";
 import { registerLlmAgents, checkLlmEndpoints } from "../brain/llm.js";
 import { registerDecisionAgents, checkDecisionEndpoints } from "../brain/decision.js";
 import {
@@ -78,6 +79,7 @@ async function boot() {
   status = await api(`/api/status${query}`);
   mapPath = `/api/map${query}`;
   map = new MapData(await api(mapPath));
+  stackTable($("#results"));
   const mapSelect = $("#bench-map");
   const { maps } = await api("/api/maps").catch(() => ({ maps: [] }));
   // (a run saved by this page names its map by the pack, which only the loaded map's entry can match)
@@ -403,6 +405,9 @@ const downloadName = (state, extension) =>
     stopped: Boolean(state.stopped || state.config.stopped || state.complete === false),
     driven: state.results.length,
   });
+
+// What a route's card shows on a small screen while the column menu says "all", beside whatever went wrong.
+const CARD_KEYS = ["score", "time_s", "avg_kmh"];
 
 // The columns the table shows: all of them, or a named set from the column menu.
 const shownColumns = () => {
@@ -1147,6 +1152,7 @@ function render(state) {
   $("#results thead").replaceChildren(head);
   const visible = tableRows(state, changes);
   const width = columns.length + 4 + (changes ? 1 : 0);
+  const minor = (k) => (columns === COLUMNS && !CARD_KEYS.includes(k) ? "minor" : "");
   // (the route this page waits for, and those a drive worker has taken)
   const underWay = (i) => state.current === i || !!state.driving?.has(i);
   const rows = visible.map(({ scenario: sc, index: i, result: r, scored, change }) => {
@@ -1174,7 +1180,7 @@ function render(state) {
       // (the score's cell explains it: progress, pace, comfort, margin, point losses and pace split)
       const why = k === "score" && !heldout ? [scoreLossText(r), pacePartsText(r)] : [];
       const title = k === "score" ? [scoresText(scored), scorePartsText(r), ...why].filter(Boolean).join("\n") : null;
-      return h("td", { class: bad ? "failed" : warn ? "warn" : "", title }, fmt(v, f));
+      return h("td", { class: bad ? "failed" : warn ? "warn" : minor(k), title }, fmt(v, f));
     });
     return h(
       "tr",
@@ -1234,7 +1240,13 @@ function render(state) {
         h("td", { class: "left" }, `${s.km} km`),
         h("td", { class: "left" }, `${Math.round(s.pass_rate * 100)}% pass`),
         ...(changes ? [h("td", {}, "")] : []),
-        ...columns.map(([k, , f]) => h("td", {}, s[k] !== undefined ? fmt(s[k], f) : "")),
+        ...columns.map(([k, , f]) =>
+          h(
+            "td",
+            { class: minor(k) },
+            s[k] !== undefined ? fmt(s[k], f) : "",
+          ),
+        ),
         h("td", {}, ""),
       )
     : null;

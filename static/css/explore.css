@@ -132,6 +132,12 @@
   .atlas[data-planning] { grid-template-rows: minmax(200px, 1fr) auto minmax(0, 58%); }
   .atlas[data-planning] .atlas-strip > :not(.lab-footer) { display: none; }
 }
+/* A small phone held upright: the ways on come before the story here too. */
+@media (max-aspect-ratio: 1/1) and (max-height: 760px) {
+  .atlas-place > * { order: 1; }
+  .atlas-place > :is(.atlas-where, .atlas-name, .atlas-actions) { order: 0; }
+  .atlas-actions { margin: 4px 0 14px; }
+}
 /* A window with little height: the search and the credits give way to the map. */
 @media (min-aspect-ratio: 1/1) and (max-height: 640px) {
   .atlas-words { padding-top: 60px; }
@@ -144,7 +150,12 @@
 /* A phone on its side: the neighbourhoods by name alone. */
 @media (min-aspect-ratio: 1/1) and (max-height: 520px) {
   .atlas-words { padding-block: 54px 12px; }
-  .atlas-name { margin-bottom: 8px; font-size: 26px; }
+  .atlas-name { margin-bottom: 4px; font-size: 26px; }
+  /* (the ways on come before the story, which scrolls) */
+  .atlas-place > * { order: 1; }
+  .atlas-place > :is(.atlas-where, .atlas-name, .atlas-actions) { order: 0; }
+  .atlas-actions { flex-wrap: nowrap; margin: 8px 0 14px; }
+  .atlas-actions .button { padding-inline: 12px 14px; white-space: nowrap; }
   .atlas-find, .atlas-filters, .atlas-strip .lab-footer { display: none; }
   .city-card { flex-basis: auto; min-height: 44px; }
   .city-card canvas { display: none; }
@@ -154,7 +165,8 @@
 @media (pointer: coarse) {
   .atlas-zoom .icon-button, .atlas-find .icon-button, .plan-swap, .place-field .icon-button { min-width: 44px; min-height: 44px; }
   .explorer-dialog :is(.button, .chip-button), .atlas-search input, .atlas-filters select, .place-list li, .plan-directions summary { min-height: 44px; }
-  .explorer-dialog .lab-footer a { display: inline-flex; align-items: center; min-height: 28px; }
+  .explorer-dialog .lab-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  .explorer-dialog .lab-footer { margin-block: -8px; }
   /* (16 px, or Safari on a phone zooms the page to a focused field) */
   .place-field input, .atlas-search input { font-size: 16px; }
 }

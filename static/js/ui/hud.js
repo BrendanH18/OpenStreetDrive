@@ -460,6 +460,7 @@ export class Hud {
     const wasOpen = !this.el.keysHelp.hidden;
     const open = force === undefined ? !wasOpen : !!force;
     this.el.keysHelp.hidden = !open;
+    this.layout.set({ keys: open });
     this.el.keysToggle.setAttribute("aria-expanded", String(open));
     if (open && !wasOpen) {
       if (this.el.keysToggle.classList.contains("fresh")) {

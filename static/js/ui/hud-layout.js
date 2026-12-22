@@ -12,6 +12,7 @@ export const HUD_DEFAULTS = Object.freeze({
   tools: false, // transient compact menu, independent of the remembered More preference
   replay: "none", // "none", "deck" (the recording strip) or "controls" (the full replay controls)
   mapOverview: false,
+  keys: false, // the shortcut help
   touch: false,
 });
 
@@ -151,8 +152,8 @@ export function holdUnderSheets(store, { compact, byHand, hold }) {
   let covered = false;
   let held = false;
   return store.subscribe((state) => {
-    const { touch, tools, insights, mapOverview, settings } = state;
-    const now = !!(touch && compact?.matches && (tools || insights || mapOverview || settings));
+    const { touch, tools, insights, mapOverview, settings, keys } = state;
+    const now = !!(touch && compact?.matches && (tools || insights || mapOverview || settings || keys));
     if (now === covered) return;
     covered = now;
     if (now && !byHand()) return;

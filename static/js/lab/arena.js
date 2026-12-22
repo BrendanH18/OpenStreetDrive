@@ -118,6 +118,7 @@ import {
   usageWarning,
 } from "./arena-history-tools.js";
 import { downloadBlob } from "../ui/export.js";
+import { stackTable } from "../ui/stacked-table.js";
 
 let running = false,
   loadingAgent = false,
@@ -588,7 +589,7 @@ function render() {
                 s.score,
                 h(
                   "small",
-                  { class: "delta" },
+                  { class: "delta minor" },
                   `comfort ${s.comfort} · margin ${s.margin} · lost ${s.time_lost_s_per_km ?? "–"} s/km`,
                 ),
                 before
@@ -670,7 +671,7 @@ function render() {
         ]
       : []),
   );
-  $("#arena-result-table").className = [...hiddenColumns].map((index) => `hide-col-${index + 1}`).join(" ");
+  $("#arena-result-table").className = ["stacked", ...[...hiddenColumns].map((index) => `hide-col-${index + 1}`)].join(" ");
   // (built once: each box keeps its own state, and redrawing it would drop the keyboard focus)
   if (!$("#arena-column-choices").childElementCount)
     $("#arena-column-choices").replaceChildren(
@@ -701,7 +702,9 @@ function render() {
     ...(matrix
       ? [
           filtered.length
-            ? matrixTable(filtered, { agentLabel, challengeLabel, onOpen: (r, trigger) => details(r, trigger) })
+            ? stackTable(
+                matrixTable(filtered, { agentLabel, challengeLabel, onOpen: (r, trigger) => details(r, trigger) }),
+              )
             : h("p", {}, shown.length ? "No matching drives." : "Run an evaluation to see results."),
         ]
       : []),
@@ -1740,6 +1743,7 @@ function disarmDelete() {
   $("#arena-delete").classList.remove("confirming");
 }
 async function boot() {
+  stackTable($("#arena-result-table"));
   const prefs = restorePrefs();
   preferredAgents = prefs?.agents ?? null;
   restoreView();

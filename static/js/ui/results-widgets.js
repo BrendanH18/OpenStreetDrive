@@ -2,6 +2,7 @@
 // head-to-head comparison, your practice beside the models, the driver card, the source inventory
 // with its data checks, and the page footer. Each takes plain data from lab/results-*.js and builds DOM.
 
+import { stackTable } from "./stacked-table.js";
 import { h, copyText } from "../common.js";
 import { downloadBlob, downloadCsv, downloadJson } from "./export.js";
 import {
@@ -483,7 +484,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
             `Decisions over ${card.decisions.runs} runs: ${decisions}.`,
           )
         : null,
-      h(
+      stackTable(h(
         "table",
         { class: "results-mini driver-card-runs" },
         h("caption", {}, "Every published run"),
@@ -498,7 +499,7 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
             ),
           ),
         ),
-        ...card.runs.map((run) =>
+        h("tbody", {}, ...card.runs.map((run) =>
           h(
             "tr",
             {},
@@ -515,8 +516,8 @@ export function driverDialog(data, { name, mapName, source, suiteLabel }) {
             h("td", {}, run.cost_usd === null ? "n/a" : smallMoneyText(run.cost_usd)),
             h("td", {}, source(run.source, "Report")),
           ),
-        ),
-      ),
+        )),
+      )),
       card.failures.length
         ? h(
             "div",

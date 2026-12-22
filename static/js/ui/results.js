@@ -68,6 +68,7 @@ import {
   trackChanges,
 } from "../lab/results-stats.js";
 import { exportEnvelope, markdownExport, replayPort, replayScript } from "../lab/results-text.js";
+import { stackTable } from "./stacked-table.js";
 import { loadErrorAdvice, suiteRunCounts } from "../lab/results-audit.js";
 import { readDriverParam } from "../lab/results-driver.js";
 import { beatModel, newRuns, newRunsText, youVersus } from "../lab/results-you.js";
@@ -582,7 +583,7 @@ function summaryTable(data, { drivers, pilots }, version) {
     h(
       "div",
       { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": "summary-heading" },
-      h("table", { class: "results-matrix", "aria-labelledby": "summary-heading" }, thead, tbody, tfoot),
+      stackTable(h("table", { class: "results-matrix", "aria-labelledby": "summary-heading" }, thead, tbody, tfoot)),
     ),
     pilots.length
       ? h(
@@ -1103,7 +1104,7 @@ function challengeTable(
                             .filter(Boolean)
                             .join(" · "),
                         ),
-                        measuredScore !== null ? h("small", {}, `Path score ${measuredScore}/100`) : null,
+                        measuredScore !== null ? h("small", { class: "minor" }, `Path score ${measuredScore}/100`) : null,
                         open && cell.flagged_choices !== undefined && cell.flagged_choices !== null
                           ? h(
                               "small",
@@ -1137,7 +1138,7 @@ function challengeTable(
               h("td", {}, rowMap(row)),
               h(
                 "td",
-                {},
+                { class: "row-links" },
                 c
                   ? [
                       h(
@@ -1340,7 +1341,7 @@ function challengeTable(
     h(
       "div",
       { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": `${section}-heading` },
-      h("table", { class: "results-matrix", "aria-labelledby": `${section}-heading` }, thead, tbody, tfoot),
+      stackTable(h("table", { class: "results-matrix", "aria-labelledby": `${section}-heading` }, thead, tbody, tfoot)),
     ),
     hardest,
   );
@@ -1565,7 +1566,7 @@ function cityTable(grid, data, version = LEGACY_SUITE, more = null) {
     h(
       "div",
       { class: "table-wrap results-scroll", tabindex: 0, role: "region", "aria-labelledby": "city-heading" },
-      h("table", { class: "results-matrix", "aria-labelledby": "city-heading" }, thead, tbody, tfoot),
+      stackTable(h("table", { class: "results-matrix", "aria-labelledby": "city-heading" }, thead, tbody, tfoot)),
     ),
   );
 }

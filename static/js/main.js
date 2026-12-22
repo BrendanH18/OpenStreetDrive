@@ -1305,6 +1305,7 @@ export async function boot() {
     closeInsights: () => insights.close(),
     closeMap: () => minimap.setExpanded(false),
     closeSettings: () => hud.toggleSettings(false),
+    closeKeys: () => hud.toggleKeys(false),
   });
   holdUnderSheets(layout, {
     compact: compactHud,
@@ -1986,6 +1987,9 @@ export async function boot() {
     get touch() {
       return touch;
     },
+    get firstDrive() {
+      return firstDrive;
+    },
     get drive() {
       return drive;
     },
@@ -2235,7 +2239,6 @@ export async function boot() {
       conditionsReadout.textContent = conditions;
     }
     const paused = lab.reviewing ? !lab.playing : world.paused;
-    touch?.setPressed("pause", paused);
     touch?.setPressed("signalLeft", world.ego.signal === "left");
     touch?.setPressed("signalRight", world.ego.signal === "right");
     if (pauseButton.getAttribute("aria-pressed") !== String(paused)) {

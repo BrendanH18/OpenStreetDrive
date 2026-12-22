@@ -319,21 +319,26 @@ class AccessibleMarkupTests(unittest.TestCase):
             r"#view:focus-visible\s*\{[^}]*box-shadow:",
             r"\.llm-menu button:focus-visible\s*\{[^}]*outline:",
             r"\.import-button:focus-within\s*\{[^}]*outline:",
-            r"\.touch-controls\.autopilot :is\([^\n]+\s*\{[^}]*opacity: 1",
-            r"\.touch-pedal\.active\s*\{[^}]*box-shadow:",
-            # Reserve space for both touch rows and the device inset.
-            r"--touch-h:\s*calc\(var\(--pedal-row\)\s*\+\s*var\(--actions-h\)[^}]*env\(safe-area-inset-bottom",
-            r"max-height: 460px\)\s*\{\s*body\.touch-driving\s*\{[^}]*--pedal-row:\s*80px",
-            r"max-width: 540px\)\s*\{\s*body\.touch-driving\s*\{[^}]*--actions-h:\s*78px",
-            r"\.touch-buttons\s*\{[^}]*grid-template-columns:\s*repeat\(4,",
             r"prefers-contrast: more\)\s*\{\s*:root\s*\{[^}]*--muted:",
-            r"forced-colors: active\)\s*\{[^\n]*\s*\.touch-steer-knob[^}]*ButtonText",
             r"\.paint-option\[aria-pressed=\"true\"\]\s*\{[^}]*Highlight",
             r"#minimap-cursor\s*\{[^}]*forced-color-adjust: none",
         )
-        for pattern in patterns:
-            with self.subTest(pattern=pattern):
-                self.assertIsNotNone(re.search(pattern, css))
+        touch = (STATIC / "css/touch.css").read_text(encoding="utf-8")
+        touch_patterns = (
+            r"\.touch-pedal\.active\s*\{[^}]*border-color:",
+            r"\.touch-pedal\.active::after\s*\{[^}]*transform: scaleY\(var\(--pedal",
+            r"\.touch-controls :is\(\.touch-steer, button\):focus-visible\s*\{[^}]*outline:",
+            # Reserve space for both touch rows and the device inset.
+            r"--touch-foot:\s*max\([^;]*env\(safe-area-inset-bottom",
+            r"--touch-h:\s*calc\(var\(--thumb-row\)\s*\+\s*var\(--action-row\)[^;]*var\(--touch-foot\)",
+            r"max-height: 500px\)\s*\{\s*body\.touch-driving\s*\{[^}]*--thumb-row:\s*98px",
+            r"\.touch-button\s*\{[^}]*min-height:\s*44px",
+            r"forced-colors: active\)\s*\{[^\n]*\s*\.touch-steer-knob[^}]*ButtonText",
+        )
+        for sheet, wanted in ((css, patterns), (touch, touch_patterns)):
+            for pattern in wanted:
+                with self.subTest(pattern=pattern):
+                    self.assertIsNotNone(re.search(pattern, sheet))
 
 
 if __name__ == "__main__":

@@ -11,8 +11,8 @@ export const FLICK_PX_MS = 0.55;
 export const SLOP_PX = 8;
 
 // Closes the driving view's sheets by their headers: the menu, Insights and the full map, wherever the HUD is
-// `compact` (ui/hud-layout.js), and Settings where it covers the screen.
-export function bindSheets(root, { compact, closeMenu, closeInsights, closeMap, closeSettings }) {
+// `compact` (ui/hud-layout.js), and Settings and the help where they cover the screen.
+export function bindSheets(root, { compact, closeMenu, closeInsights, closeMap, closeSettings, closeKeys }) {
   const small = () => !!compact?.matches;
   const isNarrow = () => window.matchMedia(NARROW_SHEET).matches;
   const sheets = [
@@ -20,6 +20,7 @@ export function bindSheets(root, { compact, closeMenu, closeInsights, closeMap, 
     ["#insights", ".insights-head", closeInsights, small],
     [".hud-top-right", ".map-head", closeMap, small],
     ["#settings", ".settings-title, .settings-page-title, .settings-back", closeSettings, isNarrow],
+    ["#keys-help", ".card-heading", closeKeys, isNarrow],
   ];
   for (const [selector, handle, close, enabled] of sheets)
     dragToClose(root.querySelector(selector), { handle, close, enabled });

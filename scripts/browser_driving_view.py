@@ -71,8 +71,11 @@ BUS_VIEW = """() => {
   const point = project(bus.x, bus.y, 1.5);
   const hit = document.elementFromPoint(...point);
   const missing = [];
-  for (const selector of ['.challenge-banner summary', '#speed', '#limit', '#drive-mode', '#nav-distance', '#compact-credit',
-    '#compact-map', '#compact-menu', '#badge', '.replay-heading button', '.touch-button', '.touch-steer', '.touch-pedal']) {
+  // (an upright phone says who is driving on the Auto button alone)
+  const shown = selector => document.querySelector(selector).getClientRects().length;
+  const driver = shown('#drive-mode') ? '#drive-mode' : '.touch-quick [data-action="autopilot"][aria-pressed="true"]';
+  for (const selector of ['.challenge-banner summary', '#speed', '#limit', driver, '#nav-distance', '#compact-credit',
+    '#compact-map', '#compact-menu', '#badge', '.touch-signals button', '.touch-quick button', '.touch-steer', '.touch-pedal']) {
     const elements = document.querySelectorAll(selector);
     if (!elements.length) missing.push(selector);
     for (const el of elements) {
@@ -102,7 +105,8 @@ INSTRUMENT_LAYOUT = """() => {
       brake.hidden = !braking;
       person.hidden = !crossing;
       target.hidden = braking;
-      const rects = [speed,driver,brake,person].map(field => {
+      // (the driver's name is on the Auto button of an upright phone, and hidden here)
+      const rects = [speed,driver,brake,person].filter(field => getComputedStyle(field).display !== 'none' || field.hidden).map(field => {
         const r = field.getBoundingClientRect();
         return [r.x, r.y, r.width, r.height].map(Math.round);
       });
@@ -122,7 +126,8 @@ NOTICE_LAYOUT = """() => {
   const hidden = popups.map(el => el.hidden);
   const rects = state => {
     popups.forEach((el, i) => { el.hidden = state !== i; });
-    return ['#speed', '.replay-heading button'].map(selector => {
+    const rewind = document.querySelector('.replay-heading button').getClientRects().length ? '.replay-heading button' : '.touch-more';
+    return ['#speed', rewind].map(selector => {
       const r = document.querySelector(selector).getBoundingClientRect();
       return [r.left, r.top, r.width, r.height];
     });
@@ -365,7 +370,7 @@ def check_drive_picker(browser, url):
         page.locator("#settings-close").tap()
         assert page.locator("#settings").is_hidden()
         if page.locator("#compact-menu").get_attribute("aria-expanded") == "true":
-            page.locator("#compact-menu").tap()
+            page.locator("#menu-close").tap()
         for width, height in ((568, 320), (320, 568), (390, 844)):
             page.set_viewport_size({"width": width, "height": height})
             check_compact_turn(page)
@@ -819,7 +824,7 @@ def check_bus_view(browser, url, shots=None):
             assert page.evaluate("""() => {
               const bounds = id => document.getElementById(id).getBoundingClientRect();
               return bounds('speed-readout').left >= bounds('limit-sign').right &&
-                bounds('speed-readout').right <= bounds('drive-mode').left &&
+                (!bounds('drive-mode').width || bounds('speed-readout').right <= bounds('drive-mode').left) &&
                 bounds('badge').bottom <= innerHeight;
             }"""), (width, height, size)
             assert not result["blocked"] and not result["missing"] and result["hit"] == "view", result
@@ -841,13 +846,12 @@ def check_bus_view(browser, url, shots=None):
                     assert toggle.get_attribute("aria-label") == "Close map"
                     assert page.evaluate("""() => {
                       const box = id => document.getElementById(id).getBoundingClientRect();
-                      const button = box("compact-map");
-                      const target = document.elementFromPoint(button.x + button.width/2, button.y + button.height/2);
-                      const m = box("minimap"), bottom = box("touch-controls").top;
-                      return target.id === "compact-map" && box("map-view-toggle").bottom <= bottom &&
-                        m.width > 100 && m.bottom <= bottom && document.elementFromPoint(m.x+m.width/2, m.y+m.height/2).id === "minimap";
-                    }""")
-                    toggle.tap(timeout=5000)
+                      const close = box("map-view-toggle"), m = box("minimap");
+                      const at = r => document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+                      return document.getElementById("map-view-toggle").contains(at(close)) && m.width > 100 &&
+                        m.top >= 0 && m.right <= innerWidth && m.top + m.height / 2 < innerHeight && at(m).id === "minimap";
+                    }"""), (width, height, size, focus)
+                    page.locator("#map-view-toggle").tap(timeout=5000)
                     assert not page.locator("#minimap").is_visible()
                 page.evaluate("window.__jev.extras.setFocusMode(false, false)")
         assert page.evaluate("document.body.classList.contains('left-handed-touch')")
@@ -866,7 +870,7 @@ def check_bus_view(browser, url, shots=None):
         page.locator("#compact-menu").click()
         assert page.locator("#settings-toggle").is_visible()
         assert page.locator("#compact-finish").is_visible()
-        page.locator("#compact-menu").click()
+        page.locator("#menu-close").tap(timeout=5000)
         page.locator("#compact-map").click()
         assert page.locator("#minimap:focus").is_visible()
         page.locator("#map-view-toggle").tap(timeout=5000)
@@ -875,7 +879,8 @@ def check_bus_view(browser, url, shots=None):
         page.keyboard.press("Escape")
         assert page.locator("#compact-map:focus").is_visible() and not page.locator("#minimap").is_visible()
         # A thumb can drift across the canvas as the deck moves between taps.
-        rect = page.locator(".replay-heading button").bounding_box()
+        page.locator(".touch-more").tap()
+        rect = page.locator('.touch-tray [data-action="rewind"]').bounding_box()
         x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
         page.touchscreen.tap(x, y)
         page.wait_for_timeout(260)

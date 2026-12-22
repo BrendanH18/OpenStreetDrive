@@ -49,6 +49,7 @@
 .vc-compare video { width: 100%; aspect-ratio: 16 / 10; display: block; background: var(--lab-deepest); border-radius: var(--radius-sm); }
 .vc-compare figcaption { font-size: 13px; color: var(--lab-text); margin-top: 6px; }
 .vc-choices { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+@media (pointer: coarse) { .viewer-check :is(select, .vc-choice, .vc-field > label.vc-unclear) { min-height: 44px; } }
 .viewer-check .vc-choice { font-size: 14px; color: var(--text); display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
 .vc-checklist { padding-left: 20px; line-height: 1.8; font-size: 14px; }
 .vc-blocking { color: var(--gold); }

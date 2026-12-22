@@ -9,7 +9,7 @@ Each screen opens once with touch controls on Low, then takes each size in turn,
 from a fresh load shows. At every size the script fails on:
 
   - a control smaller than 44 px either way (links within a sentence and the map credit are exempt),
-  - a page, sheet or dialog that scrolls sideways,
+  - a page, sheet or dialog that scrolls sideways (a strip of tabs, cities or skills may),
   - two parts of the driving HUD over each other, or part of one off the screen,
   - text cut off inside a button.
 
@@ -44,6 +44,36 @@ def settings(page):
     return f"""() => {{ const sheet = document.querySelector('#settings');
       if (sheet.hidden) document.querySelector('#settings-toggle').click();
       document.querySelector('#settings-tab-{page}')?.click(); }}"""
+
+
+def hint(step):
+    """One of the first drive's hints, held on screen while the device turns."""
+    return f"""() => {{ const hints = window.__jev.firstDrive;
+      hints.show('{step}', 'touch', performance.now()); hints.update = now => hints.place(now); }}"""
+
+
+# Two drivers over four challenges, so the arena has a table to show.
+EVALUATE = """async () => {
+  const $ = s => document.querySelector(s), wait = ms => new Promise(done => setTimeout(done, ms));
+  $('#arena-subset').value = 'custom'; $('#arena-subset').dispatchEvent(new Event('change', { bubbles: true }));
+  const list = $('#arena-custom');
+  [...list.options].forEach((option, i) => { option.selected = i < 4; });
+  list.dispatchEvent(new Event('change', { bubbles: true }));
+  await wait(300); $('#arena-run').click();
+  for (let i = 0; i < 300 && document.querySelectorAll('#arena-results .result-button').length < 8; i++) await wait(300);
+  await wait(500); $('#arena-table-wrap').scrollIntoView(); }"""
+BENCH_RUN = """async () => {
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  for (let i = 0; i < 50 && document.querySelector('#bench-newest').hidden; i++) await wait(200);
+  document.querySelector('#bench-newest').click();
+  for (let i = 0; i < 50 && !document.querySelector('#results tbody tr'); i++) await wait(200);
+  document.querySelector('.bench-table-tools').scrollIntoView(); }"""
+
+
+def results(section):
+    return f"""async () => {{ const wait = ms => new Promise(done => setTimeout(done, ms));
+      for (let i = 0; i < 50 && !document.querySelector('#results-{section} table'); i++) await wait(200);
+      document.querySelector('#results-{section} table').scrollIntoView(); }}"""
 
 
 # name: (address, drive to a destination first, steps before the photo)
@@ -86,12 +116,19 @@ SCREENS = {
     "explore-plan": (
         DRIVING,
         False,
-        lab("document.querySelector('#explore-world').click(); document.querySelector('.atlas-actions .plan-open, [data-plan]')?.click();"),
+        lab("document.querySelector('#explore-world').click(); document.querySelector('.atlas-actions .button:last-child').click();"),
     ),
     "photo": (DRIVING, True, click("#photo-mode")),
+    "tray": (DRIVING, True, click(".touch-more")),
+    **{f"hint-{step}": (DRIVING, True, hint(step)) for step in ("go", "brake", "autopilot", "rewind")},
     "results": ("/results", False, ""),
+    "results-summary": ("/results", False, results("summary")),
+    "results-challenges": ("/results", False, results("challenges")),
+    "results-city": ("/results", False, results("city")),
     "arena": ("/arena", False, ""),
+    "arena-run": ("/arena", False, EVALUATE),
     "bench": ("/bench", False, ""),
+    "bench-run": ("/bench", False, BENCH_RUN),
     "viewer-check": ("/viewer-check", False, ""),
 }
 
@@ -117,7 +154,8 @@ AUDIT = """name => {
     const r = el.getBoundingClientRect();
     if (r.bottom < 1 || r.top > innerHeight - 1) continue;
     const inline = el.tagName === 'A' && getComputedStyle(el).display === 'inline';
-    const caption = el.matches('#compact-credit, #map-credit');
+    // (the map's credit, and the marks of a chart whose every mark is also a row or a button beside it)
+    const caption = el.matches('#compact-credit, #map-credit, .strip-route, .strip-mark, .replay-tick, .published-replay-marker');
     const wrap = el.closest('label') || (el.id && document.querySelector(`label[for="${CSS.escape(el.id)}"]`));
     const boxes = [r, ...(wrap && seen(wrap) ? [wrap.getBoundingClientRect()] : [])];
     const width = Math.max(...boxes.map(b => b.width)), height = Math.max(...boxes.map(b => b.height));
@@ -134,6 +172,8 @@ AUDIT = """name => {
     if (el !== document.scrollingElement && !(el instanceof HTMLElement && seen(el))) continue;
     if (el.scrollWidth <= el.clientWidth + 1) continue;
     const flow = getComputedStyle(el).overflowX;
+    // (a strip to swipe through: tabs, cities, skills, the columns to sort by)
+    if (el.matches('[role=tablist], .library-skills, .atlas-tiles, .title-cities ol, .results-jumps, .stacked thead tr')) continue;
     if (el === document.scrollingElement || /auto|scroll/.test(flow))
       found.push(`sideways ${el === document.scrollingElement ? 'page' : label(el).slice(0, 40)} .${String(el.className).slice(0, 40)} ${el.scrollWidth}>${el.clientWidth}`);
   }
@@ -142,7 +182,7 @@ AUDIT = """name => {
   let road = null;
   if ((!top || top.matches(sheets)) && document.querySelector('#hud') && !document.querySelector('#hud').hidden) {
     const parts = [...document.querySelectorAll(`#trip-panel, .challenge-banner, #hud .cluster, #hud .replay-deck, #compact-credit,
-      #badge, #pause-veil, .touch-steer, .touch-pedal, .touch-button, ${sheets}`)].filter(seen);
+      #badge, #pause-veil, .first-hint, .touch-tray, .touch-steer, .touch-pedal, .touch-button, ${sheets}`)].filter(seen);
     const box = new Map(parts.map(el => [el, el.getBoundingClientRect()]));
     for (const [i, a] of parts.entries()) {
       const p = box.get(a);
