@@ -110,7 +110,13 @@ function bankMaterial() {
         "#include <normalmap_pars_fragment>",
         `#include <normalmap_pars_fragment>
         // (the lumps' height in metres at a point of the ground)
-        float bankLumps( vec2 p ) { return 0.05 * snowNoise( p * 4.3 ) + 0.018 * snowNoise( p * 15.0 + 5.0 ); }`,
+        float bankLumps( vec2 p ) { return 0.05 * snowNoise( p * 4.3 ) + 0.018 * snowNoise( p * 15.0 + 5.0 ); }
+        // (the grain needs height as a direction of its own: folded into the other two it cancels on banks
+        // that face one way, and their dirt runs in spikes)
+        float bankGrain( vec3 p ) {
+          float k = floor( p.y ), f = p.y - k;
+          return mix( snowNoise( p.xz + k * 17.3 ), snowNoise( p.xz + k * 17.3 + 17.3 ), f * f * ( 3.0 - 2.0 * f ) );
+        }`,
       )
       .replace(
         "#include <color_fragment>",
@@ -120,8 +126,7 @@ function bankMaterial() {
         #ifdef USE_COLOR
         {
           float stain = clamp( ( ${CLEAN[0]} - vColor.r ) / ${(CLEAN[0] - GRIT[0]).toFixed(3)}, 0.0, 1.0 );
-          vec2 grain = bankAt.xz + bankAt.y * vec2( 0.7, -0.6 );
-          float patches = 0.6 * snowNoise( grain * 6.0 ) + 0.4 * snowNoise( grain * 31.0 );
+          float patches = 0.6 * bankGrain( bankAt * 6.0 ) + 0.4 * bankGrain( bankAt * 31.0 );
           float grit = smoothstep( 0.25, 0.85, stain * 1.5 + ( patches - 0.5 ) * 1.1 * step( 0.01, stain ) );
           vec3 old = mix( vec3( ${CLEAN.join(", ")} ), vec3( ${GRIT.join(", ")} ), grit );
           diffuseColor.rgb = mix( diffuseColor.rgb, old * ( 0.95 + 0.1 * patches ), bankNear );
