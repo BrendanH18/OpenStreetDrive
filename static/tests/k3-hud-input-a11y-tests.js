@@ -863,9 +863,9 @@ async function runChecks(check) {
   try {
     photo.enter();
     check(
-      "photo mode offers PNG, JPEG and WebP, a border, a stamp corner and a caption",
+      "photo mode offers PNG, JPEG and WebP, three borders, a stamp corner and a caption",
       photo.formatSelect.options.length === 3 &&
-        photo.frameSelect.options.length === 3 &&
+        photo.frameSelect.options.length === 4 &&
         photo.cornerSelect.options.length === 4 &&
         photo.captionInput.maxLength === 60,
     );

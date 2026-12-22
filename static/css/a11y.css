@@ -55,40 +55,18 @@
 .binding-status { min-height: 1.3em; margin: 0; font-size: 12px; }
 .binding-status:empty { display: none; }
 
-/* Photo mode: look presets and composition guides (only the canvas is captured, never these). */
-.photo-presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.photo-presets [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.photo-keys { font-size: 10.5px; color: var(--muted); }
-.photo-grid.photo-guide-phi {
-  background:
-    linear-gradient(90deg, transparent calc(38.2% - 1px), #fff7 0 38.2%, transparent 0 calc(61.8% - 1px), #fff7 0 61.8%, transparent 0),
-    linear-gradient(transparent calc(38.2% - 1px), #fff7 0 38.2%, transparent 0 calc(61.8% - 1px), #fff7 0 61.8%, transparent 0);
-}
-.photo-grid.photo-guide-centre {
-  background:
-    linear-gradient(90deg, transparent calc(50% - 0.5px), #fff7 0 calc(50% + 0.5px), transparent 0) center / 48px 48px no-repeat,
-    linear-gradient(transparent calc(50% - 0.5px), #fff7 0 calc(50% + 0.5px), transparent 0) center / 48px 48px no-repeat;
-}
-/* A crop guide shades what the crop would cut: a centred box of the crop's aspect ratio. */
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait) { background: none; display: grid; place-items: center; }
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait)[hidden] { display: none; }
-.photo-grid:is(.photo-guide-square, .photo-guide-portrait)::before {
-  content: ""; block-size: 100%; max-inline-size: 100%; aspect-ratio: 1; outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax #0007;
-}
-.photo-grid.photo-guide-portrait::before { aspect-ratio: 4 / 5; }
 
 /* Touch: at least 44 px tall on a touch screen (WCAG 2.5.5). The driving controls are in touch.css. */
 @media (pointer: coarse) {
-  .city-card, .mission-card, .binding-key { min-height: 44px; }
+  .binding-key { min-height: 44px; }
 }
 @media (prefers-contrast: more) {
   .binding-key.empty { color: var(--text); }
 }
 
-/* Forced colours: selected cards, pressed presets and the key being rebound keep a system mark. */
+/* Forced colours: pressed presets and the key being rebound keep a system mark. */
 @media (forced-colors: active) {
-  .city-card.selected, .city-card[aria-current] { outline: 3px solid Highlight; outline-offset: -3px; }
-  .photo-presets [aria-pressed="true"], .photo-cameras [aria-pressed="true"], .binding-key[aria-pressed="true"] { border: 2px solid Highlight; }
+  .photo-panel [aria-pressed="true"], .binding-key[aria-pressed="true"] { border: 2px solid Highlight; }
   .photo-grid { forced-color-adjust: none; }
 }
 
@@ -182,14 +160,3 @@ body.reduce-motion .flash { background: radial-gradient(circle, transparent 55%,
   .sound-caption { border: 1px solid CanvasText; }
 }
 
-/* Photo mode: time jumps, saving options and the session's photos. */
-.photo-times, .photo-options { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.photo-options .check { font-size: 11px; }
-.photo-gallery { display: flex; gap: 6px; overflow-x: auto; }
-.photo-thumb { flex: 0 0 auto; display: block; border-radius: var(--radius-sm); outline-offset: 2px; }
-.photo-thumb img { display: block; width: 64px; height: 40px; object-fit: cover; border-radius: var(--radius-sm); }
-.photo-grid.photo-guide-cinema { background: none; display: grid; place-items: center; }
-.photo-grid.photo-guide-cinema[hidden] { display: none; }
-.photo-grid.photo-guide-cinema::before {
-  content: ""; inline-size: 100%; max-block-size: 100%; aspect-ratio: 2.39; outline: 1px solid #fff9; box-shadow: 0 0 0 100vmax #0009;
-}

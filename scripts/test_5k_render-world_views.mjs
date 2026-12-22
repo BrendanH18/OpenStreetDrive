@@ -51,8 +51,9 @@ class Context {
   strokeText() {}
   setLineDash() {}
   drawImage() {}
-  fill(rule) {
-    this.calls.push(rule);
+  // (the fill rule comes last, after a path when there is one)
+  fill(...args) {
+    this.calls.push(args.at(-1));
   }
   arc(x, y) {
     assert.equal(Number.isFinite(x) && Number.isFinite(y), true);
