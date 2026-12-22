@@ -477,7 +477,7 @@ export function profileCameras(app = window.__jev, { modes = null } = {}) {
   if (!app) throw new Error("Open the simulator and wait for it to load first");
   const { world, view } = app,
     info = view.renderer.info;
-  const wanted = modes ?? ["chase", "orbit", "hood", "top", "far", "cinematic", "rear", "wheel"];
+  const wanted = modes ?? ["chase", "orbit", "driver", "hood", "top", "far", "cinematic", "rear", "wheel"];
   const paused = world.paused,
     autoReset = info.autoReset,
     before = view.mode;
@@ -488,6 +488,7 @@ export function profileCameras(app = window.__jev, { modes = null } = {}) {
     for (const mode of wanted) {
       // (a tree without the view falls back to chase: leave it out rather than measure chase twice)
       if (view.setCamera(mode) !== mode) continue;
+      view.snapCamera = true; // (measured from the view itself, not from the glide to it)
       app.advance(1 / 30);
       view.render(0); // (a second frame, so every shadow cascade has been drawn from this view)
       info.reset();

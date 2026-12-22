@@ -1,16 +1,31 @@
-// The hood, overhead and far camera rigs. Pure geometry in sim coordinates (x east, y north, z up), so
+// The driver's seat, hood, overhead and far camera rigs. Pure geometry in sim coordinates (x east, y north, z up), so
 // they never touch the vehicle and are unit-testable; render/scene.js turns their poses into the camera.
 //
+// Driver: the driver's eye, which rides with the body on its springs. The head turns into a curve, leans
+// a little with the car and keeps half of the body's roll and pitch out of the picture, as a neck does.
 // Hood: at the base of the windshield, looking down the road over the hood, and a little way into
 // the curve the car is driving. Overhead (north up): it rises as the car speeds up and leads it the
 // way it is going, so more of the road ahead is in view. Far: high behind the car, along a heading
 // that trails the car's own like the chase camera's, so turns swing the view round smoothly. With
 // camera motion off (reduced motion) each holds its plain pose.
 
+import { Eased } from "./chase-camera.js";
+
 const finite = (v, fallback = 0) => (Number.isFinite(v) ? v : fallback);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (dt, rate) => (dt > 0 ? 1 - Math.exp(-rate * dt) : 1);
 
+export const DRIVER = Object.freeze({
+  ahead: 30, // where the eyes rest down the road, metres
+  drop: 2.1, // and how far below the eye that is
+  maxLook: 3.4, // how far into a curve they move, metres
+  rate: 5, // 1/s
+  share: 0.5, // of the body's roll and pitch that the head takes on
+  sway: 0.005, // metres the head leans out per m/s^2 of cornering, up to `maxSway`
+  maxSway: 0.022,
+  nod: 0.006, // and forward per m/s^2 of braking, up to `maxNod`
+  maxNod: 0.03,
+});
 export const HOOD = Object.freeze({ ahead: 30, maxLook: 4, rate: 4 });
 export const TOP = Object.freeze({ height: 130, rise: 1.6, maxRise: 45, lead: 2.2, maxLead: 40, rate: 1.5, clear: 25 });
 export const FAR = Object.freeze({ back: 28, up: 17, ahead: 12, headingRate: 2.5, perMetre: 1.5, maxExtra: 30 });
@@ -21,10 +36,12 @@ export const WHEEL = Object.freeze({ out: 0.55, z: 0.5, ahead: 22, toward: 0.4, 
 
 export class ViewRigs {
   constructor() {
+    this.head = { look: new Eased(), sway: new Eased(), nod: new Eased() };
     this.reset();
   }
 
   reset() {
+    this.headPlaced = false;
     this.hoodLook = 0;
     this.topLead = null;
     this.topRise = 0;
@@ -57,6 +74,51 @@ export class ViewRigs {
     if (far) this.reset();
     this.last = [x, y];
     return far;
+  }
+
+  // `seat`: the driver's eye in the car's frame ({ x, y, z }: forward, up, right), the point the body
+  // turns about (`pivot`: [x, y]) and its pitch and roll now (driver-seat.js seatOf). `up` is the way up
+  // in the same axes as a pose's position.
+  driver(ego, dt, seat, motion = true) {
+    const { look, sway, nod } = this.head;
+    const v = Math.max(3, Math.abs(finite(ego.v)));
+    const drift = ((DRIVER.ahead * DRIVER.ahead) / 2) * (finite(ego.r) / v);
+    const clamp = (value, most) => Math.max(-most, Math.min(most, value));
+    const want = [
+      [look, clamp(drift, DRIVER.maxLook)],
+      [sway, clamp(finite(ego.latAccel) * DRIVER.sway, DRIVER.maxSway)],
+      [nod, clamp(-finite(ego.ax) * DRIVER.nod, DRIVER.maxNod)],
+    ];
+    for (const [spring, target] of want) {
+      if (!motion) spring.set(0);
+      else if (!this.headPlaced || !(dt > 0)) spring.set(this.headPlaced ? spring.value : target);
+      else spring.step(target, DRIVER.rate, dt);
+    }
+    this.headPlaced = motion;
+    // (with camera motion off the cabin is held level round the eye: driver-seat.js)
+    const pitch = motion ? finite(seat.pitch) : 0,
+      roll = motion ? finite(seat.roll) : 0;
+    const [px, py] = seat.pivot;
+    const x0 = seat.eye.x + nod.value - px,
+      y0 = seat.eye.y - py,
+      z0 = seat.eye.z + sway.value;
+    // (the body pitches about its cross axis first, then rolls: cars.js syncCar)
+    const x1 = x0 * Math.cos(pitch) - y0 * Math.sin(pitch),
+      y1 = x0 * Math.sin(pitch) + y0 * Math.cos(pitch);
+    const y2 = y1 * Math.cos(roll) - z0 * Math.sin(roll),
+      z2 = y1 * Math.sin(roll) + z0 * Math.cos(roll);
+    const psi = finite(ego.psi),
+      c = Math.cos(psi),
+      s = Math.sin(psi);
+    // (a car's right is negative sim-left: forward f and right r lie at [f c + r s, f s - r c])
+    const at = (f, r, up) => [finite(ego.x) + f * c + r * s, finite(ego.y) + f * s - r * c, up];
+    const eye = at(px + x1, z2, py + y2);
+    const lean = roll * DRIVER.share;
+    return {
+      position: eye,
+      look: at(px + x1 + DRIVER.ahead, z2 - look.value, py + y2 - DRIVER.drop + pitch * DRIVER.share * DRIVER.ahead),
+      up: [Math.sin(lean) * s, -Math.sin(lean) * c, Math.cos(lean)],
+    };
   }
 
   // `camera`: { x, y } along the car's axis (forward) and height, the vehicle's hood camera.

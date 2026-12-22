@@ -3,7 +3,9 @@
 // slow helicopter orbit, a tracking shot from ahead, a wheel-height side profile, and a low hero shot
 // from ahead and to one side that the car drives toward. Chase shots follow the direction of
 // travel, so a reversing car is chased from its front, and the low shots keep their height to the
-// vehicle's: a pickup's bumper camera sits higher than a coupe's. Pure geometry
+// vehicle's: a pickup's bumper camera sits higher than a coupe's. Given a way to ask what stands between
+// two places (`sight`), it plants the roadside camera where it can see the car come and go, passes over
+// a shot that would open on a wall or a trunk, and cuts away from one that has run into it. Pure geometry
 // in sim coordinates (x east, y north, z up), so it never touches vehicle state and is unit-testable.
 
 const SHOTS = [
@@ -30,6 +32,8 @@ export class CinematicCamera {
     this.side = 1;
     this.heroSide = -1; // (flipped at each hero cut: the first comes from the left, as before)
     this.orbitStart = 0;
+    this.hidden = 0; // seconds the car has been out of sight
+    this.boxedIn = false; // no place beside the road sees the car
   }
 
   get shot() {
@@ -52,7 +56,7 @@ export class CinematicCamera {
 
   // Start the next shot. Each trackside shot alternates kerb sides so consecutive passes differ.
   // A car standing still never sweeps past a trackside camera: then that shot is passed over.
-  cut(ego) {
+  cut(ego, sight = null) {
     const shots = this.sequence;
     this.index = (this.index + 1) % shots.length;
     const still = !(Math.abs(Number(ego.v)) >= STILL_MPS);
@@ -60,6 +64,7 @@ export class CinematicCamera {
     if (still && shots[this.index].name === "trackside" && shots.some((shot) => shot.name !== "trackside"))
       while (shots[this.index].name === "trackside") this.index = (this.index + 1) % shots.length;
     this.elapsed = 0;
+    this.hidden = 0;
     const shot = shots[this.index];
     if (shot.name === "trackside") {
       this.side = -this.side;
@@ -67,10 +72,21 @@ export class CinematicCamera {
         fy = Math.sin(ego.psi);
       const speed = Number.isFinite(ego.v) ? ego.v : 0;
       const lead = Math.min(45, 18 + Math.abs(speed) * 2.5) * (speed < 0 ? -1 : 1);
-      const lateral = 5.5 * this.side;
       this.trackDirection = speed < 0 ? [-fx, -fy] : [fx, fy];
-      this.anchor = [ego.x + fx * lead - fy * lateral, ego.y + fy * lead + fx * lateral, 1.1];
-    } else this.anchor = null;
+      const plant = (lateral) => [ego.x + fx * lead - fy * lateral, ego.y + fy * lead + fx * lateral, 1.1];
+      this.anchor = plant(5.5 * this.side);
+      if (sight) {
+        // (the nearest place to it, on either side, that sees the car now, half way and as it passes)
+        const passing = [0, 0.5, 1].map((k) => [ego.x + fx * lead * k, ego.y + fy * lead * k]);
+        const places = [5.5, -5.5, 4.2, -4.2].map((lateral) => plant(lateral * this.side));
+        const clear = places.find((place) => passing.every((at) => sight(place, at)));
+        this.boxedIn = !clear;
+        if (clear) this.anchor = clear;
+      }
+    } else {
+      this.anchor = null;
+      this.boxedIn = false;
+    }
     if (shot.name === "aerial") this.orbitStart = ego.psi + Math.PI * 0.75;
     // (each hero shot comes from the other side of the car to the last)
     if (shot.name === "hero") this.heroSide = -this.heroSide;
@@ -118,13 +134,25 @@ export class CinematicCamera {
   // `motion` false (reduced motion): the shots still cut, but none of them moves on its own. The
   // helicopter holds its place instead of circling, the profile holds the middle of its dolly, and
   // the camera steps with the car instead of easing after it.
-  pose(ego, dt = 0, height = 1.45, motion = true) {
+  // `sight(from, to)`: whether nothing solid stands between two places on the ground ([x, y]).
+  pose(ego, dt = 0, height = 1.45, motion = true, sight = null) {
     if (this.index >= 0 && Number.isFinite(dt) && dt > 0) this.elapsed += dt;
-    let cut = false;
-    if (this.index < 0 || this.finished(ego)) {
-      this.cut(ego);
-      cut = true;
+    const cut = this.index < 0 || this.finished(ego) || this.hidden > HIDDEN_S;
+    if (cut) this.cut(ego, sight);
+    let pose = this.frame(ego, height, motion);
+    if (!sight) return { ...pose, cut, shot: this.shot.name };
+    const sees = () => this.shot.name === "aerial" || sight(pose.position, pose.look);
+    for (let tries = this.sequence.length; cut && tries > 0 && (this.boxedIn || !sees()); tries--) {
+      this.cut(ego, sight);
+      pose = this.frame(ego, height, motion);
     }
+    if (sees()) this.hidden = 0;
+    else if (Number.isFinite(dt) && dt > 0) this.hidden += dt;
+    return { ...pose, cut, shot: this.shot.name };
+  }
+
+  // Where the shot on screen has the camera now.
+  frame(ego, height, motion) {
     const fx = Math.cos(ego.psi),
       fy = Math.sin(ego.psi);
     const rx = fy,
@@ -159,7 +187,7 @@ export class CinematicCamera {
       const angle = this.orbitStart + (motion ? this.elapsed * 0.14 : 0),
         reach = Math.max(1, len / 7) ** 0.7;
       pose = {
-        position: [center[0] + Math.cos(angle) * 30 * reach, center[1] + Math.sin(angle) * 30 * reach, 20 * reach],
+        position: [center[0] + Math.cos(angle) * 30 * reach, center[1] + Math.sin(angle) * 30 * reach, 29 * reach],
         look: center,
         fov: 42,
         lag: 0.05,
@@ -178,17 +206,18 @@ export class CinematicCamera {
       // the profile: a slow dolly from the front wheel back along the car over the shot
       const k = motion ? Math.min(1, this.elapsed / (this.shot.max * (this.pace ?? 1))) : 0.5,
         slide = (len / 2) * 0.45 * (1 - 2 * k);
-      pose = { position: at(slide, -3.6, 0.45 * low), look: at(slide + 0.8, 0, 0.6 * low), fov: 46, lag: 2e-3 };
+      pose = { position: at(slide, -4.3, 0.5 * low), look: at(slide + 0.5, 0, 0.62 * low), fov: 50, lag: 2e-3 };
     }
     // (never under the road, whatever the vehicle's height)
     pose.position[2] = Math.max(MIN_Z, pose.position[2]);
     if (!motion) pose.lag = 0;
-    return { ...pose, cut, shot: name };
+    return pose;
   }
 }
 
 export const CINEMATIC_SHOTS = Object.freeze(SHOTS.map((shot) => shot.name));
 const STILL_MPS = 1;
+const HIDDEN_S = 0.35; // how long a wall or a trunk may stand in a shot before it is cut
 const MIN_Z = 0.3;
 
 // The trackside lens for a car `distance` metres away: about 1.7 car lengths across the frame,
