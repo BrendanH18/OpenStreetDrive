@@ -42,10 +42,11 @@ glow.onBeforeCompile(glowShader);
 assert.ok(
   glowShader.vertexShader.includes("signalStrength != 0.0 ? projectionMatrix * mvPosition : vec4(2.0, 2.0, 2.0, 1.0)"),
 );
-// A glow's strength scales it on the display; the pale disc fog adds stays whole, or goes with a negative strength.
+// A glow's strength scales it on the display; the disc fog adds, in the lamp's hue round a pale core, stays whole, or
+// goes with a negative strength.
 assert.match(
   glowShader.fragmentShader,
-  /#include <fog_fragment>[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \) \+ disc \* step\( 0\.0, vSignalStrength \);/,
+  /#include <fog_fragment>[\s\S]*vec3 hue = vSignalColor \/ [\s\S]*hue = mix\( hue, vec3\( 1\.0 \)[\s\S]*\( gl_FragColor\.rgb - disc \) \* abs\( vSignalStrength \)\s+\+ disc \* hue \* step\( 0\.0, vSignalStrength \);/,
 );
 
 // 3. An empty batch releases its geometry and material and mounts nothing.

@@ -323,6 +323,8 @@ under the position lights. The brake lamps follow signed longitudinal accelerati
 including when backing up. In a live drive the lamps stay lit across the display
 frames between physics ticks and fade out on release. Replay shows the recorded state
 immediately at each checkpoint.
+In fog a far signal or a car's tail lamp shows as a disc in its own hue round a pale core (`signalGlowMaterial`
+in `signal-lamps.js`), so red and green can be told apart as far off as the lamps can be seen.
 
 A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
 seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
