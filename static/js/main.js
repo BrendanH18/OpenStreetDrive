@@ -827,7 +827,10 @@ export async function boot() {
     onClearRoute: challenge || replay ? null : () => clearDestination(),
     // (on a small screen the map is a sheet, and there is one sheet at a time)
     onModeChange: (expanded) =>
-      layout.set({ mapOverview: expanded, ...(expanded && compactHud.matches ? { tools: false, insights: false } : {}) }),
+      layout.set({
+        mapOverview: expanded,
+        ...(expanded && compactHud.matches ? { tools: false, insights: false } : {}),
+      }),
     onZoom: (span) => minimapSpan.write(span),
     northButton: $("#map-north-up"),
     onNorthUp: (on) => minimapNorth.write(on),

@@ -394,7 +394,13 @@ await test("a route goes to whoever installs it with who drives it", async () =>
     install: (...given) => installed.push(given),
     show: () => {},
   });
-  const route = { points: [[3, 4]] };
+  const route = {
+    polyline: [
+      [0, 0],
+      [3, 4],
+    ],
+    edges: ["a"],
+  };
   await routes.choose([1, 2], { route, title: "Shoreline", check: false, manual: true });
   await routes.choose([1, 2], { route, title: "Shoreline", check: false });
   assert.deepEqual(

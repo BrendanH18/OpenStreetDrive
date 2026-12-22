@@ -348,6 +348,7 @@ def check_drive_picker(browser, url):
         assert search.input_value() == "door zone" and card.is_visible()
         lab.locator(".lab-back").tap()
 
+
         # Move directly between the two pausing dialogs and restore both possible starting states.
         for paused, way in ((False, "Escape"), (False, "back"), (True, "Escape"), (True, "back")):
             page.evaluate("paused => { window.__jev.world.paused = paused; window.__jev.lab.home(); }", paused)
@@ -921,7 +922,8 @@ def check_limit_change(page):
     """The limit it was is large enough to read, and moves neither the new one nor the panel."""
     for width, height, text in ((1440, 900, 100), (844, 390, 100), (390, 844, 100), (390, 844, 150)):
         page.set_viewport_size({"width": width, "height": height})
-        found = page.evaluate("""text => {
+        found = page.evaluate(
+            """text => {
           const q = s => document.querySelector(s), sign = q('#limit-sign'), was = q('#limit-was');
           const kept = [document.body.className, document.body.style.getPropertyValue('--ui-scale')];
           document.body.classList.toggle('ui-scaled', text > 100);
@@ -936,7 +938,9 @@ def check_limit_change(page):
           sign.classList.remove('limit-changed'); was.hidden = true;
           document.body.className = kept[0]; document.body.style.setProperty('--ui-scale', kept[1]);
           return found;
-        }""", text)
+        }""",
+            text,
+        )
         assert found["size"] >= 9.9 and abs(found["grown"]) <= 2, (width, text, found)
         assert width > 1100 or (found["inside"] and found["clear"]), (width, text, found)
     page.set_viewport_size({"width": 1440, "height": 900})
