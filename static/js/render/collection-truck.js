@@ -13,11 +13,13 @@ import {
   addContact,
   addTruckWheels,
   beacon,
+  bare,
   block,
   box,
   brakeLamp,
   cabGlass,
   Coach,
+  detail,
   Fittings,
   merged,
   model,
@@ -142,7 +144,13 @@ function truckShapes(color) {
     [-2.3, 1.22, 0.42, 0.24],
     [-1.9, 1.3, 0.72, 0.26],
   ])
-    f.add(new THREE.IcosahedronGeometry(r, 1).scale(1.1, 0.85, 1).translate(x, y, z), 0x1d1e22, 0.34, null, 0.7);
+    f.add(
+      new THREE.IcosahedronGeometry(r, detail(1, 1, 0)).scale(1.1, 0.85, 1).translate(x, y, z),
+      0x1d1e22,
+      0.34,
+      null,
+      0.7,
+    );
 
   for (const side of [-1, 1]) {
     // the packer body: posts, rails, a band in the city's second colour, reflective tape
@@ -152,7 +160,12 @@ function truckShapes(color) {
     for (let x = -1.18; x < 3.9; x += 1.06)
       paint.push(finished(packer.patch("side", x + 0.06, x + 0.94, 1.96, 2.44, { side, lift: 0.004 }), band, 0));
     f.add(block(5.4, 0.09, 0.11, 1.4, 1.2, side * 1.2, 0.02), BRIGHT, FINISH.alloy, "packer-lower-rail");
-    for (let x = -1.2; x < 4; x += 0.44) f.add(box(0.2, 0.05, 0.004, x, 1.2, side * 1.258), REFLECT_RED, 0.4);
+    for (let x = -1.2; x < 4; x += 0.44)
+      f.add(
+        bare(box(0.2, 0.05, 0.004, x, 1.2, side * 1.258), "+x", "-x", "+y", "-y", side > 0 ? "-z" : "+z"),
+        REFLECT_RED,
+        0.4,
+      );
     f.add(block(0.32, 0.2, 0.08, -1.36, 3.24, side * 1.19), BRIGHT, FINISH.alloy, "tailgate-hinges");
     // the rams that close the tailgate and swing the packer blade
     f.add(rod([-1.5, 3.08, side * 1.23], [-1.95, 2.3, side * 1.23], 0.06, 10), BLACK, 0.4);

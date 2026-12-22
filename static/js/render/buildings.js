@@ -8,7 +8,7 @@
 // air handlers and vent stacks; blocks get a cornice, and shop fronts on a street get awnings.
 // Walls stop in the plain band between two window rows (wallTop), so no eave or cornice crosses a
 // window, and each apartment block draws its own balcony scheme (balconyScheme).
-// Geometry is merged per ~180 m chunk so the camera and the shadow pass can skip what they cannot
+// Geometry is merged in chunks of the map so the camera and the shadow pass can skip what they cannot
 // see; the styles share one atlas, so they add no draws.
 
 import * as THREE from "three";
@@ -63,7 +63,11 @@ import { NIGHT_LIGHT_FRAGMENT, NIGHT_LIGHT_PARS, facadeLit, nightLights, without
 import { lighting } from "./atmosphere.js";
 
 const PLAIN_LOOK = Object.freeze(lookOf()); // a house in no city (house-looks.js)
-const CHUNK = 180;
+// How wide a chunk is (m). Low opens a map with the houses' walls and all trim in small ones, so each camera takes less
+// that it cannot see: they are nearly nine triangles in ten, and with the rest in small ones too the street would open
+// later. A multi-draw draws them all at once, and without it each would be a draw.
+const CHUNK = 180,
+  SMALL_CHUNK = 60; // (a third of one, so that it lies in one)
 const DIRECTIONAL_INFO = "getDirectionalLightInfo( directionalLight, directLight );";
 const SHINGLE_TILE = 4;
 const FLAT_TILE = 9;
@@ -1260,7 +1264,8 @@ function beaconMaterial() {
 const FINE_M = 0.18;
 
 class Chunk {
-  constructor() {
+  // `whole`: the chunk this one is a corner of, and shares all with but its houses' walls and the trim.
+  constructor(whole = null) {
     const facade = (house) => {
       const b = new IndexedGeoBuilder({
         colors: true,
@@ -1273,14 +1278,14 @@ class Chunk {
       b.uvScale = 1 / FACADE_TILE;
       return b;
     };
-    this.house = facade(true);
+    // Untextured trim, porch lights and beacons use vertex colour and world position.
+    const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false, floats: true });
+    Object.assign(this, whole, { house: facade(true), detail: Object.assign(solid(), { thin: FINE_M }) });
+    if (whole) return;
     this.block = facade(false);
     this.roof = new IndexedGeoBuilder({ colors: true, floats: true });
     this.roof.uvScale = 1 / SHINGLE_TILE;
     this.flat = new IndexedGeoBuilder({ colors: true, floats: true });
-    // Untextured trim, porch lights and beacons use vertex colour and world position.
-    const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false, floats: true });
-    this.detail = Object.assign(solid(), { thin: FINE_M });
     this.hedge = new IndexedGeoBuilder({ colors: true, floats: true });
     this.hedge.uvScale = 1 / 3;
     this.glow = new IndexedGeoBuilder({ colors: true, floats: true });
@@ -1289,6 +1294,7 @@ class Chunk {
     this.beacon = solid();
     this.snow = []; // what carries a depth of snow in winter (roof-snow.js)
     this.fronts = []; // the fine parts of each building, drawn only near the car (near-trim.js)
+    this.porchLamps = [];
   }
 }
 
@@ -1512,7 +1518,7 @@ function houseFront(chunk, kit, wall, boxes, doors = [], doorColors = null, bayA
     // span) and no higher than the wall, and the door: the facade shader draws it in the wall, or its
     // box stands before it; and the underside of what is drawn over it, `under`, in place of its box's)
     if (lit)
-      (chunk.porchLamps ??= []).push({
+      chunk.porchLamps.push({
         x: lx,
         y: ly,
         z: z1 - 0.42,
@@ -2832,16 +2838,23 @@ export function* buildingSteps(
     trims = DEFAULT_TRIMS,
     doors: doorPaint = DOOR_COLORS,
     look: lookName = null,
+    smallChunks = false,
   } = {},
 ) {
   const look = lookOf(lookName);
   const group = new THREE.Group();
-  const chunks = new Map();
+  const chunks = new Map(),
+    corners = new Map(); // the houses' walls and the trim of each, in small chunks
   const retail = ["arcade", "shop-row", "market"].includes(frontage);
+  const small = smallChunks && multiDrawAvailable();
+  const cell = (cells, wide, cx, cy, whole) => {
+    const key = `${Math.floor(cx / wide)},${Math.floor(cy / wide)}`;
+    if (!cells.has(key)) cells.set(key, new Chunk(whole));
+    return cells.get(key);
+  };
   const chunkAt = (cx, cy) => {
-    const key = `${Math.floor(cx / CHUNK)},${Math.floor(cy / CHUNK)}`;
-    if (!chunks.has(key)) chunks.set(key, new Chunk());
-    return chunks.get(key);
+    const chunk = cell(chunks, CHUNK, cx, cy);
+    return small ? cell(corners, SMALL_CHUNK, cx, cy, chunk) : chunk;
   };
   const chimneys = []; // the top of each flue, for the smoke (chimney-smoke.js)
   const wallColors = houseColors?.length ? houseColors : HOUSE_COLORS;
@@ -3245,7 +3258,8 @@ export function* buildingSteps(
   const NO_SHADOW = new Set(["glow", "solar", "beacon"]);
   // (the facades keep the normals in floats: their shader works out the plane of a wall from them)
   const LAID_BY_NORMAL = new Set(["house", "block"]);
-  for (const chunk of chunks.values()) {
+  // (what a corner shares is drawn with its chunk, and empty after that)
+  for (const chunk of [...chunks.values(), ...corners.values()]) {
     for (const name of Object.keys(makeMaterial)) {
       const b = chunk[name];
       const geometry = b.empty
@@ -3291,7 +3305,7 @@ export function* buildingSteps(
     mats.detail ?? makeMaterial.detail(),
   );
   group.userData.look = lookName;
-  group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps ?? []);
+  group.userData.porchLamps = [...chunks.values()].flatMap((chunk) => chunk.porchLamps);
   return group;
 }
 

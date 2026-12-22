@@ -19,12 +19,14 @@ import {
   brakeLamp,
   cabGlass,
   Coach,
+  detail,
   Fittings,
   fleetPaint,
   merged,
   model,
   rail,
   rod,
+  sidesOf,
   slab,
 } from "./coachwork.js";
 // The snow plow (sim/snow-plow.js): a single-axle dump truck at its simulated size, a long hood ahead of
@@ -56,17 +58,20 @@ const BLACK = 0x17191c,
 // Its face is toward +X.
 function moldboard(length, height) {
   const f = new Fittings();
-  const curl = Array.from({ length: 8 }, (_, i) => {
-    const t = i / 7;
+  const steps = detail(7, 5, 3);
+  const curl = Array.from({ length: steps + 1 }, (_, i) => {
+    const t = i / steps;
     return [0.24 * (t - 0.45) ** 2 * 2.4 - 0.05 + 0.12 * t ** 4, (t - 0.5) * height];
   });
+  // (the ribs' front, behind the whole of the curve)
+  const straight = [curl[0], curl[steps]].map(([, y]) => [Math.min(...curl.map(([x]) => x)), y]);
   const plate = slab([...curl, ...curl.map(([x, y]) => [x - 0.05, y]).reverse()], length / 2, 0);
   for (const z of [-0.42, -0.21, 0, 0.21, 0.42])
     f.add(
       slab(
         [
-          ...curl.map(([x, y]) => [x - 0.045, y]),
-          [curl[7][0] - 0.12, height / 2],
+          ...detail(curl, curl, straight).map(([x, y]) => [x - 0.045, y]),
+          [curl[steps][0] - 0.12, height / 2],
           [-0.2, 0],
           [curl[0][0] - 0.12, -height / 2],
         ],
@@ -159,7 +164,7 @@ function plowShapes(color) {
         finished(block(0.09, top - 1.3, 0.07, x, (top + 1.24) / 2, side * (half + 0.03), 0.02), color, 0, 0.9),
       );
   }
-  const salt = new THREE.SphereGeometry(1, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+  const salt = new THREE.SphereGeometry(1, detail(18, 14, 8), detail(6, 4, 3), 0, Math.PI * 2, 0, Math.PI / 2);
   salt.scale((box1 - box0) / 2 - 0.05, 0.5, half - 0.08).translate((box0 + box1) / 2, 2.36, 0);
   f.add(salt, 0xc9c4b8, 0);
   f.add(box(box1 - box0 - 0.05, 0.04, half * 2 - 0.08, (box0 + box1) / 2, 2.37, 0), 0xb9b4a8, 0);
@@ -178,8 +183,39 @@ function plowShapes(color) {
       [4.62 + m, 2.68 + m],
       [3.62 - m, 2.68 + m],
     ];
-    f.add(cab.pane("side", outline(0.04), { side, round: 0.06, lift: 0.0045 }), BLACK, FINISH.gloss);
-    glass.push(cab.pane("side", outline(0), { side, round: 0.05, lift: 0.009 }));
+    // (up close the skin rises over the front of it: the plainer versions show the part that is seen)
+    const frame = detail(
+      [outline(0.04)],
+      [
+        [
+          [3.58, 2.0],
+          [3.71, 2.0],
+          [3.71, 2.72],
+          [3.58, 2.72],
+        ],
+      ],
+    );
+    const panes = detail(
+      [outline(0)],
+      [
+        [
+          [3.62, 2.04],
+          [4.176, 2.04],
+          [4.168, 2.39],
+          [4.284, 2.68],
+          [3.62, 2.68],
+        ],
+        [
+          [4.8, 2.05],
+          [4.83, 2.06],
+          [4.62, 2.67],
+          [4.55, 2.68],
+        ],
+      ],
+    );
+    for (const shape of frame)
+      f.add(cab.pane("side", shape, { side, round: detail(0.06, 0), lift: 0.0045 }), BLACK, FINISH.gloss);
+    for (const shape of panes) glass.push(cab.pane("side", shape, { side, round: detail(0.05, 0), lift: 0.009 }));
     f.add(
       cab.line(
         "side",
@@ -343,7 +379,7 @@ function plowShapes(color) {
     ].map(([x, y, z, hex]) => [beacon(x, y, z, 0.1, 0.18), hex]),
     // the salt spreader's spinner: a dished disc with four fins
     spinner: merged([
-      finished(new THREE.CylinderGeometry(0.24, 0.24, 0.02, 14), STEEL, 0.4),
+      finished(new THREE.CylinderGeometry(0.24, 0.24, 0.02, sidesOf(0.24, 14)), STEEL, 0.4),
       ...[0, 1, 2, 3].map((k) =>
         finished(new THREE.BoxGeometry(0.46, 0.05, 0.02).rotateY((k * Math.PI) / 4).translate(0, 0.03, 0), BRIGHT, 0.5),
       ),

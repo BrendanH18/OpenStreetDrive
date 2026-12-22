@@ -309,6 +309,33 @@ setMultiDraw(false);
   assert.ok(far > own * 0.1 && far < own * 0.4, `${far} of ${own} triangles of railing stay`);
 }
 
+// 7b. Low opens a map with its houses' walls and trim in small chunks, so a camera takes fewer it cannot see: the same
+// houses, and without multi-draw, where a chunk is a draw, the same chunks as High's.
+{
+  const { buildBuildings } = await import("../static/js/render/buildings.js");
+  const measure = (options) => {
+    const size = new THREE.Vector3(),
+      widths = [];
+    let corners = 0;
+    buildBuildings(map, options).traverse(({ geometry }) => {
+      if (!geometry?.getAttribute("position")) return;
+      corners += (geometry.getIndex() ?? geometry.getAttribute("position")).count;
+      geometry.computeBoundingBox();
+      geometry.boundingBox.getSize(size);
+      widths.push(Math.max(size.x, size.z));
+    });
+    widths.sort((a, b) => a - b);
+    return { corners, chunks: widths.length, middle: widths[widths.length >> 1] };
+  };
+  setMultiDraw(true);
+  const own = measure({}),
+    small = measure({ smallChunks: true });
+  assert.equal(small.corners, own.corners, "the same houses");
+  assert.ok(small.middle < 90 && own.middle > 120, `chunks ${small.middle} m wide for ${own.middle} m`);
+  setMultiDraw(false);
+  assert.equal(measure({ smallChunks: true }).chunks, measure({}).chunks, "without multi-draw");
+}
+
 // 8. A chunk with nothing left to draw in the distance is hidden there, with no batch to hide it in.
 {
   const group = new THREE.Group();

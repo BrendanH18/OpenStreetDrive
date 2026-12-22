@@ -13,6 +13,7 @@ const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
 const { FACADE_STYLES } = await import("../static/js/render/textures.js");
 const { HOUSE_LOOKS, lookOf, pick } = await import("../static/js/render/house-looks.js");
 const { NEAR_TRIM_M, trimBuilder } = await import("../static/js/render/near-trim.js");
+const { farDetail } = await import("../static/js/render/far-detail.js");
 const { NAMES } = await import("../static/js/render/storefronts.js");
 const { PORCH_ROOFS } = await import("../static/js/render/house-fronts.js");
 
@@ -85,6 +86,23 @@ for (const id of cities) {
   nearTrim.update(camera);
   assert.ok(front.mesh.visible, `${id}: the trim beside the car is drawn`);
   assert.ok(nearTrim.levelCounts()[0] < nearTrim.cells.length / 2, `${id}: and little else`);
+  // on Low its shadow is in the closest map alone, whose texels are fine enough for it
+  for (const [quality, casts] of [
+    ["high", [true, true, true]],
+    ["low", [true, false, false]],
+  ]) {
+    nearTrim.setFarDetail(farDetail(quality));
+    nearTrim.update(camera);
+    const { mesh } = front;
+    const drawn = [18, 50, 130].map((right) => {
+      mesh.onBeforeShadow(null, mesh, null, { right }, mesh.geometry);
+      const { start } = mesh.geometry.drawRange;
+      mesh.onAfterShadow(null, mesh, null, { right }, mesh.geometry);
+      return start === 0;
+    });
+    assert.deepEqual(drawn, casts, `${id}: the trim's shadows on ${quality}`);
+    assert.equal(mesh.geometry.drawRange.start, 0, `${id}: and all of it in view`);
+  }
   camera.position = { x: front.x + 60 + NEAR_TRIM_M[1], z: front.z };
   nearTrim.update(camera);
   assert.ok(!front.mesh.visible, `${id}: and dropped behind it`);

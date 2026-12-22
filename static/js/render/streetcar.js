@@ -11,14 +11,18 @@ import { carMaterials, coachGlass, finished, FINISH } from "./car-finish.js";
 import {
   addCoachwork,
   addContact,
+  bare,
+  bars,
   block,
   brakeLamp,
   Coach,
+  detail,
   Fittings,
   merged,
   model,
   rail,
   rod,
+  sidesOf,
   spot,
 } from "./coachwork.js";
 // Streetcars (sim/streetcar.js), their tracks and the trolley wire above them. A Flexity Outlook at its
@@ -244,8 +248,9 @@ function streetcarShapes() {
     return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }).rotateY(Math.PI / 2).translate(dx, 0, 0);
   };
   for (const joint of JOINTS) {
-    f.add(fold(XR + joint - 0.26, 0.94, 0.52), 0x17181a, 0);
-    for (let k = 0; k < 5; k++) f.add(fold(XR + joint + (k - 2) * 0.1 - 0.02, 1, 0.04), 0x2d2f33, 0.05, "bellows-ribs");
+    f.add(fold(XR + joint - 0.26, detail(0.94, 0.94, 0.98), 0.52), detail(0x17181a, 0x17181a, 0x202225), 0);
+    for (let k = 0; k < detail(5, 5, 0); k++)
+      f.add(fold(XR + joint + (k - 2) * 0.1 - 0.02, 1, 0.04), 0x2d2f33, 0.05, "bellows-ribs");
   }
   // doors: a yellow edge to the step in each doorway, frames on the leaves
   for (const x of doorsAt) {
@@ -371,9 +376,10 @@ function streetcarShapes() {
     for (const x of [-0.9, 0.9])
       for (const z of [-1, 1])
         f.add(
-          new THREE.CylinderGeometry(0.3, 0.3, 0.12, 16)
-            .rotateX(Math.PI / 2)
-            .translate(XR + d + x, 0.3, (z * GAUGE_M) / 2),
+          (detail(false, false, true)
+            ? new THREE.CircleGeometry(0.31, 8).rotateY(z > 0 ? 0 : Math.PI).translate(0, 0, z * 0.06)
+            : new THREE.CylinderGeometry(0.3, 0.3, 0.12, sidesOf(0.3, 16)).rotateX(Math.PI / 2)
+          ).translate(XR + d + x, 0.3, (z * GAUGE_M) / 2),
           0x5b6066,
           FINISH.alloy,
           null,
@@ -389,10 +395,14 @@ function streetcarShapes() {
   ]) {
     f.add(block(length, tall, w - 0.95, XR + d, 3.48 + tall / 2, 0, 0.09), ROOF, 0.35);
     for (const x of [-0.25, 0.25])
-      f.add(block(0.02, tall + 0.01, w - 0.94, XR + d + x * length, 3.48 + tall / 2, 0, 0.004), 0x767b80, 0.2);
+      f.add(
+        bare(block(0.02, tall + 0.01, w - 0.94, XR + d + x * length, 3.48 + tall / 2, 0, 0.004), "-y"),
+        0x767b80,
+        0.2,
+      );
   }
   for (let k = 0; k < 7; k++)
-    f.add(block(0.064, 0.03, 1.15, XR + 24.7 + k * 0.16, 3.905, 0, 0.008), 0x24272a, 0, "roof-vent-slats");
+    f.add(bare(block(0.064, 0.03, 1.15, XR + 24.7 + k * 0.16, 3.905, 0, 0.008), "-y"), 0x24272a, 0, "roof-vent-slats");
   // the pantograph over the middle section: a lower arm to its knee, an upper one to the head on the wire
   const px = XR + 15.1,
     armTop = WIRE_Y - 0.08;
@@ -421,7 +431,7 @@ function streetcarShapes() {
     paint: merged(paint),
     glass: merged(glass),
     fittings: f.shape(),
-    pantograph: pantograph.shape(),
+    pantograph: bars(pantograph.shape()),
     head: merged(
       [-1, 1].flatMap((side) => [
         spot(cab, "front", side * 0.68, 0.905, 0.065, { lift: 0.014 }),

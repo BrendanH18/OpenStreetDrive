@@ -31,6 +31,7 @@ import { roadSteps } from "./render/roads.js";
 import { lawnFieldLater } from "./render/lawn.js";
 import { lampLights } from "./render/citylights.js";
 import { buildingSteps } from "./render/buildings.js";
+import { farDetail } from "./render/far-detail.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { LotCars, yardInputs, yardSteps } from "./render/yards.js";
 import { YardsAhead } from "./render/yards-ahead.js";
@@ -353,6 +354,7 @@ export async function boot() {
       trims: cityStyle?.trims,
       doors: cityStyle?.doors,
       look: cityStyle?.look,
+      smallChunks: !!farDetail(view.quality),
     }),
     {
       pause(part) {

@@ -36,6 +36,7 @@ import { retireActor } from "./actor-resources.js";
 import { createPersonMesh, syncPerson } from "./people.js";
 import { FootContacts } from "./foot-contacts.js";
 import { addHeadGlare } from "./head-glare.js";
+import { VehicleDetail } from "./coachwork.js";
 import { posed, unseen } from "./frame-scene.js";
 import { Reach } from "./reach.js";
 import { TrafficCarBatches } from "./traffic-cars.js";
@@ -363,6 +364,13 @@ export function mountActorViews(view, world, fleet, batch = null) {
     mesh.userData.parkedAngle = prior?.angle ?? 0;
     return mesh;
   }
+  // (a bus or a truck is drawn by its distance: coachwork.js)
+  function addVehicle(mesh) {
+    const detail = new VehicleDetail(mesh);
+    if (!detail.parts.length) return view.scene.add(mesh);
+    mesh.add(detail);
+    view.addScenery(mesh);
+  }
   let reconciled = null;
   let lastVehicleTime = world.t;
   const doorMeshes = new Map();
@@ -391,7 +399,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
     }
     for (const car of current.values()) {
       const mesh = createParkedActor(car, world, bodySeed(car));
-      view.scene.add(mesh);
+      addVehicle(mesh);
       parkedMeshes.set(car.id, { mesh, look: parkedLook(car) });
     }
     const { list, revision } = world.parked;
@@ -420,7 +428,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
         }
         const mesh = adapter === carView ? departingCar(n) : adapter.create(n);
         if (adapter !== bikeView) addHeadGlare(mesh);
-        view.scene.add(mesh);
+        addVehicle(mesh);
         npcMeshes.set(n.id, { adapter, mesh, look: vehicleLook(n) });
       }
     }
@@ -486,7 +494,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
       trafficBatches.addBike(mesh);
       posed.add(mesh);
     }
-    for (const { mesh } of parkedMeshes.values()) shows(mesh, REACH_M);
+    for (const { mesh } of parkedMeshes.values()) if (shows(mesh, REACH_M)) trafficBatches.thin(mesh);
     trafficBatches.flush();
   }
 

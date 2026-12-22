@@ -10,18 +10,20 @@ export { RibbonPath };
 // The numbers of one vertex attribute in a buffer that grows fourfold when it fills: a street has millions,
 // and pushing them onto arrays was the largest part of building one. They stay doubles until
 // toGeometry, as callers read back what they drew, unless the builder is told to keep `floats`: half the
-// memory, for the millions of numbers of a street's buildings.
+// memory, for the millions of numbers of a street's buildings. The buffer comes with the first number, as most
+// builders of a small chunk of a map stay empty.
+const FIRST = 384;
 class Numbers {
   length = 0;
   constructor(Kind) {
-    this.buffer = new Kind(384);
+    this.buffer = new Kind(0);
   }
   // Make room for `n` more and return the index of the first.
   grow(n) {
     const at = this.length;
     this.length = at + n;
     if (this.length > this.buffer.length) {
-      const wider = new this.buffer.constructor(Math.max(this.length, this.buffer.length * 4));
+      const wider = new this.buffer.constructor(Math.max(this.length, FIRST, this.buffer.length * 4));
       wider.set(this.buffer);
       this.buffer = wider;
     }

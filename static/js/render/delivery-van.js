@@ -7,7 +7,7 @@ import {
   syncAmberLenses,
 } from "./actor-motion.js";
 import { REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
-import { detailedWheel } from "./car-wheels.js";
+import { detailedWheel, plainWheel, WHEEL_HALF } from "./car-wheels.js";
 import { FINISH, finished } from "./car-finish.js";
 import {
   addCoachwork,
@@ -17,6 +17,8 @@ import {
   brakeLamp,
   cabGlass,
   Coach,
+  detail,
+  drum,
   Fittings,
   merged,
   model,
@@ -37,6 +39,7 @@ import { hash01 } from "./geo.js";
 const AMBER = 0xffa21a;
 const BLINK_S = 0.8; // hazards blink about 75 times a minute, as indicators do
 const TIRE = 0.36;
+const distantWheel = (radius, rim) => plainWheel(radius, rim, true);
 const BLACK = 0x1b1d20,
   SEAM = 0x24272b,
   CHROME = 0xb9bec4;
@@ -96,6 +99,9 @@ function vanShapes(color) {
       );
     const at = (a, b) => [0.62 + a * 0.3, 1.98 + b * 0.3];
     mark(side, [at(-1, 0.45), at(0, 0.85), at(1, 0.45), at(0, 0.05)], parcel);
+    // (up close the skin shows through the middle of its lid)
+    if (detail(false, true))
+      mark(side, [at(-0.5, 0.57), at(0, 0.7), at(0.5, 0.57), at(0, 0.42)], color, { lift: 0.0045 });
     mark(side, [at(-1, 0.38), at(-0.04, -0.02), at(-0.04, -0.95), at(-1, -0.55)], stripe);
     mark(side, [at(1, 0.38), at(0.04, -0.02), at(0.04, -0.95), at(1, -0.55)], stripe);
   }
@@ -157,9 +163,9 @@ function vanShapes(color) {
       [2.79, 2.06],
       [2.4, 2.06],
     ];
-    f.add(
-      van.pane(
-        "side",
+    // (up close the skin covers part of its frame: the plainer versions show the rest)
+    const frame = detail(
+      [
         [
           [2.35, 1.38],
           [3.33, 1.38],
@@ -167,11 +173,26 @@ function vanShapes(color) {
           [2.82, 2.11],
           [2.35, 2.11],
         ],
-        { side, round: 0.06, lift: 0.004 },
-      ),
-      BLACK,
-      FINISH.gloss,
+      ],
+      [
+        [
+          [2.35, 1.38],
+          [2.62, 1.38],
+          [2.44, 1.5],
+          [2.44, 2.11],
+          [2.35, 2.11],
+        ],
+        [
+          [3.2, 1.38],
+          [3.33, 1.38],
+          [3.22, 1.58],
+          [3.0, 1.87],
+          [2.97, 1.82],
+        ],
+      ],
     );
+    for (const shape of frame)
+      f.add(van.pane("side", shape, { side, round: detail(0.06, 0), lift: 0.004 }), BLACK, FINISH.gloss);
     glass.push(van.pane("side", window, { side, round: 0.05, lift: 0.009 }));
     const cut = (points, options) => f.add(van.line("side", points, 0.012, { side, lift: 0.003, ...options }), SEAM);
     cut([
@@ -357,7 +378,9 @@ export function createVanMesh(vehicle) {
     side: side < 0 ? "left" : "right",
   }));
   addContact(g, spec);
-  const { wheel } = model("van-wheel", () => ({ wheel: merged([detailedWheel(TIRE, "work")]) }));
+  const { wheel } = model("van-wheel", () => ({
+    wheel: drum(merged([detail(detailedWheel, plainWheel, distantWheel)(TIRE, "work")]), TIRE, 2 * WHEEL_HALF),
+  }));
   const wheels = addWheels(g, spec, TIRE, () => wheel);
   g.userData = {
     head,

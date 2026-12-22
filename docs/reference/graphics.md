@@ -352,7 +352,9 @@ Buses, the streetcar, trucks, vans and emergency vehicles are built from
 windows, lamps, stripes and lettering are laid on it by their place on the front, side or rear. They share one
 paint material with the colour in the vertices, so each has a handful of draws. The bus, school bus and
 streetcar show their seats, poles and riders behind the glass, lit at night. `scripts/vehicle_shots.py`
-photographs any car or commercial vehicle from several angles, by day, at night and in rain or snow.
+photographs any car or commercial vehicle from several angles, by day, at night and in rain or snow. Past 10 m
+and 25 m each takes a [plainer version](../render-performance.md#large-vehicles-and-lows-budget-2026-12-22) with the
+same outline, lamps and lettering.
 
 The nearest parked vehicles use the same bodies as traffic. When their wheels
 get smaller on screen, plain wheels take over. The simpler body keeps the outline, the

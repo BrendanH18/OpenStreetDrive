@@ -21,11 +21,13 @@ import {
   cabGlass,
   CarSide,
   Coach,
+  detail,
   Fittings,
   fleetPaint,
   merged,
   model,
   rod,
+  sidesOf,
   slab,
   truckWheel,
 } from "./coachwork.js";
@@ -163,13 +165,29 @@ function towShapes(color) {
   f.add(beam([-0.8, 2.04], [-1.6, 2.264], 0.18, 0.16), BRIGHT, FINISH.alloy);
   f.add(rod([0.62, 1.12, 0], [-0.5, 1.88, 0], 0.055), STEEL, 0.4);
   f.add(rod([0.1, 1.473, 0], [-0.5, 1.88, 0], 0.034), BRIGHT, FINISH.metal);
-  f.add(new THREE.CylinderGeometry(0.13, 0.13, 0.42, 14).rotateX(Math.PI / 2).translate(0.78, 1.66, 0), 0x6a7076, 0.5);
+  f.add(
+    new THREE.CylinderGeometry(0.13, 0.13, 0.42, sidesOf(0.13, 14)).rotateX(Math.PI / 2).translate(0.78, 1.66, 0),
+    0x6a7076,
+    0.5,
+  );
   for (const z of [-0.23, 0.23])
-    f.add(new THREE.CylinderGeometry(0.18, 0.18, 0.03, 14).rotateX(Math.PI / 2).translate(0.78, 1.66, z), BLACK, 0.4);
-  f.add(new THREE.CylinderGeometry(0.1, 0.1, 0.08, 12).rotateX(Math.PI / 2).translate(-1.62, 2.28, 0), BLACK, 0.4);
+    f.add(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.03, sidesOf(0.18, 14)).rotateX(Math.PI / 2).translate(0.78, 1.66, z),
+      BLACK,
+      0.4,
+    );
+  f.add(
+    new THREE.CylinderGeometry(0.1, 0.1, 0.08, sidesOf(0.1, 12)).rotateX(Math.PI / 2).translate(-1.62, 2.28, 0),
+    BLACK,
+    0.4,
+  );
   f.add(rod([0.72, 1.79, 0], [-1.6, 2.39, 0], 0.01, 5), BRIGHT, FINISH.metal);
   f.add(rod([-1.72, 2.28, 0], [-1.72, 1.7, 0], 0.01, 5), BRIGHT, FINISH.metal);
-  f.add(new THREE.TorusGeometry(0.06, 0.018, 6, 10, Math.PI * 1.5).translate(-1.72, 1.6, 0), 0xa01914, 0.4);
+  f.add(
+    new THREE.TorusGeometry(0.06, 0.018, detail(6, 4, 3), detail(10, 7, 5), Math.PI * 1.5).translate(-1.72, 1.6, 0),
+    0xa01914,
+    0.4,
+  );
   f.add(block(0.02, 0.17, 0.2, -1.6, 2.13, 0, 0.006), REFLECT_AMBER, 0.3, "boom-warning-marker");
   f.add(block(0.62, 0.14, 0.18, xr - 0.1, 0.32, 0, 0.03), STEEL, 0.4);
   f.add(block(0.14, 0.12, spec.width - 0.5, xr - 0.4, 0.3, 0, 0.03), STEEL, 0.4);

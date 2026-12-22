@@ -12,10 +12,12 @@ import {
   addCoachwork,
   addContact,
   addTruckWheels,
+  bare,
   block,
   box,
   brakeLamp,
   Coach,
+  detail,
   Fittings,
   merged,
   model,
@@ -153,7 +155,8 @@ function schoolBusShapes() {
     const cap = new Coach({
       rows: [2.4, 3].map((y) => ({ y, front: x + 0.06, rear: x - 0.06, half: 1.07, nose: 0.01, tail: 0.01 })),
     });
-    const face = way > 0 ? "front" : "rear";
+    const face = way > 0 ? "front" : "rear",
+      inward = way > 0 ? "-x" : "+x";
     f.add(cap.letters(face, "SCHOOL BUS", 0, 2.61, 0.14, { weight: 0.2, wide: 0.78, lift: 0.004 }), BLACK);
     for (const [side, z] of [
       ["left", -1],
@@ -165,9 +168,13 @@ function schoolBusShapes() {
       ]) {
         f.add(spot(cap, face, z * at, 2.68, 0.112, { lift: 0.004 }), BLACK, 0.2);
         // (each under a small hood, so the sun does not wash it out)
-        f.add(block(0.09, 0.02, 0.2, x + way * 0.1, 2.785, z * at, 0.006), BLACK, 0.2);
+        f.add(bare(block(0.09, 0.02, 0.2, x + way * 0.1, 2.785, z * at, 0.006), inward), BLACK, 0.2);
         for (const s of [-1, 1])
-          f.add(block(0.07, 0.09, 0.016, x + way * 0.095, 2.745, z * at + s * 0.095, 0.005), BLACK, 0.2);
+          f.add(
+            bare(block(0.07, 0.09, 0.016, x + way * 0.095, 2.745, z * at + s * 0.095, 0.005), inward, "+y"),
+            BLACK,
+            0.2,
+          );
         lamps[color][side].push(spot(cap, face, z * at, 2.68, 0.088, { lift: 0.012 }));
       }
   }
@@ -181,7 +188,12 @@ function schoolBusShapes() {
           ]
         : [[XR + 0.2, COWL - 0.06]])
         for (const [x0, x1] of y < 1.13 ? cutBy(a, b, [0, wb], arch + 0.02, y) : [[a, b]])
-          if (x1 - x0 > 0.08) f.add(block(x1 - x0, 0.065, 0.045, (x0 + x1) / 2, y, side * 1.215, 0.014), BLACK, 0.2);
+          if (x1 - x0 > 0.08)
+            f.add(
+              bare(block(x1 - x0, 0.065, 0.045, (x0 + x1) / 2, y, side * 1.215, 0.014), side > 0 ? "-z" : "+z"),
+              BLACK,
+              0.2,
+            );
     // sash windows, one to each row of seats
     const last = side > 0 ? DOOR[0] - 0.12 : 5.3;
     const n = side > 0 ? 10 : 11,
@@ -238,7 +250,9 @@ function schoolBusShapes() {
       0.3,
     );
     f.add(
-      new THREE.SphereGeometry(0.14, 12, 8).scale(0.55, 0.85, 1).translate(XF - 0.2, 1.84, side * 1.2),
+      new THREE.SphereGeometry(0.14, detail(12, 9, 6), detail(8, 5, 4))
+        .scale(0.55, 0.85, 1)
+        .translate(XF - 0.2, 1.84, side * 1.2),
       BLACK,
       FINISH.gloss,
     );
@@ -370,6 +384,9 @@ function schoolBusShapes() {
     doorway: bus.patch("side", ...DOOR, FLOOR, 2.4, { ...door, lift: 0.0065 }),
     door: bus.patch("side", ...DOOR, FLOOR + 0.02, 2.39, { ...door, lift: 0.02 }),
     doorFrame: frame.shape(),
+    armLamps: [0.19, -0.19].map((y) =>
+      new THREE.SphereGeometry(0.032, detail(8, 6, 4), detail(6, 4, 2)).translate(-0.3, y, 0),
+    ),
     blinkers: Object.fromEntries(
       [
         ["left", -1],
@@ -444,8 +461,8 @@ export function createSchoolBusMesh(id = "school_bus") {
   hinge.name = "stop-arm-linkage";
   arm.add(hinge, plate);
   // two red lamps on the stop arm's sign, top and bottom, flashing in turn while it is out
-  const armLamps = [0.19, -0.19].map((y) => {
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6).translate(-0.3, y, 0), shared.armLampOff);
+  const armLamps = shapes.armLamps.map((shape) => {
+    const lens = new THREE.Mesh(shape, shared.armLampOff);
     lens.name = "stop-arm-lamp";
     arm.add(lens);
     return lens;

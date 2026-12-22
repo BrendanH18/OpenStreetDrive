@@ -48,6 +48,10 @@ SHOOT = """async ([pose, camera]) => {
   view.setCamera(camera);
   view.chase?.reset();
   view.snapCamera = true;
+  // (the plainer versions of a large vehicle, which a drive builds one a frame: render/coachwork.js)
+  const details = [];
+  view.scene.traverse((o) => o.name === 'Vehicle detail' && details.push(o));
+  for (const detail of details) detail.prepare?.(true);
   advance(0);
   view.adaptExposure(10);
   for (const light of view.shadowLights()) light.userData.stale = true;

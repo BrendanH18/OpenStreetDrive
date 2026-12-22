@@ -120,9 +120,10 @@ export function shadowGeometry(parts) {
 
 // Collects the instances of one material, then builds a BatchedMesh sized exactly for them.
 export class BatchBuilder {
-  constructor(material, { name = "", castShadow = false, receiveShadow = true } = {}) {
+  // `measured`: its shapes come with their bounds, which the batch otherwise works out corner by corner.
+  constructor(material, { name = "", castShadow = false, receiveShadow = true, measured = false } = {}) {
     this.material = material;
-    this.options = { name, castShadow, receiveShadow };
+    this.options = { name, castShadow, receiveShadow, measured };
     this.shapes = new Map(); // source geometry -> slot
     this.instances = [];
   }
@@ -152,6 +153,9 @@ export class BatchBuilder {
     if (this.empty) return null;
     const sources = [...this.shapes.keys()];
     const views = harmonize(sources);
+    if (this.options.measured)
+      for (const [i, { boundingBox, boundingSphere }] of sources.entries())
+        Object.assign(views[i], { boundingBox, boundingSphere });
     let vertices = 0,
       indices = 0;
     for (const view of views) {
@@ -518,8 +522,13 @@ export function batchStaticMeshes(group, kind = "trim") {
       name: first.name || `${group.name || "Static"} batch`,
       castShadow: first.castShadow,
       receiveShadow: first.receiveShadow,
+      measured: true,
     });
-    for (const mesh of meshes) builder.add(mesh.geometry, IDENTITY);
+    for (const { geometry } of meshes) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+      builder.add(geometry, IDENTITY);
+    }
     const batch = builder.build();
     shareSites([batch]);
     batch.renderOrder = first.renderOrder;

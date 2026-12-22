@@ -11,6 +11,7 @@ import { letGoOnceSent } from "./sent-arrays.js";
 export const NEAR_CELL_M = 60;
 export const NEAR_TRIM_M = [88, 104]; // from the square's nearest edge: made within the first, dropped past the second
 const SHADOW_M = 30; // (past it a baluster's shadow is under a texel)
+const SHADOW_HALF_M = 30; // a preset that thins the distance draws none in a wider shadow map, whose texels are coarser still
 const A_FRAME = 4; // fronts drawn in a frame while driving
 
 export class NearTrim extends THREE.Object3D {
@@ -43,6 +44,11 @@ export class NearTrim extends THREE.Object3D {
         cell.mesh.name = this.name;
         cell.mesh.visible = false;
         cell.mesh.userData.drawsSoon = true; // (render/precompile.js)
+        cell.mesh.onBeforeShadow = (_renderer, _mesh, _camera, { right }, geometry) => {
+          if (this.settled && right > SHADOW_HALF_M) geometry.setDrawRange(Infinity, 0); // (Three then draws nothing)
+        };
+        cell.mesh.onAfterShadow = (_renderer, _mesh, _camera, _shadowCamera, geometry) =>
+          geometry.setDrawRange(0, Infinity);
         // (a wet road never shows anything this fine)
         cell.mesh.layers.set(MIRROR_SKIP_LAYER);
         squares.set(id, cell);
