@@ -20,6 +20,17 @@ export const openLists = () => open;
 
 const clip = new THREE.Matrix4();
 
+// Three asks the browser for these three settings the first time it sends part of a texture, and the answer waits
+// for all the GPU process has yet to do: on the first frame, for every program to compile. Nothing here changes
+// them for longer than one upload, so tell Three what they are instead.
+function unpackFromTheStart({ state, getContext }) {
+  if (!state?.pixelStorei || !getContext) return;
+  const gl = getContext();
+  state.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  state.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+  state.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+}
+
 export class FrameLists {
   constructor() {
     this.batches = [];
@@ -113,6 +124,7 @@ export class FrameLists {
   }
 
   send(renderer) {
+    unpackFromTheStart(renderer);
     if (this.used) {
       const { slot, ids, width, used } = this;
       let texture = this.ring[slot];

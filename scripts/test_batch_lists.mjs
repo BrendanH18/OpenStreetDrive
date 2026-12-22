@@ -109,6 +109,25 @@ test("each batch draws what it would have listed for itself, from one texture se
   assert.ok(frames.lists.ring.length <= 6, "a few textures in turn");
 });
 
+test("the first lists go without a question to the GPU process, which would wait for every program", () => {
+  const three = readFileSync(new URL("../static/vendor/three/build/three.module.js", import.meta.url), "utf8");
+  const body = three.slice(three.indexOf("function updateTexture("), three.indexOf("function uploadTexture("));
+  const asked = [...body.matchAll(/state\.getParameter\( _gl\.(\w+) \)/g)].map(([, name]) => name);
+  assert.equal(asked.length > 0, true, "what Three asks before it sends part of a texture");
+  const told = new Map();
+  const gl = new Proxy({}, { get: (_, name) => name });
+  const opening = {
+    ...renderer,
+    getContext: () => gl,
+    state: { pixelStorei: (name, value) => told.set(name, value) },
+    initTexture: () => assert.deepEqual([...told.keys()].sort(), [...asked].sort(), "told before anything is sent"),
+  };
+  frames.enter(scene);
+  scene.onBeforeRender(opening, scene, camera);
+  frames.exit();
+  assert.deepEqual([...told.values()], [0, 0, 0]);
+});
+
 test("a batch that changes between frames is listed as it then is", () => {
   const [batch] = batches;
   look(0, 0, 0);
