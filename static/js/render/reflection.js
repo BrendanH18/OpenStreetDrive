@@ -308,7 +308,12 @@ export function wetReflective(material, gloss = 1) {
           // Fade out at the texture border instead of stretching clamped edge pixels into streaks.
           float edge = min( min( ruv.x, 1.0 - ruv.x ), min( ruv.y, 1.0 - ruv.y ) );
           float border = smoothstep( 0.0, 0.04, edge );
-          float puddle = smoothstep( 0.55, 0.62, texture2D( puddleMap, vGroundXZ * 0.021 ).r * 0.7 + texture2D( puddleMap, vGroundXZ * 0.093 + 0.37 ).r * 0.3 );
+          float puddleAt = texture2D( puddleMap, vGroundXZ * 0.021 ).r * 0.7 + texture2D( puddleMap, vGroundXZ * 0.093 + 0.37 ).r * 0.3;
+          // (a surface may say where its own fall sends the water: road-surface.js)
+          #ifdef PUDDLE_BIAS
+            puddleAt += PUDDLE_BIAS;
+          #endif
+          float puddle = smoothstep( 0.55, 0.62, puddleAt );
           // a wet road smears reflections toward the viewer; a puddle is a clean mirror
           float smear = ( 1.0 - puddle ) * 0.01;
           // rings only near the camera, where they are several pixels across

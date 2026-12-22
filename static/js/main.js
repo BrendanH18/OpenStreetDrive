@@ -303,7 +303,9 @@ export async function boot() {
   const yards = await inSlices(yardSteps(map, { id: status.map.id, buildings, furniture, atlas }));
   await pause();
   const { entrances } = yards.userData;
-  const roads = await inSlices(roadSteps(map, { stopText: cityStyle?.stopText, entrances, lawnLater: true }));
+  const roads = await inSlices(
+    roadSteps(map, { city: status.map.id, stopText: cityStyle?.stopText, entrances, lawnLater: true }),
+  );
   // (the lawns' field bakes in a worker while the rest of the street is built)
   const lawnField = lawnFieldLater(roads.lawnPlan);
   roads.lawnPlan = null; // (the worker has its copy, and lawnFieldLater keeps it until the field is in)

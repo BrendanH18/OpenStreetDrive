@@ -4,11 +4,12 @@
 import * as THREE from "three";
 import { GeoBuilder } from "./geo.js";
 import { LAYER } from "./scene.js";
-import { addGroundMesh, paintMaterial } from "./roads.js";
+import { MARK_ATTRIBUTES, WHITE, markRect, paintMaterial } from "./road-marks.js";
+import { addGroundMesh } from "./roads.js";
 
 export function buildScrambleMarkings(map, crowd) {
   const group = new THREE.Group(),
-    white = new GeoBuilder(),
+    white = new GeoBuilder({ attributes: MARK_ATTRIBUTES }),
     done = new Set();
   for (const id of map.scrambles || []) {
     const inter = map.intersections.get(id);
@@ -39,11 +40,11 @@ export function buildScrambleMarkings(map, crowd) {
             fx = Math.cos(h),
             fy = Math.sin(h);
           for (let u = 1.2; u < far.d - 1.0; u += 1.2)
-            white.rect(from[0] + fx * u, from[1] + fy * u, across, 3.0, 0.55);
+            markRect(white, from[0] + fx * u, from[1] + fy * u, across, 3.0, 0.55, 0.92);
         }
     }
   }
-  if (!white.empty) addGroundMesh(group, white, paintMaterial(0xe6e6df), LAYER.marking);
+  if (!white.empty) addGroundMesh(group, white, paintMaterial(WHITE, { shaped: true }), LAYER.marking);
   return group;
 }
 

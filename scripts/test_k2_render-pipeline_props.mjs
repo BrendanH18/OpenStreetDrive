@@ -119,8 +119,8 @@ const positions = (root) => {
   assert.equal(scene.children.length, 0);
 }
 
-// 3. Contraflow markings and signs: the 2 m lane-line pieces, symbols, post and plates as a mesh per
-// material for the map.
+// 3. Contraflow markings and signs: the lane line as one ribbon, and the symbols, post and plates as a
+// mesh per material for the map.
 {
   const { buildContraflow } = await import("../static/js/render/contraflow.js");
   const e = {
@@ -146,7 +146,12 @@ const positions = (root) => {
   const meshes = group.children.filter((o) => o.isMesh);
   assert.ok(meshes.length <= 5, `a mesh per material: ${meshes.length}`);
   const sources = meshes.reduce((n, o) => n + (o.userData.sources ?? 1), 0);
-  assert.ok(sources > 50, `the merged meshes stand for ${sources} pieces`);
+  assert.ok(sources >= 8, `four symbols, a line, a post and two plates: ${sources} pieces`);
+  const line = meshes.find((o) => o.geometry.hasAttribute("aMark"));
+  line.geometry.computeBoundingBox();
+  const { min, max } = line.geometry.boundingBox;
+  assert.ok(Math.abs(min.x - 3) < 0.1 && Math.abs(max.x - 117) < 0.1, "the lane line runs the street's length");
+  assert.ok(max.z - min.z < 0.3 && min.y === 0 && max.y === 0, "a thin line, flat on the road");
 }
 
 // 4. Street lights: with multi-draw, both designs' poles, heads and lenses in a batch per material.

@@ -575,19 +575,38 @@ function checkLanePaint(check, renderer) {
     }
     check("the street's two tyre paths continue through the red surface", outside > track * 1.5);
 
-    // Force even the barest patch to full cover. Without the alpha
-    // mask every sample inside the stencil should have the snow colour,
-    // including spots where paint has worn through to asphalt.
+    // Force even the barest patch to full cover. Paint thins out under
+    // snow, so that the road's own snow and wheel tracks show. What is left of
+    // it, without the alpha mask, should have the snow colour everywhere,
+    // including spots where paint has worn through to asphalt: over black
+    // and over white, the two pictures give its opacity and its own colour.
     const mask = letters.material.alphaMap;
     letters.material.alphaMap = null;
     letters.material.needsUpdate = true;
     letters.material.userData.snow.value = 1.4;
-    const drift = shoot(renderer, scene, above, 256, 256);
+    const background = scene.background;
+    street.visible = red.visible = false;
+    const [onBlack, onWhite] = [0x000000, 0xffffff].map((color) => {
+      scene.background = new THREE.Color(color);
+      return shoot(renderer, scene, above, 256, 256, THREE.FloatType);
+    });
+    scene.background = background;
+    street.visible = red.visible = true;
     letters.material.alphaMap = mask;
-    let white = 255;
+    let white = 1,
+      thinnest = 1,
+      thickest = 0;
     for (let i = 70; i < 186; i++)
-      for (let j = 112; j < 144; j++) white = Math.min(white, drift((i + 0.5) / 256, (j + 0.5) / 256)[0]);
-    check("paint wear stays beneath a full cover of snow", white > 225);
+      for (let j = 112; j < 144; j++) {
+        const [u, v] = [(i + 0.5) / 256, (j + 0.5) / 256];
+        const ink = onBlack(u, v)[0],
+          opacity = 1 - (onWhite(u, v)[0] - ink);
+        thinnest = Math.min(thinnest, opacity);
+        thickest = Math.max(thickest, opacity);
+        white = Math.min(white, ink / opacity);
+      }
+    check("paint wear stays beneath a full cover of snow", white * 255 > 225);
+    check("snow lies over the paint as it does on the road round it", thinnest > 0 && thickest < 0.4);
   } finally {
     restore();
     reflection.strength.value = wet;

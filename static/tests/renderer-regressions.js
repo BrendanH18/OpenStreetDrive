@@ -7,7 +7,7 @@ import { GeoBuilder, planarUV } from "../js/render/geo.js";
 import { chunkLOD } from "../js/render/lod.js";
 import { Minimap } from "../js/render/minimap.js";
 import { OrbitCamera } from "../js/render/orbit-camera.js";
-import { Overlays } from "../js/render/overlays.js";
+import { Overlays, PATH_HALF_M } from "../js/render/overlays.js";
 import { PuddleView, buildPuddles } from "../js/render/puddles.js";
 import { buildPxos } from "../js/render/pxo.js";
 import { GroundReflection, reflection } from "../js/render/reflection.js";
@@ -657,7 +657,7 @@ function overlayChecks(check) {
   check(
     "Cover selected candidate order and width when the selected path was flagged",
     meshOf("chosen").renderOrder > meshOf("flagged").renderOrder &&
-      close(meshOf("chosen").geometry.boundingSphere.radius, Math.hypot(2.5, 0.16)),
+      close(meshOf("chosen").geometry.boundingSphere.radius, Math.hypot(2.5, PATH_HALF_M.chosen)),
   );
   check(
     "Keep candidate overlays occluded by vehicles without writing their own depth",

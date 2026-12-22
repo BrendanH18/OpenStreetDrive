@@ -206,7 +206,7 @@ export class DriveLab {
       h(
         "p",
         { class: "perception-legend" },
-        "Green: visible · Red: hidden · Amber: hazard · Magenta: siren · Yellow line: selected path",
+        "Green: visible · Red: hidden · Amber: hazard · Magenta: siren · White line: selected path",
       ),
       h("p", { class: "muted" }, "Red boxes show objects the driver cannot see. Use them to inspect blind spots."),
       (this.rejections = h("div", { class: "candidate-rejections" })),
