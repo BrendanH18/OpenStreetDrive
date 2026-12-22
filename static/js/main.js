@@ -99,10 +99,11 @@ import { setWeather, weatherNamed } from "./sim/weather.js";
 import { advanceNotice, approachPhase, pedPhase } from "./sim/signals.js";
 import { atmosphereFor, parseHour, TIME_PRESETS, lighting } from "./render/atmosphere.js";
 import { buildSurroundings, tintSurroundings, inVancouver } from "./render/surroundings.js";
-import { DriveScore, saveDrive } from "./sim/drive-score.js";
+import { DriveScore, readHistory, saveDrive } from "./sim/drive-score.js";
 import { DriveReport } from "./ui/drive-report.js";
 import { Explorer } from "./ui/explorer.js";
 import { ExplorerRoutePlan } from "./ui/explorer-route-plan.js";
+import { plannedTrip, startAt } from "./ui/trip-link.js";
 import { buildStreetSigns } from "./render/signs.js";
 import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
@@ -118,7 +119,9 @@ import { describeClock } from "./ui/readouts.js";
 import { readWatchReplay } from "./ui/replay-link.js";
 import { graphicsDrive } from "./ui/graphics-drive.js";
 import { ROUTE_TIMEOUT_MS, RouteRequest } from "./ui/route-request.js";
+import { FirstDrive } from "./ui/first-drive.js";
 import { PHOTO_KEYS, PhotoMode } from "./ui/photo-mode.js";
+import { PhotoLens } from "./render/photo-lens.js";
 import { challengeById, challengeConfig } from "./lab/challenges.js";
 import { practiceEligible, readRoadTests, roadTestRecord, savePractice } from "./lab/practice.js";
 import { saveRoadTest } from "./lab/practice.js";
@@ -469,6 +472,7 @@ export async function boot() {
   };
   // A benchmark scenario opened with "watch" replays with the same start, route, and traffic seed.
   let world, fleet, autopilot;
+  const trip = challenge || replay ? null : plannedTrip(params);
   if (challenge) {
     ({ world, fleet, autopilot } = setupChallenge(map, challenge, callbacks));
     autopilot.setEnabled(false);
@@ -495,6 +499,7 @@ export async function boot() {
       vehicleSpec: garage.vehicle.spec,
       ...free.world,
     });
+    if (trip) startAt(world, map, trip); // (a trip planned in Explore starts where it was planned from)
     fleet = new NpcFleet(world, { count: options.traffic, seed: options.seed + 6, ...free.fleet });
     autopilot = new Autopilot(world, callbacks);
   }
@@ -1128,6 +1133,8 @@ export async function boot() {
       egoMesh.visible = on;
     },
     onShutter: () => assists.shutter(),
+    lens: new PhotoLens(view),
+    subject: () => egoMesh.position,
     setWeather: (value) => {
       photoWeather = value;
       if (!photo.active) return;
@@ -1278,6 +1285,10 @@ export async function boot() {
     audio,
     getTouch: () => touch,
     blocked: () => photo.active || settingsOpen(),
+    onFirstDrive: () => {
+      firstDrive.restart();
+      hud.toggleKeys(false);
+    },
   });
   assists.hear({ camera: view.camera, city: status.map.id, wiper: () => wiperSweep(world.t) });
   hud.onNotice = (kind) => assists.notice(kind);
@@ -1535,20 +1546,24 @@ export async function boot() {
   let pausedBeforeExplorer = false;
   const explorer = new Explorer({
     map: { ...status.map, synthetic: pack.synthetic },
+    streets: map,
+    loadMap: async (id, signal) => new MapData(await api(`/api/map?map=${id}`, undefined, { signal })),
     routePlan:
       challenge || replay
         ? null
         : new ExplorerRoutePlan({
-            map,
-            label: status.map.label,
-            load: (point, signal) => api("/api/route", routePayload(point, 3), { signal, timeoutMs: ROUTE_TIMEOUT_MS }),
-            build: (data) => new Route(data, map, world.ego.spec),
-            drive: async (route, point, name) => {
-              if (await routeRequests.choose(point, { route, title: `Drive to ${name}`, check: false }))
-                explorer.close();
-              else
-                explorer.routePlan.status.textContent = routeStatus.textContent || "The drive cannot start right now.";
-            },
+            load: (point, signal, { streets, from }) =>
+              api(
+                "/api/route",
+                {
+                  ...routePayload(point, 3),
+                  from,
+                  ...(streets !== map && { bbox: streets.routingBbox.join(","), avoid: [] }),
+                },
+                { signal, timeoutMs: ROUTE_TIMEOUT_MS },
+              ),
+            build: (data, streets) => new Route(data, streets, world.ego.spec),
+            drive: (trip) => explorer.setOff(trip),
           }),
     getStart: () => ({ x: world.ego.x, y: world.ego.y, heading: world.ego.psi }),
     onOpen: () => {
@@ -1563,12 +1578,15 @@ export async function boot() {
       const installed = await routeRequests.choose(d.destination, {
         route: d.route,
         title: d.title,
-        check: Object.keys(featureRouteOptions(world)).length > 0,
+        check: !d.planned && Object.keys(featureRouteOptions(world)).length > 0,
       });
-      if (!installed && !routeStatus.hidden)
+      if (installed) return "";
+      const why = routeStatus.textContent || "The drive cannot start right now.";
+      if (!d.planned && !routeStatus.hidden)
         hud.badge(`Could not start the suggested drive. ${routeStatus.textContent}`, "safety", 2500);
+      return why;
     },
-    onMap: (id) => changeCity(id, { explore: "1" }),
+    onMap: changeCity,
   });
   // Leaves for another neighbourhood in the same conditions, keeping the drive so far.
   function changeCity(id, also = {}) {
@@ -1726,7 +1744,7 @@ export async function boot() {
   });
   lab.mount({
     onExplore: () => {
-      explorer.open();
+      explorer.open({ fromTitle: true });
       return explorer.dialog;
     },
     onCity: (id) => changeCity(id),
@@ -2031,6 +2049,7 @@ export async function boot() {
   hud.show();
   testStart?.button.focus({ preventScroll: true });
   if (params.has("explore")) explorer.open();
+  if (trip) routeRequests.choose(trip.to);
   // The loading page, or the title's streets in the dark, stay over the street until its first picture is on screen.
   // A drive starts then too: when it can be seen.
   let covered = true,
@@ -2047,6 +2066,43 @@ export async function boot() {
   };
   // (a menu closed while the street was being built stays closed)
   lab.streetReady(picture);
+  // The first minutes' hints (ui/first-drive.js), for a newcomer who came in through the title or a trip.
+  const newcomer = (!!menu || !!trip) && !readHistory().length;
+  const firstDrive = new FirstDrive({
+    root: document.body, // (over the touch controls)
+    bindings: () => input.bindings,
+    padFamily: () => assists.padFamily,
+    read: () => ({
+      speed: world.ego.v,
+      steer: world.ego.delta,
+      braking: input.rawBrake > 0.1 || input.hardBrake,
+      autopilot: autopilot.enabled,
+      route: !!world.route,
+      reviewing: lab.reviewing,
+      recorded: recorder.frames.length,
+      device: input.lastDevice ?? (touch && !touch.el.hidden ? "touch" : "keyboard"),
+      quiet:
+        covered ||
+        (world.paused && !lab.reviewing) ||
+        photo.active ||
+        settingsOpen() ||
+        !hud.el.keysHelp.hidden ||
+        minimap.expanded ||
+        !!challenge ||
+        !!document.querySelector("dialog[open]"),
+    }),
+    targets: (step, device) => {
+      if (step === "rewind") return [lab.rewind];
+      const onTouch = device === "touch" && touch && !touch.el.hidden;
+      if (step === "autopilot")
+        return [
+          onTouch ? touch.buttons.find((b) => b.dataset.action === "autopilot") : $("#autopilot"),
+          $("#compact-menu"),
+        ];
+      return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
+    },
+    active: newcomer,
+  });
 
   // (the junctions with a signal to light: most have none)
   const signalled = [...map.intersections.values()].filter(({ id }) => roads.signals.has?.(id));
@@ -2108,6 +2164,7 @@ export async function boot() {
     testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
     lab.update(recorder, now);
+    firstDrive.update(now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
     const sinceLast = now - last;
     const dt = Math.max(0, Math.min(0.25, sinceLast / 1000));
@@ -2369,7 +2426,8 @@ export async function boot() {
       frameStats?.begin(steps, world.t);
       try {
         if (first) first.render(view, dt, photo.active);
-        else view.render(dt, photo.active);
+        else if (photo.active) photo.draw(dt);
+        else view.render(dt);
       } catch (error) {
         frameStats?.discardFrame();
         if (first) timing.startupUnavailable();

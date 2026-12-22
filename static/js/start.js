@@ -52,7 +52,7 @@ import("./main.js")
     retry.hidden = false;
     const url = new URL(location.href);
     if (url.search) {
-      for (const key of ["challenge", "replay", "explore", "bbox", "map"]) url.searchParams.delete(key);
+      for (const key of ["challenge", "replay", "explore", "trip", "bbox", "map"]) url.searchParams.delete(key);
       url.searchParams.set("drive", "manual");
       freeDrive.href = url;
       freeDrive.hidden = false;

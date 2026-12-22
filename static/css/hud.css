@@ -5,7 +5,7 @@
 
 :root {
   /* Sign art and instruments: the speed-limit sign's white, ink and school-zone yellow, the
-     indicator lamps and the minimap's palette (render/minimap.js reads the --map-* tokens). */
+     indicator lamps and the minimap's palette (render/street-map.js reads the --map-* tokens). */
   --sign-white: #f4f5f2;
   --sign-ink: #111;
   --sign-ink-soft: #3b3f44;
@@ -20,8 +20,11 @@
   --map-land: #171d26;
   --map-building: #1c222c;
   --map-park: #253b31;
+  --map-park-text: #8fb8a0;
   --map-water: #213b51;
+  --map-water-text: #86b1d3;
   --map-shore: #325979;
+  --map-casing: #0f141b;
   --map-minor: #3a4250;
   --map-major: #586275;
   --map-rail: #b29479;
@@ -196,12 +199,6 @@
 .replay-heading { font-size: var(--type-small); font-variant-numeric: tabular-nums; }
 .replay-heading .label { display: none; }
 #hud[data-replay="controls"] .replay-heading button { min-height: 32px; font-weight: 600; color: var(--text); }
-.replay-slider-wrap { margin: 6px 0; }
-.replay-buttons { gap: 4px; }
-.replay-buttons :is(button, select) { min-height: 32px; }
-.replay-buttons .chip-button { background: none; }
-.replay-buttons .chip-button:hover { background: var(--fill); }
-.replay-buttons > button:first-child, .replay-buttons > button:first-child:hover { min-width: 104px; font-weight: 650; color: var(--accent-ink); background: var(--accent); }
 
 /* Notices: a click dismisses one (it waits behind nothing else), and repeats count up. */
 .badge { pointer-events: auto; cursor: pointer; }
@@ -326,8 +323,11 @@
   --map-land: #eef1f5;
   --map-building: #d9dee6;
   --map-park: #cfe4d3;
+  --map-park-text: #2f6b45;
   --map-water: #bcd6ea;
+  --map-water-text: #24597f;
   --map-shore: #8db5d6;
+  --map-casing: #ffffff;
   --map-minor: #c3cad5;
   --map-major: #9aa6b8;
   --map-rail: #9b7b5f;
@@ -414,10 +414,6 @@ body:is(.high-contrast, .large-targets) .map-tool { opacity: 1; }
 
 /* Help and onboarding: getting started on top of the grouped shortcuts, and a dot on the help button
    until it is opened once. */
-.keys-start { margin: 12px 0 4px; padding: 10px 12px 10px 30px; border-radius: var(--radius-md); background: var(--accent-tint); border: 1px solid var(--accent-soft); font-size: 12px; line-height: 1.55; color: var(--text-soft); }
-.keys-start li + li { margin-top: 4px; }
-.keys-start strong { color: var(--text); font-weight: 600; }
-.keys-help .keys-section-heading { margin-top: 14px; }
 .keys-help .keys-section-heading + dl { margin-top: 8px; }
 .keys-toggle.fresh { position: relative; }
 .keys-toggle.fresh::after { content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
@@ -586,8 +582,6 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   #hud[data-replay="deck"] .replay-heading button { flex-shrink: 0; padding-inline: 10px; min-height: 44px; }
   #hud[data-replay="controls"] .replay-deck { max-height: min(26dvh, 200px); overflow: auto; padding: 6px 10px; }
   #hud[data-replay="controls"] .replay-heading button { min-height: 36px; color: var(--accent); }
-  .replay-slider-wrap { margin: 5px 0; }
-  .replay-buttons :is(button, select) { min-height: 36px; min-width: 44px; font-size: 12px; color: var(--text); }
   /* The replay deck owns Play and Pause. Leave the camera one tap away. */
   #hud[data-replay="controls"][data-tools="closed"] #pause-world { display: none; }
   #hud[data-replay="controls"][data-tools="closed"] .toolbar > #camera-view {
@@ -598,7 +592,6 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
   body #hud[data-replay="controls"][data-tools="closed"] .nav-card { grid-column: 1; }
   body #hud[data-replay="controls"][data-tools="closed"] #compact-map { grid-column: 2; }
   body #hud[data-replay="controls"][data-tools="closed"] #compact-menu { grid-column: 3; }
-  .replay-buttons select { min-width: 0; max-width: 100%; }
   .hud-left .badge { flex-shrink: 0; align-self: center; pointer-events: auto; }
   #hud .badge { position: static; transform: none; max-width: 100%; justify-self: center; animation-name: toast-fade; }
 }
@@ -653,6 +646,6 @@ body.touch-driving #hud[data-replay="controls"] ~ #touch-controls { display: non
     position: fixed; left: calc(var(--gap) + env(safe-area-inset-left, 0px));
     right: calc(var(--gap) + env(safe-area-inset-right, 0px));
     bottom: calc(var(--gap) + env(safe-area-inset-bottom, 0px)); margin-inline: auto;
-    width: auto; max-width: 680px; max-height: max(126px, 30dvh);
+    width: auto; max-width: 680px; max-height: max(148px, 30dvh);
   }
 }

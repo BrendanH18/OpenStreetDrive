@@ -583,12 +583,6 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 #hud[data-replay="deck"] .replay-heading .label { display: none; }
 #hud[data-replay="deck"] .replay-heading .muted { font-size: 12px; color: var(--text-soft); }
 #hud[data-replay="deck"] .replay-heading button { min-height: 30px; padding-inline: 12px; color: var(--lab); background: var(--lab-tint-strong); border: 1px solid var(--lab-line); border-radius: var(--radius-md); font-size: 12px; font-weight: 600; }
-.replay-slider-wrap { position: relative; margin: 12px 0 10px; }
-.replay-controls input { width: 100%; accent-color: var(--lab); margin: 0; display: block; }
-.replay-ticks { position: relative; height: 8px; margin-top: 2px; pointer-events: none; }
-.replay-tick { position: absolute; top: 0; width: 4px; height: 8px; margin-left: -2px; border-radius: 2px; background: var(--bad); }
-.replay-speed { font-size: 11px; padding: 3px 22px 3px 8px; }
-.replay-buttons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .comparison-delta { display: block; white-space: nowrap; font-size: 11px; color: var(--lab-text); font-variant-numeric: tabular-nums; }
 .comparison-delta.better { color: var(--good); }
 .comparison-delta.worse { color: var(--bad); }
@@ -815,8 +809,6 @@ body.ui-scaled :is(.examiner-subtitle, .road-test-start) { zoom: var(--ui-scale,
 .incident-model canvas { display: block; width: 100%; height: auto; }
 .incident-model p { margin: 5px 0; }
 /* Drive lab additions (500/06): examiner distance, comparison headline. */
-.replay-ticks .replay-tick { pointer-events: auto; padding: 0; border: 0; cursor: pointer; }
-.replay-ticks .replay-tick:hover { filter: brightness(1.3); transform: scaleY(1.4); }
 /* Second-thousand batch (lab-arena): library progress, last tried, history marks and the examiner sheet. */
 @media print {
   body.print-examiner-sheet > :not(.drive-dialog) { display: none !important; }

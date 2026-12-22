@@ -204,7 +204,7 @@ test("a photo saves as PNG, JPEG or WebP with the matching file name", () => {
 });
 
 test("a border adds 3.5% of the shorter side all round, and none adds nothing", () => {
-  assert.deepEqual(Object.keys(PHOTO_FRAMES), ["none", "white", "black"]);
+  assert.deepEqual(Object.keys(PHOTO_FRAMES), ["none", "white", "black", "print"]);
   assert.equal(frameWidth(1920, 1080, "none"), 0);
   assert.equal(frameWidth(1920, 1080, "white"), 38);
   assert.equal(frameWidth(1080, 1920, "black"), 38);

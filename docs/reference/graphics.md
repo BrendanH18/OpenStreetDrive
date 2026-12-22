@@ -249,17 +249,32 @@ real scene would need another render pass.
 The **cinematic** camera cuts automatically between six shots: a roadside camera the car sweeps
 past, a low bumper chase, a slow helicopter orbit, a tracking shot from ahead, a wheel-height
 side profile and a low hero shot from ahead on a long lens. The chase shots follow a reversing car
-from its front, and the low shots keep their height to the vehicle's. **Photo mode** (`O`) pauses the world and hides the HUD. If you open it during replay, it holds the
+from its front, and the low shots keep their height to the vehicle's.
+
+### Photo mode
+
+**Photo mode** (`O`) pauses the world and leaves only the picture and its controls. The picture steps back to
+make room, so the controls sit beside it and never over it, and a crop, border or stamp shows as it will be
+saved. If you open it during replay, it holds the
 exact pose between checkpoints. Closing it restores the previous weather and playback state.
-You can frame the car with
-the free, cinematic, chase or hood camera. Sliders set exposure (±2 EV), contrast, saturation,
-vignette, field of view (20° to 100°, or the camera's own) and time of day; **Natural**, **Vivid**,
-**Moody**, **Muted** and **Faded** set the four grades at once. **Guides** overlays the rule of
-thirds, the golden ratio, a centre cross, or a square or 4:5 crop. With the view focused, Space
-saves, `H` hides the panel, `G` changes the guide, the arrows orbit and `+` / `−` zoom; a gamepad
-moves through the panel and `B` leaves. **Save photo** downloads the rendered frame as a PNG at the
-canvas resolution and names the file; **Copy** puts it on the clipboard where the browser allows
-images there. The controls and guides are never included. Leaving photo mode restores the previous
+The controls are in seven tabs. **Camera** frames the car with
+the free, cinematic, chase or hood camera. **Lens** has focal lengths from 24 to 135 mm (or any field of view
+from 10° to 100°, or the camera's own), exposure (±2 EV), an f-number and the focus: tap the picture to focus
+there, or keep it on the car. **Light** sets the time of day and the weather, and **Look** the contrast,
+saturation and vignette; **Natural**, **Vivid**,
+**Moody**, **Muted** and **Faded** set the four grades at once. **Frame** has the guides (the rule of
+thirds, the golden ratio, a centre cross, or a square, 4:5 or 2.39:1 crop), a white or black border, or a print with
+the place, the time and the lens written on its foot. With the view focused, Space
+saves, `H` hides the controls, `G` changes the guide, the arrows orbit and `+` / `−` zoom; a gamepad
+moves through the controls and `B` leaves. **Save photo** downloads the rendered frame at the
+canvas resolution, as a PNG unless **Save** says JPEG or WebP, and names the file; **Copy** puts it on the clipboard where the browser allows
+images there. The controls and guides are never included.
+
+An open lens (`static/js/render/photo-lens.js`) blurs as a camera does. It draws the frame from many points on the glass, each
+turned to hold the plane in focus still, and averages them, so it works at every graphics quality. The live picture
+adds one view a frame up to 48 and then rests; a saved one takes 96. At **All sharp** none of it runs.
+`scripts/test_photo_lens.mjs` checks the lens and the framing.
+ Leaving photo mode restores the previous
 camera, field of view, look and pause state, and shows the car again if **Show the car** hid it.
 A 2× photo uses twice the drawing-buffer width and height unless either would exceed
 8,192 px. Save, Copy and Share capture the pixels before returning the live view to its

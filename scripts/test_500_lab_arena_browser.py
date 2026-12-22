@@ -167,7 +167,8 @@ def check_app(page, url):
       tick.click();
       const atTick = Number(lab.slider.value);
       const target = Math.max(frames[0].t, app.recorder.markers.at(-1).t - 3);
-      const expected = frames.findLastIndex((f) => f.t <= target);
+      // (checkpoint times are sums of ticks: 4.499999999999977 and 4.499999999999989 are the same moment)
+      const expected = frames.findLastIndex((f) => f.t <= target + 1e-6);
       lab.jump(0);
       const oldest = Number(lab.slider.value);
       lab.jump(Infinity);
@@ -472,6 +473,7 @@ def check_finish_before_navigation(page, url):
             if challenge == "flagger":
                 page.locator("#explore-world").click()
                 page.locator('.city-card[data-map="kitsilano"]').click()
+                page.get_by_role("button", name="Drive in Kitsilano", exact=True).click()
             elif challenge == "school-bus":
                 page.locator("#drive-lab").click()
                 page.get_by_role("link", name="Rain at night on West 8th").press("Enter")
