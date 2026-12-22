@@ -157,7 +157,6 @@ fails the Lint job when it is out of date.
 | `scripts/submission_tools.mjs` | Offline helpers around a submission bundle (scripts/driver_submission.mjs): what it will add to the repository, how two bundles differ, a summary to paste into a pull request, a readiness checklist, a scan for things… |
 | `scripts/suite_artifact_matrix.mjs` | Reviews one saved run report or recording against the suite definition it declares, and lists what disagrees. |
 | `scripts/suite_evolution.mjs` | Review numbered suite declarations and saved provenance without rebuilding or driving routes. |
-| `scripts/tmp_smoke.mjs` | No description at the top of the file. |
 | `scripts/triage.mjs` | The weekly triage (ROADMAP "Every week"): turns the Thursday city soak's summary and the Monday benchmark matrix's reports into a list of items to act on. |
 | `scripts/vehicle_shots.py` | Photograph vehicle models from several angles in the real scene, as one contact sheet per light. |
 | `scripts/verify_jev.py` | Send saved decision snapshots to the live model and check expectations. |

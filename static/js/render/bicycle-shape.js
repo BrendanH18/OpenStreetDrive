@@ -70,7 +70,9 @@ function saddleShape() {
     const x = p.getX(i),
       y = p.getY(i);
     const wide = 0.022 + 0.056 * THREE.MathUtils.smoothstep(-x, -0.25, 0.75);
-    p.setXYZ(i, x * 0.138, y * (y > 0 ? 0.022 : 0.034) + 0.012 * x * x - 0.006, p.getZ(i) * wide);
+    // (its back drops away under the rider, or it would show through their seat)
+    const drop = 0.022 + 0.014 * THREE.MathUtils.smoothstep(-x, 0.2, 1);
+    p.setXYZ(i, x * 0.138, y * (y > 0 ? 0.016 : 0.028) + 0.012 * x * x - drop, p.getZ(i) * wide);
   }
   g.computeVertexNormals();
   return g;
