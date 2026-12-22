@@ -2530,5 +2530,8 @@ export async function boot() {
     .catch((error) => console.error("The back yards could not be drawn.", error))
     .then(() => yardsAhead.clear())
     .then(() => inSlices(homeLights, { sliceMs: 4 }))
-    .catch((error) => console.error("The home lights could not be drawn.", error));
+    .catch((error) => console.error("The home lights could not be drawn.", error))
+    // (and what the first snow would stop the drive to make)
+    .then(() => inSlices(buildings.userData.roofSnow.steps(), { sliceMs: 4 }))
+    .catch((error) => console.error("The snow on the roofs could not be made.", error));
 }

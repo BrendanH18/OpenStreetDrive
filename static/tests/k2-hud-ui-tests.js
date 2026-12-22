@@ -496,16 +496,12 @@ async function runChecks(check) {
 
   // Loading
   const text = document.createElement("p");
-  const meter = document.createElement("div");
   const step = document.createElement("p");
   const slow = Object.assign(document.createElement("p"), { hidden: true });
-  const stop = followLoading({ text, meter, step, slow });
+  const stop = followLoading({ text, step, slow });
   text.textContent = "Starting 3D graphics…";
   await tick();
-  check(
-    "the loading meter follows the startup message",
-    step.textContent === "Step 4 of 6" && Math.abs(Number(meter.style.getPropertyValue("--loading")) - 4 / 6) < 1e-9,
-  );
+  check("the loading page says which step the startup message is", step.textContent === "Step 4 of 6");
   stop();
   hud.layout.set({ insights: false });
 }

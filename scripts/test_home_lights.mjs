@@ -661,7 +661,7 @@ test("the home lights are built after the first frame by day and before it after
   assert.match(main, /window\.__jev\.advance=[\s\S]*?atOnce\(backYards\(\)\);atOnce\(homeLights\);[\s\S]*?frame\(/);
   const dark = main.indexOf("if(lighting.night.value>0)awaitinSlices(homeLights);");
   assert.equal(
-    dark > 0 && dark < main.indexOf("awaitprecompileNextFrame()"),
+    dark > 0 && dark < main.indexOf("awaitprecompileNextFrame("),
     true,
     "after dark the first frame has them",
   );

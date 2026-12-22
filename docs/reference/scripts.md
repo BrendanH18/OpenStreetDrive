@@ -152,6 +152,7 @@ fails the Lint job when it is out of date.
 | `scripts/soak.mjs` | Weekly interaction probe. |
 | `scripts/soak_history.mjs` | Compare raw City interaction soak shards without rerunning any routes. |
 | `scripts/soak_summary.py` | Summarise the weekly city soak (.github/workflows/soak.yml) from its downloaded artifacts. |
+| `scripts/startup_times.py` | Time how the app opens, from the click to the street, on one or more commits side by side. |
 | `scripts/street_views.py` | Photograph and measure the two recorded views of each neighbourhood, from one or more servers. |
 | `scripts/submission_bundle.mjs` | Submission files contain recorded data only. |
 | `scripts/submission_tools.mjs` | Offline helpers around a submission bundle (scripts/driver_submission.mjs): what it will add to the repository, how two bundles differ, a summary to paste into a pull request, a readiness checklist, a scan for things… |
