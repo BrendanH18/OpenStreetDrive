@@ -778,7 +778,10 @@ SEAT_VIEW = """() => {
     }
     return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
   };
-  const panels = [...document.querySelectorAll('#hud .panel, #compact-credit')].filter(e => e.checkVisibility());
+  // (by touch the map's credit is one line along the bottom edge, under the thumbs' controls)
+  const touch = document.querySelector('#hud').dataset.touch === 'on';
+  const panels = [...document.querySelectorAll(touch ? '#hud .panel' : '#hud .panel, #compact-credit')]
+    .filter(e => e.checkVisibility() && getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)');
   const over = name => {
     const box = boxOf(name);
     return panels.filter(e => {
@@ -847,6 +850,14 @@ def check_driver_seat(page):
         # A screen reader still finds both figures.
         for group, figure in (("#speed-readout", "#speed"), ("#limit-sign", "#limit")):
             assert page.locator(figure).text_content() in page.locator(group).aria_snapshot(), (width, group)
+    # Upright, what the pilot says stands in the strip between the thumbs' buttons.
+    page.set_viewport_size({"width": 390, "height": 844})
+    seen()  # (the lens widens for a portrait window a frame later)
+    view = seen()
+    assert view["seat"] == "on" and not view["wheel"] and not view["mirrors"], view
+    words = page.locator(".cluster-mode").bounding_box()
+    strip = page.locator('.touch-controls [data-action="signalLeft"]').bounding_box()
+    assert words["y"] + words["height"] <= strip["y"] + strip["height"] + 1, (words, strip)
     page.set_viewport_size({"width": 1440, "height": 900})
     page.locator("#touch-setting").select_option("hide", force=True)
     # The sign returns for what the car's own does not say.
