@@ -536,7 +536,8 @@ export class DriveLab {
     const find = (selector) => this.stage.querySelector(selector);
     let target;
     if (view === "title") {
-      const left = back && from === "library" ? find('[data-way="challenges"]') : null;
+      let left = back && from === "library" ? find('[data-way="challenges"]') : null;
+      if (this.exploring) left = find(".title-place button");
       target = left ?? find(".title-notice button") ?? find("[data-way]");
       find('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
     } else if (view === "drive") target = find('[data-way="start"]');
@@ -634,13 +635,16 @@ export class DriveLab {
     this.dialog.addEventListener(
       "close",
       () => {
-        if (!this.dialog.open) this.returnFrom(this.onExplore());
+        if (this.dialog.open) return;
+        this.exploring = true;
+        this.returnFrom(this.onExplore());
       },
       { once: true },
     );
     this.close();
   }
-  // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from.
+  // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from. The
+  // browser's back button gets there by itself (follow), before `dialog` says it has closed.
   returnFrom(dialog) {
     const events = new AbortController();
     const { signal } = events;
@@ -657,9 +661,8 @@ export class DriveLab {
       "close",
       () => {
         events.abort();
-        if (!left) return;
-        this.home();
-        this.stage.querySelector(".title-place button")?.focus();
+        if (left) this.home();
+        this.exploring = false;
       },
       { signal },
     );
