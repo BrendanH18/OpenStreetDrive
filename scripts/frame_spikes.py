@@ -180,7 +180,7 @@ def drive(args):
                         "includeObjectsCollectedByMinorGC": True,
                     },
                 )
-            page.evaluate("() => window.__jev.view.frameStats.traceWork({ keep: true, owners: true })")
+            page.evaluate("() => { window.__jev.view.frameStats.traceWork({ keep: true, owners: true }); }")
             turn = 0
             routed = page.evaluate(RETARGET, turn)
             notes.append({"t": 0, "retarget": routed})

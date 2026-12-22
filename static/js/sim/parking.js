@@ -8,6 +8,7 @@
 import { ParkedVehicle } from "./traffic-vehicle.js";
 import { CAR, bodyWithin } from "./vehicle.js";
 import { pointAt, headingAt, projectPoint } from "../map/mapdata.js";
+import { cellKey } from "../map/keys.js";
 import { rng } from "../common.js";
 
 const SLOT_M = 6.4; // curb length per parked car
@@ -112,7 +113,41 @@ export function footprintIntrusion(e, cx, cy, h, right, spec = CAR) {
 
 function parkedCell(car) {
   const [cx, cy] = car.center;
-  return `${Math.floor(cx / CELL)},${Math.floor(cy / CELL)}`;
+  return cellKey(Math.floor(cx / CELL), Math.floor(cy / CELL));
+}
+
+// The grid's cells as a table, from column `i0` and row `j0` on, for ParkedCars.near, which every driver asks many
+// times a second: put together again when a cell is added or taken away (`tables`; not a field of ParkedCars, which
+// replay checkpoints would copy).
+const tables = new WeakMap(); // ParkedCars.grid -> its table
+const MOST_CELLS = 1 << 16;
+function tableOf(grid) {
+  const known = tables.get(grid);
+  if (known && known.size === grid.size) return known;
+  const places = [];
+  let i0 = Infinity,
+    j0 = Infinity,
+    i1 = -Infinity,
+    j1 = -Infinity;
+  for (const [key, cell] of grid) {
+    const comma = key.indexOf(","),
+      i = +key.slice(0, comma),
+      j = +key.slice(comma + 1);
+    if (comma < 0 || !Number.isSafeInteger(i) || !Number.isSafeInteger(j)) continue;
+    places.push({ i, j, cell });
+    i0 = Math.min(i0, i);
+    j0 = Math.min(j0, j);
+    i1 = Math.max(i1, i);
+    j1 = Math.max(j1, j);
+  }
+  const columns = places.length ? i1 - i0 + 1 : 0,
+    rows = places.length ? j1 - j0 + 1 : 0;
+  // (one car a world away would make it huge: the grid itself is looked in then)
+  const cells = columns * rows <= MOST_CELLS ? new Array(columns * rows).fill(null) : null;
+  if (cells) for (const { i, j, cell } of places) cells[(i - i0) * rows + j - j0] = cell;
+  const table = { size: grid.size, i0, j0, rows, columns, cells };
+  tables.set(grid, table);
+  return table;
 }
 
 // The newest arrivals and departures, for code that reads them (driveway reversers clear `removed`
@@ -122,6 +157,32 @@ export const CHANGE_LOG = 256;
 function noteChange(list, car) {
   list.push(car);
   if (list.length > CHANGE_LOG) list.splice(0, list.length - CHANGE_LOG);
+}
+
+// A parked car's open door. Its OBB is the same panel drawn by the renderer, rather than an inflated whole-car box.
+class OpenDoor {
+  x = NaN;
+  y = NaN;
+  psi = NaN;
+
+  constructor(car, duration) {
+    this.id = `${car.id}_door`;
+    this.kind = "door";
+    this.owner = car;
+    this.t = 0;
+    this.angle = 0;
+    this.duration = duration === OPEN_DOOR_S ? undefined : duration;
+    this.v = 0;
+    this.spec = { length: 1.1, width: 0.12, rearOverhang: 0.55 };
+  }
+
+  get center() {
+    return [this.x, this.y];
+  }
+
+  obb() {
+    return { center: [this.x, this.y], heading: this.psi, halfLength: 0.55, halfWidth: 0.06 };
+  }
 }
 
 export class ParkedCars {
@@ -267,11 +328,16 @@ export class ParkedCars {
       car.slot.occupant = car;
       car.slot.reserved = null;
     }
+    // (a car that was traffic plans no further)
+    car.path?.end?.();
     this.list.push(car);
     this.revision++;
     noteChange(this.added, car);
     if (cell) cell.push(car);
-    else this.grid.set(key, [car]);
+    else {
+      this.grid.set(key, [car]);
+      tables.delete(this.grid);
+    }
   }
 
   // Take a car out of the parking lane (it is pulling out). `removed` notes it.
@@ -295,32 +361,18 @@ export class ParkedCars {
     const cell = this.grid.get(key);
     const index = cell?.indexOf(car) ?? -1;
     if (index < 0) return false;
-    if (cell.length === 1) this.grid.delete(key);
-    else cell.splice(index, 1);
+    if (cell.length === 1) {
+      this.grid.delete(key);
+      tables.delete(this.grid);
+    } else cell.splice(index, 1);
     return true;
   }
 
-  // The street-side front door swings backward from its hinge. Its OBB is the same panel drawn
-  // by the renderer, rather than an inflated whole-car box.
+  // The street-side front door swings backward from its hinge.
   openDoor(car, { duration = OPEN_DOOR_S } = {}) {
     if (!car?.parked || car.door || !this.list.includes(car)) return null;
     if (!Number.isFinite(duration) || duration <= 0) throw new RangeError("Invalid door event duration");
-    const door = {
-      id: `${car.id}_door`,
-      kind: "door",
-      owner: car,
-      t: 0,
-      angle: 0,
-      ...(duration !== OPEN_DOOR_S ? { duration } : {}),
-      v: 0,
-      spec: { length: 1.1, width: 0.12, rearOverhang: 0.55 },
-      get center() {
-        return [this.x, this.y];
-      },
-      obb() {
-        return { center: [this.x, this.y], heading: this.psi, halfLength: 0.55, halfWidth: 0.06 };
-      },
-    };
+    const door = new OpenDoor(car, duration);
     car.door = door;
     this.activeDoors.push(door);
     this.poseDoor(door);
@@ -373,9 +425,10 @@ export class ParkedCars {
     return this.activeDoors.filter((d) => d.angle > 0.02 && Math.hypot(d.x - x, d.y - y) < r);
   }
 
-  // Move parked car `car` (its rear axle) to (x, y), keeping the grid in step (snowbanks push the cars
-  // parked in a narrowing out from the kerb: sim/snowbanks.js). Whether it moved: a car the grid does
-  // not hold where it stands is left where it is.
+  // Move parked car `car` (its rear axle) to (x, y), keeping the grid in step (snowbanks push the cars parked in a
+  // narrowing out from the kerb: sim/snowbanks.js). Nothing else may move one: by `revision` traffic knows that
+  // where it has measured them to be still holds (sim/parked-beside.js). Whether it moved: a car the grid does not
+  // hold where it stands is left where it is.
   move(car, x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new RangeError("Parked car requires a finite destination");
     const before = parkedCell(car);
@@ -387,7 +440,10 @@ export class ParkedCars {
     const after = parkedCell(car);
     if (after === before) return true;
     this.removeFromCell(car, before);
-    if (!this.grid.has(after)) this.grid.set(after, []);
+    if (!this.grid.has(after)) {
+      this.grid.set(after, []);
+      tables.delete(this.grid);
+    }
     this.grid.get(after).push(car);
     return true;
   }
@@ -418,11 +474,11 @@ export class ParkedCars {
       for (const { cell } of cells) for (const car of cell) if (bodyWithin(car, x, y, r)) out.push(car);
       return out;
     }
-    for (let i = c0; i <= c1; i++)
-      for (let j = d0; j <= d1; j++) {
-        const cell = this.grid.get(`${i},${j}`);
-        if (!cell) continue;
-        for (const car of cell) if (bodyWithin(car, x, y, r)) out.push(car);
+    const { cells, i0, j0, rows, columns } = tableOf(this.grid);
+    for (let i = Math.max(c0, i0), i1 = Math.min(c1, i0 + columns - 1); i <= i1; i++)
+      for (let j = Math.max(d0, j0), j1 = Math.min(d1, j0 + rows - 1); j <= j1; j++) {
+        const cell = cells ? cells[(i - i0) * rows + j - j0] : this.grid.get(cellKey(i, j));
+        if (cell) for (let k = 0; k < cell.length; k++) if (bodyWithin(cell[k], x, y, r)) out.push(cell[k]);
       }
     return out;
   }

@@ -56,9 +56,9 @@ export function headlights(world, car = world.ego, others = roadUsers(world), ma
 }
 export const beamChoice = (snap) => (snap.headlights?.high_allowed ? "high" : "low");
 export function auditHighBeams(world, dt) {
-  if (!world.highBeams) return;
+  // (by day there is nothing to count, so who could be dazzled is not worked out)
+  if (!world.highBeams || !(world.visibility.night > 0.5)) return;
   const h = headlights(world);
-  if (!h.dark) return;
   world.highBeamsSeen = true;
   if (world.ego.highBeam && h.glare) {
     const before = world.violations.glare_seconds || 0;

@@ -469,7 +469,7 @@ frame was a few hundred calls and over 9,000 of those draws.
   for each shape in view, not one for each instance. Two small patches carry it: one to Three's
   batching shader chunk, made at load, and one to the [vendored renderer](../static/vendor/three/README.md).
   Transparent batches keep their instance order, so an entry there covers a run of neighbours that
-  share a shape.
+  share a shape. The batches' lists have since moved into [one texture](#cheaper-steadier-frames-2026-12-21).
 - **Parts in the same place are culled together.** A parked car is an instance in ten batches, and a
   tree's core and crown share a pose. Batches whose instances have the same poses share a `BatchSite`,
   which tests each pose once for a camera, 64 m ground cells first. A site's sphere covers all its
@@ -731,6 +731,149 @@ timings.
 - Don't send the worker anything during startup: the message would wait for the graphics setup.
 - A texture the page makes before the scenery (in the scene's constructor) must take its pixels with `paintedLater`.
 
+## Cheaper, steadier frames (2026-12-21)
+
+A minute of driving was profiled on Kitsilano, Ottawa and Toronto, on Low and High, in dry weather and rain. Then the
+largest costs were removed in order. The pictures are the same.
+
+### Where a frame's time went
+
+On `ab83993d`, a dry High frame on Kitsilano spent about 60% of its script time in `SceneView.render`, 20% in the
+simulation, and the rest on placing the actors, the minimap (2%), the rewind recorder (2%), style and layout (1.5%)
+and the instruments (1%). Rain adds the wet road's mirror to the render. Three things stood out:
+
+- Each batch sent its own list of instances just before it was drawn: about 125 small texture uploads a frame, most of
+  them in the middle of a pass. A tile-based GPU has to put a pass aside to take one.
+- Every wheel, lamp and crank of about 59 vehicles was placed each frame, though a camera or a shadow map could show
+  only 16 to 23 of them.
+- Batches and plain meshes shared one shadow material, and Three looked its program up again 36 times a frame.
+
+### What changed
+
+- **One list for all batches.** [`FrameLists`](../static/js/render/batch-lists.js) culls every batch for a camera at
+  once, writes the lists into one texture and sends it before the camera's first draw. A batch with nothing in view is
+  passed over before its material is set up.
+- **Only the traffic some view can show is placed.** [`Reach`](../static/js/render/reach.js) tests each vehicle against
+  the camera, the wet road's mirror of it, the three sun shadows and the headlamps' own shadows. If a frame is then
+  drawn from another place (a still, a profiler's camera), the traffic is placed again first.
+- **Shadow maps keep no colour.** Three gives a shadow map a colour texture nothing reads. It now takes one byte a
+  texel, is never written, and is discarded after the pass. That is 36 to 39 MiB less GPU memory on High and 6 to
+  12 MiB less on Low.
+  Each kind of caster has a shadow material of its own ([the patches](../static/vendor/three/README.md)).
+- **The instruments ask less.** The minimap checks its interval before it reads the page's layout, and the replay
+  controls and vehicle option are written only when they change.
+
+Before and after, on `ab83993d` and on this change (600 frames a side, three cases at a time):
+
+| Street | Script a frame, median | Garbage a frame | WebGL calls a frame | Draw calls (draws the driver may issue) |
+|---|---:|---:|---:|---:|
+| Kitsilano, High, dry | 30.1 → 23.5 ms (0.83×) | 1,600 → 1,308 KiB | 3,801 → 2,935 | 223 (948), as before |
+| Kitsilano, High, rain | 37.5 → 27.1 ms (0.74×) | 2,019 → 1,573 KiB | 7,147 → 5,659 | 387 (1,419), as before |
+| Kitsilano, Low, dry | 31.3 → 24.5 ms (0.79×) | 1,805 → 1,496 KiB | 3,621 → 2,758 | 207 (807), as before |
+| Kitsilano, Low, rain | 34.5 → 26.2 ms (0.77×) | 2,023 → 1,628 KiB | 4,522 → 3,466 | 236 (907), as before |
+| Ottawa, High, dry | 30.5 → 22.7 ms (0.72×) | 1,360 → 1,050 KiB | 4,206 → 3,422 | 288 (1,127), as before |
+| Ottawa, High, rain | 30.1 → 24.3 ms (0.83×) | 1,627 → 1,243 KiB | 7,276 → 5,879 | 407 (1,431), as before |
+| Ottawa, Low, dry | 37.5 → 29.8 ms (0.79×) | 1,562 → 1,253 KiB | 4,018 → 3,240 | 271 (942), as before |
+| Ottawa, Low, rain | 38.2 → 28.0 ms (0.76×) | 1,621 → 1,282 KiB | 4,645 → 3,691 | 272 (975), as before |
+| Toronto, High, dry | 38.1 → 30.4 ms (0.82×) | 1,675 → 1,395 KiB | 3,930 → 3,158 | 371 (1,124), as before |
+| Toronto, High, rain | 53.6 → 44.4 ms (0.80×) | 2,044 → 1,710 KiB | 7,897 → 6,562 | 513 (1,431), as before |
+| Toronto, Low, dry | 41.3 → 31.3 ms (0.79×) | 1,767 → 1,488 KiB | 3,741 → 2,960 | 354 (952), as before |
+| Toronto, Low, rain | 42.5 → 33.8 ms (0.81×) | 1,955 → 1,571 KiB | 5,067 → 4,116 | 346 (946), as before |
+
+The script time of a frame fell to 0.79 times what it was (the median of the 12; 0.72 to 0.83), and its p95 to 0.83 times.
+Triangles are the same to 0.02%. The collections themselves cost about what they did, 0.13 ms a frame, because Chrome
+collects a little less often.
+
+### Long frames
+
+Ten-minute drives with Rules (`scripts/frame_spikes.py`), before and after, found these causes:
+
+- **Dusk.** One frame of about half a second when the headlamps came on. The traffic's batches did not exist yet when
+  the programs were compiled, so theirs were linked in that frame, and about 80 more programs were used for the first
+  time in it: Three then reads a program's log and looks up its uniforms, and each question waits for the GPU process.
+  `makeBatches` now makes the batches before the precompile, and `ProgramPrimer`
+  ([`precompile.js`](../static/js/render/precompile.js)) asks about linked programs ahead, for 2 ms of each frame.
+  Without `KHR_parallel_shader_compile`, which the headless browser lacks, a fence says when they have linked.
+  The frame the lamps come on in fell from 555 ms, with four programs linked in it, to no longer than its neighbours.
+- **The rewind recorder's checkpoint**, every half second. It compares the drive's state with the last checkpoint to
+  share what has not changed. The comparison now takes 15 to 26% less time. The rest is reading memory, and skipping
+  any of it would make a rewind inexact.
+- **The `?stats=1` readout** added up the scene's GPU memory every 2 seconds, about 20 ms each time. It now does so every
+  10 seconds. It never did during a timed drive.
+
+The same ten minutes on both commits (7,176 frames a side, Kitsilano on High, without the first 24 frames):
+
+| Drive | Whole frame, median | p99 | Frames over 100 ms | Longest render call |
+|---|---:|---:|---:|---:|
+| Dry | 53.3 → 45.5 ms | 113 → 93 ms | 199 → 47 | 48 → 52 ms |
+| Rain | 61.4 → 54.9 ms | 118 → 98 ms | 284 → 57 | 83 → 60 ms |
+| Into dusk | 54.0 → 47.7 ms | 109 → 93 ms | 163 → 38 | 519 → 121 ms |
+
+These frames are drawn by SwiftShader on a host with six drives at once, so the times are far above a real computer's.
+Two frames a drive are still over 200 ms. Five of those six wait for the software renderer in the first 15 seconds and
+are long on both commits. The sixth, in rain, stalled in the simulation and was ordinary in another run.
+
+What remains is ordinary scene work: a road closure's barriers took 45 ms on this host as they appeared.
+
+### Opening a street
+
+The first frame draws what it did: 275 calls on Kitsilano on High, 303 on Toronto. Its own script work is about 170 ms
+shorter on Toronto (14 pairs of openings on Boat, draws skipped). The rest of it is a wait of about 5 seconds for
+SwiftShader to compile the same programs, and that varies more than this from one opening to the next. The whole
+opening takes 10 to 12 seconds there. Over 48 pairs its median came 0.07 to 0.19 seconds later on this change. Compiled
+side by side, the programs took 4.82 and 4.89 seconds, within the noise, but a delay of that size cannot be ruled out.
+
+The first lists used to make that frame about 0.3 seconds later on Kitsilano. Three asks the browser for three unpack
+settings before it first sends part of a texture, and the answer waits for every program. `FrameLists` tells it
+instead.
+
+### Resolution that follows the device
+
+When frames run longer than the device's goal (60 a second on a computer, 30 on a phone or tablet), the street is drawn
+with fewer pixels. This used to need `?adaptive=1`. It is now on by default, and
+**Settings → World → Lower the resolution when frames run slow** turns it off.
+
+- **Steps.** 100, 85, 70 and 60% of the preset's pixel ratio. A step down needs 2 seconds of frames 1.25 times the goal
+  or longer, and a step up 8 seconds of quick ones. The first 5 seconds decide nothing, and neither does one long frame.
+- **It gives up when pixels are not the problem.** If two steps do not shorten the frames, the full resolution comes back
+  and the next try waits a minute, then two, up to 16. The page's thread may be busy, or the browser may be holding the
+  frame rate down.
+- **It does not flip back and forth.** A step up that has to be undone within 10 seconds doubles the wait before the next.
+- **Only the pixels change.** Level of detail, shadows and effects stay as the preset has them, and the page draws the
+  instruments at full resolution.
+- **It holds still when a picture has to be comparable:** in photo mode, a replay, `?stats=1`, the device check, a
+  showcase drive and a browser driven by a script. `?adaptive=1` and `?adaptive=0` in a link win over the setting.
+
+### How it was measured
+
+`scripts/frame_costs.py` opens both commits in headless Chromium on Boat, drives them from the same seed and gives them
+turns of 30 frames, so a slow moment on the host slows both. Draws are skipped, so a time is the page thread's script
+and uploads. Compare the ratios, not the milliseconds. `scripts/same_pixels.py` reads the canvas back at the same
+moments of the same drive and compares every byte. All 60 moments compared were identical, at least four on each of the
+12 maps. So were the 54 pictures from `scripts/street_views.py`: both views of every map on High by day and on Low in
+rain at 19:30, and of three maps without multi-draw. `scripts/render_compare.sh` gave three more identical pictures,
+with the same draws.
+
+The resolution was tried in the real page and frame loop with a stand-in graphics chip (draws skipped, and a wait that
+grows with the pixels). At 300 ms a frame it stepped down to 60% in 12 seconds and stayed there for the 20 it was
+watched. With a page thread that was slow whatever the pixels, it tried two steps and gave them back after 5 seconds.
+
+**Not measured:** a real GPU, a phone, Safari, frame rates and power. With SwiftShader drawing every pixel on the CPU, a
+frame took as long as before (0.98 to 1.0 times), so what the shadow maps and the single upload save a GPU is reasoned,
+not shown. The [device check](#device-check) can show both.
+
+**Tried and dropped.** Drawing the sky after everything solid saved nothing that SwiftShader could show, and changed two
+pixels at a leaf's edge by up to 11 levels of 255. Sorting draws by program saved 1% of the WebGL calls and no time, and
+changed a few pixels. Moving the recorder's checkpoints between decisions would have moved the moments a rewind can reach.
+
+**Agent rules.**
+
+- A vehicle a feature draws beyond 40 m from its own place (9 m for a car, 4 m for a bicycle) must raise its reach in
+  `feature-views.js`, or it vanishes while its place is out of view.
+- A new kind of traffic batch must be made in `makeBatches`, or its program links in the middle of a drive.
+- `scripts/test_batch_lists.mjs` checks the lists, the reach, the primer and the patches to Three. After a change to any
+  of them, run `scripts/same_pixels.py` against the commit before it.
+
 ## Bicycles, road furniture and pass culling (2026-11-29)
 
 The second-thousand batch took the matched High dry frame under the 300-draw target of
@@ -957,13 +1100,13 @@ copy(stats.toCSV()); // the windows as CSV, for a spreadsheet
 stats.setVisible(false); // keep collecting without the overlay
 ```
 
-With `?adaptive=1`, `window.__jev.view.adaptive.snapshot()` gives the dynamic resolution's scale, its waits and its latest changes. A step up that has to be undone within ten seconds doubles the wait before the next try, so the resolution does not flip back and forth.
+`window.__jev.view.adaptive.snapshot()` gives the scale of the [resolution that follows the device](#resolution-that-follows-the-device), its waits and its latest changes. The readout holds the resolution still; add `?adaptive=1` to watch both.
 
 ### Timing a visible drive
 
 Use [Kitsilano on High](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=high)
 or [Low](http://localhost:8322/?drive=manual&stats=1&map=kitsilano&seed=1&quality=low)
-on the device under test. Leave the viewport fixed, with adaptive resolution off.
+on the device under test. Leave the viewport fixed. `?stats=1` keeps the resolution fixed too.
 Record the device, browser version, power mode, viewport, route, traffic, camera,
 light and weather alongside each result. Use a fresh browser cache for a cold
 start. Keep that startup result separate from the warm and sustained drives.

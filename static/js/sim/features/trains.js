@@ -1,5 +1,6 @@
 import { r1, rng } from "../../common.js";
-import { Vehicle, HERITAGE_STREETCAR } from "../vehicle.js";
+import { HERITAGE_STREETCAR } from "../vehicle.js";
+import { TrafficVehicle } from "../traffic-vehicle.js";
 import { isEmergency } from "../emergency.js";
 import {
   AWAY_S,
@@ -77,7 +78,7 @@ class Trains {
         }
       }
       const n = Object.assign(
-        new Vehicle(0, 0, 0, 0, HERITAGE_STREETCAR),
+        new TrafficVehicle(0, 0, 0, 0, HERITAGE_STREETCAR),
         {
           id: `train_${++this.count}`,
           kind: "train",
