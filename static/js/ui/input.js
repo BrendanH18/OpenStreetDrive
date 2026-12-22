@@ -60,6 +60,14 @@ function amount(value, minimum = 0) {
   return Number.isFinite(value) ? Math.max(minimum, Math.min(1, value)) : 0;
 }
 
+// Asked several times a frame, so of a list the browser keeps up to date: a selector searches the whole page.
+function dialogOpen() {
+  const dialogs = document.getElementsByTagName?.("dialog");
+  if (!dialogs) return !!document.querySelector("dialog[open]");
+  for (const dialog of dialogs) if (dialog.open) return true;
+  return false;
+}
+
 export class Input {
   constructor(actions = {}) {
     this.keys = new Set();
@@ -158,7 +166,7 @@ export class Input {
   }
 
   isBlocked() {
-    return !this.windowFocused || document.hidden || !!document.querySelector("dialog[open]");
+    return !this.windowFocused || document.hidden || dialogOpen();
   }
 
   keyDown(event) {

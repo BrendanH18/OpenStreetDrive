@@ -34,6 +34,19 @@ that array draws as upstream. `SceneBatch`
 `node --experimental-default-type=module scripts/test_scene_batch.mjs`, and what it draws
 with the renderer tests (`runRenderTests` in `static/tests/render-tests.js`).
 
+The same file also sets the `batchingIdStart` uniform when the batching shader declares it, so
+that batches can keep their lists of instances in one texture
+(`static/js/render/batch-lists.js`).
+
+`WebGLShadowMap` in that file differs from upstream in three ways. It keeps a depth material for each kind
+of caster (a mesh, a batch and an instanced mesh, each with and without colours of its own), where
+upstream shares one and looks its program up again whenever the kind changes. A shadow map's colour
+texture takes one byte a texel instead of four. And outside `VSMShadowMap`, which reads that texture,
+casters write no colour, and the texture is discarded after a pass for lights other than point lights.
+Verify these patches with
+`node --experimental-default-type=module scripts/test_batch_lists.mjs`, and that a picture is the same
+with `scripts/same_pixels.py`.
+
 Only the simulator runtime dependency closure is included: the WebGL build and
 its core, BufferGeometryUtils, and the dependencies of GTAO, bloom, output and
 SMAA postprocessing passes. Import paths mirror the upstream package.

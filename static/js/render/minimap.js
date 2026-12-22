@@ -609,6 +609,25 @@ export class Minimap {
     }
   }
 
+  theme() {
+    return globalThis.document?.documentElement?.dataset?.hudTheme ?? "";
+  }
+
+  viewKey() {
+    return `${this.expanded}|${this.followSpan}|${this.northUp}|${this.width}|${this.height}`;
+  }
+
+  // Whether the map drawn last still stands: of the same view and route, and not yet due again.
+  isFresh(now, route, destination) {
+    return (
+      this.minIntervalMs > 0 &&
+      now - this.lastDrawAt < this.minIntervalMs &&
+      route === this.lastRoute &&
+      destination === this.lastDestination &&
+      this.viewKey() === this.lastView
+    );
+  }
+
   // `progress` is how far along the route the car is (m), `turnAt` where the next turn is and `remaining`
   // the metres left; each is optional.
   draw({
@@ -625,27 +644,20 @@ export class Minimap {
     // A compact screen can open the picker without ever showing the
     // small map. Remember the bounds even if we can skip drawing it.
     this.fitDrive(ego, route);
+    // (before asking the page for anything: between two draws the answer would only lay it out again)
+    const now = globalThis.performance?.now() ?? 0;
+    if (this.paletteTheme === this.theme() && this.isFresh(now, route, destination)) return;
     // (nothing to see: a hidden tab, or a minimap on the page that is not displayed, such as Photo mode)
     if (globalThis.document?.hidden || (this.canvas.isConnected && !this.canvas.getClientRects().length)) return;
     // (the light or dark HUD theme recolours the map and its street base)
-    const theme = globalThis.document?.documentElement?.dataset?.hudTheme ?? "";
-    if (theme !== this.paletteTheme) {
+    if (this.theme() !== this.paletteTheme) {
       this.refreshPalette();
       this.width = null;
     }
     this.syncSize();
-    const now = globalThis.performance?.now() ?? 0;
-    const view = `${this.expanded}|${this.followSpan}|${this.northUp}|${this.width}|${this.height}`;
-    if (
-      this.minIntervalMs > 0 &&
-      now - this.lastDrawAt < this.minIntervalMs &&
-      view === this.lastView &&
-      route === this.lastRoute &&
-      destination === this.lastDestination
-    )
-      return;
+    if (this.isFresh(now, route, destination)) return;
     this.lastDrawAt = now;
-    this.lastView = view;
+    this.lastView = this.viewKey();
     this.lastRoute = route;
     this.lastDestination = destination;
     const c = this.ctx;
