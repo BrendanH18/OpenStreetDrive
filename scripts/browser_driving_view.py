@@ -153,6 +153,41 @@ def check_compact_turn(page):
     page.evaluate("() => window.__jev.hud.updateNav(null, false, false)")
 
 
+def check_way_left_open(page):
+    """A page kept while another street opened (the browser's Back) can choose a street again."""
+    left = page.evaluate("""async () => {
+      const { lab, explorer } = window.__jev;
+      const back = () => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      const current = () => [...document.querySelectorAll('.title-cities [aria-current], .title-cities [aria-busy]')]
+        .map((a) => `${a.dataset.city} ${a.getAttribute('aria-current')} ${a.getAttribute('aria-busy')}`).join(', ');
+      const seen = {}, onCity = lab.onCity, onMap = explorer.onMap;
+      lab.onCity = () => {}; explorer.onMap = async () => {};
+      lab.home();
+      seen.here = current();
+      for (const id of ['toronto', 'montreal']) document.querySelector(`.title-cities [data-city="${id}"]`).click();
+      seen.leaving = current();
+      back();
+      seen.returned = current();
+      lab.dialog.close();
+      explorer.open();
+      while (explorer.mapsLoading) await new Promise((r) => setTimeout(r, 20));
+      const going = () => [explorer.mapsView.getAttribute('aria-busy'), explorer.driveHere.disabled,
+        explorer.mapsView.querySelectorAll('[aria-disabled]').length > 0, explorer.mapStatus.textContent].join();
+      seen.open = going();
+      await explorer.leave('toronto', { drive: 'manual' });
+      seen.gone = going();
+      back();
+      seen.stayed = going();
+      explorer.close();
+      lab.onCity = onCity; explorer.onMap = onMap;
+      return seen;
+    }""")
+    assert left["leaving"] == "montreal true true", left
+    assert left["here"] == left["returned"] == "kitsilano true null", left
+    assert left["gone"].startswith("true,true,true,Opening ") and left["open"].startswith("false,false,false"), left
+    assert left["stayed"].startswith("false,false,false") and "Opening" not in left["stayed"], left
+
+
 def check_menu_first(browser, url):
     """Drive Lab takes a choice while the street is still being built. The street drifts past behind its title
     and holds still behind its library."""
@@ -218,6 +253,7 @@ def check_menu_first(browser, url):
         still = page.evaluate("window.__draws")
         page.evaluate(FRAMES, 12)
         assert page.evaluate("window.__draws") == still, "the title drifted with reduced motion"
+        check_way_left_open(page)
         # The person's own drive starts by hand: the driving model never takes the wheel on the way there.
         page.evaluate("""() => { const { hud } = window.__jev, badge = hud.badge.bind(hud);
           window.__badges = []; hud.badge = (text, ...rest) => { window.__badges.push(text); badge(text, ...rest); }; }""")

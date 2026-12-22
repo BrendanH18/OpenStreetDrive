@@ -867,6 +867,15 @@ export class Explorer {
     }
   }
 
+  // The page came back from the browser's back/forward cache after leaving for another street: choose again.
+  stay() {
+    if (!this.pendingMap) return;
+    this.pendingMap = null;
+    if (!this.dialog.open) return;
+    this.renderMaps();
+    this.renderPlace();
+  }
+
   async chooseMap(id) {
     if (id === this.map.id || !this.maps.some((map) => map.id === id)) return;
     return this.leave(id, { drive: "manual" });

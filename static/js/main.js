@@ -1623,6 +1623,14 @@ export async function boot() {
     return navigateAfterFinish(next);
   }
 
+  // Back on this street from the browser's back/forward cache, after leaving it for another.
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    explorer.stay();
+    lab.stay();
+    hud.setAutopilot(autopilot.enabled);
+  });
+
   const routeStatus = $("#route-status");
   const mapCanvas = $("#minimap");
   function routePayload(point, k = 1) {

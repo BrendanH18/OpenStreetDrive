@@ -622,11 +622,23 @@ export class DriveLab {
   goToCity(id, stop) {
     if (id === this.city.id) return this.close();
     if (stop) {
+      this.stay(); // (a second choice before the page has left)
+      const here = this.stage.querySelector('.title-cities [aria-current="true"]');
+      this.leaving = { stop, here };
       stop.setAttribute("aria-busy", "true");
-      this.stage.querySelector('.title-cities [aria-current="true"]')?.removeAttribute("aria-current");
+      here?.removeAttribute("aria-current");
       stop.setAttribute("aria-current", "true");
     }
     return this.onCity ? this.onCity(id) : this.navigate(cityUrl(id));
+  }
+  // The page came back from the browser's back/forward cache after leaving for a city: this street's is current.
+  stay() {
+    if (!this.leaving) return;
+    const { stop, here } = this.leaving;
+    this.leaving = null;
+    stop.removeAttribute("aria-busy");
+    stop.removeAttribute("aria-current");
+    here?.setAttribute("aria-current", "true");
   }
   explore() {
     // The native close event restores the street's pause state.
