@@ -7,9 +7,9 @@
 .atlas { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(340px, 30%) minmax(0, 1fr); }
 .atlas-map { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: var(--map-ground); cursor: grab; touch-action: none; }
 .atlas-map:focus-visible { outline-offset: -4px; }
-.atlas > .dialog-header { position: absolute; z-index: 2; top: 20px; left: var(--gutter); }
+.atlas > .dialog-header { position: absolute; z-index: 3; top: 20px; left: var(--gutter); }
 
-.atlas-words { position: relative; z-index: 1; min-height: 0; padding: 76px 40px 20px var(--gutter); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--fill-selected) transparent; background: linear-gradient(90deg, var(--shade) 78%, transparent); }
+.atlas-words { position: relative; z-index: 2; min-height: 0; padding: 76px 40px 20px var(--gutter); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--fill-selected) transparent; background: linear-gradient(90deg, var(--shade) 78%, transparent); }
 .atlas-words > * { animation: lab-fade var(--quick); }
 .atlas-place { display: flex; flex-direction: column; }
 .atlas-place p { margin: 0; }
@@ -85,6 +85,8 @@
 
 /* The neighbourhoods, west to east, each by the shape of its own streets. */
 .atlas-strip { position: relative; z-index: 1; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px var(--gutter) 14px; background: var(--shade); }
+/* (the map fades out into the strip, as it does into the words) */
+.atlas-strip::before { content: ""; position: absolute; inset: auto 0 100%; height: 48px; background: linear-gradient(0deg, var(--shade), transparent); pointer-events: none; }
 .atlas-find { display: flex; align-items: center; gap: 6px; }
 .atlas-search { position: relative; flex: 0 1 280px; }
 .atlas-search .drive-icon { position: absolute; top: 12px; left: 12px; width: 16px; height: 16px; color: var(--muted); }
@@ -111,9 +113,9 @@
 .city-card[aria-current] strong::after { content: ""; display: inline-block; width: 7px; height: 7px; margin-left: 6px; vertical-align: 1px; background: var(--accent); border-radius: 50%; }
 .city-card[aria-disabled] { cursor: progress; opacity: .6; }
 
-.atlas-zoom { position: relative; z-index: 1; align-self: end; justify-self: end; display: grid; gap: 2px; margin: 0 var(--gutter) 16px 0; padding: 3px; background: var(--map-chip); border-radius: var(--radius-md); }
+.atlas-zoom { position: relative; z-index: 2; align-self: end; justify-self: end; display: grid; gap: 2px; margin: 0 var(--gutter) 16px 0; padding: 3px; background: var(--map-chip); border-radius: var(--radius-md); }
 .atlas-zoom .icon-button { min-width: 38px; min-height: 38px; color: var(--map-text); }
-.explorer-dialog .lab-close { z-index: 2; background: var(--panel-solid); }
+.explorer-dialog .lab-close { z-index: 3; background: var(--panel-solid); }
 
 /* A tall window: the map above, the neighbourhoods under it, and the words below them. */
 @media (max-aspect-ratio: 1/1) {
@@ -122,6 +124,7 @@
   .explorer-dialog .lab-close { top: 10px; }
   .atlas-zoom { grid-area: 1 / 1; margin-bottom: 10px; }
   .atlas-strip { grid-area: 2 / 1; padding: 8px var(--gutter) 6px; background: var(--bg); }
+  .atlas-strip::before { display: none; }
   .atlas-words { grid-area: 3 / 1; padding: 10px var(--gutter) 24px; background: var(--bg); }
   .atlas-name { margin-bottom: 8px; font-size: clamp(28px, 7.6vw, 46px); }
   .atlas-actions { margin-top: 14px; }
@@ -165,6 +168,7 @@ body.ui-scaled .atlas-name { font-size: calc(clamp(30px, 3.1vw, 46px) / var(--ui
 /* With the system's own colours there is no shade, so the words get a plain ground. */
 @media (forced-colors: active) {
   .atlas-words, .atlas-strip { background: var(--bg); }
+  .atlas-strip::before { display: none; }
   .atlas-zoom, .place-list, .place-field { border: 1px solid; }
   .city-card { border: 1px solid transparent; }
   .city-card[aria-pressed="true"] { outline: 3px solid Highlight; outline-offset: -3px; }
