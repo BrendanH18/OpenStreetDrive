@@ -110,6 +110,10 @@ WATCH = """(() => {
   } });
 })()"""
 
+# The street can be seen, or the title screen is one that never says so (ab83993d's and older).
+SHOWN = """() => window.__startup.marks.shown ||
+  document.querySelector('dialog.lab-dialog[open]:not([data-street])') !== null"""
+
 # Once the street has stopped growing: no scenery added and no geometry sent for a while.
 SETTLED = """() => {
   const seen = window.__startup, view = window.__jev?.view;
@@ -198,7 +202,7 @@ def visit(playwright, url, case, options, profile_dir=None, profile=False, trace
             page.goto(address, wait_until="commit", timeout=TIMEOUT_MS)
             page.wait_for_function(f"window.__startup?.marks.{options.until}", polling=50, timeout=TIMEOUT_MS)
             if options.until != "ready":
-                page.wait_for_function("window.__startup.marks.shown", polling=20, timeout=TIMEOUT_MS)
+                page.wait_for_function(SHOWN, polling=20, timeout=TIMEOUT_MS)
             result = None
             if profile:
                 result = cdp.send("Profiler.stop")["profile"]

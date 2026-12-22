@@ -769,25 +769,36 @@ Two versions take turns in [`scripts/startup_times.py`](../scripts/startup_times
   behind (`compileRest`): hidden objects and samples of later actors. Mark an object each frame shows or hides for
   itself just before it draws, as the lit signals' glow does, with `userData.drawsSoon`, and its programs compile before
   the first frame. A change of weather, time or quality goes the same way: what shows first, then the rest.
-- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights. It was 79 of the
-  228 ms the first change to snow stopped the page for, and holds 10 MB on Kitsilano. The snow's own programs still compile as it comes.
+- **The roofs' snow is made ahead**, in 4 ms slices after the yards and home lights, and holds 10 MB on Kitsilano. The
+  first change from dry to snow stops the page for 151 ms (it was 266 ms). Most of what is left is the snow's own
+  shaders, which still compile as it comes.
 
-Medians of seven visits a side, the versions taking turns on one 16-core Boat sandbox (headless Chromium, which draws
-with the CPU, so shaders take far longer than on a graphics card). Kitsilano, dry, from the click:
+Medians of seven visits a side to Kitsilano in dry weather, the versions taking turns on one 16-core Boat sandbox. It
+runs headless Chromium, which compiles and draws with the CPU, so shaders take far longer than on a graphics card.
+Times are from the click:
 
-| | `ab83993d` (`main`) | The overhaul before this | Now |
-| --- | ---: | ---: | ---: |
-| High, first visit: every shader ready | 14.0 s | 16.0 s | 11.7 s |
-| High, return visit: every shader ready | 14.3 s | 16.2 s | 10.7 s |
-| Low, first visit: every shader ready | 9.4 s | 9.6 s | 6.9 s |
-| Low, return visit: every shader ready | 9.8 s | 10.7 s | 7.3 s |
-| High, first visit: the controls work | 7.2 s | 7.9 s | 8.5 s |
-| Low, first visit: the controls work | 4.6 s | 4.1 s | 4.5 s |
-| High, first visit: longest freeze | 6.8 s | 7.9 s | 2.9 s |
-| Low, first visit: longest freeze | 4.9 s | 5.5 s | 2.6 s |
+| | `ab83993d` | Now |
+| --- | ---: | ---: |
+| High, first visit: the controls work | 4.9 s | 4.9 s |
+| High, first visit: every shader ready | 9.5 s | 6.6 s |
+| High, first visit: longest freeze | 4.7 s | 1.8 s |
+| High, return visit: the controls work | 4.3 s | 4.3 s |
+| High, return visit: every shader ready | 8.3 s | 5.3 s |
+| High, return visit: longest freeze | 4.1 s | 0.7 s |
+| Low, first visit: the controls work | 5.2 s | 5.2 s |
+| Low, first visit: every shader ready | 10.1 s | 7.6 s |
+| Low, first visit: longest freeze | 5.3 s | 2.3 s |
+| Low, return visit: the controls work | 5.5 s | 5.4 s |
+| Low, return visit: every shader ready | 10.0 s | 6.0 s |
+| Low, return visit: longest freeze | 4.7 s | 0.7 s |
 
-The controls work no sooner, because the compiler now shares the processor with the page. They used to work behind an
-empty canvas; the street can now be seen when they do.
+The controls work no sooner. They used to work behind an empty canvas, and the street can now be seen when they do.
+The compiler shares the processor with the page here: on a sandbox with busy neighbours, the controls on High came
+1.3 s later on a first visit, while the shaders were still ready 2.3 s sooner. The page holds about 220 MB more
+JavaScript memory than `ab83993d` when the shaders are ready, and a first visit downloads 0.3 MB more.
+
+Behind the title screen (High, a first visit, five visits a side), the title's longest frozen frame went from 5.0 s to
+0.7 s and every shader was ready in 7.9 s rather than 9.8 s. The street's controls were ready about 0.4 s later.
 
 ### The loading page
 
