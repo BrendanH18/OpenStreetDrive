@@ -12,6 +12,7 @@ export const HUD_DEFAULTS = Object.freeze({
   tools: false, // transient compact menu, independent of the remembered More preference
   replay: "none", // "none", "deck" (the recording strip) or "controls" (the full replay controls)
   mapOverview: false,
+  keys: false, // the shortcut help
   touch: false,
 });
 
@@ -79,8 +80,7 @@ export function bindLayout(root, store) {
 
 // Keep this in sync with hud.css. A tall tablet has room for the pedals,
 // but the scaled trip panel can still cover the middle of the road.
-export const COMPACT_HUD =
-  "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (max-width: 1100px) and (pointer: coarse)";
+export const COMPACT_HUD = "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (pointer: coarse)";
 export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_HUD)) {
   const find = (selector) => root.querySelector(selector);
   const menu = find("#compact-menu");
@@ -103,6 +103,15 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
     store.set(({ tools }) => (tools ? { tools: false } : { tools: true, insights: false }));
     find("#hud-left").scrollTop = 0;
     menu.focus({ preventScroll: true });
+  });
+  find("#menu-close")?.addEventListener("click", () => {
+    store.set({ tools: false });
+    menu.focus({ preventScroll: true });
+  });
+  // (by touch, a tap on the road beside a sheet puts it away)
+  root.ownerDocument?.querySelector?.("#view")?.addEventListener("pointerdown", () => {
+    const { touch, tools, insights } = store.get();
+    if (touch && compact.matches && (tools || insights)) store.set({ tools: false, insights: false });
   });
   map.addEventListener("click", toggleMap);
   find("#skip-drive-map").addEventListener("click", (event) => {
@@ -132,6 +141,23 @@ export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_
         (pick.hidden ? find("#focus-mode") : pick).focus({ preventScroll: true });
       }
     }
+  });
+}
+
+// By touch, a sheet lies over the pedals. A drive by hand waits while one is open and goes on once it closes;
+// the autopilot drives on, as it needs none of them. `byHand` says whether someone is driving now, `hold`
+// pauses the drive (true) and lets it go on (false).
+export function holdUnderSheets(store, { compact, byHand, hold }) {
+  let covered = false;
+  let held = false;
+  return store.subscribe((state) => {
+    const { touch, tools, insights, mapOverview, settings, keys } = state;
+    const now = !!(touch && compact?.matches && (tools || insights || mapOverview || settings || keys));
+    if (now === covered) return;
+    covered = now;
+    if (now && !byHand()) return;
+    if (now || held) hold(now);
+    held = now;
   });
 }
 

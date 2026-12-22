@@ -123,9 +123,33 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
   .standing-chart .drive-strip { gap: 1px; }
 }
 
+/* A wide table on a small screen: a card for each row, its title first and every figure under its column's
+   name (ui/stacked-table.js). The heads that sort become a strip of buttons over the cards. */
+.stacked-note { display: none; }
+@media screen and (max-width: 900px) {
+  .page .table-wrap:has(> .stacked) { max-height: none; overflow: visible; border: 0; }
+  .page table.stacked, .page .stacked > :is(thead, tbody, tfoot) { display: block; box-sizing: border-box; width: 100%; min-width: 0; }
+  .page .stacked tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr)); gap: 10px 16px; padding: 16px 0; border-top: 1px solid var(--border); }
+  .page table.stacked tr > :is(td, th) { display: block; position: static; width: auto; min-width: 0; max-width: none; padding: 0; border: 0; background: none; font-size: 14px; line-height: 1.45; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .page table.stacked tr > [data-label]::before { content: attr(data-label); display: block; color: var(--faint); font-size: 12px; font-weight: 400; }
+  .page table.stacked tr > :is([data-empty], .minor), .page .stacked tr .minor, .page .stacked tr > th > .th-meta { display: none; }
+  .page table.stacked :is(tbody, tfoot) > tr > :is(th, td:first-child) { grid-column: 1 / -1; color: var(--text); font-size: 16px; font-weight: 650; }
+  .page .stacked tr > :first-child small { font-weight: 400; }
+  .page .stacked thead tr { display: flex; align-items: center; gap: 6px; margin-inline: -18px; padding: 4px 18px 12px; border: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .page .stacked thead tr::before { content: "Sort by"; flex: none; margin-right: 6px; color: var(--faint); font-size: 13px; }
+  .page .stacked thead tr:not(:has(button)), .page table.stacked thead tr > :not(:has(button)) { display: none; }
+  .page table.stacked thead tr > th { flex: none; }
+  .page .stacked thead button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill); color: var(--text-soft); background: var(--fill); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .page .stacked thead [aria-sort] button { color: var(--text); background: var(--fill-selected); }
+  .page .stacked :is(td, th) > button, .page .stacked small > a:only-child { display: inline-flex; align-items: center; min-height: 44px; text-align: left; }
+  .stacked-note { display: block; }
+}
+
 @media (pointer: coarse) {
   .page :is(.toggle, .chip-button, select, .segmented button, input[type="search"], input[type="text"], input[type="number"], input:not([type])) { min-height: 44px; }
   .page-fold > summary { min-height: 44px; }
+  .page .page-nav a { justify-content: center; min-width: 44px; }
+  .page label:has(> input:is([type="checkbox"], [type="radio"])) { min-height: 44px; }
 }
 @media (max-width: 600px) {
   .page main { padding: 0 18px 64px; }
@@ -134,6 +158,10 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
   .page .page-nav a { padding: 0 8px; }
   .page-lede { font-size: 16px; }
   .page h2 { font-size: 20px; }
+}
+@media (max-width: 380px) {
+  .page-nav { margin-inline: -6px; }
+  .page .page-nav a { padding: 0 6px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .page *, .page *::before, .page *::after { transition: none !important; }

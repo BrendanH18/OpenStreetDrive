@@ -108,6 +108,7 @@ fails the Lint job when it is out of date.
 | `scripts/open_track_flags.py` | Compare open-track prediction flags on the published Jev and Claude Haiku drives. |
 | `scripts/parity_js.mjs` | The JavaScript side of the rules that exist in both Python and JavaScript (ROADMAP 3.8): reads tests/fixtures/parity_cases.json and prints what the browser code makes of each case as JSON. tests/test_parity.py runs… |
 | `scripts/people_shots.py` | Photograph people and cyclists at set distances in the real scene, or measure how well they stand out. |
+| `scripts/phone_layout.py` | Measure and photograph every screen on phones and tablets, turning the device between photos. |
 | `scripts/practice_baselines.mjs` | Look up historical built-in driver references for authored practice drives. |
 | `scripts/practice_catalog.mjs` | Offline companion to the Drive Lab's browser library. |
 | `scripts/practice_goals_browser.py` | Exercise the practice goal editor in the running Drive Lab. |

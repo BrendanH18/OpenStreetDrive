@@ -9,7 +9,7 @@ import { choiceGroup } from "./choice-group.js";
 import { preference } from "./preferences.js";
 import { settingHeading, settingRow } from "./setting-row.js";
 
-export const TEXT_SIZES = Object.freeze([100, 115, 130, 150]);
+export const TEXT_SIZES = Object.freeze([100, 115, 130, 150, 200]);
 export const MOTION_CHOICES = Object.freeze(["system", "reduce", "full"]);
 export const PALETTES = Object.freeze(["standard", "cvd"]);
 // Smooth keyboard steering: seconds from centre to full lock (0: off, keys steer at once).
@@ -103,7 +103,7 @@ export function accessibilitySettings({ onChange = () => {}, systemMotion = null
           "text",
           TEXT_SIZES.map((v) => [v, `${v}%`]),
           "Text size",
-          "Enlarges the driving panels, settings, help, captions and photo controls.",
+          "Enlarges the menus, settings, help, reports, captions and photo controls. The driving panels stop at 150%, so the road stays in view.",
           Number,
         ),
         check("spacing", "spacing", "Wider text spacing", "More space between letters, words and lines."),

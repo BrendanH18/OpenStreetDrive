@@ -59,14 +59,17 @@ def check_bench(page, url):
     expect(page.locator("#bench-conditions")).to_contain_text("cautious · city · dry · seed 1 · 12 routes")
     expect(page.locator("#bench-heldout")).to_be_hidden()
     expect(page.locator("#bench-count")).to_have_text("Showing 12 of 12 routes")
-    # The saved run names can be much wider than a phone. Keep scrolling
-    # local to the table, with room to read the columns after the route ID.
+    # A phone gets a card for every route: its figures under their names, nothing to scroll sideways,
+    # and the sorting heads as a strip of buttons.
     original = page.viewport_size
     page.set_viewport_size({"width": 320, "height": 568})
     assert page.evaluate("""() => document.body.scrollWidth <= innerWidth
         && document.scrollingElement.scrollHeight > innerHeight
-        && getComputedStyle(document.querySelector('#results th:nth-child(2)')).left === 'auto'
-        && document.querySelector('#results').scrollWidth > innerWidth""")
+        && document.querySelector('#results').scrollWidth <= innerWidth
+        && getComputedStyle(document.querySelector('#results tbody tr')).display === 'grid'
+        && [...document.querySelectorAll('#results tbody td')].filter(td => td.checkVisibility() && td.cellIndex > 2)
+          .every(td => td.dataset.label && td.getBoundingClientRect().right <= innerWidth)
+        && document.querySelector('#results thead button').getBoundingClientRect().height >= 40""")
     page.set_viewport_size(original)
     # Score distribution sparkbar, habits and Wilson confidence interval tooltip on the pass-rate card.
     expect(page.locator("#bench-score-dist")).to_be_visible()

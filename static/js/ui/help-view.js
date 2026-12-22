@@ -3,6 +3,7 @@
 // things for a screen reader and for the search box.
 import { h } from "../common.js";
 import { DRIVE_ACTIONS, keyLabel } from "./key-bindings.js";
+import { TOUCH_HELP } from "./touch.js";
 
 // What a one-key shortcut does, in the space of a key cap. (scripts/test_first_drive.mjs holds this to the
 // shortcuts in ui/input.js.)
@@ -69,7 +70,18 @@ export class HelpView {
       "Show the first-drive hints again",
     );
     start?.after(this.again);
-    panel.append(this.keyboard, groups);
+    // (while the touch controls show, they come first)
+    const touch = h(
+      "section",
+      { class: "keys-touch by-touch" },
+      h("div", { class: "keys-section-heading" }, h("h3", { class: "label a11y-heading" }, "Touch")),
+      h(
+        "dl",
+        {},
+        TOUCH_HELP.flatMap(([name, does]) => [h("dt", {}, name), h("dd", {}, does)]),
+      ),
+    );
+    panel.append(touch, this.keyboard, groups);
     this.refresh();
   }
 

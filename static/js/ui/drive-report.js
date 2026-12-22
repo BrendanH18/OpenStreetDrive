@@ -38,6 +38,7 @@ import { driveNews, reportNumber, reportVerdict, storageProblem } from "../lab/r
 import { examinerSheet, roadTestNote } from "./road-test.js";
 import { debriefSection } from "./debrief.js";
 import { attemptPicker, noteEditor } from "./report-extras.js";
+import { NARROW_SHEET, dragToClose } from "./sheet.js";
 import { fold, momentBlock, newsList, nextStep, reportTop } from "./report-parts.js";
 import { licencePanel } from "./licence.js";
 import { showDriveHistory } from "./drive-history.js";
@@ -173,6 +174,11 @@ export class DriveReport {
     this.dialog = h("dialog", { class: "drive-dialog report-dialog", "aria-label": "Drive report" });
     this.dialog.addEventListener("click", (ev) => {
       if (ev.target === this.dialog) this.dialog.close();
+    });
+    dragToClose(this.dialog, {
+      handle: ".report-bar",
+      close: () => this.dialog.close(),
+      enabled: () => window.matchMedia(NARROW_SHEET).matches,
     });
     this.dialog.addEventListener("close", () => {
       if (!this.dialog.open) this.cancelComparisons();

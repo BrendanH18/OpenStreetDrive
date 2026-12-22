@@ -70,3 +70,4 @@
 @media (prefers-reduced-motion: reduce) {
   .viewer-check * { scroll-behavior: auto !important; transition: none !important; }
 }
+@media (pointer: coarse) { .viewer-check :is(input[type="text"], select, .vc-choice, .vc-field > label.vc-unclear) { min-height: 44px; } }

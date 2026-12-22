@@ -91,14 +91,20 @@ body.photo-mode canvas#view:active { cursor: grabbing; }
 }
 @media (max-width: 620px) {
   .photo-panel { padding-inline: 10px; }
-  .photo-top { grid-template-columns: auto minmax(0, 1fr) auto; }
+  /* (every group in reach: the tabs take a line of their own) */
+  .photo-top { grid-template-columns: 1fr auto; }
   .photo-top .button { padding-inline: 10px; }
-  .photo-done span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .photo-panel .tab-strip { grid-row: 2; grid-column: 1 / -1; }
+  .photo-hide { grid-column: 2; }
+  .photo-panel .tab-strip { gap: 0; }
+  .photo-panel .tab-strip [role="tab"] { flex: 1 1 auto; min-width: 44px; padding-inline: 2px; }
   .photo-group, .photo-row { gap: 2px 14px; }
 }
 /* A phone on its side: the dock stands beside the picture. */
 @media (min-width: 600px) and (max-height: 540px) {
-  .photo-panel { inset: 0 0 0 auto; box-sizing: border-box; width: 316px; max-height: none; padding: 6px 10px; }
+  .photo-panel { inset: 0 0 0 auto; box-sizing: border-box; width: 336px; max-height: none; padding: 6px max(10px, env(safe-area-inset-right)) 10px 10px; }
+  .photo-panel .tab-strip { gap: 0; }
+  .photo-panel .tab-strip [role="tab"] { flex: 1 1 auto; min-width: 44px; padding-inline: 0; font-size: 13px; }
   .photo-top { grid-template-columns: 1fr auto; }
   .photo-panel .tab-strip { grid-row: 2; grid-column: 1 / -1; }
   .photo-hide { grid-column: 2; }
@@ -110,7 +116,7 @@ body.photo-mode canvas#view:active { cursor: grabbing; }
   .photo-focus { width: 100%; }
 }
 @media (pointer: coarse) {
-  .photo-panel :is(.segmented button, .chip-button, .check, select, .photo-caption) { min-height: 44px; }
+  .photo-panel :is(.segmented button, .chip-button, .check, select, .photo-caption, .tab-strip [role="tab"], .photo-top .button, .photo-actions .button) { min-height: 44px; }
   .photo-slider input[type="range"] { height: 44px; }
   .photo-thumb-remove { width: 32px; height: 32px; }
 }
