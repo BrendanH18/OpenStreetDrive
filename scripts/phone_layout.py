@@ -142,6 +142,15 @@ SCREENS = {
     "viewer-check": ("/viewer-check", False, ""),
 }
 
+# The loading page, held at a request the start waits for: before the map, with its streets lighting up, and
+# when the map cannot be had.
+LOADING = {
+    "loading": ("**/api/map*", "hold", "!!document.querySelector('#loading-name').textContent"),
+    "loading-streets": ("**/yard-worker.js*", "hold", "!!document.querySelector('#loading-streets canvas')"),
+    "loading-failed": ("**/api/map*", "fail", "'failed' in document.querySelector('#loading').dataset"),
+}
+SCREENS |= dict.fromkeys(LOADING, (f"{DRIVING}&modules=1", False, ""))
+
 AUDIT = """name => {
   const seen = el => {
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
@@ -149,7 +158,7 @@ AUDIT = """name => {
     return r.width > 1 && r.height > 1;
   };
   const sheets = '#hud[data-tools=open] #drive-menu, #insights[data-open=true], .hud-top-right[data-map-view=overview]';
-  const top = [...document.querySelectorAll(`dialog[open], #settings:not([hidden]), #keys-help:not([hidden]), .photo-panel:not([hidden]), ${sheets}`)]
+  const top = [...document.querySelectorAll(`#loading:not([hidden]), dialog[open], #settings:not([hidden]), #keys-help:not([hidden]), .photo-panel:not([hidden]), ${sheets}`)]
     .filter(el => el.checkVisibility() && (!el.matches(sheets) || getComputedStyle(el).position === 'fixed')).at(-1);
   const scope = top || document.body;
   const label = el => (el.id ? '#' + el.id : '') || el.getAttribute('aria-label') || el.textContent.trim().slice(0, 32)
@@ -264,9 +273,14 @@ def look(url, name, screen, sizes, text, shots):
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("console", lambda message: errors.append(message.text[:2000]) if broken_shader(message) else None)
         try:
+            app = address.startswith("/?") and name not in LOADING
+            if name in LOADING:
+                request, answer, _ = LOADING[name]
+                page.route(request, lambda route: route.abort() if answer == "fail" else None)
             page.goto(url + address, wait_until="domcontentloaded")
-            app = address.startswith("/?")
-            if app:
+            if name in LOADING:
+                page.wait_for_function(LOADING[name][2])
+            elif app:
                 page.wait_for_function("!!window.__jev?.advance")
                 page.evaluate(STILL)
                 if drive:

@@ -477,8 +477,8 @@ K2_CHECKS = """async () => {
   check('Touch opacity applies', touch.el.style.getPropertyValue('--touch-opacity') === '0.6');
   change(ctl('opacity'), 100);
   change(ctl('actions'), false);
-  check('The action buttons can be hidden', getComputedStyle(touch.buttons[0]).display === 'none'
-    && getComputedStyle(touch.pedalEls.hardBrake).display !== 'none');
+  check('The action buttons can be hidden', touch.buttons.every(button => !button.checkVisibility())
+    && touch.pedalEls.hardBrake.checkVisibility());
   change(ctl('actions'), true);
   change(ctl('analog'), true);
   const go = touch.pedalEls.throttle, r = go.getBoundingClientRect();

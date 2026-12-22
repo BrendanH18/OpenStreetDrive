@@ -353,6 +353,13 @@ body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hu
   dialog.drive-dialog { max-height: calc(100dvh - 6px); padding-inline: max(var(--side, 18px), env(safe-area-inset-left, 0px)); }
 }
 
+/* The loading page's words keep clear of a notch and of the bar along the bottom. */
+.overlay .card {
+  padding-inline: max(clamp(16px, 4.4vw, 64px), env(safe-area-inset-left, 0px)) max(clamp(16px, 4.4vw, 64px), env(safe-area-inset-right, 0px));
+  padding-block: max(clamp(18px, 5vh, 40px), env(safe-area-inset-top, 0px)) max(clamp(18px, 5vh, 40px), env(safe-area-inset-bottom, 0px));
+}
+.loading-details summary { min-height: 44px; align-content: center; cursor: pointer; }
+
 /* What the help says to a hand on the screen, and to one on the keys. */
 body:not(.touch-driving) .by-touch, body.touch-driving .by-key { display: none; }
 @media (pointer: coarse) {
