@@ -219,13 +219,13 @@ demands continuously from 0 to 1. Vehicles, cyclists, pedestrians and the camera
 physics steps for smoother motion. Physics, sensing and scoring still use fixed-step state.
 
 Hood view adds windshield trim, rain beads and two sweeping wipers, with optional acceleration
-and cornering motion. Procedural audio (`static/js/ui/drive-audio.js`) synthesizes motor, road,
-rain and tire sounds, snow crunch, indicator clicks, a horn, a reversing beeper, a speeding chime,
-impacts, emergency sirens and streetcar gongs with no downloaded audio files. It starts only after
-enabling **Sound**. The **Volume** slider adjusts the master gain up to 0.4 on a squared curve,
-**Alert volume** sets the alerts apart, a limiter stops overlapping sounds clipping, and audio fades
-to silence whenever the world is paused or the browser tab moves into the background
-(`world.paused || document.hidden`); the audio device is suspended while sound is off or hidden
+and cornering motion. Procedural audio (`static/js/ui/drive-audio.js`) synthesizes the car, the
+vehicles passing it, the weather, birds, bells and sirens, and the player's own tones with no
+downloaded audio files. It starts only after enabling **Sound**. The **Volume** slider sets the
+master level on a squared curve, and the car, the street, the weather and the alerts each have a
+level of their own in **Settings → Controls**. A limiter stops overlapping sounds clipping. The world
+falls silent whenever it is paused or the browser tab moves into the background, and the audio device
+is suspended while there is nothing to hear
 ([Sound and spoken status](../drive-experience.md#sound-and-spoken-status)).
 Manual indicators cancel after a completed turn or 12 seconds, and a speed warning highlights
 speeding.

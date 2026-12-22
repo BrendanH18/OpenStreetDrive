@@ -1212,6 +1212,7 @@ export class Hud {
     this.badgeText = text;
     this.badgeKind = kind;
     this.badgeRepeat = repeat;
+    if (repeat === 1) this.onNotice?.(kind); // (its tone: ui/drive-assists.js)
     // (a notice in capitals reads in sentence case, which screen readers say as words)
     b.replaceChildren(sentenceCase(text), ...(repeat > 1 ? [h("span", { class: "badge-repeat" }, ` ×${repeat}`)] : []));
     setClass(b, `badge ${kind}`);

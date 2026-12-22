@@ -127,27 +127,47 @@ defaults) and appear in the keyboard help.
 
 ### Sound and spoken status
 
-Sound has two buses into a limiter: the engine, road, rain and tyre noise, and the alerts (horn,
-indicators, siren, gong, reversing beeper, speeding chime and impacts), which **Alert volume** sets
-apart from the master volume. Both sliders follow a squared, perceptual curve. A near siren ducks
-the engine noise. Snow muffles the road and adds a soft crunch; the car beeps while reversing; a
-collision thuds and a kerb strike knocks. **Speeding chime** plays once when you drive by hand more
-than 10% (and 1 m/s) over the limit, and again only after dropping back under it. The audio device
-is suspended while sound is off or the page is hidden; if the system stops it (a call, a Bluetooth
-switch), it is resumed, or the **Sound** button offers **Resume sound**. With sound off, the horn
-says how to turn sound on.
+Every sound is worked out in code (`static/js/ui/drive-audio.js` lists the files); nothing is
+downloaded, and nothing is made until **Sound** is turned on.
+
+- **The car.** Each garage model has its own engine: three, four or six cylinders in a row, a flat
+  four, a V6 and a V8. The simulation has no gearbox, so its gears and revs are worked out for the ear
+  from the speed and the force the car's motion needs. Tyres roar with speed, hiss on a wet road and
+  crunch on snow; wind rises from 36 km/h; tyres squeal from the vehicle model's slip; each axle thumps
+  over a hump, a pothole or rails.
+- **The street.** The loudest six vehicles within 95 m are heard from where they are, a little higher as
+  they come and lower as they go: cars, buses and trucks, streetcars and trains. Bicycle bells, car
+  doors, air brakes, geese, crossing bells and sirens each come from their place.
+- **The weather and the hour.** Rain on the road or the roof, wind in the trees, birds by day (most at
+  dawn; gulls only by the sea), crickets on warm nights, and a city hum that follows the city's size.
+  Snow muffles everything. The hood view shuts the street out and brings the rain on to the roof.
+- **Tones for the player.** A turn, a notice, a new limit, speeding, an alert, autopilot, arriving and
+  arriving without an incident are one soft instrument on one scale. Each keeps its distance from its
+  own last time, and a lesser one gives way to a greater.
+
+The car, the street, the weather and the alerts are four groups into one limiter. **Alert volume**,
+**Engine and road volume**, **Street volume** and **Weather and birds volume** set each apart from the
+master volume, all on a squared, perceptual curve. A near siren ducks the others and spoken guidance
+ducks everything. A pause silences the world but not the player's tones, so an arrival is heard under
+the report it opens. **Speeding chime** plays once when you drive by hand more than 10% (and 1 m/s)
+over the limit, and again only after dropping back under it; **Notice and limit tones** turns those two
+off. The audio device is suspended while sound is off, the drive is paused or the page is hidden; if the
+system stops it (a call, a Bluetooth switch), it is resumed, or the **Sound** button offers **Resume
+sound**. With sound off, the horn says how to turn sound on.
+
+`static/js/ui/audio-scene.js` reads what there is to hear from the world once a frame, and the captions
+use the same reading. It never writes to the world or draws from its random streams. After changing a
+sound, render it with `scripts/audio_render.py` on Boat and look at the picture.
 
 `K` reads the driving status to a screen reader: speed and limit, who is driving, the route
 guidance and the conditions. Collisions and kerb strikes are announced at once
 (`static/js/ui/announcer.js`).
 
-The engine runs through five gears with a load growl under throttle, wind rises from 40 km/h,
-tyres squeal from the vehicle model's slip, the hood view muffles the road, a siren shifts in pitch
-as it nears and passes, and the indicator clicks like a relay from its own side. While reversing,
-the **Parking sensor** beeps faster as the gap behind closes (`static/js/ui/audio-cues.js`).
-**Engine and road volume** sets the ambience apart from the alerts, **Mono sound** mixes every cue
-to both ears, and **Play test sound** helps set the levels. `K` also reads the street and heading;
-pressing it again within 3 s reads the drive's incidents.
+The indicator clicks like a relay from its own side, and settles to half as loud when it is left on.
+While reversing, the **Parking sensor** beeps faster as the gap behind closes
+(`static/js/ui/audio-cues.js`). **Mono sound** mixes every cue to both ears, and **Play test sound**
+helps set the levels. `K` also reads the street and heading; pressing it again within 3 s reads the
+drive's incidents.
 
 ### Wheels, tilt and testing the controls
 
@@ -208,7 +228,7 @@ create different demands, so use the seeded benchmark for controlled driver comp
   camera cuts between roadside, bumper, aerial, lead and side-profile shots. `O` opens photo mode. Hood view displays the
   windshield frame, rain beads and wipers. **Settings → Wipers** disables the blades' automatic
   sweep in rain; **Camera motion** disables the subtle acceleration and cornering response of the hood camera.
-- **Sound off/on** enables procedural motor, tire, road and rain sounds. Audio starts only after
+- **Sound off/on** enables the drive's sound ([above](#sound-and-spoken-status)). Audio starts only after
   enabling it and fades when the world is paused or the page hidden. No audio assets download.
 - Keyboard steering ramps at 0.8 rad/s and limits the angle at speed to a 3.2 m/s² cornering
   demand. Low-speed manoeuvres retain full lock; both direction keys together centre the wheel.

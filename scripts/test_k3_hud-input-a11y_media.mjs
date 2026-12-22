@@ -1,7 +1,8 @@
 // Voice guidance, the turn chime, photo mode's file choices and the loading notes (ui/voice.js,
 // ui/drive-audio.js, ui/photo-mode.js, ui/loading.js), without a browser.
 // node --experimental-default-type=module scripts/test_k3_hud-input-a11y_media.mjs
-import { TURN_CHIME, voiceDuck } from "../static/js/ui/drive-audio.js";
+import { MOTIFS } from "../static/js/ui/audio-bank.js";
+import { VOICE_DUCK, groupGain } from "../static/js/ui/audio-mix.js";
 import { LOADING_STEPS, slowNote, startupHint } from "../static/js/ui/loading.js";
 import {
   CAPTION_MAX,
@@ -148,9 +149,12 @@ test("voices for the page's language are offered first, by name", () => {
   assert.deepEqual(sortVoices(null), []);
 });
 
-test("the ambience drops to 40% while the voice speaks and comes back after", () => {
-  assert.equal(voiceDuck(true), 0.4);
-  assert.equal(voiceDuck(false), 1);
+test("the drive's sounds drop to 40% or less while the voice speaks and come back after", () => {
+  for (const group of ["car", "street", "weather"]) {
+    assert.equal(groupGain(group, 1, true) <= 0.4, true);
+    assert.equal(groupGain(group, 1, false), 1);
+  }
+  assert.equal(VOICE_DUCK.signals > VOICE_DUCK.car, true);
   const { synth, Utterance, spoken } = speech();
   const voice = new Voice({ synth, Utterance });
   const marks = [];
@@ -165,13 +169,22 @@ test("the ambience drops to 40% while the voice speaks and comes back after", ()
   spoken[1].onstart();
   voice.setEnabled(false); // (switching off stops the line and lifts the duck)
   assert.deepEqual(marks, [true, false, true, false]);
+  // (the end of a line that has been cut short does not lift the duck under the next one)
+  voice.setEnabled(true);
+  voice.say("Keep left");
+  spoken[2].onstart();
+  voice.say("Arrive");
+  spoken[3].onstart();
+  spoken[2].onend();
+  assert.equal(voice.speaking, true);
+  spoken[3].onend();
+  assert.equal(voice.speaking, false);
 });
 
-test("the turn chime is two falling notes shorter than half a second", () => {
-  assert.equal(TURN_CHIME.length, 2);
-  assert.equal(TURN_CHIME[0][0] > TURN_CHIME[1][0], true);
-  const end = Math.max(...TURN_CHIME.map(([, seconds, delay]) => seconds + delay));
-  assert.equal(end > 0.2 && end < 0.5, true);
+test("the turn chime is two level notes, both begun within a quarter of a second", () => {
+  assert.equal(MOTIFS.turn.length, 2);
+  assert.equal(MOTIFS.turn[0][0], MOTIFS.turn[1][0]);
+  assert.equal(MOTIFS.turn[1][1] > 0.1 && MOTIFS.turn[1][1] < 0.25, true);
 });
 
 test("a photo saves as PNG, JPEG or WebP with the matching file name", () => {
