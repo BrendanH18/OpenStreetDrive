@@ -206,19 +206,19 @@ const shown = (batch) => {
 }
 
 // 6. Lit headlamps' glare shares that draw: over each lamp of a car or a bus, bright from ahead, gone from
-// behind and with the lamps off. The sprites that mark the places never draw.
+// behind and with the lamps off. So does the glow of a bus's brake lamps. The sprites that mark the places never draw.
 {
   const { addHeadGlare, setHeadGlare } = await import("../static/js/render/head-glare.js");
-  const { createBusMesh } = await import("../static/js/render/bus.js");
-  const { createEmergencyMesh } = await import("../static/js/render/emergency.js");
+  const { createBusMesh, syncBus } = await import("../static/js/render/bus.js");
+  const { createEmergencyMesh, syncEmergency, WIGWAG_S } = await import("../static/js/render/emergency.js");
   for (const vehicle of [createCarMesh(0x2f7cff, "car_1"), createBusMesh("bus_1", "4 Downtown")]) {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
     const glows = new BrakeGlows(scene, camera);
     scene.add(vehicle);
     addHeadGlare(vehicle);
-    const { glare } = vehicle.userData;
-    assert.equal(glare.length, 4, "a hot spot and a halo on each side");
+    const { glare, brakeGlow } = vehicle.userData;
+    assert.equal(glare.length, brakeGlow ? 6 : 4, "a hot spot and a halo on each side, and a bus's two brake lamps");
     assert.equal(
       glare.every((sprite) => !sprite.visible),
       true,
@@ -248,9 +248,39 @@ const shown = (batch) => {
     setHeadGlare(0);
     assert.equal(brightness(40), null, "nothing by day");
   }
-  const ambulance = createEmergencyMesh("ambulance");
-  addHeadGlare(ambulance);
-  assert.equal(ambulance.userData.glare, undefined, "headlamps that flash in turn go without");
+  {
+    const bus = createBusMesh("bus_2", "4 Downtown");
+    addHeadGlare(bus);
+    const lamps = new THREE.Box3().setFromObject(bus.getObjectByName("brake-lamps"));
+    const rear = bus.userData.glare.filter((sprite) => sprite.material === bus.userData.brakeGlow);
+    assert.deepEqual(rear.map((sprite) => Math.sign(sprite.position.z)).sort(), [-1, 1]);
+    assert.ok(rear.every((sprite) => lamps.distanceToPoint(sprite.getWorldPosition(new THREE.Vector3())) < 0.2));
+    const glow = (ax, lightsOn) => {
+      for (let i = 0; i < 20; i++) syncBus(bus, { x: 0, y: 0, psi: 0, v: 6, ax, delta: 0 }, 0.1, i / 10, lightsOn);
+      return bus.userData.brakeGlow.opacity;
+    };
+    assert.ok(glow(-3, 1) > 4 * glow(0, 1) && glow(0, 1) > 0, "brighter while it brakes after dark");
+    assert.equal(glow(-3, 0), 0, "no glow by day");
+  }
+  // An emergency vehicle's follow its lamps: both with the siren off, left and right in turn with it on.
+  for (const kind of ["ambulance", "fire_truck"]) {
+    const vehicle = createEmergencyMesh(kind);
+    const glows = new BrakeGlows(new THREE.Scene(), null);
+    addHeadGlare(vehicle);
+    const lit = (siren, t, lightsOn) => {
+      syncEmergency(vehicle, { x: 0, y: 0, psi: 0, v: 5, siren }, 0.02, t, lightsOn);
+      glows.add(vehicle);
+      const sides = glows.sprites.flatMap(({ material, position }) =>
+        material === vehicle.userData.brakeGlow ? [] : Math.sign(position.z),
+      );
+      glows.flush();
+      return sides.join();
+    };
+    assert.equal(lit(false, 0, 1), "-1,-1,1,1", `${kind}: both lamps glare`);
+    const halves = [0.25, 0.75].map((part) => lit(true, part * WIGWAG_S - vehicle.userData.phase + WIGWAG_S, 1));
+    assert.deepEqual(halves, ["-1,-1", "1,1"], `${kind}: only the lit lamp glares`);
+    assert.equal(lit(true, 0, 0), "", `${kind}: nothing by day`);
+  }
 }
 
 // 7. The adapter batches bicycles in the fleet and those a feature keeps beside it.

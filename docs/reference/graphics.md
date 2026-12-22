@@ -329,7 +329,8 @@ in `signal-lamps.js`), so red and green can be told apart as far off as the lamp
 
 A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
 seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
-Ambulances and fire trucks, whose headlamps flash in turn, go without.
+On an ambulance or a fire truck each lamp has a glare of its own, which flashes with it. The brake lamps of trucks and
+buses glow as a car's do while lamps are lit. All of it shares the cars' brake glows' one draw.
 
 The garage models have a full cabin behind tinted glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and

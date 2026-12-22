@@ -102,6 +102,7 @@ export function syncBrakeMaterial(actor, vehicle, dt, lightsOn, replay, threshol
   const level = vehicleBrakeLevel(actor, vehicle, dt, replay, threshold);
   const { brake } = actor;
   brake.emissiveIntensity = 0.3 + lightsOn * 1.5 + level * (2.2 + lightsOn * 2);
+  if (actor.brakeGlow) actor.brakeGlow.opacity = lightsOn * (0.15 + 0.6 * level); // (head-glare.js; none by day)
   const { deep } = brake.userData;
   if (!deep) return;
   const at = (k) => deep[k] + (STOP_DAY[k] + (STOP_DARK[k] - STOP_DAY[k]) * lightsOn - deep[k]) * level;

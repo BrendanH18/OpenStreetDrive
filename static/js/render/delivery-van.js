@@ -311,7 +311,6 @@ function vanShapes(color) {
   );
   f.add(block(0.14, 0.17, 1.94, -1.18, 0.41, 0), 0x2d3034, 0.12);
   f.add(block(0.06, 0.09, 0.2, -1.215, 1.24, 0.16), BLACK, 0.3, "rear-door-release");
-  f.add(block(0.03, 0.05, 0.42, -1.2, 2.4, 0, 0.01), 0x6d1013, FINISH.gloss, "roof-brake-lamp");
   f.add(block(0.016, 0.15, 0.31, -1.208, 0.9, -0.42, 0.004), REFLECT_WHITE, 0.3, "rear-registration-plate");
   f.add(van.liner(0.46), 0x111214, 0, null, 0.35);
   f.add(block(4.9, 0.16, 1.5, 1.7, 0.32, 0), 0x111214, 0, null, 0.3);
@@ -328,9 +327,13 @@ function vanShapes(color) {
     glass: cabGlass(glass, { belt: 1.36, roof: 2.3, seat: 2.35 }),
     fittings: f.shape(),
     head: merged(head),
-    brake: merged(
-      [-1, 1].map((side) => van.patch("rear", side * 0.875, side * 0.96, 1.07, 1.47, { lift: 0.012, round: 0.02 })),
-    ),
+    // (one up each corner post and one over the doors)
+    brake: merged([
+      ...[-1, 1].map((side) =>
+        van.patch("rear", side * 0.861, side * 0.965, 1.045, 1.495, { lift: 0.012, round: 0.02 }),
+      ),
+      block(0.03, 0.055, 0.5, -1.2, 2.4, 0, 0.01),
+    ]),
     lenses,
   };
 }
