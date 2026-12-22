@@ -1,13 +1,7 @@
 // A newcomer's hints: when each step counts as done, which one shows, where its hint stands, and the
 // keyboard drawn in the help (ui/first-drive.js, ui/help-view.js), without a browser.
 // node --experimental-default-type=module scripts/test_first_drive.mjs
-import {
-  FIRST_STEPS,
-  FirstDriveSteps,
-  firstDrivePreference,
-  holds,
-  placeHint,
-} from "../static/js/ui/first-drive.js";
+import { FIRST_STEPS, FirstDriveSteps, firstDrivePreference, holds, placeHint } from "../static/js/ui/first-drive.js";
 import { KEY_WORDS, keyboardCaps } from "../static/js/ui/help-view.js";
 import { SHORTCUT_KEYS } from "../static/js/ui/input.js";
 import { BINDING_PRESETS, DEFAULT_BINDINGS } from "../static/js/ui/key-bindings.js";
