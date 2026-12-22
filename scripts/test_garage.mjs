@@ -2,10 +2,12 @@
 // and where the keys take it (ui/garage.js), and the side view shown where there is no 3D
 // (render/car-profile.js). The turntable itself is checked in a browser (scripts/test_browser_pages.py).
 // node --experimental-default-type=module scripts/test_garage.mjs
-import { PROFILE_M, carProfile } from "../static/js/render/car-profile.js";
+import "./render_actor_test_support.mjs";
 import { VEHICLE_MODELS } from "../static/js/sim/vehicle-models.js";
 import { FEEL, FIRST_TURN, driveShare, facing, garageFigures, turnFor } from "../static/js/ui/garage.js";
 import assert from "./safe_assert.mjs";
+
+const { PROFILE_M, carProfile } = await import("../static/js/render/car-profile.js");
 
 let passed = 0;
 const test = (name, fn) => {

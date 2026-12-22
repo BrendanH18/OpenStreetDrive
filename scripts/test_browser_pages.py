@@ -1241,7 +1241,8 @@ def check_library_progress(page):
       window.__jev.lab.challenges();
     }""")
     # Lab item: See the best clean coaching score on a completed challenge card.
-    assert "Best: 92/100" in page.locator('[data-challenge="door-zone"]').inner_text()
+    # (a group of cards has no visible text until the browser first draws it: content-visibility in lab.css)
+    page.locator('[data-challenge="door-zone"]').get_by_text("Clean 92").wait_for(timeout=TIMEOUT_MS)
     # Lab item: Sort challenges by best clean score with unscored attempts last.
     page.get_by_role("combobox", name="Sort challenges").select_option("score")
     cards = page.locator(".challenge-grid [data-challenge]")
@@ -1251,7 +1252,7 @@ def check_library_progress(page):
 
     # Lab item: See the pass count and attempt count together on each road-test card.
     page.get_by_role("tab", name="Road tests").click()
-    assert "2/3 attempts passed" in page.locator('[data-road-test="road-test-kitsilano"]').inner_text()
+    page.locator('[data-road-test="road-test-kitsilano"]').get_by_text("2 of 3 passed").wait_for(timeout=TIMEOUT_MS)
     page.get_by_role("tab", name="Compound drives").click()
     compound = page.get_by_role("region", name="Compound drives")
     rush_hour = compound.get_by_role("link", name="Rush hour on West 4th", exact=False)
@@ -1259,6 +1260,7 @@ def check_library_progress(page):
     assert "drive=manual" in rush_hour.get_attribute("href")
     page.get_by_role("combobox", name="Challenge driver").select_option("rules")
     rush_hour.click()
+    page.get_by_role("link", name="Watch an AI").click()
     page.wait_for_function("window.__jev?.world.challenge?.id === 'rush-hour'", timeout=TIMEOUT_MS)
     assert "drive=rules" in page.url
 
@@ -1335,31 +1337,29 @@ def check_public_demo(browser):
             allow_one_driving_frame(page)
             page.add_init_script(DEMO_DRIVER)
 
-            # Drive Lab's welcome, its challenge library and the challenge's card, as a visitor finds them.
+            # Drive Lab's title, its library, the challenge's card and its page, as a visitor finds them.
             page.goto(base, wait_until="domcontentloaded", timeout=TIMEOUT_MS)
-            crossing = page.locator(".lab-crossing")
+            crossing = page.locator(".title-crossing")
             crossing.wait_for(state="visible", timeout=TIMEOUT_MS)
-            photo = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
-            crossing.locator("a").last.focus()
-            rain = crossing.locator("img").evaluate("async img => { await img.decode(); return img.currentSrc }")
             links = crossing.locator("a").evaluate_all("links => links.map(link => link.href)")
+            cities = page.locator(".title-cities a").evaluate_all("links => links.map(link => link.href)")
             results.append(
                 {
-                    "name": "The West 8th preview and both drives stay inside the demo",
-                    "ok": photo.startswith(base)
-                    and rain.startswith(base)
-                    and rain != photo
-                    and len(links) == 2
-                    and all(link.startswith(base + "?") and "showcase=crossing" in link for link in links),
-                    "detail": json.dumps({"preview": photo, "rain": rain, "drives": links}),
+                    "name": "The West 8th drives and every city stay inside the demo",
+                    "ok": len(links) == 2
+                    and all(link.startswith(base + "?") and "showcase=crossing" in link for link in links)
+                    and len(cities) == 12
+                    and all(city.startswith(base + "?") and "map=" in city for city in cities),
+                    "detail": json.dumps({"drives": links, "cities": cities}),
                 }
             )
-            page.get_by_role("button", name="Can you beat the AI?").click(timeout=TIMEOUT_MS)
+            page.get_by_role("button", name="Take a challenge").click(timeout=TIMEOUT_MS)
             card = page.locator(f'[data-challenge="{DEMO_CHALLENGE}"]')
             # (the card stays inside the project path: it once linked to the origin's root, a 404 on Pages)
             href = card.get_attribute("href", timeout=TIMEOUT_MS)
             assert href.startswith(base + "?") and "drive=manual" in href, href
             card.click()
+            page.get_by_role("link", name="Start", exact=True).click()
             page.wait_for_function(
                 f"window.__jev?.world.challenge?.id === '{DEMO_CHALLENGE}' && !!window.__testDriver",
                 timeout=TIMEOUT_MS,

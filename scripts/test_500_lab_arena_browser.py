@@ -139,7 +139,11 @@ def check_app(page, url):
     expect(library.locator('[data-challenge="flagger"] .beat-ai-badge')).to_be_visible(timeout=30_000)
     assert "Claude Haiku 5.5" in library.locator('[data-challenge="flagger"] .beat-ai-badge').get_attribute("title")
     expect(library.locator('[data-challenge="door-zone"] .beat-ai-badge')).to_have_count(0)
-    expect(library.locator('[data-challenge="flagger"]')).to_contain_text("3 attempts")
+    expect(library.locator('[data-challenge="flagger"]')).to_contain_text("Not clean yet")
+    library.locator('[data-challenge="flagger"]').click()
+    expect(library.locator(".detail-record")).to_contain_text("3 attempts")
+    expect(library.locator(".detail-lost")).to_contain_text("Claude Haiku 5.5 failed this challenge")
+    library.get_by_role("button", name="Back to the library").click()
     expect(library.get_by_role("button", name="Surprise me")).to_be_enabled()
     library.get_by_role("button", name="Filters", exact=True).click()
     library.get_by_role("combobox", name="Filter by weather").select_option("rain")
@@ -189,8 +193,9 @@ def check_app(page, url):
     expect(page.get_by_role("combobox", name="Filter by weather")).to_have_value("rain")
     check_backup_preview(page)
     page.evaluate("() => window.__jev.lab.home()")
-    # The footer counts the bundled maps from the catalog.
-    expect(page.locator(".lab-footer span").first).to_contain_text("Canadian cities", timeout=30_000)
+    # Every bundled map is on the title's line of cities, and whoever has progress is asked to carry on.
+    expect(page.locator(".title-cities [data-city]")).to_have_count(12)
+    expect(page.locator(".title-continue")).to_contain_text("of 60 challenges clean")
     page.evaluate("() => window.__jev.lab.dialog.close()")
 
     # Drive history: sort, road-test filter, CSV export and the way back from a report.
@@ -494,6 +499,7 @@ def check_finish_before_navigation(page, url):
                 link.focus()
                 link.press("Enter")
                 assert page.evaluate("window.linkClicks") == [[True, False], [False, True]]
+                page.get_by_role("link", name="Start", exact=True).press("Enter")
             assert page.url == original, (
                 f"Navigation left the finished {challenge} while its save was queued: {page.url}"
             )
@@ -790,9 +796,11 @@ def check_k2_app(page, url):
     }"""
     )
     library = page.locator(".lab-dialog")
-    expect(library.locator(".library-progress-text")).to_contain_text("1 of 60 challenges completed cleanly")
+    expect(library.locator(".library-progress-count")).to_contain_text("1 of 60 challenges completed cleanly")
     expect(library.locator(".library-progress-text")).to_contain_text("road tests passed")
-    expect(library.locator('[data-challenge="flagger"] .challenge-last-tried')).to_have_text("Last tried today")
+    library.locator('[data-challenge="flagger"]').click()
+    expect(library.locator(".challenge-last-tried")).to_contain_text("Last tried today")
+    library.get_by_role("button", name="Back to the library").click()
     library.get_by_role("button", name=re.compile(r"^Filters")).click()
     city = library.get_by_role("combobox", name="Filter by city")
     assert any("(" in text for text in city.locator("option").all_text_contents())
@@ -993,9 +1001,11 @@ def check_k3_app(page, url):
     meter = library.locator("[aria-valuetext]").first
     expect(meter).to_have_attribute("aria-valuetext", re.compile(r"1 of 60"))
     expect(library.locator(".practice-day a")).to_have_count(3)
-    expect(library.locator('[data-challenge="flagger"] .challenge-to-beat')).to_contain_text(
+    library.locator('[data-challenge="flagger"]').click()
+    expect(library.locator(".challenge-to-beat")).to_contain_text(
         re.compile(r"Time to beat: [\d.]+ s \("), timeout=30_000
     )
+    library.get_by_role("button", name="Back to the library").click()
     # The challenges shown copy as links.
     library.get_by_role("searchbox").first.fill("flagger")
     shown = library.locator(".challenge-grid [data-challenge]:visible").count()
@@ -1101,7 +1111,9 @@ def check_k3_app(page, url):
     expect(dialog.locator(".history-entry").filter(has_text="undated")).to_have_count(1)
     assert "Invalid Date" not in dialog.inner_text()
     page.evaluate("() => { window.__jev.driveReport.dialog.close(); window.__jev.lab.challenges(); }")
-    expect(page.locator('[data-challenge="four-way-stop"] .challenge-note')).to_have_text("Your note: Look left twice.")
+    page.get_by_role("tab", name="Challenges").click()  # (the library remembers the Practice tab)
+    page.locator('.challenge-grid [data-challenge="four-way-stop"]').click()
+    expect(page.locator(".drive-detail .challenge-note")).to_have_text("Your note: Look left twice.")
     print("✓ k3 app: progress sync, undo and notices, today's drives, links, history import, notes", flush=True)
 
 

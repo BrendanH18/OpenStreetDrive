@@ -1,5 +1,6 @@
 // Puddles at the kerb (sim/puddles.js), drawn as standing water on the asphalt in the gutter: a smooth, pale,
-// irregular sheet that mirrors the sky and the street as the wet road does, but much more sharply. And
+// irregular sheet that mirrors the sky and the street as the wet road does, but much more sharply, with a
+// line of silt where it thins out at its shore. And
 // the water they throw: a spray of droplets from the wheels of any vehicle (the car or traffic) going
 // through one faster than its splash speed, and anyone standing within reach of it flinching away from
 // the kerb. All render-only: the sim's audit counts the car's splashes on its own.
@@ -11,10 +12,12 @@ import * as THREE from "three";
 import { rng } from "../common.js";
 import { LAYER, groundLayer } from "./scene.js";
 import { wetReflective } from "./reflection.js";
+import { paintBlend } from "./road-marks.js";
+import { macroTexture } from "./textures.js";
 import { puddlesLie, splashRisk, wheelsInWater } from "../sim/puddles.js";
 import { inPothole, wheelPoints } from "../sim/potholes.js";
 
-const POINTS = 20;
+const POINTS = 36;
 // Droplets: at most this many at once; each lives this long, under gravity.
 const CAPACITY = 360,
   LIFE_S = 0.9,
@@ -33,12 +36,46 @@ function outline(seed) {
   );
 }
 
+// Standing water: still, so all of it is a mirror (PUDDLE_BIAS, read by wetReflective), deepest in the
+// middle, and over the last tenth of the way to its shore (aShore: 0 in the middle, 1 there) so shallow
+// that the road shows through.
+function waterMaterial() {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0x8f9ba6,
+    roughness: 0.02,
+    metalness: 0.25,
+    envMapIntensity: 2.4,
+    side: THREE.DoubleSide,
+    ...paintBlend,
+  });
+  const macro = macroTexture();
+  material.defines = { ...material.defines, PUDDLE_BIAS: "1.0" };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.shoreNoise = { value: macro };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aShore;\nvarying float vShore;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvShore = aShore;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D shoreNoise;\nvarying float vShore;")
+      .replace(
+        "#include <map_fragment>",
+        `#include <map_fragment>
+        float shore = vShore + ( texture2D( shoreNoise, vGroundXZ * 1.3 ).b - 0.5 ) * 0.14;
+        float silt = smoothstep( 0.74, 0.92, shore );
+        diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.92 + 0.12 * vShore ), vec3( 0.13, 0.115, 0.09 ), 0.45 * silt );
+        diffuseColor.a *= 1.0 - smoothstep( 0.92, 1.0, shore );`,
+      );
+  };
+  material.customProgramCacheKey = () => "puddle-water";
+  return wetReflective(material, 1);
+}
+
 // The puddles of `world`: one mesh, shown while they lie (sim/puddles.js puddlesLie).
 export function buildPuddles(world) {
   const group = new THREE.Group();
   group.name = "puddles";
   const P = [],
-    U = [],
+    S = [],
     I = [];
   for (const h of world.puddles?.list || []) {
     const radii = outline(h.shape),
@@ -46,7 +83,7 @@ export function buildPuddles(world) {
       c = Math.cos(h.heading),
       s = Math.sin(h.heading);
     P.push(h.x, 0, -h.y);
-    U.push(h.x / 4, h.y / 4);
+    S.push(0);
     for (let i = 0; i < POINTS; i++) {
       const t = (i / POINTS) * Math.PI * 2;
       // (a squarer ellipse: long puddles along the gutter keep their width to near their ends)
@@ -57,34 +94,17 @@ export function buildPuddles(world) {
       const x = h.x + c * u + s * v,
         y = h.y + s * u - c * v;
       P.push(x, 0, -y);
-      U.push(x / 4, y / 4);
+      S.push(1);
     }
     for (let i = 0; i < POINTS; i++) I.push(base, base + 1 + ((i + 1) % POINTS), base + 1 + i);
   }
   if (I.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
+    g.setAttribute("aShore", new THREE.Float32BufferAttribute(S, 1));
     g.setIndex(I);
     g.computeVertexNormals();
-    group.add(
-      groundLayer(
-        new THREE.Mesh(
-          g,
-          wetReflective(
-            new THREE.MeshStandardMaterial({
-              color: 0x8f9ba6,
-              roughness: 0.02,
-              metalness: 0.25,
-              envMapIntensity: 2.4,
-              side: THREE.DoubleSide,
-            }),
-            2.2,
-          ),
-        ),
-        LAYER.patch + 0.7,
-      ),
-    );
+    group.add(groundLayer(new THREE.Mesh(g, waterMaterial()), LAYER.patch + 0.7));
   }
   group.visible = puddlesLie(world);
   return group;

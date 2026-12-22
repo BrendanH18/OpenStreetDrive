@@ -1051,8 +1051,12 @@ export class HudExtras {
       pick(".vehicle-option")?.click();
     });
     if (rows) {
+      let pressed = null;
       const show = () => {
-        const id = this.root.querySelector('.vehicle-option[aria-pressed="true"]')?.dataset.vehicle;
+        // (asked every frame: look for the chosen vehicle again only when it is another)
+        if (pressed?.isConnected && pressed.getAttribute("aria-pressed") === "true") return;
+        pressed = this.root.querySelector('.vehicle-option[aria-pressed="true"]');
+        const id = pressed?.dataset.vehicle;
         if (!id || id === this.detailsFor) return;
         this.detailsFor = id;
         rows.replaceChildren(

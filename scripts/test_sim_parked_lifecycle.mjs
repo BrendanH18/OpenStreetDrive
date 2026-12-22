@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { CAR, Vehicle } from "../static/js/sim/vehicle.js";
 globalThis.document = { querySelector: () => null };
 const { ParkedCars, bayIntrusion, footprintIntrusion, reserveSlot } = await import("../static/js/sim/parking.js");
+const { NpcPath } = await import("../static/js/sim/npc.js");
 
 const newParking = (seed = 1) => new ParkedCars({}, { seed, density: 0 });
 const carAt = (id, x = 0, y = 0, curb = "right", spec = CAR) =>
@@ -46,6 +47,15 @@ test("Derive just the unspecified reservation endpoint from the owner's dimensio
   const res = reserveSlot(map, slotAt(20, -5), owner, { sFrom: 16 });
   assert.equal(res.sFrom, 16);
   assert.equal(res.sTo, 27.5);
+});
+
+test("Let a traffic car that parks go of what changes in every step, so a checkpoint can share it", () => {
+  const parked = newParking();
+  const car = carAt("parker");
+  car.path = Object.assign(new NpcPath({}, () => 0, { world: { t: 0 } }), { s: 12, closures: { closed: new Set() } });
+  parked.add(car);
+  assert.deepEqual([car.path.constraintsWorld, car.path.closures, car.path.random], [null, null, null]);
+  assert.equal(car.path.s, 12);
 });
 
 test("Keep a duplicate parked-car add from creating a second obstacle or renderer event", () => {

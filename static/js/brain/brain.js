@@ -75,6 +75,14 @@ export class Autopilot {
   #profiler = null;
   #validateSnapshots = false;
 
+  // (set while driving, some by registered features)
+  safetyActive;
+  firing;
+  detourRouting;
+  stepFailure;
+  closureReplanAt;
+  restrictionReplanAt;
+
   constructor(world, { onDecision = () => {}, onEvent = () => {} } = {}) {
     // (without one, the first step would fail deep in sensing on a missing car)
     if (!world || typeof world !== "object") throw new TypeError("Autopilot requires the World it drives in");

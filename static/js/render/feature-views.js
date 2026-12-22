@@ -35,7 +35,8 @@ import { actorTime, resetActorMotion, rollWheels } from "./actor-motion.js";
 import { retireActor } from "./actor-resources.js";
 import { createPersonMesh, syncPerson } from "./people.js";
 import { FootContacts } from "./foot-contacts.js";
-import { posed } from "./frame-scene.js";
+import { posed, unseen } from "./frame-scene.js";
+import { Reach } from "./reach.js";
 import { TrafficCarBatches } from "./traffic-cars.js";
 import {
   createCarMesh,
@@ -276,6 +277,18 @@ function walkingPose(actor, previous, alpha, next, replayAlpha) {
   return pose;
 }
 
+// How far from its place on the ground a vehicle draws anything (m): a car's body and lamps (its painted
+// pool of light, where the road does not light itself, reaches further), a bicycle, and any other vehicle.
+const CAR_REACH_M = 9,
+  POOL_REACH_M = 60,
+  BIKE_REACH_M = 4,
+  REACH_M = 40;
+function reachOf(adapter, mesh) {
+  if (adapter === bikeView) return BIKE_REACH_M;
+  if (adapter !== carView) return REACH_M;
+  return mesh.userData.pool?.visible ? POOL_REACH_M : CAR_REACH_M;
+}
+
 const cameraAt = new Vector3();
 // (a parked car a feature draws itself gets a mesh each, in mountActorViews)
 const batchedCars = (world) => world.parked.list.filter((car) => !hasIndividualMesh(car));
@@ -432,6 +445,60 @@ export function mountActorViews(view, world, fleet, batch = null) {
         doorMeshes.delete(id);
       }
   };
+  const reach = new Reach(view);
+  const beside = []; // the road users features keep outside the fleet, as last drawn
+  let ego = null,
+    placed = false;
+
+  // Whether any camera could show an actor. One that none can is left where it is (frame-scene.js).
+  function shows(mesh, radius) {
+    if (reach.sees(mesh.position.x, mesh.position.z, radius)) return true;
+    unseen.add(mesh);
+    return false;
+  }
+
+  // Collect only after every callback succeeds, so an interrupted update leaves no pending parts.
+  // (bicycles, in the fleet or kept beside it, share the batches too)
+  // Joining a batch places every part, and nothing moves them again before the frame is drawn.
+  function placeVehicles() {
+    posed.clear();
+    unseen.clear();
+    for (const n of fleet.vehicles) {
+      const { mesh, adapter } = npcMeshes.get(n.id);
+      if (!shows(mesh, reachOf(adapter, mesh))) continue;
+      if (adapter === carView && (n.kind == null || n.kind === "car")) trafficBatches.add(mesh);
+      else if (adapter === bikeView) trafficBatches.addBike(mesh);
+      else continue;
+      posed.add(mesh);
+    }
+    for (const { mesh, adapter } of beside) {
+      if (!shows(mesh, reachOf(adapter, mesh))) continue;
+      // (a car kept beside the fleet draws its own parts, but its brake glows join the fleet's)
+      if (adapter === carView) trafficBatches.addBrakes(mesh);
+      if (adapter !== bikeView) continue;
+      trafficBatches.addBike(mesh);
+      posed.add(mesh);
+    }
+    for (const { mesh } of parkedMeshes.values()) shows(mesh, REACH_M);
+    trafficBatches.flush();
+  }
+
+  const joinEgo = () => {
+    if (ego?.userData.body && ego.userData.wheels) trafficBatches.add(ego);
+  };
+
+  // A frame may be drawn from somewhere else than its actors were placed for: a still at another shape,
+  // a profiler's camera, or a sun that moved. Place them again if that brings any into reach.
+  view.actorsInReach = () => {
+    if (!placed || !unseen.size || !reach.look()) return;
+    for (const mesh of unseen)
+      if (reach.sees(mesh.position.x, mesh.position.z, POOL_REACH_M)) {
+        joinEgo();
+        placeVehicles();
+        return;
+      }
+  };
+
   const trafficGroups = () => [fleet.vehicles, ...VIEWS.traffic.map(({ list }) => list(world) ?? [])];
   syncFleetMeshes();
 
@@ -440,6 +507,18 @@ export function mountActorViews(view, world, fleet, batch = null) {
     sync: syncFleetMeshes,
     // A mesh of each actor the enabled features may bring in later, to precompile (precompile.js).
     samples: () => VIEWS.warm.flatMap((make) => make({ world, fleet }) ?? []),
+    // Make the batches the fleet and the driven car draw with, before anything is placed, so that the
+    // precompile finds them: a batch's program is not its parts' own.
+    makeBatches(egoMesh) {
+      for (const n of fleet.vehicles) {
+        const { mesh, adapter } = npcMeshes.get(n.id);
+        if (adapter === carView && (n.kind == null || n.kind === "car")) trafficBatches.add(mesh);
+        else if (adapter === bikeView) trafficBatches.addBike(mesh);
+      }
+      ego = egoMesh;
+      joinEgo();
+      trafficBatches.flush();
+    },
     minimapMarks: VIEWS.minimapMarks,
     // The vehicles the minimap shows: the fleet, and the road users features keep outside it.
     minimapVehicles() {
@@ -477,7 +556,8 @@ export function mountActorViews(view, world, fleet, batch = null) {
       syncCar(egoMesh, renderEgo, dt, t, lightsOn, replay);
       updateRoadEffects(world, egoMesh, renderEgo, dt);
       // (the driven car's parts join the traffic batches, flushed with the fleet in updateVehicles)
-      if (egoMesh.userData.body && egoMesh.userData.wheels) trafficBatches.add(egoMesh);
+      ego = reach.lamp = egoMesh;
+      joinEgo();
       return renderEgo;
     },
     updateVehicles(dt, lightsOn, alpha, replayNext, replayAlpha, visitRoadVehicle, replay = !!replayNext) {
@@ -494,7 +574,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
         if (car) for (const drawn of VIEWS.car) drawn.effect?.(world, mesh, n);
         if (visitRoadVehicle && adapter.roadEffects !== false && !adapter.onRails) visitRoadVehicle(pose);
       }
-      const bikes = [];
+      beside.length = 0;
       for (const { list, after } of VIEWS.traffic) {
         const next = indexReplay(replayNext && list(replayNext.world));
         for (const n of list(world) ?? []) {
@@ -503,30 +583,15 @@ export function mountActorViews(view, world, fleet, batch = null) {
           if (!entry) continue;
           entry.adapter.sync(entry.mesh, pose, dt, t, lightsOn, replay);
           after?.(entry.mesh, n);
-          if (entry.adapter === bikeView) bikes.push(entry.mesh);
-          // (a car kept beside the fleet draws its own parts, but its brake glows join the fleet's)
-          else if (entry.adapter === carView) trafficBatches.addBrakes(entry.mesh);
+          beside.push(entry);
           if (visitRoadVehicle && entry.adapter.roadEffects !== false && !entry.adapter.onRails) visitRoadVehicle(pose);
         }
       }
-      // Collect only after every callback succeeds, so an interrupted update leaves no pending parts.
-      // (bicycles, in the fleet or kept beside it, share the batches too)
-      // Joining a batch places every part, and nothing moves them again before the frame is drawn.
-      posed.clear();
-      for (const n of fleet.vehicles) {
-        const { mesh, adapter } = npcMeshes.get(n.id);
-        if (adapter === carView && (n.kind == null || n.kind === "car")) trafficBatches.add(mesh);
-        else if (adapter === bikeView) trafficBatches.addBike(mesh);
-        else continue;
-        posed.add(mesh);
-      }
-      for (const bike of bikes) {
-        trafficBatches.addBike(bike);
-        posed.add(bike);
-      }
-      trafficBatches.flush();
+      reach.look();
+      placeVehicles();
       const frame = { dt, t, lightsOn, camera: view.camera, replay };
       for (const { sync } of VIEWS.parked) sync?.(world, parkedMesh, frame);
+      placed = true;
     },
     updatePeople(alpha, replayNext, replayAlpha, weather = world.weather) {
       const here = new Set();

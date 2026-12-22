@@ -1,14 +1,18 @@
 # Drive Lab
 
-Open **Drive Lab** at the top of the trip card or press `L`. On a phone, tap **Menu** first.
-Choose **Take a scenic drive** to drive by hand, **Can you beat the AI?** to open the
-drive library, or **Watch the AI drive** to follow the free Rules driver. **Explore cities**
-opens the map catalogue. The street pauses while you browse and returns to its previous pause
-state when you leave.
+A plain visit opens on the title screen, over the street. To come back to it, open **Drive Lab** at the
+top of the trip card or press `L`. On a phone, tap **Menu** first. Choose **Drive** to drive by hand,
+**Take a challenge** to open the drive library, or **Watch an AI drive** to follow the free Rules driver.
+Once you have tried a challenge, **Continue** or **Practise next** comes first, with how many you have
+completed cleanly. The street pauses while you browse and returns to its previous pause state when you leave.
+
+The line along the bottom has every bundled city from west to east, with yours marked. Choose one to go
+there in the same weather and time of day. **Explore cities** opens the map catalogue with a preview of each;
+leaving it without choosing one brings you back here.
 
 For a short drive on West 8th Avenue, choose **Afternoon** or **Rain at night**.
-Point at either link or focus it with the keyboard to preview the conditions.
-Use **Back to street** to return to your current car and route.
+Use **Back to street** to return to your current car and route. Escape, a gamepad's **B** and the browser's
+back button go back one screen at a time.
 
 ## Sixty authored challenges
 
@@ -116,33 +120,43 @@ branch keeps its event text but shows **Replay unavailable**. Saved reports do n
 
 Open **More → Drive library** during a drive. Choose **Challenges**, **Road tests**,
 **Compound drives** or **Practice**. The driver you select stays the same as you move
-between tabs. Use the arrow keys, Home or End on the tabs. Press `/` outside a field to
-go straight to challenge search. **Sort** is beside the search box. **Filters** opens the rest,
-and its button counts the filters in use.
+between tabs. Use the arrow keys, Home or End on the tabs, and the arrow keys to move between cards.
+Press `/` outside a field to go straight to challenge search. **Filters** opens the city, weather, time and
+progress filters, and its button counts the ones in use. On a phone it also holds **Sort**.
+
+Challenges are grouped by the skill they teach. Choose a skill to see it alone, with how many of its
+challenges you have completed cleanly. Each card has a picture of the situation drawn from the challenge
+(you are the blue car, and the yellow ring is what to watch), its weather, time and city, your best result
+and the published drivers' results: a dot for a pass and a cross for a fail.
+
+Choose a card to see the drive up close: what happens, what it teaches, your record and any note you saved,
+the time to beat and who passed. **Start** drives it yourself, **Watch an AI** hands it to the driver you pick, and
+**Compare** opens the leaderboard at that challenge. The arrows on the picture, or the left and right arrow
+keys, go to the drives before and after it. Ctrl-click a card to start its drive in a new tab.
 
 On **Challenges**, search by title, street, place, authored conditions or the challenge ID from
 a drive link. Exclude a term with a leading minus, as in `snow -night`. The library remembers the
 tab, search, filters and sort for the rest of the browser tab's session, including after you
 start a drive.
 
-- **Filter the list.** The City, Province and Skill options show how many challenges each holds,
+- **Filter the list.** The City and Province options show how many challenges each holds,
   with your clean completions where you have any (“Ottawa (3/8)”). **Published models** keeps the
   challenges a published model failed, or only the ones you then beat. Remove a filter by clicking
   its chip, or choose **Clear filters**. If nothing matches, the library suggests filters to remove.
-- **Compare attempts.** Each card shows your attempts, best clean score when measured and any
-  note you saved. It flags records from an earlier version of the challenge. **Best clean score**
+- **Compare attempts.** A card shows your best clean score when measured, and says **Updated** when
+  your record is from an earlier version of the challenge. **Best clean score**
   sorts by the score at a clean manual arrival. **Recently tried** sorts by your last attempt.
-- **Compare drivers.** Each card shows how many published drivers passed and the quickest
-  passing time. The tooltip lists drivers that failed. **Hardest for published drivers** puts the
-  fewest passes first. Once `data/results.json` loads, a **Beat the AI** badge marks challenges
-  that a published model failed in the newest results. Its tooltip names the track. Rules and
-  other built-in agents do not count towards the badge.
-- **Pick a drive.** **Resume** opens your most recently attempted unfinished challenge.
+- **Compare drivers.** **Hardest for published drivers** puts the fewest passes first. Once
+  `data/results.json` loads, **Beat the AI** marks challenges that a published model failed in the
+  newest results. Its tooltip and the challenge's page name the model and the track. Rules and
+  other built-in agents do not count towards it.
+- **Pick a drive.** **Continue** opens your most recently attempted unfinished challenge, and
+  **Practise next** one you have not tried.
   **Surprise me** picks a random match, preferring challenges you have not tried.
   **Copy links** copies one link per matching challenge.
 
-On **Road tests**, each card shows your passes out of your recorded attempts and how many
-warm-up challenges you have completed cleanly on the same map.
+On **Road tests**, each card shows your passes out of your recorded attempts. A test's own page says how
+many warm-up challenges you have completed cleanly on the same map.
 
 The same-drive comparison opens with a one-line verdict: whether you passed, how many of the
 published drivers did, and which of them failed where you passed. Where the leaderboard's replay

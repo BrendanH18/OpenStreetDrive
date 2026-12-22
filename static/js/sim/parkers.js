@@ -275,7 +275,7 @@ function release(world, n, gaveUp) {
   const state = world.parkers,
     pk = n.parker;
   for (const slot of pk?.plan.slots || []) releaseSlot(slot, n);
-  delete n.parker;
+  n.parker = undefined;
   n.signal = null;
   n.reverseLamps = false;
   state.active = state.active.filter((o) => o !== n);

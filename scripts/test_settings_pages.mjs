@@ -36,7 +36,7 @@ test("every page has its row in the list, in the same order, under the same name
     assert.ok(new RegExp(`id="settings-tab-${name}"[^>]*aria-controls="settings-panel-${name}"`).test(sheet), name);
 });
 
-// Every control the sheet had when it was one column (2026-12-20). Links, checks, saved choices and other
+// Every control the sheet had when it was one column (2026-12-20), and those added since. Links, checks, saved choices and other
 // modules find them by these ids: moving one to another page is fine, renaming or losing one is not.
 const KEPT = `settings-search settings-inspect settings-close weather time quality clock-rate traffic-density
   world-seed randomize-seed copy-drive-link share-drive-link device-check-link garage-random drive-volume
@@ -44,7 +44,7 @@ const KEPT = `settings-search settings-inspect settings-close weather time quali
   hud-surface hud-opacity speed-units clock-style show-inputs show-clock show-fps pause-veil-setting keep-awake
   focus-pause large-targets strong-focus notice-level notice-time notice-position caption-position caption-size
   voice-name voice-test voice-rate voice-volume voice-guidance voice-alerts turn-chime speed-limiter speed-steer
-  prefs-export prefs-import prefs-import-file prefs-reset reset-hud-layout feature-switches-filter
+  adaptive-resolution prefs-export prefs-import prefs-import-file prefs-reset reset-hud-layout feature-switches-filter
   feature-switches-filter-clear feature-switches-all feature-switches-none feature-switches-reset
   feature-switches-apply restart-world`.split(/\s+/);
 

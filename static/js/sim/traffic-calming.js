@@ -22,6 +22,8 @@
 //     reaches the metrics, and fails a drive, only once the car has crossed a device
 //     (World.calmingSeen).
 
+import { wayOf } from "./path-way.js";
+
 export const DEVICES = {
   hump: { name: "speed hump", length: 3.7, height: 0.08, mps: 30 / 3.6, flat: 0 },
   cushion: { name: "speed cushion", length: 3.7, height: 0.075, mps: 30 / 3.6, flat: 0, straddle: true },
@@ -71,19 +73,25 @@ export const approachSpeed = (mps, ahead, decel = CALM_DECEL) => Math.sqrt(mps *
 // weather's speed factor.
 export function pathCalmLimit(map, path, front, spec, rear, weatherSpeed = 1) {
   let v = Infinity;
-  for (const pe of path.edges) {
-    if (pe.sEnd < path.s - rear - 8) continue;
-    if (pe.sStart > front + CALM_LOOK_M) break;
-    const spans = map.calmingSpans?.get(pe.id);
-    if (!spans) continue;
-    const e = map.edges.get(pe.id),
-      k = (pe.sEnd - pe.sStart) / Math.max(1e-6, e.length);
-    for (const span of spans) {
-      if (!slowsFor(spec, span.device)) continue;
-      const near = pe.sStart + (span.s - span.half) * k,
-        far = pe.sStart + (span.s + span.half) * k;
-      if (far < path.s - rear || near > front + CALM_LOOK_M) continue;
-      const mps = deviceOf(span.device).mps * DRIVER_OVER * Math.min(1, weatherSpeed);
+  const { calmingSpans } = map;
+  if (!calmingSpans?.size) return v;
+  const way = wayOf(path);
+  if (way.devicesOf !== calmingSpans) {
+    way.devicesOf = calmingSpans;
+    way.devices = way.gather(
+      (pe) => calmingSpans.get(pe.id),
+      (pe, { s, half, device }) => {
+        const k = (pe.sEnd - pe.sStart) / Math.max(1e-6, map.edges.get(pe.id).length);
+        return { device, near: pe.sStart + (s - half) * k, far: pe.sStart + (s + half) * k };
+      },
+    );
+  }
+  for (const { street, start, things } of way.devices) {
+    if (street.sEnd < path.s - rear - 8) continue;
+    if (start > front + CALM_LOOK_M) break;
+    for (const { device, near, far } of things) {
+      if (far < path.s - rear || near > front + CALM_LOOK_M || !slowsFor(spec, device)) continue;
+      const mps = deviceOf(device).mps * DRIVER_OVER * Math.min(1, weatherSpeed);
       v = Math.min(v, front >= near - CALM_EARLY_NPC_M ? mps : approachSpeed(mps, near - CALM_EARLY_NPC_M - front));
     }
   }

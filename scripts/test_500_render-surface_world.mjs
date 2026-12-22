@@ -44,7 +44,8 @@ const { MapData } = await import("../static/js/map/mapdata.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const B = await import("../static/js/render/buildings.js");
-const { buildRoads, laneFrame, laneDashes } = await import("../static/js/render/roads.js");
+const { MARK_ATTRIBUTES } = await import("../static/js/render/road-marks.js");
+const { buildRoads, laneFrame, laneDashes, roadFrame } = await import("../static/js/render/roads.js");
 const { GeoBuilder } = await import("../static/js/render/geo.js");
 const { buildStreetSigns } = await import("../static/js/render/signs.js");
 const { buildBackdrop, tintBackdrop, farRidge } = await import("../static/js/render/backdrop.js");
@@ -467,9 +468,24 @@ assert.match(
   "snow covers the aggregate and the gutter",
 );
 assert.equal(asphalt[0].material.normalMap?.isDataTexture && asphalt[0].material.roughnessMap?.isDataTexture, true);
-const patches = roads.group.children.filter((m) => m.renderOrder === LAYER.patch);
-assert.equal(patches.length > 0, true, "older streets have patched cuts");
-assert.equal(patched(patches[0].material).fragmentShader.includes("wheelPath"), false);
+// repairs are worked out in the shader, from each street's own frame: no geometry of their own
+assert.equal(roads.group.children.filter((m) => m.renderOrder === LAYER.patch).length, 0);
+for (const added of ["roadCut", "cutTar", "waiting", "edgeGrit", "seam"])
+  assert.equal(wear.includes(added), true, `asphalt shader has ${added}`);
+// (a hash of an interpolated number is noise: the street's seed is rounded before any use)
+assert.equal(wear.includes("floor( vRoad.w * 1024.0 + 0.5 )"), true, "the street's seed is rounded");
+for (const mesh of asphalt) {
+  const road = mesh.geometry.attributes.aRoad;
+  assert.equal(road.itemSize === 4 && road.count === mesh.geometry.attributes.position.count, true);
+  assert.equal(road.array.every(Number.isFinite), true);
+}
+// a street's frame: where its stop lines are, each way, and a seed in whole 1024ths
+const signalled = [...map.edges.values()].find((e) => e.control && !e.oneway && e.cum.at(-1) > 40);
+const place = roadFrame(signalled, null)(12);
+assert.deepEqual(place.slice(0, 2), [12, signalled.control.s_line]);
+assert.equal(place[2] < 0, true, "no line behind on a street without another direction");
+assert.equal(Number.isInteger(place[3] * 1024) && place[3] >= 0 && place[3] < 2, true);
+assert.deepEqual(roadFrame(signalled, null)(12), place, "the same every time");
 const white = roads.group.children.find(
   (m) => m.renderOrder === LAYER.marking && m.material.color?.getHex() === 0xe6e6df,
 );
@@ -501,18 +517,32 @@ const edge = {
   ],
   cum: [0, 100],
 };
-const dashed = new GeoBuilder();
+const dashed = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
 laneDashes(dashed, edge, 0, 100);
-const solid = new GeoBuilder();
+const solid = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
 laneDashes(solid, { ...edge, control: { type: "signal", s_line: 100 } }, 0, 100);
 const xs = (b) => {
   const out = [];
   for (let i = 0; i < b.pos.length; i += 3) out.push(b.pos[i]);
   return out;
 };
+// (the paint's own ends: each quad is a little longer, for its edge to fade over)
+const ends = (b) => {
+  const mark = b.toGeometry().getAttribute("aMark");
+  return xs(b).map((x, i) => [x - mark.getZ(i) - mark.getW(i), x - mark.getZ(i) + mark.getW(i)]);
+};
+const near = (a, b) => Math.abs(a - b) < 1e-3;
 assert.equal(Math.max(...xs(dashed)) < 100, true);
-assert.equal(Math.max(...xs(solid)), 100, "the approach line reaches the stop line");
-assert.equal(Math.min(...xs(solid).filter((x) => x > 69)) <= 70.0001, true, "it starts 30 m out");
+assert.equal(
+  ends(solid).some(([from, to]) => near(from, 70) && near(to, 100)),
+  true,
+  "one solid line, from 30 m out to the stop line",
+);
+assert.equal(
+  ends(solid).every(([, to]) => to <= 100.001),
+  true,
+  "and no paint past it",
+);
 assert.equal(xs(solid).filter((x) => x > 70 && x < 100).length, 0, "and runs unbroken");
 
 // stop signs read ARRÊT in Québec

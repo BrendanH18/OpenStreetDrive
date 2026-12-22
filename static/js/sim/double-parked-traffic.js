@@ -29,25 +29,32 @@ const MOVING_MPS = 1;
 function oncomingHold(world, vans, n, front) {
   const path = n.path,
     map = world.map;
-  for (const pe of path.edges) {
+  for (let i = 0; i < path.edges.length; i++) {
+    const pe = path.edges[i];
     if (pe.sEnd < path.s) continue;
     if (pe.sStart - front > VAN_LOOK_M) break;
-    for (const d of vans.vans) {
-      if (d.opposite !== pe.id) continue;
-      const e = map.edges.get(d.edge),
-        k = (pe.sEnd - pe.sStart) / Math.max(1, map.edges.get(pe.id).length),
-        at = (s) => pe.sStart + (e.length - s) * k;
-      // (its front already past the way round, or nobody going round it ahead of it)
-      if (front > at(d.detour.from)) continue;
-      const passer = goingRound(world, d);
-      if (!passer || passer === n) continue;
-      const on = onStreet(e, passer),
-        ps = passer.spec || CAR;
-      if (!on || at(on.s + ps.length - ps.rearOverhang) < front) continue;
-      return { d, gap: Math.max(at(d.detour.to + HOLD_M) - front, (n.v * n.v) / (2 * HOLD_DECEL)) };
+    for (let v = 0; v < vans.vans.length; v++) {
+      const d = vans.vans[v],
+        hold = d.opposite === pe.id ? holdFor(world, map, d, pe, n, front) : null;
+      if (hold) return hold;
     }
   }
   return null;
+}
+
+// The same for the van `d` standing across street `pe` of its path.
+function holdFor(world, map, d, pe, n, front) {
+  const e = map.edges.get(d.edge),
+    k = (pe.sEnd - pe.sStart) / Math.max(1, map.edges.get(pe.id).length),
+    at = (s) => pe.sStart + (e.length - s) * k;
+  // (its front already past the way round, or nobody going round it ahead of it)
+  if (front > at(d.detour.from)) return null;
+  const passer = goingRound(world, d);
+  if (!passer || passer === n) return null;
+  const on = onStreet(e, passer),
+    ps = passer.spec || CAR;
+  if (!on || at(on.s + ps.length - ps.rearOverhang) < front) return null;
+  return { d, gap: Math.max(at(d.detour.to + HOLD_M) - front, (n.v * n.v) / (2 * HOLD_DECEL)) };
 }
 
 // A van in the driver's lane ahead, and the path arc lengths for going round it. A driver goes
@@ -55,57 +62,65 @@ function oncomingHold(world, vans, n, front) {
 // Once it has started across it carries on round.
 function vanAhead(world, vans, n, front, all, defaultDriver) {
   const path = n.path;
-  for (const e of path.edges) {
+  for (let i = 0; i < path.edges.length; i++) {
+    const e = path.edges[i];
     if (e.sEnd < path.s) continue;
     if (e.sStart - front > VAN_LOOK_M) break;
-    for (const d of vans.on(e.id)) {
-      const k = (e.sEnd - e.sStart) / Math.max(1, world.map.edges.get(e.id).length),
-        at = (s) => e.sStart + s * k;
-      if (front > at(d.detour.to) || at(d.rear) - front > VAN_LOOK_M) continue;
-      const detour = {
-        from: at(d.detour.from),
-        full: at(d.detour.full),
-        back: at(d.detour.back),
-        to: at(d.detour.to),
-        shift: d.detour.shift,
-      };
-      let go = n.vanGo === d.id;
-      if (!go && at(d.rear) - front < DECIDE_M && front < at(d.wait) + WAIT_SLACK_M) {
-        // A long vehicle needs time to get its extra length back into its own lane.
-        const sFront = (front - e.sStart) / k,
-          extra = Math.max(0, n.spec.length - CAR.length),
-          D = n.driver || defaultDriver;
-        const self = { accel: D.aMax, react: D.react || 0, vmax: n.v0 * weather.speed };
-        if (
-          !queuedAhead(world, d, sFront, n, all) &&
-          wayRound(
-            world,
-            d,
-            sFront - extra,
-            n.v,
-            all.filter((o) => o !== n),
-            null,
-            self,
-          ).clear
-        ) {
-          go = true;
-          if (path.s + lookahead(n.v) > detour.from + 2) n.vanGo = d.id;
-        }
-      }
-      const shift = go ? detourAt(detour, path.s + lookahead(n.v)) : 0,
-        waitGap = at(d.wait) - front;
-      // Brake to PASS_MPS by the waiting point and stay at that speed until back in lane.
-      return {
-        shift,
-        lineAt: go ? (s) => detourAt(detour, s) - shift : null,
-        ignore: go ? d.van : null,
-        waitGap: !go && waitGap > -1 ? waitGap : null,
-        limit:
-          front > detour.to + 2 ? Infinity : Math.sqrt(PASS_MPS * PASS_MPS + 2 * PASS_DECEL * Math.max(0, waitGap)),
-      };
+    for (let v = 0; v < vans.vans.length; v++) {
+      const d = vans.vans[v],
+        plan = d.edge === e.id ? roundVan(world, d, e, n, front, all, defaultDriver) : null;
+      if (plan) return plan;
     }
   }
   return null;
+}
+
+// The same for the van `d` on street `e` of its path: null once past it, or still far from it.
+function roundVan(world, d, e, n, front, all, defaultDriver) {
+  const { path } = n,
+    k = (e.sEnd - e.sStart) / Math.max(1, world.map.edges.get(e.id).length),
+    at = (s) => e.sStart + s * k;
+  if (front > at(d.detour.to) || at(d.rear) - front > VAN_LOOK_M) return null;
+  const detour = {
+    from: at(d.detour.from),
+    full: at(d.detour.full),
+    back: at(d.detour.back),
+    to: at(d.detour.to),
+    shift: d.detour.shift,
+  };
+  let go = n.vanGo === d.id;
+  if (!go && at(d.rear) - front < DECIDE_M && front < at(d.wait) + WAIT_SLACK_M) {
+    // A long vehicle needs time to get its extra length back into its own lane.
+    const sFront = (front - e.sStart) / k,
+      extra = Math.max(0, n.spec.length - CAR.length),
+      D = n.driver || defaultDriver;
+    const self = { accel: D.aMax, react: D.react || 0, vmax: n.v0 * weather.speed };
+    if (
+      !queuedAhead(world, d, sFront, n, all) &&
+      wayRound(
+        world,
+        d,
+        sFront - extra,
+        n.v,
+        all.filter((o) => o !== n),
+        null,
+        self,
+      ).clear
+    ) {
+      go = true;
+      if (path.s + lookahead(n.v) > detour.from + 2) n.vanGo = d.id;
+    }
+  }
+  const shift = go ? detourAt(detour, path.s + lookahead(n.v)) : 0,
+    waitGap = at(d.wait) - front;
+  // Brake to PASS_MPS by the waiting point and stay at that speed until back in lane.
+  return {
+    shift,
+    lineAt: go ? (s) => detourAt(detour, s) - shift : null,
+    ignore: go ? d.van : null,
+    waitGap: !go && waitGap > -1 ? waitGap : null,
+    limit: front > detour.to + 2 ? Infinity : Math.sqrt(PASS_MPS * PASS_MPS + 2 * PASS_DECEL * Math.max(0, waitGap)),
+  };
 }
 
 export const doubleParkedTraffic = {

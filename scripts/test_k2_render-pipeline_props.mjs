@@ -119,8 +119,8 @@ const positions = (root) => {
   assert.equal(scene.children.length, 0);
 }
 
-// 3. Contraflow markings and signs: the 2 m lane-line pieces, symbols, post and plates as a mesh per
-// material for the map.
+// 3. Contraflow markings and signs: the lane line as one ribbon, and the symbols, post and plates as a
+// mesh per material for the map.
 {
   const { buildContraflow } = await import("../static/js/render/contraflow.js");
   const e = {
@@ -146,7 +146,12 @@ const positions = (root) => {
   const meshes = group.children.filter((o) => o.isMesh);
   assert.ok(meshes.length <= 5, `a mesh per material: ${meshes.length}`);
   const sources = meshes.reduce((n, o) => n + (o.userData.sources ?? 1), 0);
-  assert.ok(sources > 50, `the merged meshes stand for ${sources} pieces`);
+  assert.ok(sources >= 8, `four symbols, a line, a post and two plates: ${sources} pieces`);
+  const line = meshes.find((o) => o.geometry.hasAttribute("aMark"));
+  line.geometry.computeBoundingBox();
+  const { min, max } = line.geometry.boundingBox;
+  assert.ok(Math.abs(min.x - 3) < 0.1 && Math.abs(max.x - 117) < 0.1, "the lane line runs the street's length");
+  assert.ok(max.z - min.z < 0.3 && min.y === 0 && max.y === 0, "a thin line, flat on the road");
 }
 
 // 4. Street lights: with multi-draw, both designs' poles, heads and lenses in a batch per material.
@@ -298,8 +303,8 @@ const positions = (root) => {
   );
 }
 
-// 9. Dynamic resolution (`?adaptive=1`): long frames step the pixel ratio down in quarters to half
-// the preset's, quick ones step it back, and a quality change starts again from the preset.
+// 9. Resolution that follows the device: long frames step the pixel ratio down to 60% of the preset's
+// at most, quick ones step it back, and a quality change starts again from the preset.
 {
   const { AdaptiveResolution, presetPixelRatio, ADAPTIVE } = await import("../static/js/render/adaptive-resolution.js");
   assert.equal(presetPixelRatio("ultra", 2), 2);
@@ -318,27 +323,43 @@ const positions = (root) => {
   const run = (ms, seconds) => {
     for (let t = 0; t < seconds * 1000; t += ms) adaptive.update(ms);
   };
-  run(30, 3);
-  assert.equal(ratio, 2, "frames inside the budget change nothing");
-  run(60, 1.2);
-  assert.equal(adaptive.scale, 0.75);
-  assert.equal(ratio, 1.5);
+  run(60, ADAPTIVE.startS - 0.1);
+  run(16.7, 3);
+  assert.equal(resized, 0, "the street's first seconds decide nothing");
+  run(19, 5);
+  assert.equal(ratio, 2, "frames near the goal change nothing");
+  for (let i = 0; i < 6; i++) {
+    adaptive.update(400);
+    run(16.7, 3);
+  }
+  assert.equal(resized, 0, "nor does a long frame now and then");
+  // (a graphics chip that is behind: its frames take as long as they have pixels)
+  const chip = (ms, seconds) => {
+    for (let t = 0; t < seconds; ) {
+      const length = Math.max(16.7, ms * (ratio / 2) ** 2);
+      adaptive.update(length);
+      t += length / 1000;
+    }
+  };
+  chip(26, 4);
+  assert.equal(adaptive.scale, 0.85);
+  assert.equal(ratio, 1.7);
   assert.equal(resized, 1);
-  assert.equal(view.resolutionScale, 0.75);
-  run(60, 10);
-  assert.equal(adaptive.scale, ADAPTIVE.floor, "never below half the preset's");
-  assert.equal(ratio, 1);
+  assert.equal(view.resolutionScale, 0.85);
+  chip(90, 20);
+  assert.equal(adaptive.scale, 0.6, "never below 60% of the preset's");
+  assert.equal(adaptive.scale, Math.min(...ADAPTIVE.scales));
+  assert.ok(Math.abs(ratio - 1.2) < 1e-9);
   adaptive.update(5000); // (a hidden tab's jump)
-  assert.equal(adaptive.scale, ADAPTIVE.floor);
-  run(15, 4.5);
-  assert.equal(adaptive.scale, 0.75, "quick frames step back up");
-  run(15, 9);
+  assert.equal(adaptive.scale, 0.6);
+  chip(16, ADAPTIVE.fastS + 2);
+  assert.equal(adaptive.scale, 0.7, "quick frames step back up");
+  chip(16, 40);
   assert.equal(adaptive.scale, 1);
   assert.equal(ratio, 2);
-  // Someone else (a quality change) sets the ratio: start again from the preset. (The average takes
-  // a few frames to climb back over the budget first.)
-  run(60, 2);
-  assert.equal(ratio, 1.5);
+  // Someone else (a quality change) sets the ratio: start again from the preset.
+  chip(26, 4);
+  assert.equal(ratio, 1.7);
   ratio = 1;
   view.quality = "high";
   adaptive.update(16);

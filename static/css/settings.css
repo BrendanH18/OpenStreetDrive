@@ -185,7 +185,7 @@
 .figure-bar { position: relative; display: block; height: 6px; margin-top: 6px; background: var(--fill); border-radius: var(--radius-pill); }
 .figure-bar i { position: absolute; inset: 0; border-radius: inherit; background: var(--text); transform: scaleX(var(--share, 0)); transform-origin: left; transition: transform var(--quick); }
 /* (where the other five stand on the same bar) */
-.figure-bar b { position: absolute; top: -3px; bottom: -3px; left: var(--at, 0); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
+.figure-bar b { position: absolute; top: -3px; bottom: -3px; --at: 0%; left: var(--at); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--muted); }
 .figure-bar.axles { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: none; }
 .figure-bar.axles i { position: static; background: var(--fill); transform: none; }
 .figure-bar.axles i[data-driven="true"] { background: var(--text); }
