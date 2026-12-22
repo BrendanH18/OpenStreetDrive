@@ -1104,7 +1104,9 @@ function challengeTable(
                             .filter(Boolean)
                             .join(" · "),
                         ),
-                        measuredScore !== null ? h("small", { class: "minor" }, `Path score ${measuredScore}/100`) : null,
+                        measuredScore !== null
+                          ? h("small", { class: "minor" }, `Path score ${measuredScore}/100`)
+                          : null,
                         open && cell.flagged_choices !== undefined && cell.flagged_choices !== null
                           ? h(
                               "small",

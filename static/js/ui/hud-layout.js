@@ -80,8 +80,7 @@ export function bindLayout(root, store) {
 
 // Keep this in sync with hud.css. A tall tablet has room for the pedals,
 // but the scaled trip panel can still cover the middle of the road.
-export const COMPACT_HUD =
-  "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (max-width: 1100px) and (pointer: coarse)";
+export const COMPACT_HUD = "(max-width: 760px), (max-width: 1100px) and (max-height: 800px), (pointer: coarse)";
 export function bindCompactHud(root, store, compact = window.matchMedia(COMPACT_HUD)) {
   const find = (selector) => root.querySelector(selector);
   const menu = find("#compact-menu");

@@ -148,6 +148,7 @@ body.page { font-size: 14px; line-height: 1.55; background: var(--bg); }
 @media (pointer: coarse) {
   .page :is(.toggle, .chip-button, select, .segmented button, input[type="search"], input[type="text"], input[type="number"], input:not([type])) { min-height: 44px; }
   .page-fold > summary { min-height: 44px; }
+  .page .page-nav a { justify-content: center; min-width: 44px; }
   .page label:has(> input:is([type="checkbox"], [type="radio"])) { min-height: 44px; }
 }
 @media (max-width: 600px) {

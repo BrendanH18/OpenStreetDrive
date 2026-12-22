@@ -671,7 +671,9 @@ function render() {
         ]
       : []),
   );
-  $("#arena-result-table").className = ["stacked", ...[...hiddenColumns].map((index) => `hide-col-${index + 1}`)].join(" ");
+  $("#arena-result-table").className = ["stacked", ...[...hiddenColumns].map((index) => `hide-col-${index + 1}`)].join(
+    " ",
+  );
   // (built once: each box keeps its own state, and redrawing it would drop the keyboard focus)
   if (!$("#arena-column-choices").childElementCount)
     $("#arena-column-choices").replaceChildren(

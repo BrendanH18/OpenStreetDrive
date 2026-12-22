@@ -69,11 +69,15 @@ export class FirstDriveSteps {
 
 // Where a hint of `size` stands by its target: over one in the lower half of the window, under one in the
 // upper half, kept `gap` inside the window. `arrow` is how far along the hint its pointer stands.
-export function placeHint(target, size, view, gap = 12) {
+// `keep` is what it must not cover (the speed and the notices): it stands above those instead.
+export function placeHint(target, size, view, gap = 12, keep = []) {
   const middle = target.left + target.width / 2;
   const left = Math.max(gap, Math.min(view.width - size.width - gap, middle - size.width / 2));
   const above = target.top + target.height / 2 > view.height / 2;
-  const top = above ? target.top - size.height - gap : target.top + target.height + gap;
+  let top = above ? target.top - size.height - gap : target.top + target.height + gap;
+  for (const part of above ? [...keep].sort((a, b) => b.top - a.top) : [])
+    if (left < part.right && left + size.width > part.left && top < part.bottom && top + size.height > part.top)
+      top = part.top - size.height - gap;
   return {
     left,
     top: Math.max(gap, Math.min(view.height - size.height - gap, top)),
@@ -83,14 +87,16 @@ export function placeHint(target, size, view, gap = 12) {
 }
 
 const key = (name) => h("kbd", {}, name);
+// (on a phone's side the speed and the notices stand at the top, where a hint cannot go over them)
+const lower = (rect) => rect.height > 0 && rect.top > window.innerHeight / 2;
 
 export class FirstDrive {
   // `active` is false for a player who already knows the way round: nothing shows until restart().
   // `read()` gives the drive as FirstDriveSteps wants it, with `quiet` while something else has the
   // screen and `device`, what the player last drove with. `targets` lists where the thing each step is about
-  // may be: the first of them on screen is pointed at.
-  constructor({ root, read, targets, bindings, padFamily = () => "xbox", active = true, storage }) {
-    Object.assign(this, { read, targets, bindings, padFamily, active });
+  // may be: the first of them on screen is pointed at. `keep` lists what a hint must leave in view.
+  constructor({ root, read, targets, bindings, keep = [], padFamily = () => "xbox", active = true, storage }) {
+    Object.assign(this, { read, targets, bindings, keep, padFamily, active });
     this.saved = firstDrivePreference(storage);
     this.steps = new FirstDriveSteps(this.saved.read());
     this.shown = null;
@@ -138,7 +144,11 @@ export class FirstDrive {
       return [...how, " and it drives for you. Steer or brake to take back the wheel."];
     }
     const where = folded ? ["Tap ", h("b", {}, "More"), ", then "] : [];
-    return [...where, h("b", {}, "Rewind"), " goes back over the last two minutes, and you can drive on from any moment."];
+    return [
+      ...where,
+      h("b", {}, "Rewind"),
+      " goes back over the last two minutes, and you can drive on from any moment.",
+    ];
   }
 
   // Called once a frame while there is a step left.
@@ -219,6 +229,8 @@ export class FirstDrive {
       target,
       { width: this.el.offsetWidth, height: this.el.offsetHeight },
       { width: window.innerWidth, height: window.innerHeight },
+      12,
+      strip ? this.keep.map((part) => part.getBoundingClientRect()).filter(lower) : [],
     );
     Object.assign(this.el.style, { left: `${at.left}px`, top: `${at.top}px` });
     this.el.style.setProperty("--arrow", `${at.arrow}px`);

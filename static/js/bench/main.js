@@ -1240,13 +1240,7 @@ function render(state) {
         h("td", { class: "left" }, `${s.km} km`),
         h("td", { class: "left" }, `${Math.round(s.pass_rate * 100)}% pass`),
         ...(changes ? [h("td", {}, "")] : []),
-        ...columns.map(([k, , f]) =>
-          h(
-            "td",
-            { class: minor(k) },
-            s[k] !== undefined ? fmt(s[k], f) : "",
-          ),
-        ),
+        ...columns.map(([k, , f]) => h("td", { class: minor(k) }, s[k] !== undefined ? fmt(s[k], f) : "")),
         h("td", {}, ""),
       )
     : null;

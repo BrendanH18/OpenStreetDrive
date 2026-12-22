@@ -11,7 +11,7 @@ from a fresh load shows. At every size the script fails on:
   - a control smaller than 44 px either way (links within a sentence and the map credit are exempt),
   - a page, sheet or dialog that scrolls sideways (a strip of tabs, cities or skills may),
   - two parts of the driving HUD over each other, or part of one off the screen,
-  - text cut off inside a button.
+  - text cut off inside a button, or words that run off the screen.
 
 It prints the share of the screen the road keeps on the driving screens. --report prints the findings without
 failing, for a tree that is still being worked on.
@@ -50,6 +50,11 @@ def hint(step):
     """One of the first drive's hints, held on screen while the device turns."""
     return f"""() => {{ const hints = window.__jev.firstDrive;
       hints.show('{step}', 'touch', performance.now()); hints.update = now => hints.place(now); }}"""
+
+
+def seat():
+    """The driver's own view, once the camera has settled in it."""
+    return "() => { const { view } = window.__jev; view.setCamera('driver'); view.snapCamera = true; window.__jev.advance(0.5, 5); }"
 
 
 # Two drivers over four challenges, so the arena has a table to show.
@@ -99,6 +104,8 @@ SCREENS = {
         False,
         "() => window.__jev.advance(5, 10)",
     ),
+    "seat": (DRIVING, True, seat()),
+    "seat-night": (f"{DRIVING}&time=22:00&map=toronto", True, seat()),
     "menu": (DRIVING, True, click("#compact-menu")),
     "insights": (DRIVING, True, "() => { const { insights } = window.__jev; insights.open(insights.tab); }"),
     "map": (DRIVING, True, click("#compact-map")),
@@ -116,7 +123,9 @@ SCREENS = {
     "explore-plan": (
         DRIVING,
         False,
-        lab("document.querySelector('#explore-world').click(); document.querySelector('.atlas-actions .button:last-child').click();"),
+        lab(
+            "document.querySelector('#explore-world').click(); document.querySelector('.atlas-actions .button:last-child').click();"
+        ),
     ),
     "photo": (DRIVING, True, click("#photo-mode")),
     "tray": (DRIVING, True, click(".touch-more")),
@@ -176,6 +185,19 @@ AUDIT = """name => {
     if (el.matches('[role=tablist], .library-skills, .atlas-tiles, .title-cities ol, .results-jumps, .stacked thead tr')) continue;
     if (el === document.scrollingElement || /auto|scroll/.test(flow))
       found.push(`sideways ${el === document.scrollingElement ? 'page' : label(el).slice(0, 40)} .${String(el.className).slice(0, 40)} ${el.scrollWidth}>${el.clientWidth}`);
+  }
+
+  // Words stay on the screen.
+  const words = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  for (let node = words.nextNode(); node; node = words.nextNode()) {
+    const el = node.parentElement;
+    if (!node.data.trim() || !seen(el) || el.closest('.sr-only, .skip-link, script, style, svg, canvas')) continue;
+    const range = document.createRange(); range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    if (r.width < 2 || r.bottom < 1 || r.top > innerHeight - 1 || (r.left > -2 && r.right < innerWidth + 2)) continue;
+    let p = el; // (what scrolls sideways is judged above, and a line may end in an ellipsis)
+    while (p && !(getComputedStyle(p).overflowX !== 'visible' && p.clientWidth <= innerWidth)) p = p.parentElement;
+    if (!p || p === document.body || p === scope) found.push(`words off ${node.data.trim().slice(0, 32)} ${px(r.left)}..${px(r.right)}`);
   }
 
   // The HUD's parts keep to themselves, and the road keeps the screen.
@@ -264,8 +286,12 @@ def contact_sheet(shots, name, sizes):
     from playwright.sync_api import sync_playwright
 
     pictures = [shots / f"{name}-{w}x{h}.jpg" for w, h in sizes]
-    images = "".join(f'<img src="data:image/jpeg;base64,{b64encode(p.read_bytes()).decode()}">' for p in pictures if p.exists())
-    style = "body{margin:0;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;background:#777;width:max-content}"
+    images = "".join(
+        f'<img src="data:image/jpeg;base64,{b64encode(p.read_bytes()).decode()}">' for p in pictures if p.exists()
+    )
+    style = (
+        "body{margin:0;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;background:#777;width:max-content}"
+    )
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--no-sandbox"])
         page = browser.new_page(viewport={"width": 1600, "height": 900})

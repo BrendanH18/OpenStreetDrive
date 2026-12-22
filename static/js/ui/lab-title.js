@@ -125,7 +125,10 @@ export function titleScreen(lab) {
           {},
           lab.demo
             ? "Public demo · Rules runs in your browser, no key needed"
-            : "Press ? on the street for the controls",
+            : [
+                h("span", { class: "by-key" }, "Press ? on the street for the controls"),
+                h("span", { class: "by-touch" }, "The street's menu has help with the controls"),
+              ],
         ),
         h(
           "span",

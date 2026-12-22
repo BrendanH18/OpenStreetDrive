@@ -88,6 +88,13 @@ test("a hint stands beside its target, inside the window, with its pointer on it
   const right = placeHint({ left: 960, top: 740, width: 40, height: 40 }, size, view);
   assert.equal(right.left, 688);
   assert.equal(right.left + right.arrow <= 980, true);
+  // It stands over the speed, and over a notice above that, rather than on them.
+  const speed = { left: 400, right: 600, top: 630, bottom: 690 };
+  const notice = { left: 380, right: 620, top: 590, bottom: 622 };
+  const pedal = { left: 450, top: 700, width: 100, height: 60 };
+  assert.equal(placeHint(pedal, size, view, 12, [speed]).top, 630 - size.height - 12);
+  assert.equal(placeHint(pedal, size, view, 12, [notice, speed]).top, 590 - size.height - 12);
+  assert.equal(placeHint(pedal, size, view, 12, [{ ...speed, left: 0, right: 300 }]).top, 598);
 });
 
 test("the drawn keyboard names every one-key shortcut, and marks the driving keys in use", () => {

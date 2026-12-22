@@ -957,6 +957,7 @@ export async function boot() {
     // (the button names the camera; its accessible name says what the name is)
     const camera = orbit ? "360°" : view.mode[0].toUpperCase() + view.mode.slice(1);
     $("#camera-view span").textContent = camera;
+    $("#hud").dataset.view = view.mode; // (the notices keep off the driver's mirror: touch.css)
     $("#camera-view").setAttribute("aria-label", `Camera view: ${orbit ? "360°" : view.mode}`);
     if (photo?.active) photo.setCamera(view.mode);
     $("#camera-orbit").setAttribute("aria-pressed", String(orbit));
@@ -2057,6 +2058,7 @@ export async function boot() {
         ];
       return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
     },
+    keep: [$("#instrument-group"), $("#badge")],
     active: newcomer,
   });
 

@@ -170,9 +170,16 @@
   /* (16 px, or Safari on a phone zooms the page to a focused field) */
   .place-field input, .atlas-search input { font-size: 16px; }
 }
+@media (max-width: 380px) {
+  body:not(.ui-scaled) .atlas-strip .lab-footer-links { flex-wrap: nowrap; gap: 12px; font-size: 11px; white-space: nowrap; }
+}
 /* Text size enlarges the words and the strip; the map behind them stays as it is. */
 body.ui-scaled .explorer-dialog { --gutter: 20px; }
 body.ui-scaled .explorer-dialog :is(.atlas-words, .atlas-strip, .lab-close, .dialog-header) { zoom: var(--ui-scale, 1); }
+@media (min-aspect-ratio: 1/1) and (max-height: 520px) {
+  body.ui-scaled .atlas-words { padding-top: calc(62px / var(--ui-scale, 1)); }
+  body.ui-scaled .atlas-where { display: none; }
+}
 body.ui-scaled .atlas-name { font-size: calc(clamp(30px, 3.1vw, 46px) / var(--ui-scale, 1)); }
 /* With the system's own colours there is no shade, so the words get a plain ground. */
 @media (forced-colors: active) {

@@ -191,7 +191,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
 .detail-art .drive-picture { border-radius: var(--radius-lg); }
 .detail-steps { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; }
 .detail-step { width: 40px; height: 40px; color: var(--text); background: var(--panel-solid); }
-@media (pointer: coarse) { .detail-step { width: 44px; height: 44px; } }
+@media (pointer: coarse) { .detail-step { width: calc(44px / var(--ui-scale, 1)); height: calc(44px / var(--ui-scale, 1)); min-height: 0; } }
 .detail-step:hover { background: var(--panel-solid); color: var(--lab); }
 .detail-step:disabled { opacity: .4; cursor: default; }
 .detail-words { grid-row: 1 / 3; grid-column: 2; }
@@ -306,8 +306,7 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
   .title-cities li { flex-basis: 92px; }
   .lab-dialog .title-cities a { min-height: 48px; }
   .title-foot .lab-footer > span:first-child { display: none; }
-  .title-foot .lab-footer-links { gap: 0 16px; margin-block: -6px; }
-  .title-foot .lab-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  .title-foot .lab-footer-links { gap: 0 16px; }
   .lab-close { top: 10px; }
 }
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) {
@@ -333,8 +332,10 @@ body.menu-open :is(#hud, .touch-controls, .badge) { opacity: 0; }
   .title-tagline, .title-way span span, .title-cities a span { display: none; }
   .title-way { min-height: 44px; padding-block: 4px; }
   .title-ways[data-first="true"] .title-way:first-child { min-height: 48px; margin: 0; }
-  .title-crossing { margin-top: 2px; }
-  .title-foot { gap: 2px; margin-top: 8px; }
+  .title-crossing { margin-top: 0; }
+  .title-foot { gap: 2px; margin-top: 4px; }
+  /* (what a finger can press reaches past the words, into the gaps round them) */
+  .lab-dialog .title-crossing a { min-height: 44px; }
   .lab-dialog .title-cities a { min-height: 44px; }
   .lab-close { top: 10px; }
   .library-top { flex-wrap: nowrap; }
@@ -360,6 +361,8 @@ body.ui-scaled .title-name { font-size: calc(clamp(34px, 4.9vw + 14px, 64px) / v
 @media (max-width: 600px) {
   body.ui-scaled .challenge-grid, body.ui-scaled #library-filters { grid-template-columns: minmax(0, 1fr); }
   body.ui-scaled .title-way { gap: 10px; }
+  body.ui-scaled .title-continue { grid-template-columns: minmax(0, 1fr) 20px; }
+  body.ui-scaled .title-continue img, body.ui-scaled .title-view .lab-close span { display: none; }
   body.ui-scaled .library-next { flex-wrap: wrap; }
 }
 /* With the system's own colours there is no shade, so the words get a plain ground. */
@@ -559,9 +562,15 @@ a.report-next-main > .drive-icon { fill: currentColor; }
   .report-dialog .report-words h3 { font-size: 19px; }
   .report-dialog .report-words p:not(.report-kicker) { margin-top: 4px; font-size: 13.5px; line-height: 1.45; }
   .report-dialog .report-replay { margin-top: 8px; }
-  .report-next { padding: 14px 0 18px; }
-  .button.report-next-main { min-height: 60px; }
-  .report-next-main img { width: 76px; height: 43px; }
+  /* (the way on stays in view, and the rest scrolls behind it) */
+  .report-dialog > :last-child { margin-bottom: 18px; }
+  body:not(.ui-scaled) .report-dialog .report-next { position: sticky; z-index: 1; bottom: 0; flex-wrap: nowrap; margin-top: 10px; padding: 8px 0 max(10px, env(safe-area-inset-bottom, 0px)); background: var(--panel-solid); }
+  .button.report-next-main { flex: 1 1 260px; min-height: 48px; padding-left: 6px; }
+  .report-next-main img { width: 64px; height: 36px; }
+  .report-next-words strong { font-size: 16px; }
+  .report-next-words > span, .report-dialog .report-next-other { font-size: 13px; }
+  .report-dialog .report-next-other { flex: 0 1 auto; }
+  .report-dialog { scroll-padding-bottom: 72px; }
 }
 @media (forced-colors: active) {
   .report-next-main, .history-entry { border: 1px solid; }
@@ -590,7 +599,7 @@ a.report-next-main > .drive-icon { fill: currentColor; }
 .practice-goals a:not([hidden]) { display: inline-block; margin: 0 0 6px; text-decoration: none; }
 @media (max-width: 760px), (pointer: coarse) {
   .practice-goal-fields :is(input, select) { min-height: 44px; font-size: 16px; }
-  .practice-goals .chip-button, .practice-goal summary { box-sizing: border-box; min-height: 44px; align-content: center; }
+  .practice-goals .chip-button, .practice-goal summary, .practice-summary > summary { box-sizing: border-box; min-height: 44px; align-content: center; }
 }
 .practice-restore-preview { margin: 12px 0; padding: 14px; border: 1px solid var(--lab-border); border-radius: 10px; overflow-wrap: anywhere; }
 .practice-restore-preview h3, .practice-restore-preview h4 { margin: 0 0 6px; }
@@ -774,6 +783,12 @@ details.challenge-banner[open] { padding-bottom: 10px; }
 .examiner-subtitle b { display: block; color: var(--muted); font-size: var(--type-small); font-weight: 500; }
 body.photo-mode :is(.examiner-subtitle, .road-test-start) { display: none; }
 body.ui-scaled :is(.examiner-subtitle, .road-test-start) { zoom: var(--ui-scale, 1); }
+body.ui-scaled .road-test-start { bottom: calc(var(--gap) / var(--ui-scale, 1)); width: min(820px, calc((100vw - 2 * var(--gap)) / var(--ui-scale, 1))); max-height: calc((100dvh - 2 * var(--gap)) / var(--ui-scale, 1)); overflow-y: auto; }
+@media (max-width: 1100px) {
+  body.ui-scaled .road-test-start { display: flex; flex-direction: column; gap: 0; padding: 16px; }
+  body.ui-scaled .road-test-start ul { margin-top: 10px; }
+  body.ui-scaled .road-test-start .button { position: sticky; bottom: 0; flex: none; width: 100%; margin-top: 12px; }
+}
 @media (max-width: 760px) {
   /* (the trip card at the top already carries the words) */
   .examiner-subtitle { display: none; }
