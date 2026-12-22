@@ -31,6 +31,7 @@ import { getVehicleModel } from "../sim/vehicle-models.js";
 import { blobTexture, glowTexture, poolTexture } from "./textures.js";
 import { analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
+import { setHeadGlare } from "./head-glare.js";
 import { createPersonMesh } from "./people.js";
 import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_Z, poseRider } from "./bike-rig.js";
 import {
@@ -362,6 +363,7 @@ export function syncCarLights(night, poorWeather = false, weather = null, wipers
   shared.head.emissiveIntensity = 0.35 + on * 7;
   shared.stop.emissiveIntensity = stopIntensity(on);
   shared.pool.opacity = on * 0.55;
+  setHeadGlare(on);
   shared.drl.emissiveIntensity = 2.2 - 1.4 * Math.min(1, on);
   lightLevel = Math.max(0, Math.min(1, night));
   return on;

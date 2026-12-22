@@ -53,8 +53,8 @@ export function signalLensMaterial({ texturedFace = false, colorLens = false, te
 // Glows drawn as camera-facing quads. `signalStrength` is how far on each is: 0 leaves the screen. It scales the
 // colour on the display, after Low's tone curve, which would lift a faint glow drawn as a dim colour.
 // Fog mixes its own colour into what it hides, so a glow, which adds light, adds a pale disc of that colour. The
-// disc shows where a far signal or car is, but round a wide glow it would be a ghost: a glow whose strength is
-// negative only dims in fog.
+// disc shows where a far signal or car is, but round a wide glow (head-glare.js) it would be a ghost: a glow
+// whose strength is negative only dims in fog.
 export function signalGlowMaterial() {
   const material = new THREE.MeshBasicMaterial({
     map: glowTexture(),

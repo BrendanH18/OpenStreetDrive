@@ -35,6 +35,7 @@ import { actorTime, resetActorMotion, rollWheels } from "./actor-motion.js";
 import { retireActor } from "./actor-resources.js";
 import { createPersonMesh, syncPerson } from "./people.js";
 import { FootContacts } from "./foot-contacts.js";
+import { addHeadGlare } from "./head-glare.js";
 import { posed, unseen } from "./frame-scene.js";
 import { Reach } from "./reach.js";
 import { TrafficCarBatches } from "./traffic-cars.js";
@@ -418,6 +419,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
           previousCars.delete(n.id);
         }
         const mesh = adapter === carView ? departingCar(n) : adapter.create(n);
+        if (adapter !== bikeView) addHeadGlare(mesh);
         view.scene.add(mesh);
         npcMeshes.set(n.id, { adapter, mesh, look: vehicleLook(n) });
       }
@@ -468,14 +470,19 @@ export function mountActorViews(view, world, fleet, batch = null) {
       if (!shows(mesh, reachOf(adapter, mesh))) continue;
       if (adapter === carView && (n.kind == null || n.kind === "car")) trafficBatches.add(mesh);
       else if (adapter === bikeView) trafficBatches.addBike(mesh);
-      else continue;
+      else {
+        trafficBatches.addGlows(mesh);
+        continue;
+      }
       posed.add(mesh);
     }
     for (const { mesh, adapter } of beside) {
       if (!shows(mesh, reachOf(adapter, mesh))) continue;
-      // (a car kept beside the fleet draws its own parts, but its brake glows join the fleet's)
-      if (adapter === carView) trafficBatches.addBrakes(mesh);
-      if (adapter !== bikeView) continue;
+      // (a car kept beside the fleet draws its own parts, but its glows join the fleet's)
+      if (adapter !== bikeView) {
+        trafficBatches.addGlows(mesh);
+        continue;
+      }
       trafficBatches.addBike(mesh);
       posed.add(mesh);
     }

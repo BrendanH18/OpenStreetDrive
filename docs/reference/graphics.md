@@ -209,7 +209,8 @@ JavaScript twin.
 
 On High and Ultra, a light grade follows it: contrast (an S-curve that never clips to black), saturation, a
 faint time-of-day tint (warm at golden hour, cool at night) and a slight vignette. Ultra's ambient occlusion
-is half as strong at night, because the pass darkens lamplight as well as skylight. It also adds a ±½-step dither that removes
+is half as strong at night, because the pass darkens lamplight as well as skylight, and it fades with the fog.
+The grade also adds a ±½-step dither that removes
 8-bit banding in smooth sky gradients.
 
 The **chase** camera holds the car low in the frame with the road above its roof, and trails it along a
@@ -321,6 +322,10 @@ under the position lights. The brake lamps follow signed longitudinal accelerati
 including when backing up. In a live drive the lamps stay lit across the display
 frames between physics ticks and fade out on release. Replay shows the recorded state
 immediately at each checkpoint.
+
+A lit headlamp on traffic wears a glare, a hot spot and a wide faint halo ([`head-glare.js`](../../static/js/render/head-glare.js)),
+seen only from ahead of the vehicle. The lenses are small, and a car coming the other way looks unlit without it.
+Ambulances and fire trucks, whose headlamps flash in turn, go without.
 
 The garage models have a full cabin behind tinted glass. The seat height and backrest
 angle set the driver's head position. The arms reach the steering wheel at nine and

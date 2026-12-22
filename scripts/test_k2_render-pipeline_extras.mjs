@@ -176,7 +176,7 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
   car.userData.brake = [sprite];
   scene.add(car);
   car.updateMatrixWorld(true);
-  batches.addBrakes(car);
+  batches.addGlows(car);
   batches.flush();
   const glows = scene.getObjectByName("moving traffic brake glows");
   assert.equal(glows?.count, 1, "one glow in the fleet's draw");
@@ -184,7 +184,7 @@ const { YIELD_FACE } = await import("../static/js/render/textures.js");
   assert.equal(car.userData.brakesBatched, true);
   // Brakes off: the sprite hides, the draw is empty and the sprite gets its layers back.
   sprite.visible = false;
-  batches.addBrakes(car);
+  batches.addGlows(car);
   batches.flush();
   assert.equal(glows.count, 0);
   assert.notEqual(sprite.layers.mask, 0);

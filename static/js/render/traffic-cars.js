@@ -45,7 +45,7 @@ export class TrafficCarBatches {
     this.farRange = farRange;
     this.buckets = new Map();
     this.multi = multiDraw ? new MultiDrawTraffic(scene, camera) : null;
-    this.brakes = new BrakeGlows(scene);
+    this.brakes = new BrakeGlows(scene, camera);
   }
 
   // A bicycle's rigid parts (frame, wheels, bars, saddle, lamps, cranks, fittings, the rider's helmet)
@@ -59,9 +59,9 @@ export class TrafficCarBatches {
       if (!part.material.transparent && !part.material.userData.batchTint) this.addPart(cell, part);
   }
 
-  // Only a car's brake glows, for cars whose other parts keep their own draws (a car a feature keeps
-  // beside the fleet): the glows still join the fleet's one instanced draw.
-  addBrakes(car) {
+  // Only the glows of a vehicle's brakes and headlamps, for one whose other parts keep their own draws (a
+  // bus, a car a feature keeps beside the fleet): the glows still join the fleet's one instanced draw.
+  addGlows(car) {
     this.brakes.add(car);
   }
 
@@ -162,23 +162,30 @@ export class TrafficCarBatches {
 // so one draw for the fleet looks the same as a sprite per lamp. Each glow's strength carries its
 // sprite's opacity. The sprites stay the animation targets (syncCar sets their opacity and
 // visibility) and leave every camera's layers while the batch draws them.
+// Lit headlamps' glare (head-glare.js) shares the draw. A headlamp shines ahead, so its glare fades out as
+// the camera moves round behind the nose. (Seen in a mirror, a vehicle behind has the camera in front of it.)
 export const BRAKE_GLOW_ORDER = 5;
 const GLOW_OPACITY = 0.9; // signalGlowMaterial's own
 export class BrakeGlows {
-  constructor(scene) {
+  constructor(scene, camera = null) {
     this.scene = scene;
+    this.camera = camera;
     this.sprites = [];
     this.masks = new WeakMap();
     this.mesh = null;
     this.matrix = new THREE.Matrix4();
     this.position = new THREE.Vector3();
     this.axis = new THREE.Vector3();
+    this.sight = new THREE.Vector3();
   }
 
   add(car) {
+    const { brake, glare } = car.userData;
+    if (glare?.[0].material.opacity > 0.02) this.sprites.push(...glare);
+    if (!Array.isArray(brake) || !brake.length) return; // (a truck's brake lamps are a material, with no glows)
     // (marked, so a check can tell the cars whose glows the batch draws)
-    if (car.userData.brake?.length) car.userData.brakesBatched = true;
-    for (const sprite of car.userData.brake ?? []) {
+    car.userData.brakesBatched = true;
+    for (const sprite of brake) {
       const mask = this.masks.get(sprite);
       if (mask !== undefined) {
         sprite.layers.mask = mask;
@@ -240,8 +247,14 @@ export class BrakeGlows {
       const e = this.matrix.makeScale(size, size, size).setPosition(this.position).elements;
       for (let k = 0; k < 16 && !moved; k++) moved = matrices[i * 16 + k] !== f(e[k]);
       mesh.setMatrixAt(i, this.matrix);
-      const { color, opacity } = sprite.material;
-      const strength = opacity / GLOW_OPACITY;
+      const { color, opacity, userData } = sprite.material;
+      let strength = opacity / GLOW_OPACITY;
+      if (userData.beam) {
+        const { sight, axis, camera } = this;
+        if (camera) sight.copy(camera.position).sub(this.position).normalize();
+        const ahead = camera ? sight.dot(axis.normalize()) : 1;
+        strength *= -Math.max(0, Math.min(1, ahead * 3)); // (negative: it only dims in fog)
+      }
       const c = i * 3;
       tinted ||=
         strengths.getX(i) !== f(strength) ||
