@@ -1691,7 +1691,8 @@ def check_driving_ui(page, report_check=report):
           const settings = $('settings-toggle');
           app.view.render = () => {};
           app.world.paused = true;
-          check('The road canvas becomes focusable only after startup', !$('view').inert);
+          app.advance(0); // (the loading page has gone: until then nothing behind it takes the focus)
+          check('The road canvas becomes focusable only after startup', $('loading').hidden && !$('view').inert);
           const cluster = $('speed-warning').closest('.cluster');
           cluster.classList.add('speeding'); $('speed-warning').hidden = false;
           check('Compact instruments keep the overspeed warning visible', $('speed-warning').getBoundingClientRect().height > 0);
