@@ -176,7 +176,7 @@ test("a porch with no roof lights its wall no higher than the wall's top", () =>
 });
 
 test("a door drawn on its wall takes its porch lamp's light and gives none of its own", () => {
-  const house = group.children.find((m) => m.material?.customProgramCacheKey?.() === "facade-atlas-v3-house");
+  const house = group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith("-house"));
   assert.ok(!/doorLit|vec3\( 1\.0, 0\.72, 0\.42 \)/.test(patched(house.material).fragmentShader));
   const shapeOf = new Map();
   for (const s of shapes) for (const b of s.boxes ?? []) shapeOf.set(b, s);
@@ -273,7 +273,7 @@ const tableRows = (shader, name) =>
 
 test("the window spill lays out and lights its rooms with the facade shader's own code", () => {
   const facades = ["house", "block"].map((kind) =>
-    patched(group.children.find((m) => m.material?.customProgramCacheKey?.() === `facade-atlas-v3-${kind}`).material),
+    patched(group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith(`-${kind}`)).material),
   );
   const spill = H.buildWindowSpill([[0, 0, 10, 0, 0, 0.3, 0, 0, B.DOOR_NONE]]).material;
   const shader = spill.fragmentShader;
@@ -425,7 +425,7 @@ test("each strip carries its wall's facade as the wall does, and lays out its wi
   const walls = new Map([...facadeWallsOf(group, "house"), ...facadeWallsOf(group, "block")]);
   const mesh = H.buildWindowSpill(strips);
   const material = (kind) =>
-    group.children.find((m) => m.material?.customProgramCacheKey?.() === `facade-atlas-v3-${kind}`).material;
+    group.children.find((m) => m.material?.customProgramCacheKey?.().endsWith(`-${kind}`)).material;
   const facade = { house: facadeSources(material("house"), true), block: facadeSources(material("block"), false) };
   // the walls under a gable end (buildings.js gableWall), whose gable lays its bays as on them
   const gables = new Set();
