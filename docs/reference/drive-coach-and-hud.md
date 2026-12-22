@@ -185,7 +185,7 @@ for full control tables and validation notes.
 | `Q` / `E` | Toggle left / right indicators |
 | `H` | Horn when sound is enabled (with sound off, a note says how to turn it on) |
 | `K` | Read out speed, limit, guidance and conditions for screen readers |
-| `C` or **View** | Cycle chase, 360°, hood, overhead, high chase and cinematic cameras |
+| `C` or **View** | Cycle chase, driver's seat, hood, 360°, overhead, high chase and cinematic cameras |
 | `O` or **Photo mode** | Freeze the world, hide the HUD, adjust the look and save a PNG |
 | **360° view** or drag the driving view | Orbit freely around the car; follows it as you drive |
 | Wheel / pinch / camera + − | Zoom the 360° view |
