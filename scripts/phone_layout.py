@@ -220,9 +220,11 @@ AUDIT = """name => {
     const parts = [...document.querySelectorAll(`#trip-panel, .challenge-banner, #hud .cluster, .cluster-line > *, #hud .replay-deck, #compact-credit,
       #badge, #pause-veil, .first-hint, .touch-tray, .touch-steer, .touch-pedal, .touch-button, ${sheets}`)].filter(seen);
     // (enlarged, the trip card scrolls: what it hides of its words lies over nothing)
+    const card = document.querySelector('#trip-panel');
     const box = new Map(parts.map(el => {
-      const r = el.getBoundingClientRect(), card = el.closest('#trip-panel')?.getBoundingClientRect() ?? r;
-      return [el, new DOMRect(r.x, r.y, r.width, Math.max(0, Math.min(r.bottom, card.bottom) - r.y))];
+      const r = el.getBoundingClientRect();
+      if (!card.contains(el) || getComputedStyle(card).overflowY === 'visible') return [el, r];
+      return [el, new DOMRect(r.x, r.y, r.width, Math.max(0, Math.min(r.bottom, card.getBoundingClientRect().bottom) - r.y))];
     }));
     for (const [i, a] of parts.entries()) {
       const p = box.get(a);
