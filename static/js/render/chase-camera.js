@@ -41,7 +41,7 @@ export const CHASE = Object.freeze({
   reverseIn: 1.6, //   looking down past the car at the road it is backing into
   reverseRate: 5, // 1/s
   returnRate: 3.6, // 1/s, ease back after passing a foreground obstruction
-  uprightDrop: 0.8, // metres lower the aim is in an upright window, whose lower half the controls cover
+  uprightDrop: 0.6, // metres lower the aim is in an upright window, whose lower half the controls cover
   aimRise: 0.6, // the aim rises by this share of the vehicle's height over a car's
   minScale: 0.6, // the closest and furthest the camera may be asked to sit, as a share of its
   maxScale: 1.8, //   usual distance and height (chaseScale)
