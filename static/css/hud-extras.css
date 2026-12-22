@@ -113,7 +113,3 @@ body.captions-large .sound-captions { font-size: 16px; }
 body.captions-larger .sound-captions { font-size: 20px; }
 .limiter-lamp { color: var(--warn); }
 
-/* Photo mode: the caption box, the size note and removing a photo from the strip. */
-.photo-caption { flex: 1 1 140px; min-width: 0; font: inherit; font-size: 11px; color: var(--text); background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; }
-.photo-thumb-item { position: relative; flex: 0 0 auto; }
-.photo-thumb-remove { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; padding: 0; border-radius: var(--radius-pill); font-size: 12px; line-height: 16px; color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); cursor: pointer; }

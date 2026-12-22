@@ -365,10 +365,12 @@ Playback follows each checkpoint's recorded timestamp, including the final parti
 Pausing holds the displayed position; pressing **Play replay** at the end starts again from
 the oldest retained checkpoint.
 
-**Rewind** opens the timeline. **Before incident** seeks three seconds before the preceding
-retained incident, as does clicking an incident's tick under the slider. **Oldest** and **Latest**
-jump to the ends of the recording, playback runs from 0.25× to 4×, and the status line gives the
-drive time and checkpoint shown. **Take over here** starts manual control from the selected state; **Try this
+**Rewind** opens the [timeline](reference/drive-coach-and-hud.md#replay-timeline): the speed over the drive, who was
+driving, and a mark for each incident, hard brake, long stop and change of driver. Drag along it to scrub, click a
+mark to start just before it, or step with **Previous moment** and **Next moment**. Playback runs from 0.25× to
+4×. **More ways through this drive** has **Before incident**, which seeks three seconds before the preceding
+retained incident, **Next incident**, and **Oldest** and **Latest** for the ends of the recording.
+**Take over here** starts manual control from the selected state; **Try this
 driver** restarts the pilot there. **Try manoeuvre** (unavailable where the checkpoint recorded no
 eligible manoeuvre) revalidates the selected candidate against
 the restored world, applies it briefly, then lets the existing driver continue. The shared

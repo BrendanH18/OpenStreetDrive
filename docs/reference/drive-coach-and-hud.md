@@ -66,7 +66,7 @@ quarter of the viewport, which the browser pages check measures (`HUD_ROAD_SHARE
 | Guidance (top left) | The turn, how far away it is and the street, then the turn after it, the current street and what is left of the trip. The arrow turns blue close to the turn. A challenge puts its lesson under this card |
 | Drive controls (under guidance) | **You** and **Autopilot** share one switch; the driver at the wheel is filled in. Under it, choose the pilot: **Rules**, **Decision** or **LLM**. The toolbar has icons for pause, camera, sound, photo, insights, settings, **Drive Lab**, keyboard shortcuts and **More**; point at one or tab to it for its name and shortcut. **More** reveals world conditions, 360° view, focus mode, the drive library, AI eyes and telemetry. The card remembers this choice |
 | Instruments (bottom) | The speed limit, the speed inside a dial from 0 to 100 km/h, and who is driving. The dial marks the limit in white and the pilot's set speed in blue; the part over the limit turns amber, then red. A warning appears above the driver, the set speed or **Braking** below. Every part keeps its size, so a new figure moves nothing. A hairline shows route progress |
-| Rewind (beside the instruments) | Its red dot means the drive is being recorded. Its timeline opens above the instruments |
+| Rewind (beside the instruments) | Its red dot means the drive is being recorded. Its [timeline](#replay-timeline) opens above the instruments |
 | Map (top right) | The heading-up street map under the city's name, which opens **Explore cities**. Its buttons appear when you point at the card or tab into it, and always on touch screens. **Full map** or **Choose destination** opens the north-up destination picker with the map key and road counts |
 | Insights (under the map) | One line with incidents and score, and **Finish** during a drive. Opened, a drawer with six tabs. **Pilot** says what the pilot is doing and why, then lists its options and its numbers: latency, tokens, cost and fallbacks. The others cover **Incidents**, **Coach**, **AI eyes**, **Log** and **Trip** |
 
@@ -131,6 +131,39 @@ player can pick a destination. The map shows the active route, the car and its d
 in this darker margin. Open **Full map** to choose a new destination inside the original
 rectangle. The view stays fixed while you pick, even if the car reroutes.
 
+## Explore cities
+
+Explore (`static/js/ui/explorer.js`) fills the window as the title screen does. One neighbourhood's map is
+the screen, drawn from its own streets by `static/js/render/street-map.js`: parks, water, buildings and railways,
+then the streets, bus stops and, once they fit, street names. On the left are what the place is known
+for and what makes driving there hard (`neighbourhoods.js`), the ways to start, and three suggested drives.
+The twelve neighbourhoods run along the bottom, west to east, each with a sketch of its own streets; the
+arrow keys move along them, and the search and filters are there too. Escape, a gamepad's `B` and the browser's back
+button return to where you came from.
+
+**Plan a route** (`explorer-route-plan.js`) takes a start and an end, by clicking the map or by typing a street
+or a corner. The route is drawn before you commit to it, with its distance, its turns, lights and stop
+signs, and how hard it is: easy, medium or hard, with the two things that weigh most
+(`route-brief.js`). `scripts/test_explore_map.mjs` checks the maps, the notes and the difficulty.
+
+## The first drive
+
+A newcomer who starts from the title screen gets four hints, one at a time, each beside the control it
+is about: set off and steer, slow down, hand over to the autopilot, rewind
+(`static/js/ui/first-drive.js`). Doing the thing finishes its hint, before or after it is shown. **Skip** passes over
+one and **Skip all** the rest. What is done is remembered in this browser, and a player with saved
+drives sees none. The help (`?`, `help-view.js`) shows them again, and draws the keyboard with what each key
+does now, custom keys included.
+
+## Replay timeline
+
+The timeline (`static/js/ui/replay-timeline.js`) draws the speed over the recorded drive, a rule under it that
+is blue where the autopilot drove, and a mark for each moment worth seeing: incidents, hard braking, long
+stops and changes of driver (`replay-moments.js`). Drag anywhere on it to scrub; the street follows
+between checkpoints. **Previous moment** and **Next moment** start a few seconds before each, and
+the line above names the one on screen. **More ways through this drive** holds the rest. A new kind of moment
+goes in `momentsOf`, with a case in `scripts/test_replay_moments.mjs`.
+
 ## Interface components
 
 The tokens and shared parts at the top of `static/css/app.css` are one set for every screen. Use a part
@@ -186,7 +219,7 @@ for full control tables and validation notes.
 | `H` | Horn when sound is enabled (with sound off, a note says how to turn it on) |
 | `K` | Read out speed, limit, guidance and conditions for screen readers |
 | `C` or **View** | Cycle chase, driver's seat, hood, 360°, overhead, high chase and cinematic cameras |
-| `O` or **Photo mode** | Freeze the world, hide the HUD, adjust the look and save a PNG |
+| `O` or **Photo mode** | Freeze the world, choose the lens, light, look and border, and save the picture ([photo mode](graphics.md#photo-mode)) |
 | **360° view** or drag the driving view | Orbit freely around the car; follows it as you drive |
 | Wheel / pinch / camera + − | Zoom the 360° view |
 | Shift + arrow keys (view focused) | Rotate the 360° view without steering |

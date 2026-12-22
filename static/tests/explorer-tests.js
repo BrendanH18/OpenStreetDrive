@@ -84,12 +84,13 @@ export async function runExplorerTests() {
     return response.promise;
   };
   let closeCount = 0;
+  const left = [];
   const explorer = new Explorer({
     map: { id: "kitsilano", label: "Kitsilano, Vancouver", bbox: [0, 0, 1, 1] },
     request,
     getStart: () => ({ x: 10, y: 20, heading: 0 }),
     onDrive: () => {},
-    onMap: () => {},
+    onMap: (id, also) => left.push(`${id} ${also.drive}`),
     onOpen: () => {},
     onClose: () => {
       closeCount++;
@@ -98,7 +99,10 @@ export async function runExplorerTests() {
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   try {
     const firstOpen = explorer.open();
-    check("Explorer opens with search ready for typing", document.activeElement === explorer.search);
+    check(
+      "Explorer opens on the line of neighbourhoods, a step from the search",
+      document.activeElement === explorer.mapsView && explorer.search.tabIndex === 0,
+    );
     explorer.search.focus();
     explorer.search.value = "Vancouver";
     explorer.search.dispatchEvent(new Event("input"));
@@ -196,10 +200,11 @@ export async function runExplorerTests() {
     const cards = () => [...explorer.mapsView.querySelectorAll("[data-map]")];
     const cachedPreview = cards()[0].querySelector("canvas");
     const ctx = cachedPreview.getContext("2d");
-    const greenAt = (x) => ctx.getImageData(x, 100, 1, 1).data[1];
+    const greenAt = (x) => ctx.getImageData(x, cachedPreview.height / 2, 1, 1).data[1];
+    const across = cachedPreview.width;
     check(
       "Wide map previews show margin beyond both endpoints",
-      greenAt(25) > greenAt(5) && greenAt(455) > greenAt(475),
+      greenAt(across * 0.06) > greenAt(across * 0.01) && greenAt(across * 0.94) > greenAt(across * 0.99),
     );
     const changeOrder = (value) => {
       explorer.sortMaps.value = value;
@@ -225,6 +230,27 @@ export async function runExplorerTests() {
     cards()[1].focus();
     changeOrder("name");
     check("Sorting preserves focus on the same neighbourhood", document.activeElement.dataset.map === "downtown");
+    const card = (id) => cards().find((c) => c.dataset.map === id);
+    card("montreal").click();
+    check(
+      "Choosing a neighbourhood shows it, and the street outside stays",
+      !left.length &&
+        explorer.dialog.open &&
+        explorer.place.name.textContent === "Le Plateau" &&
+        card("montreal").getAttribute("aria-pressed") === "true" &&
+        card("kitsilano").getAttribute("aria-pressed") === "false" &&
+        card("kitsilano").getAttribute("aria-current") === "location",
+    );
+    check("Each neighbourhood says what is hard about it", explorer.place.hard.textContent.includes("The hard part"));
+    card("downtown").click();
+    check(
+      "One without a note of its own still says what it is like",
+      explorer.place.known.textContent === "Busy streets." && !explorer.place.hard.textContent,
+    );
+    card("montreal").click();
+    explorer.driveHere.click();
+    await tick();
+    check("Driving there leaves for it", left.join() === "montreal manual" && explorer.driveHere.disabled);
   } finally {
     explorer.close();
     explorer.dialog.remove();
