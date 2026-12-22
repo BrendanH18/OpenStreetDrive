@@ -67,7 +67,8 @@ SHOOT = """async ([pose, camera]) => {
     gl: gl.getError(),
   };
 }"""
-CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; }"
+# (at once: the interface fades between states, and a photo would catch it half gone)
+CLEAN = "body > :not(#view, .cockpit) { opacity: 0 !important; transition: none !important; }"
 
 
 def parse_pose(text):
