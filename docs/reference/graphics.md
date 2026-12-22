@@ -659,7 +659,8 @@ mapped position and trunk, and nothing here changes them.
 
 Snow weather changes shapes as well as colours:
 
-- **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint.
+- **`snowable(material, surface)`** (`weather.js`) whitens what faces up, over the surface's own tint. A material's
+  `SNOW_CLING` says how much clings to its sides, as the tufts among a clipped hedge's leaves do.
 - **An object's `userData.onWeather(name)`** runs before the materials change. The trees swap leaves for bare twigs there and the
   roofs grow their snow (`roof-snow.js`: lips along the eaves and rakes, slabs on porch roofs and chimneys). Each season's
   shapes are made the first time it comes (the roofs' snow in slices once the drive is open), then kept. `userData.snowOnly` and `userData.noSnow` only show and hide.
