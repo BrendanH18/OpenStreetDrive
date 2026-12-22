@@ -1111,6 +1111,7 @@ def check_k3_app(page, url):
     expect(dialog.locator(".history-entry").filter(has_text="undated")).to_have_count(1)
     assert "Invalid Date" not in dialog.inner_text()
     page.evaluate("() => { window.__jev.driveReport.dialog.close(); window.__jev.lab.challenges(); }")
+    page.get_by_role("tab", name="Challenges").click()  # (the library remembers the Practice tab)
     page.locator('.challenge-grid [data-challenge="four-way-stop"]').click()
     expect(page.locator(".drive-detail .challenge-note")).to_have_text("Your note: Look left twice.")
     print("✓ k3 app: progress sync, undo and notices, today's drives, links, history import, notes", flush=True)

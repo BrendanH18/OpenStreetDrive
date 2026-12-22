@@ -613,11 +613,35 @@ export class DriveLab {
     this.dialog.addEventListener(
       "close",
       () => {
-        if (!this.dialog.open) this.onExplore();
+        if (!this.dialog.open) this.returnFrom(this.onExplore());
       },
       { once: true },
     );
     this.close();
+  }
+  // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from.
+  returnFrom(dialog) {
+    const events = new AbortController();
+    const { signal } = events;
+    let left = false;
+    dialog?.addEventListener("cancel", () => (left = true), { signal });
+    dialog?.addEventListener(
+      "click",
+      (ev) => {
+        left = ev.target === dialog || !!ev.target.closest(".dialog-header button");
+      },
+      { signal, capture: true },
+    );
+    dialog?.addEventListener(
+      "close",
+      () => {
+        events.abort();
+        if (!left) return;
+        this.home();
+        this.stage.querySelector(".title-place button")?.focus();
+      },
+      { signal },
+    );
   }
   // The leaderboard of committed results (results.html, ui/results.js).
   resultsLink() {

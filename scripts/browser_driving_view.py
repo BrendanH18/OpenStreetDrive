@@ -301,8 +301,11 @@ def check_drive_picker(browser, url):
             lab.get_by_role("button", name="Explore cities").tap()
             page.wait_for_selector(".explorer-dialog[open]")
             assert page.evaluate("window.__jev.world.paused")
+            # Escape goes back to the title it was opened from, and the street is as it was after that.
             page.keyboard.press("Escape")
             page.wait_for_selector(".explorer-dialog[open]", state="detached")
+            page.wait_for_function("document.activeElement?.textContent === 'Explore cities'", polling=100)
+            lab.get_by_role("button", name="Back to street").tap()
             page.wait_for_function("paused => window.__jev.world.paused === paused", arg=paused, polling=100)
 
         page.evaluate("""() => {

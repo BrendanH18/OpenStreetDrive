@@ -7,7 +7,8 @@ Once you have tried a challenge, **Continue** or **Practise next** comes first, 
 completed cleanly. The street pauses while you browse and returns to its previous pause state when you leave.
 
 The line along the bottom has every bundled city from west to east, with yours marked. Choose one to go
-there in the same weather and time of day. **Explore cities** opens the map catalogue with a preview of each.
+there in the same weather and time of day. **Explore cities** opens the map catalogue with a preview of each;
+leaving it without choosing one brings you back here.
 
 For a short drive on West 8th Avenue, choose **Afternoon** or **Rain at night**.
 Use **Back to street** to return to your current car and route. Escape, a gamepad's **B** and the browser's

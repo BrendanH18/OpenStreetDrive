@@ -1625,7 +1625,10 @@ export async function boot() {
     clear: () => lab.clearAbove(),
   });
   lab.mount({
-    onExplore: () => explorer.open(),
+    onExplore: () => {
+      explorer.open();
+      return explorer.dialog;
+    },
     onCity: (id) => changeCity(id),
     onView: (name) => titleView.set(name),
     agentNote: agentNote(),

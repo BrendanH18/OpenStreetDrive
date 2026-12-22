@@ -441,7 +441,9 @@ export function driveLibrary(lab) {
     const drive = unfinished ?? shown.find((c) => practiceStatus(c, practice.records) === "untried") ?? shown[0];
     nextCard.hidden = !drive;
     if (!drive) return;
-    next.replaceChildren(driveIcon("play"), `${unfinished ? "Continue" : "Practise next"}: ${drive.title}`);
+    const clean = practiceStatus(drive, practice.records) === "completed";
+    const lead = unfinished ? "Continue" : clean ? "Drive again" : "Practise next";
+    next.replaceChildren(driveIcon("play"), `${lead}: ${drive.title}`);
     next.href = link(drive);
     next.title = nextReason(drive, null, practice.records) ?? "";
     nextArt.replaceChildren(drivePicture(drive));
