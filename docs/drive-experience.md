@@ -226,10 +226,12 @@ create different demands, so use the seeded benchmark for controlled driver comp
 
 - `Q` / `E` toggle manual left/right indicators; they cancel after a completed turn or 12 s.
   Autopilot continues to indicate from its navigation plan. `H` plays a short horn when sound is on.
-- **View** / `C` switches chase, 360°, hood, overhead, high chase and cinematic cameras. The cinematic
+- **View** / `C` switches chase, driver's seat, hood, 360°, overhead, high chase and cinematic cameras. The
+  driver's seat has a wheel that turns with the steering, an instrument cluster and two working mirrors. The cinematic
   camera cuts between roadside, bumper, aerial, lead and side-profile shots. `O` opens photo mode. Hood view displays the
   windshield frame, rain beads and wipers. **Settings → Driving → Wipers** disables the blades' automatic
-  sweep in rain; **Camera motion** disables the subtle acceleration and cornering response of the hood camera.
+  sweep in rain; **Camera motion** disables the subtle acceleration and cornering response of the hood camera
+  and driver's seat, and the glide from one view to the next.
 - **Sound off/on** enables the drive's sound ([above](#sound-and-spoken-status)). Audio starts only after
   enabling it and fades when the world is paused or the page hidden. No audio assets download.
 - Keyboard steering ramps at 0.8 rad/s and limits the angle at speed to a 3.2 m/s² cornering

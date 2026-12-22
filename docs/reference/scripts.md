@@ -45,6 +45,7 @@ fails the Lint job when it is out of date.
 | `scripts/build_results.py` | Build data/results.json and the README's results table from the committed records (ROADMAP 2.7). |
 | `scripts/building_clearance_node.mjs` | The bundled maps' buildings as MapData keeps them: after the load-time clearance rule (static/js/map/building-clearance.js). |
 | `scripts/bundled_modules.mjs` | Runs a Node script against the joined modules the pages load (jev/bundle.py) instead of the files in static/, so a check of the simulation is also a check that joining changed nothing. |
+| `scripts/camera_film.py` | Film the cameras through a drive: a contact sheet of frames, and where the car sat in the picture all along. |
 | `scripts/canonical_suite.mjs` | The frozen input definition used by the Node writers and the publication builder. |
 | `scripts/changelog.mjs` | Reads CHANGELOG.md and helps keep it current (ROADMAP 5.7: each pull request adds its line, and a release is cut each month). |
 | `scripts/check_driver.mjs` | Compare a trusted local driver with the built-in drivers and published model results. |

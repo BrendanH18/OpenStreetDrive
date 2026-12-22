@@ -2085,12 +2085,24 @@ def check_driving_controls(page, report_check=report):
         page.evaluate("""() => {
           const app = window.__jev;
           app.photo.enter();
-          const panel = app.photo.panel;
-          const rect = panel.getBoundingClientRect();
-          const ok = rect.top >= 0 && rect.bottom <= innerHeight
-            && panel.scrollHeight > panel.clientHeight && getComputedStyle(panel).overflowY === 'auto';
+          const panel = app.photo.panel, rect = panel.getBoundingClientRect(), lost = [];
+          const inside = (r) => r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5;
+          const tabs = [...panel.querySelectorAll('[role="tab"]')];
+          for (const tab of tabs) {
+            tab.click();
+            for (const el of panel.querySelectorAll('button, input, select')) {
+              if (!el.getClientRects().length) continue;
+              el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+              if (!inside(r) || !(el.contains(hit) || el.closest('label')?.contains(hit)))
+                lost.push(`${tab.textContent}: ${el.ariaLabel || el.textContent || el.className}`);
+            }
+          }
+          tabs[0].click();
+          const scrolls = getComputedStyle(panel).overflowY === 'auto';
           app.photo.exit();
-          return [{ name: 'Photo controls can scroll on short screens', ok }];
+          return [{ name: 'Every photo control can be reached on short screens',
+            ok: tabs.length > 1 && inside(rect) && scrolls && !lost.length, detail: lost.join(', ') }];
         }"""),
     )
     return ok

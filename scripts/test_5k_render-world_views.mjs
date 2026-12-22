@@ -51,8 +51,9 @@ class Context {
   strokeText() {}
   setLineDash() {}
   drawImage() {}
-  fill(rule) {
-    this.calls.push(rule);
+  // (the fill rule comes last, after a path when there is one)
+  fill(...args) {
+    this.calls.push(args.at(-1));
   }
   arc(x, y) {
     assert.equal(Number.isFinite(x) && Number.isFinite(y), true);
@@ -144,11 +145,12 @@ view.setCamera("chase");
 view.updateCamera(ego, 0);
 const back = camera.position.x;
 view.updateCamera({ ...ego, x: 10 }, -10);
-assert.equal(camera.position.x, back, "negative frame time cannot extrapolate the camera");
+assert.equal(camera.position.x, back + 10, "negative frame time cannot extrapolate the camera past its car");
 view.updateCamera({ ...ego, x: 10 }, NaN);
-assert.equal(camera.position.x, back);
+assert.equal(camera.position.x, back + 10);
 assert.equal(projectionUpdates, 0, "steady camera field of view reuses the projection");
 view.setCamera("hood");
+view.updateCamera(ego, 0); // (cut to while time stands still)
 view.updateCamera({ ...ego, ax: Infinity, latAccel: NaN }, 0.1);
 assert.equal(Number.isFinite(camera.quaternion.x), true);
 assert.equal(view.cameraPitch, 0);

@@ -160,9 +160,11 @@ function cameraChecks(check) {
     "Place the profile view to the left of the actual vehicle heading",
     profile.shot === "profile" && profile.position[0] < ego.x,
   );
+  // (metres of street across a 16:9 picture, at the car)
+  const taken = 2 * Math.abs(profile.position[0] - ego.x) * Math.tan((profile.fov * Math.PI) / 360) * (16 / 9);
   check(
-    "Give the narrow profile shot a tighter field of view than the bumper camera",
-    profile.fov < 50 && profile.look[2] > profile.position[2],
+    "Look up at the car from beside it in the profile shot, with the whole of it in the picture",
+    profile.look[2] > profile.position[2] && taken > ego.spec.length,
   );
 
   const camera = new THREE.PerspectiveCamera();
@@ -471,11 +473,11 @@ function minimapChecks(check) {
     "Reuse the minimap route path while its points stay the same",
     path === minimap.routePath && pixel(95, 60) === "76,194,255,255",
   );
-  check("Outline the route so it remains distinguishable from underlying lines", pixel(95, 61) === "17,38,59,255");
+  check("Outline the route so it remains distinguishable from underlying lines", pixel(95, 62) === "17,38,59,255");
   check("Mark the exact destination inside its target ring", pixel(75, 75) === "87,210,127,255");
   check(
     "Outline the ego arrow against bright roads and overlays",
-    pixel(85, 65) === "76,194,255,255" && pixel(79, 65) === "16,37,48,255",
+    pixel(85, 65) === "76,194,255,255" && pixel(78, 65) === "16,37,48,255",
   );
   minimap.draw({});
   check(

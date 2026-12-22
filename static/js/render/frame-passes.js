@@ -34,6 +34,7 @@ export class FramePasses {
   }
 
   add(pass, calls, triangles) {
+    this.passes[pass] ??= { draws: 0, triangles: 0 }; // (the driver's mirrors, only from the driver's seat)
     this.passes[pass].draws += calls;
     this.passes[pass].triangles += triangles;
     this.calls += calls;
