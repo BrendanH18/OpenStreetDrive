@@ -165,6 +165,10 @@ test("Storage that is full or blocked is said plainly, and saved drives say noth
     "This browser’s storage is full, so this drive and your progress were not kept. Export the report if you want it.",
   );
   assert.equal(
+    storageProblem(true, { saved: false }, full),
+    "This browser’s storage is full, so your progress was not kept. Export the report if you want it.",
+  );
+  assert.equal(
     storageProblem(false, null, blocked),
     "This browser is not letting the game save anything, so this drive was not kept. Export the report if you want it.",
   );
