@@ -186,6 +186,7 @@ def check_menu_first(browser, url):
             page.wait_for_timeout(50)
         for route in held:
             route.continue_()
+        page.unroute("**/api/map*")
         page.wait_for_function(
             "!!window.__jev?.autopilot?.enabled && !document.querySelector('dialog[open]')",
             polling=100,
@@ -217,6 +218,16 @@ def check_menu_first(browser, url):
         still = page.evaluate("window.__draws")
         page.evaluate(FRAMES, 12)
         assert page.evaluate("window.__draws") == still, "the title drifted with reduced motion"
+        # The person's own drive starts by hand: the driving model never takes the wheel on the way there.
+        page.evaluate("""() => { const { hud } = window.__jev, badge = hud.badge.bind(hud);
+          window.__badges = []; hud.badge = (text, ...rest) => { window.__badges.push(text); badge(text, ...rest); }; }""")
+        page.evaluate("window.__jev.lab.home()")
+        scenic.click()
+        page.wait_for_function("!document.querySelector('dialog[open]') && !window.__jev.world.paused", polling=100)
+        started = page.evaluate("""() => ({ badges: window.__badges, on: window.__jev.autopilot.enabled,
+          driver: window.__jev.drive.driver, route: !!window.__jev.world.route })""")
+        assert started["route"] and not started["on"] and started["driver"] == "manual", started
+        assert not [text for text in started["badges"] if text.startswith("AUTOPILOT")], started
         assert not errors, errors
     finally:
         page.close()

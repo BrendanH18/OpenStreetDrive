@@ -382,4 +382,24 @@ await test("route lookups ask for the routing timeout and report it", async () =
   assert.equal(shown, "Routing failed. The simulator took too long to answer. Try again.");
 });
 
+await test("a route goes to whoever installs it with who drives it", async () => {
+  const installed = [];
+  const routes = new RouteRequest({
+    request: async () => ({}),
+    payload: () => ({}),
+    install: (...given) => installed.push(given),
+    show: () => {},
+  });
+  const route = { points: [[3, 4]] };
+  await routes.choose([1, 2], { route, title: "Shoreline", check: false, manual: true });
+  await routes.choose([1, 2], { route, title: "Shoreline", check: false });
+  assert.deepEqual(
+    installed.map(([, , title, how]) => [title, how.manual === true]),
+    [
+      ["Shoreline", true],
+      ["Shoreline", false],
+    ],
+  );
+});
+
 console.log(`${passed} HUD layout checks passed`);

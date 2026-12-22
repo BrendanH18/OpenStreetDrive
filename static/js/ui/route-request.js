@@ -30,7 +30,8 @@ export class RouteRequest {
     }
   }
 
-  async choose(point, { route, title, check = true } = {}) {
+  // `how` goes on to whoever installs the route: { manual } leaves the wheel to the person.
+  async choose(point, { route, title, check = true, ...how } = {}) {
     if (!this.canInstall()) return false;
     this.cancel();
     if (!Array.isArray(point) || point.length !== 2 || !point.every(Number.isFinite)) {
@@ -66,7 +67,7 @@ export class RouteRequest {
       if (!Array.isArray(endpoint) || endpoint.length !== 2 || !endpoint.every(Number.isFinite))
         throw new Error("The route destination is invalid.");
       if (this.pending !== current || !this.canInstall()) return false;
-      this.install(route, suggested ? point : endpoint, title);
+      this.install(route, suggested ? point : endpoint, title, how);
       this.show("");
       return true;
     } catch (error) {

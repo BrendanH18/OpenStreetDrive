@@ -1703,12 +1703,17 @@ export async function boot() {
     if (drive) recorder.record({ world, fleet, autopilot, drive, clock }, true);
     hud.badge("Route cleared", "", 1000);
   }
-  function installRoute(data, pt, title) {
+  function installRoute(data, pt, title, { manual = false } = {}) {
     const route = new Route(data, map, world.ego.spec);
     if (challenge) challengeModified = true;
     replaceDriveRoute(route, pt);
     hud.badge(`route: ${world.route.summary}`, "", 2200);
-    if (!autopilot.enabled) toggleAutopilot();
+    if (!manual && !autopilot.enabled) toggleAutopilot();
+    if (manual && autopilot.enabled) {
+      autopilot.setEnabled(false);
+      hud.setAutopilot(false);
+      overlays.setCandidates(null);
+    }
     startDrive(title || `Drive to ${map.nearestLane(...pt)?.lane.edgeRef.name || "your destination"}`, world.route);
   }
 
@@ -1807,14 +1812,10 @@ export async function boot() {
               route: scenic.route,
               title: scenic.title,
               check: Object.keys(featureRouteOptions(world)).length > 0,
+              manual: driver === "manual",
             }))
           )
             return;
-          if (driver === "manual") {
-            autopilot.setEnabled(false);
-            hud.setAutopilot(false);
-            drive.driver = "manual";
-          }
           world.paused = false;
         },
       ),
