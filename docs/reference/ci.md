@@ -73,7 +73,7 @@ timing checks each get their runner to themselves and print their measurements i
 the browser matrix for omitted or repeated groups. A failed case fails its gate, and the other
 matrix jobs keep running so one run shows all the failures.
 
-Two things lengthen the wait without any check getting slower:
+Three things lengthen the wait without any check getting slower:
 
 - **Uneven Node shards.** `scripts/ci_test_times.json` holds CPU seconds. `test_drive_lab.mjs` starts
   four threads and slows the checks beside it, so shards balanced by elapsed time finished two
@@ -84,6 +84,8 @@ Two things lengthen the wait without any check getting slower:
 - **Too many jobs.** With 32 to 34 jobs in a run, some waited up to two minutes for a runner. The
   26 jobs of earlier runs all started at once. A browser leg can list several short scripts, one to
   a line, to share a runner.
+- **Downloads in every leg.** One slow mirror holds up the whole run, and each browser leg is another
+  chance to meet it. The legs take Chromium from the Actions cache and install no Ubuntu packages.
 
 The benchmark gate includes the full ten-minute simulated device drive around Kitsilano. The
 Node suite also checks a short route that forces an early switch to the next lap. Reproduce

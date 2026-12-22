@@ -134,8 +134,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: ms-playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ env.PLAYWRIGHT }}
+      # The runner image has every library Chromium needs. --with-deps would only add fonts, from an
+      # Ubuntu mirror that once held four of these jobs up, two of them for seven minutes.
       - name: Install Playwright Chromium
-        run: uv run --locked --with "$PLAYWRIGHT" python -m playwright install --with-deps chromium
+        run: uv run --locked --with "$PLAYWRIGHT" python -m playwright install chromium
       - name: Start the local server
         run: |
           uv run --locked server.py > server.log 2>&1 &
