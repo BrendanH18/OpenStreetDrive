@@ -27,6 +27,7 @@ import { ViewBlend } from "./view-blend.js";
 import { ViewRigs } from "./view-rigs.js";
 import { clipPlanes, describeCamera, DRIVER_FOV, finitePose, fovForAspect, HOOD_FOV } from "./camera-lens.js";
 import { groundFootprint, screenToGround, worldToScreen } from "./screen-space.js";
+import { openShare } from "./sight-line.js";
 import { inspectScene } from "./scene-inspection.js";
 import { sceneCensus } from "./scene-census.js";
 import { describeAtmosphere } from "./atmosphere-report.js";
@@ -1009,7 +1010,8 @@ export class SceneView {
       look.set(pose.look[0], pose.look[2], -pose.look[1]);
     };
     if (this.mode === "cinematic") {
-      const shot = this.cinematic.pose(ego, dt, this.vehicleHeight, motion);
+      this.sight ??= (from, to) => openShare(this.chaseObstacles, from, to, { slim: true, pad: 0.15 }) === 1;
+      const shot = this.cinematic.pose(ego, dt, this.vehicleHeight, motion, this.chaseObstacles ? this.sight : null);
       target.set(shot.position[0], shot.position[2], -shot.position[1]);
       look.set(shot.look[0], shot.look[2], -shot.look[1]);
       fov = shot.fov;
@@ -1023,6 +1025,13 @@ export class SceneView {
       });
       target.set(pose.x, pose.z, -pose.y);
       look.set(pose.look[0], pose.look[2], -pose.look[1]);
+      // (photo mode's camera goes where it is put)
+      const open = this.chaseObstacles && !(this.photoFov > 0 || this.stillFrame);
+      if (open)
+        target.lerp(
+          look,
+          1 - this.orbit.keepOut(openShare(this.chaseObstacles, pose.look, [pose.x, pose.y]), dt, motion),
+        );
       lerp = 1; // Direct manipulation: no spring lag while dragging, still follows the car.
     } else if (this.mode === "top") {
       const pose = rigs.top(ego, dt, motion, this.roofAt);

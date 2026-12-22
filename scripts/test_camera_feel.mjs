@@ -250,3 +250,69 @@ test("a view is cut to when it should be", () => {
   assert.equal(view.arrived, true);
   assert.ok(Math.abs(camera.position.x - 872) < 1e-6);
 });
+
+// A wall and a post, as the chase camera's index gives them.
+const { openShare } = await import("../static/js/render/sight-line.js");
+const street = (...things) => ({ query: () => things });
+const wallAt = (x0, y0, x1, y1) => ({
+  kind: "building",
+  pts: [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ],
+});
+
+test("a sight line stops at walls, and at posts when they count", () => {
+  const wall = wallAt(5, -3, 8, 3),
+    post = { kind: "lamp_post", x: 5, y: 0.1, radius: 0.2 };
+  assert.ok(Math.abs(openShare(street(wall), [0, 0], [10, 0]) - 0.5) < 1e-9);
+  assert.equal(openShare(street(wall), [0, 0], [4.9, 0]), 1);
+  assert.equal(openShare(street(wall), [0, 4], [10, 4]), 1);
+  assert.equal(openShare(street(post), [0, 0], [10, 0]), 1);
+  const share = openShare(street(post), [0, 0], [10, 0], { slim: true });
+  assert.ok(share > 0.47 && share < 0.5);
+  assert.equal(openShare(null, [0, 0], [10, 0]), 1);
+});
+
+test("the 360 degree camera comes in ahead of a wall and eases back out", () => {
+  const { view, camera } = makeView();
+  view.setCamera("orbit");
+  const ego = { x: 0, y: 0, psi: 0, v: 0, r: 0, ax: 0, latAccel: 0, delta: 0, spec: SPEC };
+  view.chaseObstacles = street(wallAt(-9, -4, -6, 4)); // (behind the car, where the view starts)
+  view.updateCamera(ego, 0);
+  assert.ok(camera.position.x > -6, "in front of the wall");
+  assert.ok(camera.position.x < -1.4, "and outside the car");
+  const near = camera.position.x;
+  view.chaseObstacles = street();
+  view.updateCamera(ego, 1 / HZ);
+  assert.ok(near - camera.position.x < 0.4, "no jump as the wall goes by");
+  for (let i = 0; i < 3 * HZ; i++) view.updateCamera(ego, 1 / HZ);
+  assert.ok(camera.position.x < -7.5, "back at its own distance");
+});
+
+test("the cinematic camera films from where it can see the car", () => {
+  const ego = { x: 0, y: 0, psi: 0, v: 10, spec: SPEC };
+  const side = new CinematicCamera().pose(ego, 0).position[1] > 0 ? 1 : -1;
+  const clearOf = (index) => (from, to) => openShare(index, from, to, { slim: true }) === 1;
+  // a wall on the side it would choose, near enough to hide the car: it stands on the other
+  const wall = wallAt(5, side > 0 ? 3 : -5, 60, side > 0 ? 5 : -3);
+  const moved = new CinematicCamera().pose(ego, 0, 1.45, true, clearOf(street(wall)));
+  assert.equal(moved.shot, "trackside");
+  assert.equal(Math.sign(moved.position[1]), -side);
+  // walls on both: that shot is passed over
+  const walls = street(wallAt(5, 2, 60, 5), wallAt(5, -5, 60, -2));
+  assert.equal(new CinematicCamera().pose(ego, 0, 1.45, true, clearOf(walls)).shot, "bumper");
+  // and a shot that something has come to stand in is cut short
+  const rig = new CinematicCamera();
+  rig.setShots(["bumper", "lead"]);
+  let hidden = false;
+  const sight = () => !hidden;
+  assert.equal(rig.pose(ego, 0, 1.45, true, sight).shot, "bumper");
+  rig.pose(ego, 1, 1.45, true, sight);
+  hidden = true;
+  let cuts = 0;
+  for (let i = 0; i < 40 && !cuts; i++) cuts += rig.pose(ego, 1 / HZ, 1.45, true, sight).cut ? 1 : 0;
+  assert.equal(cuts, 1);
+});

@@ -46,10 +46,14 @@ export class RearMirrors {
     this.view = view;
     this.active = false;
     this.turn = 0;
-    this.camera = new THREE.PerspectiveCamera(20, 1, 0.3, 6000);
-    this.camera.layers.enable(MIRROR_SKIP_LAYER); // (the ground lives there)
     this.car = null;
-    for (const name of ["centre", "left"]) this[name] = { name, material: glassMaterial(null), stale: true };
+    for (const name of ["centre", "left"]) {
+      const { width, height, across } = MIRROR[name];
+      const down = (2 * Math.atan((Math.tan((across * Math.PI) / 360) * height) / width) * 180) / Math.PI;
+      const camera = new THREE.PerspectiveCamera(down, width / height, 0.3, 6000);
+      camera.layers.enable(MIRROR_SKIP_LAYER); // (the ground lives there)
+      this[name] = { name, camera, material: glassMaterial(null), stale: true };
+    }
     this.position = new THREE.Vector3();
     this.target = new THREE.Vector3();
     this.forward = new THREE.Vector3();
@@ -76,16 +80,17 @@ export class RearMirrors {
     const x = d.cowl - 0.35,
       y = d.shoulder(x) + 0.08,
       z = -(d.half + 0.14);
-    Object.assign(this.left, { eye: [x, y, z], look: [x - 30, y - 1.3, z - 4.6], stale: true });
+    Object.assign(this.left, { eye: [x, y, z], look: [x - 30, y - 1.3, z - 5.8], stale: true });
   }
 
-  // The camera one mirror looks through, for whoever places what it can see.
+  // The cameras the mirrors look through, for whoever places what they can see (reach.js).
+  eyes() {
+    return this.active && this.car ? [this.aim(this.centre), this.aim(this.left)] : [];
+  }
+
   aim(mirror) {
-    const { width, height, across } = MIRROR[mirror.name];
-    const { camera, car } = this;
-    camera.aspect = width / height;
-    camera.fov = (2 * Math.atan(Math.tan((across * Math.PI) / 360) / camera.aspect) * 180) / Math.PI;
-    camera.updateProjectionMatrix();
+    const { car } = this,
+      { camera } = mirror;
     camera.position.copy(car.localToWorld(this.position.set(...mirror.eye)));
     camera.lookAt(car.localToWorld(this.target.set(...mirror.look)));
     camera.updateMatrixWorld();

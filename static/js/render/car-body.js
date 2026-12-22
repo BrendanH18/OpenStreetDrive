@@ -631,10 +631,10 @@ const surfaces = (style, spec) =>
   });
 
 // What the view from the driver's seat is fitted to (driver-seat.js): the body's surfaces, where the
-// driver sits, the roof's lining and the cabin's colours.
+// driver sits, the cabin's colours, and a way to make the roof's lining.
 export function seatSurfaces(style, spec = CAR) {
   const { d, tub, house } = surfaces(style, spec);
-  const lining = glassSkin(house, DETAIL.shell).geometry("roof", { flip: true, inset: 0.02 });
+  const lining = () => glassSkin(house, DETAIL.shell).geometry("roof", { flip: true, inset: 0.02 });
   return { d, tub, house, seat: seating(d), lining, colours: TRIM_COLOURS[d.name] ?? TRIM_COLOURS.sedan };
 }
 

@@ -217,7 +217,8 @@ export function cabinShape(surfaces) {
       0.4,
       0.6,
     );
-    add(block(0.03, 0.06, size[0] * 0.3, [place[0] + 0.045, padY - 0.018, place[2]]), PLASTIC, 0.1, 0.5);
+    const behind = [place[0] + 0.03 * Math.cos(turn), padY - 0.02, place[2] + 0.03 * Math.sin(turn)];
+    add(block(0.03, 0.05, size[0] * 0.3, behind, { turn: -turn }), PLASTIC, 0.1, 0.5);
   }
 
   // The doors: a padded sill along each window, and the panel under it.
@@ -267,7 +268,7 @@ export function cabinShape(surfaces) {
     return [x - 0.03, y + 0.004, Math.sign(s) * z];
   });
   add(tube(rail, 0.03, 8, 20), FABRIC, 0, 0.5);
-  add(lining, FABRIC, 0, 0.5);
+  add(lining(), FABRIC, 0, 0.5);
   for (const s of [-1, 1])
     add(
       block(0.15, 0.016, 0.34, [d.header - 0.11, house.point(0, 1)[1] - 0.012, s * 0.3], { tilt: 0.12 }),
@@ -279,7 +280,7 @@ export function cabinShape(surfaces) {
   // The mirrors' housings: one hung from the top of the windshield, one on the driver's door. Both stand
   // nearer the road ahead than on a real car, whose door mirror is outside a screen's field of view.
   const mirrors = {
-    centre: { at: [eye.x + 0.6, eye.y + 0.182, eye.z + 0.177], size: [0.236, 0.062], radius: 0.018 },
+    centre: { at: [eye.x + 0.6, eye.y + 0.198, eye.z + 0.215], size: [0.236, 0.062], radius: 0.018 },
     left: { at: [eye.x + 0.72, eye.y - 0.128, eye.z - 0.53], size: [0.19, 0.115], radius: 0.022 },
   };
   for (const [name, mirror] of Object.entries(mirrors)) {
@@ -294,23 +295,17 @@ export function cabinShape(surfaces) {
       0.3,
       0.7,
     );
-    if (name === "centre")
-      add(
-        tube(
-          [
-            [x + 0.03, y + 0.02, z],
-            [x + 0.06, y + 0.12, z - 0.004],
-            [x + 0.05, y + 0.3, z - 0.01],
-          ],
-          0.011,
-          8,
-          6,
-        ),
-        0x101214,
-        0.2,
-        0.6,
-      );
-    else {
+    if (name === "centre") {
+      // (hung from a pad on the glass)
+      const [px, py, pz] = [x + 0.045, y + h / 2 + 0.05, z];
+      const stem = [
+        [x + 0.03, y + 0.01, z],
+        [x + 0.05, y + h / 2 + 0.015, z],
+        [px, py, pz],
+      ];
+      add(tube(stem, 0.008, 8, 6), 0x101214, 0.2, 0.6);
+      add(block(0.012, 0.03, 0.044, [px, py, pz], { turn, tilt, round: 0.45 }), 0x101214, 0.2, 0.6);
+    } else {
       const doorZ = -(tub.edgeZ(x) - 0.01);
       add(
         block(0.07, 0.03, Math.abs(doorZ - z) + 0.12, [x + 0.05, y - h / 2 - 0.004, (z + doorZ) / 2]),
