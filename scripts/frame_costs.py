@@ -2,7 +2,7 @@
 
 Run it on Boat, never on the Pi or the Mac. It starts this tree's server, and a second one for --base:
 
-    uv run --with playwright==1.65.3 python scripts/frame_costs.py --base main --case kitsilano:high:dry --out OUT
+    sfw uv run --with playwright==1.65.3 python scripts/frame_costs.py --base main --case kitsilano:high:dry --out OUT
 
 Each case opens one page per server, stops the page's own frame loop and drives both with Rules from the same
 seed. The simulation gives the same drive on both, so frame N shows the same street on each. The pages take

@@ -2,7 +2,7 @@
 
 Run it on Boat, never on the Pi or the Mac. It starts this tree's server and a second one for --base:
 
-    uv run --with playwright==1.65.3 python scripts/same_pixels.py --base main --case kitsilano:high:rain --out OUT
+    sfw uv run --with playwright==1.65.3 python scripts/same_pixels.py --base main --case kitsilano:high:rain --out OUT
 
 Each case opens the app from both servers and drives both with Rules from one seed, frame for frame. The
 draws are skipped between the moments compared, and switched on again long enough before each for every shadow
