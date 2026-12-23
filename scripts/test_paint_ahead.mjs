@@ -331,10 +331,11 @@ for (const asked of structuredClone(orders)) {
   assert.equal(message.data.name, asked.name, "it answers to the name it was asked by");
   shapes[asked.name] = crossed(message);
 }
-const nothing = { name: "nothing", maker: "nothing", args: [] };
-hear({ data: [nothing, orders[0]] });
-const [refused, next] = sent.splice(0);
-assert.ok(refused.data.error && next.data.made, "what it cannot make it says so, and goes on");
+for (const unknown of ["nothing", "constructor", "toString"]) {
+  hear({ data: [order(unknown), orders[0]] });
+  const [refused, next] = sent.splice(0);
+  assert.ok(refused.data.error && next.data.made, `the worker refuses ${unknown} and makes the next shape`);
+}
 globalThis.postMessage = kept;
 
 // The page's own are the same, and the page takes the worker's: the very arrays, once each kind of shape.

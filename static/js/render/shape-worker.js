@@ -13,6 +13,12 @@ export function send(name, make) {
   }
 }
 
+// A message can select only a registered maker. Inherited names such as "constructor" are absent.
+const makers = new Map(Object.entries(MAKERS));
 addEventListener("message", ({ data: orders }) => {
-  for (const { name, maker, args } of orders) send(name, () => MAKERS[maker](...args));
+  for (const { name, maker, args } of orders) {
+    const make = makers.get(maker);
+    if (make) send(name, () => make(...args));
+    else postMessage({ name, error: "Unknown shape maker." });
+  }
 });
