@@ -645,8 +645,12 @@ def api_maps(_body, _query):
     """The bundled neighbourhoods with their previews, and the one this server opens."""
     # (`default`: the preset this server opens, from JEV_FSD_BBOX; "custom" for a box of its own)
     default = map_identity(settings.bbox)["id"]
-    stamp = default, catalog_stamp(MAPS_DIR)
-    return _maps_reply.get(stamp, lambda: {"maps": catalog(MAPS_DIR), "default": default})
+    stamp = catalog_stamp(MAPS_DIR)
+
+    def build():
+        return {"maps": catalog(MAPS_DIR), "default": default}
+
+    return serving.JsonReply(build()) if stamp is None else _maps_reply.get((default, stamp), build)
 
 
 def api_routing_stats(_body, query):

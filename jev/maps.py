@@ -369,12 +369,12 @@ def bbox_area_km2(bbox: tuple) -> float:
     return round(EARTH_RADIUS_KM**2 * width * band, 2)
 
 
-def catalog_stamp(maps_dir: Path) -> tuple:
-    """The state of the files `catalog` reads: while it is the same, so is the catalogue."""
+def catalog_stamp(maps_dir: Path) -> Optional[tuple]:
+    """The state of the files `catalog` reads, or None if they cannot be listed."""
     try:
         names = sorted(os.listdir(maps_dir))
     except OSError:
-        names = []
+        return None  # Known files may still be readable and may change between requests.
     return str(maps_dir), *((name, _stamp(maps_dir / name)) for name in names)
 
 

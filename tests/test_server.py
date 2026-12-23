@@ -249,6 +249,17 @@ class ResultsApiTests(unittest.TestCase):
 class MapListTests(unittest.TestCase):
     """The map list of /api/maps: read once for each state of the maps folder, and ahead of its first request."""
 
+    def test_an_unlistable_folder_can_still_have_readable_packs(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(server, "MAPS_DIR", Path(tmp)):
+            self.assertIs(server.api_maps({}, {}), server.api_maps({}, {}))
+            pack = pack_path(Path(tmp), PRESET_BBOXES["kitsilano"])
+            with patch("jev.maps.os.listdir", side_effect=PermissionError):
+                before = server.api_maps({}, {})
+                pack.write_text(json.dumps(synthetic_pack()))
+                after = server.api_maps({}, {})
+            self.assertFalse(any(item["cached"] for item in before["maps"]))
+            self.assertTrue(any(item["id"] == "kitsilano" and item["cached"] for item in after["maps"]))
+
     def test_the_list_follows_every_file_it_is_read_from(self):
         kitsilano = PRESET_BBOXES["kitsilano"]
         with tempfile.TemporaryDirectory() as tmp:
