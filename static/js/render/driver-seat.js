@@ -15,6 +15,7 @@ import { seatSurfaces } from "./car-body.js";
 import { carMaterials, FINISH, finished } from "./car-finish.js";
 import { shareActorResources } from "./actor-resources.js";
 import { RearMirrors } from "./rear-mirrors.js";
+import { geometryOf } from "./solid-geometry.js";
 
 // A layer of its own: the rear mirrors and the wet road's reflection leave the cabin out.
 export const CABIN_LAYER = 3;
@@ -282,7 +283,7 @@ function* shaping(surfaces) {
     return [x - 0.03, y + 0.004, Math.sign(s) * z];
   });
   add(tube(rail, 0.03, 8, 20), FABRIC, 0, 0.5);
-  add(lining(), FABRIC, 0, 0.5);
+  add(geometryOf(lining()), FABRIC, 0, 0.5);
   for (const s of [-1, 1])
     add(
       block(0.15, 0.016, 0.34, [d.header - 0.11, house.point(0, 1)[1] - 0.012, s * 0.3], { tilt: 0.12 }),

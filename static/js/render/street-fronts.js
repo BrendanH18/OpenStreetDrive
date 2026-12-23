@@ -8,12 +8,14 @@ import { segmentHitsBox } from "../sim/crosswalk.js";
 import { sceneryHash as hash01 } from "../map/scenery-hash.js";
 import { PointGrid, apronSites, fixedScenery } from "./street-space.js";
 
-const CELL = 64;
+const CELL = 64,
+  CELL_STRIDE = 2 ** 20;
 
 export function streetFringe(map) {
-  const samples = new Map();
+  const samples = new Map(); // the points in each cell, x and y in turn
   const lots = [];
-  const key = (x, y) => `${x},${y}`;
+  // (a number, since the ground past the map asks `near` tens of thousands of times)
+  const key = (i, j) => i * CELL_STRIDE + j;
   const cell = (x) => Math.floor(x / CELL);
   // Samples are at most 6 m apart. The small extra margin covers the space between them.
   const near = (x, y, margin) => {
@@ -21,7 +23,9 @@ export function streetFringe(map) {
     for (let i = cell(x - r); i <= cell(x + r); i++)
       for (let j = cell(y - r); j <= cell(y + r); j++) {
         const points = samples.get(key(i, j));
-        if (points?.some(([px, py]) => (x - px) ** 2 + (y - py) ** 2 < r * r)) return true;
+        if (!points) continue;
+        for (let k = 0; k < points.length; k += 2)
+          if ((x - points[k]) ** 2 + (y - points[k + 1]) ** 2 < r * r) return true;
       }
     return false;
   };
@@ -37,7 +41,7 @@ export function streetFringe(map) {
       if (!outside(x, y, -12)) continue;
       const id = key(cell(x), cell(y));
       if (!samples.has(id)) samples.set(id, []);
-      samples.get(id).push([x, y]);
+      samples.get(id).push(x, y);
     }
     if (!["residential", "living_street"].includes(e.cls)) continue;
     for (let s = 12; s < length - 10; s += 14) {

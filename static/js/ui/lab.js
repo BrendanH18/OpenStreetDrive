@@ -424,6 +424,19 @@ export class DriveLab {
     this.leave();
     if (this.dialog.open) this.dialog.close();
   }
+  // Another drive opens on this street (main.js): the menu goes, and the page it was on stays in the browser's
+  // history, as when the drive opens as a page of its own.
+  quit() {
+    this.returning?.abort(); // (Explore closes with the drive: neither it nor the entry it was opened on says more)
+    this.exploring = false;
+    this.trail = [];
+    this.street = 0;
+    if (this.dialog.open) this.dialog.close();
+  }
+  // The browser moved to a page of another drive, which the street now has: the menu as that page left it.
+  arrive(state) {
+    this.follow(trailOf(state), state?.lab?.street);
+  }
   // Onto the street: back to where it was in the history, or a step on from a page that opened on the menu,
   // so the browser's back button returns to it.
   leave() {
@@ -658,7 +671,7 @@ export class DriveLab {
   // Leaving `dialog` without choosing anything there comes back to the title screen it was opened from. The
   // browser's back button gets there by itself (follow), before `dialog` says it has closed.
   returnFrom(dialog) {
-    const events = new AbortController();
+    const events = (this.returning = new AbortController());
     const { signal } = events;
     let left = false;
     dialog?.addEventListener("cancel", () => (left = true), { signal });

@@ -423,7 +423,7 @@ class LoadMapConcurrencyTests(unittest.TestCase):
         calls_lock = threading.Lock()
         pack = synthetic_pack()
 
-        def slow_build_pack(_bbox, _maps_dir, log=None):
+        def slow_build_pack(_bbox, _maps_dir, log=None, load_osm=None):
             nonlocal calls
             with calls_lock:
                 calls += 1

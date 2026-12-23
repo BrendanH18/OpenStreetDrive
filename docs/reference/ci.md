@@ -20,7 +20,7 @@ benchmark's fog, rain and snow legs run only on the schedule and on manual runs)
 | [CodeQL](../../.github/workflows/codeql.yml) | push to main; pull request; Monday at 08:29 UTC; manual run | `analyze` | 3 | 30 min | — |
 | [Browser demo](../../.github/workflows/demo.yml) | push to main; pull request; manual run | Python checks and Jev fixtures | 1 | 30 min | — |
 |  |  | `node` | 3 | 30 min | — |
-|  |  | `browser` | 13 | 30 min | — |
+|  |  | `browser` | 14 | 30 min | — |
 |  |  | Build the browser demo | 1 | 10 min | — |
 |  |  | Demo checks passed (required) | 1 | 5 min | python, node, browser, build |
 |  |  | Deploy the demo to GitHub Pages | 1 | 20 min | demo-passed |
@@ -81,7 +81,7 @@ Four things lengthen the wait without any check getting slower:
   same shard keeps finishing well after the others, pass the three files of a passing run to
   `node scripts/ci_shard.mjs --shards 3 --from-run A,B,C --timings` and update the table.
 - **A busy account.** GitHub ran at most 40 jobs at once across all of the owner's repositories. A
-  run here starts 28. When another repository's CI overlapped it, jobs queued for up to three and a
+  run here starts 29. When another repository's CI overlapped it, jobs queued for up to three and a
   half minutes. Rerun a timing measurement that overlapped one. To need fewer runners, a browser leg
   can list several short scripts, one to a line.
 - **A slow runner.** Hosted runners come in two speeds: some take about 1.5 times as long over the same

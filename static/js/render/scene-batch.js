@@ -112,6 +112,8 @@ export class BatchSite {
   layOut(count) {
     const { bounds } = this;
     const members = new Map();
+    const low = [0, 0, 0],
+      high = [0, 0, 0];
     for (let i = 0; i < count; i++) {
       const key = `${Math.floor(bounds[i * 4] / SITE_CELL_M)},${Math.floor(bounds[i * 4 + 2] / SITE_CELL_M)}`;
       const list = members.get(key);
@@ -125,18 +127,17 @@ export class BatchSite {
     let at = 0,
       cell = 0;
     for (const list of members.values()) {
-      let low = [Infinity, Infinity, Infinity],
-        high = [-Infinity, -Infinity, -Infinity];
+      low.fill(Infinity);
+      high.fill(-Infinity);
       for (const i of list) {
         this.order[at++] = i;
         this.cellOf[i] = cell;
-        const c = bounds.subarray(i * 4, i * 4 + 3);
-        low = low.map((v, k) => Math.min(v, c[k]));
-        high = high.map((v, k) => Math.max(v, c[k]));
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k], bounds[i * 4 + k]);
+          high[k] = Math.max(high[k], bounds[i * 4 + k]);
+        }
       }
-      low.forEach((v, k) => {
-        this.cells[cell * 4 + k] = (v + high[k]) / 2;
-      });
+      for (let k = 0; k < 3; k++) this.cells[cell * 4 + k] = (low[k] + high[k]) / 2;
       for (const i of list) this.reach(i, cell);
       this.ends[cell++] = at;
     }
@@ -210,6 +211,12 @@ export class BatchSite {
   }
 }
 
+function samePoses(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 // Give each large unmoving batch a site, shared by the batches whose instances have the same poses. A
 // site counts ids from zero, so a batch with a deleted instance goes without and tests each on its own.
 export function shareSites(batches) {
@@ -218,10 +225,7 @@ export function shareSites(batches) {
     if (!batch || batch.instanceCount < SITE_MIN || batch.instanceCount !== batch._instanceInfo.length) continue;
     const poses = batch._matricesTexture.image.data;
     const group = groups.find(
-      ([first]) =>
-        first.instanceCount === batch.instanceCount &&
-        first._matricesTexture.image.data.length === poses.length &&
-        first._matricesTexture.image.data.every((v, i) => v === poses[i]),
+      ([first]) => first.instanceCount === batch.instanceCount && samePoses(first._matricesTexture.image.data, poses),
     );
     if (group) group.push(batch);
     else groups.push([batch]);
@@ -316,7 +320,7 @@ export class SceneBatch extends THREE.BatchedMesh {
     this._multiDrawInstances = new Int32Array(n); // how many instances each entry draws
     this.drawnInstances = 0;
     this.batchingIdStart = 0; // where its list starts in the texture of ids (Three sends it with the texture)
-    this.views = new Map(); // camera -> its list for that camera (batch-lists.js)
+    this.views = new WeakMap(); // camera -> its list for that camera (batch-lists.js)
     this.own = null; // its own arrays and texture, while it draws from a frame's lists
     this.sent = [0, 0]; // the versions of its poses and colours that FrameLists has sent
   }

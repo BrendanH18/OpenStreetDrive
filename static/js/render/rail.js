@@ -80,15 +80,9 @@ const shared = {
   }),
   // the rail's head polished bright by the wheels, its sides rust brown (vertex colours)
   rail: snowable(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.7, roughness: 0.38 }), "paint"),
-  // crushed stone: the sidewalk's concrete grain under the asphalt's aggregate relief
+  // crushed stone (it gets its pictures with the first tracks: ballastMaterial)
   ballast: snowable(
-    new THREE.MeshStandardMaterial({
-      map: concreteTexture(),
-      normalMap: asphaltSurface().normalMap,
-      normalScale: new THREE.Vector2(3, 3),
-      color: 0x9a9084,
-      roughness: 1,
-    }),
+    new THREE.MeshStandardMaterial({ normalScale: new THREE.Vector2(3, 3), color: 0x9a9084, roughness: 1 }),
     "concrete",
   ),
   // each tie weathered to its own shade
@@ -100,6 +94,14 @@ const shared = {
   post: new THREE.MeshStandardMaterial({ color: 0xb8bcbf, metalness: 0.6, roughness: 0.45 }),
 };
 shareActorResources(Object.values(shared));
+
+// The sidewalk's concrete grain under the asphalt's aggregate relief. Painting the two takes 45 ms before the page's
+// worker has them, which every page would spend as this file loads.
+function ballastMaterial() {
+  shared.ballast.map ??= concreteTexture();
+  shared.ballast.normalMap ??= asphaltSurface().normalMap;
+  return shared.ballast;
+}
 
 export function createTrainMesh(id = "train") {
   const spec = HERITAGE_STREETCAR,
@@ -372,7 +374,7 @@ export function buildRail(map) {
       }
     }
   const meshes = [
-    [ballast.toGeometry(), shared.ballast, BALLAST_LAYER],
+    [ballast.toGeometry(), ballastMaterial(), BALLAST_LAYER],
     [ties.toGeometry(), shared.tie, BALLAST_LAYER + 1],
     [rails.toGeometry(), shared.rail, LAYER.marking],
   ];

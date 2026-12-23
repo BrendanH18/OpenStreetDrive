@@ -9,9 +9,9 @@ import * as THREE from "three";
 import { lighting } from "./atmosphere.js";
 import { snowable } from "./weather.js";
 import { shareActorResources } from "./actor-resources.js";
+import { FINISH, partNumbers } from "./car-parts.js";
 
-// The second number of a part's `uv`: matte plastic and rubber, a glossy black panel or lens, a painted alloy, bright metal.
-export const FINISH = Object.freeze({ matte: 0, satin: 0.25, gloss: 0.5, alloy: 0.72, metal: 1 });
+export { FINISH, packCabin } from "./car-parts.js";
 
 // The weather on every car: a film of water, road dirt, and winter's dried salt (syncCarLights sets it).
 const film = { value: new THREE.Vector3(0, 0.1, 0) };
@@ -148,8 +148,7 @@ const partMaterial = () =>
 
 // The windows of street and parked cars are one opaque draw. The shader follows the line of sight into
 // the cabin to its seats and dashboard, or out by the far window, so they read as glass with a car behind
-// it. `uv` holds the cabin in millimetres, two numbers to each: the belt and roof, and the two seat rows.
-export const packCabin = (a, b) => Math.round(a * 1000 + 1000) * 8192 + Math.round(b * 1000 + 1000);
+// it. `uv` holds the cabin (car-parts.js packCabin).
 const CABIN_EDITS = [
   ["vertexShader", "common", "@\nvarying vec3 vCarAt;\nvarying vec3 vCarEye;\nvarying vec4 vCabin;"],
   [
@@ -403,17 +402,15 @@ shareActorResources(Object.values(carMaterials));
 
 // Give a part its vertex colour, its shading and its finish.
 export function finished(geometry, color, finish = FINISH.matte, shade = null) {
-  const g = geometry,
-    n = g.attributes.position.count;
-  const c = new THREE.Color(color);
-  const colors = new Float32Array(n * 3),
-    uv = new Float32Array(n * 2);
-  const old = g.getAttribute("uv");
-  for (let i = 0; i < n; i++) {
-    colors.set([c.r, c.g, c.b], i * 3);
-    uv.set([shade ?? (g.userData.shaded ? old.getX(i) : 1), finish], i * 2);
-  }
-  g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  return g;
+  const shades = geometry.userData.shaded ? geometry.getAttribute("uv").array : null;
+  const numbers = partNumbers(
+    geometry.attributes.position.count,
+    new THREE.Color(color).toArray(),
+    finish,
+    shade,
+    shades,
+  );
+  geometry.setAttribute("color", new THREE.BufferAttribute(numbers.color, 3));
+  geometry.setAttribute("uv", new THREE.BufferAttribute(numbers.uv, 2));
+  return geometry;
 }

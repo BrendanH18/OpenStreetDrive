@@ -240,13 +240,14 @@ export const view = {
     order: 2,
     run({ scene, world, map }) {
       if (!world.restrictions && !world.redTurnSigns) return null;
-      scene.add(
-        buildRestrictions(map, [
-          ...(world.restrictions ? map.restrictions : []),
-          ...(world.redTurnSigns ? map.redTurns : []),
-        ]),
-      );
-      return true;
+      const group = buildRestrictions(map, [
+        ...(world.restrictions ? map.restrictions : []),
+        ...(world.redTurnSigns ? map.redTurns : []),
+      ]);
+      scene.add(group);
+      return group;
     },
+    // (the sheets the signs are painted on are this World's alone)
+    end: (group) => group.traverse((object) => object.material?.map?.dispose()),
   },
 };

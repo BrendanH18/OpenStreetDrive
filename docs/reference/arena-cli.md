@@ -42,6 +42,29 @@ known IDs.
 
 A run with any of these is a partial selection, so its report is labelled `custom`.
 
+### Several drives at once
+
+`--jobs N` runs up to N drives at a time, each on its own worker thread. Without it, or with
+`--jobs 1`, drives run one after another as before. Use one job for each core that is free:
+
+```sh
+node --experimental-default-type=module scripts/arena_node.mjs --brain rules --set all --jobs 4 --json out.json
+```
+
+The threads are the page's [drive workers](benchmarks.md#drive-workers) under Node, as in
+`bench_node.mjs --jobs`. This run loads each map once and hands it to every thread that drives there.
+Results are printed and saved in the run's order, and each is the one a run of one drive at a time
+gives, decision traces included. Only the timings differ: `wall_ms` and `started_at`, and so
+`--slowest` and the times in `--junit`.
+
+- It drives offline drivers only. A model driver's calls share one rate limit and budget, and a
+  thread does not have the module `--agent` loads.
+- It refuses `--record`, `--replay`, `--reserve`, `--checkpoint`, `--fail-fast`, `--max-failures`,
+  `--wall-limit`, `--max-cost` and `--repeat`, which follow one drive after another.
+- With `--progress`, a line says when a thread takes a drive.
+- Ctrl-C ends the drives under way and keeps every drive already finished, including any that
+  finished ahead of an earlier one.
+
 ### Stopping early
 
 `--max-failures N`, `--wall-limit SECONDS` and `--max-cost USD` each stop the run before the next
@@ -91,7 +114,7 @@ it. Its tools can:
 - export one run compressed (`.json.gz`), every saved run in one bundle, or only the attempts the
   table shows;
 - import several files at once, compressed files and bundles, skipping the runs of a bundle that are
-  already saved and noting when a single file is a second copy;
+  already saved, keeping its runs in their order, and noting when a single file is a second copy;
 - suggest the baseline that shares the most attempts with the run shown;
 - merge the run shown with the baseline into one evaluation, when both used the same clock, track
   and suite;
@@ -99,6 +122,20 @@ it. Its tools can:
   the same conditions.
 
 A saved run is marked when its challenge set or simulation label is older than the current one.
+
+The page opens from the history's index. Each entry holds an outline of its run (`outlineOf` in
+`static/js/lab/history.js`): the conditions, counts and times of every attempt, without decisions, events
+or report measurements, some 2% of the run. `list()` gives the outlines, and `read(run)` the whole run
+behind one, which the page asks for when a run is shown, compared with or exported. The verdicts are not
+kept but worked out by the current rules, as a whole run's are. The runs of an earlier version of the app
+are read once, the first time the page lists them, and outlined. The `localStorage` fallback lists whole
+runs.
+
+- What reads the saved list (`savedRunSummary`, the trend, the time estimate, the suggested baseline)
+  may use only what an outline keeps. To use another field, add it to `OUTLINE_FIELDS` or
+  `OUTLINE_COUNTS` and raise `OUTLINE_VERSION`: every run is then read once more and outlined again.
+- `scripts/test_arena_storage.mjs` fails when `failures()` reads a field the outline leaves out, and
+  `scripts/test_k3_arena-replay_history.mjs` when the list's tools read an outline otherwise than its run.
 
 The table has outcome chips, a drives-by-agents matrix view, a column chooser, a Markdown copy and
 a totals row with flagged choices and the mean ranking score. The address keeps the saved run, the

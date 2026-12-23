@@ -59,18 +59,22 @@ export const HEADLESS_ROOTS = [
   "static/js/bench/drive-host.js",
   "static/js/bench/drive-pool.js",
   "static/js/bench/drive-worker.js",
-  // (nor may the lawn worker, render/lawn.js's, or the paint worker, render/paint-ahead.js's, and what it paints)
+  // (nor may the lawn worker, render/lawn.js's, or the pictures the paint worker paints)
   "static/js/render/lawn-worker.js",
-  "static/js/render/paint-worker.js",
   "static/js/paint/",
   "static/js/lab/evaluation.js",
   "static/js/lab/challenges.js",
   "static/js/lab/challenges/",
 ];
 export const BROWSER_ONLY = ["static/js/render/", "static/js/ui/", "three"];
-// The worker that plans the yards (render/yards-ahead.js) does load parts of render/, but only those that work with
-// numbers: a worker has no import map to find Three.js by, and no document.
-export const WORKER_ROOTS = ["static/js/render/yard-worker.js"];
+// The workers that plan the yards (render/yards-ahead.js) and that paint pictures and shape cars and people
+// (render/paint-ahead.js) do load parts of render/, but only those that work with numbers: a worker has no import map
+// to find Three.js by, and no document.
+export const WORKER_ROOTS = [
+  "static/js/render/yard-worker.js",
+  "static/js/render/paint-worker.js",
+  "static/js/render/shape-worker.js",
+];
 export const PAGE_ONLY = ["static/js/ui/", "three"];
 
 const SOURCE_DIRS = ["static/js", "static/tests", "scripts"];

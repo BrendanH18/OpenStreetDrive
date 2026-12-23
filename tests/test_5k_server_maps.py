@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,8 +15,8 @@ import helpers  # noqa: F401
 
 import server
 from jev import drives, maps
-from jev.config import PRESET_BBOXES
-from jev.osm import fetch
+from jev.config import MAPS_DIR, PRESET_BBOXES
+from jev.osm import fetch, parse
 from jev.osm.pack import synthetic_pack
 
 POSITION = {"x": 4.5, "y": 8.0, "heading": 0.2}
@@ -276,6 +277,38 @@ class MapCacheTests(unittest.TestCase):
         self.assertEqual(base, {"name": original["name"]})
         self.assertEqual(build_crossings.call_args.args[2]["transit"], transit)
         self.assertTrue(entry["pack"]["synthetic"])
+
+    def test_a_first_opening_reads_its_extract_once_and_builds_the_same_layers(self):
+        # Kitsilano's extract is committed beside the layers built from it, each of which read it for itself.
+        bbox = PRESET_BBOXES["kitsilano"]
+        extract = fetch.cache_path(MAPS_DIR, bbox)
+        key = fetch.cache_key(bbox)
+        read = []
+
+        def reading(raw):
+            read.append(parse.parse_xml(raw))
+            return read[-1]
+
+        with (
+            TemporaryDirectory() as tmp,
+            patch.object(server, "MAPS_DIR", Path(tmp)),
+            patch.object(fetch, "parse_xml", side_effect=reading),
+            patch.object(fetch.urllib.request, "urlopen", side_effect=AssertionError("network")),
+        ):
+            shutil.copy(extract, tmp)
+            entry = server.load_map("kitsilano")
+            self.assertIsNone(entry["error"])
+            self.assertEqual(len(read), 1)
+            # (the coast is built from a download of its own, never from the streets')
+            self.assertNotIn("coast", entry["pack"])
+            self.assertFalse((Path(tmp) / f"{key}.coast.v1.json").exists())
+            # (the committed pack has been audited since, and its crossings are of an older version)
+            built = [path for path in Path(tmp).glob("*.v1.json") if (MAPS_DIR / path.name).is_file()]
+            self.assertEqual(len(built), 11)
+            for path in built:
+                self.assertEqual(path.read_bytes(), (MAPS_DIR / path.name).read_bytes(), path.name)
+        # What they share is still what the file holds, so no builder saw another's changes.
+        self.assertTrue(vars(read[0]) == vars(parse.parse_xml(extract.read_bytes())))
 
     def test_ordinary_map_entry_has_no_retry_timestamp(self):
         with (

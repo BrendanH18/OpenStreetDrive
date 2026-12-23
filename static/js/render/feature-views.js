@@ -9,9 +9,11 @@
 // A view (every field optional; `order` places it among the other features' and is unique within a field):
 //   scenery     { order, build(map) }               scenery of the map alone, added before the World exists
 //   mount       { order, run({ view, scene, world, map }), frame?(mounted, { view, world, fleet, people,
-//               camera, dt, lightsOn }), signals?(mounted) }   its scene objects for this World: `run` returns
-//               null while the feature is off, or what it mounted, kept under the record's key for its
-//               notices to read; `frame` then runs once a frame, and `signals` as the signal lamps change
+//               camera, dt, lightsOn }), signals?(mounted), end?(mounted) }   its scene objects for this World:
+//               `run` returns null while the feature is off, or what it mounted, kept under the record's key for
+//               its notices to read; `frame` then runs once a frame, and `signals` as the signal lamps change.
+//               What it adds to `scene`, then or later, goes with the drive (drive-stage.js); `end` takes away
+//               anything it put elsewhere on the page
 //   vehicles    { [kind]: { create(vehicle), sync(mesh, pose, dt, t, lightsOn, replay), roadEffects?, onRails?,
 //               minimap? } }   the mesh and animator of a kind of traffic. `roadEffects: false` leaves it out
 //               of the road effects below, `onRails: true` tells them it runs on rails, and `minimap` marks
@@ -33,7 +35,9 @@
 //                                                   once they leave
 import { actorTime, resetActorMotion, rollWheels } from "./actor-motion.js";
 import { retireActor } from "./actor-resources.js";
-import { createPersonMesh, syncPerson } from "./people.js";
+import { createPersonMesh, peopleAhead, syncPerson } from "./people.js";
+import { DriveStage } from "./drive-stage.js";
+import { shapesDone } from "./paint-ahead.js";
 import { FootContacts } from "./foot-contacts.js";
 import { addHeadGlare } from "./head-glare.js";
 import { VehicleDetail } from "./coachwork.js";
@@ -47,6 +51,7 @@ import {
   parkedCarSteps,
   parkedSteer,
   createBikeMesh,
+  ridersAhead,
   syncBike,
   hideParkedCar,
   restoreParkedCar,
@@ -65,14 +70,14 @@ const carView = {
 
 // (a bicycle keeps to its own line over humps and holes)
 const bikeView = {
-  create: (bike) => createBikeMesh(bike.color, bike.id),
+  create: (bike, weather) => createBikeMesh(bike.color, bike.id, weather),
   sync: syncBike,
   roadEffects: false,
 };
 
 const ORDERED = {
   scenery: ["order", "build"],
-  mount: ["order", "run", "frame", "signals"],
+  mount: ["order", "run", "frame", "signals", "end"],
   traffic: ["order", "list", "after", "minimap"],
   parked: ["order", "flag", "create", "sync"],
   car: ["order", "pose", "effect"],
@@ -90,7 +95,7 @@ const REQUIRED = {
 };
 const VEHICLE_FIELDS = ["create", "sync", "roadEffects", "onRails", "minimap"];
 const MINIMAP_MARKS = ["emergency", "transit"];
-const RESERVED = ["update", "updateSignals"];
+const RESERVED = ["update", "updateSignals", "end"];
 
 function viewProblem(key, view) {
   if (!view || typeof view !== "object") return "its render module exports no `view`";
@@ -171,14 +176,20 @@ export function mountFeatureScenery(view, map) {
   for (const { build } of VIEWS.scenery) view.addScenery(build(map));
 }
 
-export function mountFeatureViews(view, world) {
+export function mountFeatureViews(view, world, stage = new DriveStage(view)) {
+  // (a worker shapes the people while the page mounts these and the parked cars, for mountActorViews)
+  peopleAhead(world.crowd.list, world.weather);
+  ridersAhead(
+    world.npcs.filter((n) => n.kind === "bike").map((bike) => bike.id),
+    world.weather,
+  );
   const handles = {},
     live = [];
   for (const mount of VIEWS.mount) {
     const before = view.scene.children.length;
-    const mounted = mount.run({ view, scene: view.scene, world, map: world.map }) ?? null;
+    const mounted = mount.run({ view, scene: stage.scene, world, map: world.map }) ?? null;
     // (what a feature adds to the scene unnamed takes its key, so render profiles can say whose it is)
-    for (const child of view.scene.children.slice(before)) if (!child.name) child.name = `feature ${mount.key}`;
+    for (const child of stage.adopt(before)) if (!child.name) child.name = `feature ${mount.key}`;
     handles[mount.key] = mounted;
     if (mounted) live.push({ mount, mounted });
   }
@@ -186,6 +197,9 @@ export function mountFeatureViews(view, world) {
     ...handles,
     updateSignals() {
       for (const { mount, mounted } of live) mount.signals?.(mounted);
+    },
+    end() {
+      for (const { mount, mounted } of live.splice(0)) mount.end?.(mounted);
     },
     update(fleet, people, dt, lightsOn) {
       const frame = { view, world, fleet, people, camera: view.camera, dt, lightsOn };
@@ -299,10 +313,10 @@ const batchedCars = (world) => world.parked.list.filter((car) => !hasIndividualM
 // scenery (the cars in the lots of yards.js).
 export const parkedActorSteps = (world, scenery = []) => parkedCarSteps(batchedCars(world).concat(scenery));
 
-export function mountActorViews(view, world, fleet, batch = null) {
+export function mountActorViews(view, world, fleet, batch = null, stage = new DriveStage(view)) {
   const batched = batchedCars(world);
   batch ??= buildParkedCars(batched);
-  view.addScenery(batch);
+  stage.addScenery(batch);
   const initialInstances = new Map(
     batched.map((car) => [
       car.id,
@@ -311,19 +325,19 @@ export function mountActorViews(view, world, fleet, batch = null) {
   );
   // (a mesh per person, by id: some come and go)
   const pedMeshes = new Map();
-  const contacts = new FootContacts(view.scene);
+  const contacts = new FootContacts(stage.scene);
   const pedMesh = (p) => {
     if (!pedMeshes.has(p.id)) {
       const m = createPersonMesh(p.look, { child: !!p.child, worker: !!p.worker, weather: world.weather });
       for (const carried of VIEWS.person) carried.mount(m, p);
-      view.scene.add(m);
+      stage.scene.add(m);
       pedMeshes.set(p.id, m);
     }
     return pedMeshes.get(p.id);
   };
   world.crowd.list.forEach(pedMesh);
   const npcMeshes = new Map();
-  const trafficBatches = new TrafficCarBatches(view.scene, {
+  const trafficBatches = new TrafficCarBatches(stage.scene, {
     camera: view.camera,
     farRange: () => view.farRange?.("traffic") ?? null,
   });
@@ -367,9 +381,9 @@ export function mountActorViews(view, world, fleet, batch = null) {
   // (a bus or a truck is drawn by its distance: coachwork.js)
   function addVehicle(mesh) {
     const detail = new VehicleDetail(mesh);
-    if (!detail.parts.length) return view.scene.add(mesh);
+    if (!detail.parts.length) return stage.scene.add(mesh);
     mesh.add(detail);
-    view.addScenery(mesh);
+    stage.addScenery(mesh);
   }
   let reconciled = null;
   let lastVehicleTime = world.t;
@@ -426,7 +440,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
           retireActor(previous.mesh);
           previousCars.delete(n.id);
         }
-        const mesh = adapter === carView ? departingCar(n) : adapter.create(n);
+        const mesh = adapter === carView ? departingCar(n) : adapter.create(n, world.weather);
         if (adapter !== bikeView) addHeadGlare(mesh);
         addVehicle(mesh);
         npcMeshes.set(n.id, { adapter, mesh, look: vehicleLook(n) });
@@ -444,7 +458,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
       doors.add(door.id);
       if (!doorMeshes.has(door.id)) {
         const m = createDoorMesh(door.owner, door, bodySeed(door.owner));
-        view.scene.add(m);
+        stage.scene.add(m);
         doorMeshes.set(door.id, m);
       }
       syncDoor(doorMeshes.get(door.id), door);
@@ -516,6 +530,7 @@ export function mountActorViews(view, world, fleet, batch = null) {
 
   const trafficGroups = () => [fleet.vehicles, ...VIEWS.traffic.map(({ list }) => list(world) ?? [])];
   syncFleetMeshes();
+  shapesDone(); // (whoever comes later is shaped as they come)
 
   return {
     people: pedMeshes,

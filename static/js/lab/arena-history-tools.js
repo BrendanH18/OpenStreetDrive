@@ -1,14 +1,24 @@
 // Tools over saved arena evaluations (lab/history.js): bundles of several runs, compressed
 // exports, finding a copy already saved, trends and changed verdicts across saved runs, choosing a
 // baseline, merging and narrowing evaluations, and storage readouts. Pure functions of validated
-// evaluations, except the two that read a file or ask the browser about storage.
-import { conditionDifferences, MAX_IMPORT_BYTES, MAX_SAVED_RUNS, validateEvaluation } from "./history.js";
+// evaluations, except those that read the runs of a bundle or a file or ask the browser about storage.
+// What looks across the saved runs takes them as the history lists them, outlines or whole (lab/history.js).
+import { conditionDifferences, MAX_IMPORT_BYTES, MAX_SAVED_RUNS, runDigest, validateEvaluation } from "./history.js";
 
 export const BUNDLE_SCHEMA = "jev-agent-evaluation-bundle-v1";
 
-// Every saved run in one file, newest first as the history lists them.
-export function evaluationBundle(runs, exportedAt = new Date().toISOString()) {
-  return { schema: BUNDLE_SCHEMA, exported_at: exportedAt, runs: runs.map((run) => validateEvaluation(run)) };
+// Every saved run in one file, newest first as the history lists them, and how many it holds. `read` gives
+// the whole run behind a listed one, or null when it cannot be read any more. The runs are read and written
+// one at a time, so the page answers in between. The file is not indented, which keeps it as small as the
+// history it holds, and so within what readEvaluationFile takes back.
+export async function evaluationBundle(saved, read, exportedAt = new Date().toISOString()) {
+  const parts = [`{"schema":"${BUNDLE_SCHEMA}","exported_at":${JSON.stringify(exportedAt)},"runs":[`];
+  let count = 0;
+  for (const listed of saved) {
+    const run = await read(listed);
+    if (run) parts.push(new Blob([count++ ? "," : "", JSON.stringify(run)]));
+  }
+  return { count, blob: new Blob([...parts, "]}\n"], { type: "application/json;charset=utf-8" }) };
 }
 
 // The evaluations a parsed file holds: a bundle's runs, or the one evaluation of a plain export.
@@ -77,13 +87,13 @@ export async function gzipJson(payload) {
   return new Blob([bytes], { type: "application/gzip" });
 }
 
-// (a run's identity leaves out its name, which can change after it is saved)
-const identity = (run) => JSON.stringify({ ...run, label: undefined });
-
 // Where an evaluation is already saved, or -1: the same run whatever it has since been named.
 export function findSavedCopy(saved, run) {
-  const key = identity(run);
-  return saved.findIndex((other) => other.created_at === run.created_at && identity(other) === key);
+  // (a whole run is some 2 MB of text to hash, so only once a saved one has its time)
+  let digest = null;
+  return saved.findIndex(
+    (other) => other.created_at === run.created_at && runDigest(other) === (digest ??= runDigest(run)),
+  );
 }
 
 const finishedRows = (run) => run.results.filter((r) => !r.stopped);

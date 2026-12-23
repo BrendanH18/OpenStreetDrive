@@ -11,6 +11,7 @@ const B = await import("../static/js/render/buildings.js");
 const { FACADE_STYLES, FACADE_TILE, facadeLayout, facadeRepeat, headBoard } = await import(
   "../static/js/render/textures.js"
 );
+const { FACADE_PX, facadeFields } = await import("../static/js/paint/facades.js");
 const { buildingShapes } = await import("../static/js/map/building-scenery.js");
 const { flagPoles } = await import("../static/js/render/flags.js");
 const { CITY_STYLES } = await import("../static/js/render/city-identity.js");
@@ -49,6 +50,17 @@ for (const style of FACADE_STYLES.block) {
   const shop = facadeLayout("block", style).filter((w) => w.store);
   assert.ok(shop.length > 0 && shop.every((w) => w.y + w.h < facadeRepeat("block").from), `${style}`);
 }
+// (the glass is painted where the layout has the windows, the tile's foot in the picture's first row)
+for (const [kind, styles] of Object.entries(FACADE_STYLES))
+  for (const style of styles) {
+    const { mask } = facadeFields(kind, style);
+    const at = (metres) => Math.floor((metres / FACADE_TILE) * FACADE_PX);
+    for (const { x, y, w, h, store } of facadeLayout(kind, style))
+      for (const share of [0.2, 0.5, 0.8]) {
+        const i = (at(y + h * share) * FACADE_PX + at(x + w / 2)) * 4;
+        assert.deepEqual([...mask.subarray(i + 1, i + 3)], [255, store ? 255 : 0], `${kind} ${style}: glass`);
+      }
+  }
 
 // What hangs below the top of the walls, from the geometry's own numbers: the fascia's foot
 // (zE - EAVE_FASCIA) under a pitched roof, the cornice on a block, the cap on a flat house.

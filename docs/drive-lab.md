@@ -377,7 +377,7 @@ eligible manoeuvre) revalidates the selected candidate against
 the restored world, applies it briefly, then lets the existing driver continue. The shared
 emergency brake remains active. Branching discards the old future and labels the result as
 a replay branch. Return to drive restores the newest checkpoint. Saved history reports retain
-their scores, but recordings exist only for the active drive and disappear on navigation.
+their scores, but recordings exist only for the active drive and go when another drive opens or the page closes.
 
 Rewinding does not refund API calls: continuing or branching retains session spend. Jev and
 other live agents may make new paid calls on a branch. Custom agent internals are not captured;

@@ -32,10 +32,13 @@ import { lawnFieldLater } from "./render/lawn.js";
 import { lampLights } from "./render/citylights.js";
 import { buildingSteps } from "./render/buildings.js";
 import { farDetail } from "./render/far-detail.js";
+import { DriveStage } from "./render/drive-stage.js";
 import { chaseIndex } from "./render/street-fronts.js";
 import { LotCars, yardInputs, yardSteps } from "./render/yards.js";
 import { YardsAhead } from "./render/yards-ahead.js";
 import { paintAhead, paintedSoon, paintsDone } from "./render/paint-ahead.js";
+import { carsAhead } from "./render/car-geometry.js";
+import { treesAhead } from "./render/tree-geometry.js";
 import { buildTreeGround, buildTrees } from "./render/trees.js";
 import { buildParks } from "./render/parks.js";
 import { buildHarbour } from "./render/harbour.js";
@@ -82,7 +85,7 @@ import { TouchControls, touchWanted } from "./ui/touch.js";
 import { bindSheets } from "./ui/sheet.js";
 import { Panel } from "./ui/panel.js";
 import { Autopilot } from "./brain/brain.js";
-import { agentDefinitions, agentAvailable, pillarOf } from "./brain/registry.js";
+import { agentDefinitions, agentAvailable, createAgents, pillarOf } from "./brain/registry.js";
 import { registerLlmAgents, checkLlmEndpoints, llmSummary, defaultLlmId, llmBrainFor } from "./brain/llm.js";
 import {
   registerDecisionAgents,
@@ -108,7 +111,7 @@ import { DriveScore, readHistory, saveDrive, SPEED_GRACE_MPS } from "./sim/drive
 import { DriveReport } from "./ui/drive-report.js";
 import { Explorer } from "./ui/explorer.js";
 import { ExplorerRoutePlan } from "./ui/explorer-route-plan.js";
-import { keptRoute, plannedTrip, startAt } from "./ui/trip-link.js";
+import { keptRoute, startAt } from "./ui/trip-link.js";
 import { buildStreetSigns } from "./render/signs.js";
 import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
@@ -118,19 +121,18 @@ import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
 import { capturePose, interpolatePose } from "./sim/interpolate.js";
 import { WorldClock, formatClock, worldOptions } from "./sim/world-clock.js";
 import { freeDriveOptions } from "./sim/free-drive.js";
-import { VEHICLE_MODELS, vehicleOptions, PAINT_COLORS } from "./sim/vehicle-models.js";
+import { VEHICLE_MODELS, PAINT_COLORS } from "./sim/vehicle-models.js";
 import { OrbitControls } from "./ui/orbit-controls.js";
 import { bindMapPicker } from "./ui/map-picker.js";
 import { GaragePage } from "./ui/garage-page.js";
 import { preference } from "./ui/preferences.js";
 import { describeClock } from "./ui/readouts.js";
-import { readWatchReplay } from "./ui/replay-link.js";
-import { graphicsDrive } from "./ui/graphics-drive.js";
+import { PAGE_PARAMS, driveKey, driveOnStreet, readDrive } from "./ui/drive-address.js";
 import { ROUTE_TIMEOUT_MS, RouteRequest } from "./ui/route-request.js";
 import { FirstDrive } from "./ui/first-drive.js";
 import { PHOTO_KEYS, PhotoMode } from "./ui/photo-mode.js";
 import { PhotoLens } from "./render/photo-lens.js";
-import { challengeById, challengeConfig } from "./lab/challenges.js";
+import { challengeConfig } from "./lab/challenges.js";
 import { practiceEligible, readRoadTests, roadTestRecord, savePractice } from "./lab/practice.js";
 import { saveRoadTest } from "./lab/practice.js";
 import { RoadTestObserver, examine } from "./lab/examiner.js";
@@ -167,29 +169,56 @@ export async function boot() {
   loadingText.textContent = "Checking simulator status…";
   let simulationError = null;
   let graphicsLost = false;
-  let params = new URLSearchParams(location.search);
-  const checkModule = params.get("check") === "1" ? import(CHECK_MODULE) : null;
-  if (checkModule) {
-    params = new URLSearchParams(CHECK_DRIVE);
-    checkModule.catch(() => {}); // (awaited once the map is here)
-  }
+  const checkModule = new URLSearchParams(location.search).get("check") === "1" ? import(CHECK_MODULE) : null;
+  checkModule?.catch(() => {}); // (awaited once the map is here)
+  // The drive on the street, as its address has it: a challenge, a replay, a reference or a free drive. Another one
+  // can take its place while the page stays open (changeDrive).
+  let current, params, challenge, watch, showcase, garage, trip;
+  const take = (next) => {
+    current = next;
+    ({ params, challenge, watch, showcase, garage, trip } = next);
+  };
+  take(readDrive(checkModule ? CHECK_DRIVE : location.search));
+  let opened = false; // (the first picture is up)
+  // Every entry of the browser's history says whose drive it is, so that Back and Forward can tell another drive
+  // from a page of the menu (ui/lab.js), which keeps its own place in the same entries.
+  let entries = 0;
+  const newEntry = () => `${Math.round(performance.timeOrigin)}-${++entries}`;
+  let entry = history.state?.drive ?? newEntry();
+  const writeEntry = (how, state, address) => {
+    try {
+      history[`${how}State`]({ ...state, drive: entry }, "", address);
+      return true;
+    } catch {
+      return false; // (a page that may not keep history opens every drive anew)
+    }
+  };
+  writeEntry("replace", history.state);
+  const enter = (address) => {
+    entry = newEntry();
+    // (as the browser does: a page opened again from its own address takes its own place)
+    return writeEntry(address === location.href ? "replace" : "push", null, address);
+  };
+  window.addEventListener("popstate", (event) => {
+    const to = event.state?.drive;
+    if (!to) return void writeEntry("replace", event.state); // (a step within the page, as a skip link takes)
+    if (to === entry) return;
+    event.stopImmediatePropagation(); // (the menu follows once the drive is there)
+    if (!opened || !onThisStreet(location.href)) return location.reload();
+    entry = to;
+    changeDrive(location.href, true);
+  });
   let startup = params.get("stats") === "1" ? new StartupStats() : null;
-  const challenge = challengeById(params.get("challenge"));
-  if (params.has("challenge") && !challenge) throw new Error("Unknown challenge.");
-  if (challenge) for (const [key, value] of Object.entries(challengeConfig(challenge))) params.set(key, String(value));
-  const watch = challenge ? null : readWatchReplay(params);
-  const showcase = challenge || watch ? null : graphicsDrive(params);
-  const garage = vehicleOptions(watch || showcase ? new URLSearchParams() : params);
-  const mapQuery = showcase
-    ? "kitsilano"
-    : challenge?.map || params.get("bbox") || params.get("map") || watch?.bbox?.join(",") || "";
+  const { mapQuery } = current;
   const query = mapQuery ? `?bbox=${encodeURIComponent(mapQuery)}` : "";
   // (both at once: the second does not wait for the first; a failed status is the one to report)
   const packRequest = api(`/api/map${query}`);
   packRequest.catch(() => {});
-  // (pictures that need no map are painted in a worker while it comes, in the order the street wants them:
-  // render/paint-ahead.js)
+  // (pictures that need no map are painted in a worker while it comes, in the order the street wants them, and then
+  // the shapes of the trees and the cars made: render/paint-ahead.js)
   paintAhead();
+  treesAhead(weatherNamed(challenge?.weather ?? watch?.weather ?? params.get("weather")) === "snow");
+  carsAhead(garage.vehicle.id);
   const status = await api(`/api/status${query}`);
   if (!Array.isArray(status?.map?.bbox)) throw new Error("The simulator returned incomplete map settings.");
   startup?.endPhase("status");
@@ -199,18 +228,84 @@ export async function boot() {
   // The three pillars: Rules, decision models (Jev plus decision:<name>) and LLMs (llm:<name>).
   registerDecisionAgents(status.decision, { demo: !!status.demo });
   registerLlmAgents(status.llm);
-  const options = worldOptions(params, status.npcs);
   // A replacement route can start while the previous drive is still saving.
   // Keep each finish until both its practice result and history entry have been written.
   const finishing = new Map();
   async function navigateAfterFinish(url, linkClick) {
+    const here = onThisStreet(url);
     if (linkClick) {
-      if (!finishing.size) return; // A native link can navigate normally.
+      if (!here && !finishing.size) return; // A native link can navigate normally.
       linkClick.preventDefault();
     }
     while (finishing.size) await Promise.allSettled(finishing.values());
+    if (here) return changeDrive(new URL(url, location.href).href);
     location.assign(url);
   }
+
+  // ---- Another drive on the same street
+  // The street takes seconds to build and a drive a moment, so a drive on the street already open takes the place
+  // of the one there and the page stays. It has its own address and its own place in the browser's history, and
+  // begins as it would on a page of its own.
+  let building = true; // (the street itself: until it is built, it is simply built for the drive last asked for)
+  let held = false; // (the street stands still while a drive takes another's place)
+  let wanted = null,
+    changing = null;
+  let uncover = null;
+  const picture = new Promise((resolve) => {
+    uncover = resolve;
+  });
+  const page = Object.fromEntries(PAGE_PARAMS.map((name) => [name, params.get(name)])); // (what it was opened with)
+  let sameQuality = (next) => next.get("quality") === params.get("quality");
+  const streets = new Set([mapQuery, ...(status.map.synthetic ? [] : [status.map.id])]);
+  const onThisStreet = (url) =>
+    // (start.js marks a page that could not open: nothing can open on it)
+    simulationError || graphicsLost || loadingPage.dataset.failed !== undefined
+      ? null
+      : driveOnStreet(url, { path: location.origin + location.pathname, streets, page, quality: sameQuality });
+  const leaveFor = (address, travelled) => (travelled ? location.reload() : location.assign(address));
+  function changeDrive(address, travelled = false) {
+    if (building) {
+      menu?.quit();
+      if (!enter(address)) return location.assign(address);
+      return take(onThisStreet(address));
+    }
+    if (!opened) (lab ?? menu)?.quit(); // (the loading page says how far the street has got)
+    wanted = { address, travelled };
+    changing ??= changeDrives().finally(() => {
+      changing = null;
+    });
+    return changing;
+  }
+  async function changeDrives() {
+    await picture;
+    while (wanted) {
+      const { address, travelled } = wanted;
+      wanted = null;
+      try {
+        const next = onThisStreet(address);
+        if (!next || !(await openDrive(next, address, travelled))) return leaveFor(address, travelled);
+      } catch (error) {
+        console.error("The drive could not take the last one's place.", error);
+        return leaveFor(address, travelled || address === location.href);
+      }
+    }
+  }
+  // (a drive's report, and anything else over the street, links to drives by their addresses)
+  document.addEventListener("click", (event) => {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
+    const link = event.target.closest?.("a[href]:not([download])");
+    if (!link || (link.target && link.target !== "_self") || link.getAttribute("href").startsWith("#")) return;
+    navigateAfterFinish(link.href, event);
+  });
+
   // A plain visit opens the Drive Lab's menu straight away, over the street being built behind it.
   const driveLab = () =>
     new DriveLab({
@@ -219,7 +314,8 @@ export async function boot() {
       navigate: navigateAfterFinish,
       later: true,
     });
-  const menu = challenge || watch || showcase || params.has("drive") || params.has("explore") ? null : driveLab();
+  const onTitle = () => !(challenge || watch || showcase || params.has("drive") || params.has("explore"));
+  const menu = onTitle() ? driveLab() : null;
   if (menu) {
     menu.start();
     await shown();
@@ -251,7 +347,15 @@ export async function boot() {
   yardsAhead.send({ pack });
   const map = new MapData(pack);
   await breathe();
-  const replay = showcase ? showcase(map) : watch;
+  let options, replay, hour, clock;
+  const firstHour = () => replay?.hour ?? parseHour(params.get("time"));
+  const settle = () => {
+    options = worldOptions(params, status.npcs);
+    replay = showcase ? showcase(map) : watch;
+    hour = firstHour();
+    clock = new WorldClock(hour, options.clockRate, challenge ? 0 : Number(params.get("weekday") || 0));
+  };
+  settle();
   // One layout store for the HUD's docked regions (ui/hud-layout.js); #hud carries its state for app.css.
   const layout = createStore(HUD_DEFAULTS);
   const hud = new Hud(document, { layout, navigate: navigateAfterFinish });
@@ -262,7 +366,10 @@ export async function boot() {
   const insights = new Insights(document, layout);
   $("#current-city").textContent = pack.synthetic ? "Practice grid" : status.map.label;
   // (a tab says which drive it holds: the challenge, or the city)
-  document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
+  const nameTab = () => {
+    document.title = `${challenge?.title || $("#current-city").textContent} · OpenStreetDrive`;
+  };
+  nameTab();
   // (a touch device starts on Low; a saved choice or a link that names a setting wins)
   const coarsePointer = window.matchMedia?.("(pointer: coarse)");
   const compactHud = window.matchMedia(COMPACT_HUD),
@@ -272,8 +379,6 @@ export async function boot() {
     valid: (value) => [...hud.el.quality.options].some((o) => o.value === value),
   });
   const quality = presetName(params.get("quality")) ?? qualitySetting.read();
-  let hour = replay?.hour ?? parseHour(params.get("time"));
-  const clock = new WorldClock(hour, options.clockRate, challenge ? 0 : Number(params.get("weekday") || 0));
   startup?.endPhase("map_setup");
   loadingText.textContent = "Starting 3D graphics…";
   await breathe();
@@ -291,6 +396,7 @@ export async function boot() {
   } catch (error) {
     throw new Error("3D graphics could not start. Check that WebGL is enabled in your browser.", { cause: error });
   }
+  sameQuality = (next) => (presetName(next.get("quality")) ?? qualitySetting.read()) === view.quality;
   // `?stats=1`: live frame rate, draw calls and triangles (render/frame-stats.js)
   const frameStats = startup ? new FrameStats(view.renderer, { view }) : null;
   // The pixel ratio steps down while frames run long (render/adaptive-resolution.js)
@@ -298,15 +404,17 @@ export async function boot() {
     goalMs: 1000 / GOAL_FPS[coarsePointer?.matches ? "mobile" : "desktop"],
   });
   const adaptiveSetting = preference("adaptive-resolution", true);
-  adaptive.setEnabled(
-    followsDevice({
-      link: params.get("adaptive"),
-      setting: adaptiveSetting.read(),
-      timed: !!frameStats,
-      recorded: !!showcase,
-      scripted: navigator.webdriver === true,
-    }),
-  );
+  const followDevice = () =>
+    adaptive.setEnabled(
+      followsDevice({
+        link: params.get("adaptive"),
+        setting: adaptiveSetting.read(),
+        timed: !!frameStats,
+        recorded: !!showcase,
+        scripted: navigator.webdriver === true,
+      }),
+    );
+  followDevice();
   startup?.endPhase("graphics");
   loadingText.textContent = "Building the neighbourhood…";
   const graphicsNotice = h(
@@ -439,10 +547,12 @@ export async function boot() {
   const overlays = new Overlays(view.scene);
   const perception = new PerceptionView(view.scene);
   const recorder = new DriveRecorder();
+  const start = new DriveRecorder(); // (one checkpoint: the drive as it begins, to begin it again from)
   let lab;
   let challengeModified = false;
   let examinerPrompt = null;
   let testStart = null; // (the card a road test waits on until you start it)
+  let banner = null; // (what a challenge is about)
   let drive = null,
     driveBookmark = null,
     arrivalPending = false,
@@ -482,52 +592,58 @@ export async function boot() {
       else if (ev.type === "error") hud.badge(ev.error, "safety", 1500);
     },
   };
-  // A benchmark scenario opened with "watch" replays with the same start, route, and traffic seed.
-  let world, fleet, autopilot;
-  const trip = challenge || replay ? null : plannedTrip(params);
-  if (challenge) {
-    ({ world, fleet, autopilot } = setupChallenge(map, challenge, callbacks));
-    autopilot.setEnabled(false);
-  } else if (replay) {
-    ({ world, fleet, autopilot } = setupScenario(map, replay.scenario, {
-      brain: agentAvailable(replay.brain) ? replay.brain : "rules",
-      npcs: replay.npcs,
-      weather: replay.weather || "dry",
-      features: replay.features || "bare",
-      park: replay.park || false,
-      hour: replay.hour,
-      without: replay.without || [],
-      cover: replay.cover,
-      // (an open-track benchmark run watched on its own track, brain/tracks.js)
-      track: replay.track === "open" ? "open" : "guarded",
-      ...callbacks,
-    }));
-  } else {
-    // every opt-in feature of a free drive, each on unless its query parameter is "0" (sim/free-drive.js)
-    const free = freeDriveOptions(params, { hour });
-    world = new World(map, {
-      seed: options.seed,
-      weather: params.get("weather") || "dry",
-      vehicleSpec: garage.vehicle.spec,
-      ...free.world,
-    });
-    if (trip) startAt(world, map, trip); // (a trip planned in Explore starts where it was planned from)
-    fleet = new NpcFleet(world, { count: options.traffic, seed: options.seed + 6, ...free.fleet });
-    autopilot = new Autopilot(world, callbacks);
+  let world, fleet, autopilot, stage, featureViews, actors;
+  // The drive's world, traffic and driver, and what the street shows of them. `pause` lets the page breathe.
+  async function makeDrive(pause) {
+    if (challenge) {
+      ({ world, fleet, autopilot } = setupChallenge(map, challenge, callbacks));
+      autopilot.setEnabled(false);
+    } else if (replay) {
+      // A benchmark scenario opened with "watch" replays with the same start, route, and traffic seed.
+      ({ world, fleet, autopilot } = setupScenario(map, replay.scenario, {
+        brain: agentAvailable(replay.brain) ? replay.brain : "rules",
+        npcs: replay.npcs,
+        weather: replay.weather || "dry",
+        features: replay.features || "bare",
+        park: replay.park || false,
+        hour: replay.hour,
+        without: replay.without || [],
+        cover: replay.cover,
+        // (an open-track benchmark run watched on its own track, brain/tracks.js)
+        track: replay.track === "open" ? "open" : "guarded",
+        ...callbacks,
+      }));
+    } else {
+      // every opt-in feature of a free drive, each on unless its query parameter is "0" (sim/free-drive.js)
+      const free = freeDriveOptions(params, { hour });
+      world = new World(map, {
+        seed: options.seed,
+        weather: params.get("weather") || "dry",
+        vehicleSpec: garage.vehicle.spec,
+        ...free.world,
+      });
+      if (trip) startAt(world, map, trip); // (a trip planned in Explore starts where it was planned from)
+      fleet = new NpcFleet(world, { count: options.traffic, seed: options.seed + 6, ...free.fleet });
+      autopilot = new Autopilot(world, callbacks);
+    }
+    await pause("world");
+    view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
+    stage = new DriveStage(view);
+    featureViews = mountFeatureViews(view, world, stage);
+    await pause("features");
+    const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
+    await pause("parked");
+    actors = mountActorViews(view, world, fleet, parkedCars, stage);
+    stage.addScenery(new LotCars(yards.userData.lots, parkedCars));
+    await pause("actors");
+    world._road = world.roadInfo();
+    if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
+    hud.setBrain(autopilot.brainName);
   }
-  await pause("world");
-  view.chaseObstacles = chaseIndex(world.staticObstacles, buildings.userData.fringe, trees.userData.canopy);
-  const featureViews = mountFeatureViews(view, world);
-  await pause("features");
-  const parkedCars = await inSlices(parkedActorSteps(world, yards.userData.cars));
-  await pause("parked");
-  const actors = mountActorViews(view, world, fleet, parkedCars);
-  view.addScenery(new LotCars(yards.userData.lots, parkedCars));
-  await pause("actors");
+  building = false;
+  settle(); // (another drive may have been asked for since)
+  await makeDrive(pause);
   const previousEgo = {};
-  world._road = world.roadInfo();
-  if (!agentAvailable(autopilot.brainName)) autopilot.setBrain("rules");
-  hud.setBrain(autopilot.brainName);
   const panel = new Panel(autopilot, hud);
   overlays.showCandidates = panel.candidateToggle.checked;
   panel.onShowCandidates = (on) => {
@@ -581,7 +697,6 @@ export async function boot() {
         ...sunClock(),
       });
   }
-  clock.update(world.t);
   function rememberConditions() {
     const next = new URL(location.href);
     next.searchParams.set("weather", world.weather);
@@ -589,17 +704,23 @@ export async function boot() {
     next.searchParams.set("clock", String(clock.rate));
     history.replaceState(history.state, "", next);
   }
-  weatherView.apply(world.weather);
-  applySky();
-  hud.setWeather(world.weather);
-  hud.setTime(describeClock(hour, TIME_PRESETS));
+  // The light and the weather the drive starts in, and what its first frames draw with.
+  function lightDrive() {
+    clock.update(world.t);
+    weatherView.apply(world.weather);
+    applySky();
+    view.adaptExposure(Infinity); // (nobody's eyes were on the last drive's light)
+    hud.setWeather(world.weather);
+    hud.setTime(describeClock(hour, TIME_PRESETS));
+    actors.makeBatches(egoMesh);
+    view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
+  }
+  lightDrive();
   // Compile the programs the next frame draws with (SceneView.precompile). The driven car's headlamps
   // are real lights in rain, fog, snow and at night, and every lit material's program counts the
   // scene's lights, so they are lit first, as that frame will light them (syncCar). Their beams in the
   // air are made on first use, so they are made here too. The frame sets both again before it draws.
   // Every precompile covers what the drive may show later too.
-  actors.makeBatches(egoMesh);
-  view.later = laterGroup([...actors.samples(), ...overlays.samples(), ...homeLightSamples()]);
   const precompileLit = (lightsOn, options) => {
     lightHeadlamps(egoMesh, lightsOn);
     syncBeamCones(egoMesh, lightsOn, !!world.ego.highBeam);
@@ -662,25 +783,42 @@ export async function boot() {
     setHour(name);
     if (!live) hud.badge(`time: ${formatClock(hour)}`, "", 800);
   });
-  $("#clock-rate").value = String(clock.rate);
   $("#clock-rate").addEventListener("change", (ev) => {
     clock.setRate(Number(ev.target.value), world.t);
     precompileNextFrame(); // (a clock that starts to run will reach dusk or dawn)
     rememberConditions();
   });
   const trafficSelect = $("#traffic-density");
-  const trafficCount = replay ? fleet.vehicles.filter((n) => n.kind !== "bike").length : options.traffic;
-  if (![...trafficSelect.options].some((o) => Number(o.value) === trafficCount)) {
-    trafficSelect.add(new Option(`Custom · ${trafficCount}`, String(trafficCount)));
-  }
-  trafficSelect.value = String(trafficCount);
-  $("#world-seed").value = String(replay ? replay.scenario.traffic_seed : options.seed);
   // Start new world lights up, and says what it will change, once a setting differs from this world
   // (the traffic and the seed here, the city life switches in ui/hud.js).
-  const runningWorld = { traffic: trafficSelect.value, seed: $("#world-seed").value };
-  hud.setSettingsSubtitle(
-    `${challenge?.title || (pack.synthetic ? "Practice grid" : status.map.label)} · seed ${runningWorld.seed} · ${trafficCount} traffic car${trafficCount === 1 ? "" : "s"}`,
-  );
+  let trafficCount, runningWorld;
+  let ownTraffic = null; // (this drive's count, where the list does not have it)
+  // The page's own controls as this drive has them.
+  function showWorld() {
+    const fixed = Boolean(challenge || replay);
+    nameTab();
+    trafficCount = replay ? fleet.vehicles.filter((n) => n.kind !== "bike").length : options.traffic;
+    ownTraffic?.remove();
+    ownTraffic = null;
+    if (![...trafficSelect.options].some((o) => Number(o.value) === trafficCount))
+      trafficSelect.add((ownTraffic = new Option(`Custom · ${trafficCount}`, String(trafficCount))));
+    trafficSelect.value = String(trafficCount);
+    $("#world-seed").value = String(replay ? replay.scenario.traffic_seed : options.seed);
+    $("#clock-rate").value = String(clock.rate);
+    runningWorld = { traffic: trafficSelect.value, seed: $("#world-seed").value };
+    hud.setSettingsSubtitle(
+      `${challenge?.title || (pack.synthetic ? "Practice grid" : status.map.label)} · seed ${runningWorld.seed} · ${trafficCount} traffic car${trafficCount === 1 ? "" : "s"}`,
+    );
+    for (const selector of ["#weather", "#time", "#clock-rate", "#traffic-density", "#world-seed", "#restart-world"])
+      $(selector).disabled = !!challenge;
+    $("#feature-switches").hidden = fixed;
+    $("#feature-switches-locked").hidden = !fixed;
+    minimap.onClearRoute(fixed ? null : () => clearDestination());
+    explorer.allowTrips(!fixed);
+    showPendingWorld();
+    followDevice(); // (a recorded reference keeps the preset's resolution)
+    $("#adaptive-resolution").checked = adaptive.enabled;
+  }
   function showPendingWorld() {
     const changes = [];
     if (trafficSelect.value !== runningWorld.traffic)
@@ -700,10 +838,10 @@ export async function boot() {
   // stands still in a free drive. A challenge or a watched benchmark keeps the car it was set up with.
   let selectedVehicle = garage.vehicle,
     selectedPaint = garage.paint;
-  const vehicleLocked = Boolean(challenge || replay);
+  const vehicleLocked = () => Boolean(challenge || replay);
   // Keep the car on reload and in shared links, without adding history entries.
   function rememberGarage() {
-    if (vehicleLocked) return;
+    if (vehicleLocked()) return;
     const next = new URL(location.href);
     next.searchParams.set("car", selectedVehicle.id);
     next.searchParams.set("paint", selectedPaint);
@@ -729,7 +867,7 @@ export async function boot() {
     view.vehicleHeight = selectedVehicle.height;
   }
   function chooseVehicle(model) {
-    if (model.id === selectedVehicle.id || vehicleLocked) return false;
+    if (model.id === selectedVehicle.id || vehicleLocked()) return false;
     if (lab?.reviewing || photo?.active) {
       hud.badge("Return to the live drive to change cars.", "safety", 1800);
       return false;
@@ -760,6 +898,7 @@ export async function boot() {
     autopilot.bumpEpoch();
     autopilot.executing = null;
     recorder.reset(); // (a rewind cannot return to the previous car's frames)
+    start.reset();
     selectedVehicle = model;
     rebuildEgoMesh();
     lastWeather = null; // (the conditions line names the car)
@@ -780,7 +919,7 @@ export async function boot() {
       rebuildEgoMesh();
       rememberGarage();
     },
-    locked: vehicleLocked ? (challenge ? "This challenge" : showcase ? "This drive" : "This replay") : "",
+    locked: () => (challenge ? "This challenge" : showcase ? "This drive" : replay ? "This replay" : ""),
     moving: () => Math.abs(world.ego.v) > 0.5,
     routed: () => !!world.route,
     view,
@@ -798,6 +937,7 @@ export async function boot() {
     next.searchParams.delete("replay");
     next.searchParams.delete("showcase");
     next.searchParams.delete("explore");
+    if (!next.searchParams.has("drive")) next.searchParams.set("drive", "manual"); // (or a reload would open the menu)
     next.searchParams.set("seed", seed.value);
     next.searchParams.set("traffic", trafficSelect.value);
     next.searchParams.set("car", selectedVehicle.id);
@@ -827,7 +967,6 @@ export async function boot() {
   const minimap = new Minimap($("#minimap"), map, (pt) => setDestination(pt), {
     clearButton: $("#clear-route"),
     modeButton: $("#map-view-toggle"),
-    onClearRoute: challenge || replay ? null : () => clearDestination(),
     // (on a small screen the map is a sheet, and there is one sheet at a time)
     onModeChange: (expanded) =>
       layout.set({
@@ -857,8 +996,6 @@ export async function boot() {
     onZoom: (step) => minimap.zoomBy(step),
     onMove: (x, y) => minimap.describe([x, y]),
   });
-  $("#feature-switches").hidden = Boolean(challenge || replay);
-  $("#feature-switches-locked").hidden = !(challenge || replay);
   // Model availability belongs with the agents in Settings. Keep the map
   // attribution in view, with the dataset counts on the full map.
   $("#map-credit").hidden = !!pack.synthetic;
@@ -950,6 +1087,7 @@ export async function boot() {
     if (result.keys) status.keys = result.keys;
     status.configured = !!status.decision?.jev?.configured;
     syncBrains([...registerDecisionAgents(status.decision), ...registerLlmAgents(status.llm)]);
+    start.reset(); // (the same drive begun again chooses its driver anew: this one may have come or gone)
     setup.setStatus("decision", status.decision);
     setup.setStatus("llm", status.llm);
     setup.setStatus("keys", status.keys);
@@ -1136,6 +1274,7 @@ export async function boot() {
     const next = new URL(location.href);
     if (saved) next.searchParams.delete("adaptive");
     else next.searchParams.set("adaptive", adaptiveControl.checked ? "1" : "0");
+    page.adaptive = next.searchParams.get("adaptive");
     if (next.href !== location.href) history.replaceState(history.state, "", next);
   });
   for (const id of ["wipers", "letter-shortcuts", "left-handed-touch"]) {
@@ -1236,6 +1375,7 @@ export async function boot() {
   const input = new Input({
     shortcutsEnabled: () => shortcutSetting.checked,
     interceptKey: (key, repeat) => {
+      if (held) return SHORTCUT_KEYS.includes(key);
       if (covered) return SHORTCUT_KEYS.includes(key) && key !== "l" && key !== "x"; // (the menu and Explore open over it)
       if (photo.active) {
         if (PHOTO_KEYS.includes(key)) {
@@ -1351,7 +1491,7 @@ export async function boot() {
   assists.gamepad = input.addSource(
     new GamepadInput({
       actions: input.actions,
-      blocked: () => covered || input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
+      blocked: () => covered || held || input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
       acting: () => navigationRoot() === lab?.replay,
       navigate: (action) => {
         if (document.hidden || !input.windowFocused) return;
@@ -1441,6 +1581,7 @@ export async function boot() {
     if (new URLSearchParams(location.search).has("touch")) {
       const next = new URL(location.href);
       next.searchParams.delete("touch");
+      page.touch = null;
       history.replaceState(history.state, "", next);
     }
     showTouch();
@@ -1591,7 +1732,7 @@ export async function boot() {
     recorder.record({ world, fleet, autopilot, drive, clock }, true);
     const publish = () => {
       const saved = saveDrive(report);
-      if (drive !== finishedDrive || !drive.finished) return;
+      if (held || drive !== finishedDrive || !drive.finished) return; // (held: another drive is taking its place)
       driveReport.lastUpdate = -Infinity;
       driveReport.update(drive);
       driveReport.show(report, saved);
@@ -1621,23 +1762,20 @@ export async function boot() {
     map: { ...status.map, synthetic: pack.synthetic },
     streets: map,
     loadMap: async (id, signal) => new MapData(await api(`/api/map?map=${id}`, undefined, { signal })),
-    routePlan:
-      challenge || replay
-        ? null
-        : new ExplorerRoutePlan({
-            load: (point, signal, { streets, from }) =>
-              api(
-                "/api/route",
-                {
-                  ...routePayload(point, 3),
-                  from,
-                  ...(streets !== map && { bbox: streets.routingBbox.join(","), avoid: [] }),
-                },
-                { signal, timeoutMs: ROUTE_TIMEOUT_MS },
-              ),
-            build: (data, streets) => new Route(data, streets, world.ego.spec),
-            drive: (trip) => explorer.setOff(trip),
-          }),
+    routePlan: new ExplorerRoutePlan({
+      load: (point, signal, { streets, from }) =>
+        api(
+          "/api/route",
+          {
+            ...routePayload(point, 3),
+            from,
+            ...(streets !== map && { bbox: streets.routingBbox.join(","), avoid: [] }),
+          },
+          { signal, timeoutMs: ROUTE_TIMEOUT_MS },
+        ),
+      build: (data, streets) => new Route(data, streets, world.ego.spec),
+      drive: (trip) => explorer.setOff(trip),
+    }),
     getStart: () => ({ x: world.ego.x, y: world.ego.y, heading: world.ego.psi }),
     onOpen: () => {
       if (lab?.reviewing) lab.live();
@@ -1774,10 +1912,18 @@ export async function boot() {
 
   let pausedBeforeLab = false;
   const replayTarget = {
-    world,
-    fleet,
-    autopilot,
-    clock,
+    get world() {
+      return world;
+    },
+    get fleet() {
+      return fleet;
+    },
+    get autopilot() {
+      return autopilot;
+    },
+    get clock() {
+      return clock;
+    },
     setDrive: (restored) => {
       drive = restored;
     },
@@ -1992,56 +2138,73 @@ export async function boot() {
     });
   }
 
-  if (challenge) {
-    const requested = params.get("drive") || "manual";
-    const driver = requested === "manual" || agentAvailable(requested) ? requested : "manual";
-    selectBrain(driver === "manual" ? "rules" : driver);
-    if (driver !== requested)
-      hud.badge("Requested driver unavailable. The challenge starts in manual mode.", "safety", 3000);
-    autopilot.setEnabled(driver !== "manual");
-    hud.setAutopilot(autopilot.enabled);
-    overlays.setRoute(world.route);
-    startDrive(challenge.title, world.route);
-    if (challenge.roadTest) {
-      examinerPrompt = new ExaminerPrompt(challenge, world.route, { say: (line) => extras.voice.say(line) });
-      extras.examiner = true; // (who calls the turns instead of the voice guidance)
-      document.body.append(examinerPrompt.subtitle);
-      if (driver === "manual") {
-        world.paused = true;
-        testStart = new RoadTestStart(challenge, world.route, {
-          place: status.map.label,
-          best: roadTestRecord(challenge, readRoadTests().records)?.best,
-          onStart: () => {
-            world.paused = false;
-            canvas.focus({ preventScroll: true, focusVisible: false });
-          },
-        });
-        document.body.append(testStart.element);
+  // Sets the drive off: a challenge with the driver its address names, a replay with its own.
+  function beginDrive() {
+    if (challenge) {
+      const requested = params.get("drive") || "manual";
+      const driver = requested === "manual" || agentAvailable(requested) ? requested : "manual";
+      selectBrain(driver === "manual" ? "rules" : driver);
+      if (driver !== requested)
+        hud.badge("Requested driver unavailable. The challenge starts in manual mode.", "safety", 3000);
+      autopilot.setEnabled(driver !== "manual");
+      hud.setAutopilot(autopilot.enabled);
+      overlays.setRoute(world.route);
+      startDrive(challenge.title, world.route);
+      if (challenge.roadTest) {
+        examinerPrompt = new ExaminerPrompt(challenge, world.route, { say: (line) => extras.voice.say(line) });
+        extras.examiner = true; // (who calls the turns instead of the voice guidance)
+        document.body.append(examinerPrompt.subtitle);
+        if (driver === "manual") {
+          world.paused = true;
+          testStart = new RoadTestStart(challenge, world.route, {
+            place: status.map.label,
+            best: roadTestRecord(challenge, readRoadTests().records)?.best,
+            onStart: () => {
+              world.paused = false;
+              canvas.focus({ preventScroll: true, focusVisible: false });
+            },
+          });
+          document.body.append(testStart.element);
+        }
       }
-    }
-    $("#guide").after(
-      examinerPrompt?.element ||
+      banner =
+        examinerPrompt?.element ||
         h(
           "details",
           { class: "challenge-banner", open: !window.matchMedia(COMPACT_HUD).matches },
           h("summary", {}, CHALLENGE_CUES[challenge.id] || challenge.title),
           h("strong", {}, challenge.title),
           challenge.lesson,
-        ),
-    );
-    for (const selector of ["#weather", "#time", "#clock-rate", "#traffic-density", "#world-seed", "#restart-world"])
-      $(selector).disabled = true;
+        );
+      $("#guide").after(banner);
+    }
+    if (replay) {
+      overlays.setRoute(world.route);
+      hud.setAutopilot(true);
+      hud.badge(`${showcase ? "" : "REPLAY "}${replay.scenario.id} · ${autopilot.brainName.toUpperCase()}`, "", 2200);
+      startDrive(
+        showcase ? replay.scenario.id : `Replay ${replay.scenario.id}`,
+        world.route,
+        showcase ? params.get("showcase") : null,
+      );
+    }
   }
-  if (replay) {
-    overlays.setRoute(world.route);
-    hud.setAutopilot(true);
-    hud.badge(`${showcase ? "" : "REPLAY "}${replay.scenario.id} · ${autopilot.brainName.toUpperCase()}`, "", 2200);
-    startDrive(
-      showcase ? replay.scenario.id : `Replay ${replay.scenario.id}`,
-      world.route,
-      showcase ? params.get("showcase") : null,
-    );
+  function setOutOnTrip() {
+    if (!trip) return;
+    const { to } = trip;
+    // (a route picked for another hour, or on a map built since, is asked for again)
+    const kept = keptRoute(params.get("trip"), [params.get("time"), map.edges.size, map.laneList.length].join());
+    routeRequests
+      .choose(to, { route: kept, check: false })
+      .then((chosen) => chosen || !kept || routeRequests.choose(to, { check: false }));
   }
+  const keepStart = () => {
+    start.reset();
+    start.record({ world, fleet, autopilot, drive: null, clock }, true);
+  };
+  showWorld();
+  keepStart();
+  beginDrive();
   showPillars();
   checkEndpoints();
   hud.noticeTime = () => world.t; // (the insights log stamps notices in drive time)
@@ -2077,20 +2240,32 @@ export async function boot() {
     $("#settings-panel-graphics").append(timing.element);
   }
   window.__jev = {
-    world,
+    get world() {
+      return world;
+    },
     hud,
     map,
     view,
     // (with `?stats=1`, the live readout's latest numbers for scripts: render/frame-stats.js snapshot)
     frameStats: () => frameStats?.snapshot() ?? null,
-    autopilot,
-    fleet,
+    get autopilot() {
+      return autopilot;
+    },
+    get fleet() {
+      return fleet;
+    },
+    // (a promise while another drive takes this one's place, for scripts to wait on)
+    get changing() {
+      return changing;
+    },
     setDestination,
     overlays,
     signs,
     audio,
     cockpit,
-    clock,
+    get clock() {
+      return clock;
+    },
     driveReport,
     explorer,
     minimap,
@@ -2135,37 +2310,30 @@ export async function boot() {
       recorder.reset();
     },
   });
-  const behind = [canvas, hud.el.root, touch?.el, testStart?.element].filter(Boolean);
-  for (const element of behind) element.inert = true;
+  const putBehind = (on) => {
+    for (const element of [canvas, hud.el.root, touch?.el, testStart?.element]) if (element) element.inert = on;
+  };
+  putBehind(true);
   hud.show();
   if (params.has("explore")) explorer.open();
-  if (trip) {
-    // (a route picked for another hour, or on a map built since, is asked for again)
-    const kept = keptRoute(params.get("trip"), [params.get("time"), map.edges.size, map.laneList.length].join());
-    routeRequests
-      .choose(trip.to, { route: kept, check: false })
-      .then((chosen) => chosen || !kept || routeRequests.choose(trip.to, { check: false }));
-  }
-  let uncover = null;
-  const picture = new Promise((resolve) => {
-    uncover = resolve;
-  });
+  setOutOnTrip();
   const showStreet = ({ fade = true } = {}) => {
     if (!covered) return;
     covered = false;
     progress(null); // (all of it)
     leaveLoading(loadingPage, { fade: fade && !lab.dialog.open });
-    for (const element of behind) element.inert = false;
+    putBehind(false);
     if (testStart?.waiting) {
       input.clearKeys(); // (a key held since the loading page does not start a test nobody has read about)
       if (!graphicsLost) testStart.button.focus({ preventScroll: true });
     }
+    opened = true;
     uncover();
   };
   // (a menu closed while the street was being built stays closed)
   lab.streetReady(picture);
   // The first minutes' hints (ui/first-drive.js), for a newcomer who came in through the title or a trip.
-  const newcomer = (!!menu || !!trip) && !readHistory().length;
+  const newcomer = () => (onTitle() || !!trip) && !readHistory().length;
   const firstDrive = new FirstDrive({
     root: document.body, // (over the touch controls)
     bindings: () => input.bindings,
@@ -2200,7 +2368,7 @@ export async function boot() {
       return [onTouch ? touch.pedalEls[step === "go" ? "throttle" : "brake"] : $("#instrument-group")];
     },
     keep: [$("#instrument-group"), $("#instrument-group .cluster-mode"), $("#badge")],
-    active: newcomer,
+    active: newcomer(),
   });
 
   // (the junctions with a signal to light: most have none)
@@ -2215,6 +2383,110 @@ export async function boot() {
     announcedAdvance = null;
   let lastWeather, lastClockLabel, lastSight;
   let skyAt = world.t;
+  // Puts another drive on the street (changeDrive). False: its page has to open anew after all.
+  async function openDrive(next, address, travelled) {
+    held = true;
+    document.body.classList.add("drive-changing");
+    putBehind(true);
+    await leaveDrive();
+    if (wanted) return true; // (another drive was asked for while the panels closed: this one was never come to)
+    if (!travelled && !enter(address)) return false;
+    const again = start.frames.length > 0 && driveKey(next, status.npcs) === driveKey(current, status.npcs);
+    take(next);
+    if (again) startAgain();
+    else await replaceDrive();
+    // (at rest behind the car, as a page just opened has it: not eased on from where it was)
+    view.setCamera(view.mode);
+    view.snapCamera = true;
+    for (const light of view.shadowLights()) light.userData.stale = true; // (or a far one shows the last cars' at first)
+    forgetDrive();
+    showWorld();
+    beginDrive();
+    setOutOnTrip();
+    if (!challenge && !replay) hud.setAutopilot(autopilot.enabled);
+    lab.setAgent(autopilot.brainName);
+    firstDrive.newDrive(newcomer());
+    last = performance.now();
+    document.body.classList.remove("drive-changing");
+    putBehind(false);
+    held = false;
+    if (!graphicsLost) (testStart?.button ?? canvas).focus({ preventScroll: true, focusVisible: !!testStart });
+    assists.announcer.say(document.title);
+    if (travelled) lab.arrive(history.state);
+    return true;
+  }
+  // Closes whatever is open over the drive, and stops what it still had going.
+  async function leaveDrive() {
+    routeRequests.cancel();
+    autopilot.setEnabled(false);
+    photo.exit();
+    if (lab.reviewing) lab.endReview();
+    input.clear();
+    touch?.release();
+    hud.toggleSettings(false);
+    hud.toggleKeys(false);
+    if (minimap.expanded) minimap.setExpanded(false);
+    layout.set({ tools: false, ...(compactHud.matches ? { insights: false } : {}) });
+    // (each panel gives the street back in its close event, which comes later: to the drive it was opened over)
+    const dialogs = [...document.querySelectorAll("dialog[open]")];
+    const closed = dialogs.map(
+      (dialog) => new Promise((done) => dialog.addEventListener("close", done, { once: true })),
+    );
+    lab.quit();
+    for (const dialog of dialogs) if (dialog.open) dialog.close();
+    await Promise.all(closed);
+    explorer.stay();
+    await lab.walked;
+  }
+  // The same drive again, from the checkpoint kept as it began.
+  function startAgain() {
+    restoreFrame(0, false, start);
+    hour = firstHour(); // (as given: the clock's own can be a rounding off it, and so would the light be)
+    applySky();
+    view.adaptExposure(Infinity); // (nobody's eyes were on the light the last try ended in)
+    autopilot.brains = createAgents(); // (a driver starts each drive with nothing remembered)
+    world.paused = false;
+    if (selectedPaint === garage.paint) return;
+    selectedPaint = garage.paint;
+    rebuildEgoMesh();
+  }
+  // Another world, with its own traffic, people and features, in its own light.
+  async function replaceDrive() {
+    autopilot.onDecision = autopilot.onEvent = () => {}; // (an answer still on its way is nobody's)
+    const free = stage.clear();
+    featureViews.end();
+    settle();
+    await makeDrive(breathe);
+    selectedVehicle = garage.vehicle;
+    selectedPaint = garage.paint;
+    rebuildEgoMesh();
+    lightDrive();
+    await precompileNextFrame();
+    free(); // (now that what both drives draw with is in use again)
+    keepStart();
+  }
+  // Nothing the page kept of the last drive goes on into this one.
+  function forgetDrive() {
+    for (const element of [banner, examinerPrompt?.subtitle, testStart?.element]) element?.remove();
+    banner = examinerPrompt = testStart = null;
+    drive = driveBookmark = decidedAtStart = manualSignal = underPanel = null;
+    arrivalPending = challengeModified = skyPreview = heldBySheet = false;
+    recorder.newDrive();
+    overlays.setRoute(null);
+    overlays.setCandidates(null);
+    panel.newDrive(autopilot);
+    for (const part of [hud, extras, assists, driveReport]) part.newDrive();
+    hud.initFeatureSwitches(params);
+    capturePose(world.ego, previousEgo);
+    acc = 0;
+    skyAt = world.t;
+    announcedFeatures.clear();
+    announcedCrosswalk = announcedZone = announcedBox = announcedAdvance = null;
+    indicatorLit = false;
+    lastWeather = lastClockLabel = lastSight = undefined;
+    cachedNav = navRoute = lastReplayTime = stillStreet = null;
+    navAt = -Infinity;
+  }
   // Behind a modal menu the paused street stands still. It is drawn when something about it has changed
   // (and once more, for what settles a frame later); otherwise the menu has the whole machine to itself.
   let stillStreet = null,
@@ -2248,6 +2520,11 @@ export async function boot() {
     }
     // Schedule before stepping: a failed simulation must not permanently stop rendering or controls.
     if (!manual) requestAnimationFrame(frame);
+    if (held) {
+      input.stepped();
+      last = now;
+      return;
+    }
     // (behind the first picture another would only queue, until the page had to wait for room)
     if (!first && !manual && pictured !== null && ((covered && !pictured) || nothingToDraw())) {
       input.stepped();

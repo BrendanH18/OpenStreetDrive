@@ -296,7 +296,12 @@ adds one view a frame up to 48 and then rests; a saved one takes 96. At **All sh
 camera, field of view, look and pause state, and shows the car again if **Show the car** hid it.
 A 2× photo uses twice the drawing-buffer width and height unless either would exceed
 8,192 px. Save, Copy and Share capture the pixels before returning the live view to its
-original size. The exported street is opaque. At a leaf edge, alpha selects
+original size. A worker then encodes them (`static/js/ui/photo-encoder.js`, `photo-worker.js`), because the
+browser would encode a canvas in the page's idle time, and drawing the street leaves little. In Chromium,
+Firefox and Playwright's WebKit the file is the canvas's own, byte for byte. The worker encodes one dot before
+it takes a photo. Until that has worked, about a third of a second after photo mode opens, and wherever it
+doesn't or a photo has failed, the canvas encodes the picture itself.
+The exported street is opaque. At a leaf edge, alpha selects
 which samples show the leaf and the sky fills the others. The red lane and its lettering
 blend with the road without making the photo see-through.
 Photo mode also has a 3 or 10 s self-timer, **Crop to guide**
@@ -316,6 +321,14 @@ metallic a part is and how much sky it sees. Paint has a clear coat, flake on th
 near the sills, and a wet film or snow by the weather. Merged parts keep named vertex ranges
 (`geometry.userData.parts`). The Wipers setting controls the exterior and cockpit blades together in rain and
 snow. `createGarageCar(modelId, paint)` in `cars.js` builds one model with no scene or drive round it.
+
+The shapes of cars, people and trees are made without Three.js, as typed arrays, because the paint worker makes them
+while the map downloads. [`solid.js`](../../static/js/render/solid.js) has the boxes, cylinders and the rest, bit for
+bit as Three.js makes them (`scripts/test_solid.mjs`), and
+[`shape-makers.js`](../../static/js/render/shape-makers.js) lists what the worker can make and by what name. The page
+turns them into geometries (`car-geometry.js`, `tree-geometry.js`, `people.js`) and makes any that has not come
+itself. Keep Three.js out of the shape modules (`scripts/import_graph.mjs --check` fails otherwise), and give a shape
+everything it depends on as an argument, since its name is made of them.
 
 [Rear bodywork](../../static/js/render/car-fascia.js) gives each style a different set
 of lamp outlines, a shaped bumper and an inset for the plate. The driver gets a fictional
@@ -375,7 +388,7 @@ steer and forward motion take precedence. This leaves the recording unchanged.
 A person is built from their look, a seeded id. `personTraits` ([`person-look.js`](../../static/js/render/person-look.js))
 gives the body: height, build, age, skin, hair, a beard, glasses, a headscarf or turban, how long their steps are
 and how they stand and wait. `outfitFor` dresses it for the weather: raincoats, hoods and rubber boots in rain;
-a jacket or a coat in fog; parkas, toques, scarves, gloves and boots in snow. `personGeometry`
+a jacket or a coat in fog; parkas, toques, scarves, gloves and boots in snow. `personShape`
 ([`person-shape.js`](../../static/js/render/person-shape.js)) makes both into one skinned mesh over 15 bones, so
 a person is one draw and one shadow draw. When the weather changes, people dress for it on a seek or past 45 m, so
 nobody changes clothes in view.
@@ -490,10 +503,10 @@ never gets thinner than about a pixel: far off it dims instead of breaking up.
 Ground and building surfaces carry procedural normal and roughness maps, generated at startup
 in `static/js/render/textures.js` from height fields that tile exactly like the colour maps they
 sit on (no image assets). The pictures that need neither a map nor a canvas (the road, sidewalk and roof surfaces, the
-walls' fine finish, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
+walls' fine finish, masks and relief, the lawn's blades, the garden grass, the conifers and the yards' atlas) are worked out in `static/js/paint/`, which a worker runs while the
 map downloads ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)); keep those
 modules free of Three.js, the document and random numbers, and give a picture the page waits for to
-`paintedLater`, as the lawn's blades are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a
+`paintedLater`, as the lawn's blades and the ground's broad drift are. Asphalt shows its coarse aggregate in a neutral grey, 4 m to a
 tile; [what the years have done to the street](#road-surface-and-markings) is drawn over it. Sidewalk slabs
 have recessed tooled joints and a broom finish, with [wear and stains](#lawns-and-sidewalks) from slab to
 slab, and curbs have a control joint every 3 m. Shingle courses step down the roof and flat roofs show their
@@ -654,7 +667,7 @@ mapped position and trunk, and nothing here changes them.
 - **Distance.** A tree has three levels, with switches at 46–52 m and 180–200 m. Before a switch the vertex shader
   shrinks the cards the next level leaves out and grows the ones it keeps to their next size, so nothing pops.
   `scripts/test_winter_scenery.mjs` checks that each level ends as the next one begins.
-- **Winter.** `treeLevels(…, winter)` gives the same tree with bare twigs and snow along them. Conifers keep their needles
+- **Winter.** `treeLevels(…, winter)` (`tree-geometry.js`) gives the same tree with bare twigs and snow along them. Conifers keep their needles
   under snow. Without multi-draw, each species has one shape instead of two, a 180 m chunk changes level together, and far
   broadleaf trees share one shape.
 

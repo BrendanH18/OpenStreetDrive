@@ -8,13 +8,16 @@ talks to OSM. Nothing here knows about roads; it just returns the path of an XML
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import random
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from http.client import HTTPException
+from io import BytesIO
 from math import isfinite
 from pathlib import Path
 from typing import Callable, Optional, Tuple
@@ -37,6 +40,7 @@ BACKOFF_S = (2.0, 5.0, 10.0)
 # A busy source's Retry-After (429 or 503) is waited out instead of the backoff, up to this long.
 MAX_RETRY_AFTER_S = 30.0
 MAX_AREA_DEG2 = 0.25  # the main API's hard limit
+MAX_UNPACKED_BYTES = 1024**3  # what a compressed reply may unpack to
 
 
 class FetchError(Exception):
@@ -94,9 +98,27 @@ def retry_after(err: urllib.error.HTTPError) -> Optional[float]:
 
 
 def _http(url: str, data: Optional[bytes], timeout: float) -> bytes:
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+    # (an extract is XML: compressed, about a tenth of the size)
+    headers = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip"}
+    req = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+        raw = resp.read()
+        encoding = (resp.headers.get("Content-Encoding") or "").strip().lower()
+    return _unpacked(raw) if encoding in ("gzip", "x-gzip") else raw
+
+
+def _unpacked(raw: bytes) -> bytes:
+    """A gzip reply's bytes. One that is damaged, cut short or too large raises OSError, which is tried again."""
+    data = bytearray()
+    try:
+        with gzip.GzipFile(fileobj=BytesIO(raw)) as stream:
+            while part := stream.read(1 << 20):  # (a read sets aside all the memory it is allowed)
+                data += part
+                if len(data) > MAX_UNPACKED_BYTES:
+                    raise OSError("the gzip reply unpacks to more than %d MB" % (MAX_UNPACKED_BYTES >> 20))
+    except (EOFError, zlib.error) as err:
+        raise OSError(f"unreadable gzip reply ({err})") from err
+    return bytes(data)
 
 
 def read_xml(source: Path | bytes) -> OsmData:
@@ -205,7 +227,12 @@ def fetch_coast_xml(
     raise FetchError("Could not download the coast. " + "; ".join(dict.fromkeys(errors)))
 
 
-def fetch_osm_xml(
+def fetch_osm_xml(bbox: Bbox, cache_dir: Path, *args, **options) -> Path:
+    """The path of the cached XML for `bbox`, downloaded first when needed (fetch_osm's options)."""
+    return fetch_osm(bbox, cache_dir, *args, **options)[0]
+
+
+def fetch_osm(
     bbox: Bbox,
     cache_dir: Path,
     timeout: float = 90.0,
@@ -215,8 +242,9 @@ def fetch_osm_xml(
     sleep: Callable[[float], None] = time.sleep,
     *,
     offline: bool = False,
-) -> Path:
-    """Return the path of the cached XML for `bbox`, downloading it first when needed."""
+) -> Tuple[Path, OsmData]:
+    """The path of the cached XML for `bbox`, downloaded first when needed, and what it holds (reading it
+    is how it is checked, and takes a third of a second or more)."""
     w, s, e, n = bbox
     if not (-180 <= w < e <= 180 and -90 <= s < n <= 90):
         raise FetchError("Expected W,S,E,N in degrees with positive width and height.")
@@ -225,14 +253,14 @@ def fetch_osm_xml(
     path = cache_path(cache_dir, bbox)
     if path.is_file() and not force:
         try:
-            read_xml(path)
+            osm = read_xml(path)
         except FetchError as err:
             if offline:
                 raise
             log("map: replacing invalid cache %s (%s)" % (path.name, err))
         else:
             log("map: using cached %s" % path.name)
-            return path
+            return path, osm
     if offline:
         raise FetchError(f"No cached OSM file at {path}")
     if (e - w) * (n - s) > MAX_AREA_DEG2:
@@ -257,7 +285,8 @@ def fetch_osm_xml(
             try:
                 log("map: fetching %s (attempt %d)" % (name, attempt + 1))
                 raw = http(url, data, timeout)
-                if not _has_streets(read_xml(raw)):
+                osm = read_xml(raw)
+                if not _has_streets(osm):
                     # (an empty extract, say from a mirror that dropped the query, would otherwise be
                     # cached and reused by every later build of this box)
                     raise NoStreets("the reply holds no streets")
@@ -284,7 +313,7 @@ def fetch_osm_xml(
                     "map: saved %s (%d KB from %s in %.1f s)"
                     % (path.name, len(raw) // 1024, name, max(0.0, time.monotonic() - started))
                 )
-                return path
+                return path, osm
             if attempt < len(BACKOFF_S) - 1:
                 sleep(delay + random.random() * 0.5)
     unique = dict.fromkeys(errors)

@@ -17,6 +17,135 @@ OPEN_FOLDS = """addEventListener('DOMContentLoaded', () => {
   for (const fold of document.querySelectorAll('details.arena-fold')) fold.open = true;
 });"""
 
+# Counts the whole saved runs a page reads (static/js/lab/history.js keeps outlines of them in its index).
+COUNT_RUN_READS = """window.runsRead = 0;
+const get = IDBObjectStore.prototype.get;
+IDBObjectStore.prototype.get = function (key) {
+  if (this.name === 'evaluations') window.runsRead++;
+  return get.call(this, key);
+};"""
+
+# Picks saved runs one after the other and, before any can have been read, exports the results and opens the first
+# attempt in the table.
+PICK_AND_PRESS = """(picks) => {
+  window.runsRead = 0;
+  for (const value of picks) {
+    const select = document.querySelector('#arena-history');
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  document.querySelector('#arena-export').click();
+  document.querySelector('.result-button').click();
+}"""
+
+
+def change_history(page, name, change):
+    """Runs JavaScript on `store`, a store of the saved history, in one transaction."""
+    page.evaluate(
+        """(name) => new Promise((resolve, reject) => {
+          const opened = indexedDB.open('jev-fsd-arena');
+          opened.onerror = () => reject(opened.error);
+          opened.onsuccess = () => {
+            const tx = opened.result.transaction(name, 'readwrite'), store = tx.objectStore(name);
+            tx.oncomplete = () => { opened.result.close(); resolve(); };
+            tx.onabort = () => reject(tx.error);
+            CHANGE
+          };
+        })""".replace("CHANGE", change),
+        name,
+    )
+
+
+def check_saved_history(browser, url, exports, n, errors):
+    """Three saved runs, listed from the index: opened, read, exported together and brought back."""
+    context = browser.new_context(viewport={"width": 1440, "height": 1050})
+    context.add_init_script(OPEN_FOLDS)
+    context.add_init_script(COUNT_RUN_READS)
+    page = context.new_page()
+    page.on("pageerror", lambda error: errors.append(str(error)))
+
+    def reopened(reads):
+        page.reload()
+        expect(page.locator("#arena-status")).to_contain_text("Ready")
+        assert page.evaluate("window.runsRead") == reads, f"{page.evaluate('window.runsRead')} saved runs read"
+        return page.locator("#arena-saved").inner_text()
+
+    page.goto(url)
+    expect(page.locator("#arena-status")).to_contain_text("Ready")
+    page.locator("#arena-import").set_input_files(exports)
+    expect(page.locator("#arena-history option")).to_have_count(4)
+    # (opening reads no run, or each of them once when an earlier version of the app wrote the index)
+    listed = reopened(0)
+    change_history(
+        page,
+        "evaluation-index",
+        "store.getAll().onsuccess = (e) => e.target.result.forEach(({ outline, ...entry }) => store.put(entry));",
+    )
+    assert reopened(3) == listed
+    assert reopened(0) == listed
+    page.locator("#arena-history").select_option("1")
+    expect(page.locator("#arena-results tr")).to_have_count(n)
+    page.locator("#arena-baseline").select_option("1")
+    expect(page.locator("#comparison-status")).to_contain_text(f"{n}/{n} attempts match")
+    assert page.evaluate("window.runsRead") == 1, "the run shown and the baseline share one copy"
+    # A letter typed in the search leaves the rows that still match where they are.
+    row = page.locator("#arena-results tr").last
+    row.evaluate("(row) => { row.dataset.kept = 'yes'; }")
+    page.locator("#arena-search").fill(row.locator("small").first.inner_text())
+    expect(page.locator("#arena-results tr")).not_to_have_count(n)
+    expect(page.locator("#arena-results tr[data-kept]")).to_have_count(1)
+    page.locator("#arena-clear-filters").click()
+    expect(page.locator("#arena-results tr").last).to_have_attribute("data-kept", "yes")
+    # Until a picked run is read the page is whole with the one it shows: that one is exported, and an attempt of
+    # it does not stay open beside the next. (run 1, of the earlier simulation, is shown; run 0 names none)
+    with page.expect_download() as downloaded:
+        page.evaluate(PICK_AND_PRESS, ["0", "2"])
+    assert json.loads(downloaded.value.path().read_text())["results"][0]["engine_version"] == "drive-lab-3"
+    expect(page.locator("#comparison-status")).to_contain_text(f"0/{n} attempts match")
+    expect(page.locator("#arena-details")).to_be_hidden()
+    assert "attempt=" not in page.url
+    assert page.evaluate("window.runsRead") == 1, "only the last of two runs picked at once is read"
+    # Saving another reads no run: the picker stays with the run it names, now one place further down.
+    page.locator("#arena-baseline").select_option("")
+    page.locator("#arena-import").set_input_files(exports[0])
+    expect(page.locator("#arena-status")).to_contain_text("Imported")
+    assert page.evaluate("window.runsRead") == 1
+    page.locator("#arena-history").select_option("0")
+    page.locator("#arena-delete").click()
+    page.locator("#arena-delete").click()
+    expect(page.locator("#arena-history option")).to_have_count(4)
+    # One file holds every run, and brings them all back in their order.
+    with page.expect_download() as downloaded:
+        page.locator("#arena-export-all").click()
+    expect(page.locator("#history-status")).to_contain_text("Exported 3 saved evaluations in one file")
+    with tempfile.TemporaryDirectory() as directory:
+        bundle = Path(directory) / "every-run.json"
+        downloaded.value.save_as(bundle)
+        page.locator("#arena-delete-all").click()
+        page.locator("#arena-delete-all").click()
+        expect(page.locator("#arena-history option")).to_have_count(1)
+        page.locator("#arena-import").set_input_files(bundle)
+        expect(page.locator("#arena-history option")).to_have_count(4)
+        # (the page shows the newest, still while another is read)
+        expect(page.locator("#arena-results tr")).to_have_count(n)
+        with page.expect_download() as downloaded:
+            page.evaluate(PICK_AND_PRESS, ["1"])
+        assert "engine_version" not in json.loads(downloaded.value.path().read_text())["results"][0]
+        page.locator("#arena-history").select_option("current")
+        expect(page.locator("#arena-details")).to_be_hidden()
+    assert reopened(0) == listed
+    # A damaged record is found when its run is chosen: the page says so and stays as it was.
+    change_history(
+        page,
+        "evaluations",
+        "store.getAllKeys().onsuccess = (e) => store.put({ schema: 'damaged' }, Math.min(...e.target.result));",
+    )
+    page.locator("#arena-history").select_option("2")
+    expect(page.locator("#history-status")).to_contain_text("Could not read the saved evaluation")
+    expect(page.locator("#arena-history")).to_have_value("current")
+    expect(page.locator("#arena-history option")).to_have_count(3)
+    context.close()
+
 
 def check(url, chromium=None, output=None):
     with sync_playwright() as p, tempfile.TemporaryDirectory() as directory:
@@ -231,6 +360,7 @@ def check(url, chromium=None, output=None):
         if output:
             page.screenshot(path=str(Path(output) / "arena-mobile.png"), full_page=True)
         page.close()
+        check_saved_history(browser, url, [export, old_clock_path, old], n, errors)
         # history saved in localStorage before IndexedDB moves into IndexedDB, and the old key goes
         moved = browser.new_context()
         moved.add_init_script(OPEN_FOLDS)
@@ -267,7 +397,7 @@ def check(url, chromium=None, output=None):
         assert not errors, errors
         browser.close()
     print(
-        "Arena browser checks passed: evaluation, history, comparisons, details, export/import, legacy data, the move of localStorage history into IndexedDB, stop, narrow layout and blocked storage."
+        "Arena browser checks passed: evaluation, history, comparisons, details, export/import, legacy data, the saved list and its bundle, the move of localStorage history into IndexedDB, stop, narrow layout and blocked storage."
     )
 
 

@@ -1,6 +1,7 @@
-// Saved arena history in IndexedDB (lab/history.js openEvaluationHistory): the move of the
-// localStorage history into it, the newest-runs and byte limits, a browser quota, and the fallback to
-// localStorage when IndexedDB is missing or fails. Node has no IndexedDB, so a small fake one stands
+// Saved arena history in IndexedDB (lab/history.js openEvaluationHistory): the outlines it lists and the
+// whole runs it reads, the move of the localStorage history into it, the history an earlier version saved,
+// the newest-runs and byte limits, a browser quota, and the fallback to localStorage when IndexedDB is
+// missing or fails. Node has no IndexedDB, so a small fake one stands
 // in: asynchronous requests, transactions that commit once idle and roll back on abort, and a quota
 // checked at a write request or at commit.
 import assert from "node:assert/strict";
@@ -11,7 +12,9 @@ import {
   MAX_SAVED_RUNS,
   openEvaluationHistory,
   readEvaluations,
+  validateEvaluation,
 } from "../static/js/lab/history.js";
+import { failures } from "../static/js/bench/metrics.js";
 
 const fail = (name, message = name) => Object.assign(new Error(message), { name });
 class Request {
@@ -24,6 +27,7 @@ class FakeIndexedDB {
   constructor({ quota = Infinity, quotaOnWrite = false, failOpen = false, throwOpen = false } = {}) {
     Object.assign(this, { quota, quotaOnWrite, failOpen, throwOpen, dbs: new Map(), failWrites: false });
     this.reads = [];
+    this.bodies = 0; // (whole runs read)
     this.failReads = false;
   }
   open(name, version) {
@@ -100,7 +104,11 @@ class Transaction {
       });
     };
     return {
-      get: (key) => this.request(() => structuredClone(store.records.get(key))),
+      get: (key) =>
+        this.request(() => {
+          if (name === "evaluations") this.db.idb.bodies++;
+          return structuredClone(store.records.get(key));
+        }),
       getAll: () =>
         this.request(() =>
           [...store.records.keys()].sort((a, b) => a - b).map((k) => structuredClone(store.records.get(k))),
@@ -228,6 +236,7 @@ const local = (entries = []) => {
 };
 const times = (runs) => runs.map((r) => r.created_at);
 const minutes = (...ms) => ms.map((m) => at(m).created_at);
+const stored = (idb, store) => idb.dbs.get(EVALUATION_DB).stores.get(store).records;
 
 let checks = 0;
 async function test(label, fn) {
@@ -350,8 +359,9 @@ await test("migration distinguishes runs that have the same summary and keeps du
   await before.save(original);
   for (let attempt = 0; attempt < 2; attempt++) {
     const history = await openEvaluationHistory({ indexedDB: idb, storage });
+    const whole = await Promise.all((await history.list()).map(history.read));
     assert.deepEqual(
-      (await history.list()).map((run) => run.results[0].time_s),
+      whole.map((run) => run.results[0].time_s),
       [31, 30, 30],
     );
   }
@@ -498,11 +508,174 @@ await test("saved runs survive reopening; far more than the localStorage cap fit
     history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
   for (let m = 1; m <= 6; m++) await history.save(big(m));
   assert.ok(idb.bytes() * 2 > 9 * 1024 * 1024, "more than the 9 MB localStorage cap holds");
-  const reopened = await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list();
-  assert.deepEqual(times(reopened), minutes(6, 5, 4, 3, 2, 1));
-  assert.equal(reopened[0].results.length, 13);
-  assert.equal(reopened[0].results[0].decisions_trace.length, 600);
-  assert.equal(reopened[0].results[0].pass, true);
+  const reopened = await openEvaluationHistory({ indexedDB: idb, storage: local() }),
+    runs = await reopened.list();
+  assert.deepEqual(times(runs), minutes(6, 5, 4, 3, 2, 1));
+  const whole = await reopened.read(runs[0]);
+  assert.equal(whole.results.length, 13);
+  assert.equal(whole.results[0].decisions_trace.length, 600);
+  assert.equal(whole.results[0].pass, true);
+});
+
+await test("listing reads no saved run; the whole run is read when it is asked for", async () => {
+  const idb = new FakeIndexedDB(),
+    history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
+  for (let m = 1; m <= 3; m++) await history.save(big(m));
+  const reopened = await openEvaluationHistory({ indexedDB: idb, storage: local() }),
+    runs = await reopened.list();
+  assert.equal(idb.bodies, 0);
+  assert.equal(JSON.stringify(runs[1]).length < JSON.stringify(big(2)).length / 50, true);
+  assert.deepEqual(await reopened.read(runs[1]), validateEvaluation(big(2)));
+  assert.equal(idb.bodies, 1);
+  // (the whole run stands for its line: it can be kept, named and deleted by it)
+  const whole = await reopened.read(runs[2]);
+  assert.equal((await reopened.rename(whole, "named"))[2].label, "named");
+  assert.deepEqual(times(await reopened.remove(await reopened.read((await reopened.list())[2]))), minutes(3, 2));
+  // (a run another tab deleted is no longer there to read)
+  await history.remove((await history.list())[0]);
+  assert.equal(await reopened.read(runs[0]), null);
+  idb.failReads = true;
+  await assert.rejects(reopened.read(runs[1]), /temporary read failure/);
+});
+
+await test("an outline gives the verdict of its whole run, from every field the rules read", async () => {
+  const read = new Set(),
+    seen = (how) => (target, k) => {
+      read.add(k);
+      return how(target, k);
+    },
+    traps = { get: seen(Reflect.get), getOwnPropertyDescriptor: seen(Reflect.getOwnPropertyDescriptor) },
+    verdictOf = (r) => failures(new Proxy(r, traps));
+  verdictOf(result);
+  verdictOf({ ...result, arrived: false });
+  const notCounts = ["arrived", "parked", "simulation_error"],
+    counts = [...read].filter((k) => !notCounts.includes(k));
+  assert.equal(counts.length > 20, true);
+  const late = { ...result, arrived: false, report: { ...result.report, status: "timeout", qualified: false } };
+  const results = [
+    result,
+    late,
+    { ...late, stopped: true, report: { ...late.report, status: "stopped" } },
+    { ...late, simulation_error: "map", report: { ...late.report, status: "error" } },
+    { ...result, parked: false },
+    { ...result, parked: true },
+    { ...result, off_road_s: 0.4 },
+    { ...result, off_road_s: 1 },
+    { ...result, ...Object.fromEntries(counts.map((k) => [k, 2])) },
+    ...counts.map((k) => ({ ...result, [k]: 1 })),
+  ];
+  const idb = new FakeIndexedDB(),
+    history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
+  await history.save(at(1, { results }));
+  const [listed] = await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list();
+  const whole = validateEvaluation(at(1, { results }));
+  for (const r of whole.results) verdictOf(r);
+  whole.results.forEach((r, i) => {
+    assert.deepEqual([listed.results[i].pass, listed.results[i].failures], [r.pass, r.failures]);
+    for (const k of read) assert.equal(listed.results[i][k] || 0, r[k] || 0, `${k} of attempt ${i + 1}`);
+  });
+  assert.equal(new Set(whole.results.flatMap((r) => r.failures)).size > 15, true);
+});
+
+// (an index entry as versions before the outlines wrote it, and a database of them)
+const formerEntry = (id, run, extra = {}) => ({
+  id,
+  created_at: run.created_at,
+  status: run.status,
+  count: run.results.length,
+  bytes: new Blob([JSON.stringify(run)]).size,
+  ...extra,
+});
+function formerHistory(rows, options) {
+  const idb = new FakeIndexedDB(options);
+  idb.dbs.set(EVALUATION_DB, {
+    version: 2,
+    stores: new Map([
+      ["evaluations", { records: new Map(rows.map(({ id, run }) => [id, structuredClone(run)])) }],
+      [
+        "evaluation-index",
+        { keyPath: "id", records: new Map(rows.map(({ id, run, ...extra }) => [id, formerEntry(id, run, extra)])) },
+      ],
+      ["metadata", { records: new Map([["last-id", Math.max(...rows.map(({ id }) => id))]]) }],
+    ]),
+  });
+  return idb;
+}
+// (ids 7 and 9 were moved from localStorage by an earlier version, which gave every entry an order)
+const former = () => [
+  { id: 2, order: 1, run: validateEvaluation(big(1)) },
+  { id: 7, order: 2, run: validateEvaluation(big(3)) },
+  { id: 9, order: 3, run: validateEvaluation(at(2, { label: "kept" })) },
+  { id: 12, order: 4, run: validateEvaluation(big(5)) },
+];
+const withoutOutlines = (idb) => [...stored(idb, "evaluation-index").values()].map(({ outline: _, ...entry }) => entry);
+
+await test("an earlier version's history is outlined once, keeping its runs, ids, order and sizes", async () => {
+  const idb = formerHistory(former()),
+    index = withoutOutlines(idb),
+    runs = structuredClone([...stored(idb, "evaluations")]);
+  const history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
+  assert.deepEqual(times(await history.list()), minutes(5, 2, 3, 1));
+  assert.equal(idb.bodies, 4);
+  assert.equal(
+    [...stored(idb, "evaluation-index").values()].every((entry) => entry.outline),
+    true,
+  );
+  assert.deepEqual(withoutOutlines(idb), index);
+  assert.deepEqual([...stored(idb, "evaluations")], runs);
+  const again = await openEvaluationHistory({ indexedDB: idb, storage: local(), maxRuns: 4 }),
+    listed = await again.list();
+  assert.equal(idb.bodies, 4, "the second opening reads no run");
+  assert.deepEqual(times(listed), minutes(5, 2, 3, 1));
+  assert.equal(listed[1].label, "kept");
+  // (and the limits, the baseline and the ids work on it as before)
+  const saved = await again.save(at(6), listed[3]);
+  assert.deepEqual(times(saved), minutes(6, 5, 2, 1));
+  assert.ok(saved.includes(listed[3]));
+  assert.deepEqual([...stored(idb, "evaluations").keys()], [2, 9, 12, 13]);
+});
+
+await test("an earlier version's history still lists when its outlines cannot be saved, and tries again", async () => {
+  for (const refuse of [(idb) => (idb.failWrites = true), (idb) => (idb.quota = idb.bytes() + 10)]) {
+    const idb = formerHistory(former()),
+      index = withoutOutlines(idb),
+      history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
+    refuse(idb);
+    const listed = await history.list();
+    assert.deepEqual(times(listed), minutes(5, 2, 3, 1));
+    assert.deepEqual([...stored(idb, "evaluation-index").values()], index);
+    assert.equal((await history.read(listed[3])).results[0].decisions_trace.length, 600);
+    await history.list();
+    assert.equal(idb.bodies, 5, "a page reads each run once");
+    Object.assign(idb, { failWrites: false, quota: Infinity });
+    assert.deepEqual(
+      times(await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list()),
+      minutes(5, 2, 3, 1),
+    );
+    assert.equal(idb.bodies, 9);
+    await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list();
+    assert.equal(idb.bodies, 9);
+  }
+});
+
+await test("a run that a tab of an earlier version saved or named since is outlined again", async () => {
+  const idb = new FakeIndexedDB(),
+    history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
+  await history.save(at(1));
+  await history.save(at(2));
+  // (that version leaves the outline it does not know as it was, and writes the run's new size)
+  const named = validateEvaluation(at(1, { label: "by the other tab" })),
+    entry = stored(idb, "evaluation-index").get(1);
+  stored(idb, "evaluations").set(1, named).set(3, at(3));
+  stored(idb, "evaluation-index")
+    .set(1, { ...entry, bytes: formerEntry(1, named).bytes })
+    .set(3, formerEntry(3, at(3)));
+  for (const bodies of [2, 2]) {
+    const listed = await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list();
+    assert.deepEqual(times(listed), minutes(3, 2, 1));
+    assert.equal(listed[2].label, "by the other tab");
+    assert.equal(idb.bodies, bodies);
+  }
 });
 
 await test("the newest runs are kept; the chosen baseline is dropped only when nothing else is left", async () => {
@@ -561,12 +734,12 @@ await test("a browser quota drops the oldest runs until the new one fits, keepin
 });
 
 await test("a quota error raised by the record write is retried after the transaction rolls back", async () => {
-  const size = JSON.stringify(at(1)).length;
+  const size = JSON.stringify(big(1)).length;
   const idb = new FakeIndexedDB({ quota: 2.5 * size, quotaOnWrite: true });
   const history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
-  await history.save(at(1));
-  await history.save(at(2));
-  assert.deepEqual(times(await history.save(at(3), (await history.list()).at(-1))), minutes(3, 1));
+  await history.save(big(1));
+  await history.save(big(2));
+  assert.deepEqual(times(await history.save(big(3), (await history.list()).at(-1))), minutes(3, 1));
 });
 
 await test("other write failures are reported without destroying prior history", async () => {
@@ -690,8 +863,14 @@ await test("a damaged record is left out, and runs saved in another tab are pick
   await a.save(at(1));
   await b.save(at(2));
   assert.deepEqual(times(await a.save(at(3))), minutes(3, 2, 1));
-  const records = idb.dbs.get(EVALUATION_DB).stores.get("evaluations").records;
-  records.set([...records.keys()].sort((x, y) => x - y)[1], { schema: "broken" });
+  // (a damaged run is found when it is read, or when it has to be outlined)
+  stored(idb, "evaluations").set(2, { schema: "broken" });
+  const c = await openEvaluationHistory({ indexedDB: idb, storage: local() }),
+    listed = await c.list();
+  assert.deepEqual(times(listed), minutes(3, 2, 1));
+  assert.equal(await c.read(listed[1]), null);
+  assert.deepEqual(times(await c.list()), minutes(3, 1));
+  delete stored(idb, "evaluation-index").get(2).outline;
   assert.deepEqual(
     times(await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list()),
     minutes(3, 1),

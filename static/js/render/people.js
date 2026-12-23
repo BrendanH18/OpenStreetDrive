@@ -7,18 +7,10 @@
 // People far from the camera are not drawn; from about 30 m they are a plainer figure in the same draw.
 import * as THREE from "three";
 import { personMaterial } from "./person-material.js";
+import { makeAhead, painted } from "./paint-ahead.js";
 import { carriedOf, headwearOf, outfitFor, personTraits } from "./person-look.js";
-import {
-  BALL,
-  ELBOW_TO_PALM,
-  HIP_OUT,
-  NECK,
-  SHOULDER,
-  UPPER_ARM,
-  WAIST,
-  personGeometry,
-  shoulderOut,
-} from "./person-shape.js";
+import { BALL, ELBOW_TO_PALM, HIP_OUT, NECK, SHOULDER, UPPER_ARM, WAIST, shoulderOut } from "./person-shape.js";
+import { MAKERS, order } from "./shape-makers.js";
 import { HIP, SEGMENT, SOLE, gaitPhase, poseSteps } from "./walk-cycle.js";
 
 export { carriedOf, headwearOf };
@@ -35,14 +27,26 @@ const KEEP_CLOTHES_M = 45; // nobody changes clothes within sight when the weath
 const seasonOf = (weather) =>
   weather === true ? "rain" : weather === "rain" || weather === "fog" || weather === "snow" ? weather : "dry";
 
+// Have a worker make the shapes of the people of a street (paint-ahead.js) before createPersonMesh asks for them.
+export function peopleAhead(people, weather) {
+  const wear = { hardHat: false, police: false, seated: false };
+  makeAhead(
+    people.map(({ look, child = false, worker = false, helmet = false }) =>
+      order("person", look, { child: !!child, worker: !!worker, helmet }, seasonOf(weather), wear),
+    ),
+  );
+}
+
 // Dress someone for a season. Only the geometry changes; the skeleton stays.
 function dress(mesh, season, seated = false) {
   const u = mesh.userData;
-  const outfit = outfitFor(u.traits, season, { hardHat: u.hardHat, police: u.police, seated });
-  const { helmet, worker } = u.traits;
+  const wear = { hardHat: u.hardHat, police: u.police, seated };
+  const outfit = outfitFor(u.traits, season, wear);
+  const { name, maker, args } = order("person", ...u.who, season, wear);
+  const shape = painted(name, () => MAKERS[maker](...args));
   mesh.geometry?.dispose();
-  mesh.geometry = personGeometry(u.traits, outfit, { fists: helmet || worker || seated });
-  const { ranges, spread } = mesh.geometry.userData;
+  mesh.geometry = bodyGeometry(shape);
+  const { ranges, spread } = shape;
   u.season = season;
   u.ranges = ranges;
   u.umbrellaStart = ranges.umbrella;
@@ -50,6 +54,18 @@ function dress(mesh, season, seated = false) {
   u.hat = outfit.head;
   u.pack = !!outfit.pack;
   show(mesh, false);
+}
+
+function bodyGeometry({ index, position, normal, color, bones, weights, ranges, spread }) {
+  const g = new THREE.BufferGeometry();
+  g.setIndex(new THREE.BufferAttribute(index, 1));
+  g.setAttribute("position", new THREE.BufferAttribute(position, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(color, 4, true));
+  g.setAttribute("skinIndex", new THREE.BufferAttribute(bones, 4));
+  g.setAttribute("skinWeight", new THREE.BufferAttribute(weights, 4, true));
+  g.userData = { ranges, spread };
+  return g;
 }
 
 // Draw the whole figure or the plain one, with the umbrella or without: one run of the index either way.
@@ -94,6 +110,7 @@ export function createPersonMesh(
   }
   const g = new THREE.SkinnedMesh(undefined, personMaterial);
   g.userData = {
+    who: [look, { child, worker, helmet }],
     traits,
     legs,
     arms,

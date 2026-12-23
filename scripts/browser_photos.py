@@ -71,6 +71,28 @@ PHOTO_PIXELS = """async source => {
     count: photo.gallery.length, gl: view.renderer.getContext().getError()};
 }"""
 
+# One picture encoded by the worker and by the canvas itself, in the task that drew it.
+PHOTO_ENCODERS = """async types => {
+  const {photo} = window.__jev;
+  const {source} = photo.compose();
+  const saved = types.flatMap(type => [photo.encoder, null].map(encoder => new Promise(done =>
+    encoder ? encoder.toBlob(source, done, type, 0.92) : source.toBlob(done, type, 0.92))));
+  const pixels = async blob => {
+    const image = await createImageBitmap(blob);
+    const g = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    g.drawImage(image, 0, 0);
+    return new Uint32Array(g.getImageData(0, 0, image.width, image.height).data.buffer);
+  };
+  const compared = [];
+  for (let i = 0; i < types.length; i++) {
+    const [mine, own] = [await saved[2 * i], await saved[2 * i + 1]];
+    const [a, b] = [await pixels(mine), await pixels(own)];
+    compared.push({type: mine.type, same: mine.type === own.type && a.length === b.length
+      && a.every((pixel, k) => pixel === b[k]), colours: new Set(a).size});
+  }
+  return {byWorker: photo.encoder.ready, compared};
+}"""
+
 
 def check_photos(browser, url, quality="high"):
     page = browser.new_page(viewport={"width": 480, "height": 300}, bypass_csp=True)
@@ -111,6 +133,13 @@ def check_photos(browser, url, quality="high"):
                 if kind == "frame":
                     assert data["corner"] == [255, 255, 255, 255]
         assert data["count"] == 6
+        types = ["image/png", "image/jpeg", "image/webp"]
+        page.wait_for_function("window.__jev.photo.encoder.ready", polling=100, timeout=120_000)
+        given = page.evaluate("window.__jev.photo.encoder.given")
+        encoded = page.evaluate(PHOTO_ENCODERS, types)
+        print(f"Photo encoders {encoded}", flush=True)
+        assert encoded["byWorker"] and [picture["type"] for picture in encoded["compared"]] == types, encoded
+        assert all(picture["same"] and picture["colours"] > 1000 for picture in encoded["compared"]), encoded
         page.evaluate("""() => {
           const {photo} = window.__jev;
           photo.cropCheck.checked = false;
@@ -123,6 +152,8 @@ def check_photos(browser, url, quality="high"):
             print(f"Photo {source} {data}", flush=True)
             assert (data["width"], data["height"]) == (960, 600) and data["range"] > 100, data
             assert data["live"] == [480, 300] and not data["gl"] and data["transparent"] == 0, data
+        # (the three pictures compared above, the copied one and the shared one)
+        assert page.evaluate("window.__jev.photo.encoder.given") - given == 5, "photo mode asks the worker"
         # The lighting preview is local to Photo mode. A hidden car should
         # leave neither an analytic light pool nor a spotlight skip marker.
         markers = page.evaluate("""async () => {

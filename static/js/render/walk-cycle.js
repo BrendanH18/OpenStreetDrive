@@ -3,12 +3,11 @@
 // toes, and the leg swings through. Starts, stops and turns blend into that; a replay seek goes straight to
 // the new step.
 import * as THREE from "three";
+import { BALL, HIP } from "./person-shape.js";
 
-export const HIP = 0.92;
+export { HIP };
 export const SEGMENT = 0.43;
 export const SOLE = HIP - 2 * SEGMENT;
-export const HIP_OUT = 0.085; // each hip from the middle
-export const BALL = 0.095; // the ball of the foot, ahead of the ankle
 const HEEL = -0.07;
 const TOE = 0.17;
 const STEP = 0.67; // one step in model space, scaled to the pedestrian's height

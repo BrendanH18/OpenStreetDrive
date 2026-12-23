@@ -446,6 +446,26 @@ assert.equal(told(structuredClone(replies[0].result)) === told(here), true);
 assert.equal(told(structuredClone(replies[2].result)) === told(attempt), true);
 console.log("✓ a worker's route and challenge results are the page's own");
 
+// What the scores are computed from, when a runner asks for it: the attempt itself is the same.
+{
+  const measured = [];
+  const measuring = new DriveHost((reply) => measured.push(reply), { load: async () => pack });
+  const drive = { type: "drive", kind: "challenge", map: path, challenge: "door-zone" };
+  await measuring.receive({ ...drive, id: 1, options: { brain: "cautious", track: "guarded", scoreInputs: true } });
+  const { comparison_score_inputs: given, ...rest } = measured[0].result;
+  let own;
+  await evaluateChallenge(new MapData(readPreparedMap("kitsilano")), challenge, {
+    brain: "cautious",
+    onScoreInputs: (inputs) => {
+      own = inputs;
+    },
+  });
+  assert.equal(own.distance_m > 50, true);
+  assert.equal(JSON.stringify(given) === JSON.stringify(own), true);
+  assert.equal(told(rest) === told(attempt), true);
+  console.log("✓ a worker measures what the scores need when a runner asks for it");
+}
+
 // A worker handed its map by the page asks nobody for it.
 {
   const handed = [];

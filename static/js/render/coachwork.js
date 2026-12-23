@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { shareActorResources } from "./actor-resources.js";
 import { flatQuads } from "./car-body.js";
+import { geometryOf } from "./solid-geometry.js";
 import { carMaterials, carPaint, finished, FINISH, packCabin } from "./car-finish.js";
 import { detailLevel, SHADOW_ONLY_LAYER } from "./lod.js";
 import { blobTexture } from "./textures.js";
@@ -578,7 +579,7 @@ export class Coach extends Surface {
           );
       }
     }
-    out.push(finished(flatQuads(quads), BLACK, 0, 0.35));
+    out.push(finished(geometryOf(flatQuads(quads)), BLACK, 0, 0.35));
     return merged(out);
   }
 

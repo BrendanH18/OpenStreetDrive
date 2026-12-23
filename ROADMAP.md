@@ -29,6 +29,12 @@ display, settings, Explore, photo mode, sound, cars, people, trees, houses, road
 the checks only a person or a real device can make: listen to the sound, time High and Low on a graphics card and a
 phone, and open it in Safari and Firefox. The controls on Low and on a cold title screen come 0.2 to 0.5 s later than before (about
 1.6 s with 4 cores and no graphics card), and the scenery build is still the largest part of opening a street.
+Since 22 December [another drive on the same map](docs/render-performance.md#another-drive-on-the-open-street-2026-12-22)
+opens on the street already there: a retry takes hundredths of a second instead of a page load. Opening the first street
+is still the longest wait, though [workers now shape its cars, trees and people](docs/render-performance.md#less-work-before-the-controls-answer-2026-12-23)
+and it opens a tenth to a fifth sooner. [Leaving out what stands behind the houses](docs/render-performance.md#leaving-out-what-stands-behind-the-houses-tried-not-shipped-2026-12-23)
+would take a fifth to two thirds of the main pass's triangles away. It was built and not shipped, because its gain has to be
+measured on a graphics card first.
 The [project introduction](README.md) now pairs the afternoon and wet-night
 views at the same crossing and links to both drives.
 

@@ -6,8 +6,11 @@
 // Three levels of detail and a plainer one for lighter presets. A level draws the first part of one list of
 // cards, and the vertex shader (trees.js leafVertex) shrinks the others away and grows those it keeps before the
 // level changes, so nothing pops. `aLeaf` tells it how: a corner's offset from the middle of its card, and a code.
-import * as THREE from "three";
+//
+// A worker makes these while the page fetches the map (shape-makers.js), so nothing here may reach Three.js:
+// tree-geometry.js makes geometries of them.
 import { TREE_COLUMNS, TREE_PICTURES, TREE_ROWS } from "../paint/tree-atlas.js";
+import { Solid } from "./solid.js";
 
 export const VARIANTS = 2;
 export const FORK_Y = -0.64; // where the trunk forks, in crown space
@@ -174,18 +177,12 @@ class Mesh {
     return this.position.length / 3 - 1;
   }
 
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.position, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.normal, 3));
-    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
-    if (this.leaves) {
-      g.setAttribute("color", new THREE.Float32BufferAttribute(this.color, 3));
-      g.setAttribute("aLeaf", new THREE.Float32BufferAttribute(this.leaf, 4));
-    }
-    g.setIndex(this.index);
-    g.computeBoundingSphere();
-    return g;
+  solid() {
+    const { position, normal, uv, color, leaf } = this;
+    const lists = { position, normal, uv, ...(this.leaves && { color, aLeaf: leaf }) };
+    const attributes = {};
+    for (const [name, list] of Object.entries(lists)) attributes[name] = Float32Array.from(list);
+    return new Solid(attributes, this.index);
   }
 
   // A round, tapering limb through `points` ([x, y, z, radius]), its bark running along it.
@@ -383,7 +380,7 @@ function crown(name, variant, level) {
       m.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
     }
   }
-  return tall ? squeezed(m) : m.geometry();
+  return tall ? squeezed(m) : m.solid();
 }
 
 // The sprays of twigs a bare crown ends in: upright fans round the end of each limb and partway along it.
@@ -446,7 +443,7 @@ function twigs(name, variant, level) {
     });
     m.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
   }
-  return m.geometry();
+  return m.solid();
 }
 
 // The limbs from the fork into the crown. Summer hides most of them; winter shows the finer branches too.
@@ -490,7 +487,7 @@ function limbs(name, variant, level, winter) {
     }
   }
   if (!m.index.length) return null;
-  return spec.conifer ? squeezed(m) : m.geometry();
+  return spec.conifer ? squeezed(m) : m.solid();
 }
 
 // --- trunks, 1 tall from the root to the fork, roots flaring at its foot ---
@@ -533,7 +530,7 @@ function trunk(level) {
       const [a, b, c, d] = [rows[i - 1][k], rows[i - 1][k + 1], rows[i][k + 1], rows[i][k]];
       m.index.push(a, c, b, a, d, c);
     }
-  return m.geometry();
+  return m.solid();
 }
 
 // A conifer's: one straight stem nearly to the top.
@@ -546,7 +543,7 @@ function mast(level) {
   ];
   return m
     .tube(level === 0 ? points : [points[1], points[2]].map((p, i) => (i ? p : [0, 0, 0, 0.17])), [7, 5, 3][level])
-    .geometry();
+    .solid();
 }
 
 // --- conifers ---
@@ -560,7 +557,7 @@ function squeezed(m) {
     [m.normal[i], m.normal[i + 1], m.normal[i + 2]] = n;
     if (m.leaves) m.leaf[(i / 3) * 4 + 1] *= K;
   }
-  return m.geometry();
+  return m.solid();
 }
 
 // Spruce: drooping boughs all round, shorter toward the leader, over a dark heart.
@@ -626,29 +623,17 @@ function spruce(variant, level) {
   return squeezed(m);
 }
 
-// --- all of them, each made once ---
+// --- all of them ---
 
-const made = new Map();
-const once = (key, make) => {
-  if (!made.has(key)) made.set(key, make());
-  return made.get(key);
-};
-
-// The levels of a part of a tree, near to far, as geometries (or null to draw nothing), and `low`: what a
-// lighter preset draws far off. `winter` gives the same part under snow; conifers and trunks keep theirs.
-export function treeLevels(part, species = "", variant = 0, winter = false) {
-  const conifer = !!SPECIES[species]?.conifer;
-  // (all broadleaf trunks are one shape, and all conifers' another; neither they nor a conifer change with the season)
-  if (part === "trunk") [species, variant, winter] = [conifer ? "spruce" : "maple", 0, false];
-  if (conifer) winter = false;
-  return once(`${part}:${species}:${variant}:${winter}`, () => {
-    const level = {
-      trunk: conifer ? mast : trunk,
-      limbs: (k) => (species === "spruce" ? null : limbs(species, variant, k, winter)),
-      crown: (k) => (species === "spruce" ? spruce(variant, k) : (winter ? twigs : crown)(species, variant, k)),
-    }[part];
-    const levels = [0, 1, 2].map(level);
-    levels.low = part !== "trunk" && species !== "spruce" ? level(3) : levels[2];
-    return levels;
-  });
+// The levels of a part of a tree, near to far (null draws nothing), and last what a lighter preset draws far off
+// (it may be the third again). `winter` gives the same part under snow.
+export function treeSolids(part, species, variant, winter) {
+  const conifer = !!SPECIES[species].conifer;
+  const level = {
+    trunk: conifer ? mast : trunk,
+    limbs: (k) => (species === "spruce" ? null : limbs(species, variant, k, winter)),
+    crown: (k) => (species === "spruce" ? spruce(variant, k) : (winter ? twigs : crown)(species, variant, k)),
+  }[part];
+  const levels = [0, 1, 2].map(level);
+  return [...levels, part !== "trunk" && species !== "spruce" ? level(3) : levels[2]];
 }

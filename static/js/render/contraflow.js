@@ -10,6 +10,7 @@ import { cumulative, headingAt, pointAt } from "../map/mapdata.js";
 import { GeoBuilder } from "./geo.js";
 import { MARK_ATTRIBUTES, WHITE, markLine, paintMaterial } from "./road-marks.js";
 import { groundLayer, LAYER } from "./scene.js";
+import { once } from "./textures.js";
 import { LANE_M, contraLine, contraflowOf, rideLateral } from "../sim/contraflow.js";
 
 const LANE_EVERY_M = 30;
@@ -125,11 +126,14 @@ export function buildContraflow(map) {
   group.name = "contraflow";
   if (!map.contraflow?.size) return group;
   // (paint like the rest of the road's: lit, worn and wet with it, and blended in ground order)
-  const lane = paintMaterial(WHITE, { alphaMap: bikeAndArrow(false) });
-  const shar = paintMaterial(WHITE, { alphaMap: bikeAndArrow(true) });
+  const lane = paintMaterial(WHITE, { alphaMap: once("contraflow lane", () => bikeAndArrow(false)) });
+  const shar = paintMaterial(WHITE, { alphaMap: once("contraflow sharrow", () => bikeAndArrow(true)) });
   const lines = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   const french = inQuebec(map);
-  const signs = [false, true].map((left) => new THREE.MeshBasicMaterial({ map: signTexture(french, left) }));
+  const signs = [false, true].map((left) => {
+    const plate = once(`contraflow sign ${french} ${left}`, () => signTexture(french, left));
+    return new THREE.MeshBasicMaterial({ map: plate });
+  });
   const pole = new THREE.MeshLambertMaterial({ color: 0x8a8d91 });
   const plane = (w, l) => new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2);
   const symbolGeo = plane(0.75, 3.0);

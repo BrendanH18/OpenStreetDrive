@@ -407,7 +407,17 @@ test("a far-side signal pole stands beyond the curb of a wider street the approa
   assert(-pole.y >= 7 + 0.17, `the pole stands beyond the wider street's asphalt (${(-pole.y).toFixed(2)} m)`);
   assert.equal(pole.poleLat, -pole.y);
 });
-test("no post or trunk stands in a lane or on the asphalt of any bundled map", () => {
+// Whether a point is inside a building's wall or within `margin` of it, by asking every side of it.
+const besideWall = (pts, p, margin) => {
+  let inside = false;
+  for (const [i, a] of pts.entries()) {
+    const b = pts[(i + 1) % pts.length];
+    if (projectPoint([a, b], [0, Math.hypot(b[0] - a[0], b[1] - a[1])], p).distance < margin) return true;
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < a[0] + ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1])) inside = !inside;
+  }
+  return inside;
+};
+test("no post or trunk stands in a lane, on the asphalt or (a trunk) by a wall of any bundled map", () => {
   const dir = new URL("../data/maps/", import.meta.url);
   // The twelve bundled packs (docs/maps.md); packs built for custom areas share the directory.
   const packs = [
@@ -445,6 +455,23 @@ test("no post or trunk stands in a lane or on the asphalt of any bundled map", (
         bad.push(`${c.id} ${inLane ? `in a lane of ${inLane.edgeRef.id}` : `on ${onAsphalt.id}`}`);
     }
     assert.deepEqual(bad, [], `${map.pack.name}: ${bad.slice(0, 5).join("; ")}`);
+    // trunks stand 2 m from every wall, bar those on a roundabout's island
+    const planted = sceneryFor(map).trees.filter((t) => !map.roundabouts.has(t.key));
+    const walls = buildingShapes(map).map(({ pts }) => {
+      const [xs, ys] = [0, 1].map((k) => pts.map((p) => p[k]));
+      return { pts, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    });
+    const crowded = planted.filter(({ x, y }) =>
+      walls.some(
+        ({ pts, x0, y0, x1, y1 }) =>
+          x > x0 - 2 && x < x1 + 2 && y > y0 - 2 && y < y1 + 2 && besideWall(pts, [x, y], 1.999),
+      ),
+    );
+    assert.deepEqual(
+      crowded.map((t) => t.key),
+      [],
+      `${map.pack.name}: trees by a wall`,
+    );
     // two-way streets: every lane lies within its street's asphalt
     for (const e of map.edges.values())
       for (const d of e.lane_offsets)

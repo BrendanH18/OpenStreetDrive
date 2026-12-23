@@ -1,5 +1,5 @@
-// A planned trip as an address carries it, for a street that has to be built first: another neighbourhood,
-// or this one from somewhere else. `trip=x,y,heading,x,y` is where the car starts, which way it faces (in
+// A planned trip as an address carries it, for a drive that has to be opened first: in another neighbourhood,
+// or in this one from somewhere else. `trip=x,y,heading,x,y` is where the car starts, which way it faces (in
 // degrees) and where it goes, in the map's metres. Explore (ui/explorer.js) writes it and main.js reads it.
 
 const LIMIT_M = 20000;

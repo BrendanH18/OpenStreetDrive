@@ -181,7 +181,11 @@ class StartupTests(unittest.TestCase):
     def serve(self, entry, side_effect=KeyboardInterrupt):
         httpd = Mock(server_port=8322, serve_forever=Mock(side_effect=side_effect))
         out = io.StringIO()
-        with patch.object(server, "load_map", return_value=entry), contextlib.redirect_stdout(out):
+        with (
+            patch.object(server, "load_map", return_value=entry),
+            patch.object(server, "_warm_up"),
+            contextlib.redirect_stdout(out),
+        ):
             code = server._serve(httpd)
         return code, out.getvalue()
 

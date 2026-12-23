@@ -1,10 +1,13 @@
+import gzip
 import io
 import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from http.client import IncompleteRead
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
@@ -69,6 +72,59 @@ class OsmDownloadTests(unittest.TestCase):
         self.assertEqual(fetch.fetch_osm_xml(BBOX, self.maps, http=http), path)
         http.assert_called_once()
         self.assertEqual(path.read_bytes(), OSM)
+
+    def serve(self, reply, encoding):
+        """The address of a local server that answers every request with `reply`, and the headers it was sent."""
+        asked = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.headers)
+                self.send_response(200)
+                if encoding:
+                    self.send_header("Content-Encoding", encoding)
+                self.send_header("Content-Length", str(len(reply)))
+                self.end_headers()
+                self.wfile.write(reply)
+
+            def log_message(self, *_args):
+                pass
+
+        httpd = HTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=httpd.serve_forever)
+        thread.start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(httpd.shutdown)
+        return f"http://127.0.0.1:{httpd.server_port}/", asked
+
+    def test_an_extract_is_asked_for_compressed_and_kept_unpacked(self):
+        for encoding in ("gzip", "X-Gzip", None):
+            with self.subTest(encoding=encoding):
+                url, asked = self.serve(gzip.compress(OSM) if encoding else OSM, encoding)
+                path, osm = fetch.fetch_osm(
+                    BBOX,
+                    self.maps,
+                    force=True,
+                    http=lambda _url, _data, timeout, url=url: fetch._http(url, None, timeout),
+                )
+                self.assertEqual(asked[0]["Accept-Encoding"], "gzip")
+                self.assertEqual(path.read_bytes(), OSM)
+                self.assertEqual(vars(osm), vars(parse_xml(OSM)))
+
+    def test_a_damaged_compressed_reply_is_a_failed_download(self):
+        packed = gzip.compress(OSM)
+        damaged = packed[:12] + bytes([packed[12] ^ 0xFF]) + packed[13:]
+        for reply in (packed[:-12], damaged, OSM):
+            with self.subTest(size=len(reply)):
+                url, _ = self.serve(reply, "gzip")
+                with self.assertRaises(OSError):
+                    fetch._http(url, None, 5)
+        url, _ = self.serve(packed, "gzip")
+        with patch.object(fetch, "MAX_UNPACKED_BYTES", len(OSM) - 1), self.assertRaisesRegex(OSError, "more than"):
+            fetch._http(url, None, 5)
+        with patch.object(fetch, "MAX_UNPACKED_BYTES", len(OSM)):
+            self.assertEqual(fetch._http(url, None, 5), OSM)
 
     def test_failed_refresh_leaves_previous_raw_cache(self):
         path = fetch.cache_path(self.maps, BBOX)

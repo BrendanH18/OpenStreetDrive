@@ -247,6 +247,25 @@ export async function runExplorerTests() {
       "One without a note of its own still says what it is like",
       explorer.place.known.textContent === "Busy streets." && !explorer.place.hard.textContent,
     );
+    const asked = [];
+    explorer.loadMap = (id) => {
+      asked.push(id);
+      return new Promise(() => {});
+    };
+    card("montreal").click();
+    check("A click on a neighbourhood asks for its map at once", asked.join() === "montreal");
+    const press = (key) =>
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    card("montreal").focus();
+    press("Home");
+    press("End");
+    await tick();
+    const onTheWay = asked.length;
+    for (let i = 0; i < 40 && asked.length === onTheWay; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+    check(
+      "Arrow keys ask only for the map of the neighbourhood they stop on",
+      onTheWay === 1 && asked.join() === "montreal,montreal",
+    );
     card("montreal").click();
     explorer.driveHere.click();
     await tick();

@@ -287,6 +287,7 @@ const positions = (root) => {
     map: { edges: new Map(), scrambles: new Map() },
     t: 0,
     pxo: true, // (pedestrian crossovers mount an unnamed group, even with none on the map)
+    npcs: [],
     crowd: { pxo: true, marked: [], list: [] },
     contraflow: { enabled: false },
     driveways: { enabled: false },

@@ -1,9 +1,9 @@
 // Wheels: a tire with a tread, shoulders and a bead, and an alloy with depth: a dark barrel, a brake disc
 // and caliper behind spokes that stand proud of it. Rims are part of what tells one model from another.
 
-import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { finished, FINISH } from "./car-finish.js";
+import { FINISH, finishedSolid as finished } from "./car-parts.js";
+import { lightOf, mixLight } from "./hex-light.js";
+import { boxSolid, circleSolid, cylinderSolid, latheSolid, merged, ringSolid, Solid } from "./solid.js";
 
 const RUBBER = 0x17181a,
   SIDEWALL = 0x202124,
@@ -31,9 +31,7 @@ export const WHEEL_HALF = 0.115; // half the width of a tire
 
 // A surface turned about the axle from [radius, across] points; it faces the right of the way they run.
 function ring(profile, sides, reversed = false) {
-  const points = profile.map(([r, z]) => new THREE.Vector2(r, z));
-  const g = new THREE.LatheGeometry(reversed ? points.reverse() : points, sides);
-  return g.rotateX(Math.PI / 2); // (the lathe's axis turns to the axle)
+  return latheSolid(reversed ? profile.toReversed() : profile, sides).rotateX(Math.PI / 2); // (the lathe's axis turns to the axle)
 }
 
 // Both faces of a wheel are the same, so one shape serves either side of the car.
@@ -41,7 +39,7 @@ export function detailedWheel(radius, name) {
   const rim = RIMS[name],
     inner = radius * rim.fill,
     w = WHEEL_HALF;
-  const tire = mergeGeometries([
+  const tire = merged([
     finished(
       ring(
         [
@@ -91,53 +89,32 @@ export function detailedWheel(radius, name) {
       ),
     ),
     finished(
-      inward(
-        ring(
-          [
-            [inner - 0.02, -w + 0.02],
-            [inner - 0.02, w - 0.02],
-          ],
-          20,
-        ),
-      ),
+      // (the inside of a tube)
+      ring(
+        [
+          [inner - 0.02, -w + 0.02],
+          [inner - 0.02, w - 0.02],
+        ],
+        20,
+      ).invert(),
       BARREL,
       FINISH.satin,
       0.35,
     ),
-    finished(
-      new THREE.CylinderGeometry(inner * 0.76, inner * 0.76, 0.024, 20).rotateX(Math.PI / 2),
-      DISC,
-      FINISH.metal,
-      0.6,
-    ),
-    finished(
-      new THREE.CylinderGeometry(inner * 0.34, inner * 0.34, 0.12, 10).rotateX(Math.PI / 2),
-      BARREL,
-      FINISH.satin,
-      0.4,
-    ),
+    finished(cylinderSolid(inner * 0.76, inner * 0.76, 0.024, 20).rotateX(Math.PI / 2), DISC, FINISH.metal, 0.6),
+    finished(cylinderSolid(inner * 0.34, inner * 0.34, 0.12, 10).rotateX(Math.PI / 2), BARREL, FINISH.satin, 0.4),
   ];
   // the caliper grips the disc behind the axle
   metal.push(
     finished(
-      new THREE.BoxGeometry(0.075, inner * 0.72, 0.1).translate(-inner * 0.68, inner * 0.12, 0),
+      boxSolid(0.075, inner * 0.72, 0.1).translate(-inner * 0.68, inner * 0.12, 0),
       rim.caliper ?? 0x4a4d52,
       FINISH.satin,
       0.8,
     ),
   );
   for (const side of [-1, 1]) metal.push(...face(rim, inner, w, side));
-  const g = mergeGeometries([tire, mergeGeometries(metal)], true);
-  return g;
-}
-
-// The inside of a tube: its faces turned to look in at the axle.
-function inward(g) {
-  const n = g.attributes.normal,
-    index = g.index.array;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
-  for (let i = 0; i < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2], index[i + 1]];
-  return g;
+  return merged([tire, merged(metal)], true);
 }
 
 // The spokes, hub and centre cap on one face of the rim. A spoke is a front and two sides, so light picks
@@ -188,32 +165,27 @@ function face(rim, inner, w, side, simple = false) {
       quad(front[1], front[0], back[0], back[1], [-s[0] * 0.9, -s[1] * 0.9, 0.43]);
     }
   }
-  const spokes = new THREE.BufferGeometry();
-  spokes.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-  spokes.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  spokes.setAttribute("uv", new THREE.Float32BufferAttribute(shades, 2));
-  spokes.userData.shaded = true;
-  spokes.setIndex(index);
+  const spokes = new Solid(
+    { position: Float32Array.from(points), normal: Float32Array.from(normals), uv: Float32Array.from(shades) },
+    index,
+  );
+  spokes.shaded = true;
   out.push(finished(spokes, rim.color, FINISH.alloy));
   const turn = (g) => (side > 0 ? g : g.rotateY(Math.PI));
   out.push(
     finished(
       turn(
-        new THREE.CylinderGeometry(0.05, 0.062, 0.03, 10, 1, false).rotateX(Math.PI / 2).translate(0, 0, hub - 0.008),
+        cylinderSolid(0.05, 0.062, 0.03, 10, 1, false)
+          .rotateX(Math.PI / 2)
+          .translate(0, 0, hub - 0.008),
       ),
       rim.color,
       FINISH.alloy,
     ),
-    finished(turn(new THREE.CircleGeometry(0.026, 8).translate(0, 0, hub + 0.009)), BLACK, FINISH.gloss),
+    finished(turn(circleSolid(0.026, 8).translate(0, 0, hub + 0.009)), BLACK, FINISH.gloss),
   );
   if (rim.cover !== undefined)
-    out.push(
-      finished(
-        turn(new THREE.RingGeometry(0.05, inner - 0.014, 20).translate(0, 0, lip - 0.02)),
-        rim.cover,
-        FINISH.gloss,
-      ),
-    );
+    out.push(finished(turn(ringSolid(0.05, inner - 0.014, 20).translate(0, 0, lip - 0.02)), rim.cover, FINISH.gloss));
   return out;
 }
 
@@ -226,27 +198,23 @@ export function plainWheel(radius, name, distant = false) {
     w = WHEEL_HALF;
   const both = (g) => [g, g.clone().rotateY(Math.PI)];
   const tire = [
-    finished(new THREE.CylinderGeometry(radius, radius, 2 * w, sides, 1, true).rotateX(Math.PI / 2), RUBBER, 0.05, 0.8),
-    ...both(finished(new THREE.RingGeometry(inner, radius, sides).translate(0, 0, w), SIDEWALL, 0.12)),
+    finished(cylinderSolid(radius, radius, 2 * w, sides, 1, true).rotateX(Math.PI / 2), RUBBER, 0.05, 0.8),
+    ...both(finished(ringSolid(inner, radius, sides).translate(0, 0, w), SIDEWALL, 0.12)),
   ];
   const metal = [];
   if (distant) {
     // (half spokes, half shadow: the tone the open rim has from here)
-    const tone = new THREE.Color(rim.color).lerp(new THREE.Color(BARREL), 0.45);
-    metal.push(...both(finished(new THREE.CircleGeometry(inner, sides).translate(0, 0, w), tone, FINISH.alloy)));
+    const tone = mixLight(lightOf(rim.color), lightOf(BARREL), 0.45);
+    metal.push(...both(finished(circleSolid(inner, sides).translate(0, 0, w), tone, FINISH.alloy)));
   } else {
     metal.push(
-      ...both(
-        finished(new THREE.RingGeometry(inner * 0.72, inner, sides).translate(0, 0, 0.05), BARREL, FINISH.satin, 0.5),
-      ),
-      ...both(finished(new THREE.CircleGeometry(inner * 0.72, sides).translate(0, 0, 0.05), DISC, FINISH.metal, 0.6)),
-      ...both(finished(new THREE.RingGeometry(inner - 0.02, inner, sides).translate(0, 0, w), rim.color, FINISH.alloy)),
+      ...both(finished(ringSolid(inner * 0.72, inner, sides).translate(0, 0, 0.05), BARREL, FINISH.satin, 0.5)),
+      ...both(finished(circleSolid(inner * 0.72, sides).translate(0, 0, 0.05), DISC, FINISH.metal, 0.6)),
+      ...both(finished(ringSolid(inner - 0.02, inner, sides).translate(0, 0, w), rim.color, FINISH.alloy)),
       ...face(rim, inner, w, 1, true).slice(0, 1),
       ...face(rim, inner, w, -1, true).slice(0, 1),
-      ...both(
-        finished(new THREE.CircleGeometry(0.055, 8).translate(0, 0, w - 0.004 - rim.dish), rim.color, FINISH.alloy),
-      ),
+      ...both(finished(circleSolid(0.055, 8).translate(0, 0, w - 0.004 - rim.dish), rim.color, FINISH.alloy)),
     );
   }
-  return mergeGeometries([mergeGeometries(tire), mergeGeometries(metal)], true);
+  return merged([merged(tire), merged(metal)], true);
 }

@@ -822,8 +822,10 @@ scripts/test_model_recording.mjs --write`.
 
 Evaluations save automatically to this browser, including completed attempts from a stopped
 or failed suite. **View** reopens a saved run; **Export results** downloads the selected run
-with its original timestamp. **Import JSON** validates a v1, v2 or v3 export up to 32 MiB and saves
-it locally without executing any agent. The browser history limits above apply to imports.
+with its original timestamp. **Import JSON** validates a v1, v2 or v3 export, or a file of every saved
+run, and saves it locally without executing any agent. It reads files up to 201 MiB, one more than the
+history holds, so what **Export all saved** writes can be brought back. The browser history limits above
+apply to imports.
 Storage failures leave the current run available for export. **Delete saved run** removes the
 selected evaluation and preserves the comparison baseline if it points to another run.
 

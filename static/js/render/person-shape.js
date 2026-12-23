@@ -7,10 +7,13 @@
 //
 // Three runs of triangles follow one another in the index: the figure seen near, the open umbrella, and a
 // plain figure for the distance. A draw range picks any of the four that can be asked for.
-import * as THREE from "three";
-import { BALL, HIP, HIP_OUT } from "./walk-cycle.js";
-export { BALL, HIP_OUT };
+//
+// It is numbers alone, with no Three.js, so that a worker can make the people of a street (shape-makers.js).
+import { lightOf, mixHex } from "./hex-light.js";
 
+export const HIP = 0.92;
+export const HIP_OUT = 0.085; // each hip from the middle
+export const BALL = 0.095; // the ball of the foot, ahead of the ankle
 export const WAIST = 1.1;
 export const NECK = 1.6;
 export const SHOULDER = 1.48;
@@ -53,17 +56,21 @@ const smooth = (a, b, x) => {
 const bump = (x, at, width) => Math.exp(-(((x - at) / width) ** 2));
 
 const linear = new Map();
-const scratch = new THREE.Color();
 function rgb(hex) {
   let c = linear.get(hex);
-  if (!c) linear.set(hex, (c = scratch.setHex(hex).toArray()));
+  if (!c) linear.set(hex, (c = lightOf(hex)));
   return c;
 }
-export const mixHex = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t).getHex();
 const luma = (hex) => {
   const [r, g, b] = rgb(hex);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
+
+const cross = ([ax, ay, az], [bx, by, bz]) => [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+function unit([x, y, z]) {
+  const by = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+  return [x * by, y * by, z * by];
+}
 
 // Collects vertices and triangles; the buffers are reused from one person to the next.
 class Skin {
@@ -238,25 +245,21 @@ class Skin {
   // A round rod through `points` [x, y, z, radius], `sides` round.
   rod(points, sides = 5) {
     const first = this.vertices;
-    const at = new THREE.Vector3(),
-      along = new THREE.Vector3(),
-      across = new THREE.Vector3(),
-      other = new THREE.Vector3();
     points.forEach(([x, y, z, r], i) => {
       const [ax, ay, az] = points[Math.max(0, i - 1)],
         [bx, by, bz] = points[Math.min(points.length - 1, i + 1)];
-      along.set(bx - ax, by - ay, bz - az).normalize();
-      across
-        .set(Math.abs(along.y) > 0.9 ? 1 : 0, Math.abs(along.y) > 0.9 ? 0 : 1, 0)
-        .cross(along)
-        .normalize();
-      other.crossVectors(along, across);
+      const along = unit([bx - ax, by - ay, bz - az]);
+      const across = unit(cross(Math.abs(along[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], along));
+      const other = cross(along, across);
       for (let j = 0; j < sides; j++) {
-        const t = (j / sides) * TAU;
-        at.set(x, y, z)
-          .addScaledVector(across, Math.cos(t) * r)
-          .addScaledVector(other, Math.sin(t) * r);
-        this.vertex(at.x, at.y, at.z);
+        const t = (j / sides) * TAU,
+          c = Math.cos(t) * r,
+          s = Math.sin(t) * r;
+        this.vertex(
+          x + across[0] * c + other[0] * s,
+          y + across[1] * c + other[1] * s,
+          z + across[2] * c + other[2] * s,
+        );
       }
     });
     for (let i = 0; i + 1 < points.length; i++)
@@ -315,17 +318,17 @@ class Skin {
     return this;
   }
 
-  geometry(ranges) {
-    const g = new THREE.BufferGeometry();
+  // Copies of what has been collected (people.js makes a geometry of them).
+  numbers() {
     const n = this.vertices;
-    g.setIndex(new THREE.BufferAttribute(this.index.slice(0, this.corners), 1));
-    g.setAttribute("position", new THREE.BufferAttribute(this.position.slice(0, n * 3), 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(this.normal.slice(0, n * 3), 3));
-    g.setAttribute("color", new THREE.BufferAttribute(this.color.slice(0, n * 4), 4, true));
-    g.setAttribute("skinIndex", new THREE.BufferAttribute(this.bones.slice(0, n * 4), 4));
-    g.setAttribute("skinWeight", new THREE.BufferAttribute(this.weights.slice(0, n * 4), 4, true));
-    g.userData.ranges = ranges;
-    return g;
+    return {
+      index: this.index.slice(0, this.corners),
+      position: this.position.slice(0, n * 3),
+      normal: this.normal.slice(0, n * 3),
+      color: this.color.slice(0, n * 4),
+      bones: this.bones.slice(0, n * 4),
+      weights: this.weights.slice(0, n * 4),
+    };
   }
 }
 
@@ -1794,11 +1797,12 @@ function addCarried(skin, t, outfit, fine) {
 function addUmbrella(skin, t, color) {
   const z = shoulderOut(t);
   // (leaning in over the head, about the palm)
-  const lean = new THREE.Matrix4()
-    .makeTranslation(SHAFT[0], SHAFT[1], z)
-    .multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-0.1, 0, 0.13)));
-  const at = new THREE.Vector3();
-  skin.move = (x, y, w) => at.set(x, y, w).applyMatrix4(lean).toArray();
+  const [cx, sx, cz, sz] = [Math.cos(-0.1), Math.sin(-0.1), Math.cos(0.13), Math.sin(0.13)];
+  skin.move = (x, y, w) => [
+    cz * x - sz * y + SHAFT[0],
+    cx * sz * x + cx * cz * y - sx * w + SHAFT[1],
+    sx * sz * x + sx * cz * y + cx * w + z,
+  ];
   skin.on(BONE.chest);
   const R = 0.56,
     ribs = 8,
@@ -1859,9 +1863,9 @@ function addUmbrella(skin, t, color) {
 
 const skin = new Skin();
 
-// The geometry of someone with `traits` dressed in `outfit`. `userData.ranges` says where in the index the
-// near figure, the umbrella and the far figure are.
-export function personGeometry(traits, outfit, { fists = false } = {}) {
+// The numbers of someone with `traits` dressed in `outfit`. `ranges` says where in the index the near figure, the
+// umbrella and the far figure are, and `spread` how far the arms hang from the body.
+export function personShape(traits, outfit, { fists = false } = {}) {
   skin.reset();
   skin.dust = outfit.season === "snow" ? 0.62 : 0;
   let spread = 0;
@@ -1889,7 +1893,5 @@ export function personGeometry(traits, outfit, { fists = false } = {}) {
   addUmbrella(skin, traits, outfit.umbrella);
   const far = skin.corners;
   figure(false);
-  const geometry = skin.geometry({ umbrella, far, end: skin.corners, vertices });
-  geometry.userData.spread = spread;
-  return geometry;
+  return { ...skin.numbers(), ranges: { umbrella, far, end: skin.corners, vertices }, spread };
 }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import stat
 import threading
 from copy import deepcopy
@@ -288,7 +289,7 @@ def _stamp(path: Path) -> Optional[tuple]:
         st = path.stat()
     except OSError:
         return None
-    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+    return (st.st_dev, st.st_ino, st.st_ctime_ns, st.st_mtime_ns, st.st_size)
 
 
 def _map_outline(maps_dir: Path, bbox: tuple, extent: list) -> dict:
@@ -366,6 +367,15 @@ def bbox_area_km2(bbox: tuple) -> float:
     width = math.radians(east - west)
     band = math.sin(math.radians(north)) - math.sin(math.radians(south))
     return round(EARTH_RADIUS_KM**2 * width * band, 2)
+
+
+def catalog_stamp(maps_dir: Path) -> tuple:
+    """The state of the files `catalog` reads: while it is the same, so is the catalogue."""
+    try:
+        names = sorted(os.listdir(maps_dir))
+    except OSError:
+        names = []
+    return str(maps_dir), *((name, _stamp(maps_dir / name)) for name in names)
 
 
 def catalog(maps_dir: Path) -> list:

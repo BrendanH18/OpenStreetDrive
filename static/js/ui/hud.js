@@ -1081,6 +1081,22 @@ export class Hud {
     else if (b.getAttribute("data-waiting") !== label) b.setAttribute("data-waiting", label);
   }
 
+  // Another drive on this street (main.js): its notices and its agent's times start empty.
+  newDrive() {
+    this.badgeQueue = [];
+    this.expireBadge(true);
+    if (this.noticeLog.clear()) this.renderNoticeLog();
+    this.latencies = [];
+    this.decisionTimes = [];
+    this.p50 = null;
+    this.lastDecisionAt = this.announcedNav = null;
+    if (this.el.navAnnounce) setText(this.el.navAnnounce, ""); // (the first instruction is news again)
+    this.shownKmh = this.shownLimit = null;
+    this.limitChangedAt = -Infinity;
+    this.lastUpdate = -Infinity;
+    if (this.el.streetHeading) this.el.streetHeading.textContent = ""; // (none until the car first moves)
+  }
+
   // Shows the newest logged notice again (the Y key), for one that went by too fast to read.
   repeatLast() {
     const entry = this.noticeLog.entries[0];

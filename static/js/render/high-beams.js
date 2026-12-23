@@ -20,6 +20,7 @@ export const view = {
     frame(lamp, { world }) {
       lamp.hidden = !world.ego.highBeam;
     },
+    end: (lamp) => lamp.remove(),
   },
   car: {
     order: 1,

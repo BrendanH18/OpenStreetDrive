@@ -8,7 +8,9 @@ JEV_FSD_BBOX="-123.1120,49.2570,-123.0940,49.2680" uv run server.py
 uv run scripts/fetch_map.py mount_pleasant
 ```
 
-Custom maps download and cache under `data/maps/`. If fetching fails, the app displays a
+Custom maps download and cache under `data/maps/`. The server asks OpenStreetMap for a compressed
+extract, about a tenth of the size, and saves it unpacked. It reads the extract once and builds the
+pack and every layer but the coast, which has a download of its own, from that. If fetching fails, the app displays a
 synthetic practice grid and labels it. Refresh a bundled preset with
 `uv run scripts/fetch_map.py victoria --force`; see [map documentation](../maps.md) for raw-cache handling.
 

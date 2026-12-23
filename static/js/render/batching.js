@@ -112,11 +112,19 @@ export const joinable = (target, geometry) => {
 // One opaque caster per street fixture. The colour passes need separate
 // materials, but a lamp or signal can be culled and drawn whole for depth.
 export function shadowGeometry(parts) {
-  const views = harmonize(parts);
-  for (const view of views) {
-    for (const name of Object.keys(view.attributes)) if (name !== "position") view.deleteAttribute(name);
+  const places = parts.map((part) => part.getAttribute("position"));
+  const position = new Float32Array(places.reduce((n, { count }) => n + count * 3, 0));
+  const index = parts.some((part) => part.getIndex()) ? [] : null;
+  let first = 0;
+  for (const [i, { array, count }] of places.entries()) {
+    position.set(array, first * 3);
+    const own = parts[i].getIndex();
+    for (let k = 0, n = own?.count ?? count; index && k < n; k++) index.push(first + (own ? own.getX(k) : k));
+    first += count;
   }
-  return mergeGeometries(views);
+  const geometry = new THREE.BufferGeometry();
+  if (index) geometry.setIndex(index);
+  return geometry.setAttribute("position", new THREE.BufferAttribute(position, 3));
 }
 
 // Collects the instances of one material, then builds a BatchedMesh sized exactly for them.

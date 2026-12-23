@@ -65,6 +65,8 @@ The Arena check (`scripts/test_arena_browser.py`) takes the full page URL includ
 `scripts/test_k2_bench_results_browser.py` drives two rainy routes on `/bench` on the page, in
 workers with joined and separate modules, and with worker startup denied. It checks that the
 results agree apart from clock readings, that fallback is reported and that the map loads once.
+`scripts/test_drive_change_browser.py` opens drives on a street already open and compares them with pages of
+their own; `--only same_drive nothing_kept` runs the parts named.
 
 The main browser check's `--group demo` needs no server. It builds the
 static demo with `scripts/build_demo.py`, serves it under `/OpenStreetDrive/` as GitHub Pages does and
@@ -408,9 +410,11 @@ modules cannot be joined.
   that way in the script, and the address is the one the page's import map gives it: the script's
   copy. The worker then takes the joined script from the browser's cache, and everything it imports
   comes from there. `new URL("./x.js", import.meta.url)` names the separate file, whose imports are
-  requested one by one. The [drive workers](benchmarks.md#drive-workers), the lawn worker
+  requested one by one. The [drive workers](benchmarks.md#drive-workers),
+  [photo mode's](graphics.md#photo-mode), the lawn worker
   ([lawns](graphics.md#lawns-and-sidewalks)), the paint worker
-  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)) and the
+  ([pictures painted ahead](../render-performance.md#pictures-painted-ahead-2026-12-21)), the shape worker
+  that takes its place and the
   [yard worker](../render-performance.md#from-the-click-to-the-first-picture-2026-12-21) start this way.
 - **One kept copy for pages and workers.** A browser asks for a worker's imports as a `worker` and
   for a page's as a `script` (`Sec-Fetch-Dest`), and it keeps one copy for an address. The server's

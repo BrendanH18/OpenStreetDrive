@@ -1,7 +1,7 @@
 // scripts/arena_node.mjs, third-thousand batch: the report helpers (scripts/arena_reports.mjs) as
 // pure functions, the modes that answer without a server, and whole runs with Rules against a small
 // stand-in server that serves the session page and the committed map packs: CSV, JUnit, evaluation
-// export, traces, shards, order, repeat, checkpoint and resume, stop limits and the dry run.
+// export, traces, shards, order, repeat, checkpoint and resume, stop limits, the dry run and drives on threads.
 // node --experimental-default-type=module scripts/test_k3_arena-replay_cli.mjs
 import { execFile, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -387,6 +387,20 @@ try {
       [["--wall-limit", "soon"], /--wall-limit needs a positive number/],
       [["--max-failures", "0"], /--max-failures must be a decimal whole number at least 1/],
       [["--list", "--list-format", "xml"], /json, markdown, ids, csv or count/],
+      [["--jobs", "0"], /--jobs must be a decimal whole number at least 1/],
+      [["--list", "--jobs", "2"], /--list only lists drives/],
+      [["--jobs", "2", "--brain", "jev"], /--jobs drives offline drivers only, not the model driver "jev"/],
+      [["--jobs", "2", "--brain", "llm:any"], /--jobs drives offline drivers only, not the model driver "llm:any"/],
+      [
+        [
+          ...["--jobs", "2", "--agent", script, "--record", out("tape.json"), "--reserve", "1"],
+          ...["--checkpoint", out("part.json"), "--fail-fast", "--max-failures", "1", "--wall-limit", "9"],
+          ...["--max-cost", "1"],
+        ],
+        /--jobs runs drives on separate threads: drop it or --agent, --record, --reserve, --checkpoint, --fail-fast, --max-failures, --wall-limit, --max-cost\./,
+      ],
+      [["--jobs", "2", "--replay", script], /on separate threads: drop it or --replay\./],
+      [["--jobs", "2", "--repeat", "2"], /on separate threads: drop it or --repeat\./],
     ];
     const runs = await Promise.all(cases.map(([args]) => cli(...args, "--port", "1")));
     runs.forEach((run, index) => {
@@ -403,6 +417,7 @@ try {
       "--resume",
       "--repeat",
       "--sets",
+      "--jobs",
     ])
       assert.equal(help.stdout.includes(option), true, option);
   });
@@ -426,11 +441,15 @@ try {
 
   const lastTwo = ARENA_SETS.challenges.slice(-2).map((drive) => drive.id);
   await test("a run writes CSV, JUnit, an importable evaluation and traces, and checks --min-pass", async () => {
-    const [run, repeat, stopped] = await Promise.all([
+    const [run, threaded, repeat, stopped] = await Promise.all([
       cli(
         ...["--only", "four-way-stop,right-on-red", "--port", port, "--progress", "--breakdown", "--annotations"],
         ...["--slowest", "1", "--min-pass", "3", "--csv", out("run.csv"), "--junit", out("run.xml")],
         ...["--evaluation", out("run.evaluation.json"), "--trace-dir", out("traces"), "--json", out("run.json")],
+      ),
+      cli(
+        ...["--only", "four-way-stop,right-on-red", "--port", port, "--jobs", "2", "--progress"],
+        ...["--trace-dir", out("threads"), "--json", out("threads.json")],
       ),
       cli("--only", "four-way-stop", "--repeat", "2", "--port", port, "--quiet"),
       cli(
@@ -463,6 +482,24 @@ try {
     const report = JSON.parse(readFileSync(out("run.json"), "utf8"));
     assert.equal("resumed" in report.summary, false);
     assert.equal("repeat" in report.summary, false);
+
+    // (--jobs: each drive on a thread, both under way at once, and the same output and results in the same order)
+    assert.equal(threaded.status, 0, threaded.stderr);
+    assert.match(threaded.stderr, /\[1\/2\] Starting .* · 0 of 2 done .*\n\[2\/2\] Starting .* · 0 of 2 done /);
+    assert.equal(threaded.stdout, run.stdout);
+    const untimed = (_key, value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+      const { wall_ms: _wall, started_at: _started, created_at: _created, ...rest } = value;
+      return rest;
+    };
+    const written = (name) => JSON.stringify(JSON.parse(readFileSync(out(name), "utf8")), untimed);
+    assert.equal(
+      report.results.every((drive) => drive.comparison_score_inputs.distance_m > 0),
+      true,
+    );
+    assert.equal(written("threads.json") === written("run.json"), true);
+    for (const id of ["four-way-stop", "right-on-red"])
+      assert.equal(written(`threads/${id}.json`) === written(`traces/${id}.json`), true, id);
 
     // (--repeat: Rules on the lockstep clock comes out the same twice)
     assert.equal(repeat.status, 0, repeat.stderr);
@@ -516,38 +553,43 @@ try {
     assert.match(other.stderr, /this run differs in brain/);
   });
 
-  await test("Ctrl-C stops the run, keeps the finished drives in the report and exits with status 1", async () => {
-    const child = spawn(
-      process.execPath,
-      [
-        "--experimental-default-type=module",
-        script,
-        ...["--only", "four-way-stop,right-on-red,door-zone", "--port", port, "--progress", "--quiet"],
-        ...["--json", out("interrupted.json")],
-      ],
-      { stdio: ["ignore", "ignore", "pipe"] },
-    );
-    let stderr = "",
-      sent = false;
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-      if (!sent && stderr.includes("[2/3] Starting")) {
-        sent = true;
-        child.kill("SIGINT");
-      }
+  // (one drive at a time, stopped as the second starts; two at a time, stopped while the third is under way)
+  for (const [jobs, last, later] of [
+    ["1", "[2/3] Starting", 0],
+    ["2", "[3/3] Starting", 500],
+  ])
+    await test(`Ctrl-C stops a run of ${jobs} at a time, keeps the finished drives and exits with status 1`, async () => {
+      const child = spawn(
+        process.execPath,
+        [
+          "--experimental-default-type=module",
+          script,
+          ...["--only", "four-way-stop,right-on-red,door-zone", "--port", port, "--progress", "--quiet"],
+          ...["--json", out("interrupted.json"), "--jobs", jobs],
+        ],
+        { stdio: ["ignore", "ignore", "pipe"] },
+      );
+      let stderr = "",
+        sent = false;
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+        if (!sent && stderr.includes(last)) {
+          sent = true;
+          setTimeout(() => child.kill("SIGINT"), later);
+        }
+      });
+      const status = await new Promise((resolve) => child.on("close", resolve));
+      assert.equal(sent, true);
+      assert.equal(status, 1, stderr);
+      assert.match(stderr, /Interrupted: stopping and writing the reports/);
+      const report = JSON.parse(readFileSync(out("interrupted.json"), "utf8"));
+      assert.match(report.stopped, /^interrupted (during|before|with [12] of 3 drives finished)/);
+      assert.equal(report.results.length >= 1 && report.results.length < 3, true);
+      assert.equal(
+        report.results.every((drive) => typeof drive.pass === "boolean" && drive.stopped !== true),
+        true,
+      );
     });
-    const status = await new Promise((resolve) => child.on("close", resolve));
-    assert.equal(sent, true);
-    assert.equal(status, 1, stderr);
-    assert.match(stderr, /Interrupted: stopping and writing the reports/);
-    const report = JSON.parse(readFileSync(out("interrupted.json"), "utf8"));
-    assert.match(report.stopped, /^interrupted (during|before) /);
-    assert.equal(report.results.length >= 1 && report.results.length < 3, true);
-    assert.equal(
-      report.results.every((drive) => typeof drive.pass === "boolean" && drive.stopped !== true),
-      true,
-    );
-  });
 } finally {
   server.closeAllConnections?.();
   await new Promise((resolve) => server.close(resolve));

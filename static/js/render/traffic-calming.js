@@ -5,7 +5,7 @@
 
 import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
-import { ASPHALT_TILE, asphaltTexture } from "./textures.js";
+import { ASPHALT_TILE, asphaltTexture, once } from "./textures.js";
 import { deviceOf, liftAt, riseAt } from "../sim/traffic-calming.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
@@ -125,7 +125,7 @@ export function buildCalming(map) {
     wetReflective(
       snowable(
         new THREE.MeshStandardMaterial({
-          map: markingTexture(),
+          map: once("traffic calming", markingTexture),
           transparent: true,
           alphaTest: 0.5,
           roughness: 0.6,

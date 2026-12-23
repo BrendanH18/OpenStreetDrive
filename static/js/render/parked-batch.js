@@ -5,9 +5,10 @@
 // two instances per car rather than four: the rear pair, and the front pair turned as it was left.
 // cars.js supplies the shapes and materials, so the batched cars look exactly like the chunked ones.
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { BatchCells, BatchLOD } from "./batching.js";
 import { SHADOW_ONLY_LAYER } from "./lod.js";
+import { merged } from "./solid.js";
+import { geometryOf, solidLike } from "./solid-geometry.js";
 
 export const PARKED_DETAIL_M = [110, 130];
 export const PARKED_WHEEL_M = [12, 16];
@@ -17,12 +18,14 @@ export const PARKED_LIMITS = [PARKED_WHEEL_M, [26, 34], PARKED_DETAIL_M];
 // with its wheels toward the kerb: cars.js parkedSteer).
 function wheelPair(part, offsets, tire, steer = 0) {
   // (one material, so the tire and rim groups are one shape here)
-  return mergeGeometries(
-    offsets.map(([lx, lz]) => {
-      const wheel = part.clone();
-      if (steer) wheel.rotateY(steer);
-      return wheel.translate(lx, tire, lz);
-    }),
+  return geometryOf(
+    merged(
+      offsets.map(([lx, lz]) => {
+        const wheel = solidLike(part);
+        if (steer) wheel.rotateY(steer);
+        return wheel.translate(lx, tire, lz);
+      }),
+    ),
   );
 }
 

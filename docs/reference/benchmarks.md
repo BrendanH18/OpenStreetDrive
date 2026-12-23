@@ -136,8 +136,10 @@ has the measured times.
   `?modules=1` a worker loads the separate files. Nothing a worker loads may name Three.js, the
   renderer or the page's UI: `node scripts/import_graph.mjs --check` holds the worker's modules to
   the headless layer.
-- **Node.** `bench_node.mjs --jobs N` uses the same pool with worker threads
-  (`scripts/drive_threads.mjs`); each thread asks the server for the map itself.
+- **Node.** `bench_node.mjs --jobs N` and
+  [`arena_node.mjs --jobs N`](arena-cli.md#several-drives-at-once) use the same pool with worker
+  threads (`scripts/drive_threads.mjs`). A benchmark thread asks the server for the map itself; the
+  arena runner hands its threads the maps it has loaded.
 
 `scripts/test_drive_pool.mjs` checks the pool with stand-in workers, and that a worker's route and
 challenge results are the page's own.

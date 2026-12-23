@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { KITSILANO, THREE, loadMap, patched } from "./k2_render_world_env.mjs";
 
 const trees = await import("../static/js/render/trees.js");
-const { SPECIES, treeLevels } = await import("../static/js/render/tree-shapes.js");
+const { SPECIES, treeSolids } = await import("../static/js/render/tree-shapes.js");
+const { treeLevels } = await import("../static/js/render/tree-geometry.js");
 const { LEAF_CUTOFF } = await import("../static/js/render/textures.js");
 const { setMultiDraw } = await import("../static/js/render/batching.js");
 const { sceneryFor } = await import("../static/js/map/scenery.js");
@@ -30,10 +31,10 @@ for (const name of KINDS) {
 
 // --- the same shapes on every load; the variants differ ---
 const again = await import("../static/js/render/tree-shapes.js?again");
-const places = (shapes, name, variant) => [...shapes.treeLevels("crown", name, variant)[0].attributes.position.array];
+const places = (make, name, variant) => [...make("crown", name, variant, false)[0].attributes.position];
 for (const name of KINDS) {
-  assert.deepEqual(places({ treeLevels }, name, 1), places(again, name, 1), `${name} is the same every load`);
-  assert.notDeepEqual(places({ treeLevels }, name, 1), places({ treeLevels }, name, 0), `${name} has variants`);
+  assert.deepEqual(places(treeSolids, name, 1), places(again.treeSolids, name, 1), `${name} is the same every load`);
+  assert.notDeepEqual(places(treeSolids, name, 1), places(treeSolids, name, 0), `${name} has variants`);
 }
 
 // --- their outlines ---

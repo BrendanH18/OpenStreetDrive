@@ -590,7 +590,7 @@ export function surpriseChallenge(challenges, records = {}, random = Math.random
 }
 
 // The challenge library's filters, kept for the browser tab (sessionStorage) so they survive the page
-// reload that starting a challenge causes. Only the known keys, as bounded strings.
+// load that starting a challenge on another map causes. Only the known keys, as bounded strings.
 export const LIBRARY_FILTERS_KEY = "jev-fsd-library-filters-v1";
 export const LIBRARY_FILTER_KEYS = ["query", "city", "province", "skill", "weather", "time", "progress", "ai", "sort"];
 export function readLibraryFilters(storage) {

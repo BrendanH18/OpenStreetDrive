@@ -67,7 +67,12 @@ have spent half, 80% and all of `JEV_FSD_BUDGET_USD`.
 - **Caching.** API replies are `Cache-Control: no-store`, except `/api/map`, `/api/maps` and
   `/api/results`, which change only when their files do: they carry a strong `ETag` and
   `private, no-cache`, and `If-None-Match` with the current tag gets 304 with no body. The map pack
-  is encoded once per loaded map and its bytes (and their gzip form) are reused.
+  is encoded once per loaded map, and the map list and the results once for each state of their files
+  (name, inode, times and size), and the bytes and their gzip form are reused.
+- **Read ahead.** The map list takes a third of a second or more to read from the 12 maps' files. The
+  server reads it once the joined script is ready and a second has passed in which it answered nothing,
+  so the first opening of Explore doesn't wait for it and the first page isn't slowed. After ten
+  seconds it reads the list whatever it is asked.
 - **Timing.** Every API reply has `Server-Timing: app;dur=<ms>`, the time the server spent on it,
   which the browser's network panel shows.
 - **Headers on every reply.** `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,

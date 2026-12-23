@@ -10,7 +10,8 @@ const loft = await import("../static/js/render/car-loft.js");
 const { createPersonMesh, syncPerson, headwearOf } = await import("../static/js/render/people.js");
 const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
-const { carShapes, parkedShapes, streetLook, streetPaint } = await import("../static/js/render/car-body.js");
+const { streetLook, streetPaint } = await import("../static/js/render/car-body.js");
+const { carShapes, parkedShapes } = await import("../static/js/render/car-geometry.js");
 const { DESIGN_HEIGHT, designFor } = await import("../static/js/render/car-designs.js");
 
 const { createCarMesh, buildParkedCars, createDoorMesh, parkedSteer, syncCar, syncCarLights, addHeadlights } = cars;

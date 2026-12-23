@@ -9,6 +9,7 @@ import {
 import { REFLECT_RED, REFLECT_WHITE } from "./actor-details.js";
 import { detailedWheel, plainWheel, WHEEL_HALF } from "./car-wheels.js";
 import { FINISH, finished } from "./car-finish.js";
+import { geometryOf } from "./solid-geometry.js";
 import {
   addCoachwork,
   addContact,
@@ -39,7 +40,9 @@ import { hash01 } from "./geo.js";
 const AMBER = 0xffa21a;
 const BLINK_S = 0.8; // hazards blink about 75 times a minute, as indicators do
 const TIRE = 0.36;
-const distantWheel = (radius, rim) => plainWheel(radius, rim, true);
+const wheelNear = (radius, rim) => geometryOf(detailedWheel(radius, rim));
+const wheelPlain = (radius, rim) => geometryOf(plainWheel(radius, rim));
+const wheelDistant = (radius, rim) => geometryOf(plainWheel(radius, rim, true));
 const BLACK = 0x1b1d20,
   SEAM = 0x24272b,
   CHROME = 0xb9bec4;
@@ -379,7 +382,7 @@ export function createVanMesh(vehicle) {
   }));
   addContact(g, spec);
   const { wheel } = model("van-wheel", () => ({
-    wheel: drum(merged([detail(detailedWheel, plainWheel, distantWheel)(TIRE, "work")]), TIRE, 2 * WHEEL_HALF),
+    wheel: drum(merged([detail(wheelNear, wheelPlain, wheelDistant)(TIRE, "work")]), TIRE, 2 * WHEEL_HALF),
   }));
   const wheels = addWheels(g, spec, TIRE, () => wheel);
   g.userData = {

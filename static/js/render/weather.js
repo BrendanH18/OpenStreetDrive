@@ -71,6 +71,9 @@ const MOVING = new Set(["car"]);
 const DEWY = new Set(["grass"]);
 
 const snowUniforms = new WeakMap();
+// Every vehicle wears the same snow, so one that arrives later has it too, and a colour kept for the next car
+// (cars.js) does not bring the last drive's with it.
+const movingSnow = { value: 0 };
 
 // Make a material able to show snow on its upward faces; the amount is a uniform set later. Snow
 // on fixed surfaces lies in drifts and bare patches (world-space noise), thinnest where the cover
@@ -80,7 +83,7 @@ export function snowable(material, surface, retention = 1) {
   material.userData.surface = surface;
   material.userData.snowRetention = retention;
   if (snowUniforms.has(material)) return material;
-  const uniform = { value: 0 };
+  const uniform = MOVING.has(surface) ? movingSnow : { value: 0 };
   snowUniforms.set(material, uniform);
   material.userData.snow = uniform;
   const prev = material.onBeforeCompile;
@@ -224,6 +227,7 @@ export class WeatherView {
             : 0;
       }
     });
+    movingSnow.value = (P.snow ?? 0) * SNOW_COVER.car;
     setPersonWeather(this.name);
     this.setParticles(P.particles || null);
   }

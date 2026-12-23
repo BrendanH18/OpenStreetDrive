@@ -12,6 +12,7 @@
 import { h } from "../common.js";
 import { TIME_PRESETS, formatClock } from "../sim/world-clock.js";
 import { driveIcon } from "./drive-icons.js";
+import { PhotoEncoder } from "./photo-encoder.js";
 import { preference } from "./preferences.js";
 import { t } from "./strings.js";
 import { clockPreference, formatClockIn } from "./units.js";
@@ -309,6 +310,7 @@ export class PhotoMode {
     });
     this.lookPreference = preference("photo-look", null, undefined, { valid: () => true });
     this.gallery = [];
+    this.encoder = new PhotoEncoder();
     this.timer = null;
     this.active = false;
     this.session = 0;
@@ -704,6 +706,7 @@ export class PhotoMode {
     if (this.active) return;
     this.active = true;
     this.session++;
+    this.encoder.open();
     this.status.textContent = "";
     this.previousLook = { ...this.view.look };
     this.returnFocus = document.activeElement;
@@ -739,6 +742,7 @@ export class PhotoMode {
     if (!this.active) return;
     this.active = false;
     this.session++;
+    this.encoder.close();
     this.cancelTimer(false);
     this.lookPreference.write({ ...this.view.look });
     if (!this.carCheck.checked) this.showCar(true);
@@ -1187,7 +1191,7 @@ export class PhotoMode {
     try {
       const { source } = this.compose();
       const blob = new Promise((resolve, reject) =>
-        source.toBlob((b) => (b?.size ? resolve(b) : reject(new Error("empty frame"))), "image/png"),
+        this.encoder.toBlob(source, (b) => (b?.size ? resolve(b) : reject(new Error("empty frame"))), "image/png"),
       );
       // (the item takes the pending blob, so Safari keeps the click's permission to write)
       navigator.clipboard
@@ -1343,7 +1347,8 @@ export class PhotoMode {
       const { source, width, height } = this.compose();
       const format = photoFormat(this.formatSelect.value);
       this.onShutter?.();
-      source.toBlob(
+      this.encoder.toBlob(
+        source,
         (blob) => {
           if (!blob?.size) return failed();
           this.captureButton.disabled = false;
@@ -1384,7 +1389,7 @@ export class PhotoMode {
     };
     try {
       const { source } = this.compose();
-      source.toBlob((blob) => {
+      const send = (blob) => {
         if (!blob?.size) return done(t("photo.shareFailed"));
         const file = new File([blob], photoFilename(this.place), { type: "image/png" });
         if (!navigator.canShare({ files: [file] })) return done(t("photo.shareFailed"));
@@ -1392,7 +1397,8 @@ export class PhotoMode {
           .share({ files: [file], title: stampText(this.place, Number(this.timeInput.value)) })
           .then(() => done(t("photo.shared")))
           .catch((err) => done(err?.name === "AbortError" ? "" : t("photo.shareFailed")));
-      }, "image/png");
+      };
+      this.encoder.toBlob(source, send, "image/png");
     } catch {
       done(t("photo.shareFailed"));
     }
