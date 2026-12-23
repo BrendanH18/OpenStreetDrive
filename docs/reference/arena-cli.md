@@ -131,6 +131,10 @@ kept but worked out by the current rules, as a whole run's are. The runs of an e
 are read once, the first time the page lists them, and outlined. The `localStorage` fallback lists whole
 runs.
 
+IndexedDB version 3 keeps each name and its outline together when a run is renamed. Opening the
+updated arena closes earlier versions' database connections. Reload any older arena tabs before
+saving or renaming runs there.
+
 - What reads the saved list (`savedRunSummary`, the trend, the time estimate, the suggested baseline)
   may use only what an outline keeps. To use another field, add it to `OUTLINE_FIELDS` or
   `OUTLINE_COUNTS` and raise `OUTLINE_VERSION`: every run is then read once more and outlined again.

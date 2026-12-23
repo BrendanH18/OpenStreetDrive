@@ -286,7 +286,8 @@ export const runDigest = (run) =>
 // opens without reading a run. The verdicts are worked out when it is listed, by the same rules as a whole
 // run's, so it keeps every field failures() reads (scripts/test_arena_storage.mjs checks that). Raise the
 // version when an outline must keep more: an entry with another version is outlined again from its run.
-const OUTLINE_VERSION = 1;
+// Version 1 could outlive a same-size rename by a tab that wrote only the byte count.
+const OUTLINE_VERSION = 2;
 const OUTLINE_FIELDS = [
   ...Object.keys(CONDITIONS),
   ...["challenge", "brain", "track", "suite_version", "engine_version", "wall_ms"],
@@ -303,14 +304,21 @@ function outlineOf(run, bytes) {
     ),
     report: { model_version: r.report.model_version },
   }));
-  return { version: OUTLINE_VERSION, bytes, text: JSON.stringify({ ...run, digest: runDigest(run), results }) };
+  // Only the label can change under the same id. Keep it handy for a page that has listed the run before.
+  const { label, ...fields } = run;
+  return {
+    version: OUTLINE_VERSION,
+    bytes,
+    label,
+    text: JSON.stringify({ ...fields, digest: runDigest(run), results }),
+  };
 }
-// The outline an index entry holds. Null when an earlier version of the app wrote the entry, or renamed its
-// run since, which changes the entry's size and not the outline's.
+// The outline an index entry holds, or null when it needs rebuilding from the saved run.
 function listedRun({ outline, bytes }) {
   if (outline?.version !== OUTLINE_VERSION || outline.bytes !== bytes) return null;
   try {
     const run = JSON.parse(outline.text);
+    if (outline.label) run.label = outline.label;
     return { ...run, results: run.results.map((r) => ({ ...r, ...verdict(r) })) };
   } catch {
     return null;
@@ -434,7 +442,9 @@ const position = (entry) => (Number.isFinite(entry.order) ? entry.order : entry.
 
 function openDatabase(indexedDB) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open(EVALUATION_DB, 2);
+    // Version 3 closes old writers before outlining runs. Every rename now replaces the outline in
+    // the same transaction, even when the old and new names have the same byte count.
+    const open = indexedDB.open(EVALUATION_DB, 3);
     let late = false;
     const timer = setTimeout(() => {
       late = true;
@@ -562,7 +572,10 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
         const index = sorted(await request(tx.objectStore(INDEX).getAll()));
         const known = new Map(entries.map((e) => [e.id, e.run]));
         const bare = index.filter((entry) => {
-          const run = known.get(entry.id) ?? listedRun(entry);
+          const previous = known.get(entry.id);
+          if (previous && (entry.outline?.version !== OUTLINE_VERSION || entry.outline.label === previous.label))
+            return false;
+          const run = listedRun(entry);
           if (run) known.set(entry.id, run);
           return !run;
         });

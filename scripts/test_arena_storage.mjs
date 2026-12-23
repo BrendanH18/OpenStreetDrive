@@ -658,24 +658,41 @@ await test("an earlier version's history still lists when its outlines cannot be
   }
 });
 
-await test("a run that a tab of an earlier version saved or named since is outlined again", async () => {
-  const idb = new FakeIndexedDB(),
-    history = await openEvaluationHistory({ indexedDB: idb, storage: local() });
-  await history.save(at(1));
-  await history.save(at(2));
-  // (that version leaves the outline it does not know as it was, and writes the run's new size)
-  const named = validateEvaluation(at(1, { label: "by the other tab" })),
-    entry = stored(idb, "evaluation-index").get(1);
-  stored(idb, "evaluations").set(1, named).set(3, at(3));
-  stored(idb, "evaluation-index")
-    .set(1, { ...entry, bytes: formerEntry(1, named).bytes })
-    .set(3, formerEntry(3, at(3)));
-  for (const bodies of [2, 2]) {
+await test("a rename by an earlier version invalidates even a same-size outline", async () => {
+  const idb = formerHistory([1, 2, 3].map((id) => ({ id, run: validateEvaluation(at(id, { label: "left" })) })));
+  // Version 2 allowed a writer that changed only the byte count, leaving a version 1 outline behind.
+  for (const [id, label] of [
+    [1, "next"],
+    [2, "by the other tab"],
+  ]) {
+    const old = stored(idb, "evaluations").get(id),
+      entry = stored(idb, "evaluation-index").get(id);
+    entry.outline = { version: 1, bytes: entry.bytes, text: JSON.stringify(old) };
+    const named = { ...old, label };
+    stored(idb, "evaluations").set(id, named);
+    entry.bytes = formerEntry(id, named).bytes;
+    assert.equal(entry.bytes === entry.outline.bytes, id === 1);
+  }
+  for (const bodies of [3, 3]) {
     const listed = await (await openEvaluationHistory({ indexedDB: idb, storage: local() })).list();
     assert.deepEqual(times(listed), minutes(3, 2, 1));
-    assert.equal(listed[2].label, "by the other tab");
+    assert.equal(listed[1].label, "by the other tab");
+    assert.equal(listed[2].label, "next");
     assert.equal(idb.bodies, bodies);
   }
+  assert.ok(idb.dbs.get(EVALUATION_DB).version > 2, "the previous writer cannot reopen this database");
+});
+
+await test("an open tab sees another tab's rename in the index without rereading the run", async () => {
+  const idb = new FakeIndexedDB(),
+    a = await openEvaluationHistory({ indexedDB: idb, storage: local() }),
+    b = await openEvaluationHistory({ indexedDB: idb, storage: local() });
+  const [run] = await a.save(at(1, { label: "left" }));
+  assert.equal((await b.list())[0].label, "left");
+  await a.rename(run, "next");
+  const reads = idb.bodies;
+  assert.equal((await b.list())[0].label, "next");
+  assert.equal(idb.bodies, reads);
 });
 
 await test("the newest runs are kept; the chosen baseline is dropped only when nothing else is left", async () => {
