@@ -7,24 +7,34 @@ import { outfitFor, personTraits } from "./person-look.js";
 import { personShape } from "./person-shape.js";
 import { treeSolids } from "./tree-shapes.js";
 
-export const MAKERS = {
-  car: carSolids,
-  // A street car up close, driven or parked: its shapes, and its dark parts in one as a parked car draws them.
-  street(style, rack) {
-    const car = carSolids(style, CAR, { rack });
-    return { ...car, parkedTrim: nearTrim(car) };
-  },
-  parked: parkedSolids,
-  wheel: (rim, radius, level) => ({
-    wheel: level === "near" ? detailedWheel(radius, rim) : plainWheel(radius, rim, level === "distant"),
-  }),
-  tree: treeSolids,
-  // Someone (`who`: child, worker, helmet) dressed for a season (`wear`: hardHat, police, seated): people.js.
-  person(look, who, season, wear) {
-    const traits = personTraits(look, who);
-    return personShape(traits, outfitFor(traits, season, wear), { fists: who.helmet || who.worker || wear.seated });
-  },
-};
+// Both the page and the worker use these six orders. A message never supplies a method name to call.
+export function makeShape(maker, args) {
+  switch (maker) {
+    case "car":
+      return carSolids(...args);
+    case "street": {
+      // A street car up close, driven or parked: its dark parts are drawn together when parked.
+      const [style, rack] = args;
+      const car = carSolids(style, CAR, { rack });
+      return { ...car, parkedTrim: nearTrim(car) };
+    }
+    case "parked":
+      return parkedSolids(...args);
+    case "wheel": {
+      const [rim, radius, level] = args;
+      return { wheel: level === "near" ? detailedWheel(radius, rim) : plainWheel(radius, rim, level === "distant") };
+    }
+    case "tree":
+      return treeSolids(...args);
+    case "person": {
+      const [look, who, season, wear] = args;
+      const traits = personTraits(look, who);
+      return personShape(traits, outfitFor(traits, season, wear), { fists: who.helmet || who.worker || wear.seated });
+    }
+    default:
+      throw new Error("Unknown shape maker.");
+  }
+}
 
 export const shapeName = (maker, args) => `${maker} ${JSON.stringify(args)}`;
 export const order = (maker, ...args) => ({ name: shapeName(maker, args), maker, args });

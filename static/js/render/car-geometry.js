@@ -7,7 +7,7 @@ import { getVehicleModel } from "../sim/vehicle-models.js";
 import { shareActorResources } from "./actor-resources.js";
 import { carPlaces, hullSolids, rimOf, STREET_CARS, wheelRadius } from "./car-body.js";
 import { makeAhead, painted } from "./paint-ahead.js";
-import { MAKERS, order, shapeName } from "./shape-makers.js";
+import { makeShape, order, shapeName } from "./shape-makers.js";
 import { geometryOf } from "./solid-geometry.js";
 
 const kept = new Map();
@@ -24,7 +24,7 @@ const geometriesOf = (solids) => {
 // The geometries of what `maker` (shape-makers.js) makes of `args`: { part: geometry }.
 function shapesOf(maker, ...args) {
   const name = shapeName(maker, args);
-  return keep(name, () => geometriesOf(painted(name, () => MAKERS[maker](...args))));
+  return keep(name, () => geometriesOf(painted(name, () => makeShape(maker, args))));
 }
 
 // The full car: its shapes, and where the rest of it goes (carPlaces). `driver`: the driven car (finer panels, its

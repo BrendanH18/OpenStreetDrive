@@ -2,7 +2,7 @@
 // (paint-ahead.js). None of that needs Three.js, a canvas or a document; scripts/import_graph.mjs holds it to that.
 
 import { transferOf } from "../paint/pictures.js";
-import { MAKERS } from "./shape-makers.js";
+import { makeShape } from "./shape-makers.js";
 
 export function send(name, make) {
   try {
@@ -13,12 +13,6 @@ export function send(name, make) {
   }
 }
 
-// A message can select only a registered maker. Inherited names such as "constructor" are absent.
-const makers = new Map(Object.entries(MAKERS));
 addEventListener("message", ({ data: orders }) => {
-  for (const { name, maker, args } of orders) {
-    const make = makers.get(maker);
-    if (make) send(name, () => make(...args));
-    else postMessage({ name, error: "Unknown shape maker." });
-  }
+  for (const { name, maker, args } of orders) send(name, () => makeShape(maker, args));
 });

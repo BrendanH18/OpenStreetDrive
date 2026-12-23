@@ -1,7 +1,7 @@
 // Three.js geometries of the trees' shapes (tree-shapes.js), each made once. A worker makes the shapes while the page
 // fetches the map (`treesAhead`); one it has not sent yet is made here, the same to the bit.
 import { makeAhead, painted } from "./paint-ahead.js";
-import { MAKERS, order } from "./shape-makers.js";
+import { makeShape, order } from "./shape-makers.js";
 import { geometryOf } from "./solid-geometry.js";
 import { SPECIES, VARIANTS } from "./tree-shapes.js";
 
@@ -20,7 +20,7 @@ const made = new Map();
 export function treeLevels(part, species = "", variant = 0, winter = false) {
   const { name, maker, args } = shapeOf(part, species, variant, winter);
   if (!made.has(name)) {
-    const solids = painted(name, () => MAKERS[maker](...args));
+    const solids = painted(name, () => makeShape(maker, args));
     const geometry = (solid) => {
       const g = solid && geometryOf(solid);
       g?.computeBoundingSphere();

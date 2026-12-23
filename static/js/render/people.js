@@ -10,7 +10,7 @@ import { personMaterial } from "./person-material.js";
 import { makeAhead, painted } from "./paint-ahead.js";
 import { carriedOf, headwearOf, outfitFor, personTraits } from "./person-look.js";
 import { BALL, ELBOW_TO_PALM, HIP_OUT, NECK, SHOULDER, UPPER_ARM, WAIST, shoulderOut } from "./person-shape.js";
-import { MAKERS, order } from "./shape-makers.js";
+import { makeShape, order } from "./shape-makers.js";
 import { HIP, SEGMENT, SOLE, gaitPhase, poseSteps } from "./walk-cycle.js";
 
 export { carriedOf, headwearOf };
@@ -43,7 +43,7 @@ function dress(mesh, season, seated = false) {
   const wear = { hardHat: u.hardHat, police: u.police, seated };
   const outfit = outfitFor(u.traits, season, wear);
   const { name, maker, args } = order("person", ...u.who, season, wear);
-  const shape = painted(name, () => MAKERS[maker](...args));
+  const shape = painted(name, () => makeShape(maker, args));
   mesh.geometry?.dispose();
   mesh.geometry = bodyGeometry(shape);
   const { ranges, spread } = shape;

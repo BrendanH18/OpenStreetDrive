@@ -292,7 +292,7 @@ assert.ok(same(atOnce(yardMaterialSteps()).material.map.mipmaps, fromWorker.yard
 assert.ok(same(H.macroTexture().image.pixels, fromWorker.macro), "the broad drift of grass and asphalt");
 
 // --- shapes made ahead ---
-const { MAKERS, order } = await import("../static/js/render/shape-makers.js");
+const { makeShape, order } = await import("../static/js/render/shape-makers.js");
 const { carsAhead, carShapes, parkedShapes, wheelShape } = await import("../static/js/render/car-geometry.js");
 const { treeLevels, treesAhead } = await import("../static/js/render/tree-geometry.js");
 const { createPersonMesh, peopleAhead } = await import("../static/js/render/people.js");
@@ -319,10 +319,7 @@ peopleAhead(crowd, "rain");
 ridersAhead(["bike_1"]);
 const orders = worker.posted.splice(0).flat();
 assert.equal(new Set(orders.map(({ name }) => name)).size, orders.length, "each shape is asked for once");
-assert.ok(
-  orders.every((o) => o.name === order(o.maker, ...o.args).name && MAKERS[o.maker]),
-  "by the name of what makes it",
-);
+for (const o of orders) assert.equal(o.name, order(o.maker, ...o.args).name, "each shape has its maker's name");
 globalThis.postMessage = (data, transfer = []) => sent.push({ data, transfer });
 const shapes = {};
 for (const asked of structuredClone(orders)) {
@@ -340,7 +337,7 @@ globalThis.postMessage = kept;
 
 // The page's own are the same, and the page takes the worker's: the very arrays, once each kind of shape.
 for (const { name, maker, args } of orders)
-  if (views(shapes[name]).length) assert.ok(same(shapes[name], MAKERS[maker](...args)), `${name}: the same here`);
+  if (views(shapes[name]).length) assert.ok(same(shapes[name], makeShape(maker, args)), `${name}: the same here`);
 for (const name of names) worker.reply(name, fromWorker[name]);
 assert.ok(!worker.terminated, "with its pictures painted, the worker stays for the shapes");
 await A.paintsDone(10);
@@ -393,7 +390,7 @@ await A.paintsDone(10);
 peopleAhead([{ look: 79 }], "dry");
 const [[{ name, maker, args }]] = fresh.posted;
 assert.equal(worker.posted.length, 0, "the fresh one is asked");
-const person = MAKERS[maker](...args);
+const person = makeShape(maker, args);
 fresh.reply(name, person);
 assert.ok(createPersonMesh(79, { weather: "dry" }).geometry.index.array === person.index, "and its shape taken");
 assert.ok(!fresh.terminated, "it stays for more");
