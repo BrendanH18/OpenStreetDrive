@@ -324,6 +324,19 @@ def check_new_world(browser, url):
         street.open(f"/?map={MAP}&seed=3&drive=manual")
         page = street.page
         page.evaluate("""() => {
+          const { input, assists: { captions } } = window.__jev;
+          input.setSticky(true);
+          captions.setEnabled(true);
+          captions.show("collision", "Collision", 60_000);
+          // Tap the accelerator after the old drive has released its controls, while the new one is loading.
+          const tap = new MutationObserver(() => {
+            if (!document.body.classList.contains("drive-changing")) return;
+            tap.disconnect();
+            for (const type of ["keydown", "keyup"])
+              window.dispatchEvent(new KeyboardEvent(type, { key: "ArrowUp", cancelable: true }));
+            window.tapped = true;
+          });
+          tap.observe(document.body, { attributes: true, attributeFilter: ["class"] });
           const set = (id, value, type) => {
             const control = document.querySelector(id);
             control.value = value;
@@ -335,6 +348,12 @@ def check_new_world(browser, url):
         }""")
         world = street.changed()
         assert world["kept"] and (world["seed"], world["traffic"]) == ("12", "16"), world
+        controls = page.evaluate("""() => {
+          const { input, assists: { captions } } = window.__jev;
+          return [window.tapped, input.sticky, input.rawThrottle, captions.enabled,
+                  captions.el.querySelector('[data-caption="collision"]') !== null];
+        }""")
+        assert controls == [True, True, 0, True, False], controls
         assert page.locator(".world-settings-footer").get_attribute("data-waiting") == "false", "still to be applied"
         assert "seed=12" in world["address"] and page.evaluate("window.__jev.fleet.vehicles.length") > 0, world
         lesson = street.go("/?challenge=door-zone&drive=manual")
@@ -529,6 +548,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default="http://127.0.0.1:8322")
     parser.add_argument("--chromium")
-    parser.add_argument("--only", nargs="*", help="names of checks, without check_")
+    parser.add_argument(
+        "--only",
+        nargs="*",
+        choices=[run.__name__.removeprefix("check_") for run in CHECKS],
+        help="names of checks, without check_",
+    )
     args = parser.parse_args()
     sys.exit(0 if check(args.url.rstrip("/"), args.chromium, args.only) else 1)

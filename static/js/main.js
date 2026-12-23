@@ -1375,7 +1375,7 @@ export async function boot() {
   const input = new Input({
     shortcutsEnabled: () => shortcutSetting.checked,
     interceptKey: (key, repeat) => {
-      if (held) return SHORTCUT_KEYS.includes(key);
+      if (held) return input.driveKeys.has(key) || SHORTCUT_KEYS.includes(key);
       if (covered) return SHORTCUT_KEYS.includes(key) && key !== "l" && key !== "x"; // (the menu and Explore open over it)
       if (photo.active) {
         if (PHOTO_KEYS.includes(key)) {

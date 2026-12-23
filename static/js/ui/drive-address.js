@@ -2,7 +2,7 @@
 // have without building it again (main.js changeDrive).
 import { challengeById, challengeConfig } from "../lab/challenges.js";
 import { vehicleOptions } from "../sim/vehicle-models.js";
-import { parseHour, worldOptions } from "../sim/world-clock.js";
+import { parseHour, WorldClock, worldOptions } from "../sim/world-clock.js";
 import { graphicsDrive } from "./graphics-drive.js";
 import { readWatchReplay } from "./replay-link.js";
 import { plannedTrip } from "./trip-link.js";
@@ -46,7 +46,7 @@ export function driveKey({ params, challenge, watch, garage }, npcs) {
     traffic,
     clock: clockRate,
     weather: params.get("weather") || "dry",
-    time: Math.round(parseHour(params.get("time")) * 3600), // (a named time and its clock time are one)
+    time: new WorldClock(parseHour(params.get("time"))).hour, // (the starting hour, as the checkpoint stores it)
     weekday: Number(params.get("weekday") || 0),
     car: garage.vehicle.id,
   };

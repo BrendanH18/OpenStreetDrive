@@ -99,6 +99,10 @@ export class Captions {
     if (this.queue.drop(id)) this.render();
   }
 
+  clear() {
+    if (this.queue.clear()) this.render();
+  }
+
   // Once a frame: take down captions whose sound has stopped.
   tick() {
     if (this.queue.expire(this.now())) this.render();

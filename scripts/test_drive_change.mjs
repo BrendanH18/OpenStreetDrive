@@ -49,6 +49,8 @@ test("the same drive by another address, driver or paint is one drive, and a set
   assert.notEqual(key(`?challenge=${door.id}`), key(`?challenge=${away.id}`));
   same(key("?map=kitsilano"), key(`?map=kitsilano&seed=1&traffic=${NPCS}&weather=dry&drive=rules&paint=1f5fd6`));
   same(key("?time=afternoon"), key("?time=15:30"));
+  same(key("?time=dawn"), key("?time=7.1"));
+  assert.notEqual(key("?time=8.99999"), key("?time=morning"), "08:59 and 09:00 start different drives");
   same(key("?units=mph&stats=1"), key("?"));
   for (const change of [
     "seed=2",

@@ -321,6 +321,7 @@ export class DriveAssists {
   // Another drive on this street (main.js): nothing of the last one is news to it, its end included.
   newDrive() {
     this.resetDrive();
+    this.captions.clear();
     this.struck = null;
     this.wasAutopilot = null;
     this.wasFinished = false;
