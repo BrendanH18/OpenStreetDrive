@@ -40,8 +40,12 @@ export class DriveStage {
     const { view, objects } = this;
     view.scene.removeEventListener?.("childremoved", this.gone);
     const roots = [...objects];
+    const samples = view.later; // Precompiled meshes live outside the scene.
     objects.clear();
     for (const root of roots) root.removeFromParent();
-    return () => retireActors(roots, [view.scene, ...(view.later ? [view.later] : [])]);
+    return () => {
+      if (samples && samples !== view.later) roots.push(samples);
+      retireActors(roots, view.later ? [view.scene, view.later] : [view.scene]);
+    };
   }
 }

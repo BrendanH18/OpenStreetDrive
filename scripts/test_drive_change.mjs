@@ -10,6 +10,8 @@ const { challengeById, CHALLENGES } = await import("../static/js/lab/challenges.
 const { PAGE_PARAMS, driveKey, driveOnStreet, readDrive } = await import("../static/js/ui/drive-address.js");
 const { DriveStage } = await import("../static/js/render/drive-stage.js");
 const { shareActorResources } = await import("../static/js/render/actor-resources.js");
+const { homeLightSamples } = await import("../static/js/render/home-lights.js");
+const { laterGroup } = await import("../static/js/render/precompile.js");
 
 let checks = 0;
 const test = (name, fn) => {
@@ -139,8 +141,7 @@ test("what a drive held is freed once, but for what is shared or still drawn wit
   const [own, both, everyone] = [geometry("own shape"), geometry("both drives'"), geometry("every car's")];
   const [paint, asphalt, glass] = [material("own paint"), material("the street's"), material("shared glass")];
   shareActorResources([everyone, glass]);
-  const scene = new THREE.Scene(),
-    later = new THREE.Group();
+  const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(both, asphalt));
   const root = new THREE.Group();
   root.add(new THREE.Mesh(own, paint), new THREE.Mesh(own, [paint, glass]), new THREE.Mesh(both, asphalt));
@@ -148,17 +149,20 @@ test("what a drive held is freed once, but for what is shared or still drawn wit
   const many = watched(Object.assign(new THREE.InstancedMesh(own, paint, 2), { name: "instances" }), freed);
   root.add(many);
   const waiting = material("compiled ahead");
-  later.add(new THREE.Mesh(own.clone(), waiting));
+  const samples = homeLightSamples();
+  for (const sample of samples) watched(sample.material, freed);
+  const view = { scene, later: laterGroup([...samples, new THREE.Mesh(own.clone(), waiting)]) };
   root.add(new THREE.Mesh(new THREE.BufferGeometry(), waiting));
-  const stage = new DriveStage({ scene, later });
+  const stage = new DriveStage(view);
   stage.scene.add(root);
   const free = stage.clear();
   same(root.parent, null);
   same(freed.length, 0); // (not before the next drive is there: it may draw with the same)
   const next = new THREE.Mesh(new THREE.BufferGeometry(), paint);
   scene.add(next);
+  view.later = laterGroup([new THREE.Mesh(own.clone(), waiting), ...homeLightSamples()]);
   free();
-  same(freed.sort().join(), "a lamp's glow,instances,own shape");
+  same(freed.sort().join(), "Porch light,Window spill,a lamp's glow,instances,own shape");
 });
 
 const { load } = await import("./drive_lab_maps.mjs");
