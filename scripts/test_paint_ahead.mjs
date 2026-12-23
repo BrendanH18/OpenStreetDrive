@@ -329,9 +329,17 @@ for (const asked of structuredClone(orders)) {
   shapes[asked.name] = crossed(message);
 }
 for (const unknown of ["nothing", "constructor", "toString"]) {
-  hear({ data: [order(unknown), orders[0]] });
-  const [refused, next] = sent.splice(0);
-  assert.ok(refused.data.error && next.data.made, `the worker refuses ${unknown} and makes the next shape`);
+  const invalid = [
+    order(unknown),
+    order("tree", unknown, "maple", 0, false),
+    order("tree", "trunk", unknown, 0, false),
+  ];
+  hear({ data: [...invalid, orders[0]] });
+  for (const { name } of invalid) {
+    const { data } = sent.shift();
+    assert.ok(data.name === name && data.error, `the worker refuses ${name}`);
+  }
+  assert.ok(sent.shift().data.made, "the worker makes the next shape");
 }
 globalThis.postMessage = kept;
 

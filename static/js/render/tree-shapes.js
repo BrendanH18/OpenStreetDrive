@@ -628,12 +628,16 @@ function spruce(variant, level) {
 // The levels of a part of a tree, near to far (null draws nothing), and last what a lighter preset draws far off
 // (it may be the third again). `winter` gives the same part under snow.
 export function treeSolids(part, species, variant, winter) {
-  const conifer = !!SPECIES[species].conifer;
-  const level = {
-    trunk: conifer ? mast : trunk,
-    limbs: (k) => (species === "spruce" ? null : limbs(species, variant, k, winter)),
-    crown: (k) => (species === "spruce" ? spruce(variant, k) : (winter ? twigs : crown)(species, variant, k)),
-  }[part];
+  if (typeof species !== "string" || !Object.hasOwn(SPECIES, species)) throw new Error("Unknown tree species.");
+  function level(k) {
+    if (part === "trunk") return SPECIES[species].conifer ? mast(k) : trunk(k);
+    if (part === "limbs") return species === "spruce" ? null : limbs(species, variant, k, winter);
+    if (part === "crown") {
+      if (species === "spruce") return spruce(variant, k);
+      return winter ? twigs(species, variant, k) : crown(species, variant, k);
+    }
+    throw new Error("Unknown tree part.");
+  }
   const levels = [0, 1, 2].map(level);
   return [...levels, part !== "trunk" && species !== "spruce" ? level(3) : levels[2]];
 }
