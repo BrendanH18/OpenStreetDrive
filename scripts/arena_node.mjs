@@ -858,6 +858,7 @@ const startingLine = (challenge, started, finished) =>
 async function driveOnThreads() {
   const { DrivePool, driveAll } = await import("../static/js/bench/drive-pool.js");
   const { startDriveThread } = await import("./drive_threads.mjs");
+  if (interrupt.signal.aborted) return null; // Ctrl-C during the imports: let the loop report it before starting.
   const packs = new Map(Object.entries(maps).map(([id, map]) => [mapPath(id), map.servedPack]));
   const pool = new DrivePool(Math.min(jobs, drives.length), {
     start: () => startDriveThread(page),

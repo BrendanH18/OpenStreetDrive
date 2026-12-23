@@ -559,13 +559,14 @@ try {
     ["2", "[3/3] Starting", 500],
   ])
     await test(`Ctrl-C stops a run of ${jobs} at a time, keeps the finished drives and exits with status 1`, async () => {
+      const path = out(`interrupted-${jobs}.json`);
       const child = spawn(
         process.execPath,
         [
           "--experimental-default-type=module",
           script,
           ...["--only", "four-way-stop,right-on-red,door-zone", "--port", port, "--progress", "--quiet"],
-          ...["--json", out("interrupted.json"), "--jobs", jobs],
+          ...["--json", path, "--jobs", jobs],
         ],
         { stdio: ["ignore", "ignore", "pipe"] },
       );
@@ -582,7 +583,7 @@ try {
       assert.equal(sent, true);
       assert.equal(status, 1, stderr);
       assert.match(stderr, /Interrupted: stopping and writing the reports/);
-      const report = JSON.parse(readFileSync(out("interrupted.json"), "utf8"));
+      const report = JSON.parse(readFileSync(path, "utf8"));
       assert.match(report.stopped, /^interrupted (during|before|with [12] of 3 drives finished)/);
       assert.equal(report.results.length >= 1 && report.results.length < 3, true);
       assert.equal(
