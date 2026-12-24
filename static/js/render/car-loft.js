@@ -10,7 +10,7 @@
 // the rear axle at the origin. Normals come from the surfaces, not from the triangles, so a coarse
 // body catches the light the way the full one does.
 
-import * as THREE from "three";
+import { Solid } from "./solid.js";
 
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -251,7 +251,7 @@ export class Skin {
   vertex(p, n, shade = 1) {
     this.points.push(p);
     this.normals.push(n);
-    this.shades.push([shade, 0]);
+    this.shades.push(shade);
     return this.points.length - 1;
   }
 
@@ -272,7 +272,7 @@ export class Skin {
 
   // The faces of one kind and their mirror image (or just the right or left half: `side` 1 or -1), or null
   // when there are none. `flip` turns them to face inward, `inset` metres inside the skin.
-  geometry(kind, { side: only = 0, flip = false, inset = 0 } = {}) {
+  solid(kind, { side: only = 0, flip = false, inset = 0 } = {}) {
     const faces = this.faces.get(kind);
     if (!faces?.length) return null;
     const slots = new Map(),
@@ -291,14 +291,18 @@ export class Skin {
       uv = new Float32Array(n * 2 * sides);
     const face = flip ? -1 : 1;
     order.forEach((i, k) => {
+      const [x, y, z] = this.points[i],
+        [nx, ny, nz] = this.normals[i];
       for (let side = 0; side < sides; side++) {
         const at = k + side * n,
           sign = signs[side];
-        const [x, y, z] = this.points[i],
-          [nx, ny, nz] = this.normals[i];
-        position.set([x - nx * inset, y - ny * inset, (z - nz * inset) * sign], at * 3);
-        normal.set([nx * face, ny * face, nz * sign * face], at * 3);
-        uv.set(this.shades[i], at * 2);
+        position[at * 3] = x - nx * inset;
+        position[at * 3 + 1] = y - ny * inset;
+        position[at * 3 + 2] = (z - nz * inset) * sign;
+        normal[at * 3] = nx * face;
+        normal[at * 3 + 1] = ny * face;
+        normal[at * 3 + 2] = nz * sign * face;
+        uv[at * 2] = this.shades[i];
       }
     });
     const index = [];
@@ -311,13 +315,9 @@ export class Skin {
         else index.push(i + by, k + by, j + by);
       });
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(position, 3));
-    g.setAttribute("normal", new THREE.BufferAttribute(normal, 3));
-    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    g.setIndex(index);
-    g.userData.shaded = true; // (its uv holds shading: car-finish.js)
-    return g;
+    const solid = new Solid({ position, normal, uv }, index);
+    solid.shaded = true; // (its uv holds shading: car-parts.js)
+    return solid;
   }
 }
 
@@ -884,7 +884,7 @@ export function band(
           facing,
         );
   }
-  return skin.geometry("band", { side });
+  return skin.solid("band", { side });
 }
 
 // A disc or ring of radius r about (a, y).
@@ -910,7 +910,7 @@ export function disc(tub, end, a, y, r, { hole = 0, lift = 0.006, sides = 14, sh
     const middle = at(0, 0);
     for (let i = 0; i < sides; i++) skin.tri("disc", middle, outer[i], outer[i + 1]);
   }
-  return skin.geometry("disc", { side });
+  return skin.solid("disc", { side });
 }
 
 // A thin line along `path` of [a, y] points on the skin, `half` metres either side of it.
@@ -939,7 +939,7 @@ export function seam(tub, end, path, half = 0.0035, { lift = 0.0015, step = 0.09
   });
   for (let i = 0; i + 1 < lines.length; i++)
     skin.quad("seam", lines[i][0], lines[i + 1][0], lines[i + 1][1], lines[i][1]);
-  return skin.geometry("seam");
+  return skin.solid("seam");
 }
 
 // The same along [x, z] points of the hood or the deck.
@@ -966,5 +966,5 @@ export function topSeam(tub, path, half = 0.0035, { lift = 0.002, step = 0.12 } 
   });
   for (let i = 0; i + 1 < lines.length; i++)
     skin.quad("seam", lines[i][0], lines[i + 1][0], lines[i + 1][1], lines[i][1]);
-  return skin.geometry("seam");
+  return skin.solid("seam");
 }

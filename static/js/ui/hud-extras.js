@@ -1098,6 +1098,19 @@ export class HudExtras {
     return line;
   }
 
+  // Another drive on this street (main.js): the trip, the incidents and what has been said start again.
+  newDrive() {
+    this.trip.reset();
+    this.tripVersion = null;
+    this.incidents = new IncidentTally();
+    this.voice.stop(); // (or its first line would wait for the last drive's to end)
+    this.voiceCues.reset();
+    this.assists.cruise.cancel();
+    this.examiner = false;
+    this.stepsFor = this.announcedRoute = this.chimeTurn = this.lastNotice = undefined;
+    this.pausedByBlur = false;
+  }
+
   // Once a frame, after the HUD's own update.
   frame({
     ego = null,

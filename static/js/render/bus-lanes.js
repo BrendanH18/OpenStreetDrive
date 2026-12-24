@@ -5,6 +5,39 @@ import { ASPHALT_TILE, ROAD_ATTRIBUTES, asphaltMaterial, roadFrame, streetAge } 
 import { paintBlend, paintMaterial } from "./road-marks.js";
 import { GUTTER } from "../map/streets.js";
 import { groundLayer, LAYER } from "./scene.js";
+import { once } from "./textures.js";
+
+// BUS ONLY under a diamond: how much of each point is painted (an alpha map).
+function stencilTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  // Stretch the letters along the direction of travel. At the driver's
+  // eye height a normal line of text disappears into a few rows of pixels.
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.font = "bold 132px sans-serif";
+  ctx.fillText("BUS", 128, 345, 210);
+  ctx.fillText("ONLY", 128, 470, 232);
+  ctx.beginPath();
+  ctx.moveTo(128, 30);
+  ctx.lineTo(200, 130);
+  ctx.lineTo(128, 230);
+  ctx.lineTo(56, 130);
+  ctx.closePath();
+  ctx.lineWidth = 15;
+  ctx.strokeStyle = "#fff";
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(canvas);
+  // Keep fractional paint coverage in the smaller mip levels. A hard
+  // alpha cut reduced the stencil to dots along Main Street. Blend here
+  // with the other ground layers, before cars and transparent effects.
+  texture.anisotropy = 4;
+  return texture;
+}
 
 // Fixed ground ordering: surface over asphalt, paint with other road markings.
 export function buildBusLanes(map) {
@@ -49,34 +82,7 @@ export function buildBusLanes(map) {
     group.add(groundLayer(new THREE.Mesh(surface.toGeometry(), material), LAYER.asphalt + 1));
   }
   if (!stencils.length) return group;
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d");
-  // Stretch the letters along the direction of travel. At the driver's
-  // eye height a normal line of text disappears into a few rows of pixels.
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#fff";
-  ctx.textAlign = "center";
-  ctx.font = "bold 132px sans-serif";
-  ctx.fillText("BUS", 128, 345, 210);
-  ctx.fillText("ONLY", 128, 470, 232);
-  ctx.beginPath();
-  ctx.moveTo(128, 30);
-  ctx.lineTo(200, 130);
-  ctx.lineTo(128, 230);
-  ctx.lineTo(56, 130);
-  ctx.closePath();
-  ctx.lineWidth = 15;
-  ctx.strokeStyle = "#fff";
-  ctx.stroke();
-  const texture = new THREE.CanvasTexture(canvas);
-  // Keep fractional paint coverage in the smaller mip levels. A hard
-  // alpha cut reduced the stencil to dots along Main Street. Blend here
-  // with the other ground layers, before cars and transparent effects.
-  texture.anisotropy = 4;
-  const material = paintMaterial(0xfff5e6, { alphaMap: texture });
+  const material = paintMaterial(0xfff5e6, { alphaMap: once("bus lane", stencilTexture) });
   const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
   const mesh = new THREE.InstancedMesh(geometry, material, stencils.length);
   const transform = new THREE.Object3D();

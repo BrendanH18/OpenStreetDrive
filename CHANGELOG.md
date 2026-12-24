@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Trying again is immediate.** Retrying a drive, picking another challenge in the same neighbourhood, **Start new world**
+  and going back to an earlier drive there no longer load the page again. On the test machines a retry went from
+  4 to 6 seconds to under a tenth of one (57 to 71 times shorter), another challenge became 11 to 17 times shorter and a
+  new world 6 to 9. [How](docs/render-performance.md#another-drive-on-the-open-street-2026-12-22).
+- The camera view, sound and AI eyes you chose stay for the next drive on that street. Each drive used to open in the chase
+  view with both off.
+- The first street opens a tenth to a fifth sooner (0.2 to 0.7 seconds on fast test machines, more on slow ones), because
+  workers now shape the cars, trees and people while the map downloads. It looks the same.
+  [What it saves](docs/render-performance.md#less-work-before-the-controls-answer-2026-12-23).
+- A click on a city in Explore shows its streets in about 70 ms where it took 250, and Explore itself first opens in
+  about 0.13 seconds where it took one. Saving a photo as PNG takes half as long. A neighbourhood of your own opens for
+  the first time in about 4 seconds where it took 13, not counting OpenStreetMap's own answer, and downloads about a tenth
+  as much.
+  [Measured](docs/render-performance.md#waits-outside-the-drive-2026-12-23).
+- [The arena](docs/render-performance.md#the-arena-with-saved-history-2026-12-23) opens faster the more evaluations you
+  have saved (0.7 to 0.3 seconds with 20), and typing in its search no longer stutters. **Export all saved** makes a
+  file less than half the size, and **Import JSON** now takes back a full history: it refused files over 32 MiB,
+  including its own exports. The first opening after this update takes somewhat longer, once.
+- `arena_node.mjs --jobs N` [drives several arena drives at once](docs/reference/arena-cli.md#several-drives-at-once):
+  the whole set took 35 to 39 seconds with four jobs where it took 92 to 101.
+- People on bicycles are dressed for the weather when a drive opens in rain, fog or snow, and cars that arrive during a drive
+  in snow have snow on them.
 - When the street opens, the renderer builds the ground behind houses in smaller steps so it can draw
   the next frame sooner.
 - **A game-wide overhaul.** Every screen, street and sound was rebuilt, with the same drives, scores and published

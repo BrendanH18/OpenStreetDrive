@@ -73,6 +73,11 @@ export class DriveRecorder {
     this.indexedMap = null;
     this.recordingId = crypto.randomUUID();
   }
+  // Another drive on the same page: nothing recorded, nothing spent.
+  newDrive() {
+    this.reset();
+    this.spend = { cost: 0, tokens: 0, calls: 0 };
+  }
   sharedFor({ world, fleet, autopilot }) {
     const shared = (this.baseShared ||= new Set([
       world.map,

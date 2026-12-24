@@ -5,12 +5,10 @@ import { LAYER, groundLayer } from "./scene.js";
 import { pxoPedestrian } from "../sim/pxo.js";
 import { GeoBuilder } from "./geo.js";
 import { MARK_ATTRIBUTES, WHITE, markRect, paintMaterial } from "./road-marks.js";
+import { once } from "./textures.js";
 
-export function buildPxos(world) {
-  const group = new THREE.Group();
-  const lights = new Map();
-  const crossings = world.crowd.marked.filter((c) => c.pxo);
-  if (!crossings.length) return { group, update() {} };
+// The sign: a black X on yellow, over STOP FOR PEDESTRIANS.
+function signTexture() {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
@@ -26,10 +24,18 @@ export function buildPxos(world) {
   ctx.fillText("PEDESTRIANS", 128, 210);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+export function buildPxos(world) {
+  const group = new THREE.Group();
+  const lights = new Map();
+  const crossings = world.crowd.marked.filter((c) => c.pxo);
+  if (!crossings.length) return { group, update() {} };
   const poleShape = new THREE.CylinderGeometry(0.07, 0.07, 4.2, 8);
   const poleMaterial = new THREE.MeshStandardMaterial({ color: 0x888888 });
   const signShape = new THREE.PlaneGeometry(1.1, 1.1).rotateY(-Math.PI / 2);
-  const signMaterial = new THREE.MeshBasicMaterial({ map: texture });
+  const signMaterial = new THREE.MeshBasicMaterial({ map: once("pxo sign", signTexture) });
   const lightShape = new THREE.SphereGeometry(0.22, 10, 8);
   const paint = new GeoBuilder({ attributes: MARK_ATTRIBUTES });
   for (const cw of crossings) {

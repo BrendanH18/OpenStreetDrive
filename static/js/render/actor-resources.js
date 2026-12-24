@@ -18,21 +18,39 @@ export function rememberActorMaterial(root, material) {
 }
 
 export function retireActor(root) {
-  root.removeFromParent();
+  retire([root], shared);
+}
+
+// Many at once, a whole drive's (drive-stage.js), leaving what the scenes in `inUse` still draw with.
+export function retireActors(roots, inUse) {
+  const kept = new Set();
+  for (const scene of inUse)
+    scene.traverse((object) => {
+      if (object.geometry) kept.add(object.geometry);
+      for (const material of [object.material].flat()) if (material) kept.add(material);
+    });
+  retire(roots, { has: (resource) => shared.has(resource) || kept.has(resource) });
+}
+
+function retire(roots, kept) {
   const geometry = new Set();
-  const materials = replaceableMaterials.get(root) ?? new Set();
-  root.traverse((object) => {
-    // (every Sprite shares one geometry three.js owns: leave it for the sprites still drawn)
-    if (object.geometry && !object.isSprite && !shared.has(object.geometry)) geometry.add(object.geometry);
-    if (object.material) {
-      for (const material of Array.isArray(object.material) ? object.material : [object.material])
-        if (!shared.has(material)) materials.add(material);
-    }
-    // Instanced meshes allocate instance attributes separately from their geometry.
-    if (object.isInstancedMesh) object.dispose();
-    if (object.isSkinnedMesh) object.skeleton.dispose();
-  });
+  const materials = new Set();
+  for (const root of roots) {
+    root.removeFromParent();
+    for (const material of replaceableMaterials.get(root) ?? []) if (!kept.has(material)) materials.add(material);
+    root.traverse((object) => {
+      // (every Sprite shares one geometry three.js owns: leave it for the sprites still drawn)
+      if (object.geometry && !object.isSprite && !kept.has(object.geometry)) geometry.add(object.geometry);
+      if (object.material) {
+        for (const material of Array.isArray(object.material) ? object.material : [object.material])
+          if (!kept.has(material)) materials.add(material);
+      }
+      // Instanced and batched meshes allocate instance attributes and textures separately from their geometry.
+      if (object.isInstancedMesh || object.isBatchedMesh) object.dispose();
+      if (object.isSkinnedMesh) object.skeleton.dispose();
+    });
+    replaceableMaterials.delete(root);
+  }
   for (const resource of geometry) resource.dispose();
   for (const material of materials) material.dispose();
-  replaceableMaterials.delete(root);
 }

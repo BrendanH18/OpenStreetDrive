@@ -54,7 +54,10 @@ export class FrameLists {
     this.before = scene.onBeforeRender;
     this.lit.clear();
     this.camera = null;
-    for (const pass of this.passes.values()) pass.id = 0;
+    // (a camera not used last frame is forgotten: a car's headlamps go with it)
+    for (const [camera, pass] of this.passes)
+      if (pass.id === 0) this.passes.delete(camera);
+      else pass.id = 0;
     // (Three calls this inside each render, once the camera is placed and before anything is drawn)
     scene.onBeforeRender = (renderer, _scene, camera) => this.prepare(renderer, camera);
     open = this;

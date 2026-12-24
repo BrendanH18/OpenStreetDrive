@@ -118,6 +118,23 @@ class JsonReply(dict):
             return self._gzipped
 
 
+class KeptReply:
+    """The reply made from some files, encoded once for each state of them."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._stamp = None
+        self._reply: Optional[JsonReply] = None
+
+    def get(self, stamp, build) -> JsonReply:
+        """The reply for files in the state `stamp`: the one kept, or else what `build()` returns. Whoever asks
+        while it is being made waits for it instead of making it again."""
+        with self._lock:
+            if self._reply is None or stamp != self._stamp:
+                self._reply, self._stamp = JsonReply(build()), stamp
+            return self._reply
+
+
 class RequestStats:
     """Counts, error statuses and timings of the requests this server answered, per route. Only the
     method, the path of a known route (others are grouped) and the status are kept, never a query or

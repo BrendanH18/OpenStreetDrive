@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -212,8 +213,10 @@ class StatusReplyTests(unittest.TestCase):
     def test_startup_banner_names_the_map(self):
         httpd = Mock(server_port=8322, serve_forever=Mock(side_effect=KeyboardInterrupt))
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        warmed = threading.Event()
+        with patch.object(server, "_warm_up", side_effect=warmed.set), contextlib.redirect_stdout(out):
             self.assertEqual(server._serve(httpd), 0)
+            self.assertTrue(warmed.wait(10), "the script and the map list are read ahead")
         self.assertIn("map Kitsilano, Vancouver:", out.getvalue())
 
 

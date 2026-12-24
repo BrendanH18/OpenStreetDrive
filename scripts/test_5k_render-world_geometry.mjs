@@ -19,7 +19,9 @@ const { buildBuildings, FootprintIndex } = await import("../static/js/render/bui
 const { buildBusLanes } = await import("../static/js/render/bus-lanes.js");
 const { buildCityIdentity } = await import("../static/js/render/city-identity.js");
 const { buildStreetLights } = await import("../static/js/render/citylights.js");
-const { GeoBuilder, IndexedGeoBuilder, RibbonPath } = await import("../static/js/render/geo.js");
+const { GeoBuilder, IndexedGeoBuilder, planarUV, RibbonPath, Room } = await import("../static/js/render/geo.js");
+const { shadowGeometry } = await import("../static/js/render/batching.js");
+const { mergeGeometries } = await import("three/addons/utils/BufferGeometryUtils.js");
 const { chunkLOD } = await import("../static/js/render/lod.js");
 const { buildRoads } = await import("../static/js/render/roads.js");
 const { buildScrambleMarkings } = await import("../static/js/render/scrambles.js");
@@ -591,6 +593,98 @@ assert.equal(
   true,
 );
 assert.equal(direct.pos.every(Number.isFinite), true);
+
+// A flat texture lies by x and y on the level, along a wall and up it, and along a slope and up that.
+for (const [normal, uv] of [
+  [[0, 0, 1], "2,4"],
+  [[1, 0, 0], "4,7"],
+  [[0, -0.6, 0.8], "2,7.4"],
+  [[0, 0, -1], "2,4"],
+])
+  assert.equal(
+    planarUV([2, 4, 7], normal)
+      .map((v) => +v.toFixed(9))
+      .join(),
+    uv,
+  );
+
+// Builders that share a Room (buildings, roads, furniture) draw what builders with buffers of their own do, however
+// their turns to grow fall among each other's: no two hold the same numbers, a geometry that takes its builder's own
+// arrays keeps them, and what builders have outgrown is used again.
+{
+  const room = new Room();
+  const options = { colors: true, attributes: { tag: 2 } };
+  const makers = Array.from({ length: 5 }, () => [
+    new IndexedGeoBuilder({ ...options, floats: true }),
+    new IndexedGeoBuilder({ ...options, room }),
+  ]);
+  const drawn = [];
+  const arraysOf = (g) => [g.index.array, ...Object.values(g.attributes).map(({ array }) => array)];
+  const finish = (k) => {
+    const [plain, own] = makers[k].map((b) => b.toGeometry({ own: true }));
+    drawn.push([arraysOf(plain), arraysOf(own), plain, own]);
+    makers[k][1].release();
+    makers[k] = [new IndexedGeoBuilder({ ...options, floats: true }), new IndexedGeoBuilder({ ...options, room })];
+  };
+  for (let i = 0; i < 6000; i++) {
+    const k = (i * i + (i >> 3)) % makers.length;
+    for (const b of makers[k]) {
+      b.use("tag", [i, k]);
+      b.quad([i, k, 0], [i + 1, k, 0], [i + 1, k + 1, i % 7], [i, k + 1, i % 7], null, [k / 5, 0.5, i / 6000]);
+    }
+    if (i % 1100 === 1099) finish(k);
+  }
+  for (const k of makers.keys()) finish(k);
+  assert.equal(drawn.length, 10);
+  for (const [plain, own, g, shared] of drawn) {
+    assert.equal(
+      plain.every((array, i) => array.constructor === own[i].constructor && array.join() === own[i].join()),
+      true,
+      "the same numbers, room or none",
+    );
+    g.computeBoundingBox();
+    assert.equal(shared.boundingBox.equals(g.boundingBox), true, "and the box a batch wants of it");
+  }
+  // (an index is copied out: a geometry's is no wider than it need be)
+  const spans = drawn
+    .flatMap(([, own]) => own.slice(1))
+    .map(({ buffer, byteOffset, byteLength }) => ({ buffer, from: byteOffset, to: byteOffset + byteLength }));
+  assert.equal(
+    spans.every((a, i) => spans.every((b, j) => i === j || a.buffer !== b.buffer || a.to <= b.from || b.to <= a.from)),
+    true,
+    "no two geometries share a number",
+  );
+  assert.equal(new Set(spans.map(({ buffer }) => buffer)).size < 5, true, "from a few large buffers");
+  const first = room.take(Float32Array, 500);
+  room.give(first);
+  const second = room.take(Uint32Array, 500);
+  assert.equal(second.buffer === first.buffer && second.byteOffset === first.byteOffset, true, "used again");
+  assert.equal(room.take(Float32Array, 500).byteOffset === first.byteOffset, false, "by one at a time");
+  room.give(second);
+  room.letGo();
+  assert.equal(room.take(Uint32Array, 500).buffer === first.buffer, false, "nothing is kept once let go");
+}
+
+// One caster of several parts is what Three.js merges of their places.
+{
+  const parts = [new THREE.BoxGeometry(1, 2, 3), new THREE.CylinderGeometry(0.1, 0.2, 4, 7).translate(0, 2, 0)];
+  const bare = (g) => {
+    const out = new THREE.BufferGeometry().setAttribute("position", g.attributes.position);
+    return out.setIndex(g.index);
+  };
+  const flat = parts.map((g) => g.toNonIndexed());
+  for (const [given, merged] of [
+    [parts, mergeGeometries(parts.map(bare))],
+    [flat, mergeGeometries(flat.map(bare))],
+    [[parts[0], flat[1]], mergeGeometries([bare(parts[0]), bare(flat[1]).setIndex([...Array(84).keys()])])],
+  ]) {
+    const shadow = shadowGeometry(given);
+    assert.equal(Object.keys(shadow.attributes).join(), "position");
+    assert.equal(shadow.attributes.position.array.join(), merged.attributes.position.array.join());
+    assert.equal(shadow.index?.array.constructor, merged.index?.array.constructor);
+    assert.equal(shadow.index?.array.join(), merged.index?.array.join());
+  }
+}
 
 // Silhouette parts merge into one mesh per material (test_500_render-surface_world.mjs covers more).
 const identity = buildCityIdentity({ extent: [-700, -700, 300, 800] }, "saskatoon");

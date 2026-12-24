@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { pointAt, headingAt } from "../map/mapdata.js";
 import { atOnce } from "../slices.js";
-import { GeoBuilder, RibbonPath } from "./geo.js";
+import { GeoBuilder, RibbonPath, Room } from "./geo.js";
 import { fixedScenery, streetOpenings } from "./street-space.js";
 import { coverSpace, tally } from "./fixture-spacing.js";
 export { CURB_RAMP_M, LETDOWN_M } from "./street-space.js";
@@ -214,21 +214,23 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   const group = new THREE.Group();
   setRoadCity(city);
   const { streets, legs, nodeR } = analyzeStreets(map);
-  const chunks = new Map();
+  const chunks = new Map(),
+    rooms = {}; // each surface's builders share one
+  const surface = (name, attributes = null) => new GeoBuilder({ attributes, room: (rooms[name] ??= new Room()) });
   function chunk([x, y]) {
     const key = `${Math.floor(x / 260)},${Math.floor(y / 260)}`;
     if (!chunks.has(key))
       chunks.set(key, {
-        asphalt: new GeoBuilder({ attributes: ROAD_ATTRIBUTES }),
-        curb: new GeoBuilder(),
-        walk: new GeoBuilder({ attributes: WALK_ATTRIBUTES }),
-        tactile: new GeoBuilder(),
-        curbFace: new GeoBuilder(),
-        white: new GeoBuilder({ attributes: MARK_ATTRIBUTES }),
-        yellow: new GeoBuilder({ attributes: MARK_ATTRIBUTES }),
-        cover: new GeoBuilder(),
-        islandCurb: new GeoBuilder(),
-        island: new GeoBuilder(),
+        asphalt: surface("asphalt", ROAD_ATTRIBUTES),
+        curb: surface("curb"),
+        walk: surface("walk", WALK_ATTRIBUTES),
+        tactile: surface("tactile"),
+        curbFace: surface("curbFace"),
+        white: surface("white", MARK_ATTRIBUTES),
+        yellow: surface("yellow", MARK_ATTRIBUTES),
+        cover: surface("cover"),
+        islandCurb: surface("islandCurb"),
+        island: surface("island"),
       });
     return chunks.get(key);
   }
@@ -240,7 +242,7 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   // (where every lawn lies against the curbs, walks and walls, for the grass shader: lawn.js)
   const lawnPlan = yield* lawnPlanSteps(map, { streets, openings, entrances });
   if (!lawnLater) setLawnField(yield* lawnRasterSteps(lawnPlan));
-  const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] } });
+  const treads = new GeoBuilder({ attributes: { ...ROAD_ATTRIBUTES, aCrossing: [99] }, floats: true });
   const edgeChunk = (e) => chunk(e.pts[e.pts.length >> 1]);
 
   for (const st of streets) {
@@ -445,16 +447,17 @@ export function* roadSteps(map, { stopText = "STOP", entrances = null, lawnLater
   };
   const materials = {};
   const layers = Object.entries(surfaces);
+  const own = multiDrawAvailable(); // (soon copied into batches: batchStaticMeshes)
   for (const builders of chunks.values()) {
-    for (const [surface, [layer, make]] of layers) {
-      if (builders[surface].empty) continue;
-      materials[surface] ??= make();
-      add(group, builders[surface], materials[surface], layer);
+    for (const [name, [layer, make]] of layers) {
+      if (builders[name].empty) continue;
+      materials[name] ??= make();
+      add(group, builders[name], materials[name], layer, own);
       yield;
     }
     if (!builders.curbFace.empty) {
       materials.curbFace ??= curbMaterial({ color: 0xb8b4aa, face: true });
-      const faces = new THREE.Mesh(builders.curbFace.toGeometry(), materials.curbFace);
+      const faces = new THREE.Mesh(builders.curbFace.toGeometry({ own }), materials.curbFace);
       // (15 cm high, over a flat curb strip of the same stone: a lighter preset draws only the strip in
       // its far chunks, far-detail.js)
       faces.geometry.userData.near = true;
@@ -629,9 +632,9 @@ function retroreflective(material, day = 0.05, night = 0.45) {
 
 // (a feature that paints the road adds its marking the same way)
 export { add as addGroundMesh };
-function add(group, builder, material, order) {
+function add(group, builder, material, order, own = false) {
   if (builder.empty) return;
-  const mesh = new THREE.Mesh(builder.toGeometry(), material);
+  const mesh = new THREE.Mesh(builder.toGeometry({ own }), material);
   groundLayer(mesh, order);
   mesh.matrixAutoUpdate = false;
   group.add(mesh);
@@ -779,7 +782,9 @@ function placement(x, y, z, h) {
   );
 }
 function placed(geo, matrix, local = null) {
-  return geo.clone().applyMatrix4(local ? matrix.clone().multiply(local) : matrix);
+  // (a box's own clone would first make another box)
+  const copy = new THREE.BufferGeometry().copy(geo);
+  return copy.applyMatrix4(local ? matrix.clone().multiply(local) : matrix);
 }
 const T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
 

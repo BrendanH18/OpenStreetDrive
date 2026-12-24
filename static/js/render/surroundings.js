@@ -20,6 +20,15 @@ const CITY_RADIUS = 2600;
 export const CHUNK = 1200;
 const TREE_DETAIL_M = 140;
 const SEA_SHALLOWS_M = 60;
+// The grid the sea is looked for on: squares of SEA_CELL_M, from SEA_WEST and SEA_SOUTH on.
+const SEA_CELL_M = 50,
+  SEA_WEST = -6000,
+  SEA_SOUTH = -2000,
+  SEA_COLUMNS = 240,
+  SEA_ROWS = 160;
+// `squares` holds each square's first vertex, column by column, or -1 where it is land.
+const seaSquare = (squares, i, j) =>
+  i >= 0 && i < SEA_COLUMNS && j >= 0 && j < SEA_ROWS ? squares[i * SEA_ROWS + j] : -1;
 
 // Distance haze shared by everything out here: color follows the fog, strength the weather. `snow` is 1 in
 // winter: snow on roofs and treetops, and bare broadleaf crowns, as on the streets in front (trees.js).
@@ -219,14 +228,14 @@ const noUnderside = plain((up) => up.some((y) => y > -0.99));
 function openWater(geometry, squares) {
   const shore = geometry.getAttribute("aShore"),
     corners = [];
-  const open = (first) => first !== undefined && [0, 1, 2, 5].every((k) => shore.getX(first + k) === 1);
-  const at = (i, j) => squares.get(`${i},${j}`);
+  const open = (first) => first >= 0 && [0, 1, 2, 5].every((k) => shore.getX(first + k) === 1);
+  const at = (i, j) => seaSquare(squares, i, j);
   const block = (i0, j0, size) => {
     let wet = 0,
       whole = true;
     for (let i = i0; i < i0 + size; i++)
       for (let j = j0; j < j0 + size; j++) {
-        if (at(i, j) !== undefined) wet++;
+        if (at(i, j) >= 0) wet++;
         whole &&= open(at(i, j));
       }
     if (!wet) return;
@@ -259,18 +268,13 @@ function openWater(geometry, squares) {
     rim.forEach(([i, j], k) => corners.push(middle, vertex(i, j), vertex(...rim[(k + 1) % rim.length])));
   };
   const BLOCK = 16;
-  const blocks = new Set(
-    [...squares.keys()].map((key) =>
-      key
-        .split(",")
-        .map((n) => Math.floor(n / BLOCK))
-        .join(),
-    ),
-  );
-  for (const key of blocks) {
-    const [i, j] = key.split(",").map((n) => n * BLOCK);
-    block(i, j, BLOCK);
-  }
+  // (in the order their first wet squares come)
+  const down = Math.ceil(SEA_ROWS / BLOCK);
+  const blocks = new Set();
+  for (let i = 0; i < SEA_COLUMNS; i++)
+    for (let j = 0; j < SEA_ROWS; j++)
+      if (at(i, j) >= 0) blocks.add(Math.floor(i / BLOCK) * down + Math.floor(j / BLOCK));
+  for (const id of blocks) block(Math.floor(id / down) * BLOCK, (id % down) * BLOCK, BLOCK);
   return overVertices(geometry, corners);
 }
 
@@ -482,19 +486,19 @@ export function buildSurroundings(map) {
   swap.name = "Backdrop detail";
 
   // Water grid, merged where wet.
-  const cell = 50,
-    R = 6000;
+  const cell = SEA_CELL_M;
   const wpos = [],
-    squares = new Map(); // "column,row" of each wet square -> its first vertex
-  for (let x = -R; vancouver && x < R; x += cell)
-    for (let y = -2000; y < R; y += cell) {
+    squares = new Int32Array(vancouver ? SEA_COLUMNS * SEA_ROWS : 0).fill(-1);
+  for (let i = 0; vancouver && i < SEA_COLUMNS; i++)
+    for (let j = 0; j < SEA_ROWS; j++) {
+      const x = SEA_WEST + i * cell,
+        y = SEA_SOUTH + j * cell;
       if (!water(x + cell / 2, y + cell / 2)) continue;
-      squares.set(`${(x + R) / cell},${(y + 2000) / cell}`, wpos.length / 3);
-      const a = toThree(x, y),
-        b = toThree(x + cell, y),
-        c = toThree(x + cell, y + cell),
-        d = toThree(x, y + cell);
-      wpos.push(a.x, 0, a.z, b.x, 0, b.z, c.x, 0, c.z, a.x, 0, a.z, c.x, 0, c.z, d.x, 0, d.z);
+      squares[i * SEA_ROWS + j] = wpos.length / 3;
+      const x1 = x + cell,
+        z = -y,
+        z1 = -(y + cell);
+      wpos.push(x, 0, z, x1, 0, z, x1, 0, z1, x, 0, z, x1, 0, z1, x, 0, z1);
     }
   if (wpos.length) {
     const wgeo = new THREE.BufferGeometry();
@@ -511,13 +515,13 @@ export function buildSurroundings(map) {
     // The open sea: rippled, moving water that mirrors the sky (water.js), lighter and greener over
     // the sandy shallows off the beaches (aShore: how far a vertex is from land, out to SEA_SHALLOWS_M).
     const shore = new Float32Array(wpos.length / 3);
-    const memo = new Map();
+    const memo = new Float32Array((SEA_COLUMNS + 1) * (SEA_ROWS + 1)).fill(-1); // by the grid's corners
     const reach = [10, 25, SEA_SHALLOWS_M];
     for (let i = 0; i < shore.length; i++) {
       const x = wpos[i * 3],
         y = -wpos[i * 3 + 2];
-      const key = `${x},${y}`;
-      if (!memo.has(key)) {
+      const corner = ((x - SEA_WEST) / cell) * (SEA_ROWS + 1) + (y - SEA_SOUTH) / cell;
+      if (memo[corner] < 0) {
         let d = 1;
         for (const r of reach) {
           if (d < 1) break;
@@ -529,19 +533,19 @@ export function buildSurroundings(map) {
             }
           }
         }
-        memo.set(key, Math.max(0, d));
+        memo[corner] = Math.max(0, d);
       }
-      shore[i] = memo.get(key);
+      shore[i] = memo[corner];
     }
     wgeo.setAttribute("aShore", new THREE.BufferAttribute(shore, 1));
     const sea = new THREE.Mesh(wgeo, waterMaterial({ deep: 0x1b3440, shallow: 0x3f6a66, chop: 1.3, whitecaps: true }));
     sea.name = "Sea";
     // Whether any of it lies within `reach` metres of a place in the scene, to a square (rear-mirrors.js).
     sea.userData.within = ({ x, z }, reach) => {
-      const [column, row] = [(x + R) / cell, (2000 - z) / cell].map(Math.floor);
+      const [column, row] = [(x - SEA_WEST) / cell, (-SEA_SOUTH - z) / cell].map(Math.floor);
       const span = Math.ceil(reach / cell);
       for (let i = column - span; i <= column + span; i++)
-        for (let j = row - span; j <= row + span; j++) if (squares.has(`${i},${j}`)) return true;
+        for (let j = row - span; j <= row + span; j++) if (seaSquare(squares, i, j) >= 0) return true;
       return false;
     };
     groundLayer(sea, LAYER.water);
@@ -595,6 +599,7 @@ export function buildSurroundings(map) {
               sy: 10 + hash01(k, 2) * 6,
               sz: 18,
               color: [0xd6cfc2, 0xb9a88f, 0x9b6a55, 0xcfc7ba, 0x8d9094][Math.floor(hash01(k, 3) * 5)],
+              facade: "apartment",
             });
             lx += 11;
             continue;
@@ -606,7 +611,7 @@ export function buildSurroundings(map) {
           const color = [
             0xf2eee6, 0xe9dfc8, 0xd8d3c6, 0xb6c3ae, 0x9fb1c2, 0x707d88, 0x414c58, 0xc9b99c, 0xeadba4, 0x8f604b,
           ][Math.floor(hash01(k, 8) * 10)];
-          houses.push({ x: lx, y: yRow, sx: w, sy: h, sz: d, color });
+          houses.push({ x: lx, y: yRow, sx: w, sy: h, sz: d, color, facade: "house" });
           roofs.push({
             x: lx,
             y: yRow,
@@ -659,6 +664,7 @@ export function buildSurroundings(map) {
         color: glassy
           ? [0x5d7a86, 0x6f8793, 0x4d6470, 0x7d949c][Math.floor(hash01(k, 8) * 4)]
           : [0xd8d4cc, 0xb8b2a6, 0x9aa0a6, 0xc9bfae][Math.floor(hash01(k, 9) * 4)],
+        facade: "tower",
       });
     }
 
@@ -699,11 +705,7 @@ export function buildSurroundings(map) {
   rootedCrown(distant, -0.9);
   const cone = new THREE.ConeGeometry(1, 1, 7).translate(0, 0, 0);
   // Houses, apartment blocks and downtown towers: one facade material, the pattern per instance.
-  const buildings = [
-    ...houses.map((it) => ({ ...it, facade: "house" })),
-    ...blocks.map((it) => ({ ...it, facade: "apartment" })),
-    ...towers.map((it) => ({ ...it, facade: "tower" })),
-  ];
+  const buildings = [...houses, ...blocks, ...towers];
   scatter(
     group,
     sceneryMaterial({ facade: true }),

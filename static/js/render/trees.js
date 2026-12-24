@@ -17,7 +17,8 @@ import { BatchCells, BatchLOD, joinable, multiDrawAvailable } from "./batching.j
 import { LAYER, groundLayer } from "./scene.js";
 import { inWater, waterBodies } from "./water.js";
 import { TREE_COLUMNS } from "../paint/tree-atlas.js";
-import { BAND, CONIFER_SLENDER, LEAN, SPECIES, VARIANTS, treeLevels } from "./tree-shapes.js";
+import { treeLevels } from "./tree-geometry.js";
+import { BAND, CONIFER_SLENDER, LEAN, SPECIES, VARIANTS } from "./tree-shapes.js";
 
 export { CONIFER_SLENDER };
 
@@ -171,7 +172,7 @@ export const TREE_BASE_LAYER = LAYER.water + 3;
 export const isStreetTree = (t) => typeof t.key === "string" && t.key.split(":").length === 3;
 const BASE_SIDES = 12;
 export function treeBases(spots) {
-  const b = new GeoBuilder({ colors: true });
+  const b = new GeoBuilder({ colors: true, floats: true });
   for (const t of spots) {
     if (!isStreetTree(t) || t.kind === "conifer") continue;
     b.disc(t.x, t.y, 0.55 + 0.15 * t.size, 0, {

@@ -26,7 +26,7 @@ export class GaragePage {
   // street's SceneView, `relight()` puts its lamps back, and `still()` is true where motion is unwanted.
   constructor(
     root,
-    { models, current, choose, paint, locked = "", moving = () => false, routed = () => false, ...on },
+    { models, current, choose, paint, locked = () => "", moving = () => false, routed = () => false, ...on },
   ) {
     Object.assign(this, { models, current, choose, locked, moving, routed });
     this.view = on.view ?? null;
@@ -220,10 +220,10 @@ export class GaragePage {
     const same = shown.id === model.id;
     setText(el.spec, same ? "You are driving this one." : `${specDelta(shown, model)}.`);
     setText(el.apply, same ? "Your car" : "Drive this car");
-    el.apply.disabled = same || !!this.locked;
+    el.apply.disabled = same || !!this.locked();
     el.apply.classList.toggle("primary", !el.apply.disabled);
     let text = "Paint changes straight away.";
-    if (this.locked) text = `${this.locked} keeps its car. Paint changes straight away.`;
+    if (this.locked()) text = `${this.locked()} keeps its car. Paint changes straight away.`;
     else if (!same && this.moving()) text = "Stop the car first, and then it can change.";
     else if (!same && this.routed()) text = "You will choose your destination again in the new car.";
     setText(el.mode, text);

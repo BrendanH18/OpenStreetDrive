@@ -318,6 +318,18 @@ export class DriveAssists {
     this.lastStatusAt = -Infinity;
   }
 
+  // Another drive on this street (main.js): nothing of the last one is news to it, its end included.
+  newDrive() {
+    this.resetDrive();
+    this.captions.clear();
+    this.struck = null;
+    this.wasAutopilot = null;
+    this.wasFinished = false;
+    this.narrator.reset();
+    this.speeding = new SpeedingCue();
+    this.ranges.clear();
+  }
+
   // The horn: plays with sound on and is captioned either way. Returns whether it sounded.
   horn() {
     this.captions.show("horn", t("caption.horn"), 900);

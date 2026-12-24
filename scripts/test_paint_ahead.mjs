@@ -1,9 +1,11 @@
 // Pictures painted ahead (render/paint-ahead.js, render/paint-worker.js, paint/): the worker paints every picture
 // in order as soon as it loads, without a word from the page, draws no random numbers and hands its buffers over;
-// every picture it paints is one the page uses, and the textures ask for no other; a texture takes the worker's pixels once they have come and paints its own while they have not, the
-// lawn's blades fill in when they come or by paintsDone at the latest, the yards take the atlas's mip chain, and a
-// worker that fails, never answers or never starts leaves every texture as the page paints it itself, to the
-// byte. Asserts compare numbers and booleans only (AGENTS.md).
+// every picture it paints is one the page uses, and the textures ask for no other; a texture takes the worker's
+// pixels once they have come and paints its own while they have not, the lawn's blades fill in when they come or by
+// paintsDone at the latest, the yards take the atlas's mip chain, and a worker that fails, never answers or never
+// starts leaves every texture as the page paints it itself, to the byte. Then the shapes it makes when the page asks
+// (render/shape-makers.js: cars, wheels, trees, people), under the same rules: the page draws the worker's arrays,
+// or makes the same ones. Asserts compare numbers and booleans only (AGENTS.md).
 import { readFileSync } from "node:fs";
 import assert from "./safe_assert.mjs";
 import "./k2_render_world_env.mjs";
@@ -46,12 +48,22 @@ const names = Object.keys(P.PAINTERS);
 const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const main = source("../static/js/main.js");
 assert.ok(/paintAhead\(\s*\)/.test(main), "main.js asks for the default pictures");
+// (without these the street is the same, only later; who orders the people: test_5k_render-actors_adapter.mjs)
+assert.ok(
+  /\bpaintAhead\(\s*\)[\s\S]*\btreesAhead\([\s\S]*\bcarsAhead\(/.test(main),
+  "and then for the trees and the cars",
+);
+const KIND = /\$\{kind\}/,
+  STYLE = /\$\{style\}/;
+// (one name for each kind of building, and each of its styles, where the text has them as `kind` and `style`)
 const named = (text) =>
-  [...text.matchAll(/painted(?:Later|Soon)?\(\s*[`"]([^`"]+)[`"]/g)]
-    .map((m) => m[1])
-    .flatMap((name) =>
-      /\$\{kind\}/.test(name) ? ["house", "block"].map((k) => name.replace(/\$\{kind\}/, k)) : [name],
-    );
+  [...text.matchAll(/painted(?:Later|Once|Soon)?\(\s*[`"]([^`"]+)[`"]/g)].flatMap(([, name]) =>
+    KIND.test(name)
+      ? Object.entries(T.FACADE_STYLES).flatMap(([kind, styles]) =>
+          (STYLE.test(name) ? styles : [""]).map((style) => name.replace(KIND, kind).replace(STYLE, style)),
+        )
+      : [name],
+  );
 const wanted = [...named(source("../static/js/render/textures.js")), ...named(main)];
 assert.ok(wanted.length >= names.length, "the textures and the page take pictures by name");
 for (const name of wanted) assert.ok(names.includes(name), `${name} is taken by name and has a painter`);
@@ -66,21 +78,29 @@ Math.random = () => {
 const kept = globalThis.postMessage;
 const sent = [];
 globalThis.postMessage = (data, transfer = []) => sent.push({ data, transfer });
+let hear = null; // what the worker does with a message
+globalThis.addEventListener = (type, use) => {
+  if (type === "message") hear = use;
+};
 await import("../static/js/render/paint-worker.js");
-globalThis.postMessage = kept;
+delete globalThis.addEventListener;
 assert.equal(sent.map(({ data }) => data.name).join(), names.join(), "every picture, in order, on loading");
 const fromWorker = {};
-for (const { data, transfer } of sent) {
-  const buffers = views(data.pixels).map((v) => v.buffer);
-  assert.ok(!data.error, `${data.name} painted`);
+// What the worker sent last, as it crosses to the page.
+function crossed({ data, transfer }) {
+  const buffers = views(data.made).map((v) => v.buffer);
+  assert.ok(!data.error, `${data.name} made`);
   assert.equal(transfer.length, new Set(buffers).size, `${data.name}: every buffer handed over once`);
   assert.ok(
     buffers.every((b) => transfer.includes(b)),
     `${data.name}: its buffers are the ones handed over`,
   );
-  // (as it crosses to the page)
-  fromWorker[data.name] = structuredClone(data.pixels, { transfer });
-  assert.ok(same(fromWorker[data.name], P.PAINTERS[data.name]()), `${data.name} is the same on every run`);
+  return structuredClone(data.made, { transfer });
+}
+for (const message of sent.splice(0)) {
+  const { name } = message.data;
+  fromWorker[name] = crossed(message);
+  assert.ok(same(fromWorker[name], P.PAINTERS[name]()), `${name} is the same on every run`);
 }
 Math.random = random;
 
@@ -95,8 +115,8 @@ function standIn() {
     terminate() {
       this.terminated = true;
     },
-    reply(name, pixels) {
-      this.onmessage({ data: { name, pixels } });
+    reply(name, made) {
+      this.onmessage({ data: { name, made } });
     },
     refuse(name) {
       this.onmessage({ data: { name, error: "could not" } });
@@ -132,7 +152,12 @@ assert.equal(A.painted("grass", own)[0], 1);
 
 // A worker that answers.
 let worker = standIn();
-assert.ok(A.paintAhead({ start: () => worker }));
+let another = 0;
+const startNext = () => {
+  another++;
+  return standIn();
+};
+assert.ok(A.paintAhead({ start: () => worker, startNext }));
 assert.equal(worker.posted.length, 0, "the page sends the worker nothing");
 assert.ok(!A.paintAhead({ start: standIn }), "one worker at a time");
 here = 0;
@@ -154,7 +179,11 @@ for (const name of names.slice(0, -1)) worker.reply(name, new Uint8Array([5]));
 assert.ok(!worker.terminated, "the worker stays while a picture is still to come");
 worker.reply(names.at(-1), new Uint8Array([5]));
 assert.ok(worker.terminated, "the worker is let go once every picture has come");
+assert.equal(another, 0, "and none takes its place on a page that asks for no shapes");
 assert.ok(A.painted("hedge", own) === pa, "a second answer changes nothing");
+here = 0;
+assert.ok(A.paintedOnce("hedge", own) === pa && here === 0, "taken to copy from");
+assert.ok(A.painted("hedge", own)[0] === 1 && here === 1, "it is not kept for anyone else");
 await A.paintsDone(10);
 here = 0;
 A.painted("hedge", own);
@@ -260,5 +289,132 @@ assert.ok(same(H.grassTexture().image.pixels, fromWorker.grass), "grass");
 assert.ok(same(H.treeTexture().mipmaps, fromWorker.treeAtlas), "the trees' atlas");
 assert.ok(same(H.asphaltSurface().normalMap.image.data, fromWorker.asphaltSurface.normal), "asphalt");
 assert.ok(same(atOnce(yardMaterialSteps()).material.map.mipmaps, fromWorker.yardAtlas), "the yards' atlas");
+assert.ok(same(H.macroTexture().image.pixels, fromWorker.macro), "the broad drift of grass and asphalt");
 
-console.log(`paint ahead: ${names.length} pictures, painted the same in the worker and on the page`);
+// --- shapes made ahead ---
+const { makeShape, order } = await import("../static/js/render/shape-makers.js");
+const { carsAhead, carShapes, parkedShapes, wheelShape } = await import("../static/js/render/car-geometry.js");
+const { treeLevels, treesAhead } = await import("../static/js/render/tree-geometry.js");
+const { createPersonMesh, peopleAhead } = await import("../static/js/render/people.js");
+const { createBikeMesh, ridersAhead } = await import("../static/js/render/cars.js");
+const { STREET_CARS } = await import("../static/js/render/car-body.js");
+const { VEHICLE_MODELS } = await import("../static/js/sim/vehicle-models.js");
+
+// Without a worker nothing is asked, and nothing kept.
+A.makeAhead([order("wheel", 0, 0.3, "near")]);
+assert.equal(A.painted('wheel [0,0.3,"near"]', own)[0], 1, "no worker, no shapes ahead");
+
+// The street's shapes, ordered as a page orders them and made by the worker as it is told.
+worker = standIn();
+A.paintAhead({ start: () => worker });
+treesAhead(false);
+carsAhead(VEHICLE_MODELS[0].id);
+const crowd = [
+  { look: 3 },
+  { look: 11, child: true },
+  { look: "zone-1:2", worker: true },
+  { look: 3 }, // (the same person twice: one order)
+];
+peopleAhead(crowd, "rain");
+ridersAhead(["bike_1"]);
+const orders = worker.posted.splice(0).flat();
+assert.equal(new Set(orders.map(({ name }) => name)).size, orders.length, "each shape is asked for once");
+for (const o of orders) assert.equal(o.name, order(o.maker, ...o.args).name, "each shape has its maker's name");
+globalThis.postMessage = (data, transfer = []) => sent.push({ data, transfer });
+const shapes = {};
+for (const asked of structuredClone(orders)) {
+  hear({ data: [asked] });
+  const [message] = sent.splice(0);
+  assert.equal(message.data.name, asked.name, "it answers to the name it was asked by");
+  shapes[asked.name] = crossed(message);
+}
+for (const unknown of ["nothing", "constructor", "toString"]) {
+  const invalid = [
+    order(unknown),
+    order("tree", unknown, "maple", 0, false),
+    order("tree", "trunk", unknown, 0, false),
+  ];
+  hear({ data: [...invalid, orders[0]] });
+  for (const { name } of invalid) {
+    const { data } = sent.shift();
+    assert.ok(data.name === name && data.error, `the worker refuses ${name}`);
+  }
+  assert.ok(sent.shift().data.made, "the worker makes the next shape");
+}
+globalThis.postMessage = kept;
+
+// The page's own are the same, and the page takes the worker's: the very arrays, once each kind of shape.
+for (const { name, maker, args } of orders)
+  if (views(shapes[name]).length) assert.ok(same(shapes[name], makeShape(maker, args)), `${name}: the same here`);
+for (const name of names) worker.reply(name, fromWorker[name]);
+assert.ok(!worker.terminated, "with its pictures painted, the worker stays for the shapes");
+await A.paintsDone(10);
+for (const [name, made] of Object.entries(shapes)) worker.reply(name, made);
+assert.ok(!worker.terminated, "and for more that may be asked");
+const theirs = new Set(Object.values(shapes).flatMap((made) => views(made).map((view) => view.buffer)));
+const taken = (geometry) =>
+  Object.values(geometry.attributes).every(({ array }) => theirs.has(array.buffer)) &&
+  theirs.has(geometry.index.array.buffer);
+for (const { style, rims, racks } of STREET_CARS)
+  for (const rack of racks) {
+    const { paint, glass, trim } = carShapes(style, undefined, { rack });
+    for (const shape of [paint, glass, trim]) assert.ok(taken(shape), `${style} ${rack}: the worker's body`);
+    for (const level of ["near", "shell", "distant"])
+      for (const shape of Object.values(parkedShapes({ style, rack }, level)))
+        assert.ok(taken(shape), `${style} ${rack} parked, ${level}: the worker's`);
+    for (const rim of rims.keys()) assert.ok(taken(wheelShape(style, rim)), `${style}: the worker's wheels`);
+  }
+for (const part of ["trunk", "limbs", "crown"]) {
+  const levels = treeLevels(part, "maple", part === "trunk" ? 0 : 1);
+  assert.ok([...levels, levels.low].filter(Boolean).every(taken), `maple ${part}: the worker's`);
+}
+for (const { look, child, worker } of crowd)
+  assert.ok(taken(createPersonMesh(look, { child, worker, weather: "rain" }).geometry), `person ${look}: the worker's`);
+const riders = [];
+createBikeMesh(0, "bike_1").traverse((o) => {
+  if (o.isSkinnedMesh) riders.push(o.geometry);
+});
+assert.ok(riders.length === 1 && taken(riders[0]), "a rider: the worker's");
+
+// Shapes still to come when the street has all it needs are let go, and the worker with them; whoever comes later is
+// shaped here, and the same.
+peopleAhead([{ look: 77 }], "dry");
+A.shapesDone();
+assert.ok(worker.terminated, "the worker goes with the last of the shapes");
+const [late, lateToo] = [77, 77].map((look) => createPersonMesh(look, { weather: "dry" }).geometry);
+assert.ok(!taken(late), "shaped here");
+assert.ok(same(late.attributes.position.array, lateToo.attributes.position.array), "the same each time");
+
+// A worker that has made all it was asked for before the world is known ends, and a fresh one waits for the people.
+worker = standIn();
+const fresh = standIn();
+A.paintAhead({ start: () => worker, startNext: () => fresh });
+treesAhead(true);
+for (const name of names) worker.refuse(name);
+assert.ok(!worker.terminated, "it stays while a shape is still to come");
+for (const { name } of worker.posted.splice(0).flat()) worker.refuse(name);
+assert.ok(worker.terminated && !fresh.terminated, "the first makes way");
+await A.paintsDone(10);
+peopleAhead([{ look: 79 }], "dry");
+const [[{ name, maker, args }]] = fresh.posted;
+assert.equal(worker.posted.length, 0, "the fresh one is asked");
+const person = makeShape(maker, args);
+fresh.reply(name, person);
+assert.ok(createPersonMesh(79, { weather: "dry" }).geometry.index.array === person.index, "and its shape taken");
+assert.ok(!fresh.terminated, "it stays for more");
+A.shapesDone();
+assert.ok(fresh.terminated, "until the street has them all");
+
+// A worker that fails while it makes them is let go too, no other is tried, and the page makes its own.
+worker = standIn();
+A.paintAhead({ start: () => worker, startNext });
+peopleAhead([{ look: 78 }], "dry");
+worker.fail();
+assert.ok(worker.terminated && another === 0, "a failed worker is let go");
+A.shapesDone();
+assert.ok(!taken(createPersonMesh(78, { weather: "dry" }).geometry));
+
+console.log(
+  `paint ahead: ${names.length} pictures and ${orders.length} shapes, made the same in the worker and on the page`,
+);
+process.exit(0);

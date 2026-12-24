@@ -129,8 +129,8 @@ export class SunGlareView {
     this.haze.material.opacity = (0.02 + 0.05 * Math.min(1, Math.max(0, glare))) * k;
   }
 
-  dispose(scene) {
-    scene.remove(this.group);
+  dispose() {
+    this.group.removeFromParent();
     this.group.traverse((o) => {
       o.material?.map?.dispose();
       o.material?.dispose();
@@ -146,5 +146,6 @@ export const view = {
     },
     frame: (glare, { view: sceneView, world, camera }) =>
       glare.update(camera, sceneView.atmosphere, egoGlare(world)?.severity ?? 0),
+    end: (glare) => glare.dispose(),
   },
 };

@@ -71,13 +71,13 @@ export function gridMove(rects, index, key) {
 
 const STRIP_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"]);
 const ANNOUNCE_DELAY_MS = 700;
-const DWELL_MS = 200; // a map is fetched once its neighbourhood has been looked at this long
+const DWELL_MS = 200; // arrow keys fetch the map of a neighbourhood once it has been looked at this long
 const TILE = [240, 150];
 const FACT = { roads: "street", signals: "light", stops: "stop sign" };
 
 export class Explorer {
   // `map` is the city outside; `streets` its MapData. `loadMap(id, signal)` fetches another's. `routePlan`
-  // (ui/explorer-route-plan.js) is left out where a drive cannot be replaced, in a challenge or a replay.
+  // (ui/explorer-route-plan.js) may be left out, and is put away where a drive cannot be replaced (allowTrips).
   constructor({
     map,
     streets = null,
@@ -91,6 +91,7 @@ export class Explorer {
     request = api,
   }) {
     Object.assign(this, { map, streets, loadMap, getStart, onDrive, onMap, onOpen, onClose, routePlan, request });
+    this.planner = routePlan;
     this.maps = [];
     this.tiles = new WeakMap();
     this.drives = [];
@@ -125,6 +126,13 @@ export class Explorer {
       };
       routePlan.back = () => this.leavePlanner();
     }
+  }
+
+  // Whether trips can be planned here: not over a challenge or a replay, which keep their own route.
+  allowTrips(on) {
+    this.routePlan = on ? this.planner : null;
+    this.planTrip.hidden = !this.routePlan;
+    for (const city of this.cities.values()) if (city.source) city.source.corners = on ? city.corners : null;
   }
 
   buildView() {
@@ -358,8 +366,9 @@ export class Explorer {
     return this.cities.get(id);
   }
 
-  // Shows a neighbourhood: at once from the catalogue's outline, then in full when its map is here.
-  look(id, { focus = false } = {}) {
+  // Shows a neighbourhood: at once from the catalogue's outline, then in full when its map is here. Its map
+  // is asked for now, or with `dwell`, on the way along the strip, once somebody has stopped on it.
+  look(id, { focus = false, dwell = false } = {}) {
     if (this.pendingMap) return;
     const changed = this.shown !== id;
     this.shown = id;
@@ -374,7 +383,7 @@ export class Explorer {
     }
     if (changed) {
       this.showWords();
-      this.loadDrives({ dwell: true });
+      this.loadDrives({ dwell });
     } else this.renderPlace();
     this.renderAtlas();
   }
@@ -545,7 +554,7 @@ export class Explorer {
   }
 
   // Sets off on a planned trip. From the car, on the street outside, the drive only changes its route;
-  // from anywhere else the street is built again round the start.
+  // from anywhere else a new drive begins at the start.
   async setOff({ city, from, data, end, name, suggested }) {
     if (city.id === this.map.id && !from) {
       if (suggested) {
@@ -577,7 +586,7 @@ export class Explorer {
           ev.key,
         )
       ];
-    if (next && next !== tiles[index]) this.look(next.dataset.map, { focus: true });
+    if (next && next !== tiles[index]) this.look(next.dataset.map, { focus: true, dwell: true });
   }
 
   updateFilters() {
@@ -673,8 +682,7 @@ export class Explorer {
     return this.loadDrives();
   }
 
-  // The drives suggested from the car, or from the middle of a neighbourhood that is only being looked at,
-  // which waits (`dwell`) until somebody has stopped on it.
+  // The drives suggested from the car, or from the middle of a neighbourhood that is only being looked at.
   async loadDrives({ dwell = false } = {}) {
     if (!this.dialog.open) return;
     clearTimeout(this.dwelling);
@@ -847,7 +855,8 @@ export class Explorer {
     );
   }
 
-  // Leaves for another neighbourhood, or this one from another start: the page builds that street.
+  // Leaves for another neighbourhood, whose street a new page builds, or for this one from another start: a new
+  // drive on the street already open.
   async leave(id, also = {}) {
     if (this.pendingMap) return;
     const generation = this.generation;

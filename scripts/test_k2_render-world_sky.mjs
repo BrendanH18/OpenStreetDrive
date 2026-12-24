@@ -161,7 +161,8 @@ group.traverse((o) => {
 });
 // A trunk's axis runs from the root, where the simulation has it, to the fork the crown stands over, at every
 // level of detail: each side leans along with it.
-const { LEAN, treeLevels } = await import("../static/js/render/tree-shapes.js");
+const { LEAN } = await import("../static/js/render/tree-shapes.js");
+const { treeLevels } = await import("../static/js/render/tree-geometry.js");
 for (const [level, { attributes }] of treeLevels("trunk", "maple").entries()) {
   const p = attributes.position;
   const span = (from, to) => {

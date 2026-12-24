@@ -177,6 +177,7 @@ CHECKS = """async () => {
   key(document.body, '-');
   check('Minus zooms out', app.view.orbit.distance > distance);
   const canvas = $('view'), toBlob = canvas.toBlob, render = app.view.render;
+  photo.encoder.stop();  // (the canvas's own encoder is the one stood in for here)
   canvas.toBlob = (cb) => cb(new Blob(['png'], { type: 'image/png' }));
   const clicks = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {};
@@ -517,6 +518,7 @@ K2_CHECKS = """async () => {
   check('The saving options are remembered', savedOptions.crop === true && savedOptions.stamp === true && savedOptions.timer === 0,
     JSON.stringify(savedOptions));
   const made = [];
+  photo.encoder.stop();  // (the canvas's own encoder is the one stood in for here)
   const toBlob = HTMLCanvasElement.prototype.toBlob;
   HTMLCanvasElement.prototype.toBlob = function (cb) { made.push([this.width, this.height]); cb(new Blob(['png'], { type: 'image/png' })); };
   const clicks = HTMLAnchorElement.prototype.click;

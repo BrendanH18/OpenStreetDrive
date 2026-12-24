@@ -15,19 +15,24 @@ export { RibbonPath };
 const FIRST = 384;
 class Numbers {
   length = 0;
-  constructor(Kind) {
+  constructor(Kind, room = null) {
     this.buffer = new Kind(0);
+    this.room = room; // where its buffers come from, or null for buffers of its own
   }
   // Make room for `n` more and return the index of the first.
   grow(n) {
     const at = this.length;
     this.length = at + n;
-    if (this.length > this.buffer.length) {
-      const wider = new this.buffer.constructor(Math.max(this.length, FIRST, this.buffer.length * 4));
-      wider.set(this.buffer);
-      this.buffer = wider;
-    }
+    if (this.length > this.buffer.length) this.widen();
     return at;
+  }
+  widen() {
+    const { buffer, room } = this,
+      Kind = buffer.constructor,
+      size = Math.max(this.length, FIRST, buffer.length * 4);
+    this.buffer = room ? room.take(Kind, size) : new Kind(size);
+    this.buffer.set(buffer);
+    room?.give(buffer);
   }
   // What is in it now, to read or to change in place (until the next vertex, which may move the buffer).
   get view() {
@@ -35,13 +40,48 @@ class Numbers {
   }
   // `own`: the numbers themselves rather than a copy, for a builder that is done with them.
   attribute(size, own = false) {
-    return own && this.buffer instanceof Float32Array
-      ? new THREE.BufferAttribute(this.view, size)
-      : new THREE.Float32BufferAttribute(this.view, size);
+    if (!own || !(this.buffer instanceof Float32Array)) return new THREE.Float32BufferAttribute(this.view, size);
+    this.room = null; // (it is the geometry's now, and never goes back)
+    return new THREE.BufferAttribute(this.view, size);
   }
   release() {
+    this.room?.give(this.buffer);
+    this.room = null;
     this.length = 0;
     this.buffer = new this.buffer.constructor(0);
+  }
+}
+
+// Buffers for many builders, cut from a few large ones. A browser takes from 10 to 100 microseconds to make a
+// buffer, however little it holds, and a street's builders outgrew fourteen thousand of them. What one builder has
+// outgrown goes to the next. Memory goes in whole slabs, once nothing holds any part of one: give a room only to
+// builders whose geometry goes at the same time, as that of one material does (batching.js).
+const SLAB_BYTES = 2 ** 22;
+export class Room {
+  spare = new Map(); // length -> buffers of 32-bit numbers given back
+  slab = null;
+  used = 0;
+  take(Kind, length) {
+    const again = this.spare.get(length)?.pop();
+    if (again) return new Kind(again.buffer, again.byteOffset, length);
+    const bytes = length * 4;
+    if (!this.slab || this.used + bytes > this.slab.byteLength) {
+      this.slab = new ArrayBuffer(Math.max(SLAB_BYTES, bytes));
+      this.used = 0;
+    }
+    this.used += bytes;
+    return new Kind(this.slab, this.used - bytes, length);
+  }
+  give(buffer) {
+    if (!buffer.length) return;
+    const same = this.spare.get(buffer.length);
+    if (same) same.push(buffer);
+    else this.spare.set(buffer.length, [buffer]);
+  }
+  // Once its builders are done, for a room that something still holds.
+  letGo() {
+    this.spare.clear();
+    this.slab = null;
   }
 }
 
@@ -50,27 +90,29 @@ export class GeoBuilder {
   // A vertex takes its value from the per-vertex extras a primitive passes, else from the value
   // set with `use(name, value)`, else from the declared default (zeros).
   // Omit texture coordinates for solid colours and world-space shading only.
-  constructor({ colors = false, attributes = null, uvs = true, floats = false } = {}) {
+  // `room`: a Room its `floats` come from, for one of many builders filled together.
+  constructor({ colors = false, attributes = null, uvs = true, room = null, floats = !!room } = {}) {
     const Kind = floats ? Float32Array : Float64Array;
-    this.positions = new Numbers(Kind);
-    this.normals = new Numbers(Kind);
-    this.coordinates = uvs ? new Numbers(Kind) : null;
-    this.colors = colors ? new Numbers(Kind) : null;
+    const numbers = () => new Numbers(Kind, room);
+    this.positions = numbers();
+    this.normals = numbers();
+    this.coordinates = uvs ? numbers() : null;
+    this.colors = colors ? numbers() : null;
     this.uvScale = 1; // applied to automatic (planar) texture coordinates
     this.extra = {};
     for (const [name, spec] of Object.entries(attributes ?? {})) {
       const fallback = Array.isArray(spec) ? spec.map(Number) : new Array(Math.max(1, Math.floor(spec) || 1)).fill(0);
       if (!/^[A-Za-z_]\w*$/.test(name) || fallback.length > 4 || !fallback.every(Number.isFinite))
         throw new Error(`GeoBuilder: invalid attribute ${name}`);
-      const numbers = new Numbers(Kind);
+      const values = numbers();
       this.extra[name] = {
         name,
         size: fallback.length,
-        numbers,
+        numbers: values,
         fallback,
         current: fallback,
         get data() {
-          return numbers.view;
+          return values.view;
         },
       };
     }
@@ -147,9 +189,9 @@ export class GeoBuilder {
         data[at] = uv[0];
         data[at + 1] = uv[1];
       } else {
-        const [u, v] = planarUV(p, n);
-        data[at] = u * this.uvScale;
-        data[at + 1] = v * this.uvScale;
+        lieAlong(n);
+        data[at] = acrossFace(p) * this.uvScale;
+        data[at + 1] = upFace(p) * this.uvScale;
       }
     }
     if (this.colors) {
@@ -169,10 +211,11 @@ export class GeoBuilder {
   }
 
   // The four corners of a flat quad in one go (`last`: the fourth's normal), as four calls of vert would.
-  four(points, n, last, uvs, color, extras) {
+  four(a, b, c, d, n, last, uvs, color, extras) {
     let at = this.positions.grow(12);
     let data = this.positions.buffer;
-    for (const p of points) {
+    for (let i = 0; i < 4; i++) {
+      const p = i === 0 ? a : i === 1 ? b : i === 2 ? c : d;
       data[at++] = p[0];
       data[at++] = p[2];
       data[at++] = -p[1];
@@ -188,12 +231,19 @@ export class GeoBuilder {
     if (this.coordinates) {
       at = this.coordinates.grow(8);
       data = this.coordinates.buffer;
+      let along = null; // (the normal the face's own axes were last worked out for)
       for (let i = 0; i < 4; i++) {
-        const own = uvs?.[i],
-          uv = own ?? planarUV(points[i], i === 3 ? last : n),
-          k = own ? 1 : this.uvScale;
-        data[at++] = uv[0] * k;
-        data[at++] = uv[1] * k;
+        const own = uvs?.[i];
+        if (own) {
+          data[at++] = own[0];
+          data[at++] = own[1];
+          continue;
+        }
+        const p = i === 0 ? a : i === 1 ? b : i === 2 ? c : d,
+          v = i === 3 ? last : n;
+        if (v !== along) lieAlong((along = v));
+        data[at++] = acrossFace(p) * this.uvScale;
+        data[at++] = upFace(p) * this.uvScale;
       }
     }
     if (this.colors) {
@@ -260,9 +310,16 @@ export class GeoBuilder {
     if (!Number.isFinite(cx + cy + ux + uy + hl + hw + z0 + z1) || !(hl > 0 && hw > 0 && z1 > z0)) return;
     const vx = -uy,
       vy = ux;
-    const P = (a, c, z) => [cx + ux * a + vx * c, cy + uy * a + vy * c, z];
-    const low = [P(-hl, -hw, z0), P(hl, -hw, z0), P(hl, hw, z0), P(-hl, hw, z0)],
-      high = low.map(([x, y]) => [x, y, z1]);
+    const low = [],
+      high = [];
+    for (let i = 0; i < 4; i++) {
+      const a = i === 0 || i === 3 ? -hl : hl,
+        c = i < 2 ? -hw : hw;
+      const x = cx + ux * a + vx * c,
+        y = cy + uy * a + vy * c;
+      low.push([x, y, z0]);
+      high.push([x, y, z1]);
+    }
     const l = Math.sqrt(ux * ux + uy * uy) || 1;
     const { thin } = this;
     for (let i = 0; i < 4; i++) {
@@ -423,7 +480,9 @@ export class GeoBuilder {
     if (this.coordinates) geo.setAttribute("uv", this.coordinates.attribute(2, own));
     if (this.colors) geo.setAttribute("color", this.colors.attribute(3, own));
     for (const a of this.extras) geo.setAttribute(a.name, a.numbers.attribute(a.size, own));
-    geo.boundingSphere = sphereOf(geo.attributes.position.array);
+    const { box, sphere } = boundsOf(geo.attributes.position.array);
+    geo.boundingSphere = sphere;
+    if (own) geo.boundingBox = box; // (the batch wants it)
     if (this.near.length) geo.userData.near = this.near;
     return geo;
   }
@@ -439,26 +498,43 @@ export class GeoBuilder {
 
 function inBytes({ length, buffer }) {
   const small = new Int8Array((length / 3) * 4);
-  for (let i = 0, j = 0; i < length; i += 3, j += 4)
-    for (let k = 0; k < 3; k++) small[j + k] = Math.round(buffer[i + k] * 127);
+  for (let i = 0, j = 0; i < length; i += 3, j += 4) {
+    small[j] = Math.round(buffer[i] * 127);
+    small[j + 1] = Math.round(buffer[i + 1] * 127);
+    small[j + 2] = Math.round(buffer[i + 2] * 127);
+  }
   return new THREE.BufferAttribute(small, 4, true);
 }
 
-// The sphere computeBoundingSphere finds, about the middle of the box round the points, straight from the numbers.
-function sphereOf(at) {
-  const low = [Infinity, Infinity, Infinity],
-    high = [-Infinity, -Infinity, -Infinity];
-  for (let i = 0; i < at.length; i += 3)
-    for (let k = 0; k < 3; k++) {
-      const v = at[i + k];
-      if (v < low[k]) low[k] = v;
-      if (v > high[k]) high[k] = v;
-    }
-  const [x, y, z] = at.length ? low.map((v, k) => (v + high[k]) * 0.5) : [0, 0, 0];
+// The box round the points and the sphere computeBoundingSphere finds, about its middle, straight from the numbers.
+function boundsOf(at) {
+  let x0 = Infinity,
+    y0 = Infinity,
+    z0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity,
+    z1 = -Infinity;
+  for (let i = 0; i < at.length; i += 3) {
+    const x = at[i],
+      y = at[i + 1],
+      z = at[i + 2];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  const x = at.length ? (x0 + x1) * 0.5 : 0,
+    y = at.length ? (y0 + y1) * 0.5 : 0,
+    z = at.length ? (z0 + z1) * 0.5 : 0;
   let far = 0;
   for (let i = 0; i < at.length; i += 3)
     far = Math.max(far, (at[i] - x) ** 2 + (at[i + 1] - y) ** 2 + (at[i + 2] - z) ** 2);
-  return new THREE.Sphere(new THREE.Vector3(x, y, z), Math.sqrt(far));
+  return {
+    box: new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)),
+    sphere: new THREE.Sphere(new THREE.Vector3(x, y, z), Math.sqrt(far)),
+  };
 }
 
 const UP = [0, 0, 1],
@@ -502,14 +578,19 @@ function facesAway(n, target) {
 // change of material. Lone triangles keep their winding, UVs and normals.
 export class IndexedGeoBuilder extends GeoBuilder {
   // Primitives other than shared quads must emit each corner through vert().
-  indices = [];
+  constructor(options) {
+    super(options);
+    this.indices = new Numbers(Uint32Array, options?.room);
+  }
 
   get corners() {
     return this.indices.length;
   }
 
   vert(p, n, uv, color, extras) {
-    this.indices.push(this.vertexCount);
+    const { indices } = this;
+    const at = indices.grow(1);
+    indices.buffer[at] = this.vertexCount;
     super.vert(p, n, uv, color, extras);
   }
 
@@ -528,34 +609,44 @@ export class IndexedGeoBuilder extends GeoBuilder {
     }
     const first = this.vertexCount,
       from = this.corners;
-    this.four([a, b, c, d], n, m, uvs, color, extras);
+    this.four(a, b, c, d, n, m, uvs, color, extras);
     this.join(first, flip);
     if (this.fine || (this.thin > 0 && shortSide(a, b, c, d) < this.thin)) this.nearOnly(from);
   }
 
   // The two triangles of the four vertices from `first`.
   join(first, flip) {
-    if (flip) this.indices.push(first, first + 2, first + 1, first, first + 3, first + 2);
-    else this.indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
+    const at = this.indices.grow(6),
+      { buffer } = this.indices;
+    buffer[at] = first;
+    buffer[at + 1] = first + (flip ? 2 : 1);
+    buffer[at + 2] = first + (flip ? 1 : 2);
+    buffer[at + 3] = first;
+    buffer[at + 4] = first + (flip ? 3 : 2);
+    buffer[at + 5] = first + (flip ? 2 : 3);
   }
 
   face(a, b, c, d, n, short, color, turned = false) {
     const first = this.vertexCount,
       from = this.corners;
-    this.four([a, b, c, d], n, n, null, color, null);
+    this.four(a, b, c, d, n, n, null, color, null);
     this.join(first, turned);
     if (this.fine || (this.thin > 0 && short < this.thin)) this.nearOnly(from);
   }
 
   toGeometry(options) {
     const geometry = super.toGeometry(options);
-    if (this.indices.length > this.vertexCount) geometry.setIndex(this.indices);
+    if (this.indices.length > this.vertexCount) {
+      // (every vertex is some triangle's corner, so the last is the highest index)
+      const Kind = this.vertexCount > 65535 ? THREE.Uint32BufferAttribute : THREE.Uint16BufferAttribute;
+      geometry.setIndex(new Kind(this.indices.view, 1));
+    }
     return geometry;
   }
 
   release() {
     super.release();
-    this.indices = [];
+    this.indices.release();
   }
 }
 
@@ -593,18 +684,33 @@ export function normalOf(a, b, c) {
 // Texture coordinates in meters on the face's own plane: u runs horizontally along the face, v up
 // its slope. Windows, siding, and shingle rows therefore stay level on every wall and roof.
 export function planarUV(p, n) {
-  let tx = -n[1],
-    ty = n[0];
+  lieAlong(n);
+  return [acrossFace(p), upFace(p)];
+}
+
+// The axes of the last face asked about, so that its corners share them and none makes an array: the unit tangent
+// (tx, ty) along the level, and the bitangent up the slope.
+let level = true,
+  tx = 1,
+  ty = 0,
+  bx = 0,
+  by = 1,
+  bz = 0;
+function lieAlong(n) {
+  tx = -n[1];
+  ty = n[0];
   const tl = Math.hypot(tx, ty);
-  if (tl < 1e-4) return [p[0], p[1]]; // horizontal face
+  level = tl < 1e-4;
+  if (level) return; // horizontal face: u and v are x and y
   tx /= tl;
   ty /= tl;
   // bitangent = n x t (t has no z component)
-  const bx = -n[2] * ty,
-    by = n[2] * tx,
-    bz = n[0] * ty - n[1] * tx;
-  return [p[0] * tx + p[1] * ty, p[0] * bx + p[1] * by + p[2] * bz];
+  bx = -n[2] * ty;
+  by = n[2] * tx;
+  bz = n[0] * ty - n[1] * tx;
 }
+const acrossFace = (p) => (level ? p[0] : p[0] * tx + p[1] * ty);
+const upFace = (p) => (level ? p[1] : p[0] * bx + p[1] * by + p[2] * bz);
 
 // Deterministic per-item randomness from a string or number.
 export function hash01(key, salt = 0) {

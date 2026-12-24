@@ -65,29 +65,42 @@ function farBank(spans) {
 }
 
 // A cell owns complete strips between consecutive cross-sections. Copy the
-// shared end row from the original mesh *after* computing the normals of the
-// whole bank. This preserves the exact narrowing edge, colours and lighting.
-function cellGeometry(source, spans) {
+// shared end row from the whole bank *after* computing its normals.
+// This preserves the exact narrowing edge, colours and lighting.
+function cellGeometry(bank, spans) {
   const vertices = spans.reduce((n, span) => n + (span.length + 1) * ACROSS, 0);
   const geometry = new THREE.BufferGeometry();
-  for (const name of ["position", "color", "normal"]) {
+  for (const [name, whole] of Object.entries(bank)) {
     const array = new Float32Array(vertices * 3);
-    const original = source.getAttribute(name).array;
     let offset = 0;
     for (const { start, length } of spans) {
       const size = (length + 1) * ACROSS * 3;
-      array.set(original.subarray(start * 3, start * 3 + size), offset);
+      array.set(whole.subarray(start * 3, start * 3 + size), offset);
       offset += size;
     }
     geometry.setAttribute(name, new THREE.BufferAttribute(array, 3));
   }
-  const indices = [];
-  let vertex = 0;
-  for (const { start, length, index } of spans) {
-    for (let i = index; i < index + length * STRIDE; i++) indices.push(source.index.array[i] - start + vertex);
-    vertex += (length + 1) * ACROSS;
+  const corners = spans.reduce((n, span) => n + span.length * STRIDE, 0);
+  const index = vertices > 65535 ? new Uint32Array(corners) : new Uint16Array(corners);
+  let at = 0,
+    first = 0;
+  for (const { length, side } of spans) {
+    for (let i = 0; i < length; i++)
+      for (let j = 0; j < ACROSS - 1; j++) {
+        const a = first + i * ACROSS + j,
+          b = a + ACROSS;
+        // (wound so the faces look up whichever kerb it is)
+        index[at] = a;
+        index[at + 1] = side > 0 ? b : a + 1;
+        index[at + 2] = side > 0 ? a + 1 : b;
+        index[at + 3] = a + 1;
+        index[at + 4] = side > 0 ? b : b + 1;
+        index[at + 5] = side > 0 ? b + 1 : b;
+        at += 6;
+      }
+    first += (length + 1) * ACROSS;
   }
-  geometry.setIndex(indices);
+  geometry.setIndex(new THREE.BufferAttribute(index, 1));
   geometry.computeBoundingSphere();
   geometry.userData.far = () => farBank(spans);
   return geometry;
@@ -147,71 +160,127 @@ function bankMaterial() {
   return material;
 }
 
+// The normals of a run of `n` cross-sections from vertex `base` on, as BufferGeometry.computeVertexNormals gives
+// them to the bit: each triangle's, by its size, summed at its corners.
+function addNormals({ position, normal }, base, n, side) {
+  const face = (a, b, c) => {
+    const bx = position[b],
+      by = position[b + 1],
+      bz = position[b + 2];
+    const cx = position[c] - bx,
+      cy = position[c + 1] - by,
+      cz = position[c + 2] - bz;
+    const ax = position[a] - bx,
+      ay = position[a + 1] - by,
+      az = position[a + 2] - bz;
+    const x = cy * az - cz * ay,
+      y = cz * ax - cx * az,
+      z = cx * ay - cy * ax;
+    normal[a] += x;
+    normal[a + 1] += y;
+    normal[a + 2] += z;
+    normal[b] += x;
+    normal[b + 1] += y;
+    normal[b + 2] += z;
+    normal[c] += x;
+    normal[c + 1] += y;
+    normal[c + 2] += z;
+  };
+  const row = ACROSS * 3;
+  for (let i = 0; i < n - 1; i++)
+    for (let j = 0; j < ACROSS - 1; j++) {
+      const a = (base + i * ACROSS + j) * 3,
+        b = a + row;
+      if (side > 0) {
+        face(a, b, a + 3);
+        face(a + 3, b, b + 3);
+      } else {
+        face(a, a + 3, b);
+        face(a + 3, b + 3, b);
+      }
+    }
+  for (let at = base * 3; at < (base + n * ACROSS) * 3; at += 3) {
+    const [x, y, z] = [normal[at], normal[at + 1], normal[at + 2]];
+    const unit = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+    normal[at] = x * unit;
+    normal[at + 1] = y * unit;
+    normal[at + 2] = z * unit;
+  }
+}
+
+// How high the bank stands at each point across it, of its height there.
+const SHAPE = Array.from({ length: ACROSS }, (_, j) => {
+  const u = j / (ACROSS - 1);
+  return Math.sin(Math.PI * Math.min(1, u / 0.9)) ** 0.7 * (u > 0.9 ? 1 - (u - 0.9) * 6 : 1);
+});
+
 export function buildSnowbanks(world, cellSize = multiDrawAvailable() ? BATCH_CELL_M : FALLBACK_CELL_M) {
   const group = new THREE.Group();
   group.name = "snowbanks";
   const cells = new Map();
-  const map = world.map,
-    pos = [],
-    col = [],
-    idx = [];
+  const banks = []; // each run, its edge and how many cross-sections it has
+  let vertices = 0;
   for (const run of world.snowbanks.geo.runs) {
-    const e = map.edges.get(run.edge);
+    const e = world.map.edges.get(run.edge);
     if (!e) continue;
-    const len = run.s1 - run.s0,
-      n = Math.max(2, Math.ceil(len / STEP_M) + 1),
-      base = pos.length / 3;
+    const n = Math.max(2, Math.ceil((run.s1 - run.s0) / STEP_M) + 1);
+    banks.push({ run, e, n });
+    vertices += n * ACROSS;
+  }
+  if (!vertices) return group;
+  const bank = {
+    position: new Float32Array(vertices * 3),
+    color: new Float32Array(vertices * 3),
+    normal: new Float32Array(vertices * 3),
+  };
+  let base = 0;
+  for (const { run, e, n } of banks) {
+    const len = run.s1 - run.s0;
+    let at = base * 3,
+      key,
+      span;
     for (let i = 0; i < n; i++) {
       const s = run.s0 + (len * i) / (n - 1),
         p = pointAt(e.pts, e.cum, s),
-        h = headingAt(e.pts, e.cum, s);
+        h = headingAt(e.pts, e.cum, s),
+        [sin, cos] = [Math.sin(h), Math.cos(h)];
       const top = heightAt(run, s);
       // (the face toward the street wanders in and out a little; the bank is highest just kerb-side of its middle)
       const inner = run.inner - run.side * (hash(s, run.inner) - 0.5) * 0.25,
         outer = run.outer + run.side * (hash(s, run.outer) - 0.5) * 0.3;
+      if (i < n - 1) {
+        // (the cell the middle of the strip begins in)
+        const lat = inner + (outer - inner) * (3 / (ACROSS - 1));
+        const x = Math.floor((p[0] + sin * lat) / cellSize),
+          z = Math.floor(-(p[1] - cos * lat) / cellSize);
+        if (key !== `${x},${z}`) {
+          key = `${x},${z}`;
+          span = { start: base + i * ACROSS, length: 0, side: run.side };
+          if (!cells.has(key)) cells.set(key, []);
+          cells.get(key).push(span);
+        }
+        span.length++;
+      }
       for (let j = 0; j < ACROSS; j++) {
         const u = j / (ACROSS - 1),
           lat = inner + (outer - inner) * u;
-        const shape = Math.sin(Math.PI * Math.min(1, u / 0.9)) ** 0.7 * (u > 0.9 ? 1 - (u - 0.9) * 6 : 1);
         const lumpy = 1 + (hash(s * 1.7, u * 9.3 + run.dirt) - 0.5) * 0.18;
-        const y = LIFT + Math.max(0, top * shape * lumpy);
-        pos.push(p[0] + Math.sin(h) * lat, y, -(p[1] - Math.cos(h) * lat));
+        const y = LIFT + Math.max(0, top * SHAPE[j] * lumpy);
+        bank.position[at] = p[0] + sin * lat;
+        bank.position[at + 1] = y;
+        bank.position[at + 2] = -(p[1] - cos * lat);
         // (grit and slush thrown up by traffic on the street side, low down; icy where it is packed hard)
         const dirt = Math.max(0, 1 - u * 2.2) * (0.55 + 0.45 * run.dirt) * Math.max(0, 1 - (y / (top + 0.01)) * 0.8);
         const ice = 0.25 * (hash(s, u) > 0.85 ? 1 : 0);
-        for (let c = 0; c < 3; c++) col.push(CLEAN[c] * (1 - dirt - ice) + GRIT[c] * dirt + ICE[c] * ice);
+        for (let c = 0; c < 3; c++, at++) bank.color[at] = CLEAN[c] * (1 - dirt - ice) + GRIT[c] * dirt + ICE[c] * ice;
       }
     }
-    let previous, span;
-    for (let i = 0; i < n - 1; i++) {
-      const start = base + i * ACROSS;
-      const middle = (start + 3) * 3;
-      const key = `${Math.floor(pos[middle] / cellSize)},${Math.floor(pos[middle + 2] / cellSize)}`;
-      if (previous !== key) {
-        span = { start, index: idx.length, length: 0, side: run.side };
-        if (!cells.has(key)) cells.set(key, []);
-        cells.get(key).push(span);
-        previous = key;
-      }
-      span.length++;
-      for (let j = 0; j < ACROSS - 1; j++) {
-        const a = base + i * ACROSS + j,
-          b = a + ACROSS;
-        // (wound so the faces look up whichever kerb it is)
-        if (run.side > 0) idx.push(a, b, a + 1, a + 1, b, b + 1);
-        else idx.push(a, a + 1, b, a + 1, b + 1, b);
-      }
-    }
+    addNormals(bank, base, n, run.side);
+    base += n * ACROSS;
   }
-  if (!idx.length) return group;
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
   const material = bankMaterial();
   for (const spans of cells.values()) {
-    const mesh = new THREE.Mesh(cells.size === 1 ? g : cellGeometry(g, spans), material);
+    const mesh = new THREE.Mesh(cellGeometry(bank, spans), material);
     mesh.name = "Snowbank cell";
     mesh.renderOrder = RENDER_ORDER;
     mesh.receiveShadow = true;

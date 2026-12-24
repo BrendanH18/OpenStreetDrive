@@ -11,8 +11,6 @@ const SCHEMAS = ["jev-agent-evaluation-v1", "jev-agent-evaluation-v2", EVALUATIO
 // --evaluation both use it). 4: time limits start when driving begins.
 export const HISTORY_ENGINE_VERSION = "drive-lab-4";
 export const EVALUATION_HISTORY_KEY = "jev-fsd-evaluations-v2";
-// Bound the cost of decoding and parsing a single chosen file separately from saved history.
-export const MAX_IMPORT_BYTES = 32 * 1024 * 1024;
 // Saved history, counted as UTF-16 (two bytes a character, see saveEvaluation): about 4.7 million
 // characters of JSON, room for a baseline and a new run of every challenge (some 0.98 million each with
 // 26 challenges and two drivers, now that compact decisions are folded together), inside the 5 million
@@ -124,6 +122,11 @@ export function resultProblem(r) {
     return "report.status";
   return null;
 }
+
+const verdict = (r) => {
+  const f = failures(r);
+  return { failures: f, pass: !r.stopped && f.length === 0 };
+};
 
 // Imports are data only. Validate before replacing the current view or saved history.
 export function validateEvaluation(value) {
@@ -241,7 +244,6 @@ export function validateEvaluation(value) {
         ))
     )
       throw new Error(`The export contains an invalid incident timeline at attempt ${index + 1}.`);
-    const f = failures(r);
     // (an import's shares are derived from its validated counts, so a row and the summary agree)
     const decided =
       r.model_decisions === undefined
@@ -252,7 +254,7 @@ export function validateEvaluation(value) {
             local: r.local_decisions,
             fallback: r.fallback_decisions,
           });
-    return { ...r, ...decided, failures: f, pass: !r.stopped && f.length === 0 };
+    return { ...r, ...decided, ...verdict(r) };
   });
   const label = cleanLabel(value.label);
   return {
@@ -265,6 +267,62 @@ export function validateEvaluation(value) {
     ...(value.plan === undefined ? {} : { plan: validateArenaPlan(value.plan, results, status, text) }),
     results,
   };
+}
+
+// Which run an evaluation is, as a hash: all of it but its name, which can change after it is saved, and its
+// verdicts, which are worked out from the rest. An outline (below) carries the hash of its whole run.
+export const runDigest = (run) =>
+  run.digest ??
+  hashText(
+    JSON.stringify({
+      ...run,
+      label: undefined,
+      results: run.results.map((r) => ({ ...r, failures: undefined, pass: undefined })),
+    }),
+  );
+
+// A saved run without its recordings and measurements, some 2% of it: what the arena's saved list, pickers,
+// trend, estimate and baseline suggestion use. It is kept as text in the run's index entry, so the page
+// opens without reading a run. The verdicts are worked out when it is listed, by the same rules as a whole
+// run's, so it keeps every field failures() reads (scripts/test_arena_storage.mjs checks that). Raise the
+// version when an outline must keep more: an entry with another version is outlined again from its run.
+// Version 1 could outlive a same-size rename by a tab that wrote only the byte count.
+const OUTLINE_VERSION = 2;
+const OUTLINE_FIELDS = [
+  ...Object.keys(CONDITIONS),
+  ...["challenge", "brain", "track", "suite_version", "engine_version", "wall_ms"],
+  ...["arrived", "stopped", "simulation_error", "parked", "flagged_choices"],
+];
+const OUTLINE_COUNTS = [...COUNTERS, ...AUDITS, "off_road_s"]; // (left out when 0)
+function outlineOf(run, bytes) {
+  const pick = (r, keys) => Object.fromEntries(keys.map((k) => [k, r[k]]));
+  const results = run.results.map((r) => ({
+    ...pick(r, OUTLINE_FIELDS),
+    ...pick(
+      r,
+      OUTLINE_COUNTS.filter((k) => r[k]),
+    ),
+    report: { model_version: r.report.model_version },
+  }));
+  // Only the label can change under the same id. Keep it handy for a page that has listed the run before.
+  const { label, ...fields } = run;
+  return {
+    version: OUTLINE_VERSION,
+    bytes,
+    label,
+    text: JSON.stringify({ ...fields, digest: runDigest(run), results }),
+  };
+}
+// The outline an index entry holds, or null when it needs rebuilding from the saved run.
+function listedRun({ outline, bytes }) {
+  if (outline?.version !== OUTLINE_VERSION || outline.bytes !== bytes) return null;
+  try {
+    const run = JSON.parse(outline.text);
+    if (outline.label) run.label = outline.label;
+    return { ...run, results: run.results.map((r) => ({ ...r, ...verdict(r) })) };
+  } catch {
+    return null;
+  }
 }
 
 function evaluationKey(value) {
@@ -349,8 +407,11 @@ export function saveEvaluation(run, storage, keep = null) {
 export const EVALUATION_DB = "jev-fsd-arena";
 export const MAX_SAVED_RUNS = 20;
 export const MAX_SAVED_BYTES = 200 * 1024 * 1024;
+// The largest file Import JSON reads, compressed or not: every saved run in one bundle, with room for the
+// bundle's own text and the suite labels an export states on older attempts.
+export const MAX_IMPORT_BYTES = MAX_SAVED_BYTES + 1024 * 1024;
 const RUNS = "evaluations",
-  INDEX = "evaluation-index", // (the index holds { id, created_at, bytes, ... }, cheap to list)
+  INDEX = "evaluation-index", // (the index holds { id, created_at, bytes, outline, ... }, cheap to list)
   META = "metadata",
   LAST_ID = "last-id",
   MIGRATED = "migrated-fallback-copies";
@@ -368,14 +429,22 @@ const finished = (tx) =>
   });
 const sameSummary = (a, b) =>
   a.created_at === b.created_at && a.status === b.status && a.count === b.count && a.bytes === b.bytes;
-const summary = (run, bytes) => ({ created_at: run.created_at, status: run.status, count: run.results.length, bytes });
+const summary = (run, bytes) => ({
+  created_at: run.created_at,
+  status: run.status,
+  count: run.results.length,
+  bytes,
+  outline: outlineOf(run, bytes),
+});
 // Where an index entry sits in the history: the `order` a migration gave it (ids are never reused, so
 // they cannot place a moved run among older saved ones), or else its id. Orders stay below later ids.
 const position = (entry) => (Number.isFinite(entry.order) ? entry.order : entry.id);
 
 function openDatabase(indexedDB) {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open(EVALUATION_DB, 2);
+    // Version 3 closes old writers before outlining runs. Every rename now replaces the outline in
+    // the same transaction, even when the old and new names have the same byte count.
+    const open = indexedDB.open(EVALUATION_DB, 3);
     let late = false;
     const timer = setTimeout(() => {
       late = true;
@@ -415,7 +484,8 @@ function withFallbackLock(operation) {
   return locks ? locks.request(EVALUATION_HISTORY_KEY, operation) : operation();
 }
 
-// The pre-IndexedDB history, newest first, as a store with the same interface.
+// The pre-IndexedDB history, newest first, as a store with the same interface. It lists whole runs: they
+// are all in one value, so there is nothing to put off reading.
 function localHistory(storage) {
   const local = () => storage || globalThis.localStorage;
   return {
@@ -423,6 +493,9 @@ function localHistory(storage) {
     limit: LOCAL_RUNS,
     async list() {
       return readEvaluations(storage);
+    },
+    async read(run) {
+      return run;
     },
     async save(run, keep = null) {
       return withFallbackLock(() => saveEvaluation(run, storage, keep));
@@ -478,8 +551,9 @@ function localHistory(storage) {
 }
 
 function databaseHistory(db, { maxRuns, maxBytes }) {
-  let entries = []; // { id, run }, newest first
+  let entries = []; // { id, run }, newest first, each run an outline
   const ids = new WeakMap();
+  const unreadable = new Set(); // (ids whose record turned out damaged when it was read)
   const runs = () => entries.map((e) => e.run);
   let started = 0,
     rendered = 0;
@@ -490,23 +564,37 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
 
   async function list() {
     const sequence = ++started;
+    const outlined = [];
     try {
       const tx = db.transaction([INDEX, RUNS], "readonly");
       const done = finished(tx);
       const loaded = (async () => {
         const index = sorted(await request(tx.objectStore(INDEX).getAll()));
         const known = new Map(entries.map((e) => [e.id, e.run]));
-        const missing = index.filter((i) => !known.has(i.id));
+        const bare = index.filter((entry) => {
+          const previous = known.get(entry.id);
+          if (previous && (entry.outline?.version !== OUTLINE_VERSION || entry.outline.label === previous.label))
+            return false;
+          const run = listedRun(entry);
+          if (run) known.set(entry.id, run);
+          return !run;
+        });
+        // (the runs an earlier version saved are read this once, for their outlines)
         const store = tx.objectStore(RUNS);
-        const records = await Promise.all(missing.map((i) => request(store.get(i.id))));
-        missing.forEach((i, k) => {
+        const records = await Promise.all(bare.map((entry) => request(store.get(entry.id))));
+        bare.forEach((entry, k) => {
           try {
-            if (records[k]) known.set(i.id, validateEvaluation(records[k]));
+            if (!records[k]) return;
+            const outline = outlineOf(validateEvaluation(records[k]), entry.bytes);
+            known.set(entry.id, listedRun({ outline, bytes: entry.bytes }));
+            outlined.push({ id: entry.id, outline });
           } catch {
             /* a damaged record is left out */
           }
         });
-        return index.filter((i) => known.has(i.id)).map((i) => ({ id: i.id, run: known.get(i.id) }));
+        return index
+          .filter((i) => known.has(i.id) && !unreadable.has(i.id))
+          .map((i) => ({ id: i.id, run: known.get(i.id) }));
       })();
       const [snapshot] = await Promise.all([loaded, done]);
       if (sequence >= rendered) {
@@ -517,19 +605,60 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
     } catch {
       /* a temporary read failure leaves the last successful snapshot visible */
     }
+    if (outlined.length) await keepOutlines(outlined);
     return runs();
+  }
+
+  // Adds the outlines made for an earlier version's entries to the index, changing nothing else in them. A
+  // browser that refuses the write keeps its history as it is, and the next opening tries again.
+  async function keepOutlines(outlined) {
+    try {
+      const tx = db.transaction(INDEX, "readwrite"),
+        index = tx.objectStore(INDEX),
+        done = finished(tx);
+      const writes = outlined.map(async ({ id, outline }) => {
+        const entry = await request(index.get(id));
+        // (another tab may have deleted the run, or renamed it, since it was read)
+        if (entry?.bytes === outline.bytes && !listedRun(entry)) index.put({ ...entry, outline });
+      });
+      await Promise.all([done, ...writes]);
+    } catch {
+      /* as above */
+    }
   }
 
   const keepId = (keep) => {
     if (!keep) return null;
     if (ids.has(keep)) return ids.get(keep);
-    const json = evaluationKey(keep);
-    return json === null ? null : (entries.find((e) => JSON.stringify(e.run) === json)?.id ?? null);
+    try {
+      const copy = keep.digest ? keep : validateEvaluation(keep),
+        digest = runDigest(copy);
+      return entries.find(({ run }) => run.digest === digest && run.label === copy.label)?.id ?? null;
+    } catch {
+      return null;
+    }
   };
   return {
     kind: "indexedDB",
     limit: maxRuns,
     list,
+    // The whole run behind a listed one. Null when it is no longer saved, or its record is damaged: it then
+    // leaves the list too.
+    async read(run) {
+      const id = keepId(run);
+      if (id == null) return null;
+      const tx = db.transaction(RUNS, "readonly");
+      const [record] = await Promise.all([request(tx.objectStore(RUNS).get(id)), finished(tx)]);
+      try {
+        const whole = validateEvaluation(record);
+        ids.set(whole, id);
+        return whole;
+      } catch {
+        unreadable.add(id);
+        entries = entries.filter((entry) => entry.id !== id);
+        return null;
+      }
+    },
     // Saves `run` as the newest, dropping the oldest runs to keep within the limits; `keep` (a saved
     // run, such as the chosen baseline) is dropped only when nothing else is left to drop. Drops and
     // the write are one transaction, so a failed save leaves the history as it was.
@@ -539,7 +668,8 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
         bytes = new Blob([json]).size;
       if (bytes > maxBytes)
         throw new Error("This evaluation is too large for browser history. Export it to keep a copy.");
-      const kept = keepId(keep);
+      const kept = keepId(keep),
+        entry = summary(validated, bytes);
       for (let extra = 0; ; extra++) {
         const tx = db.transaction([RUNS, INDEX, META], "readwrite"),
           store = tx.objectStore(RUNS),
@@ -572,9 +702,9 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
             index.delete(key);
           }
           store.put(validated, id);
-          index.put({ id, ...summary(validated, bytes) });
+          index.put({ id, ...entry });
           metadata.put(id, LAST_ID);
-          after = [{ id, ...summary(validated, bytes) }, ...old.filter((i) => !drop.has(i.id))];
+          after = [{ id }, ...old.filter((i) => !drop.has(i.id))];
           await done;
         } catch (error) {
           try {
@@ -587,8 +717,9 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
           throw error;
         }
         rendered = started + 1;
-        ids.set(validated, after[0].id);
-        entries = [{ id: after[0].id, run: validated }, ...entries.filter((e) => after.some((i) => i.id === e.id))];
+        const saved = { id: after[0].id, run: listedRun(entry) };
+        ids.set(saved.run, saved.id);
+        entries = [saved, ...entries.filter((e) => after.some((i) => i.id === e.id))];
         return list();
       }
     },
@@ -661,11 +792,14 @@ function databaseHistory(db, { maxRuns, maxBytes }) {
       });
       let renamed;
       try {
-        const [saved, entry] = await Promise.all([request(store.get(id)), request(index.get(id))]);
-        if (!saved || !entry) throw new Error("That evaluation is no longer saved.");
-        renamed = validateEvaluation({ ...saved, label: cleanLabel(label) ?? undefined });
-        store.put(renamed, id);
-        index.put({ ...entry, bytes: new Blob([JSON.stringify(renamed)]).size });
+        const [saved, old] = await Promise.all([request(store.get(id)), request(index.get(id))]);
+        if (!saved || !old) throw new Error("That evaluation is no longer saved.");
+        const whole = validateEvaluation({ ...saved, label: cleanLabel(label) ?? undefined }),
+          digest = listedRun(old)?.digest, // (a name does not change which run it is)
+          entry = { ...old, ...summary({ ...whole, digest }, new Blob([JSON.stringify(whole)]).size) };
+        store.put(whole, id);
+        index.put(entry);
+        renamed = listedRun(entry);
         await done;
       } catch (error) {
         try {
@@ -804,8 +938,9 @@ async function migrate(db, storage, { maxRuns, maxBytes }) {
   }
 }
 
-// Opens the saved arena history: { kind, limit, list(), save(run, keep), remove(run) }, all async,
-// with runs newest first. Never rejects: without a working IndexedDB it is the localStorage history.
+// Opens the saved arena history: { kind, limit, list(), read(run), save(run, keep), remove(run), ... }, all
+// async, with runs newest first. IndexedDB lists outlines (outlineOf above) and read() gives the whole run.
+// Never rejects: without a working IndexedDB it is the localStorage history.
 export async function openEvaluationHistory({
   indexedDB,
   storage,

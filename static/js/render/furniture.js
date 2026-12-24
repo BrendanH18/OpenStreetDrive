@@ -14,7 +14,8 @@ import * as THREE from "three";
 import { headingAt, pointAt } from "../map/mapdata.js";
 import { analyzeStreets, sceneryFor, trimAt } from "../map/scenery.js";
 import { CURB, GUTTER, streetOf } from "../map/streets.js";
-import { IndexedGeoBuilder, hash01 } from "./geo.js";
+import { IndexedGeoBuilder, Room, hash01 } from "./geo.js";
+import { multiDrawAvailable } from "./batching.js";
 import { snowable } from "./weather.js";
 import { streetOpenings } from "./street-space.js";
 import { TALL, curbShifts, curbSpacing, tally } from "./fixture-spacing.js";
@@ -484,10 +485,11 @@ export function buildStreetFurniture(map, items = streetFurniture(map)) {
   for (const it of items) counts[it.kind] = (counts[it.kind] ?? 0) + 1;
   group.userData.counts = { ...counts, wires: 0 };
   if (!items.length) return group;
-  const chunks = new Map();
+  const chunks = new Map(),
+    room = new Room();
   const chunk = (x, y) => {
     const k = `${Math.floor(x / CHUNK)},${Math.floor(y / CHUNK)}`;
-    if (!chunks.has(k)) chunks.set(k, new IndexedGeoBuilder({ colors: true }));
+    if (!chunks.has(k)) chunks.set(k, new IndexedGeoBuilder({ colors: true, room }));
     return chunks.get(k);
   };
   const spans = wireSpans(items),
@@ -504,7 +506,8 @@ export function buildStreetFurniture(map, items = streetFurniture(map)) {
   );
   for (const b of chunks.values()) {
     if (b.empty) continue;
-    const mesh = new THREE.Mesh(b.toGeometry(), solid);
+    // (soon copied into a batch: batchStaticMeshes)
+    const mesh = new THREE.Mesh(b.toGeometry({ own: multiDrawAvailable() }), solid);
     mesh.name = "Street furniture";
     mesh.castShadow = true;
     mesh.receiveShadow = true;

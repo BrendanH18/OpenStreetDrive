@@ -1,6 +1,7 @@
 // One deterministic source of roadside placements for rendering and collision geometry.
 // This module has no browser/Three dependency, so headless worlds see the same solid scenery.
-import { pointAt, headingAt, projectPoint } from "./mapdata.js";
+import { pointAt, headingAt } from "./mapdata.js";
+import { lengthOver, polylineIndex, SQUARE_FLOOR, SURELY_FURTHER } from "./polyline-index.js";
 import { GUTTER, CURB } from "./streets.js";
 import { sceneryHash } from "./scenery-hash.js";
 import { buildingShapes, boxPolygon } from "./building-scenery.js";
@@ -65,64 +66,95 @@ export function crossingHalf(map, e) {
 const LANE_CLEARANCE_M = 0.3;
 const POST_SHIFT_M = 0.5,
   POST_MAX_SHIFT_M = 3;
+// The squared distance past which a line is surely further than `r` (PolylineIndex.findWithin).
+const reachOf = (r) => r * r * SURELY_FURTHER + SQUARE_FLOOR;
 function trafficClearance(map) {
   if (typeof map.lanesNear !== "function") return () => true;
   return (x, y, r) => {
     const edges = new Set();
     for (const lane of map.lanesNear(x, y, 15)) {
-      const w = lane.edgeRef.lane_width || 3.5;
-      if (projectPoint(lane.pts, lane.cum, [x, y]).distance < w / 2 + r + LANE_CLEARANCE_M) return false;
+      const reach = (lane.edgeRef.lane_width || 3.5) / 2 + r + LANE_CLEARANCE_M;
+      const line = polylineIndex(lane.pts, lane.cum);
+      line.findWithin(x, y, reachOf(reach));
+      if (line.at >= 0 && lengthOver(line.ex, line.ey, reach) < 0) return false;
       edges.add(lane.edgeRef);
     }
     for (const e of edges) {
-      const p = projectPoint(e.pts, e.cum, [x, y]);
+      const from = e.asphalt[0] - r,
+        to = e.asphalt[1] + r;
+      const line = polylineIndex(e.pts, e.cum);
+      // (further off than the asphalt is wide, it is not on it)
+      line.findWithin(x, y, reachOf(Math.max(Math.abs(from), Math.abs(to)) + 0.02));
       // beside the street's polyline, not past one of its ends
-      if (p.distance > Math.abs(p.lateral) + 0.01) continue;
-      if (p.lateral > e.asphalt[0] - r && p.lateral < e.asphalt[1] + r) return false;
+      if (line.at < 0 || line.distance > Math.abs(line.lateral) + 0.01) continue;
+      if (line.lateral > from && line.lateral < to) return false;
     }
     return true;
   };
 }
 
-// Match the renderer's inset building walls when keeping trees clear of buildings.
+// Whether a point is inside a building's wall or within `margin` of it. (The renderer insets the walls the same
+// way, to keep trees clear of them.) Each wall is in every cell its box touches.
+const WALL_CELL_M = 25;
+const WALL_SLACK_M = 1e-6; // (more than any rounding of the distances)
+const wallCell = (v) => Math.floor(v / WALL_CELL_M);
+const wallKey = (i, j) => i * 0x100000 + j;
 function buildingClearance(map) {
-  const cell = 25,
-    grid = new Map();
+  const grid = new Map();
   for (const { pts } of buildingShapes(map)) {
-    const xs = pts.map((p) => p[0]),
-      ys = pts.map((p) => p[1]);
-    for (let x = Math.floor(Math.min(...xs) / cell); x <= Math.floor(Math.max(...xs) / cell); x++)
-      for (let y = Math.floor(Math.min(...ys) / cell); y <= Math.floor(Math.max(...ys) / cell); y++) {
-        const key = `${x},${y}`;
-        if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push(pts);
+    let x0 = Infinity,
+      y0 = Infinity,
+      x1 = -Infinity,
+      y1 = -Infinity;
+    for (const [x, y] of pts) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    const wall = { pts, x0, y0, x1, y1 };
+    for (let i = wallCell(x0); i <= wallCell(x1); i++)
+      for (let j = wallCell(y0); j <= wallCell(y1); j++) {
+        const cell = grid.get(wallKey(i, j));
+        if (cell) cell.push(wall);
+        else grid.set(wallKey(i, j), [wall]);
       }
   }
   return (x, y, margin) => {
-    const seen = new Set(),
-      gx = Math.floor(x / cell),
-      gy = Math.floor(y / cell),
-      r = Math.ceil(margin / cell);
-    for (let i = gx - r; i <= gx + r; i++)
-      for (let j = gy - r; j <= gy + r; j++)
-        for (const pts of grid.get(`${i},${j}`) || []) {
-          if (seen.has(pts)) continue;
-          seen.add(pts);
-          let inside = false;
-          for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
-            const [xi, yi] = pts[a],
-              [xj, yj] = pts[b];
-            if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-            const dx = xj - xi,
-              dy = yj - yi,
-              l2 = dx * dx + dy * dy,
-              t = l2 ? Math.max(0, Math.min(1, ((x - xi) * dx + (y - yi) * dy) / l2)) : 0;
-            if (Math.hypot(x - xi - dx * t, y - yi - dy * t) < margin) return true;
-          }
-          if (inside) return true;
-        }
+    const reach = margin + WALL_SLACK_M;
+    for (let i = wallCell(x - reach); i <= wallCell(x + reach); i++)
+      for (let j = wallCell(y - reach); j <= wallCell(y + reach); j++) {
+        const cell = grid.get(wallKey(i, j));
+        if (!cell) continue;
+        for (const wall of cell)
+          if (
+            x > wall.x0 - reach &&
+            x < wall.x1 + reach &&
+            y > wall.y0 - reach &&
+            y < wall.y1 + reach &&
+            nearWall(wall.pts, x, y, margin)
+          )
+            return true;
+      }
     return false;
   };
+}
+function nearWall(pts, x, y, margin) {
+  let inside = false,
+    [xj, yj] = pts[pts.length - 1];
+  for (let a = 0; a < pts.length; a++) {
+    const xi = pts[a][0],
+      yi = pts[a][1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    const dx = xj - xi,
+      dy = yj - yi,
+      l2 = dx * dx + dy * dy,
+      t = l2 ? Math.max(0, Math.min(1, ((x - xi) * dx + (y - yi) * dy) / l2)) : 0;
+    if (lengthOver(x - xi - dx * t, y - yi - dy * t, margin) < 0) return true;
+    xj = xi;
+    yj = yi;
+  }
+  return inside;
 }
 function roadside(e, s, offset) {
   const p = pointAt(e.pts, e.cum, s),
@@ -326,10 +358,16 @@ export function sceneryFor(map) {
   }
   // a crosswalk sign at each marked crosswalk between junctions, on the right of each way the
   // traffic goes, facing it
+  const between = new Map(); // two ends -> the first edge from one to the other
+  if (map.crosswalks?.length)
+    for (const e of map.edges.values()) {
+      const ends = `${e.from}|${e.to}`;
+      if (!between.has(ends)) between.set(ends, e);
+    }
   for (const c of map.crosswalks || []) {
     const e = map.edges.get(c.edge);
     if (!e) continue;
-    const twin = e.oneway ? null : [...map.edges.values()].find((o) => o.from === e.to && o.to === e.from);
+    const twin = e.oneway ? null : between.get(`${e.to}|${e.from}`);
     for (const [edge, s] of [[e, c.s], ...(twin ? [[twin, Math.max(0, twin.cum.at(-1) - c.s)]] : [])]) {
       const p = post(edge, s, edge.asphalt[1] + GUTTER + CURB + 0.7, 0.035);
       if (!p) continue;

@@ -163,7 +163,7 @@ returns to Explore. All three drives show without scrolling in a window of 1024 
 **Plan a route** (`explorer-route-plan.js`) takes a start and an end, by clicking the map or by typing a street
 or a corner. The route is drawn before you commit to it, with its distance, its turns, lights and stop
 signs, and how hard it is: easy, medium or hard, with the two things that weigh most
-(`route-brief.js`). A trip that starts anywhere but at the car builds the street again there and keeps the route
+(`route-brief.js`). A trip that starts anywhere but at the car begins a new drive there, on the street already open, and keeps the route
 you picked (`trip-link.js`), on a reload too unless the hour has changed. Where the same two streets meet more than once, each corner says which it is: "(north)",
 "(middle)" or "(2nd from the west)". `scripts/test_explore_map.mjs` checks the maps, the notes and the difficulty.
 
@@ -297,7 +297,9 @@ alert volume and the speeding chime; see
   benchmark keeps its car). A drive in progress is saved as "vehicle changed" first, since its
   score belongs to one car, and the replay recording restarts. The choice is kept in the URL.
 - **Start new world** applies traffic density and the world seed while keeping cyclists and
-  pedestrians active; it lights up and names the change once either differs from the running world.
+  pedestrians active; it lights up and names the change once either differs from the running world. The
+  new world opens on the street already there, without loading the page again
+  ([how](../render-performance.md#another-drive-on-the-open-street-2026-12-22)).
 - **Driving** has **Wipers** and **Camera motion**. **Reset HUD layout**, under **Backup and reset**, folds
   the trip card, closes the insights drawer and returns the Settings page, the inspector tab and the
   minimap zoom to their first views.

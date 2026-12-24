@@ -438,6 +438,19 @@ test("rain darkens and glosses roofs, lawns and foliage as well as paving", () =
   assert.equal(roof.color.equals(roof.userData.base.color) && roof.roughness === 0.9, true);
 });
 
+test("a vehicle that arrives later wears the snow of the weather, and none once it is dry", () => {
+  const scene = new THREE.Scene();
+  const car = () => snowable(new THREE.MeshStandardMaterial(), "car").userData.snow.value;
+  const roof = snowable(new THREE.MeshStandardMaterial(), "roof");
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), roof));
+  const weather = new WeatherView({ scene, camera: new THREE.PerspectiveCamera() });
+  const early = snowable(new THREE.MeshStandardMaterial(), "car");
+  weather.apply("snow");
+  assert.equal(car() > 0.5 && early.userData.snow.value === car(), true);
+  weather.apply("dry");
+  assert.equal(car() === 0 && early.userData.snow.value === 0 && roof.userData.snow.value === 0, true);
+});
+
 test("precipitation follows the quality preset and the light of the sky", () => {
   const scene = new THREE.Scene();
   const view = { scene, camera: new THREE.PerspectiveCamera(), quality: "low", atmosphere: atmosphereFor(13, "rain") };

@@ -3,8 +3,18 @@
 // sampled at a much larger scale to break up the visible repetition on big surfaces.
 
 import * as THREE from "three";
-import { clamp255, hash, normalMapData, paintPixels, tileNoise } from "../paint/noise.js";
-import { FACADE_STYLES, facadeDetailAtlas, grassPixels, lawnBladeData } from "../paint/pictures.js";
+import {
+  FACADE_PX,
+  FACADE_STYLES,
+  FACADE_TILE,
+  casingWidth,
+  facadeFields,
+  facadeLayout,
+  headBoard,
+  isMasonry,
+} from "../paint/facades.js";
+import { clamp255, hash, paintPixels } from "../paint/noise.js";
+import { facadeDetailAtlas, grassPixels, lawnBladeData, macroPixels } from "../paint/pictures.js";
 import {
   asphaltPixels,
   asphaltSurfaceData,
@@ -25,9 +35,17 @@ import {
   waterNormalData,
 } from "../paint/surfaces.js";
 import { treeAtlasLevels } from "../paint/tree-atlas.js";
-import { painted, paintedLater } from "./paint-ahead.js";
+import { painted, paintedLater, paintedOnce } from "./paint-ahead.js";
+export {
+  FACADE_STYLES,
+  FACADE_TILE,
+  casingWidth,
+  facadeLayout,
+  headBoard,
+  isMasonry,
+} from "../paint/facades.js";
 export { normalMapData } from "../paint/noise.js";
-export { COURSES, DETAIL_TILE, FACADE_STYLES, LAWN_TILE, facadeDetailData, lawnBladeData } from "../paint/pictures.js";
+export { COURSES, DETAIL_TILE, LAWN_TILE, facadeDetailData, lawnBladeData } from "../paint/pictures.js";
 export { LEAF_CUTOFF } from "../paint/cutout.js";
 export {
   ASPHALT_TILE,
@@ -76,11 +94,11 @@ function canvas(size) {
   return c;
 }
 
-function toTexture(c, { srgb = true, repeat = true } = {}) {
+function toTexture(c, { srgb = true, repeat = true, anisotropy = maxAnisotropy } = {}) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = maxAnisotropy;
+  t.anisotropy = anisotropy;
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   return t;
@@ -92,8 +110,7 @@ function paint(size, fn) {
 }
 
 // A canvas holding the pixels of a size × size picture (paint/noise.js paintPixels).
-function putPixels(size, pixels) {
-  const c = canvas(size);
+function putPixels(size, pixels, c = canvas(size)) {
   const ctx = c.getContext("2d");
   const img = ctx.createImageData(size, size);
   img.data.set(pixels);
@@ -102,7 +119,8 @@ function putPixels(size, pixels) {
 }
 
 const cache = new Map();
-const once = (key, make) => {
+// What is painted the same for every drive is painted once and kept: a page opens many drives on its street.
+export const once = (key, make) => {
   if (!cache.has(key)) cache.set(key, make());
   return cache.get(key);
 };
@@ -117,25 +135,19 @@ export const hedgeTexture = () => once("hedge", () => toTexture(putPixels(256, p
 export const mulchTexture = () =>
   once("mulch", () => toTexture(putPixels(128, painted("mulch", mulchPixels)), { repeat: false }));
 
-// Low-frequency variation, sampled at a large scale on grass and asphalt. Red is the broad drift every
-// surface reads; green (patches 8 to a tile) and blue (clumps 24 to a tile) are two more fields of their
-// own that the lawns (lawn.js) and sidewalks read from the same sample.
+// (the scene makes this one and the lawn's blades before the page's worker can have painted them: their pixels may
+// come later, before the first frame, paint-ahead.js)
 export const macroTexture = () =>
   once("macro", () => {
-    const noise = tileNoise(256, 4, 5, 13),
-      patches = tileNoise(256, 8, 3, 41),
-      clumps = tileNoise(256, 24, 2, 57);
-    return toTexture(
-      paint(256, (x, y) => {
-        const v = noise(x, y) * 255;
-        return [v, patches(x, y) * 255, clumps(x, y) * 255];
-      }),
-      { srgb: false },
-    );
+    const c = canvas(256),
+      t = toTexture(c, { srgb: false });
+    paintedLater("macro", macroPixels, (pixels) => {
+      putPixels(256, pixels, c);
+      t.needsUpdate = true;
+    });
+    return t;
   });
 
-// (the scene makes it before the page's worker can have painted it: its pixels may come later, before the
-// first frame, paint-ahead.js)
 export const lawnBladeTexture = () =>
   once("lawnBlades", () => {
     const t = dataTexture(null, 512, 512);
@@ -151,6 +163,9 @@ export const lawnBladeTexture = () =>
     return t;
   });
 
+// The sidewalk's slabs and the asphalt's relief are filtered this far on every GPU, however much further it could.
+const STREET_ANISOTROPY = 8;
+
 // Sidewalk concrete; u runs along the sidewalk, one tile per 1.5 m slab, with the joint at u = 0.
 export const concreteTexture = () =>
   once("concrete", () => {
@@ -158,7 +173,7 @@ export const concreteTexture = () =>
     const ctx = c.getContext("2d");
     ctx.fillStyle = "rgba(70,66,60,0.42)";
     ctx.fillRect(0, 0, 2, 256);
-    return toTexture(c);
+    return toTexture(c, { anisotropy: STREET_ANISOTROPY });
   });
 
 // (curbs, shingles and flat roofs: paint/surfaces.js)
@@ -170,11 +185,11 @@ export const flatRoofTexture = () =>
 // ---- Micro-surface maps (ROADMAP R1.1): paint/surfaces.js works them out; here they become DataTextures
 // (no canvas), linear, mipmapped and repeating. ----
 
-export function dataTexture(data, width, rows, { srgb = false, repeat = true } = {}) {
+export function dataTexture(data, width, rows, { srgb = false, repeat = true, anisotropy = maxAnisotropy } = {}) {
   const t = new THREE.DataTexture(data, width, rows);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = maxAnisotropy;
+  t.anisotropy = anisotropy;
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
@@ -184,11 +199,16 @@ export function dataTexture(data, width, rows, { srgb = false, repeat = true } =
 
 // A surface's normal map and its packed occlusion/roughness map, from its { normal, packed } (each size × size:
 // paint/surfaces.js), the worker's if it has painted them (paint-ahead.js).
-function surfaceMaps(size, { normal, packed }) {
-  return { normalMap: dataTexture(normal, size, size), roughnessMap: dataTexture(packed, size, size) };
+function surfaceMaps(size, { normal, packed }, options) {
+  return {
+    normalMap: dataTexture(normal, size, size, options),
+    roughnessMap: dataTexture(packed, size, size, options),
+  };
 }
 export const asphaltSurface = () =>
-  once("asphaltSurface", () => surfaceMaps(512, painted("asphaltSurface", asphaltSurfaceData)));
+  once("asphaltSurface", () =>
+    surfaceMaps(512, painted("asphaltSurface", asphaltSurfaceData), { anisotropy: STREET_ANISOTROPY }),
+  );
 export const crackSealTexture = () =>
   once("cracks", () =>
     dataTexture(
@@ -212,9 +232,7 @@ export const flatRoofSurface = () =>
 // side by side in one atlas so a whole chunk of buildings stays one draw: the building's style picks its
 // column per vertex. Houses: lap siding, cedar shakes, stucco, brick or stone, of which an atlas holds the
 // ones its city builds in (facadeTextures). Apartment and shop blocks: painted render, brick with stone
-// lintels, or a glass curtain wall.
-export const FACADE_TILE = 12;
-const FACADE_PX = 512;
+// lintels, or a glass curtain wall. (Where their windows are, and each tile's mask and relief: paint/facades.js.)
 
 // How a kind's tile is laid up a wall, in meters: below `from` the tile as painted, and from there
 // up its rows from `from` repeating every `span`. A house repeats the whole tile. A block shows the
@@ -222,58 +240,6 @@ const FACADE_PX = 512;
 // the tile's three upper floors in turn, so a tower has no shop windows above its foot.
 export function facadeRepeat(kind) {
   return kind === "block" ? { from: 3, span: FACADE_TILE - 3 } : { from: 0, span: FACADE_TILE };
-}
-
-// The windows of one facade tile, in meters from its bottom-left corner. Ground-floor shop fronts
-// (`store`) run the width of the bay. Worked out once a style: not to be changed.
-const layouts = new Map();
-export function facadeLayout(kind, style) {
-  const id = `${kind}:${style}`;
-  if (!layouts.has(id)) layouts.set(id, layFacade(kind, style));
-  return layouts.get(id);
-}
-function layFacade(kind, style) {
-  const styles = FACADE_STYLES[kind] ?? FACADE_STYLES.block;
-  const si = Math.max(0, styles.indexOf(style));
-  const name = styles[si];
-  const house = kind === "house";
-  const windows = [];
-  for (let floor = 0; floor < 4; floor++)
-    for (let bay = 0; bay < 4; bay++) {
-      const r = hash(bay, floor, (house ? 41 : 43) + si * 7);
-      if (house && r < (name === "stucco" || isMasonry(name) ? 0.1 : 0.18)) continue; // blank wall
-      const store = !house && floor === 0;
-      let w = 1.8,
-        h = 1.6,
-        sill = 0.95;
-      if (store) [w, h, sill] = [name === "curtain" ? 2.84 : 2.6, 2.4, 0.25];
-      else if (name === "siding") [w, h, sill] = [r > 0.8 ? 1.9 : 1.1, 1.35, 0.95];
-      else if (name === "shakes") [w, h, sill] = [r > 0.75 ? 1.6 : 0.95, 1.4, 0.9];
-      else if (name === "stucco") [w, h, sill] = [r > 0.6 ? 2.2 : 1.5, 1.25, 1.0];
-      else if (house && isMasonry(name)) [w, h, sill] = [r > 0.82 ? 1.7 : 1.05, name === "brick" ? 1.68 : 1.55, 0.85];
-      else if (name === "brick") [w, h, sill] = [1.2, 1.8, 0.8];
-      else if (name === "curtain") [w, h, sill] = [2.84, 2.1, 0.6];
-      windows.push({
-        bay,
-        floor,
-        x: bay * 3 + (3 - w) / 2,
-        y: floor * 3 + sill,
-        w,
-        h,
-        store,
-        lite: hash(bay, floor, 77),
-      });
-    }
-  return windows;
-}
-
-// Rasterise a rectangle given in meters (y up from the tile's foot) into a canvas-row field.
-function fillRect(field, size, m, x, y, w, h, value) {
-  const x0 = Math.max(0, Math.round(x * m)),
-    x1 = Math.min(size, Math.round((x + w) * m));
-  const y0 = Math.max(0, Math.round(size - (y + h) * m)),
-    y1 = Math.min(size, Math.round(size - y * m));
-  if (x0 < x1) for (let py = y0; py < y1; py++) field.fill(value, py * size + x0, py * size + x1);
 }
 
 const FACADE_LOOKS = {
@@ -287,31 +253,14 @@ const FACADE_LOOKS = {
   brickHouse: { wall: "#efe9e4", trim: "#f6f3ec", mullion: "#f6f3ec", sill: "#cfc8b8", grid: false },
   stone: { wall: "#efeae2", trim: "#f6f3ec", mullion: "#f6f3ec", sill: "#d6d0c2", grid: true },
 };
-export const isMasonry = (style) => style === "brick" || style === "stone";
-
-// The painted frame round each window's glass (its casing), and on a wood house (siding and shakes)
-// the head board over the casing: the trim the facade shader recolours per house and, near the
-// camera, stands proud of the wall (buildings.js wallMaterial).
-export const casingWidth = (style) => (style === "curtain" ? 0.05 : 0.09);
-export const HEAD_BOARD = 0.06;
-export const headBoard = (style) => (style === "siding" || style === "shakes" ? HEAD_BOARD : 0);
-
-// Paint one style's tile into the atlas canvas at column offset `ox`, and return its tint/glass/shop/
-// trim mask and relief fields. The foot of the wall is left plain: the shader lays each building's
-// own foundation there.
+// Paint one style's tile into the atlas canvas at column offset `ox`. Its mask and relief are arithmetic alone
+// (paint/facades.js facadeFields, which draws the same windows). The foot of the wall is left plain: the shader lays
+// each building's own foundation there.
 function facadeTile(kind, style, c, ox) {
   const size = FACADE_PX,
     m = size / FACADE_TILE;
   const look = FACADE_LOOKS[kind === "house" && style === "brick" ? "brickHouse" : style];
-  const lintel = isMasonry(style);
   const Y = (h) => size - h * m; // canvas y of a height (v = 0 is the ground)
-  // mask channels: red where the building's tint applies (wall), green on glass, blue on shop glass,
-  // alpha on painted trim (casings, sills and head boards, which a house can repaint)
-  const tint = new Float32Array(size * size).fill(1),
-    glass = new Float32Array(size * size),
-    shop = new Float32Array(size * size),
-    trimmed = new Float32Array(size * size),
-    relief = new Float32Array(size * size);
   c.save();
   c.translate(ox, 0);
   c.fillStyle = look.wall;
@@ -333,7 +282,6 @@ function facadeTile(kind, style, c, ox) {
       // floor slabs: a shadowed band (render) or a soldier course of brick
       c.fillStyle = style === "brick" ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.12)";
       c.fillRect(0, Y(f * 3) - 3, size, style === "brick" ? 5 : 3);
-      fillRect(relief, size, m, 0, f * 3 - 0.06, FACADE_TILE, 0.06, -0.012);
     }
   if (style === "curtain")
     for (let f = 0; f < 4; f++) {
@@ -344,8 +292,6 @@ function facadeTile(kind, style, c, ox) {
         c.fillStyle = look.mullion;
         // (the outer mullions are halved at the tile edges, where the next tile completes them)
         c.fillRect(Math.max(0, b * 3 * m - 3), Y(f * 3 + 3), b === 0 || b === 4 ? 3 : 6, 3 * m);
-        fillRect(relief, size, m, b * 3 - 0.07, f * 3, 0.14, 3, 0.05);
-        fillRect(tint, size, m, b * 3 - 0.07, f * 3, 0.14, 3, 0);
       }
     }
   for (const win of facadeLayout(kind, style)) {
@@ -357,8 +303,6 @@ function facadeTile(kind, style, c, ox) {
     const trim = casingWidth(style) * m;
     c.fillStyle = look.trim;
     c.fillRect(x0 - trim, y0 - trim, pw + 2 * trim, ph + 2 * trim);
-    fillRect(relief, size, m, x - trim / m, y - trim / m, w + (2 * trim) / m, h + (2 * trim) / m, 0.02);
-    fillRect(trimmed, size, m, x - trim / m, y - trim / m, w + (2 * trim) / m, h + (2 * trim) / m, 1);
     const head = headBoard(style);
     if (head && !store) {
       // a head board over the casing, a little wider than it
@@ -366,39 +310,12 @@ function facadeTile(kind, style, c, ox) {
         hy = y + h + trim / m,
         hw = w + (2 * trim) / m + 0.06;
       c.fillRect(hx * m, Y(hy + head), hw * m, head * m);
-      fillRect(relief, size, m, hx, hy, hw, head, 0.035);
-      fillRect(tint, size, m, hx, hy, hw, head, 0);
-      fillRect(trimmed, size, m, hx, hy, hw, head, 1);
     }
     if (look.sill && !store) {
       // a sill under the window, and over it a stone lintel on brick and stone
       c.fillStyle = look.sill;
       c.fillRect(x0 - trim * 1.6, y0 + ph + trim, pw + trim * 3.2, trim * 1.4);
-      fillRect(
-        relief,
-        size,
-        m,
-        x - (trim * 1.6) / m,
-        y - (trim * 2.4) / m,
-        w + (trim * 3.2) / m,
-        (trim * 1.4) / m,
-        0.04,
-      );
-      fillRect(
-        trimmed,
-        size,
-        m,
-        x - (trim * 1.6) / m,
-        y - (trim * 2.4) / m,
-        w + (trim * 3.2) / m,
-        (trim * 1.4) / m,
-        lintel ? 0 : 1,
-      );
-      if (lintel) {
-        c.fillRect(x0 - trim * 2, y0 - trim * 3, pw + trim * 4, trim * 2);
-        fillRect(relief, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0.025);
-        fillRect(tint, size, m, x - (trim * 2) / m, y + h + trim / m, w + (trim * 4) / m, (trim * 2) / m, 0);
-      }
+      if (isMasonry(style)) c.fillRect(x0 - trim * 2, y0 - trim * 3, pw + trim * 4, trim * 2);
     }
     const g = c.createLinearGradient(0, y0, 0, y0 + ph);
     g.addColorStop(0, lite > 0.5 ? "#8fa4b8" : "#7890a6");
@@ -427,20 +344,8 @@ function facadeTile(kind, style, c, ox) {
         c.fillRect(x0 + pw * k - 1, y0, 2, ph * 0.42);
         c.fillRect(x0, y0 + ph * 0.21, pw, 2);
       }
-    const pane = 2 / m;
-    // (the building's tint stays off the casing and the sill, and nowhere else: the wall beside them is
-    // the wall's own colour)
-    fillRect(tint, size, m, x - trim / m, y - trim / m, w + (2 * trim) / m, h + (2 * trim) / m, 0);
-    if (look.sill && !store)
-      fillRect(tint, size, m, x - (trim * 1.6) / m, y - (trim * 2.4) / m, w + (trim * 3.2) / m, (trim * 1.4) / m, 0);
-    fillRect(glass, size, m, x + pane, y + pane, w - 2 * pane, h - 2 * pane, 1);
-    if (store) fillRect(shop, size, m, x + pane, y + pane, w - 2 * pane, h - 2 * pane, 1);
-    fillRect(trimmed, size, m, x, y, w, h, 0);
-    // the glass sits back in its opening
-    fillRect(relief, size, m, x, y, w, h, style === "curtain" ? -0.005 : -0.03);
   }
   c.restore();
-  return { tint, glass, shop, trimmed, relief };
 }
 
 // The atlas for one kind: { map, mask, normalMap, detailMap, columns, columnOf, styles }. `used`: the styles
@@ -460,19 +365,14 @@ export function facadeTextures(kind, used = null) {
     const mask = new Uint8Array(size * n * size * 4),
       normal = new Uint8Array(size * n * size * 4);
     styles.forEach((style, col) => {
-      const tile = facadeTile(kind, style, ctx, col * size);
-      const nrm = normalMapData(tile.relief, size, size, size / FACADE_TILE);
-      for (let y = 0; y < size; y++)
-        for (let x = 0; x < size; x++) {
-          const src = y * size + x,
-            dst = ((size - 1 - y) * size * n + col * size + x) * 4;
-          mask[dst] = Math.round(tile.tint[src] * 255);
-          mask[dst + 1] = Math.round(tile.glass[src] * 255);
-          mask[dst + 2] = Math.round(tile.shop[src] * 255);
-          mask[dst + 3] = Math.round(tile.trimmed[src] * 255);
-        }
-      for (let r = 0; r < size; r++)
-        normal.set(nrm.subarray(r * size * 4, (r + 1) * size * 4), (r * size * n + col * size) * 4);
+      facadeTile(kind, style, ctx, col * size);
+      const tile = paintedOnce(`facade:${kind}:${style}`, () => facadeFields(kind, style));
+      for (let r = 0; r < size; r++) {
+        const from = r * size * 4,
+          to = (r * size * n + col * size) * 4;
+        mask.set(tile.mask.subarray(from, from + size * 4), to);
+        normal.set(tile.normal.subarray(from, from + size * 4), to);
+      }
     });
     const textures = {
       map: toTexture(atlas),

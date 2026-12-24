@@ -473,6 +473,7 @@ class StartupTests(unittest.TestCase):
         entry = {"pack": {name: [] for name in categories}, "error": None}
         with (
             patch.object(server, "load_map", return_value=entry),
+            patch.object(server, "_warm_up"),
             patch.object(server, "print", create=True),
             patch.object(server, "log") as log,
         ):

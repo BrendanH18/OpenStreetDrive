@@ -1,12 +1,20 @@
 import http.client
 from concurrent.futures import ThreadPoolExecutor
+import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import server
+from jev import serving
+from jev.config import MAPS_DIR, PRESET_BBOXES
+from jev.osm.cache import write_json
+from jev.osm.pack import pack_path, synthetic_pack
+from jev.osm.parks import parks_path
 
 
 class StaticServerTests(unittest.TestCase):
@@ -216,3 +224,126 @@ class ResultsApiTests(unittest.TestCase):
             with patch.object(server, "RESULTS_FILE", Path(tmp) / "results.json"):
                 with self.assertRaises(server.BadRequest):
                     server.api_results({}, {})
+
+    def test_the_reply_follows_its_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "results.json"
+            path.write_text('{"format": "jev-results/1", "made": 1}')
+            with (
+                patch.object(server, "RESULTS_FILE", path),
+                patch.object(server, "_load_saved_object", wraps=server._load_saved_object) as load,
+            ):
+                first = server.api_results({}, {})
+                self.assertIs(server.api_results({}, {}), first)
+                self.assertEqual(load.call_count, 1)
+                path.write_text('{"format": "jev-results/1", "made": 2}')
+                self.assertEqual(server.api_results({}, {})["made"], 2)
+                path.write_text("{")
+                with self.assertRaisesRegex(server.BadRequest, "unreadable"):
+                    server.api_results({}, {})
+                path.unlink()
+                with self.assertRaises(server.NotFound):
+                    server.api_results({}, {})
+
+
+class MapListTests(unittest.TestCase):
+    """The map list of /api/maps: read once for each state of the maps folder, and ahead of its first request."""
+
+    def test_an_unlistable_folder_can_still_have_readable_packs(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(server, "MAPS_DIR", Path(tmp)):
+            self.assertIs(server.api_maps({}, {}), server.api_maps({}, {}))
+            pack = pack_path(Path(tmp), PRESET_BBOXES["kitsilano"])
+            with patch("jev.maps.os.listdir", side_effect=PermissionError):
+                before = server.api_maps({}, {})
+                pack.write_text(json.dumps(synthetic_pack()))
+                after = server.api_maps({}, {})
+            self.assertFalse(any(item["cached"] for item in before["maps"]))
+            self.assertTrue(any(item["id"] == "kitsilano" and item["cached"] for item in after["maps"]))
+
+    def test_the_list_follows_every_file_it_is_read_from(self):
+        kitsilano = PRESET_BBOXES["kitsilano"]
+        with tempfile.TemporaryDirectory() as tmp:
+            maps = Path(tmp)
+            pack = pack_path(maps, kitsilano)
+            pack.write_text(json.dumps(synthetic_pack()))
+            built = json.loads(parks_path(MAPS_DIR, kitsilano).read_text())
+            with (
+                patch.object(server, "MAPS_DIR", maps),
+                patch.object(server, "catalog", wraps=server.catalog) as read,
+            ):
+
+                def listed():
+                    return next(item for item in server.api_maps({}, {})["maps"] if item["id"] == "kitsilano")
+
+                plain = listed()
+                self.assertEqual((plain["cached"], plain["layers"], plain["parks"]), (True, [], []))
+                self.assertIs(server.api_maps({}, {}), server.api_maps({}, {}))
+                self.assertEqual(read.call_count, 1)
+
+                write_json(parks_path(maps, kitsilano), built)
+                with_parks = listed()
+                self.assertEqual(with_parks["layers"], ["parks"])
+                self.assertTrue(with_parks["parks"])
+                write_json(parks_path(maps, kitsilano), {**built, "areas": []})
+                self.assertEqual(listed()["parks"], [])
+
+                pack.write_text(json.dumps({**synthetic_pack(), "buildings": []}))
+                self.assertEqual(listed()["stats"]["buildings"], 0)
+                pack.unlink()
+                self.assertFalse(listed()["cached"])
+                self.assertEqual(read.call_count, 5)
+
+    def test_a_kept_reply_is_made_once_for_whoever_asks_together(self):
+        kept, made = serving.KeptReply(), []
+        together = threading.Barrier(4)
+
+        def build():
+            made.append(1)
+            time.sleep(0.05)
+            return {"made": len(made)}
+
+        def ask(_):
+            together.wait()
+            return kept.get("as it is", build)
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            replies = list(pool.map(ask, range(4)))
+        self.assertEqual(len({id(reply) for reply in replies}), 1)
+        self.assertEqual((replies[0], replies[0].data), ({"made": 1}, b'{"made": 1}'))
+        with self.assertRaises(OSError):
+            kept.get("changed", Mock(side_effect=OSError("unreadable")))
+        self.assertEqual(kept.get("changed", build), {"made": 2})
+
+    def test_the_server_reads_the_list_ahead_after_joining_the_script(self):
+        done = []
+        with (
+            patch.object(server, "_warm_bundle", side_effect=lambda: done.append("joined")),
+            patch.object(server, "_warm_maps", side_effect=lambda: done.append("read")),
+        ):
+            server._warm_up()
+        self.assertEqual(done, ["joined", "read"])
+
+    def seconds_before_reading(self, totals):
+        """How long the list waits to be read when the server has answered `totals` requests by the end of each second."""
+        waited = []
+        stats = SimpleNamespace(total=0)
+
+        def second(_seconds):
+            read.assert_not_called()
+            waited.append(1)
+            stats.total = totals[len(waited) - 1]
+
+        with (
+            patch.object(server, "_request_stats", stats),
+            patch.object(server, "api_maps", return_value=serving.JsonReply({})) as read,
+        ):
+            server._warm_maps(sleep=second)
+            read.assert_called_once()
+        return len(waited)
+
+    def test_the_list_is_read_once_a_second_has_passed_without_a_request(self):
+        self.assertEqual(self.seconds_before_reading([0]), 1)
+        self.assertEqual(self.seconds_before_reading([4, 9, 12, 12]), 4)
+
+    def test_a_server_that_is_always_asked_something_still_reads_the_list(self):
+        self.assertEqual(self.seconds_before_reading(range(1, 20)), 10)

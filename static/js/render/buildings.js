@@ -17,7 +17,7 @@ import { atOnce } from "../slices.js";
 import { multiDrawAvailable } from "./batching.js";
 import { snowable } from "./weather.js";
 import { wetReflective } from "./reflection.js";
-import { IndexedGeoBuilder, hash01, planarUV } from "./geo.js";
+import { IndexedGeoBuilder, Room, hash01, planarUV } from "./geo.js";
 import {
   COURSES,
   DETAIL_TILE,
@@ -1263,13 +1263,15 @@ function beaconMaterial() {
 // line (20 cm), soffits, porches, balcony slabs and fronts, awnings and cornices stay.
 const FINE_M = 0.18;
 
+const ROOMS = ["house", "block", "roof", "flat", "hedge", "glow", "detail", "beacon"];
 class Chunk {
-  // `whole`: the chunk this one is a corner of, and shares all with but its houses' walls and the trim.
-  constructor(whole = null) {
+  // `rooms`: a Room for the builders of each material. `whole`: the chunk this one is a corner of, and shares all with
+  // but its houses' walls and the trim.
+  constructor(rooms, whole = null) {
     const facade = (house) => {
       const b = new IndexedGeoBuilder({
         colors: true,
-        floats: true,
+        room: house ? rooms.house : rooms.block,
         // (a house wall's aWall carries its run's plane too: wallEdges)
         attributes: house
           ? { aFacade: 1, aWall: [WORLD_LAID, WORLD_LAID, 0], aDoor: [DOOR_NONE], aFinish: [OWN_FINISH, NO_EAVE] }
@@ -1279,19 +1281,19 @@ class Chunk {
       return b;
     };
     // Untextured trim, porch lights and beacons use vertex colour and world position.
-    const solid = () => new IndexedGeoBuilder({ colors: true, uvs: false, floats: true });
-    Object.assign(this, whole, { house: facade(true), detail: Object.assign(solid(), { thin: FINE_M }) });
+    const solid = (room) => new IndexedGeoBuilder({ colors: true, uvs: false, room });
+    Object.assign(this, whole, { house: facade(true), detail: Object.assign(solid(rooms.detail), { thin: FINE_M }) });
     if (whole) return;
     this.block = facade(false);
-    this.roof = new IndexedGeoBuilder({ colors: true, floats: true });
+    this.roof = new IndexedGeoBuilder({ colors: true, room: rooms.roof });
     this.roof.uvScale = 1 / SHINGLE_TILE;
-    this.flat = new IndexedGeoBuilder({ colors: true, floats: true });
-    this.hedge = new IndexedGeoBuilder({ colors: true, floats: true });
+    this.flat = new IndexedGeoBuilder({ colors: true, room: rooms.flat });
+    this.hedge = new IndexedGeoBuilder({ colors: true, room: rooms.hedge });
     this.hedge.uvScale = 1 / 3;
-    this.glow = new IndexedGeoBuilder({ colors: true, floats: true });
+    this.glow = new IndexedGeoBuilder({ colors: true, room: rooms.glow });
     this.glow.uvScale = 0; // white corner of the shop atlas for all unlettered lights
     this.solar = new IndexedGeoBuilder();
-    this.beacon = solid();
+    this.beacon = solid(rooms.beacon);
     this.snow = []; // what carries a depth of snow in winter (roof-snow.js)
     this.fronts = []; // the fine parts of each building, drawn only near the car (near-trim.js)
     this.porchLamps = [];
@@ -2847,9 +2849,10 @@ export function* buildingSteps(
     corners = new Map(); // the houses' walls and the trim of each, in small chunks
   const retail = ["arcade", "shop-row", "market"].includes(frontage);
   const small = smallChunks && multiDrawAvailable();
+  const rooms = Object.fromEntries(ROOMS.map((name) => [name, new Room()]));
   const cell = (cells, wide, cx, cy, whole) => {
     const key = `${Math.floor(cx / wide)},${Math.floor(cy / wide)}`;
-    if (!cells.has(key)) cells.set(key, new Chunk(whole));
+    if (!cells.has(key)) cells.set(key, new Chunk(rooms, whole));
     return cells.get(key);
   };
   const chunkAt = (cx, cy) => {
@@ -3277,6 +3280,7 @@ export function* buildingSteps(
       yield;
     }
   }
+  for (const room of Object.values(rooms)) room.letGo(); // (the houses' drawing functions hold them too: near-trim.js)
   if (!paths.empty) {
     const material = snowable(
       new THREE.MeshStandardMaterial({ map: concreteTexture(), roughness: 0.92, vertexColors: true }),

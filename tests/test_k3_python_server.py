@@ -174,6 +174,7 @@ class StartupTests(unittest.TestCase):
         with (
             patch.object(server, "load_map", return_value=ENTRY),
             patch.object(server, "_start_preload"),
+            patch.object(server, "_warm_up"),
             patch.object(server.client, "guard", guard),
             contextlib.redirect_stdout(out),
         ):

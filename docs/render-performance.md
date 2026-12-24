@@ -780,7 +780,8 @@ timings.
   `painted("name", recipe)`, `paintedLater` or `paintedSoon`. `scripts/test_paint_ahead.mjs` fails on a painter no one
   asks for, a name with no painter, a picture that differs from the page's or draws a random number, and the
   fallbacks.
-- Don't send the worker anything during startup: the message would wait for the graphics setup.
+- A message to the worker waits for the graphics setup, so it must be able to start without one. (Since 23 December the
+  page [orders shapes](#less-work-before-the-controls-answer-2026-12-23) from it too, which it makes after its pictures.)
 - A texture the page makes before the scenery (in the scene's constructor) must take its pixels with `paintedLater`.
 
 ## From the click to the first picture (2026-12-21)
@@ -901,6 +902,480 @@ The page stays until the first picture is on screen, back yards and home lights 
 fades off it in 0.2 s; it goes at once with reduced motion. Until then the simulation's clock is stopped and input
 is dropped, so a drive starts at the same moment whatever the graphics card took. Nothing behind the page takes the
 focus or answers a shortcut (only `L` and `X`, which open over it). `__jev.advance` uncovers the street at once.
+
+## Less work before the controls answer (2026-12-23)
+
+The page's own thread builds the street before the controls work, and part of that work was the same on every map or
+was spent on how it was done rather than on what it made. The paint worker now makes the first part while the map
+downloads, and the builders do less for the rest. Every shape, instance, colour, material and picture is the same as on
+`b2081cef` (measured before [riders were dressed for the weather](#another-drive-on-the-open-street-2026-12-22)).
+
+**The paint worker makes shapes too.** After its pictures it makes what the page asks for by name
+([`shape-makers.js`](../static/js/render/shape-makers.js)): the car to be driven, every street car's body, rack and
+wheels at each level of detail, every tree's parts in the season the drive opens in, and, once the world is seeded, the
+people and riders of the street. They used to take Three.js to make, which a worker cannot load (it has no import map).
+[`solid.js`](../static/js/render/solid.js) has the few shapes they need (box, cylinder, circle, ring, sphere, torus,
+lathe), moves and merges them, and gives the same bits as Three.js; the page only wraps the arrays in geometries.
+What the worker has not sent yet, the page makes itself, the same to the bit.
+
+**A fresh worker for the people.** The people are known only once the world is, well after the worker has made its last
+tree and car. A worker keeps the memory it has grown to use, some 60 MB here, and the page reaches its peak just then.
+So the paint worker ends when it has made all it was asked for, and an empty one
+([`shape-worker.js`](../static/js/render/shape-worker.js)) waits in its place until the street has its people. With one
+worker for everything the peak was up to 65 MB higher than before the change; starting the second only once the world
+was ready came too late to save anything.
+
+**Pictures that were still painted on the page.** The walls' masks and relief
+([`paint/facades.js`](../static/js/paint/facades.js)) and the broad drift of the ground (`macro`) moved to the worker,
+which now paints 30 pictures. The railway's ballast painted the sidewalk's concrete and the asphalt's relief as its file
+loaded, on every map and before the worker could have them (45 ms); it now takes them when a map has tracks.
+
+**Less waste in the builders.**
+
+- **One index in place of repeated walks.** `sceneryFor` (which the street lamps ask for first) looked through every
+  lane, wall and edge for each post. It now asks an index of each polyline and a grid of walls. Its first call on
+  Kitsilano takes 186 ms under Node where it took 283 (medians of 14 runs each, taken in turn), and once warm it takes
+  35 to 60% of the time it did on each of the 12 maps.
+- **Buffers from a few large ones.** Chrome takes 10 to 100 µs to make an array buffer, however small, and the street's
+  builders outgrew 14,000 of them. Builders whose shapes go at the same time (one material of the buildings, the roads
+  or the furniture) share a `Room` ([`geo.js`](../static/js/render/geo.js)): 4 MB slabs, and what one builder has
+  outgrown goes to the next.
+- **Nothing copied that is about to be copied.** Roads and furniture hand their numbers to the batch (`own`), as the
+  buildings did, with the box the batch wants. A lamp's or signal's shadow and a parked car's pair of wheels are merged
+  straight from their arrays.
+- **Numbers for keys and flat arrays** in place of strings and small arrays in the loops that run tens of thousands of
+  times: a quad's corners and planar texture coordinates, the ground past the map, the sea's grid, the batches' cells.
+
+**What it saves.** Times to `ready` (the controls work) in ms, the two versions taking turns, one browser a visit, on a
+Boat `large` sandbox with the page's draws going nowhere. The host's other guests changed the speed up to threefold
+between runs, so read the paired column: the median of each pair's difference.
+
+| Visit | `b2081cef` | After | Paired | Faster in |
+| --- | ---: | ---: | ---: | ---: |
+| Kitsilano High, first visit | 6066 | 5254 | −657 | 26 of 28 |
+| Kitsilano High, later visit | 6320 | 6224 | −987 | 10 of 14 |
+| Kitsilano Low, first visit | 7116 | 6672 | −801 | 8 of 10 |
+| Kitsilano Low, first visit, page thread slowed 4× | 28562 | 22412 | −6643 | 6 of 6 |
+| Ottawa High, first visit | 9615 | 8239 | −2334 | 7 of 8 |
+| Toronto Low, first visit | 6131 | 5223 | −617 | 6 of 8 |
+| Victoria High, first visit | 4295 | 3542 | −897 | 12 of 12 |
+| Calgary Low in snow, first visit | 5657 | 4441 | −1242 | 12 of 12 |
+| Victoria Low, first visit, two processor cores | 8382 | 7824 | −785 | 8 of 10 |
+| Victoria Low, first visit, two cores shared with four busy programs | 20406 | 14121 | −3295 | 8 of 8 |
+| Victoria Low, first visit, Firefox 159 | 4916 | 4404 | −521 | 9 of 10 |
+| Victoria Low, first visit, WebKit 27.2 | 5313 | 4800 | −653 | 9 of 10 |
+
+The table is of this part alone, and most of it was taken while the host was slow, where there is more to save. The
+finished change was measured again on faster hosts, 8 to 16 visits a case, each tree in turns: 230 to 480 ms sooner on
+Victoria High, 330 to 640 on Kitsilano High and 320 to 720 on Calgary Low in snow, or a tenth to a fifth. The page's
+thread used 14 to 24% less processor time in each.
+
+Slowing the page's thread 4× leaves the workers at full speed, so that row flatters the change; the two rows with two
+cores slow or crowd the workers as well. The first frame gains as much as `ready` does (−941 on Victoria High, −1269 on
+Calgary Low, −738 on two cores), except with four busy programs beside it (−2463).
+
+The quickest of the 28 first visits to Kitsilano on High took 4317 ms before and 3530 ms after. Its steps, in ms of the
+page's own thread:
+
+| Step | `b2081cef` | After | Paired | Faster in |
+| --- | ---: | ---: | ---: | ---: |
+| parked cars | 502 | 178 | −308 | 28 of 28 |
+| roads | 522 | 398 | −95 | 23 of 28 |
+| people and traffic | 263 | 162 | −90 | 27 of 28 |
+| surroundings | 308 | 218 | −76 | 27 of 28 |
+| buildings | 1214 | 1064 | −72 | 18 of 28 |
+| trees | 208 | 152 | −70 | 26 of 28 |
+| scene (with the street analysis for the lamps) | 227 | 140 | −60 | 26 of 28 |
+| modules loaded, before the status | 485 | 426 | −45 | 20 of 28 |
+| world and traffic seeded | 224 | 195 | −27 | 20 of 28 |
+| walls batched | 142 | 115 | −24 | 20 of 28 |
+| first frame made ready | 242 | 200 | −23 | 19 of 28 |
+| furniture | 117 | 106 | −19 | 19 of 28 |
+| signs, ground, parks, shore, sky, yards | 308 | 296 | about 0 | |
+| features | 64 | 92 | +23 | 2 of 28 |
+| graphics set up | 398 | 431 | +30 | 10 of 28 |
+
+Counted in the processor's own instructions, which the host does not change, the page's thread does 26% fewer up to its
+first frame (28,610 to 21,295 million, 8 visits each), 17% fewer cycles and a fifth fewer page faults.
+
+**What it costs.**
+
+- The workers do more: pictures and shapes take 2.3 to 2.4 s of another core, where the pictures took 1.2 to 1.3 s.
+- While a worker is busy the page's thread runs a little slower, which is the time added to setting up the graphics and
+  to the features. The buildings, built while two workers run, gain least from their share of the smaller work.
+- The longest single freeze is no shorter: +5 ms on Victoria High and −72 on Calgary Low, both within the noise. With
+  only two cores it is longer, by 94 ms (794 to 974, longer in 9 of 10 pairs), probably
+  since a worker is using one of them.
+- The driver's figure is still shaped on the page (about 20 ms): it is wanted before the second worker is asked for
+  anyone.
+
+**Memory** (`scripts/page_memory.py`, 12 visits each, two at a time, and a 15 s drive), in MB, median (range):
+
+| | High before | High after | Low before | Low after |
+| --- | ---: | ---: | ---: | ---: |
+| held after the drive | 377 (377–379) | 376 (375–377) | 290 (289–291) | 290 (289–291) |
+| peak JavaScript heap | 756 (680–820) | 729 (656–756) | 715 (677–794) | 670 (544–815) |
+| peak process | 1077 (1011–1103) | 1058 (953–1081) | 1093 (1014–1176) | 1014 (904–1154) |
+
+One visit at a time (10 each) the process peaked at 1076 before and 1007 after on High, 1110 and 1012 on Low. The peak
+is mostly garbage and moves by 100 MB with the moment Chrome collects it, so compare many visits. Two other cases, 8
+visits each, two at a time: Victoria High in rain holds 308 before and 307 after and its process peaks at 801 and 770;
+Toronto Low holds 246 and 245 and peaks at 812 and 813.
+
+**The same street.** Compared with `b2081cef`:
+
+- **The scene in the browser.** Every object, geometry, instance matrix, colour, material and texture pixel, and the
+  order objects and materials are made in, hashed before the first frame: 12 maps × High and Low × dry and snow, and
+  Kitsilano, Ottawa and Quebec City on High and Low on a rainy night (54 cases). All are the same. The second worker
+  came after that; ten of the cases were hashed again with it, and are the same. One road picture drawn on a canvas
+  comes out a second way about one visit in 30, on `b2081cef` as well. Another 15 cases (11 maps, High, Medium and Low,
+  fog, rain, snow and night, dense traffic, three challenges) are the same too, but for that picture in one of them, and
+  so is Kitsilano Low in rain in Firefox and in WebKit. Counters of how often a buffer was handed to the
+  graphics card, and the class names of a few plain geometries, were left out.
+- **The builders under Node.** Kitsilano's 15 building steps hash the same on High, on Low and in winter.
+- **Pictures.** `scripts/same_pixels.py`: four moments each of Kitsilano High dry, Kitsilano Low in snow, Ottawa High in
+  rain and Toronto Low dry, and without multi-draw of Kitsilano High dry and Victoria Low in snow, are the same to the
+  pixel (24 of 24; the first 16 again with the second worker). So are four moments each of Halifax High in fog, Montreal
+  Low in snow, Mount Pleasant High in rain and Saskatoon Low dry, and without multi-draw of Winnipeg High in snow and
+  Edmonton Low in rain (24 of 24). The 48 views of `scripts/street_views.py` (12 maps, two
+  views, High and Low) are the same files, with the same draws and triangles.
+- **Shapes.** All 3,132 arrays of the cars, 4,200 of 700 people and every tree in both seasons are the same as before to
+  the bit.
+- **Trees, lamps, posts and signs.** `sceneryFor`, which the simulation's collisions also use, gives the same numbers to
+  the last digit on all 12 maps.
+- **Drives.** Kitsilano, seed 1, Rules, dry: all 12 routes of `bare` and of `city` match the newest committed runs.
+  Six routes of `city` in Toronto in rain, seed 2, have the same results on both, two failed routes included.
+
+**Firefox** shapes some of the people itself (74 of 202 shapes on Kitsilano Low were made on the page, where Chromium
+and WebKit make 2), because its second worker answers later. The street is the same and the gain a little smaller.
+
+**Not measured.** A phone, a graphics card, and Safari itself: WebKit here is Playwright's build for Linux. Every time
+comes from Boat with a stand-in for the graphics card that takes every call and draws nothing, so they hold the page's
+own work and no driver's.
+
+**Agent rules.**
+
+- A maker in `shape-makers.js` gets everything it depends on as arguments, since a shape's name is made of them. It
+  returns typed arrays, or objects or arrays of them three deep, that no other shape shares: they are handed over.
+- Keep Three.js out of what the makers import (`scripts/import_graph.mjs --check` holds both workers to that). Use
+  `Solid`, and add a shape to `scripts/test_solid.mjs` beside Three.js's own when you add one to `solid.js`.
+- The page may send the worker orders during startup, since the pictures it paints first take longer than the message
+  waits (this replaces the rule in [Pictures painted ahead](#pictures-painted-ahead-2026-12-21)). It still starts
+  painting without one. Order what is wanted first, first: trees, then cars, then people.
+- The first worker ends by itself, and a second takes its place only on a page that asks for shapes. `shapesDone` ends
+  that one once the first actors are drawn; whoever comes later is shaped on the page. If opening a street fails before
+  that, the second worker stays until the next `shapesDone`.
+- Give a `Room` only to builders whose geometries are let go together, and `letGo` it if something still holds the
+  builders. A slab goes only when nothing holds any part of it.
+- The sidewalk's concrete and the asphalt's relief are filtered at 8× (`STREET_ANISOTROPY`), whatever the graphics card
+  can do. They always were, by accident: the railway made them before the card had been asked. The number keeps the
+  pictures as they were; raising it is a change to the look, to be judged as one.
+- `painted` keeps the worker's pixels for whoever asks again until `paintsDone`; a texture that copies them out takes
+  them with `paintedOnce`.
+- To compare processor work on Boat, count the page thread's instructions (`perf stat -t`): they repeat within 1% where
+  times vary by 30% with the host's other guests. Instructions are not time: a worker busy at the same time slows the
+  page a little.
+
+## Another drive on the open street (2026-12-22)
+
+A page used to open one drive. **Try again**, the next challenge, a replayed benchmark route, **Start new world** and the
+browser's Back button all loaded the page again and built the same street again, which is nearly all of the wait. The
+page now keeps its street and changes only the drive on it.
+
+- **The same drive again goes back to its start.** The page keeps a checkpoint of each drive as it begins, in the same
+  form as the rewind's, and restores it (`startAgain` in [`main.js`](../static/js/main.js)). A retry builds nothing.
+- **Another drive on the same map gets a new World** with its own traffic, people, parked cars and features, on the
+  scenery already there (`replaceDrive`). [`DriveStage`](../static/js/render/drive-stage.js) remembers what a drive
+  added to the scene. It takes it away at once and frees it once the next drive has compiled, so what both draw with is
+  never made twice.
+- **Another map, or a setting the page reads as it is built, still loads a page**
+  (`driveOnStreet` in [`ui/drive-address.js`](../static/js/ui/drive-address.js)), and so does any change that fails.
+- **Addresses work as before.** Each drive has its own entry in the browser's history, and Back and Forward open the
+  drive they name. A link opened in a new tab is an ordinary page.
+- **Three differences are meant.** A plain address opens the title on a page of its own. Come back to it from a challenge
+  after closing the title, and it opens on the street, as you left it. **Start new world** from there writes
+  `drive=manual`, so its address opens the drive again rather than the title. And people on bicycles are dressed for the
+  weather, and cars and cones that arrive in snow carry it: on `b2081cef` riders were shaped before the page knew the
+  weather, so a page opened in rain, fog or snow had them in dry-day clothes. And what you have set on the page stays for
+  the next drive and for a retry: the camera view, AI eyes, the sound, the Inspect JSON panel, and a replay's speed and
+  branch driver. On `b2081cef` every drive opened with them as a new page has them:
+  the chase view, with the sound and AI eyes off.
+
+Click to street on Kitsilano, High, in ms: medians of five rounds in which `b2081cef` and this version took turns, on three
+Boat `large` sandboxes (their hosts differ in speed) in headless Chromium 159, with the page's draws going nowhere. The
+opening of the page includes the work described in [the section before](#less-work-before-the-controls-answer-2026-12-23),
+which has more careful measurements of it: five rounds are too few for a gain that small, and the third host was busy.
+
+| Wait | First sandbox | Second | Third | Times shorter |
+| --- | ---: | ---: | ---: | ---: |
+| **Try again** on a challenge | 3,618 to 63 | 5,200 to 73 | 5,934 to 85 | 57 to 71 |
+| Starting a free drive again | 4,155 to 95 | 5,290 to 163 | 6,126 to 204 | 30 to 44 |
+| Back to the challenge before | 3,836 to 157 | 5,130 to 247 | 5,729 to 315 | 18 to 24 |
+| Another challenge | 3,712 to 222 | 5,066 to 325 | 5,493 to 494 | 11 to 17 |
+| **Start new world** | 4,191 to 479 | 5,968 to 793 | 6,420 to 956 | 6.7 to 8.7 |
+| A new world in rain at night | 4,255 to 454 | 5,371 to 787 | 6,902 to 977 | 6.8 to 9.4 |
+| A new world in snow | 4,979 to 651 | 5,953 to 977 | 8,356 to 1,070 | 6.1 to 7.8 |
+| From a challenge to a free drive | 4,236 to 695 | 5,668 to 1,485 | 6,376 to 1,484 | 3.8 to 6.1 |
+| Opening the page (built anew each time) | 3,922 to 3,248 | 5,273 to 4,285 | 5,787 to 5,840 | 1.0 to 1.2 |
+
+What is left of another drive's wait is its parked cars (batched again), its people, its World and the shader programs
+its features draw with.
+
+**Snowbanks** were the largest part of a drive in snow, and are placed anew for each. Their builder
+(`render/snowbanks.js`) now writes its cross-sections, normals and cells straight into arrays of the right size, in 89 to
+218 ms where it took 236 to 538 (Node, medians of 7 builds a map). The banks are the same to the bit as on `b2081cef`:
+12 maps, four seeds each, batched and as separate meshes. A page that opens in snow gains the same.
+
+Two checks hold the result to that of a page opened anew. `scripts/test_drive_retry.mjs` begins every challenge,
+compound drive and road test again after someone else's attempt and compares the whole simulation at each of its first
+five seconds. `scripts/test_drive_change_browser.py` compares the simulation, the scene and the page's text of four
+Kitsilano drives with a page of their own in Chromium, follows the menus, the report and the browser's history, and fails
+if the page holds more objects, shapes, textures or elements after each round of the same drives. Every challenge on all
+twelve maps was also opened round after round: textures and page elements stayed level from the second round, and shapes,
+some of them made only once they are near enough to see, stopped growing by the sixth.
+[What a feature's view has to do](feature-interface.md#one-page-many-drives).
+
+## Waits outside the drive (2026-12-23)
+
+Five waits that have nothing to do with drawing a frame: choosing a city in Explore, the first opening of
+Explore, saving a photo, opening a box of your own for the first time, and driving the arena's set from the
+command line. No drive, score, recording or picture changes. Measured on Boat (`large`, 8 vCPUs, AMD EPYC) with
+Node 22 and headless Chromium 159 against commit `b2081cef`.
+
+| What | Before | After | Case |
+|---|---|---|---|
+| Click on a city in Explore to its streets | 246 ms (236-272) | 73 ms (46-89) | Kitsilano, High, 10 clicks on six cities, maps the server has open |
+| The same click to its suggested drives | 330 ms (312-367) | 122 ms (98-150) | the same clicks |
+| Click to its streets, for a map the server has to read first | 376 ms (308-489) | 213 ms (152-316) | from Victoria, High, 18 clicks |
+| First opening of Explore in the browser, 4 s after the street shows | 1,038 ms (966-1,201) | 133 ms (94-137) | from Victoria, High, 6 page loads |
+| First `/api/maps`, asked 3 s after the page | 520 ms (450-575) | 5 ms (4-15) | 13 server starts each |
+| `/api/maps` again | 87 ms | 4 ms | the same |
+| `/api/results` again (the first is unchanged, about 60 ms) | 69 ms | 1.4 ms | the same |
+| Save a photo: PNG | 200 ms (164-404) | 105 ms (80-130) | 1440 x 900, High, 16 saves each |
+| JPEG | 80 ms (66-132) | 47 ms (32-53) | the same |
+| WebP | 224 ms (197-238) | 214 ms (183-219) | the same: Chromium already encoded it off the page |
+| PNG at twice the size | 575 ms (513-753) | 271 ms (254-349) | the same |
+| First opening of a box whose extract is on disk | 5.6 s (5.4-6.1) | 1.1 s (1.0-1.2) | Kitsilano, 13 files built, 9 openings each; Victoria 7.6 s to 1.3 s |
+| The same with the download, from a local stand-in for OpenStreetMap | 11.1 s (10.5-11.5) | 2.0 s (1.8-2.2) | Toronto, 13 files built, 5 openings each |
+| A new box from its address to working controls, the same stand-in | 12.9 s (10.5-17.4) | 4.4 s (4.1-5.6) | four new boxes in Kitsilano each |
+| What an extract downloads | 8,302 KB | 879 KB | Victoria, one download from the main API |
+| `arena_node.mjs --set all --brain rules` | 92-101 s | 54-59 s with `--jobs 2`, 35-39 s with 4, 29-40 s with 8 | 62 drives, 2 or more runs each |
+
+### What changed
+
+- **Explore.** A click on a city asks for its map at once. The 200 ms wait stays for the arrow keys, which pass
+  over cities on the way to one. Nothing was ever fetched on hover.
+- **Map list.** The server reads it before anybody asks, once the joined script is ready and a whole second has
+  passed in which it answered nothing, and keeps the encoded reply for as long as the files it was read from stay
+  the same (every name in `data/maps/` with its inode, times and size). `/api/results` is kept the same way. Reading
+  the list straight after joining the script cost the first page: its status and map requests went from 1970 to
+  2044 ms, because Python runs one of them at a time. With the wait, the first page, the script and the map take what
+  they took (1625, 1905 and 1975 ms, 30 starts each, the two trees in turns). Somebody who opens Explore within about
+  a second and a half of the first page still waits for the list, as before.
+- **Photos.** A worker started with photo mode encodes the picture (`ui/photo-encoder.js`, `ui/photo-worker.js`).
+  Chromium encodes a canvas's PNG or JPEG in the page's idle time, and a street being drawn leaves little. The worker
+  encodes one dot before it is given a photo, and is ready 300 to 400 ms after photo mode opens. Before that, and
+  where a worker cannot start, cannot encode or has failed, the canvas encodes as it always did. While photo mode is
+  open the worker holds about 25 MB in Chromium.
+- **A map of your own.** The first opening read the OpenStreetMap extract 14 times, a third of a second or more
+  each: to check it, for the pack, and for each of 12 layers. They now share one reading. The coast has its own
+  download. The extract is asked for compressed and saved unpacked, so the cached file is what it was.
+- **`arena_node.mjs --jobs N`** runs offline drives on the threads `bench_node.mjs --jobs` uses
+  ([options](reference/arena-cli.md#several-drives-at-once)). Without it nothing changes. Two road tests take 22 and
+  17 s by themselves, and on this machine eight threads were no faster than four: each drive slows as the cores fill
+  (140 s of CPU for one at a time, 205 to 290 s for eight). Memory goes from 0.75 GB to 1.3 GB with four and 1.9 GB
+  with eight. Ctrl-C ends the threads at once and keeps the drives already finished: under Node, a drive under way
+  hears no message to stop until it is over, which took up to 14 s.
+
+### How it was shown to change nothing
+
+- **Photos.** The worker's file and the canvas's file for the same frame were the same bytes in Chromium 159, Firefox
+  159 and Playwright's WebKit 27.2, as PNG, JPEG and WebP, from a 2D canvas and from WebGL canvases with and without
+  alpha, at 853 x 479, 1170 x 2532 and 3840 x 2160; and in Chromium from the real street on Low and on High, plain, at
+  twice the size, cropped and stamped, and with the print border. CI compares the pixels of all three formats
+  (`scripts/browser_photos.py`).
+- **Maps.** For Kitsilano, Victoria, Toronto and two boxes of no preset (one inside Toronto's, one of Kitsilano's
+  streets), every file built from the extract, the pack the server answers with and the log lines were the same as at
+  `b2081cef`, the recorded build time aside. A test builds Kitsilano's layers from its committed extract and compares
+  them byte for byte with the committed ones.
+- **Replies.** `/api/maps` and `/api/results` have the same bodies and headers, plain, compressed and on
+  revalidation, apart from `Server-Timing`.
+- **Arena.** Serial at `b2081cef` against this change serial, with `--jobs` 1, 2, 4 and 8 (Rules, guarded), and
+  against `--jobs 8` for the cautious agent and for both on the open track and for both on the compound drives; also
+  shuffled with 3 jobs, one shard with 5, one shard in reverse with 4, and the rest of a stopped run with 4: the
+  JSON report, every drive's full result with its decision trace, the evaluation export, the CSV, the JUnit file, the
+  summary and the printed output, over 100,000 values for a set. They differ in `wall_ms`, `started_at`,
+  `created_at` and the JUnit times, and in the manifest's `source_dirty`, because the change was not committed.
+
+### Tried and left out
+
+- **Keeping the joined script on disk** between server starts. Joining and compressing it takes about 0.7 s by
+  itself, once a start, and most of that passes before the browser asks. A cache would put about 15 MB of generated
+  source in a per-user folder, keyed by the bundler as well as the modules, and need atomic writes, a damage check and
+  pruning across worktrees. The measuring phase put its worth at 1.2 times at best from the command to a street you
+  can drive.
+- **Reading the map list as soon as the script is joined.** It slowed the first page (above).
+
+### Not measured
+
+- Real GPUs. The photo times use a page whose WebGL calls do nothing, so they are the encoding and the page's own work;
+  on a slower or busier page the canvas's own encoder waits longer (Montreal, Low, 1920 x 1080, 12 saves: PNG 696 ms
+  before, 138 ms after).
+- Safari itself and phones. With a phone's window and the page's processor slowed four times, Chromium took 226 ms from
+  the click on a city to its streets (374 ms before) and 774 ms for the first opening of Explore (1,234 ms before).
+- A slow or distant connection for the compressed extract. Two extracts were downloaded, once each.
+- Model drivers: they cannot use `--jobs`.
+
+### Rules for later changes
+
+- A builder in `jev/osm/` must not change the extract it is given (`load_osm`): the other layers read the same one.
+- Whatever `/api/maps` or `/api/results` is made from must be in its stamp (`catalog_stamp` in `jev/maps.py`,
+  `api_results` in `server.py`), or a change to it will not show until the server restarts.
+- Encode a photo with `PhotoEncoder.toBlob` in the task that drew it. The drawing buffer is not kept past that task.
+- A browser test that stands in for `canvas.toBlob` in photo mode stops the worker first (`photo.encoder.stop()`).
+- A runner that stops its drive threads early closes the pool (`DrivePool.close`). `stop` is for a page, whose workers
+  hear it during a drive.
+- An option of `arena_node.mjs` that decides anything from the drives before it belongs in the list `--jobs` refuses.
+
+## The arena with saved history (2026-12-23)
+
+`/arena` read every saved evaluation to open, and drew its whole result again for each letter typed in a filter.
+It now opens from the index of the history, reads a run when it is shown, compared with or exported, and draws
+again only what changed. No drive, score or picture changes. Measured on Boat (`large`, 8 vCPUs) in headless
+Chromium against commit `b2081cef`, with 20 saved evaluations of 62 drives by two drivers (124 attempts and
+2.06 MB each, 41.3 MB together). Medians, with the range in brackets.
+
+| What | Before | After | Runs |
+|---|---|---|---|
+| Page ready, 20 saved | 695 ms (630-751) | 271 ms (248-302) | 9 each, in turns |
+| 5 saved | 373 ms (336-384) | 236 ms (210-277) | 9 each |
+| 1 saved | 251 ms (233-321) | 226 ms (210-436) | 9 each, within the noise |
+| None saved | 218 ms (200-360) | 213 ms (202-255) | 9 each, no difference |
+| Page ready, 20 saved, CPU x4 | 3298 ms (2905-3716) | 1251 ms (958-1359) | 7 each, in turns |
+| JavaScript heap of the open page, after a collection | 57.8 MB | 9.0 MB | 3 each |
+| A letter typed in the search | 188 and 247 ms | 21 and 23 ms | two rounds of 4 |
+| The same, CPU x4 | 837 ms (812-891) | 85 ms (52-180) | 3 each |
+| Open one attempt | 201 and 225 ms | 37 and 40 ms | two rounds of 4 |
+| Show a saved run | 212 and 243 ms | 121 and 169 ms | the same |
+| Choose a baseline | 194 and 249 ms | 120 and 112 ms | the same |
+| Name a saved run | 300 and 316 ms | 150 and 166 ms | the same |
+| Import one run | 322 and 331 ms | 211 and 238 ms | the same |
+| Export all saved: the longest freeze | 808 and 936 ms | under 50 ms (123 ms at CPU x4, 3444 before) | the same |
+| Export all saved: until the file is made | 814 and 946 ms | 856 and 920 ms | the same, no difference |
+| The file it makes | 86.5 MiB | 39.4 MiB | the same runs in both |
+| Delete a saved run | 55 and 57 ms | 82 and 68 ms | the same: slower |
+
+Measured again by a reviewer on the finished change, on another Boat machine. The 20 runs above: 337 ms (324-349)
+before and 126 (117-140) after, 9 openings each, and at CPU x4 1247 (1232-1271) and 399 (392-411), 5 each. Then a
+history of its own, 12 runs of 124 and 60 attempts (17.9 MB) that the earlier version itself had saved, in three
+engines, the trees in turns (7 openings, 4 runs shown and 16 letters each):
+
+| Median, ms | Chromium | Chromium, phone size, CPU x4 | Firefox | WebKit, phone size |
+|---|---|---|---|---|
+| Page ready | 245 to 136 | 828 to 444 | 620 to 483 | 265 to 192 |
+| First opening after the upgrade, once | 245 to 317 | 828 to 1102 | 620 to 743 | 265 to 331 |
+| Show a saved run | 80 to 58 | 363 to 139 | 92 to 62 | 86 to 75 |
+| A letter in the search | 49 to 11 | 215 to 32 | 80 to 12 | 50 to 16 |
+
+### What changed
+
+- **Outlines.** Each index entry holds an outline of its run, some 43 KB of text: what the saved list, the pickers,
+  the trend, the time estimate and the suggested baseline use
+  ([what it keeps](reference/arena-cli.md#saved-evaluations-on-the-arena-page)). Its verdicts are worked out when it
+  is listed, by the same rules as before.
+- **Runs saved by an earlier version** are read once, the first time the page lists them, and outlined in one write
+  that changes nothing else in the index. That opening takes longer than it did: 984 ms (959-1117) where the old
+  page took 699, and 3.9 s where it took 2.8 at CPU x4. The next takes 260 ms. If the browser refuses the write,
+  the history is as it was and the next opening tries again. The database keeps its version, so a tab of the
+  earlier version goes on working beside this one, and a run it saves or names is outlined again.
+- **While a run is read** the page stays whole with the one it shows: its table, exports and details are that run's
+  until the next is drawn. Runs picked quickly are read one at a time and those passed over are not read. The
+  pickers stay with the runs they name when another is saved.
+- **Comparing runs.** An imported run was turned into text and compared with every saved one. Its creation time is
+  compared first, and then a hash that the outline carries.
+- **Drawing.** Each part of the page remembers what it was last drawn from and is left alone when that is the same.
+  The rows of the table are kept while a filter hides them, so a row that stays keeps the keyboard focus.
+- **Export all saved** reads and writes one run at a time, and its file is no longer indented.
+- **A backup can be brought back.** Import JSON refused files over 32 MiB, and the 20 runs above exported to 86.5.
+  It now reads one MiB more than the history may hold (201). Both files, the old and the new, import in 2 to 3 s
+  and give the 20 runs back, and a history of 183 MiB went out in 8.6 s and came back in 4.5. A bundle's runs keep
+  their order and the newest is shown. They came back upside down, so in a full history the next save would have
+  dropped the newest of them first.
+- **A damaged saved run** is found when it is opened. The page says it could not be read, and it leaves the list.
+  It was left out of the list from the start, which took reading it.
+
+### How it was shown to change nothing
+
+The same 82 steps in both trees, from one history of five runs saved in the old form (a plain run, one with
+failures, a named one, an open-track one and a stopped one): showing, comparing, every filter and sort, details,
+links to a run and an attempt, naming, merging, importing, deleting, the six exports and an evaluation of two
+drives by two drivers. After each step the page's HTML, form values, focus, address and title, and the content of
+each file, were the same, leaving out wall-clock times and the order of a row's attributes, with IndexedDB and
+with it blocked, on the `localStorage` history. The export of the new evaluation held the same results and
+decisions apart from its date and `wall_ms`. Importing a bundle is not among the steps, because its order changed.
+
+The reviewer's comparison was 92 other steps from nine runs the earlier version saved (90 could be done, in both trees
+alike; 83 with the shorter runs the `localStorage` history has room for): two with the same time, two copies of one, one without a suite label or recordings, a model's on the realtime clock,
+a stopped one and one with no attempt. In Chromium at phone and desktop size, Firefox and WebKit, and in Chromium and
+Firefox without IndexedDB, one file differed: in **Export all saved** a run with no suite label has its `"legacy"`
+label after its results and not before them, with the same value. One more step differed without IndexedDB: a row
+that a filter leaves in the table now keeps the keyboard focus. The database after the first opening held the same
+runs, ids and index entries but for the outlines, and at the end the same runs and entries.
+
+A tab of the earlier version left open beside one of this version, on one history, was tried in the same three
+engines: each saved, named and deleted runs, and a newly opened tab listed what the earlier one did. Two tabs that outlined the
+history at once agreed, and the earlier version, put back, listed and showed it all.
+
+The storage checks for the limits, the chosen baseline, a browser quota, the fallback and the move out of `localStorage`
+pass. Two of them now read the whole run where the list used to hold it, the check of a damaged record follows the
+change above, and one uses runs of real size, because an outline is as large as the tiny run it had.
+
+### Not better, and not measured
+
+- Saving a run hashes and outlines it (about 12 ms), and saving, naming and deleting read the index again, which is
+  now about 0.9 MB for 20 runs. Deleting is some 10 to 25 ms slower for it, and a save by itself took 37 and 75 ms
+  before and 60 and 61 after. A separate store for the outlines would avoid the reading, but needs a new database
+  version, which an open tab of the earlier version would block.
+- When a tab of the earlier version gives a run a name of exactly the same length as its last one, the list keeps the
+  last one until the run is named again. The run itself has the new name.
+- Not new: a bundle's runs go on top of the history, so importing 20 into one that already holds newer runs drops
+  those. And naming a run just after another tab saved one shows the run that has taken its place in the list.
+- An old export of more than about 91 MiB of history is over 201 MiB, because it was indented, and is still refused.
+- The importer still holds the whole file in memory: the page's heap was 317 MB after the 183 MiB import. A bundle of
+  150 MiB also went in, out and in again in Firefox and in WebKit, and one of 195 MiB in Chromium, on 16 GB of memory.
+  A phone may not have the room.
+- A browser that refuses the outlines at its quota pays for the slower first opening every time.
+- Not measured: Safari itself (WebKit here is Playwright's, on Linux), a real phone, or a real history from daily use.
+
+### For later changes
+
+- What reads the saved list may use only what an outline keeps. For another field, add it and raise
+  `OUTLINE_VERSION`.
+- A part drawn with `redraw(part, shows, draw)` in `lab/arena.js` must list in `shows` everything it draws from.
+  What is missing there shows as a part that goes stale.
+- `visibleRun()` and `baselineRun()` are whole runs, `shownLine()` and `baselineLine()` the lines the pickers name.
+  They differ while a picked run is read. After changing a picker, `await readPicked()` before drawing, and close
+  what belongs to the run before it only then. After changing the history, give `takeHistory` the lines that stay.
+
+## Leaving out what stands behind the houses: tried, not shipped (2026-12-23)
+
+From the road most of a map is behind the first row of houses, and over half of the main pass's triangles belong to
+things with no visible pixel. A version that left them out was built and tested against `b2081cef`, and is not in the
+code. The walls' tops made a skyline over 512 columns of the picture at 20 distances, and unmoving batched scenery
+wholly behind it was not drawn, by the square of ground it stands on.
+
+- It took a fifth to two thirds of the main pass's triangles away (Kitsilano High 1,293,000 to 726,000, Toronto Low
+  537,000 to 193,000) and up to half of its draws. Shadows and the wet road's reflection kept all of theirs.
+- The page's own thread gained nothing: 1.2% longer a frame on Kitsilano High (95%: 0.3 to 2.2), and a gain only on
+  Toronto Low in snow. What it should save is the graphics card's time, and that has not been measured on one.
+- Drawn with Mesa's llvmpipe the pictures were the same at 6,311 moments, but for a pixel or two of the speed's digits,
+  which vary without the change too. On SwiftShader, which `scripts/same_pixels.py`
+  uses, 63 of 960 moments differed in 197 pixels, all near the picture's left or right side: there a far sliver cut by
+  the side gets a wrong depth and shows through the house in front of it, in the picture *before* the change.
+
+Before taking it up again, measure on a real graphics card, a phone's if possible. Compare pictures through llvmpipe
+(`--use-gl=angle --use-angle=gl-egl --ignore-gpu-blocklist` with `LIBGL_ALWAYS_SOFTWARE=1`), and run the base against
+itself beside any script time within 10% of even: four runs are too few to see 2%.
 
 ## Cheaper, steadier frames (2026-12-21)
 

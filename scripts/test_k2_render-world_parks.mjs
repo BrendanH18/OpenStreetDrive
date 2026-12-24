@@ -240,6 +240,15 @@ assert.ok(
   `English Bay shallows: ${shallowSea} of ${seaShore.count}`,
 );
 assert.match(patched(sea.material).fragmentShader, /#define WATER_WHITECAPS/, "whitecaps on the sea in rain");
+// asked square by square, and past the edges of the grid, the sea is where it is drawn (the mirrors ask)
+const seaSquares = new Set();
+const seaAt = sea.geometry.getAttribute("position");
+for (let i = 0; i < seaAt.count; i += 6) seaSquares.add(`${seaAt.getX(i) + 25},${seaAt.getZ(i) - 25}`);
+let misplaced = 0;
+for (let x = -6125; x < 6200; x += 50)
+  for (let z = -6125; z < 2200; z += 50)
+    if (sea.userData.within({ x, z }, 0) !== seaSquares.has(`${x},${z}`)) misplaced++;
+assert.ok(seaSquares.size > 1000 && misplaced === 0, `${misplaced} squares of ${seaSquares.size} misplaced`);
 
 // --- street furniture ---
 const items = streetFurniture(kits);

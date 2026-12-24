@@ -8,7 +8,9 @@ import { FakeIndexedDB } from "./k3_arena_replay_fake_idb.mjs";
 import {
   EVALUATION_SCHEMA,
   HISTORY_ENGINE_VERSION,
+  MAX_IMPORT_BYTES,
   MAX_LABEL_LENGTH,
+  MAX_SAVED_BYTES,
   MAX_SAVED_RUNS,
   cleanLabel,
   openEvaluationHistory,
@@ -37,6 +39,8 @@ import {
   usageWarning,
   verdictFlips,
 } from "../static/js/lab/arena-history-tools.js";
+import { comparableAttempts, estimatePlanSeconds, savedRunSummary } from "../static/js/lab/arena-insights.js";
+import { sharedDrives } from "../static/js/lab/arena-view.js";
 
 const result = {
   challenge: "door-zone",
@@ -168,10 +172,19 @@ for (const [kind, open] of stores) {
   });
 }
 
-await test("a bundle holds every run and reads back; a plain export reads as one run", () => {
-  const bundle = evaluationBundle([at(2, { label: "b" }), at(1)], "2026-10-04T00:00:00.000Z");
+await test("a bundle holds every run and reads back; a plain export reads as one run", async () => {
+  const whole = { b: at(2, { label: "b" }), a: at(1) };
+  const { count, blob } = await evaluationBundle(
+    ["b", "deleted since", "a"],
+    async (line) => whole[line] ?? null,
+    "2026-10-04T00:00:00.000Z",
+  );
+  assert.equal(count, 2);
+  const bundle = await readEvaluationFile(blob);
+  assert.equal(JSON.stringify(Object.keys(bundle)), JSON.stringify(["schema", "exported_at", "runs"]));
   assert.equal(bundle.schema, BUNDLE_SCHEMA);
-  const back = evaluationsOf(JSON.parse(JSON.stringify(bundle)));
+  assert.equal(bundle.exported_at, "2026-10-04T00:00:00.000Z");
+  const back = evaluationsOf(bundle);
   assert.deepEqual(times(back), times([at(2), at(1)]));
   assert.equal(back[0].label, "b");
   assert.deepEqual(times(evaluationsOf(at(5))), times([at(5)]));
@@ -185,6 +198,20 @@ await test("a bundle holds every run and reads back; a plain export reads as one
     /at most 20 evaluations/,
   );
   assert.throws(() => evaluationsOf({ schema: "something-else" }), /Choose a Jev agent evaluation/);
+});
+
+await test("the import reads a bundle of as much as the history holds", async () => {
+  // (the limit counts the runs; a bundle adds its own text and the suite labels of older attempts)
+  assert.equal(MAX_IMPORT_BYTES > MAX_SAVED_BYTES, true);
+  const results = Array.from({ length: 40 }, () => ({ ...result, incidentally: "x".repeat(50_000) }));
+  const history = await openEvaluationHistory({ indexedDB: new FakeIndexedDB(), storage: local() });
+  for (let m = 1; m <= MAX_SAVED_RUNS; m++) await history.save(at(m, { results }));
+  const { count, blob } = await evaluationBundle(await history.list(), history.read);
+  assert.equal(count, MAX_SAVED_RUNS);
+  assert.equal(blob.size > 32 * 1024 * 1024, true);
+  assert.equal(blob.size - (await history.usage()).bytes < 1000, true);
+  const back = evaluationsOf(await readEvaluationFile(blob));
+  assert.deepEqual(times(back), times(await history.list()));
 });
 
 await test("a compressed export is told by its bytes, expands within the limit and reads back", async () => {
@@ -210,6 +237,9 @@ await test("a copy already saved is found whatever it has since been named", () 
   assert.equal(findSavedCopy(saved, at(3, { label: "x" })), 0);
   assert.equal(findSavedCopy(saved, at(7)), -1);
   assert.equal(findSavedCopy(saved, at(2, { results: [failed()] })), -1);
+  // (whole runs are turned into text only when their times match)
+  const costly = { ...at(3), toJSON: () => assert.fail("compared as text") };
+  assert.equal(findSavedCopy([costly, at(1)], at(2)), -1);
 });
 
 const two = (m, rulesPass, cautiousPass, extra = {}) =>
@@ -274,6 +304,50 @@ await test("the suggested baseline shares the most attempts, the newest of equal
   assert.equal(suggestBaseline(null, saved), -1);
   // (a saved copy of the run shown is not its own baseline)
   assert.equal(suggestBaseline(run, [JSON.parse(JSON.stringify(run)), at(5)]), 1);
+});
+
+await test("the saved list, trend, estimate and suggestions read the same from outlines as from whole runs", async () => {
+  const slow = { ...result, wall_ms: 900, hard_brakes: 4, cost_usd: 0.25, latency_p50_ms: 210 };
+  const runs = [
+    two(1, true, true, { label: "first" }),
+    two(2, false, true),
+    at(3, { results: [slow, { ...slow, brain: "cautious", collisions: 2 }, { ...slow, challenge: "four-way-stop" }] }),
+    at(4, {
+      results: [
+        { ...slow, track: "open", flagged_choices: 3, flagged_by_check: { yield: 3 } },
+        failed({ off_road_s: 2.5 }),
+      ],
+    }),
+    at(5, { results: [{ ...slow, mode: "realtime", simulation_error: undefined }] }),
+  ].map(validateEvaluation);
+  const history = await openEvaluationHistory({ indexedDB: new FakeIndexedDB(), storage: local() });
+  for (const run of runs) await history.save(run);
+  const whole = runs.toReversed(),
+    listed = await history.list();
+  const plan = {
+    mode: "lockstep",
+    track: "guarded",
+    attempts: [
+      ["door-zone", "rules"],
+      ["door-zone", "cautious"],
+      ["four-way-stop", "rules"],
+      ["four-way-stop", "cautious"],
+    ],
+  };
+  const read = (saved) => ({
+    summaries: saved.map((run) => savedRunSummary(run)),
+    trend: passRateTrend(saved),
+    flips: verdictFlips(saved),
+    estimate: estimatePlanSeconds(plan, saved),
+    comparable: saved.map((run) => comparableAttempts(plan, run)),
+    shared: whole.map((run) => saved.map((other) => sharedDrives(run, other))),
+    suggested: saved.map((run) => suggestBaseline(run, saved)),
+    copies: whole.map((run) => findSavedCopy(saved, run)),
+  });
+  const expected = read(whole);
+  assert.equal(JSON.stringify(read(listed)), JSON.stringify(expected));
+  assert.equal(expected.flips.length > 0 && expected.estimate.known === 3, true);
+  assert.deepEqual(expected.copies, [0, 1, 2, 3, 4]);
 });
 
 await test("a saved run is stale when its challenge set or its simulation label is older", () => {

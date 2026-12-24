@@ -113,6 +113,8 @@ jobs:
             script: |-
               scripts/test_k2_bench_results_browser.py
               scripts/test_arena_browser.py
+          - title: another drive on the open street
+            script: scripts/test_drive_change_browser.py
           # (the first two frames and the driver's seat link no shader program the startup precompile left out, and the
           # mirrors stay within their triangle budget)
           - title: shader precompile in dry weather

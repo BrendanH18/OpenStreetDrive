@@ -7,24 +7,14 @@ import {
   followAnimation,
   springToward,
 } from "./actor-motion.js";
-// Cars on the road: the meshes built from their shapes (car-body.js) and materials (car-finish.js), and
+// Cars on the road: the meshes built from their shapes (car-body.js, car-geometry.js) and materials (car-finish.js), and
 // what moves on them each frame: wheels, suspension, lamps, wipers and doors. Parked cars and cyclists
 // are here too; pedestrians are in people.js. Local +X is forward, +Z is right, rear axle at origin.
 
 import * as THREE from "three";
 import { shareActorResources } from "./actor-resources.js";
-import {
-  carHeight,
-  carShapes,
-  hullShapes,
-  parkedShapes,
-  rimRadius,
-  streetLook,
-  streetPaint,
-  wheelRadius,
-  wheelsAt,
-  wheelShape,
-} from "./car-body.js";
+import { carHeight, rimRadius, streetLook, streetPaint, wheelRadius, wheelsAt } from "./car-body.js";
+import { carShapes, hullShapes, parkedShapes, wheelShape } from "./car-geometry.js";
 import { carMaterials, carPaint, finished, rearLamp, setCarFilm } from "./car-finish.js";
 import { BIKE, CAR } from "../sim/vehicle.js";
 import { getVehicleModel } from "../sim/vehicle-models.js";
@@ -33,7 +23,7 @@ import { blobTexture, poolTexture } from "./textures.js";
 import { analyticHeadlights } from "./night-lights.js";
 import { hash01 } from "./geo.js";
 import { setHeadGlare } from "./head-glare.js";
-import { createPersonMesh } from "./people.js";
+import { createPersonMesh, peopleAhead } from "./people.js";
 import { BIKE_BAR, BIKE_CRANK, BIKE_SEAT, CRANK_M, PEDAL_Z, poseRider } from "./bike-rig.js";
 import {
   BIKE_HEAD,
@@ -51,7 +41,7 @@ import { batchedParkedCarSteps } from "./parked-batch.js";
 import { buildInstancedParkedCars } from "./parked-instances.js";
 import { skipInMirror } from "./reflection.js";
 import { addEgoEffects, syncEgoEffects, syncRearGlow } from "./ego-effects.js";
-import { addTouringPlate } from "./car-fascia.js";
+import { addTouringPlate } from "./car-plate.js";
 import { frontDoor } from "./car-door.js";
 import { carContact, addParkedContacts } from "./car-contact.js";
 import { addBeaconSpill } from "./actor-details.js";
@@ -451,7 +441,6 @@ function farBody(look) {
   if (!farBodies.has(key)) {
     const { paint: body, glass, trim } = parkedShapes(look, "shell");
     const wheels = wheelShape(look.style, look.rim, "distant");
-    shareActorResources([body, glass, trim, wheels]); // (they outlive the car that leaves while it wears them)
     farBodies.set(key, { bodywork: body, windows: glass, "trim-and-interior": trim, wheels });
   }
   return farBodies.get(key);
@@ -599,7 +588,15 @@ function bikeFrameMaterial(color) {
   return material;
 }
 
-export function createBikeMesh(color = 0x2b6cb0, look = 0) {
+// Have a worker make the riders' shapes before createBikeMesh asks for them.
+export function ridersAhead(looks, weather) {
+  peopleAhead(
+    looks.map((look) => ({ look, helmet: true })),
+    weather,
+  );
+}
+
+export function createBikeMesh(color = 0x2b6cb0, look = 0, weather = null) {
   const g = new THREE.Group();
   const R = BIKE_R,
     wb = BIKE.wheelbase;
@@ -637,7 +634,7 @@ export function createBikeMesh(color = 0x2b6cb0, look = 0) {
   bars.position.set(BIKE_BAR[0], BIKE_BAR[1], 0);
   g.add(bars);
   // rider: a person in the saddle, leaning over the bars, pedaling
-  const rider = createPersonMesh(look, { helmet: true, weather: lightWeather });
+  const rider = createPersonMesh(look, { helmet: true, weather });
   poseRider(rider, 0);
   rider.userData.seatY = rider.position.y;
   const helmet = new THREE.Mesh(shapes.helmet, helmetOf(look));

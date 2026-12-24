@@ -607,11 +607,11 @@ export function buildParks(map) {
   group.name = "Parks and water";
   const parks = parkAreas(map),
     bodies = waterBodies(map);
-  const lawn = new GeoBuilder({ colors: true, attributes: { aStripe: [1, 0, 0, 0] } }),
-    garden = new GeoBuilder(),
-    shore = new GeoBuilder({ colors: true }),
-    path = new GeoBuilder({ colors: true }),
-    furniture = new GeoBuilder({ colors: true });
+  const lawn = new GeoBuilder({ colors: true, attributes: { aStripe: [1, 0, 0, 0] }, floats: true }),
+    garden = new GeoBuilder({ floats: true }),
+    shore = new GeoBuilder({ colors: true, floats: true }),
+    path = new GeoBuilder({ colors: true, floats: true }),
+    furniture = new GeoBuilder({ colors: true, floats: true });
   const FRINGE = new THREE.Color(0xc2cfa8);
   for (const park of parks) {
     if (park.kind === "garden") {

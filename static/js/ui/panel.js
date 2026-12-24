@@ -252,6 +252,15 @@ export class Panel {
     }
   }
 
+  // Another drive on this street (main.js), and the pilot of it.
+  newDrive(autopilot) {
+    this.autopilot = autopilot;
+    if (this.pinned) this.togglePin(false);
+    this.closeInline(false);
+    this.latest = null;
+    this.dirty = true;
+  }
+
   set(decision) {
     if (decision === this.latest) return;
     this.latest = decision;

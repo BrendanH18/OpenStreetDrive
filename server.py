@@ -35,7 +35,7 @@ import urllib.request
 import webbrowser
 import zlib
 from email.utils import formatdate, parsedate_to_datetime
-from functools import lru_cache
+from functools import cache, lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -89,7 +89,7 @@ from jev.osm.transit import build_transit
 from jev.osm.zones import build_zones
 from jev.osm.restrictions import build_restrictions
 from jev.routing import Router
-from jev.maps import MAP_CATALOG, catalog, layers_on_disk, map_identity
+from jev.maps import MAP_CATALOG, catalog, catalog_stamp, layers_on_disk, map_identity
 from jev.drives import destinations, suggested_drives
 
 STATIC = PROJECT_ROOT / "static"
@@ -138,6 +138,8 @@ _map_locks: dict = {}  # bbox key -> (threading.Lock, callers currently sharing 
 _STARTED_AT = time.monotonic()
 _STARTED_WALL = time.time()
 _request_stats = serving.RequestStats()
+_maps_reply = serving.KeptReply()
+_results_reply = serving.KeptReply()
 # GET API replies a browser may keep and revalidate by ETag (they change only when their file does).
 REVALIDATED_GETS = ("/api/map", "/api/maps", "/api/results")
 # Browser features no page here uses, switched off for every response.
@@ -420,10 +422,25 @@ def map_layers() -> tuple:
 def _build_map(bbox: tuple) -> dict:
     error = None
     started = time.perf_counter()
+    extract = None
+
+    # A map opened for the first time is built from its OpenStreetMap extract. Reading one takes a third of a
+    # second or more, so the pack and every layer share what was read; none of them changes it.
+    def fetched():
+        nonlocal extract
+        _, extract = fetch.fetch_osm(bbox, MAPS_DIR, log=log)
+        return extract
+
+    @cache
+    def saved():
+        return extract if extract is not None else fetch.read_cached_osm(bbox, MAPS_DIR, log)
+
     try:
-        pack = dict(build_pack(bbox, MAPS_DIR, log=log))
+        pack = dict(build_pack(bbox, MAPS_DIR, log=log, load_osm=fetched))
         for name, build_layer in map_layers():
-            layer = build_layer(bbox, MAPS_DIR, pack, log=log)
+            # (the coast has a download of its own: jev/osm/coast.py)
+            shared = {} if name == "coast" else {"load_osm": saved}
+            layer = build_layer(bbox, MAPS_DIR, pack, log=log, **shared)
             if layer:
                 pack[name] = layer
         offset = map_identity(bbox).get("utc_offset")
@@ -627,7 +644,13 @@ def api_map(_body, query):
 def api_maps(_body, _query):
     """The bundled neighbourhoods with their previews, and the one this server opens."""
     # (`default`: the preset this server opens, from JEV_FSD_BBOX; "custom" for a box of its own)
-    return {"maps": catalog(MAPS_DIR), "default": map_identity(settings.bbox)["id"]}
+    default = map_identity(settings.bbox)["id"]
+    stamp = catalog_stamp(MAPS_DIR)
+
+    def build():
+        return {"maps": catalog(MAPS_DIR), "default": default}
+
+    return serving.JsonReply(build()) if stamp is None else _maps_reply.get((default, stamp), build)
 
 
 def api_routing_stats(_body, query):
@@ -1357,12 +1380,18 @@ def api_recordings(_body, query):
 
 def api_results(_body, _query):
     """The committed results (data/results.json), as the leaderboard page and the demo show them."""
-    if _artifact_stat(RESULTS_FILE) is None:
+    info = _artifact_stat(RESULTS_FILE)
+    if info is None:
         raise NotFound("No results file: run uv run scripts/build_results.py")
-    data = _load_saved_object(RESULTS_FILE, MAX_RUN_BYTES)
-    if data is None:
-        raise BadRequest("The results file is unreadable: run uv run scripts/build_results.py")
-    return data
+
+    def read():
+        data = _load_saved_object(RESULTS_FILE, MAX_RUN_BYTES)
+        if data is None:
+            raise BadRequest("The results file is unreadable: run uv run scripts/build_results.py")
+        return data
+
+    stamp = str(RESULTS_FILE), info.st_dev, info.st_ino, info.st_ctime_ns, info.st_mtime_ns, info.st_size
+    return _results_reply.get(stamp, read)
 
 
 ROUTES = {
@@ -1474,6 +1503,24 @@ def _warm_bundle():
         log("app: joined %d modules in %.1f s" % (len(joined.order), time.perf_counter() - started))
     except (OSError, ValueError) as err:
         log("app: pages will load their modules one by one (%s)" % err)
+
+
+def _warm_up():
+    """Do ahead what somebody would otherwise wait for: join the app's modules for the first page, then read
+    the map list for the first opening of Explore."""
+    _warm_bundle()
+    _warm_maps()
+
+
+def _warm_maps(sleep=time.sleep):
+    """Read the map list before Explore first asks for it. That takes a third of a second or more, and slows
+    whatever is asked for meanwhile, so it waits for a second in which nothing was."""
+    for _ in range(10):  # (somebody driving with a model asks every second: then it is read all the same)
+        answered = _request_stats.total
+        sleep(1)
+        if _request_stats.total == answered:
+            break
+    api_maps(None, {}).gzipped()
 
 
 def _with_modules(html, page, plain=False):
@@ -2300,7 +2347,7 @@ def _serve(httpd, *, open_browser=False):
             ", ".join(layers) if layers else "none",
         )
     )
-    threading.Thread(target=_warm_bundle, name="app-bundle", daemon=True).start()
+    threading.Thread(target=_warm_up, name="warm-up", daemon=True).start()
     _start_preload()
     if open_browser:
         # (the socket already listens; a slow or text browser must not hold up the server)

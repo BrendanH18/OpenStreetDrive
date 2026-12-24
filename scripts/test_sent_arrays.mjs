@@ -10,7 +10,8 @@ import { runInNewContext } from "node:vm";
 import { KITSILANO, loadMap, THREE } from "./k2_render_world_env.mjs";
 import assert from "./safe_assert.mjs";
 
-setFlagsFromString("--expose-gc");
+// Have V8 finish freeing the buffers before reading their byte count.
+setFlagsFromString("--expose-gc --no-concurrent-array-buffer-sweeping");
 const collect = runInNewContext("gc");
 
 const { batchStaticMeshes, setMultiDraw } = await import("../static/js/render/batching.js");
@@ -25,6 +26,11 @@ const map = loadMap(KITSILANO);
 const low = farDetail("low");
 const MB = 1e6;
 const held = () => {
+  // V8's background compiler can keep the last batch's source meshes (13 MB of hedges) alive
+  // across collections. Finish those jobs first so we measure only what the scene keeps.
+  setFlagsFromString("--allow-natives-syntax");
+  runInNewContext("%FinalizeOptimization()");
+  setFlagsFromString("--no-allow-natives-syntax");
   for (let i = 0; i < 3; i++) collect(); // (one pass can leave an array whose geometry it has just freed)
   return process.memoryUsage().arrayBuffers / MB;
 };

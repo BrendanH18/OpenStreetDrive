@@ -10,6 +10,7 @@ const { mountActorViews, mountFeatureScenery, mountFeatureViews, replayActorPose
 const { createCarMesh, addHeadlights, createDoorMesh, parkedSteer } = await import("../static/js/render/cars.js");
 const { streetLook } = await import("../static/js/render/car-body.js");
 const { setMultiDraw } = await import("../static/js/render/batching.js");
+const { paintAhead } = await import("../static/js/render/paint-ahead.js");
 const { SOLE } = await import("../static/js/render/walk-cycle.js");
 const { CAR } = await import("../static/js/sim/vehicle.js");
 
@@ -107,6 +108,7 @@ function sample() {
       revision: 0,
       activeDoors: [{ id: "open", owner: base, x: 23, y: -3.7, psi: 0.5 }],
     },
+    npcs: [],
     crowd: {
       list: [
         person("adult"),
@@ -256,6 +258,31 @@ test("mixed traffic, parked features, pedestrians and replay go through the brow
   assert.equal(actors.people.get("guard").position.z, -6);
   assert.equal(view.scene.children.filter((child) => child.userData.van && child.visible).length, 1);
   if (process.argv.includes("--scene-digest")) console.log(frames.join("\n"));
+});
+
+test("a worker is asked for everyone in the street while it is mounted, and ends once they are drawn", () => {
+  const { view, world, fleet } = sample();
+  world.npcs = [pose("rider", { kind: "bike" }), pose("truck")];
+  const asked = [];
+  let ended = false;
+  const worker = {
+    postMessage: (orders) => asked.push(...orders),
+    terminate() {
+      ended = true;
+    },
+  };
+  assert.ok(paintAhead({ start: () => worker }));
+  mountFeatureScenery(view, world.map);
+  mountFeatureViews(view, world);
+  assert.deepEqual(asked.map(({ maker, args }) => `${maker} ${args[0]}`).sort(), [
+    "person adult",
+    "person guard",
+    "person kid_1",
+    "person rider",
+  ]);
+  assert.equal(ended, false);
+  mountActorViews(view, world, fleet);
+  assert.equal(ended, true);
 });
 
 test("paddles stay in the hand and the raised crossing sign faces traffic through a turn and seek", () => {

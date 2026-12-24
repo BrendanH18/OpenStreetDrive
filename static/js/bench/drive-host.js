@@ -61,12 +61,18 @@ export class DriveHost {
       }
       const definition = kind === "challenge" ? challengeById(challenge) : null;
       if (!definition) throw new Error(`A drive worker cannot drive ${kind === "challenge" ? challenge : kind}.`);
+      // (`scoreInputs` asks for what its scores are computed from as part of the result: evaluateChallenge
+      // gives them to a callback, which a page cannot send)
+      const { scoreInputs, ...evaluation } = options;
+      let inputs = null;
+      if (scoreInputs)
+        evaluation.onScoreInputs = (measured) => {
+          inputs = measured;
+        };
       // (a map of its own for each attempt: a challenge edits the one it is given)
-      this.post({
-        type: "result",
-        id,
-        result: await evaluateChallenge(new MapData(pack), definition, { ...options, shouldStop }),
-      });
+      const result = await evaluateChallenge(new MapData(pack), definition, { ...evaluation, shouldStop });
+      if (inputs) result.comparison_score_inputs = inputs;
+      this.post({ type: "result", id, result });
     } catch (error) {
       this.post({ type: "error", id, message: String(error?.message || error || "The drive failed.") });
     }

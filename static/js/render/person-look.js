@@ -2,7 +2,7 @@
 // of it, and nothing here hints at what a person will do). `personTraits` gives the body, which never
 // changes; `outfitFor` the clothes, which follow the weather: jackets and hoods in the rain, a jacket or a coat
 // in the fog, coats, toques, scarves, gloves and boots in the snow.
-import { hash01 } from "./geo.js";
+import { sceneryHash as hash01 } from "../map/scenery-hash.js";
 
 const SKIN = [0xffdfc4, 0xf3cfb0, 0xe8b893, 0xdca47c, 0xcf9468, 0xb87a50, 0x9c6240, 0x7f4e32, 0x633c27, 0x4c2e1f];
 const DARK_HAIR = [0x15110f, 0x1e1613, 0x2a1b14, 0x3a261a];

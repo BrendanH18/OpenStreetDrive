@@ -943,7 +943,7 @@ traffic, parked cars and people itself; `main.js` calls it and neither names a f
 | Field | What the feature declares |
 |---|---|
 | `scenery: { order, build(map) }` | Scenery of the map alone, added before the World exists (bus stops, tracks). |
-| `mount: { order, run({ view, scene, world, map }), frame?, signals? }` | Its scene objects for this World. `run` returns null while the feature is off, or what it mounted, which is kept under the record's key for its notices to read. `frame(mounted, { view, world, fleet, people, camera, dt, lightsOn })` runs once a frame and `signals(mounted)` as the signal lamps change. |
+| `mount: { order, run({ view, scene, world, map }), frame?, signals?, end? }` | Its scene objects for this World. `run` returns null while the feature is off, or what it mounted, which is kept under the record's key for its notices to read. `frame(mounted, { view, world, fleet, people, camera, dt, lightsOn })` runs once a frame and `signals(mounted)` as the signal lamps change. `end(mounted)` runs as the drive leaves the street ([below](#one-page-many-drives)). |
 | `vehicles: { [kind]: { create, sync, roadEffects?, onRails?, minimap? } }` | The mesh and animator of a kind of traffic. `sync(mesh, pose, dt, t, lightsOn, replay)` gets the recorded pose and replay time during review, including at the final checkpoint. The minimap can mark the kind (`"emergency"` or `"transit"`). |
 | `traffic: { order, list(world), after?, minimap? }` | Road users it keeps outside the fleet, drawn and interpolated as traffic, in replays too. |
 | `parked: { order, flag?, create?, sync? }` | A parked car with `car[flag]` set gets a mesh of its own instead of a place in the batch; `sync` animates the feature's own each frame. |
@@ -967,6 +967,24 @@ A view that builds a static prop from many small meshes can merge them with `mer
 (`render/batching.js`) before the prop is first drawn: a mesh per material instead of one per box, as
 the road closures' barricades and tents do. Bicycles a feature keeps beside the fleet (drawn as
 the `bike` kind) join the moving-traffic batches like the fleet's own.
+
+### One page, many drives
+
+A page builds its street once and may then open many drives on it, each with a World and mounts of its own
+([how](render-performance.md#another-drive-on-the-open-street-2026-12-22)). What a view adds to the `scene` it is
+given leaves with its drive, geometry and materials included. The rest is the view's to look after:
+
+- **Textures are never freed for it.** A picture that is the same for every drive is painted once, with
+  `once(key, make)` from `render/textures.js`. One painted for this World alone (the sheet of turn-restriction signs)
+  is disposed of in `mount.end`.
+- **What it put elsewhere on the page**, such as an element, a listener or a timer, goes in `mount.end` too.
+- **Module variables outlive the drive.** Keep what belongs to a World in what `run` returns, or keyed by the World in
+  a `WeakMap`.
+- A material or shape shared between drives is marked with `shareActorResources`, or the next drive finds it freed.
+
+A picture painted again for each drive and left behind fails `scripts/test_drive_change.mjs`, which mounts the features'
+views twice on two streets. `scripts/test_drive_change_browser.py` opens the same four Kitsilano drives round after round
+and fails if the page holds more each time.
 
 Two couplings stay inside the features' own modules. The turn-restrictions view also draws the
 no-turn-on-red signs, which stand on the same posts, and the officers' view animates their cruisers

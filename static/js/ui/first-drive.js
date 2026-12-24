@@ -126,6 +126,14 @@ export class FirstDrive {
     root.append(this.el);
   }
 
+  // Another drive on this street (main.js): the steps still to learn, or none for who knows the way round.
+  newDrive(active) {
+    this.active = active;
+    this.steps = new FirstDriveSteps(this.saved.read());
+    this.hide(performance.now());
+    this.restUntil = 0;
+  }
+
   // What a step says, for the keys, pad or touch controls in use. `folded` is a control inside the menu, or
   // behind the touch controls' More.
   words(step, device, folded = false) {

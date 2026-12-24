@@ -5,6 +5,7 @@
 // every picture the worker paints (PAINTERS); surfaces.js holds the ground's, the roofs', the trees' and the water's.
 import { atOnce } from "../slices.js";
 import { LEAF_CUTOFF, cutoutLevels } from "./cutout.js";
+import { FACADE_STYLES, facadeFields } from "./facades.js";
 import { clamp255, hash, normalMapData, paintPixels, smoothstep, tileNoise, tileValues } from "./noise.js";
 import {
   asphaltPixels,
@@ -26,12 +27,6 @@ import {
 import { treeAtlasLevels } from "./tree-atlas.js";
 import { atlasSteps } from "./yard-atlas.js";
 
-// The facade styles of each kind of building, in the order of their columns in its atlases (render/textures.js).
-export const FACADE_STYLES = Object.freeze({
-  house: Object.freeze(["siding", "shakes", "stucco", "brick", "stone"]),
-  block: Object.freeze(["render", "brick", "curtain"]),
-});
-
 // Grass for the garden beds (render/parks.js): patches of greener and drier blades, 512 px square.
 export function grassPixels() {
   const patches = tileNoise(512, 6, 4, 3),
@@ -50,6 +45,19 @@ export function grassPixels() {
       g += 16 * k;
     }
     return [clamp255(r), clamp255(g), clamp255(b)];
+  });
+}
+
+// Low-frequency variation, sampled at a large scale on grass and asphalt. Red is the broad drift every
+// surface reads; green (patches 8 to a tile) and blue (clumps 24 to a tile) are two more fields of their
+// own that the lawns (render/lawn.js) and sidewalks read from the same sample.
+export function macroPixels() {
+  const noise = tileNoise(256, 4, 5, 13),
+    patches = tileNoise(256, 8, 3, 41),
+    clumps = tileNoise(256, 24, 2, 57);
+  return paintPixels(256, (x, y) => {
+    const v = noise(x, y) * 255;
+    return [v, patches(x, y) * 255, clumps(x, y) * 255];
   });
 }
 
@@ -290,6 +298,11 @@ export function facadeDetailAtlas(kind, size = 256) {
 export const PAINTERS = Object.freeze({
   "facadeDetail:house": () => facadeDetailAtlas("house"),
   "facadeDetail:block": () => facadeDetailAtlas("block"),
+  ...Object.fromEntries(
+    Object.entries(FACADE_STYLES).flatMap(([kind, styles]) =>
+      styles.map((style) => [`facade:${kind}:${style}`, () => facadeFields(kind, style)]),
+    ),
+  ),
   shingle: shinglePixels,
   shingleSurface: shingleSurfaceData,
   flatRoof: flatRoofPixels,
@@ -308,16 +321,17 @@ export const PAINTERS = Object.freeze({
   bark: barkPixels,
   grass: grassPixels,
   water: waterNormalData,
+  macro: macroPixels,
   lawnBlades: () => lawnBladeData(512),
 });
 
-// The buffers of a painted picture (typed arrays, or objects or arrays of them, two deep), to hand over rather
-// than copy.
+// The buffers of a painted picture, or of shapes made ahead (typed arrays, or objects or arrays of them, three
+// deep), to hand over rather than copy.
 export function transferOf(pixels) {
   const views = [];
   const walk = (value, depth) => {
     if (ArrayBuffer.isView(value)) views.push(value);
-    else if (value && typeof value === "object" && depth < 2) for (const v of Object.values(value)) walk(v, depth + 1);
+    else if (value && typeof value === "object" && depth < 3) for (const v of Object.values(value)) walk(v, depth + 1);
   };
   walk(pixels, 0);
   return [...new Set(views.map((view) => view.buffer))];

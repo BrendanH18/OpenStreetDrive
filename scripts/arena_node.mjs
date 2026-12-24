@@ -16,8 +16,9 @@
 // measurements for exact guarded replays that do not already have them).
 // Reports for other tools: --csv, --junit, --annotations, --evaluation (an export the arena page
 // imports), --trace-dir (each drive's decision trace). Selection: --shard 2/4, --order reverse,
-// --resume checkpoint.json. Stopping: --max-failures, --wall-limit, --max-cost, Ctrl-C (the report
-// keeps the drives finished). Checks: --min-pass, --repeat (each drive again, results compared).
+// --resume checkpoint.json. Speed: --jobs N drives N at once, for offline drivers. Stopping:
+// --max-failures, --wall-limit, --max-cost, Ctrl-C (the report keeps the drives finished). Checks:
+// --min-pass, --repeat (each drive again, results compared).
 // Without a server: --sets, --explain <id>, --about, --list --group-by map. All of it is in
 // docs/reference/arena-cli.md and --help.
 //
@@ -105,6 +106,7 @@ const OPTIONS = [
   "max-cost",
   "repeat",
   "slowest",
+  "jobs",
   "explain",
   "group-by",
 ];
@@ -164,6 +166,7 @@ const USAGE = [
   "  --annotations               print GitHub Actions error annotations for failed drives",
   "  --breakdown                 report what failed across the run, most frequent first",
   "  --slowest <N>               report the N drives that took the longest to compute",
+  "  --jobs <N>                  run up to N drives at once on separate threads, offline drivers only (default: 1)",
   "  --dry-run                   check the selection, driver, maps and recording, then stop before driving",
   "  --tape-info                 inspect answer counts for a recording without replaying",
   "  --tape-drives               with --tape-info: add each drive's verdict and answer counts",
@@ -229,7 +232,8 @@ let shard = null,
   wallLimit = null,
   maxCost = null,
   repeat = 1,
-  slowest = null;
+  slowest = null,
+  jobs = 1;
 const order = args.order ?? "set";
 const GROUPS = ["map", "region", "weather", "hazard", "difficulty"];
 try {
@@ -242,6 +246,7 @@ try {
   maxCost = positiveNumber("max-cost", args["max-cost"]);
   if (args.repeat !== undefined) repeat = wholeNumber("repeat", args.repeat, undefined, { min: 2, max: 10 });
   if (args.slowest !== undefined) slowest = wholeNumber("slowest", args.slowest, undefined, { min: 1, max: 100 });
+  jobs = wholeNumber("jobs", args.jobs, 1, { min: 1 });
   if (args["group-by"] !== undefined && !GROUPS.includes(args["group-by"]))
     throw new Error(`--group-by needs one of ${GROUPS.join(", ")}.`);
   checkMode(args.check, ["0", "1", "replay", "submission", "baseline"]);
@@ -291,6 +296,21 @@ if (order !== "set" && (startAt || args.checkpoint))
   fail("--order changes the run order: drop --start-at and --checkpoint, which go by the set's order.");
 if (repeat > 1 && (args.record || args.replay || args.reserve !== undefined))
   fail("--repeat drives each drive again: drop --record, --replay and --reserve.");
+// (a thread has only the drivers of this checkout, and the rest follow one drive after another)
+const serialGiven = [
+  "agent",
+  "record",
+  "replay",
+  "reserve",
+  "checkpoint",
+  "fail-fast",
+  "max-failures",
+  "wall-limit",
+  "max-cost",
+  "repeat",
+].filter((name) => args[name] !== undefined);
+if (jobs > 1 && serialGiven.length)
+  fail(`--jobs runs drives on separate threads: drop it or ${serialGiven.map((name) => `--${name}`).join(", ")}.`);
 if (args.annotations && args.quiet) fail("--annotations prints to stdout: drop --quiet.");
 if (args["tape-drives"] && !args["tape-info"]) fail("--tape-drives requires --tape-info.");
 if (args["group-by"] && (!args.list || args["list-format"] || args.details))
@@ -316,6 +336,7 @@ const RUN_ONLY = [
   "annotations",
   "breakdown",
   "slowest",
+  "jobs",
   "repeat",
   "max-failures",
   "min-pass",
@@ -429,6 +450,7 @@ async function connect() {
     headers.set("X-Jev-Token", token);
     return nativeFetch(base + path, { ...opts, headers, redirect: "error" });
   };
+  return { base, token };
 }
 
 const { api } = await import("../static/js/common.js");
@@ -672,7 +694,9 @@ if (args.list) {
   process.exit(0);
 }
 if (!drives.length) fail(replayJson ? "The recording has no matching drives." : "The selection leaves no drives.");
-if (!args.agent) await connect();
+// (a model driver's calls share one rate limit and budget, so its drives stay one at a time)
+if (jobs > 1 && rec.driverKind(brain)) fail(`--jobs drives offline drivers only, not the model driver "${brain}".`);
+const page = args.agent ? null : await connect();
 if (/^(?:decision|llm):/.test(brain) && !replayJson) {
   const status = await api("/api/status");
   (await import("../static/js/brain/decision.js")).registerDecisionAgents(status.decision);
@@ -712,9 +736,10 @@ const { evaluateChallenge } = await import("../static/js/lab/evaluation.js");
 
 // The challenge maps, with every layer, as the app loads them.
 const maps = {};
+const mapPath = (id) => `/api/map?bbox=${encodeURIComponent(id)}`;
 for (const id of new Set(drives.map((c) => c.map)))
   try {
-    maps[id] = new MapData(await api(`/api/map?bbox=${encodeURIComponent(id)}`));
+    maps[id] = new MapData(await api(mapPath(id)));
   } catch (error) {
     fail(`Cannot load Arena map ${id}: ${error.message}`);
   }
@@ -825,18 +850,58 @@ const results = [],
 let budgetStop = null;
 // (wall time, for the --progress estimate only)
 const drivingSince = Date.now();
+const startingLine = (challenge, started, finished) =>
+  `[${started}/${drives.length}] Starting ${challenge.id} on ${challenge.map} · ${progressText(finished, drives.length, Date.now() - drivingSince)}`;
+
+// --jobs N: the drives N at a time on the threads bench_node.mjs uses, each with a simulation of its own, so a
+// result is the one the loop below would compute. All are asked for here, and the loop reads them in order.
+async function driveOnThreads() {
+  const { DrivePool, driveAll } = await import("../static/js/bench/drive-pool.js");
+  const { startDriveThread } = await import("./drive_threads.mjs");
+  if (interrupt.signal.aborted) return null; // Ctrl-C during the imports: let the loop report it before starting.
+  const packs = new Map(Object.entries(maps).map(([id, map]) => [mapPath(id), map.servedPack]));
+  const pool = new DrivePool(Math.min(jobs, drives.length), {
+    start: () => startDriveThread(page),
+    load: (path) => packs.get(path),
+  });
+  // (the threads are ended: under Node a drive under way hears no message to stop until it is over)
+  interrupt.signal.addEventListener("abort", () => pool.close());
+  let started = 0,
+    finished = 0;
+  const outcomes = driveAll(
+    pool,
+    drives.map((challenge) => ({
+      kind: "challenge",
+      map: mapPath(challenge.map),
+      challenge: challenge.id,
+      options: { brain, track, scoreInputs: Boolean(args.json) },
+    })),
+    (index) => ({
+      // (the drives that may take longest first, so that none is left to finish alone)
+      weight: drives[index].limit_s ?? 180,
+      onStart: () => {
+        if (args.progress) console.error(startingLine(drives[index], ++started, finished));
+      },
+    }),
+  );
+  for (const outcome of outcomes) outcome.then(() => finished++);
+  return { pool, outcomes };
+}
+const threads = jobs > 1 && drives.length > 1 ? await driveOnThreads() : null;
+
 for (const [index, challenge] of drives.entries()) {
   // (a turn of the event loop, so a Ctrl-C that arrived during a drive that never waited is heard)
   await new Promise((resolve) => setImmediate(resolve));
   // (too many failures, the wall-time limit, the cost cap or Ctrl-C: the report keeps the drives so far)
-  const reason = interrupt.signal.aborted
-    ? `interrupted before ${challenge.id}`
-    : stopReason(results, challenge.id, {
-        maxFailures,
-        wallLimit,
-        maxCost,
-        elapsedS: (Date.now() - drivingSince) / 1000,
-      });
+  const reason =
+    interrupt.signal.aborted && !threads
+      ? `interrupted before ${challenge.id}`
+      : stopReason(results, challenge.id, {
+          maxFailures,
+          wallLimit,
+          maxCost,
+          elapsedS: (Date.now() - drivingSince) / 1000,
+        });
   if (reason) {
     budgetStop = reason;
     console.error(budgetStop);
@@ -854,28 +919,35 @@ for (const [index, challenge] of drives.entries()) {
       break;
     }
   }
-  if (args.progress)
+  if (args.progress && !threads)
     console.error(
-      `[${index + 1}/${drives.length}] Starting ${challenge.id} on ${challenge.map} · ${progressText(index, drives.length, Date.now() - drivingSince)}${index ? ` · ${results.filter((result) => result.pass).length} passed` : ""}`,
+      `${startingLine(challenge, index + 1, index)}${index ? ` · ${results.filter((result) => result.pass).length} passed` : ""}`,
     );
   const tape = recording ? recording.tape(challenge.id, args.record ? "record" : "replay") : null;
   const recorded = replayJson?.results[challenge.id];
   const measureInputs = replayJson
     ? (checkSubmission && recorded.comparison_score_inputs) || (comparisonOutput && !recorded.comparison_score_inputs)
     : args.json || args.record;
-  let scoreInputs;
-  const r = await evaluateChallenge(maps[challenge.map], challenge, {
-    brain,
-    tape,
-    track,
-    signal: interrupt.signal,
-    onStep: capture?.onStep,
-    onScoreInputs: measureInputs
-      ? (inputs) => {
-          scoreInputs = inputs;
-        }
-      : null,
-  });
+  let scoreInputs, r;
+  if (threads) {
+    const { result, error } = await threads.outcomes[index];
+    if (error) fail(`--jobs: ${challenge.id}: ${error.message}`);
+    // (Ctrl-C ended this drive, or came before it; those already finished are kept)
+    if (!result) continue;
+    r = result;
+  } else
+    r = await evaluateChallenge(maps[challenge.map], challenge, {
+      brain,
+      tape,
+      track,
+      signal: interrupt.signal,
+      onStep: capture?.onStep,
+      onScoreInputs: measureInputs
+        ? (inputs) => {
+            scoreInputs = inputs;
+          }
+        : null,
+    });
   // (a drive cut short by Ctrl-C has no verdict: it is left out of every report and recording)
   if (interrupt.signal.aborted && r.stopped) {
     budgetStop = `interrupted during ${challenge.id}`;
@@ -975,6 +1047,11 @@ for (const [index, challenge] of drives.entries()) {
     console.error(budgetStop);
     break;
   }
+}
+threads?.pool.close();
+if (threads && results.length < drives.length) {
+  budgetStop = `interrupted with ${results.length} of ${drives.length} drives finished`;
+  console.error(budgetStop);
 }
 // (progress, pace, comfort, margin and time lost, computed for display only: bench/scores.js)
 say(`scores ${JSON.stringify(driverScores(results.filter((r) => !r.stopped)))}`);

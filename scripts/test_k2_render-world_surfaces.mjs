@@ -743,14 +743,14 @@ assert.match(roofShader, /- roofN\.z/, "moss grows on the slopes facing north");
 assert.match(roofShader, /uSnow/, "roofs still take snow");
 
 // --- rail ---
-const rail = buildRail(saskatoon);
-if (rail.children.length) {
-  const railMesh = rail.children.find((m) => m.renderOrder === LAYER.marking);
-  const colours = railMesh.geometry.getAttribute("color");
-  const tones = new Set();
-  for (let i = 0; i < colours.count; i += 3) tones.add(colours.getX(i).toFixed(2));
-  assert.ok(tones.size >= 2, "polished heads and rusty sides");
-}
+const rail = buildRail(loadMap("3e794edbefcb")); // (Edmonton, the one map with tracks)
+const railMesh = rail.children.find((m) => m.renderOrder === LAYER.marking);
+const colours = railMesh.geometry.getAttribute("color");
+const tones = new Set();
+for (let i = 0; i < colours.count; i += 3) tones.add(colours.getX(i).toFixed(2));
+assert.ok(tones.size >= 2, "polished heads and rusty sides");
+const { map: grain, normalMap: relief } = rail.children[0].material;
+assert.ok(grain?.isTexture && relief?.isTexture, "crushed stone has the sidewalk's grain and the asphalt's relief");
 const ballast = (await import("../static/js/render/rail.js")).view;
 assert.ok(ballast.scenery.build === buildRail);
 

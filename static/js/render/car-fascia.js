@@ -4,10 +4,8 @@
 //
 // Places are [metres round from the middle of the nose or tail, low, high]. A rear lamp has a running
 // signature (`blade`) that glows whenever the lights are on and a `stop` area that only the brakes light.
-import * as THREE from "three";
-import { shareActorResources } from "./actor-resources.js";
 import { band, disc } from "./car-loft.js";
-import { finished, FINISH } from "./car-finish.js";
+import { FINISH, finishedSolid as finished } from "./car-parts.js";
 
 const BLACK = 0x0b0c0e,
   DARK = 0x17191c,
@@ -606,7 +604,7 @@ const FACES = {
 };
 
 const tag = (name, part) => {
-  part.userData.part = name;
+  part.part = name;
   return part;
 };
 
@@ -746,8 +744,11 @@ export function carFace(tub, detail = "full") {
   part(trim, "plate-pocket", strip("rear", pocket, 0.006), DARK, FINISH.satin);
   const lamp = (name, stations, brake) => {
     const shape = strip("rear", stations, 0.011, { edges: full });
-    const uv = shape.getAttribute("uv");
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, 1, brake);
+    const { uv } = shape.attributes;
+    for (let i = 0; i < uv.length; i += 2) {
+      uv[i] = 1;
+      uv[i + 1] = brake;
+    }
     out.tail.push(tag(name, shape));
   };
   for (const line of face.blade) lamp("light-blade", line, 0);
@@ -769,60 +770,4 @@ export function carFace(tub, detail = "full") {
   ])
     list.push(strip("front", face.signal, 0.0125, { side }), strip("rear", face.rearSignal, 0.0125, { side }));
   return out;
-}
-
-// Fictional mountain plate, only on the driven car. Use one cached texture across paint and
-// model changes. The frame and inset sit directly on the rear plate in the shared body.
-let plateMaterial;
-export function addTouringPlate(body, [x, y]) {
-  if (!plateMaterial) {
-    const canvas = document.createElement("canvas");
-    canvas.width = 256;
-    canvas.height = 104;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#183142";
-    ctx.fillRect(0, 0, 256, 104);
-    ctx.fillStyle = "#fcfaf1";
-    ctx.fillRect(4, 4, 248, 96);
-    ctx.fillStyle = "#9ecfdd";
-    ctx.beginPath();
-    ctx.moveTo(4, 46);
-    for (const [x, y] of [
-      [42, 14],
-      [62, 28],
-      [112, 7],
-      [153, 26],
-      [168, 18],
-      [185, 30],
-      [216, 12],
-      [252, 52],
-      [252, 61],
-      [4, 61],
-    ])
-      ctx.lineTo(x, y);
-    ctx.fill();
-    ctx.fillStyle = "#103856";
-    ctx.textAlign = "center";
-    ctx.font = "bold 62px sans-serif";
-    ctx.fillText("OSD  42", 128, 80, 218);
-    ctx.fillStyle = "#c14329";
-    ctx.fillRect(26, 88, 204, 5);
-    const map = new THREE.CanvasTexture(canvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    // A low-output plate light reveals the printing after dark.
-    plateMaterial = new THREE.MeshStandardMaterial({
-      map,
-      roughness: 0.42,
-      emissiveMap: map,
-      emissive: 0xfff4dc,
-      emissiveIntensity: 0,
-    });
-    shareActorResources([plateMaterial]);
-  }
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.165).rotateY(-Math.PI / 2), plateMaterial);
-  plate.name = "touring-plate";
-  plate.position.set(x, y, 0);
-  plate.receiveShadow = true;
-  body.add(plate);
-  return plate;
 }

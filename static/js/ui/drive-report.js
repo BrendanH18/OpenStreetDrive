@@ -131,11 +131,8 @@ export class DriveReport {
     this.getReplayTarget = getReplayTarget;
     this.drawMoment = drawMoment;
     this.drivenPath = drivenPath;
-    this.before = null;
-    this.current = null;
     this.comparisonRequest = null;
     this.resultsRequest = null;
-    this.lastUpdate = -Infinity;
     this.onOpen = onOpen;
     this.card = h(
       "section",
@@ -149,16 +146,11 @@ export class DriveReport {
       h(
         "div",
         { class: "drive-score-row" },
-        (this.number = h("strong", { class: "drive-number" }, "—")),
-        h(
-          "div",
-          {},
-          (this.title = h("div", { class: "drive-title" }, "Your next great drive")),
-          (this.stats = h("div", { class: "muted" }, "Select a destination or take the wheel")),
-        ),
+        (this.number = h("strong", { class: "drive-number" })),
+        h("div", {}, (this.title = h("div", { class: "drive-title" })), (this.stats = h("div", { class: "muted" }))),
       ),
       (this.bars = h("div", { class: "drive-bars" })),
-      (this.coach = h("p", { class: "drive-coach" }, "A score for safety, road rules, smoothness and control.")),
+      (this.coach = h("p", { class: "drive-coach" })),
       h(
         "div",
         { class: "drive-actions" },
@@ -170,6 +162,7 @@ export class DriveReport {
         )),
       ),
     );
+    this.newDrive();
     ($("#hud-left") || $("#hud")).append(this.card);
     this.dialog = h("dialog", { class: "drive-dialog report-dialog", "aria-label": "Drive report" });
     this.dialog.addEventListener("click", (ev) => {
@@ -193,6 +186,20 @@ export class DriveReport {
       this.show(target, true, true);
     });
     document.body.append(this.dialog);
+  }
+
+  // The card before a drive has anything to score: as the page opens, and for another drive on its street.
+  newDrive() {
+    this.before = this.current = null;
+    this.lastUpdate = -Infinity;
+    this.number.textContent = "—";
+    delete this.number.dataset.grade;
+    delete this.number.dataset.qualified;
+    this.title.textContent = "Your next great drive";
+    this.stats.textContent = "Select a destination or take the wheel";
+    this.coach.textContent = "A score for safety, road rules, smoothness and control.";
+    this.finishButton.disabled = true;
+    this.bars.replaceChildren();
   }
 
   update(session, now = performance.now()) {

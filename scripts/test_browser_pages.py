@@ -1873,6 +1873,7 @@ def check_driving_ui(page, report_check=report):
           check('Photo mode still holds back driving shortcuts', photoKey(document.body, 'r'));
           const canvas = $('view'), capture = canvas.toBlob, render = app.view.render;
           let complete, captures = 0;
+          app.photo.encoder.stop();  // (the canvas's own encoder is the one stood in for here)
           canvas.toBlob = cb => { captures++; complete = cb; };
           app.view.render = () => {};
           app.photo.capture(); app.photo.capture();
