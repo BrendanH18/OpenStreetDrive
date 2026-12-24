@@ -41,6 +41,8 @@ from browser_driving_view import (
     check_menu_first,
 )
 from browser_photos import check_photos
+from browser_clip_export import check_clip_export
+from browser_replay_studio import check_replay_studio
 from browser_explorer_route_plans import check_explorer_route_plans
 from browser_viewer_check import check_viewer_check
 from street_views import SHOOT, poses_for
@@ -2351,6 +2353,8 @@ def check(url, chromium=None, groups=GROUPS, record=None, only=None):
             ("controls", "crossing replay", check_drive_replay),
             ("controls", "the HUD's views and panels", check_hud_views),
             ("photos", "photo export", check_photos),
+            ("photos", "Replay Studio clip export", check_clip_export),
+            ("photos", "Replay Studio editing and playback", check_replay_studio),
         ]:
             if group not in groups:
                 continue

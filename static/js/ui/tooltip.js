@@ -43,10 +43,14 @@ export function bindTooltips(doc = document) {
     clearTimeout(timer);
     owner = null;
     tip.hidden = true;
+    if (tip.parentElement !== doc.body) doc.body.append(tip);
   };
   const show = (el) => {
     const text = tipLabel(el);
     if (!el.isConnected || !text) return hide();
+    // Modal dialogs sit above even a fixed tooltip on the page.
+    const host = el.closest?.("dialog[open]") ?? doc.body;
+    if (tip.parentElement !== host) host.append(tip);
     label.textContent = text;
     key.textContent = tipKey(el);
     key.hidden = !key.textContent;

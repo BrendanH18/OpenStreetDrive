@@ -156,6 +156,7 @@ export class DriveLab {
     onPause,
     onSeek,
     onReview,
+    onStudio,
     onBranch,
     onLive,
     onAgent,
@@ -261,6 +262,11 @@ export class DriveLab {
           "div",
           { class: "replay-buttons" },
           (this.play = h("button", { class: "chip-button", onclick: () => this.togglePlayback() }, "Play replay")),
+          (this.studio = h(
+            "button",
+            { class: "chip-button replay-studio", "aria-haspopup": "dialog", onclick: onStudio },
+            "Make clip",
+          )),
           h("button", { class: "chip-button", onclick: () => this.goToMoment("previous") }, "Previous moment"),
           h("button", { class: "chip-button", onclick: () => this.goToMoment("next") }, "Next moment"),
           h("button", { class: "chip-button", onclick: () => this.stepFrame(-1) }, "−0.5 s"),
@@ -318,7 +324,7 @@ export class DriveLab {
     // Focus moves to Play on entry. Holding Enter should never start
     // playback, while the step buttons can still repeat.
     this.replay.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && event.repeat && (event.target === this.rewind || event.target === this.play))
+      if (event.key === "Enter" && event.repeat && [this.rewind, this.play, this.studio].includes(event.target))
         event.preventDefault();
     });
     document.body.append(this.replay);
@@ -1003,6 +1009,7 @@ export class DriveLab {
     this.scrubTo = null;
     this.replayWords = "";
     this.timeline?.open(this.recorder.frames, this.recorder.markers);
+    if (this.studio) this.studio.disabled = this.recorder.frames.at(-1).t <= this.recorder.frames[0].t;
     this.seek(index === undefined ? Math.max(0, this.recorder.frames.length - 11) : index);
   }
   seek(index, continuous = false) {

@@ -1,0 +1,126 @@
+/* Replay Studio. Keep the two grips outside the cut, even when it fills the recording.
+   The full ruler above them stays available for seeking all the way to either end. */
+.clip-timeline {
+  --clip-gutter: 24px;
+  --clip-top: 26px;
+  position: relative; isolation: isolate; min-width: 0; width: 100%; height: 74px; flex: none;
+  font-variant-numeric: tabular-nums; color: var(--text-soft); cursor: pointer;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.clip-timeline .clip-track {
+  --clip-from: 0%;
+  --clip-to: 100%;
+  position: absolute; inset: 0 var(--clip-gutter);
+}
+.clip-timeline .clip-ruler {
+  position: absolute; inset: 0 0 auto; height: calc(var(--clip-top) - 3px);
+  font: 500 min(15px, var(--type-small))/16px var(--mono);
+}
+.clip-timeline .clip-ruler span { position: absolute; top: 0; white-space: nowrap; }
+.clip-timeline .clip-ruler > span:first-child { left: -14px; }
+.clip-timeline .clip-ruler > span:nth-child(2) { right: -14px; }
+.clip-timeline .clip-ruler i { position: absolute; inset-block: 0; width: 1px; font-style: normal; }
+.clip-timeline .clip-ruler i::after { content: ""; position: absolute; inset: auto 0 0; height: 3px; background: var(--border-strong); }
+.clip-timeline .clip-ruler .major::after { height: 7px; background: var(--muted); }
+.clip-timeline .clip-ruler i span { transform: translateX(-50%); }
+
+.clip-timeline .clip-wave {
+  position: absolute; inset: var(--clip-top) 0 3px; overflow: hidden; isolation: isolate;
+  background: var(--surface-sunken); box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.clip-timeline .clip-trace { display: block; width: 100%; height: 100%; }
+.clip-timeline .clip-trace polyline {
+  fill: var(--accent-strong); stroke: var(--accent-hover); stroke-width: 1.6;
+  stroke-linejoin: round; vector-effect: non-scaling-stroke;
+}
+.clip-timeline .clip-selection {
+  position: absolute; inset: 0 calc(100% - var(--clip-to)) 0 var(--clip-from);
+  border-block: 2px solid var(--accent); background: linear-gradient(var(--accent-tint), var(--accent-strong));
+}
+/* Hatch the discarded footage without obscuring where the car stopped or braked. */
+.clip-timeline .clip-wave::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(135deg, var(--fill) 0 1px, transparent 1px 6px), color-mix(in srgb, var(--bg) 48%, transparent);
+  clip-path: polygon(0 0, var(--clip-from) 0, var(--clip-from) 100%, var(--clip-to) 100%, var(--clip-to) 0, 100% 0, 100% 100%, 0 100%);
+}
+.clip-timeline .clip-moment {
+  position: absolute; z-index: 1; top: 5px; width: 6px; height: 6px; margin-left: -3px;
+  border-radius: 50%; background: var(--text-soft); box-shadow: 0 0 0 1px var(--bg);
+}
+.clip-timeline .clip-moment[data-kind="stop"] { border-radius: 1px; }
+.clip-timeline .clip-moment[data-kind="brake"] { background: var(--warn); }
+.clip-timeline .clip-moment[data-kind="incident"] { border-radius: 1px; transform: rotate(45deg); background: var(--bad); }
+.clip-timeline .clip-moment[data-kind="handover"] { background: var(--accent); }
+.clip-timeline .clip-cuts { position: absolute; inset: var(--clip-top) 0 3px; pointer-events: none; }
+.clip-timeline .clip-cut {
+  position: absolute; inset-block: 2px; transform: translateX(-50%); color: var(--gold);
+  cursor: ew-resize; pointer-events: auto;
+}
+.clip-timeline .clip-cut::before {
+  content: ""; position: absolute; inset-block: 0; left: 50%; border-left: 1px dashed currentColor;
+}
+.clip-timeline .clip-cut::after {
+  content: ""; position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: min(100%, 12px);
+  height: 11px; border-radius: 2px; background: currentColor;
+  clip-path: polygon(50% 0, 100% 35%, 100% 100%, 0 100%, 0 35%);
+}
+.clip-timeline .clip-cut:is(:hover, :focus-visible) { color: var(--text); background: var(--fill); }
+.clip-timeline .clip-cut[aria-disabled="true"] { pointer-events: none; }
+.clip-timeline .clip-head {
+  position: absolute; inset-block: 22px 0; width: 2px; margin-left: -1px; background: var(--text);
+  box-shadow: 0 0 0 1px var(--bg); pointer-events: none;
+}
+.clip-timeline .clip-head::before {
+  content: ""; position: absolute; left: -5px; top: -5px; width: 12px; height: 11px;
+  background: inherit; clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+.clip-timeline .clip-readout {
+  position: absolute; top: 0; left: clamp(min(108px, 50%), var(--clip-tip), max(50%, 100% - 108px)); transform: translateX(-50%);
+  padding: 0 7px; max-width: min(100%, 216px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text); background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  font-size: var(--type-small); font-weight: 600; line-height: 19px; pointer-events: none;
+}
+
+.clip-timeline .clip-scrub { position: absolute; inset: 0; border-radius: var(--radius-sm); }
+.clip-timeline[data-trimming] { cursor: ew-resize; }
+.clip-timeline .clip-handle {
+  position: absolute; z-index: 1; top: var(--clip-top); bottom: 3px; width: var(--clip-gutter);
+  color: var(--accent); border-radius: var(--radius-sm); cursor: ew-resize;
+}
+.clip-timeline .clip-handle[data-edge="from"] { left: calc(var(--clip-from) - var(--clip-gutter)); }
+.clip-timeline .clip-handle[data-edge="to"] { right: calc(100% - var(--clip-to) - var(--clip-gutter)); }
+.clip-timeline .clip-handle::before { content: ""; position: absolute; inset-block: 0; width: 18px; background: currentColor; }
+.clip-timeline .clip-handle[data-edge="from"]::before { left: 6px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.clip-timeline .clip-handle[data-edge="to"]::before { right: 6px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.clip-timeline .clip-handle::after {
+  content: ""; position: absolute; inset-block: 0; margin-block: auto; box-sizing: border-box; width: 6px; height: 16px;
+  border-inline: 2px solid var(--accent-ink);
+}
+.clip-timeline .clip-handle[data-edge="from"]::after { left: 12px; }
+.clip-timeline .clip-handle[data-edge="to"]::after { right: 12px; }
+.clip-timeline .clip-handle:is(:hover, :focus-visible, :active) { color: var(--accent-hover); }
+.clip-timeline .clip-handle[aria-disabled="true"] { color: var(--faint); pointer-events: none; }
+.clip-timeline [role="slider"]:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
+
+/* Enlarge the targets into the selection where there is room. They never cover each other. */
+@media (any-pointer: coarse) {
+  .clip-timeline { --clip-cut-size: 44px; }
+  .clip-timeline .clip-handle {
+    width: calc(var(--clip-gutter) + clamp(0px, (var(--clip-to) - var(--clip-from) - 12px) / 2, 20px));
+  }
+}
+/* The landscape deck shortens the trace by twelve pixels. Extend the touch area over the
+   ticks while leaving the clock labels clear for seeking. */
+@media (any-pointer: coarse) and (max-height: 540px) and (min-width: 541px) {
+  .clip-timeline .clip-handle { top: 15px; border-top: 11px solid transparent; }
+}
+@media (forced-colors: active) {
+  .clip-timeline {
+    forced-color-adjust: none; --bg: Canvas; --surface-sunken: Canvas; --panel-solid: Canvas;
+    --text: CanvasText; --text-soft: CanvasText; --muted: CanvasText; --border-strong: GrayText;
+    --accent: Highlight; --accent-hover: CanvasText; --accent-ink: HighlightText;
+    --gold: CanvasText; --bad: CanvasText; --warn: CanvasText; --accent-strong: transparent;
+  }
+  .clip-timeline .clip-selection { background: none; }
+  .clip-timeline .clip-handle:is(:hover, :focus-visible, :active) { --accent-ink: Canvas; }
+}

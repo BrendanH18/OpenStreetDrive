@@ -269,6 +269,42 @@ side profile and a low hero shot from ahead on a long lens. A shot that loses si
 or a post for a third of a second is cut. The chase shots follow a reversing car
 from its front, and the low shots keep their height to the vehicle's.
 
+### Replay Studio
+
+Drive for a few seconds, choose **Rewind** and find a moment on the speed trace. **Make clip** starts with
+eight seconds around that instant, or the whole recording if it is shorter. Drag the blue ends to trim up
+to 20 seconds from the recording. To choose a different part of a long drive, move the playhead outside
+the selection and choose **Select around playhead**.
+
+- For a recording longer than 20 seconds, **Zoom to clip** spreads your selection across the ruler for
+  finer cuts. **Show full recording** takes you back to the entire speed trace. Zoom leaves your edit intact.
+- **Auto cut** frames the street from above and finishes with a sweep round the car. For clips of at least
+  five seconds it cuts to the front wheel in between. Under three seconds, choose a camera by hand.
+- **Split** starts another shot at the playhead. Choose its camera, then drag the gold cut to adjust the timing.
+  Select a numbered shot to return to its start. **Join** extends the previous shot through this one.
+  A clip holds up to eight shots, with at least half a second on each side of a cut.
+- Use **Play clip** and **Loop preview** to watch the result. **Expand preview** makes room for the picture.
+  **½×** slows both playback and the saved clip. The timeline always shows the original drive time.
+- Under **Frame**, keep the original shape or choose wide, square or portrait. The renderer draws the street
+  at that shape. Add a caption if you like. The OpenStreetMap credit stays in the picture.
+- **Export** shows each frame as the device renders it. Longer jobs show an estimate of the time left.
+  Keep the tab open until the finished clip appears. **Cancel export** takes you back to the editor.
+  Use **Download WebM** or **Download WebP**, or **Share clip** on devices that can share that file.
+  **Back to edit** keeps your cuts. Closing the editor discards the edit and restores Rewind, including
+  the selected manoeuvre and whether playback was running.
+
+| Silent export | Frames per second | Long edge | When it is used |
+|---|---:|---:|---|
+| WebM video (VP8) | 24 | 1280 px | The browser's WebCodecs encoder can write the video |
+| Looping animated WebP | 12 | 720 px | VP8 is unavailable or fails and the browser can encode WebP stills |
+
+The editor works even when neither encoder is available. The speed of the device affects how long export
+takes. [Clip export](../../static/js/ui/clip-export.js) advances by one output frame at a time, so a busy
+encoder cannot change the duration. [Replay Studio](../../static/js/ui/replay-studio.js) copies the WebGL
+picture before the browser clears the drawing buffer. No driving controls, route lines or decision paths
+are part of the file. The camera rebuilds its springs on a fixed clock from checkpoints and follows
+the camera motion setting. See the [West 8th checks and pictures](../validation/replay-studio-2026-12-24/README.md).
+
 ### Photo mode
 
 **Photo mode** (`O`) pauses the world and leaves only the picture and its controls. The picture steps back to

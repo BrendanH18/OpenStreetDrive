@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **[Replay Studio](docs/reference/graphics.md#replay-studio).** Choose **Rewind → Make clip** to cut up to
+  20 seconds of a drive into camera shots. Adjust the cuts, frame the picture for a phone or a wide screen,
+  add a caption and save a silent WebM video or animated WebP. Closing the editor puts you back where you were.
+- The wheel camera on West 8th now shows asphalt all the way to the bottom of the picture. On some renderers
+  a strip of grass showed through the road.
 - **Trying again is immediate.** Retrying a drive, picking another challenge in the same neighbourhood, **Start new world**
   and going back to an earlier drive there no longer load the page again. On the test machines a retry went from
   4 to 6 seconds to under a tenth of one (57 to 71 times shorter), another challenge became 11 to 17 times shorter and a

@@ -115,6 +115,7 @@ import { keptRoute, startAt } from "./ui/trip-link.js";
 import { buildStreetSigns } from "./render/signs.js";
 import { DriveAudio } from "./ui/drive-audio.js";
 import { Cockpit } from "./ui/cockpit.js";
+import { ReplayStudio } from "./ui/replay-studio.js";
 import { DriverSeat } from "./render/driver-seat.js";
 import { speedingLevel } from "./ui/guidance.js";
 import { formatClockIn, limitIn, unitLabel } from "./ui/units.js";
@@ -549,6 +550,7 @@ export async function boot() {
   const recorder = new DriveRecorder();
   const start = new DriveRecorder(); // (one checkpoint: the drive as it begins, to begin it again from)
   let lab;
+  let studio = null;
   let challengeModified = false;
   let examinerPrompt = null;
   let testStart = null; // (the card a road test waits on until you start it)
@@ -1481,6 +1483,7 @@ export async function boot() {
   // moves through it (B closes the sheet, or returns to the drive) rather than driving.
   const settingsSheet = $("#settings");
   const settingsOpen = () => !!settingsSheet && !settingsSheet.hidden;
+  let studioClosed = false;
   const navigationRoot = () =>
     photo.active
       ? photo.panel.hidden
@@ -1492,9 +1495,9 @@ export async function boot() {
     new GamepadInput({
       actions: input.actions,
       blocked: () => covered || held || input.isBlocked() || photo.active || settingsOpen() || !!lab?.reviewing,
-      acting: () => navigationRoot() === lab?.replay,
+      acting: () => !studioClosed && navigationRoot() === lab?.replay,
       navigate: (action) => {
-        if (document.hidden || !input.windowFocused) return;
+        if (studioClosed || document.hidden || !input.windowFocused) return;
         const root = navigationRoot();
         if (!root) return;
         const onBack = photo.active
@@ -1845,6 +1848,7 @@ export async function boot() {
     try {
       input.clear();
       routeRequests.cancel();
+      studio?.exit(false);
       $("#photo-mode").disabled = true;
       if (lab) {
         lab.replay.inert = true;
@@ -2021,7 +2025,30 @@ export async function boot() {
         },
       ),
     onSeek: restoreFrame,
-    onReview: (reviewing) => panel.setReviewing(reviewing),
+    onReview: (reviewing) => {
+      if (!reviewing) studio?.exit(false);
+      panel.setReviewing(reviewing);
+    },
+    onStudio: () => {
+      if (studio || !lab.reviewing || graphicsLost || held || photo.active) return;
+      input.clear();
+      touch?.release();
+      studio = new ReplayStudio({
+        lab,
+        view,
+        overlays,
+        perception,
+        place: pack.synthetic ? "Practice grid" : status.map.label,
+        onExit: () => {
+          studio = null;
+          if (roads.streetLights.lights) roads.streetLights.lights.jumped = true;
+          // The same gamepad poll that closed the dialog must not act on the replay beneath it.
+          studioClosed = true;
+          input.clear();
+          cameraChanged();
+        },
+      });
+    },
     onLive: () => {
       restoreFrame(recorder.frames.length - 1);
       recorder.restoreSpend(autopilot);
@@ -2418,6 +2445,7 @@ export async function boot() {
   // Closes whatever is open over the drive, and stops what it still had going.
   async function leaveDrive() {
     routeRequests.cancel();
+    studio?.exit(false);
     autopilot.setEnabled(false);
     photo.exit();
     if (lab.reviewing) lab.endReview();
@@ -2511,7 +2539,58 @@ export async function boot() {
     stillStreet = key;
     return stillFrames > 1 && view.arrived;
   }
+  function driveNotices() {
+    announceFeatureNotices("first", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    // a vehicle stopped at a crosswalk ahead in the next lane, that the car must not pass: say so once
+    const cw = world.crowd.marked.find((c) => {
+      const d = frontTo(c, world.ego);
+      return d !== null && d > 0 && d < 50 && !looked(world, c);
+    });
+    const stopped = cw && stoppedAt(world, cw, world.ego).find((n) => world.visibility.sees(world.ego, n));
+    const cwKey = stopped ? `${cw.id}:${stopped.id}` : null;
+    if (stopped && cwKey !== announcedCrosswalk) {
+      hud.badge(`${crosswalkVehicleName(stopped).toUpperCase()} STOPPED AT CROSSWALK · DON'T PASS`, "safety", 2500);
+    }
+    announcedCrosswalk = cwKey;
+    announceFeatureNotices("afterCrosswalk", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    // a signal ahead the car could not clear, for traffic past the junction: say so once
+    const box = boxNotice(world);
+    if (box && box.key !== announcedBox) {
+      announcedBox = box.key;
+      hud.badge(box.text, "safety", 2500);
+    }
+    if (!box) announcedBox = null;
+    // an advance green on the car's approach: whether its turn is protected, or the arrow is not its
+    // light: say so once
+    const advance = advanceNotice(world);
+    if (advance && advance.key !== announcedAdvance) {
+      announcedAdvance = advance.key;
+      hud.badge(advance.text, advance.protected ? "stop" : "safety", 2500);
+    }
+    if (!advance) announcedAdvance = null;
+    announceFeatureNotices("beforeMerge", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    announceFeatureNotices("beforePlow", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    announceFeatureNotices("parking", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    announceFeatureNotices("afterTraffic", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    announceFeatureNotices("beforeLeftOnRed", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    announceFeatureNotices("afterTurnNotice", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    announceFeatureNotices("end", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    // (a siren, a level crossing's gong: each feature's sound from its nearest source)
+    if (audio.enabled || assists.captions.enabled)
+      for (const sound of FEATURE_SOUNDS) {
+        const distance = sound.distance(world, fleet);
+        if (audio.enabled) audio[sound.name](distance, world.t, world.paused || document.hidden);
+        assists.sound(sound.name, distance, world.t);
+      }
+    announceFeatureNotices("beforeZone", world, autopilot, featureViews, announcedFeatures, hud, fleet);
+    // into a school or playground zone in effect: say so once
+    const zone = world._road?.zone;
+    if (zone && zone.id !== announcedZone)
+      hud.badge(`${ZONE_NAMES[zone.kind].toUpperCase()} · ${Math.round(world._road.limit * 3.6)} KM/H`, "", 2500);
+    announcedZone = zone?.id ?? null;
+  }
   function frame(now) {
+    studioClosed = false;
     // Consume this once. A failed frame must not get a later frame's timings.
     const first = startup;
     if (first) {
@@ -2526,7 +2605,7 @@ export async function boot() {
       return;
     }
     // (behind the first picture another would only queue, until the page had to wait for room)
-    if (!first && !manual && pictured !== null && ((covered && !pictured) || nothingToDraw())) {
+    if (!first && (studio?.idle || (!manual && pictured !== null && ((covered && !pictured) || nothingToDraw())))) {
       input.stepped();
       input.poll();
       last = now;
@@ -2540,6 +2619,7 @@ export async function boot() {
     input.poll();
     if (!covered) testStart?.frame({ paused: world.paused, throttle: input.rawThrottle, finished: drive?.finished });
     touch?.setAutopilot(autopilot.enabled);
+    studio?.update(now);
     lab.update(recorder, now);
     firstDrive.update(now);
     // never negative: headless runs advance the clock by hand, ahead of requestAnimationFrame
@@ -2721,7 +2801,8 @@ export async function boot() {
         : dt;
     lastReplayTime = lab.reviewing ? renderTime : null;
     // The driver's own view of the car: its cabin, instruments and mirrors (render/driver-seat.js).
-    driverSeat.update(egoMesh, renderEgo, dt, () => {
+    const cameraDt = studio ? 0 : dt;
+    driverSeat.update(egoMesh, renderEgo, cameraDt, () => {
       const limit = world._road?.limit ?? null;
       return {
         speed: hud.shownKmh ?? 0, // (the same figure as the panel below it)
@@ -2747,9 +2828,13 @@ export async function boot() {
     featureViews.updateSignals();
     roads.streetLights.setOutage?.(!!world.streetLightsOut);
     titleView.update(world.ego.spec);
-    view.updateCamera(renderEgo, dt);
+    view.updateCamera(renderEgo, cameraDt);
     // (lamps are chosen from where the camera is this frame, not where it was the last)
-    if (roads.streetLights.lights) roads.streetLights.lights.update(view.camera, dt);
+    const drawDt = studio ? actorDt : dt;
+    if (roads.streetLights.lights) {
+      if (studio?.cut) roads.streetLights.lights.jumped = true;
+      roads.streetLights.lights.update(view.camera, drawDt);
+    }
     const spray = weatherView.spray;
     if (spray) {
       spray.begin(view.camera, renderTime);
@@ -2762,58 +2847,11 @@ export async function boot() {
     actors.updateVehicles(actorDt, lightsOn, alpha, replayNext, replayAlpha, visitRoadVehicle, lab.reviewing);
     spray?.end();
     beams.end();
-    announceFeatureNotices("first", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    // a vehicle stopped at a crosswalk ahead in the next lane, that the car must not pass: say so once
-    const cw = world.crowd.marked.find((c) => {
-      const d = frontTo(c, world.ego);
-      return d !== null && d > 0 && d < 50 && !looked(world, c);
-    });
-    const stopped = cw && stoppedAt(world, cw, world.ego).find((n) => world.visibility.sees(world.ego, n));
-    const cwKey = stopped ? `${cw.id}:${stopped.id}` : null;
-    if (stopped && cwKey !== announcedCrosswalk) {
-      hud.badge(`${crosswalkVehicleName(stopped).toUpperCase()} STOPPED AT CROSSWALK · DON'T PASS`, "safety", 2500);
-    }
-    announcedCrosswalk = cwKey;
-    announceFeatureNotices("afterCrosswalk", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    // a signal ahead the car could not clear, for traffic past the junction: say so once
-    const box = boxNotice(world);
-    if (box && box.key !== announcedBox) {
-      announcedBox = box.key;
-      hud.badge(box.text, "safety", 2500);
-    }
-    if (!box) announcedBox = null;
-    // an advance green on the car's approach: whether its turn is protected, or the arrow is not its
-    // light: say so once
-    const advance = advanceNotice(world);
-    if (advance && advance.key !== announcedAdvance) {
-      announcedAdvance = advance.key;
-      hud.badge(advance.text, advance.protected ? "stop" : "safety", 2500);
-    }
-    if (!advance) announcedAdvance = null;
-    announceFeatureNotices("beforeMerge", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    announceFeatureNotices("beforePlow", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    announceFeatureNotices("parking", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    announceFeatureNotices("afterTraffic", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    announceFeatureNotices("beforeLeftOnRed", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    announceFeatureNotices("afterTurnNotice", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    announceFeatureNotices("end", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    // (a siren, a level crossing's gong: each feature's sound from its nearest source)
-    if (audio.enabled || assists.captions.enabled)
-      for (const sound of FEATURE_SOUNDS) {
-        const distance = sound.distance(world, fleet);
-        if (audio.enabled) audio[sound.name](distance, world.t, world.paused || document.hidden);
-        assists.sound(sound.name, distance, world.t);
-      }
-    announceFeatureNotices("beforeZone", world, autopilot, featureViews, announcedFeatures, hud, fleet);
-    // into a school or playground zone in effect: say so once
-    const zone = world._road?.zone;
-    if (zone && zone.id !== announcedZone)
-      hud.badge(`${ZONE_NAMES[zone.kind].toUpperCase()} · ${Math.round(world._road.limit * 3.6)} KM/H`, "", 2500);
-    announcedZone = zone?.id ?? null;
+    if (!studio) driveNotices();
     actors.updatePeople(alpha, replayNext, replayAlpha, weatherView.name);
     overlays.tick(world.t, view.camera, renderEgo, view.cameraMotion !== false);
     lab.showPerception(perception.update(world, now, autopilot.lastDecision, autopilot.executing));
-    weatherView.update(dt);
+    weatherView.update(drawDt);
     featureViews.update(fleet, actors.people, actorDt, lightsOn);
     if (!graphicsLost) {
       // (before the street is drawn: a new size clears the canvas)
@@ -2827,8 +2865,12 @@ export async function boot() {
       try {
         if (first) first.render(view, dt, photo.active);
         else if (photo.active) photo.draw(dt);
-        else view.render(dt);
+        else {
+          view.render(drawDt);
+          studio?.capture();
+        }
       } catch (error) {
+        studio?.exit(false);
         frameStats?.discardFrame();
         if (first) timing.startupUnavailable();
         throw error;
@@ -2840,6 +2882,10 @@ export async function boot() {
         weatherView.name,
         clock.hour,
       );
+    }
+    if (studio) {
+      frameStats?.finishFrame();
+      return;
     }
     cockpit.update(
       view.arrived ? view.mode : null, // (drawn round the glass, so only once the camera is behind it)
