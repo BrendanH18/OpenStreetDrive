@@ -185,6 +185,13 @@ between checkpoints. **Previous moment** and **Next moment** start a few seconds
 the line above names the one on screen. **More ways through this drive** holds the rest. A new kind of moment
 goes in `momentsOf`, with a case in `scripts/test_replay_moments.mjs`.
 
+**Make clip** opens [Replay Studio](graphics.md#replay-studio) at the playhead. Drag a blue end, a gold cut
+or the playhead. For fine adjustment hold Shift, or slide a finger up from the trace while dragging.
+With a timeline control focused, the arrow keys move by 0.1 seconds, Shift and an arrow by a second,
+Page Up and Page Down by five seconds. Home and End move to the limits. Space plays or pauses.
+Use Ctrl+Z or ⌘Z to undo an edit and add Shift to redo. In the caption field the usual text shortcuts apply.
+Escape first cancels an export, leaves the finished clip or shrinks the preview, then returns to Rewind.
+
 ## Interface components
 
 The tokens and shared parts at the top of `static/css/app.css` are one set for every screen. Use a part
@@ -241,6 +248,7 @@ for full control tables and validation notes.
 | `K` | Read out speed, limit, guidance and conditions for screen readers |
 | `C` or **View** | Cycle chase, driver's seat, hood, 360°, overhead, high chase and cinematic cameras |
 | `O` or **Photo mode** | Freeze the world, choose the lens, light, look and border, and save the picture ([photo mode](graphics.md#photo-mode)) |
+| **Rewind → Make clip** | Edit and export a silent clip of the recorded drive ([Replay Studio](graphics.md#replay-studio)) |
 | **360° view** or drag the driving view | Orbit freely around the car; follows it as you drive |
 | Wheel / pinch / camera + − | Zoom the 360° view |
 | Shift + arrow keys (view focused) | Rotate the 360° view without steering |

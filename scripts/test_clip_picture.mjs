@@ -1,0 +1,132 @@
+// Replay Studio's preview and export, without a DOM or video encoder.
+// node --experimental-default-type=module scripts/test_clip_picture.mjs
+import { CAPTION_MAX, clipCrop, clipSize, drawClipPicture } from "../static/js/ui/clip-picture.js";
+import assert from "./safe_assert.mjs";
+
+assert.equal(CAPTION_MAX, 60);
+assert.deepEqual(clipCrop(801, 600, "original"), { x: 0, y: 0, width: 801, height: 600 });
+assert.deepEqual(clipCrop(801, 600, "square"), { x: 100.5, y: 0, width: 600, height: 600 });
+assert.deepEqual(clipCrop(640, 800, "wide"), { x: 0, y: 220, width: 640, height: 360 });
+assert.deepEqual(clipCrop(1280, 720, "portrait"), { x: 437.5, y: 0, width: 405, height: 720 });
+assert.deepEqual(clipSize(1920, 1080, "wide", 1280), { width: 1280, height: 720 });
+assert.deepEqual(clipSize(390, 844, "square", 720), { width: 390, height: 390 });
+assert.deepEqual(clipSize(1056, 1055, "wide", 720), { width: 720, height: 406 });
+assert.deepEqual(clipSize(316, 598, "portrait", 720), { width: 316, height: 560 });
+
+for (const [w, h] of [
+  [2560, 1080],
+  [390, 844],
+  [1101, 807],
+  [844, 390],
+  [844, 844],
+  [127, 71],
+  [2, 2],
+]) {
+  for (const [aspect, ratio] of Object.entries({ original: w / h, wide: 16 / 9, square: 1, portrait: 9 / 16 })) {
+    const crop = clipCrop(w, h, aspect);
+    assert.ok(crop.x === 0 || crop.y === 0);
+    assert.equal(crop.x * 2 + crop.width, w);
+    assert.equal(crop.y * 2 + crop.height, h);
+    assert.ok(Math.abs(crop.width / crop.height - ratio) < 1e-9);
+    for (const limit of [237, 720, 1280]) {
+      const { width, height } = clipSize(w, h, aspect, limit);
+      assert.deepEqual(clipSize(width, height, aspect, limit), { width, height }, "export keeps the preview size");
+      assert.ok([width, height].every((n) => n >= 2 && n % 2 === 0 && n <= limit));
+      assert.ok(width <= crop.width + 1 && height <= crop.height + 1);
+      assert.ok(Math.max(width, height) > Math.min(limit, Math.max(crop.width, crop.height)) - 2);
+      assert.ok(Math.abs(width - height * ratio) <= Math.max(1, ratio) + 1e-9);
+    }
+  }
+}
+
+// Record the image and the labels in canvas pixels. Count every code point in the test font so
+// a fit that slices into a multi-code-point character is easy to spot.
+const credit = "© OpenStreetMap contributors";
+function picture(width, height, caption, aspect = "original", source = { width, height }) {
+  const boxes = [],
+    words = [],
+    images = [];
+  let depth = 0;
+  let opaque = false;
+  const ctx = {
+    canvas: { width, height },
+    save() {
+      depth++;
+    },
+    restore() {
+      depth--;
+    },
+    resetTransform() {},
+    beginPath() {},
+    fill() {},
+    clip() {},
+    fillRect(...rect) {
+      if (!images.length) {
+        assert.equal(this.globalAlpha, 1);
+        assert.match(this.fillStyle, /^#[a-f0-9]{6}$/i);
+        assert.deepEqual(rect, [0, 0, width, height]);
+        opaque = true;
+      }
+    },
+    drawImage(canvas, ...args) {
+      assert.ok(opaque, "an opaque backing goes under each picture");
+      assert.ok(canvas === source);
+      images.push(args);
+    },
+    roundRect(x, y, w, h) {
+      assert.ok(x >= 0 && y >= 0 && x + w <= width && y + h <= height);
+      assert.ok(y + h <= height / 3 || y >= (height * 2) / 3, "clear view through the centre");
+      boxes.push({ x, y, w, h });
+    },
+    measureText(text) {
+      return { width: [...text].length * Number.parseFloat(this.font.split(" ")[1]) * 0.6 };
+    },
+    fillText(text, x, y, maxWidth) {
+      const box = boxes.at(-1);
+      const left = this.textAlign === "right" ? x - maxWidth : x;
+      assert.ok(left >= box.x && left + maxWidth <= box.x + box.w && y > box.y && y < box.y + box.h);
+      assert.ok(maxWidth >= this.measureText(text).width, "text fits without squeezing");
+      words.push(text);
+    },
+  };
+  drawClipPicture(ctx, source, { aspect, caption });
+  assert.equal(depth, 0);
+  assert.equal(images.length, 1);
+  assert.deepEqual(images[0].slice(4), [0, 0, width, height]);
+  const last = boxes.at(-1);
+  assert.ok(last.x + last.w >= width * 0.95 && last.y + last.h >= height * 0.95);
+  assert.equal(words.slice(boxes.length - 1).join(" "), credit);
+  return { image: images[0], title: boxes.length === 2 ? words[0] : "" };
+}
+
+// Keep a changed source in proportion. An already rounded preview needs no further resampling.
+assert.deepEqual(picture(844, 474, "", "wide").image, [0, 0, 844, 474, 0, 0, 844, 474]);
+assert.deepEqual(
+  picture(640, 360, "", "original", { width: 360, height: 640 }).image,
+  [0, 218.75, 360, 202.5, 0, 0, 640, 360],
+);
+assert.deepEqual(
+  picture(360, 640, "", "portrait", { width: 1280, height: 720 }).image,
+  [437.5, 0, 405, 720, 0, 0, 360, 640],
+);
+assert.equal(picture(320, 180, " \n\t ").title, "");
+assert.equal(picture(390, 844, "  Québec\n\t City  🚙   ").title, "Québec City 🚙");
+assert.equal(picture(960, 540, "Go\ud800").title, "Go\ufffd");
+assert.equal(picture(1280, 720, "a".repeat(60)).title, "a".repeat(60));
+assert.equal(picture(1280, 720, "🚙".repeat(60)).title, "🚙".repeat(60));
+assert.equal(picture(1280, 720, "a".repeat(61)).title, `${"a".repeat(59)}…`);
+for (const unit of ["🚙", "e\u0301", "🇨🇦", "👩🏽‍🔧"]) {
+  for (const [w, h] of [
+    [96, 170],
+    [128, 72],
+    [160, 90],
+    [390, 844],
+    [720, 406],
+  ]) {
+    const { title } = picture(w, h, unit.repeat(100));
+    assert.ok(title.endsWith("…") && title.length > 1);
+    assert.ok(Number.isInteger((title.length - 1) / unit.length));
+    assert.equal(title.slice(0, -1), unit.repeat((title.length - 1) / unit.length));
+  }
+}
+console.log("ok - clip framing, attribution and captions");

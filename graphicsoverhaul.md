@@ -290,6 +290,10 @@ match the standard path at every shared time in the recorded driving state. The
 [static demo check](docs/validation/graphics-2026-12-12/checks.json) loaded the wet night
 drive and played all seven recordings without requesting any external assets.
 
+The [Replay Studio review](docs/validation/replay-studio-2026-12-24/README.md) follows an eight-second cut
+of West 8th from Rewind to the decoded video. It also records the wheel camera's view of the road,
+the profile shot over the parked lane and the check for returning to the same instant of replay.
+
 The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
 covers Drive Lab, turn cues, the library and Settings at phone and desktop sizes.
 Use [Drive timing](docs/render-performance.md#timing-on-the-device) on a phone

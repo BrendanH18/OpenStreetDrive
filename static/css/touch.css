@@ -326,8 +326,8 @@ body.touch-driving #hud[data-tools="closed"] #trip-panel, body.touch-driving #hu
   #hud[data-replay="controls"] .replay-more[open] { grid-column: 1 / -1; }
   #hud[data-replay="controls"] .replay-heading { top: 4px; }
   #hud[data-replay="controls"] .replay-deck { max-width: 840px; }
-  #hud[data-replay="controls"] .replay-buttons { flex-wrap: nowrap; }
-  #hud[data-replay="controls"] .replay-buttons > * { padding-inline: 10px; }
+  #hud[data-replay="controls"] .replay-controls > .replay-buttons { grid-area: main; flex-wrap: nowrap; }
+  #hud[data-replay="controls"] .replay-buttons > * { padding-inline: 6px; }
   #hud[data-tools="open"] .toolbar { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #hud[data-tools="open"] .toolbar .tool { min-height: 52px; font-size: 11.5px; }
 }

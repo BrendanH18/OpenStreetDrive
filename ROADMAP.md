@@ -20,6 +20,11 @@ The compact controls leave the road clear on a phone. Live guidance shows the ro
 and the reason for braking. Rewind to compare the alternatives the driver considered.
 Photo mode holds the selected moment and restores playback when it closes.
 
+**24 December.** [Replay Studio](docs/reference/graphics.md#replay-studio) turns a recorded drive into a short film.
+Choose **Rewind → Make clip** to trim the drive, arrange camera shots and save a silent video or animation.
+The [West 8th review](docs/validation/replay-studio-2026-12-24/README.md) covers the finished clip,
+phone controls and the view past parked cars.
+
 The [driving interface review](docs/validation/driving-ui-2026-12-12/README.md)
 shows the first drive, route guidance and the library on desktop and phone.
 Open **Drive Lab** from the trip card, or **Menu → Drive Lab** on a phone.

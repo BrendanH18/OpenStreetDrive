@@ -33,10 +33,12 @@ fails the Lint job when it is out of date.
 | `scripts/bench_trace.mjs` | Compare two captures from bench_node.mjs --trace. |
 | `scripts/bench_trace_profile.mjs` | Profiles how far two traces of the same drive drift apart, by window, signal and measure, so the first step at which they differ can be found without reading both traces. |
 | `scripts/boat-check.sh` | Run checks in this worktree's own long-lived Boat sandbox. |
+| `scripts/browser_clip_export.py` | Decode Replay Studio's WebM and animated WebP clips and check cancellation and unsupported browsers. |
 | `scripts/browser_driving_view.py` | Check the drive picker, the menu before the street, the instruments, the school bus sightline and a crossing replay. |
 | `scripts/browser_explorer_route_plans.py` | Check a manually planned trip in Chromium against a running local app or built static demo. |
 | `scripts/browser_photos.py` | Decode photos saved by the live WebGL view, including the 2× drawing-buffer resize. |
 | `scripts/browser_replay.mjs` | Export a read-only street view of an arena replay. |
+| `scripts/browser_replay_studio.py` | Edit a recorded drive in Replay Studio, export through the street renderer, then resume Rewind. |
 | `scripts/browser_viewer_check.py` | Playwright checks for the viewer check page (/viewer-check, viewer-check.html in the demo). |
 | `scripts/build_demo.py` | Build a self-contained Rules-only browser demo for GitHub Pages using the standard library. |
 | `scripts/build_jev_fixtures.mjs` | node --experimental-default-type=module scripts/build_jev_fixtures.mjs [--check] Only common.js's optional CSRF lookup needs a DOM; generation makes no API calls. |

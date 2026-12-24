@@ -25,6 +25,8 @@ Each challenge has its own page with what it teaches, the time to beat and who p
 
 Use **WASD** or the **arrow keys** to drive and take over from autopilot. **Space** brakes hard. Press **J** for autopilot, **P** to pause, **L** for Drive Lab and **?** for all shortcuts. [Gamepads and touch controls](docs/drive-experience.md#gamepad-and-touch) work too.
 
+**Make a clip of your drive.** Open **Rewind → Make clip**, drag the blue handles around the moment you want and choose **Auto cut**. [Replay Studio](docs/reference/graphics.md#replay-studio) lets you change cameras, add a caption and export a silent clip on your device.
+
 ## How it works
 
 [![The same West 8th crossing through a rain-streaked windshield at night. Headlights illuminate the pedestrian and the dashboard shows Braking.](docs/readme/west-8th-night.jpg)](https://brendanh18.github.io/OpenStreetDrive/?showcase=crossing&weather=rain&time=night)

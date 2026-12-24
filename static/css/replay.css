@@ -33,6 +33,8 @@
 .replay-buttons :is(button, select) { min-height: 32px; }
 .replay-buttons .chip-button { background: none; }
 .replay-buttons .chip-button:hover { background: var(--fill); }
+.replay-controls > .replay-buttons .chip-button { padding-inline: 6px; }
+.replay-buttons .replay-studio { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .replay-controls > .replay-buttons > button:first-child, .replay-controls > .replay-buttons > button:first-child:hover { min-width: 104px; font-weight: 650; color: var(--accent-ink); background: var(--accent); }
 .replay-controls > .replay-buttons > .replay-branch { margin-left: auto; color: var(--text); font-weight: 600; background: var(--fill); }
 .replay-more summary { width: fit-content; padding: 4px 0; font-size: var(--type-small); color: var(--muted); cursor: pointer; }

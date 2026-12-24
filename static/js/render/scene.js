@@ -219,8 +219,9 @@ export function grassGeometry(size) {
 
 // Only the base plane writes depth. Color layers use a small raster depth bias to pass the test
 // against that plane, retaining depth tests against other geometry without stacking depth errors.
-// With a low hood camera, a long asphalt triangle and the grass beneath it can round their
-// interpolated depths in opposite directions. West 8th needs three slope units at 800 × 500.
+// A long asphalt triangle and the grass beneath it can round their interpolated depths
+// in opposite directions. West 8th needs more bias at wheel height than over the hood
+// (see the 1280 × 720 wheel shot in scripts/browser_replay_studio.py).
 export function groundLayer(mesh, order) {
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
   for (const m of mats) {
@@ -228,7 +229,7 @@ export function groundLayer(mesh, order) {
     m.depthFunc = THREE.LessEqualDepth;
     m.depthWrite = order === LAYER.grass;
     m.polygonOffset = order !== LAYER.grass;
-    m.polygonOffsetFactor = -3;
+    m.polygonOffsetFactor = order === LAYER.asphalt ? -6 : -3;
     m.polygonOffsetUnits = -1;
   }
   mesh.renderOrder = order;
