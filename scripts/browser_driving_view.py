@@ -19,6 +19,22 @@ MANUAL_FRAMES = """{
   };
 }"""
 
+# Draws the first picture and only counts the frames after it (window.__draws). A processor takes seconds over each
+# picture, and the browser hands out no animation frame while several are waiting: a count that starts once the
+# loading page has gone finds up to nine of them already sent.
+ONE_PICTURE = """{
+  let app;
+  Object.defineProperty(window, '__jev', { configurable: true, get: () => app, set(value) {
+    app = value;
+    const { view } = app, { render } = view;
+    view.render = (...args) => {
+      window.__draws = 0;
+      view.render = () => { window.__draws++; };
+      return render.apply(view, args);
+    };
+  } });
+}"""
+
 # Waits until the page has had `n` more frames: a busy machine takes as long as it needs.
 FRAMES = """n => new Promise(done => {
   const next = () => (n-- > 0 ? requestAnimationFrame(next) : done());
@@ -199,6 +215,7 @@ def check_menu_first(browser, url):
     page = browser.new_page(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     errors, held = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script(ONE_PICTURE)
     page.route("**/api/map*", lambda route: held.append(route))
     try:
         with page.expect_request("**/api/map*"):
@@ -244,9 +261,7 @@ def check_menu_first(browser, url):
             assert page.evaluate("[window.__draws, window.__jev.world.tick]") == before, message
             return before[0]
 
-        # Count frames instead of drawing them: software rendering would take most of a second each.
-        page.evaluate("() => { window.__draws = 0; window.__jev.view.render = () => { window.__draws++; }; }")
-        page.evaluate("window.__jev.lab.home()")
+        page.evaluate("() => { window.__draws = 0; window.__jev.lab.home(); }")
         page.wait_for_function("window.__draws > 0", polling=50)
         page.evaluate(FRAMES, 4)  # (what a paused street still has to settle)
         drifting = page.evaluate("window.__draws")
