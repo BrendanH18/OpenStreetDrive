@@ -904,9 +904,10 @@ export class NpcFleet {
     if (!lanes.length) return;
     const totalLen = lanes.reduce((a, l) => a + l.length, 0);
     let attempts = 0;
+    let random = this.random;
     while (this.vehicles.length < count && attempts++ < count * 20) {
-      const lane = pickSpawnLane(lanes, totalLen, this.random);
-      const sampled = 5 + this.random() * (lane.length - 10);
+      const lane = pickSpawnLane(lanes, totalLen, random);
+      const sampled = 5 + random() * (lane.length - 10);
       const s = spawnStation(this.map, lane, CAR, sampled);
       if (s < 5) continue;
       const p = pointAt(lane.pts, lane.cum, s);
@@ -915,13 +916,19 @@ export class NpcFleet {
       const v = new TrafficVehicle(p[0], p[1], headingAt(lane.pts, lane.cum, s), 0);
       v.id = `car_${this.vehicles.length + 1}`;
       v.color = PALETTE[this.vehicles.length % PALETTE.length];
-      v.path = new NpcPath(this.map, this.random, { world: this.world });
+      v.path = new NpcPath(this.map, random, { world: this.world });
       applyTrafficPathPolicy(this.world, v.path);
       v.path.start(lane.edge, lane.idx, sampled);
-      // Retry the draw before placing a car where it cannot reach any exit lane.
-      if (v.path.blockedTurn) continue;
+      const speedDraw = random();
+      // Use the blocked car's speed draw to seed its retries, leaving the next car's draws alone.
+      if (v.path.blockedTurn) {
+        random = rng(speedDraw * 2 ** 32);
+        continue;
+      }
       v.path.s = s;
-      v.v0 = lane.edgeRef.limit * (0.85 + this.random() * 0.2);
+      v.v0 = lane.edgeRef.limit * (0.85 + speedDraw * 0.2);
+      random = this.random;
+      v.path.random = this.random;
       v.driver = driverProfile(this.drivers);
       v.stopMem = new StopMemory();
       v.frozen = 0;
@@ -1587,12 +1594,12 @@ export class NpcFleet {
       gap = Math.min(gap, Math.max(0.05, toNode - 5));
       leadV = 0;
     }
-    // turning right: wait short of the corner for a cyclist coming up on the right, unless the car
-    // can no longer stop before it
-    if (n.kind !== "bike" && turn === "right" && toNode < HOOK_LOOK_M) {
+    // Yield to a cyclist on the right when crossing its line or turning left into the same lane.
+    if (n.kind !== "bike" && (turn === "right" || turn === "left") && toNode < HOOK_LOOK_M) {
       const half = this.map.crossingHalfWidth(cur.id),
-        hold = toNode - half - 1;
-      if (hold > (n.v * n.v) / (2 * comfort().decel) - 0.5 && this.cyclistOnRight(n, cur.to, toNode, half)) {
+        hold = toNode - half - 1,
+        leftExit = turn === "left" ? edges[ji + 1] : null;
+      if (hold > (n.v * n.v) / (2 * comfort().decel) - 0.5 && this.cyclistOnRight(n, cur.to, toNode, half, leftExit)) {
         gap = Math.min(gap, Math.max(0.05, hold));
         leadV = 0;
       }
@@ -2289,10 +2296,10 @@ export class NpcFleet {
     if (d) n.shuffleMps = d / dt;
   }
 
-  // Turning right at node `nodeId`, `toNode` metres ahead: a cyclist on the right (clear of the car's
+  // Turning at node `nodeId`, `toNode` metres ahead: a cyclist on the right (clear of the car's
   // line, so not one following it) going the car's way would reach the corner (the near side of the
   // crossing street, `half` metres short of the junction's centre) before the car is round it.
-  cyclistOnRight(n, nodeId, toNode, half) {
+  cyclistOnRight(n, nodeId, toNode, half, leftExit) {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
     const mine = (toNode + n.spec.length) / Math.max(2.5, Math.min(HOOK_TURN_MPS, n.v)) + HOOK_MARGIN_S;
@@ -2306,6 +2313,10 @@ export class NpcFleet {
         local.ahead < -HOOK_LOOK_M
       )
         continue;
+      if (leftExit) {
+        const exit = o.path?.edges.find((e) => e.sStart > o.path.s);
+        if (exit?.id !== leftExit.id || exit.lane !== leftExit.lane) continue;
+      }
       const along = (node.x - o.x) * Math.cos(o.psi) + (node.y - o.y) * Math.sin(o.psi);
       if (along < -1) continue; // past the corner
       if (Math.max(0, along - half - (o.spec.length - o.spec.rearOverhang)) / Math.max(0.5, o.v) < mine) return true;
@@ -2409,8 +2420,8 @@ export class NpcFleet {
     return !kerbConflict(path.pts, path.cum, front - 2, lookTo, crowd, crowd.list, this.world.t, RTOR_WALK_S);
   }
 
-  // Someone coming the other way who will reach this node within 6 s (a slow left turn needs
-  // about that long to clear the oncoming lane).
+  // A slow left turn needs a six-second gap. On a long vehicle's approach to this junction
+  // the nose can arrive several seconds ahead of the rear axle.
   oncoming(n, nodeId) {
     const node = this.map.nodes.get(nodeId);
     if (!node) return false;
@@ -2421,9 +2432,9 @@ export class NpcFleet {
       const dx = node.x - o.x,
         dy = node.y - o.y;
       if (lengthOver(dx, dy, 80) > 0) continue;
-      const d = Math.hypot(dx, dy);
       if (dx * Math.cos(o.psi) + dy * Math.sin(o.psi) < 0) continue;
-      if (d / o.v < 6) return true;
+      const approach = isLong(o) && approachTo(this.map, o, nodeId);
+      if ((approach ? approach.to_node_m : Math.hypot(dx, dy)) < 6 * o.v) return true;
     }
     return false;
   }
