@@ -1646,8 +1646,7 @@ class Handler(BaseHTTPRequestHandler):
         if allow:
             self.send_header("Allow", ", ".join(allow))
         for name, value in extra:
-            if "\r" not in value and "\n" not in value:
-                self.send_header(name, value)
+            self.send_header(name, value.replace("\r", "").replace("\n", ""))
         started = getattr(self, "_started", None)
         if started is not None and getattr(self, "_request_path", "").startswith("/api"):
             # (time spent answering, so a slow route shows in the browser's network panel)
