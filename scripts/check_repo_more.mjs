@@ -68,11 +68,19 @@ function repeatedArtifact(w, job, step, legs) {
 export function browserChecks(r) {
   const found = new Set();
   const collect = (script, env) => {
-    const check =
-      /^(?:uv\s+run\s+(?:(?:--with\s+\S+|--[\w-]+)\s+)*)?(?:python(?:3(?:\.\d+)?)?\s+(?:-\S+\s+)*)?(?:\.\/)?(?:scripts\/)?(test_[\w.-]+\.py)(?=\s|$)/;
     for (const command of script.split(/[\n;&|]/)) {
       const expanded = command.trim().replace(/\$\{(\w+)\}|\$(\w+)/g, (all, a, b) => env[a ?? b] ?? all);
-      const m = check.exec(expanded);
+      const args = expanded.split(/\s+/);
+      let i = 0;
+      if (args[0] === "uv" && args[1] === "run") {
+        i = 2;
+        while (/^--[\w-]+$/.test(args[i])) i += args[i] === "--with" ? 2 : 1;
+      }
+      if (/^python(?:3(?:\.\d+)?)?$/.test(args[i])) {
+        i++;
+        while (/^-\S+$/.test(args[i])) i++;
+      }
+      const m = /^(?:\.\/)?(?:scripts\/)?(test_[\w.-]+\.py)$/.exec(args[i]);
       if (m) found.add(`scripts/${m[1]}`);
     }
   };

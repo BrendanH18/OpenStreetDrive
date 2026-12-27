@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { cli, finish, jsonFixtureWriter, REPO, run, tempTree, test } from "./check_support.mjs";
+import { cli, finish, jsonFixtureWriter, REPO, tempTree, test } from "./check_support.mjs";
 import assert, { assertFields } from "./safe_assert.mjs";
 import {
   benchItems,
@@ -335,7 +336,7 @@ jobs:
   assert.doesNotMatch(script, /echo skip/);
   assert.match(script, /^# if: failure\(\)$/m);
   assert.match(script, /^# echo failed\n# echo details$/m);
-  const bash = (text) => output(run("bash", ["-c", text]));
+  const bash = (input) => execFileSync("bash", ["-s"], { cwd: REPO, input, encoding: "utf8" });
   assert.equal(bash(script), "3 of 1 it's two\n");
   assert.equal(bash(output(job("a.yml:test"))), "skip sample-7\n");
   assert.equal(bash(output(job("a.yml:test", "--leg", "2"))), "skip sample-0\n");

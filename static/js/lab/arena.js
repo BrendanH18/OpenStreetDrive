@@ -1713,11 +1713,10 @@ async function run() {
       const outcome = driven.get(index);
       $("#arena-status").textContent = outcome ? `${attemptStatus} · ${atOnce} drives at once` : attemptStatus;
       document.title = `${results.length}/${total} · ${PAGE_TITLE}`;
-      const given = await outcome;
+      let { result, error: workerError } = (await outcome) ?? {};
       // (null: the evaluation was stopped before a worker took this attempt)
-      if (given?.result === null) break;
-      if (given?.error) console.warn(`No drive worker drove ${challengeId}; driving it here.`, given.error);
-      let result = given?.result;
+      if (result === null) break;
+      if (workerError) console.warn("No drive worker drove %s. Driving it here.", challengeId, workerError);
       if (!result) {
         let served;
         try {

@@ -110,15 +110,10 @@ process.on("exit", () => {
 
 // Runs `node scripts/<script> ...args` and returns { status, stdout, stderr }. Never throws on a
 // non-zero exit: the caller asserts on the status.
-export function cli(script, args = [], options) {
+export function cli(script, args = [], options = {}) {
   const file = path.isAbsolute(script) ? script : path.join(SCRIPTS, script);
-  return run(process.execPath, ["--experimental-default-type=module", file, ...args], options);
-}
-
-// Runs any program the same way (bash, python3). Supply baseEnv for an isolated environment.
-export function run(command, args = [], options = {}) {
   const { cwd = REPO, input, baseEnv = process.env, env, timeout, maxBuffer = 64 << 20 } = options;
-  const result = spawnSync(command, args, {
+  const result = spawnSync(process.execPath, ["--experimental-default-type=module", file, ...args], {
     cwd,
     input,
     encoding: "utf8",

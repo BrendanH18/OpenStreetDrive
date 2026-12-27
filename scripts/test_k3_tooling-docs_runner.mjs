@@ -1,6 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { cli, finish, REPO, run, tempTree, test, testCount } from "./check_support.mjs";
+import { cli, finish, REPO, tempTree, test, testCount } from "./check_support.mjs";
 import { measuredTimes, plan, suggestShards, testFiles } from "./ci_shard.mjs";
 import { buildGraph, check } from "./import_graph.mjs";
 import { slowerThanTable } from "./node_checks.mjs";
@@ -292,9 +292,7 @@ await test("check_support: a repeated test name and an empty check file are erro
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, /✗ it fails/);
   const made = failed.stdout.trim().split("\n")[0];
-  assert.equal(run("test", ["-e", made]).status, 1, "the tree of a failed check is removed too");
-  const echoed = run("bash", ["-c", 'echo "$GREETING"; exit 3'], { env: { GREETING: "hello" } });
-  assert.deepEqual([echoed.status, echoed.stdout], [3, "hello\n"]);
+  assert.equal(existsSync(made), false, "the tree of a failed check is removed too");
 });
 
 finish();
